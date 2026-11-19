@@ -78,7 +78,7 @@ class WatchStdioTransport implements Transport {
 
   async start(): Promise<void> {
     const child = spawn(this.server.command, this.server.args, {
-      env: getDefaultEnvironment(), stdio: ['pipe', 'pipe', 'ignore'], shell: false, windowsHide: true,
+      cwd: dirname(process.execPath), env: getDefaultEnvironment(), stdio: ['pipe', 'pipe', 'ignore'], shell: false, windowsHide: true,
     });
     this.child = child;
     const fail = (error: Error) => {
