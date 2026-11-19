@@ -49,7 +49,7 @@ export class DesktopMonitorWatches {
   constructor(private readonly deps: MonitorDependencies) {}
 
   private async connectors(): Promise<Connector[]> {
-    return (await this.deps.connectors().catch(() => [])).filter((connector): connector is Connector => connector.enabled && connector.transport === 'stdio');
+    return (await this.deps.connectors().catch((): McpServerDefinition[] => [])).filter((connector): connector is Connector => connector.enabled && connector.transport === 'stdio');
   }
 
   async snapshot(workspaceRoot: string, sessionId: string): Promise<MonitorWatchesSnapshot> {
@@ -136,7 +136,7 @@ export class DesktopMonitorWatches {
   }
 
   private async tick(): Promise<void> {
-    const [roots, configs] = await Promise.all([this.deps.trustedRoots().catch(() => []), this.connectors()]);
+    const [roots, configs] = await Promise.all([this.deps.trustedRoots().catch((): string[] => []), this.connectors()]);
     for (const watch of this.watches.values()) {
       if (!this.live(watch)) continue;
       if (!roots.includes(watch.request.workspaceRoot)) { this.clear(watch.request.workspaceRoot); continue; }
@@ -172,7 +172,7 @@ export class DesktopMonitorWatches {
       watch.nextCheck = Date.now() + POLL_MS;
       return;
     }
-    const roots = await this.deps.trustedRoots().catch(() => []);
+    const roots = await this.deps.trustedRoots().catch((): string[] => []);
     if (!this.live(watch)) return;
     if (!roots.includes(watch.request.workspaceRoot)) { this.clear(watch.request.workspaceRoot); return; }
     const pinned = watch.connector;
