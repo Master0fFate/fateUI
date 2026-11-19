@@ -85,7 +85,7 @@ export function MonitorWatchesPanel({ api, workspaceRoot, sessionId, refresh }: 
     <form onSubmit={start}>
       <fieldset className="monitor-watch-fields" disabled={busy || !snapshot || readError}>
         <legend>Watch for completion</legend>
-        <label>Source<select value={kind} onChange={(event) => { setKind(event.target.value === 'mcp' ? 'mcp' : 'github-actions'); setActionError(null); }}>
+        <label>Source<select aria-label="Source" value={kind} onChange={(event) => { setKind(event.target.value === 'mcp' ? 'mcp' : 'github-actions'); setActionError(null); }}>
           <option value="github-actions">GitHub Actions</option>
           <option value="mcp" disabled={!snapshot?.connectors.length}>MCP connector</option>
         </select></label>
@@ -94,13 +94,13 @@ export function MonitorWatchesPanel({ api, workspaceRoot, sessionId, refresh }: 
           <label>Run ID<input name="runId" inputMode="numeric" autoComplete="off" required maxLength={20} /></label>
           <label>Commit SHA<input name="sha" autoComplete="off" required maxLength={40} /></label>
         </> : <>
-          <label>Connector<select name="connector" defaultValue="" required><option value="" disabled>Select a connector</option>
+          <label>Connector<select aria-label="Connector" name="connector" defaultValue="" required><option value="" disabled>Select a connector</option>
             {snapshot?.connectors.map((connector) => <option key={connector} value={connector}>{connector}</option>)}
           </select></label>
           <label>Event ID<input name="eventId" autoComplete="off" required maxLength={80} /></label>
           <label>Revision<input name="revision" autoComplete="off" required maxLength={80} /></label>
         </>}
-        <label className="monitor-watch-wake"><input type="checkbox" checked={false} disabled />Wake this session on completion (unavailable)</label>
+        <p className="monitor-watches-note">Results stay in Monitor. No chat turn starts.</p>
         <button type="submit" className="activity-refresh monitor-watch-start" disabled={kind === 'mcp' && !snapshot?.connectors.length}>Start watch</button>
       </fieldset>
     </form>
