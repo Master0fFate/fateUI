@@ -1444,10 +1444,77 @@ export function registerIpc({ runtime, core, connections, connectionEditor, proj
     emptyInputSchema.parse(input);
     return mcpServerListSchema.parse(await mcpConfig.list());
   });
-  handle(ipcChannels.mcpSet, async (_event, input) => mcpServerListSchema.parse(await mcpConfig.save(mcpServerListSchema.parse(input))));
-  handle(ipcChannels.mcpProbe, async (_event, input) => {
+  const mcpInvocation = (event: Electron.IpcMainInvokeEvent) => {
+    const documentIsCurrent = invocationGuards.get(event);
+    const generation = connections?.state.generation;
+    const isCurrent = () => documentIsCurrent?.() === true
+      && (!connections || connections.isLocal && connections.state.generation === generation);
+    const assertCurrent = () => {
+      if (!isCurrent()) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The initiating window or local connection changed. Try again from Settings.', retryable: true });
+    };
+    assertCurrent();
+    return { isCurrent, assertCurrent };
+  };
+  let mcpSaveInProgress = false;
+  handle(ipcChannels.mcpSet, async (event, input) => {
+    const servers = mcpServerListSchema.parse(input);
+    const { assertCurrent } = mcpInvocation(event);
+    if (mcpSaveInProgress) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'An MCP settings save is already in progress.', retryable: true });
+    mcpSaveInProgress = true;
+    try {
+      const existing = await mcpConfig.list();
+      assertCurrent();
+      const approvals = servers.flatMap((server) => {
+        if (server.transport !== 'stdio' || !server.enabled) return [];
+        const previous = existing.find((item) => item.name === server.name);
+        if (previous?.transport === 'stdio' && previous.enabled && previous.command === server.command
+          && JSON.stringify(previous.args) === JSON.stringify(server.args)) return [];
+        const exact = JSON.stringify([server.command, ...server.args]).replace(/[^\x20-\x7e]|[&<>']/g,
+          (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+        if (exact.length > 960) {
+          throw new PiDesktopError({ code: 'INVALID_REQUEST', message: `Local MCP server ${server.name} has a command or arguments too long for native approval. Shorten them or save the server disabled.`, retryable: false });
+        }
+        return [{ name: server.name, exact: exact.match(/.{1,64}/g)!.join('\n') }];
+      });
+      for (const { name, exact } of approvals) {
+        assertCurrent();
+        const result = await dialog.showMessageBox(ownerWindow(event), {
+          type: 'warning',
+          title: 'Enable local MCP server',
+          message: `Allow ${name} to run a local command?`,
+          detail: `Fate may run this command as you, without asking again. Enable it only if you trust the command and its arguments.\n\nJSON list (command first, then arguments; line breaks are display wrapping):\n${exact}`,
+          buttons: ['Cancel', 'Enable local server'],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        });
+        assertCurrent();
+        if (result.response !== 1) {
+          throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Local MCP approval was canceled. No MCP settings were saved.', retryable: false });
+        }
+      }
+      return await mcpConfig.update((current) => {
+        assertCurrent();
+        if (JSON.stringify(current) !== JSON.stringify(existing)) {
+          throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The saved MCP settings changed. Reopen Settings and review the current list before saving again.', retryable: true });
+        }
+        return servers;
+      }, assertCurrent);
+    } finally {
+      mcpSaveInProgress = false;
+    }
+  });
+  handle(ipcChannels.mcpProbe, async (event, input) => {
     const { name } = mcpProbeInputSchema.parse(input);
-    const tools = await new McpService(await mcpConfig.list(), () => true).probe(name);
+    const { isCurrent, assertCurrent } = mcpInvocation(event);
+    const probe = await mcpConfig.withCurrent((servers) => {
+      assertCurrent();
+      const server = servers.find((item) => item.name === name && item.enabled);
+      if (!server) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: `MCP server ${name} is not enabled. Check Settings > MCP.`, retryable: false });
+      return { tools: new McpService([server], isCurrent).probe(name) };
+    });
+    const tools = await probe.tools;
+    assertCurrent();
     return mcpProbeResultSchema.parse({ tools });
   });
   const googleAccount = () => {
