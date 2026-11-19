@@ -49,7 +49,8 @@ export class DesktopMonitorWatches {
   constructor(private readonly deps: MonitorDependencies) {}
 
   private async connectors(): Promise<Connector[]> {
-    return (await this.deps.connectors().catch((): McpServerDefinition[] => [])).filter((connector): connector is Connector => connector.enabled && connector.transport === 'stdio');
+    const servers: readonly McpServerDefinition[] = await this.deps.connectors().catch((): readonly McpServerDefinition[] => []);
+    return servers.filter((connector): connector is Connector => connector.enabled && connector.transport === 'stdio');
   }
 
   async snapshot(workspaceRoot: string, sessionId: string): Promise<MonitorWatchesSnapshot> {
