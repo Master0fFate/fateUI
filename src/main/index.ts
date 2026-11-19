@@ -509,7 +509,6 @@ app.whenReady().then(async () => {
     isLocal: () => !hostStopping && connections?.isLocal === true,
     trustedRoots: () => projects.trustedProjectPaths(),
     connectors: () => monitorConnectors.list(),
-    wakeAvailable: false,
     selectedTarget: ({ workspaceRoot, sessionId }) => {
       const service = desktopRuntime.getFocused();
       const { project, sessionId: selected } = service.getState(false);
