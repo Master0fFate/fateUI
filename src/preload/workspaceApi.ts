@@ -58,6 +58,7 @@ import {
   checkpointRestoreRequestSchema,
   checkpointRestoreResultSchema,
 } from '../shared/contracts/mutationAttestation';
+import { wordReviewChannels, wordReviewReadInputSchema, wordReviewSaveNoteInputSchema, wordReviewSaveNoteResultSchema, wordReviewViewSchema } from '../shared/contracts/wordReview';
 import { invoke, subscribe, ignoreResult, discardResult } from './transport';
 
 export const workspaceApi = {
@@ -76,6 +77,8 @@ export const workspaceApi = {
   listFiles: (path = '') => invoke(ipcChannels.filesList, fileListInputSchema, fileListSchema, { path }),
   searchFiles: (query, limit = 300) => invoke(ipcChannels.filesSearch, fileSearchInputSchema, fileSearchResultSchema, { query, limit }),
   readFile: (path) => invoke(ipcChannels.filesRead, filePathInputSchema, filePreviewSchema, { path }),
+  readWordReview: (input) => invoke(wordReviewChannels.read, wordReviewReadInputSchema, wordReviewViewSchema, input),
+  saveWordReviewNote: (input) => invoke(wordReviewChannels.saveNote, wordReviewSaveNoteInputSchema, wordReviewSaveNoteResultSchema, input),
   revealFileLink: (path) => invoke(ipcChannels.filesRevealLink, filePathInputSchema, openFileResultSchema, { path }),
   showFileLinkContextMenu: async (path) => (await invoke(ipcChannels.filesShowLinkContextMenu, filePathInputSchema, openFileResultSchema, { path })).opened,
   openFile: (path) => invoke(ipcChannels.filesOpen, filePathInputSchema, openFileResultSchema, { path }),

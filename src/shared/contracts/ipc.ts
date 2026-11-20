@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { DesktopConnectionApi } from './connections';
+import type { WordReviewApi } from './wordReview';
 import { memoryLearningSettingsSchema, learningTurnSchema, type LearningApi } from './learning';
 import { agentChannels, agentInboxChannels, type AgentsApi } from './agents';
 import type { GoogleClientInput, GoogleConnectInput, GoogleStatus } from './google';
@@ -1701,7 +1702,7 @@ export type ModelsDevAddInput = z.infer<typeof modelsDevAddInputSchema>;
 export type ModelsDevRemoveInput = z.infer<typeof modelsDevRemoveInputSchema>;
 export type ModelsDevMutationResult = z.infer<typeof modelsDevMutationResultSchema>;
 
-export interface PiDesktopApi extends LearningApi, AgentsApi, DesktopConnectionApi {
+export interface PiDesktopApi extends LearningApi, AgentsApi, DesktopConnectionApi, WordReviewApi {
   getAppInfo: () => Promise<AppInfo>;
   controlWindow: (action: WindowControlAction) => Promise<WindowState>;
   getWindowState: () => Promise<WindowState>;

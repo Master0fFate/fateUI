@@ -19,7 +19,8 @@ export function selectGitStatusView(state: WorkspaceStore, source: 'desktop' | '
   if (source === 'desktop') return state.git;
   return state.hostGit.scopeKey === currentNetworkScope()?.key && state.hostGit.status.status === 'ready' ? state.hostGit.status.value : null;
 }
-import { getFateApi, getFateApiOptional, getDesktopApi, hasCapability, getDesktopApiOptional } from '../platform/api';
+import { getFateApi, getFateApiOptional, getDesktopApi, hasCapability, getDesktopApiOptional, getWordReviewApiOptional } from '../platform/api';
+import { isWordReviewPath } from '../../shared/contracts/wordReview';
 import type {
   FileEntry,
   FilePreview,
@@ -503,6 +504,10 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   selectFile: async (path) => {
     const expectedProject = get().projectPath;
+    if (isWordReviewPath(path) && getWordReviewApiOptional()) {
+      set({ selectedFile: path, preview: null, previewLoading: false, error: null });
+      return;
+    }
     set({ selectedFile: path, preview: null, previewLoading: true, error: null });
     try {
       const preview = await getFateApi().readFile(path);
