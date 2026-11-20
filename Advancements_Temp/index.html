@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>What Fate should build next — Product field report</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper: #f7f6f2;
+      --ink: #202131;
+      --muted: #51536a;
+      --accent: #5036a4;
+      --rule: #c5c0cd;
+      font-family: system-ui, sans-serif;
+      line-height: 1.6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #11131d;
+        --ink: #f0eef6;
+        --muted: #bab9cc;
+        --accent: #c7b4ff;
+        --rule: #525369;
+      }
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); }
+    a { color: var(--accent); text-underline-offset: .2em; text-decoration-thickness: .075em; }
+    :focus-visible { outline: .16rem solid var(--accent); outline-offset: .22rem; }
+    .skip {
+      position: absolute;
+      inset-block-start: .5rem;
+      inset-inline-start: .5rem;
+      padding: .45rem .75rem;
+      background: var(--paper);
+      z-index: 1;
+    }
+    .skip:not(:focus) { clip-path: inset(50%); }
+    .wrap { max-inline-size: 64rem; margin-inline: auto; padding-inline: clamp(1rem, 5vw, 3.5rem); }
+    .masthead {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: .15rem 1.5rem;
+      padding-block: 1rem;
+      border-block-end: 1px solid var(--rule);
+    }
+    .masthead, .folio, figcaption, .sources {
+      font-size: .875rem;
+      color: var(--muted);
+    }
+    .masthead strong { color: var(--ink); }
+    .hero { padding-block: clamp(2rem, 6vw, 4.75rem) clamp(1.75rem, 5vw, 3.5rem); }
+    h1, h2 { font-family: Georgia, "Times New Roman", serif; text-wrap: balance; }
+    h1 {
+      margin: 0;
+      max-inline-size: 13ch;
+      font-size: clamp(2.75rem, 8vw, 6rem);
+      line-height: 1.02;
+      letter-spacing: -.045em;
+    }
+    h2 { margin: 0 0 .65rem; font-size: clamp(1.8rem, 4.2vw, 2.95rem); line-height: 1.13; letter-spacing: -.025em; }
+    h3 { margin: 0 0 .35rem; font-size: 1.12rem; line-height: 1.35; }
+    p { margin: 0 0 .65rem; max-inline-size: 72ch; }
+    p:last-child { margin-block-end: 0; }
+    .lead { margin-block-start: 1.1rem; max-inline-size: 54ch; font-size: clamp(1.12rem, 2.35vw, 1.4rem); line-height: 1.45; }
+    .journey { margin: clamp(1.4rem, 4vw, 2.6rem) 0 1rem; padding-block: .85rem; border-block: 1px solid var(--rule); }
+    figcaption { margin-block-end: .8rem; }
+    figcaption strong { color: var(--accent); }
+    .flow { list-style: none; margin: 0; padding: 0; }
+    .flow li { position: relative; display: flex; align-items: baseline; gap: .7rem; padding-block-end: .65rem; line-height: 1.35; }
+    .flow li:last-child { padding-block-end: 0; }
+    .flow li:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      inset-inline-start: .875rem;
+      inset-block: 1.75rem 0;
+      border-inline-start: 1px solid var(--rule);
+    }
+    .node {
+      flex: 0 0 1.75rem;
+      display: inline-grid;
+      place-items: center;
+      min-block-size: 1.75rem;
+      border: 1px solid var(--accent);
+      border-radius: 50%;
+      color: var(--accent);
+      font-weight: 700;
+      font-size: .875rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .flow small { display: block; margin-block-start: .1rem; font-size: .875rem; color: var(--muted); }
+    .boundary { padding-inline-start: .8rem; border-inline-start: .2rem solid var(--accent); }
+    .baseline { margin-block-start: 1.3rem; color: var(--muted); font-size: .94rem; }
+    .chapter { padding-block: clamp(1.6rem, 4vw, 3rem); border-block-start: 1px solid var(--rule); }
+    .folio { color: var(--accent); letter-spacing: .1em; font-weight: 700; margin-block-end: .4rem; }
+    .chapter-body { min-inline-size: 0; }
+    .bet + .bet { margin-block-start: 1.35rem; }
+    .chapter-body > .bet:first-of-type { margin-block-start: 1rem; }
+    .check strong { color: var(--accent); }
+    .sources { padding-block: 1.25rem 2rem; border-block-start: 1px solid var(--rule); }
+    .sources h2 { font: 700 1rem/1.3 system-ui, sans-serif; letter-spacing: normal; color: var(--ink); }
+    @media (min-width: 46rem) {
+      .flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+      .flow li { display: block; padding-block-end: 0; }
+      .flow .node { inline-size: 1.75rem; margin-block-end: .55rem; }
+      .flow li:not(:last-child)::after {
+        inset: .875rem 0 auto 2.25rem;
+        border: 0;
+        border-block-start: 1px solid var(--rule);
+      }
+      .chapter, .sources { display: grid; grid-template-columns: minmax(5rem, 12%) minmax(0, 1fr); column-gap: 1rem; }
+      .folio { padding-block-start: .55rem; }
+    }
+    @page { margin: 16mm; }
+    @media print {
+      :root { color-scheme: light; --paper: #fff; --ink: #000; --muted: #222; --accent: #000; --rule: #777; font-size: 10.5pt; }
+      .wrap { max-inline-size: none; padding: 0; }
+      .skip { display: none; }
+      .hero, .chapter, .sources { display: block; padding-block: 1rem; }
+      h1 { max-inline-size: none; font-size: 30pt; }
+      h2 { font-size: 19pt; }
+      h1, h2, h3, figcaption { break-after: avoid; }
+      p { max-inline-size: none; orphans: 3; widows: 3; }
+      .journey, .bet { break-inside: avoid; }
+      .flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; }
+      .flow li { display: block; padding: 0; }
+      .flow li::after { display: none; }
+      .node { inline-size: 1.5rem; min-block-size: 1.5rem; margin-block-end: .3rem; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#report">Skip to report</a>
+  <div class="wrap">
+    <header class="masthead">
+      <span><strong>Fate UI</strong> / Product field report</span>
+      <time datetime="2026-11-20">20 November 2026</time>
+    </header>
+    <main id="report" tabindex="-1">
+      <article aria-labelledby="title">
+        <header class="hero">
+          <h1 id="title">Fate already runs agents.</h1>
+          <p class="lead">The gaps are triggering work, seeing proof, and reviewing away from your desk. Test a desktop schedule and a verified preview in parallel. Then test whether the result is enough to make a decision on a phone.</p>
+          <figure class="journey">
+            <figcaption><strong>Proposed</strong> · Friday release review</figcaption>
+            <ol class="flow" role="list">
+              <li><span class="node" aria-hidden="true">1</span><div><strong>Friday, 9 a.m.</strong><small>Project time zone</small></div></li>
+              <li><span class="node" aria-hidden="true">2</span><div><strong>Read-only run</strong><small>Check the release notes</small></div></li>
+              <li><span class="node" aria-hidden="true">3</span><div><strong>One evidence packet</strong><small>Results and sources</small></div></li>
+              <li><span class="node" aria-hidden="true">4</span><div><strong>Phone review</strong><small>Open the Review Inbox</small></div></li>
+            </ol>
+          </figure>
+          <p class="boundary"><strong>If the host sleeps:</strong> the desktop job skips that slot. Fate neither wakes the machine nor runs the missed job later. A phone can open a saved packet only while its review host is reachable.</p>
+          <p class="baseline"><strong>Release line.</strong> <a href="https://github.com/Master0fFate/fateUI/releases/tag/v2.3.2">Fate v2.3.2</a> was the latest public release checked Nov 18. Nov 19 local commits and unstaged changes show two narrow Monitor watches: one for an exact GitHub Actions repository, run ID and commit SHA; another for a custom one-shot completion notice from a local MCP connector over standard input/output (stdio). An optional bounded, tool-free reply goes to the original saved chat. This is neither a public release nor a general webhook bus.</p>
+        </header>
+
+        <section class="chapter" aria-labelledby="early">
+          <div class="folio" aria-hidden="true">01 /</div>
+          <div class="chapter-body">
+            <h2 id="early">Run two early tests in parallel</h2>
+            <div class="bet">
+              <h3>Put one read-only job on the calendar</h3>
+              <p>Fate’s Agents already have fixed-interval Routines and public-page watches. They run only with the app open and skip missed intervals. <a href="https://deepseek-harness.github.io/deepseek-harness/en/guide/schedule">DeepSeek Harness scheduling</a> supports recurrence rules (RRULE), named time zones (IANA), and options to use an existing conversation, reuse a scheduled conversation, or start fresh. <a href="https://learn.chatgpt.com/codex/automations">Codex automations</a> schedule locally in desktop projects or worktrees; supported app-event triggers are for eligible web and mobile use, not desktop. Claude Code separates <a href="https://code.claude.com/docs/en/desktop-scheduled-tasks">local and cloud jobs</a>; cloud API and GitHub triggers are <a href="https://code.claude.com/docs/en/routines">research preview</a>.</p>
+              <p><strong>Build:</strong> Give one desktop Routine a weekday, time and named time zone. Reuse Routine and Team execution in one trusted project with read-only authority throughout. Show the next slot and last outcome. <strong>Why?</strong> A recurring release check should not need a reminder to start it. No catch-up if the app is closed or the host is asleep or offline. No unattended project writes, cloud scheduler or webhook intake.</p>
+              <p class="check"><strong>Done when:</strong> Across two simulated Fridays, the awake slot yields exactly one evidence packet with file references; the sleeping slot shows <em>Skipped</em> on wake and starts nothing.</p>
+            </div>
+            <div class="bet">
+              <h3>Make one preview prove something</h3>
+              <p>Fate already has browser annotations, origin grants and dedicated browser actions. GoalMax records criteria and evidence; Teams can order dependent steps and choose models per step. <a href="https://code.claude.com/docs/en/desktop">Claude Code Desktop</a> documents managed dev servers and automatic checks.</p>
+              <p><strong>Build:</strong> Start and stop one user-approved dev server on localhost for one worktree. Show readiness and recent logs. Run one browser check at the granted origin. Save the result, screenshot, time and checked revision in one GoalMax evidence packet; flag uncommitted changes. <strong>Why?</strong> A reviewer can see what was checked, not just read “it works.” No public preview URL or server launch from a scheduled read-only run.</p>
+              <p class="check"><strong>Done when:</strong> Removing the expected heading yields a failed GoalMax criterion with a fresh screenshot, not the previous pass.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="chapter" aria-labelledby="phone">
+          <div class="folio" aria-hidden="true">02 /</div>
+          <div class="chapter-body">
+            <h2 id="phone">Try phone review on a self-hosted companion</h2>
+            <p>Fate’s <a href="https://github.com/Master0fFate/fateUI/blob/v2.3.2/docs/v2/quickstart.md">companion candidate guide</a> describes an independently running Node companion, desktop access over SSH and a localhost web client. It does not establish managed cloud, a native phone app, or a first-party relay or push. <a href="https://learn.chatgpt.com/codex/remote-connections">Codex remote connections</a> pair a phone with a host that must stay online. <a href="https://support.claude.com/en/articles/15520349-use-claude-cowork-on-web-desktop-and-mobile">Claude Cowork</a> can keep a cloud session alive after the desktop is unplugged, but loses access to that machine’s files and tools.</p>
+            <p><strong>Build:</strong> Validate the companion on one separate, awake Linux host. Over a private connection with revocable sign-in, show one project’s saved packets in a phone-browser <strong>Review Inbox</strong>. Allow “mark reviewed,” not agent control. Show when the host is unavailable. <strong>Why?</strong> Review may be useful without a terminal in your pocket. No native app, public service, relay or push initially. An awake companion does not take over a sleeping desktop’s jobs or read its files.</p>
+            <p class="check"><strong>Done when:</strong> With the workstation off, a paired phone can open and mark a packet saved on the companion as reviewed. Stop the companion and the phone shows <em>Host unavailable</em>.</p>
+          </div>
+        </section>
+
+        <section class="chapter" aria-labelledby="later">
+          <div class="folio" aria-hidden="true">03 /</div>
+          <div class="chapter-body">
+            <h2 id="later">Make the review surface safer and more useful</h2>
+            <p>These are medium-term hypotheses. Test them separately once the basic review loop is useful.</p>
+            <div class="bet">
+              <h3>Inline diff notes and PR status</h3>
+              <p>Fate has hunk Keep/Reject and agent tools for pull requests and CI checks; <a href="https://code.claude.com/docs/en/desktop">Claude Code Desktop</a> surfaces notes and PR monitoring. Add one local note attached to changed lines and a read-only PR status row keyed to the commit. <strong>Why?</strong> Keep feedback and checks beside the change. Don’t auto-post, fix or merge. <strong>Check:</strong> A new commit marks the old note and check results stale.</p>
+            </div>
+            <div class="bet">
+              <h3>Per-app consent, not whole-app elevation</h3>
+              <p>Fate’s visible whole-desktop tool needs Full access and relaunches the app elevated. <a href="https://learn.chatgpt.com/codex/computer-use">Codex computer use</a> documents per-app approval and macOS background versus Windows foreground behavior. Pilot one revocable grant for one app and action, limited to the session. <strong>Why?</strong> A single approval should not unlock the desktop. Don’t elevate Fate or promise background control. <strong>Check:</strong> A second app stays blocked after approval.</p>
+            </div>
+            <div class="bet">
+              <h3>Pinned, data-only capability bundles</h3>
+              <p>Fate has Pi packages and MCP tools. <a href="https://www.deepseek.com/en/harness/">DeepSeek’s public-preview Creator mode</a> can build and install a plugin with UI. Start with one fixed-version bundle of prompts and declared tool needs; show permission changes before an update. <strong>Why?</strong> Share setups without sharing authority. No install scripts or automatic grants. <strong>Check:</strong> An update asking for more access stays inactive pending consent.</p>
+            </div>
+            <div class="bet">
+              <h3>Sandboxed MCP Apps</h3>
+              <p>Fate’s OpenUI interactions are local-only; <a href="https://claude.com/resources/articles/interactive-connectors-full-tool">Claude’s Nov 10 rollout</a> adds MCP Apps. Try one isolated, network-denied review panel with one approved host action. <strong>Why?</strong> Display tool results without granting the panel the host’s authority. No raw host APIs. <strong>Check:</strong> The panel can render a result but cannot read the filesystem.</p>
+            </div>
+            <div class="bet">
+              <h3>Office artifact review</h3>
+              <p>Fate reads, fills and creates PDFs and previews code, text and raster images. The <a href="https://learn.chatgpt.com/codex/artifacts-viewer">Codex artifacts viewer</a> supports Office previews and annotations. Try a read-only Word preview with a local note tied to a paragraph. <strong>Why?</strong> Review the document as delivered. No editing or active content. <strong>Check:</strong> A note survives reopening; the source file stays unchanged.</p>
+            </div>
+            <div class="bet">
+              <h3>Safe cross-agent migration</h3>
+              <p><a href="https://learn.chatgpt.com/codex/import">Codex import</a> supports bringing in context from other agents; a <a href="https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.2-rc.3">Nov 13 DeepSeek pre-release</a> experiments with importing its App and web chats. Preview and archive a transcript from one external format as inert text, with a chance to redact it first. <strong>Why?</strong> Carry context, not authority. No credentials, grants or automatic resume. <strong>Check:</strong> A sample containing a tool call opens as history without running it.</p>
+            </div>
+          </div>
+        </section>
+
+        <footer class="sources" aria-labelledby="sources">
+          <h2 id="sources">Source notes</h2>
+          <div>
+            <p>Fate’s first-party guides: <a href="https://github.com/Master0fFate/fateUI/blob/v2.3.2/docs/agents.md">Agents</a>, <a href="https://github.com/Master0fFate/fateUI/blob/v2.3.2/docs/agent-orchestration.md">Teams</a>, <a href="https://github.com/Master0fFate/fateUI/blob/v2.3.2/docs/goalmax.md">GoalMax</a>, and <a href="https://github.com/Master0fFate/fateUI/blob/v2.3.2/docs/features.md">Features</a>. Competitor documentation is linked where discussed. DeepSeek’s <a href="https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.2-rc.5">Nov 18 pre-release note</a> describes server-side search, not a scheduling feature.</p>
+          </div>
+        </footer>
+      </article>
+    </main>
+  </div>
+</body>
+</html>
