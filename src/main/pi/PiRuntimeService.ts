@@ -4131,7 +4131,7 @@ export class PiRuntimeService {
 
   private monitorSessionIdle(sessionId: string): boolean {
     if (!this.project || this.sessionWriterUnavailable(this.sessionClaimKey(this.project.path, sessionId))
-      || this.replacementActive || this.monitorBusyPrompts.has(sessionId) || this.hasOwnedAgentWork(sessionId)
+      || this.replacementActive || this.monitorBusyPrompts.has(sessionId) || this.hasActiveAgentWork(sessionId)
       || this.goalMax.hasRunnableGoal(sessionId) || (this.selectedSessionId === sessionId && this.promptOptimizationActive)) return false;
     const slots = [...this.liveSlots].filter((slot) => !slot.disposed && slot.runtime.session.sessionId === sessionId);
     if (slots.length === 0) return true;
