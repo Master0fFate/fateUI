@@ -4,11 +4,8 @@ import { access, realpath, stat } from 'node:fs/promises';
 import { delimiter, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { EmptyResultSchema, type JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
+import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { McpServerDefinition } from '../../shared/contracts/ipc';
 import { monitorGitHubIdSchema, monitorGitHubRepoSchema, monitorGitHubShaSchema, monitorWatchResultSchema, monitorWatchSourceSchema, type MonitorWatchResult, type MonitorWatchSource } from '../../shared/contracts/monitorWatches';
@@ -112,6 +109,8 @@ async function githubCli(signal: AbortSignal, workspaceRoot?: string): Promise<s
 }
 
 async function githubApi(executable: string, args: string[], signal: AbortSignal): Promise<unknown> {
+  signal.throwIfAborted();
+  const { getDefaultEnvironment } = await import('@modelcontextprotocol/sdk/client/stdio.js');
   signal.throwIfAborted();
   const env = getDefaultEnvironment();
   for (const key of GITHUB_CLI_ENV) {
@@ -299,14 +298,20 @@ class WatchStdioTransport implements Transport {
   onmessage?: (message: JSONRPCMessage) => void;
   private child?: ChildProcessByStdio<Writable, Readable, null>;
   private closing?: Promise<void>;
-  private readonly reader = new ReadBuffer();
+  private readonly reader: InstanceType<typeof import('@modelcontextprotocol/sdk/shared/stdio.js').ReadBuffer>;
   private remaining = MAX_SOURCE_BYTES;
 
-  constructor(private readonly server: Extract<McpServerDefinition, { transport: 'stdio' }>) {}
+  constructor(
+    private readonly server: Extract<McpServerDefinition, { transport: 'stdio' }>,
+    private readonly stdio: typeof import('@modelcontextprotocol/sdk/shared/stdio.js'),
+    private readonly getDefaultEnvironment: typeof import('@modelcontextprotocol/sdk/client/stdio.js').getDefaultEnvironment,
+  ) {
+    this.reader = new stdio.ReadBuffer();
+  }
 
   async start(): Promise<void> {
     const child = spawn(this.server.command, this.server.args, {
-      cwd: dirname(process.execPath), env: getDefaultEnvironment(), stdio: ['pipe', 'pipe', 'ignore'], shell: false, windowsHide: true,
+      cwd: dirname(process.execPath), env: this.getDefaultEnvironment(), stdio: ['pipe', 'pipe', 'ignore'], shell: false, windowsHide: true,
     });
     this.child = child;
     const fail = (error: Error) => {
@@ -344,7 +349,7 @@ class WatchStdioTransport implements Transport {
     const input = this.child?.stdin;
     if (!input || this.closing) throw new Error('MCP watch connection is closed.');
     await new Promise<void>((resolve, reject) => {
-      input.write(serializeMessage(message), (error) => error ? reject(error) : resolve());
+      input.write(this.stdio.serializeMessage(message), (error) => error ? reject(error) : resolve());
     });
   }
 
@@ -394,8 +399,15 @@ export async function waitForMcp(
     throw new Error('MCP watch requires the named, enabled local stdio connector.');
   }
 
+  const [{ Client }, { getDefaultEnvironment }, stdio, { EmptyResultSchema }] = await Promise.all([
+    import('@modelcontextprotocol/sdk/client/index.js'),
+    import('@modelcontextprotocol/sdk/client/stdio.js'),
+    import('@modelcontextprotocol/sdk/shared/stdio.js'),
+    import('@modelcontextprotocol/sdk/types.js'),
+  ]);
+  signal.throwIfAborted();
   const client = new Client({ name: 'fate-monitor-watch', version: '1.0.0' });
-  const transport = new WatchStdioTransport(server);
+  const transport = new WatchStdioTransport(server, stdio, getDefaultEnvironment);
   const lifetime = AbortSignal.any([signal, AbortSignal.timeout(MCP_WAIT_TIMEOUT_MS)]);
   const setup = AbortSignal.any([lifetime, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
   let fail!: (reason: unknown) => void;
