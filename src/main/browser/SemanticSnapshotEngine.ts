@@ -63,6 +63,7 @@ const ACTIONABLE_ROLES = new Set([
   'button', 'checkbox', 'combobox', 'gridcell', 'link', 'listbox', 'menuitem', 'option', 'radio',
   'searchbox', 'slider', 'spinbutton', 'switch', 'tab', 'textbox', 'treeitem',
 ]);
+const NAMED_DROP_ROLES = new Set(['generic', 'grid', 'group', 'list', 'listitem', 'region', 'row', 'tree']);
 const CONTENT_CHROME_ROLES = new Set(['banner', 'navigation', 'complementary']);
 const SECRET_AUTOCOMPLETE = /(?:^|\s)(?:current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp(?:-month|-year)?)(?:\s|$)/iu;
 const SECRET_ATTRIBUTE = /(?:password|passwd|otp|one.?time|secret|token|verification.?code|credit.?card|card.?number|\bcvv\b|\bcvc\b|security.?code|card.?expir|\bpin\b)/iu;
@@ -144,27 +145,32 @@ export class SemanticSnapshotEngine {
     let omitted = 0;
 
     for (const axNode of axResult.nodes) {
-      if (axNode.ignored || !axNode.backendDOMNodeId) continue;
+      if (!axNode.backendDOMNodeId) continue;
       if (scopeAxId && !isAxDescendant(axNode, scopeAxId, axById)) continue;
       const dom = domByBackendId.get(axNode.backendDOMNodeId);
       if (!dom) continue;
+      const draggable = dom.attributes.draggable?.toLowerCase() === 'true';
+      if (axNode.ignored && !draggable) continue;
       if (input.canReadOrigin && !input.canReadOrigin(dom.origin)) continue;
 
       const role = textValue(axNode.role) || inferRole(dom);
       const rawName = boundedText(textValue(axNode.name), limits.maxTextPerNode);
       const rawValue = boundedText(textValue(axNode.value), limits.maxTextPerNode);
-      const name = redactPotentialSecretText(rawName, limits.maxTextPerNode);
+      const dragLabel = draggable ? dom.attributes['aria-label'] || dom.attributes.title || 'Draggable element' : '';
+      const name = redactPotentialSecretText(rawName || dragLabel, limits.maxTextPerNode);
       const safeValue = redactPotentialSecretText(rawValue, limits.maxTextPerNode);
       const properties = new Map((axNode.properties ?? []).map((property) => [property.name, property.value?.value]));
       const secret = isSecretNode(role, rawName, dom.attributes, properties);
-      if (!includeNode(input.mode, role, name, dom, safeValue, metrics.cssVisualViewport)) continue;
+      const dragEndpoint = draggable || (Boolean(rawName) && NAMED_DROP_ROLES.has(role));
+      if (!includeNode(input.mode, role, name, dom, safeValue, dragEndpoint, metrics.cssVisualViewport)) continue;
       const searchableValue = secret ? '' : safeValue;
       if (query && !`${role}\n${name}\n${searchableValue}`.toLocaleLowerCase().includes(query)) continue;
 
       const disabled = properties.get('disabled') === true;
-      const interactive = ACTIONABLE_ROLES.has(role) || dom.attributes.contenteditable === 'true';
+      const interactive = !axNode.ignored && (ACTIONABLE_ROLES.has(role) || dom.attributes.contenteditable === 'true');
       const fingerprint = createFingerprint(axNode, dom, role, rawName, axById);
-      const ref = interactive
+      if (draggable) fingerprint.stableAttributes.draggable = dom.attributes.draggable!;
+      const ref = interactive || dragEndpoint
         ? this.refs.register({
             tabId: input.tabId,
             targetId: input.targetId,
@@ -175,15 +181,17 @@ export class SemanticSnapshotEngine {
             frameEpoch: input.documentEpoch,
             loaderId: loadersByFrame.get(dom.frameId) ?? `epoch:${input.documentEpoch}`,
             backendNodeId: dom.backendNodeId,
+            ...(!interactive ? { dragOnly: true as const } : {}),
             fingerprint,
           })
         : undefined;
       const node: SemanticNode = {
         ...(ref ? { ref } : {}),
-        role,
+        role: axNode.ignored && draggable ? dom.tagName : role,
         name,
         depth: axDepth(axNode, axById),
         ...(disabled ? { disabled: true } : {}),
+        ...(draggable ? { draggable: true } : {}),
         ...(dom.box ? { box: dom.box } : {}),
       };
       if (rawValue) {
@@ -321,6 +329,7 @@ function includeNode(
   name: string,
   dom: DomDetails,
   value: string,
+  dragEndpoint: boolean,
   viewport?: LayoutMetricsResult['cssVisualViewport'],
 ): boolean {
   if (!name && !value && !ACTIONABLE_ROLES.has(role)) return false;
@@ -328,7 +337,7 @@ function includeNode(
   if (mode === 'full') return true;
   if (!intersectsViewport(dom.box, viewport)) return false;
   if (mode === 'content') return !CONTENT_CHROME_ROLES.has(role);
-  return ACTIONABLE_ROLES.has(role) || role === 'heading' || role === 'label' || dom.attributes.contenteditable === 'true';
+  return dragEndpoint || ACTIONABLE_ROLES.has(role) || role === 'heading' || role === 'label' || dom.attributes.contenteditable === 'true';
 }
 
 function intersectsViewport(box: DomDetails['box'], viewport: LayoutMetricsResult['cssVisualViewport']): boolean {
@@ -367,7 +376,7 @@ function serializeBounded(header: string, nodes: readonly SemanticNode[], maxCha
   let text = header;
   let nodeCount = 0;
   for (const node of nodes) {
-    const flags = [node.disabled ? 'disabled' : '', node.filled ? 'filled=true' : ''].filter(Boolean).join(' ');
+    const flags = [node.disabled ? 'disabled' : '', node.draggable ? 'draggable' : '', node.filled ? 'filled=true' : ''].filter(Boolean).join(' ');
     const box = node.box ? ` box=(${formatNumber(node.box.x)},${formatNumber(node.box.y)},${formatNumber(node.box.width)},${formatNumber(node.box.height)})` : '';
     const value = node.value ? ` value=${JSON.stringify(node.value)}` : '';
     const line = `\n${'  '.repeat(Math.min(node.depth, 20))}${node.ref ? `[${node.ref}] ` : ''}${node.role} ${JSON.stringify(node.name)}${value}${flags ? ` ${flags}` : ''}${box}`;

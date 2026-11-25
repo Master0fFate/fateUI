@@ -20,6 +20,7 @@ export interface BrowserElementHandle {
   frameEpoch: number;
   loaderId: string;
   backendNodeId: number;
+  dragOnly?: true;
   fingerprint: BrowserElementFingerprint;
 }
 
@@ -76,7 +77,7 @@ export class BrowserRefRegistry {
     const existing = this.currentNodeRefs.get(nodeKey);
     if (existing) {
       const existingHandle = this.refs.get(existing);
-      if (existingHandle && fingerprintsMatch(existingHandle.fingerprint, handle.fingerprint)) {
+      if (existingHandle && existingHandle.dragOnly === handle.dragOnly && fingerprintsMatch(existingHandle.fingerprint, handle.fingerprint)) {
         this.latestNodeRefs.set(looseNodeKey, existing);
         return existing;
       }
