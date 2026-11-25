@@ -280,6 +280,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
       onUnsafeFailure: fenceUnsafeWorkflow,
       onReport: (_error, info) => logs.write('warn', 'durable', `Native workflow reported an execution diagnostic${info ? ` (${info.kind})` : ''}; inspect its retained workflow state.`),
     }) : undefined;
+    const sessions = new PiSessionRepository(undefined, paths.sessionsRoot);
     const dependencies: MultiProjectPiRuntimeDeps = {
       adapter: options.adapter ?? createPiSdkAdapter(paths, { codemode: () => settings.get().piCodemode, dailyBudgetUsd: () => settings.get().dailyBudgetUsd,
         currentAgentPreset: async (preset) => savedAgents ? savedAgents.currentPreset(preset) : preset,
@@ -298,7 +299,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
       createGoalPersistence: createGoals,
       createQueuePersistence: createQueue,
       ...(createTasks ? { createTaskPersistence: createTasks } : {}),
-      createSessionRepository: () => new PiSessionRepository(undefined, paths.sessionsRoot),
+      createSessionRepository: () => sessions,
       createModelsDevService: () => new ModelsDevService({ store: new ModelsDevStore(paths.dataRoot), now: () => clock.now(), log: (message) => logs.write('warn', 'models', message) }),
       browserIntegration: options.browserIntegration ?? null,
       computerUse: options.computerUse ?? null,
@@ -336,15 +337,14 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
     const registry = workspaces;
     if (registry) owned.push(() => registry.dispose());
     await settings.load();
-    const coldSessions = new PiSessionRepository(undefined, paths.sessionsRoot);
     const coldTasks = durable?.createTasks() ?? new TaskRepository(logs, path.join(paths.dataRoot, 'tasks', 'v1'));
     const coldGit = paths.profileKind === 'server'
       ? new AgentWorkspaceGitService(path.join(paths.dataRoot, 'agent-team-worktrees'), paths.attachmentRoot)
       : new AgentWorkspaceGitService();
     const coldCommands = new CommandJournal({ root: path.join(paths.dataRoot, 'commands', 'v1'), serverEpoch: randomUUID() });
     const recovery = new RecoveryCoordinator(new LifecycleRepository(path.join(paths.dataRoot, 'lifecycle', 'v1')), {
-      readSession: async (projectPath, sessionId) => Boolean(await coldSessions.resolve(projectPath, sessionId)),
-      readTeams: (projectPath, sessionId) => coldSessions.readColdTeams(projectPath, sessionId),
+      readSession: async (projectPath, sessionId) => Boolean(await sessions.resolve(projectPath, sessionId)),
+      readTeams: (projectPath, sessionId) => sessions.readColdTeams(projectPath, sessionId),
       goals: createGoals(),
       queue: createQueue(),
       readTasks: (projectPath, sessionId) => coldTasks.loadHealth(projectPath, sessionId),
