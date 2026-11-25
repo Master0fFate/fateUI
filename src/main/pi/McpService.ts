@@ -1,6 +1,4 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { Type } from 'typebox';
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -23,13 +21,16 @@ export class McpService {
   private async withClient<T>(name: string, signal: AbortSignal | undefined, run: (client: Client) => Promise<T>): Promise<T> {
     if (!this.fullAccess()) throw new Error('MCP tools require Full access. MCP servers run outside Fate UI’s file and command gates.');
     const server = this.server(name);
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
     const client = new Client({ name: 'fate-ui', version: '1.0.0' });
     const transport = server.transport === 'stdio'
-      ? new StdioClientTransport({ command: server.command, args: server.args, stderr: 'ignore' })
-      : new StreamableHTTPClientTransport(new URL(server.url), { requestInit: { redirect: 'error' } });
+      ? new (await import('@modelcontextprotocol/sdk/client/stdio.js')).StdioClientTransport({ command: server.command, args: server.args, stderr: 'ignore' })
+      : new (await import('@modelcontextprotocol/sdk/client/streamableHttp.js')).StreamableHTTPClientTransport(new URL(server.url), { requestInit: { redirect: 'error' } });
     const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
     const abort = signal ? AbortSignal.any([signal, timeout]) : timeout;
     try {
+      abort.throwIfAborted();
+      if (!this.fullAccess()) throw new Error('MCP access changed before connecting.');
       await client.connect(transport as Transport, { signal: abort });
       if (!this.fullAccess()) throw new Error('MCP access changed while connecting.');
       return await run(client);

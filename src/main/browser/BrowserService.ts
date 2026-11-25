@@ -730,6 +730,25 @@ export class BrowserService {
     });
   }
 
+  async drag(tabId: string, input: { sourceRef: string; targetRef: string; signal?: AbortSignal }): Promise<BrowserActionResult> {
+    const tab = this.tab(tabId);
+    return this.withAgentInput(async () => {
+      const context = this.actionContext(tab, input.signal);
+      const leaseOwner = this.lease.getState()?.ownerSessionId;
+      const result = await tab.actions.drag({
+        ...context,
+        assertCurrent: () => {
+          if (this.activeTabId !== tabId || this.lease.getState()?.ownerSessionId !== leaseOwner) {
+            throw new BrowserError('STALE_SNAPSHOT', 'The active browser tab or lease changed during the drag.', true);
+          }
+          context.assertCurrent();
+        },
+      }, input);
+      this.logAction(result);
+      return result;
+    });
+  }
+
   async type(tabId: string, input: { ref: string; text: string; signal?: AbortSignal }): Promise<BrowserActionResult> {
     const tab = this.tab(tabId);
     return this.withAgentInput(async () => {
@@ -1433,7 +1452,7 @@ export class BrowserService {
     this.eventSink?.({ type: 'work-log', tabId, action: 'blocked', target: reason.slice(0, 1_200), timestamp: Date.now() });
   }
   private logAction(result: BrowserActionResult): void {
-    if (result.kind !== 'click' && result.kind !== 'type' && result.kind !== 'press' && result.kind !== 'scroll') return;
+    if (result.kind !== 'click' && result.kind !== 'drag' && result.kind !== 'type' && result.kind !== 'press' && result.kind !== 'scroll') return;
     this.eventSink?.({ type: 'work-log', tabId: result.tabId, action: result.kind, target: result.target, timestamp: Date.now() });
   }
   private emitState(): void { this.eventSink?.({ type: 'state', state: this.getState() }); }
