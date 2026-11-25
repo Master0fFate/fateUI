@@ -187,6 +187,18 @@ export class BrowserRuntimeBridge implements PiBrowserRuntimeIntegration, PiBrow
     return { action, snapshot: await this.ownedSnapshot(service, input.sessionId, tabId) };
   }
 
+  async drag(input: Parameters<PiBrowserToolHost['drag']>[0]): Promise<BrowserToolActionOutput> {
+    const service = await this.serviceFor(input.sessionId, input.signal);
+    const tabId = activeTabId(service);
+    const action = await service.drag(tabId, {
+      sourceRef: input.sourceRef,
+      targetRef: input.targetRef,
+      ...(input.signal ? { signal: input.signal } : {}),
+    });
+    await waitForPage(service, tabId, input.signal);
+    return { action, snapshot: await this.ownedSnapshot(service, input.sessionId, tabId) };
+  }
+
   async type(input: Parameters<PiBrowserToolHost['type']>[0]): Promise<BrowserToolActionOutput> {
     const service = await this.serviceFor(input.sessionId, input.signal);
     const tabId = activeTabId(service);

@@ -7,8 +7,8 @@ import type { BrowserCdpClient } from './CdpClient';
 import { BrowserError } from './BrowserErrors';
 import { BrowserActionGate } from './BrowserPolicy';
 import { BrowserRefRegistry, fingerprintHash, type BrowserElementHandle } from './BrowserRefRegistry';
-import type { BrowserPointerOverlay } from './BrowserPointerOverlay';
-import { containsPaymentCardNumber, redactPotentialSecretText } from './SemanticSnapshotEngine';
+import type { BrowserPointerOverlay, BrowserPointerPoint } from './BrowserPointerOverlay';
+import { containsPaymentCardNumber, isSecretNode, redactPotentialSecretText } from './SemanticSnapshotEngine';
 
 interface LiveDomNode {
   backendNodeId: number;
@@ -23,6 +23,7 @@ interface QueryAxResult {
   nodes?: Array<{
     nodeId?: string;
     parentId?: string;
+    ignored?: boolean;
     backendDOMNodeId?: number;
     role?: { value?: unknown };
     name?: { value?: unknown };
@@ -31,7 +32,7 @@ interface QueryAxResult {
 }
 interface BoxModelResult { model?: { content?: number[]; border?: number[] } }
 interface ContentQuadsResult { quads?: number[][] }
-interface LocationResult { backendNodeId?: number; nodeId?: number }
+interface LocationResult { backendNodeId?: number; nodeId?: number; frameId?: string }
 interface DocumentResult { root: LiveDomNode }
 interface DomAncestrySnapshot {
   strings: string[];
@@ -54,6 +55,7 @@ export interface BrowserConfirmationBinding {
   tabId: string;
   documentEpoch: number;
   ref?: string;
+  targetRef?: string;
 }
 
 export type BrowserConfirmationHandler = (
@@ -155,6 +157,81 @@ export class BrowserActionExecutor {
     });
     if (this.gate.consume(action)) this.onPolicyChanged();
     return { tabId: context.tabId, kind: 'click', target: targetSummary(target.handle), confirmed };
+  }
+
+  async drag(
+    context: BrowserActionContext,
+    input: { sourceRef: string; targetRef: string },
+  ): Promise<BrowserActionResult> {
+    assertActionCurrent(context);
+    await this.cdp.send<DocumentResult>('DOM.getDocument', { depth: 0, pierce: true });
+    const source = await this.resolveVerified(context, input.sourceRef, true);
+    const target = await this.resolveVerified(context, input.targetRef, true);
+    const action = actionForDrag(source, target, context.origin);
+    const confirmed = await this.authorize(action, {
+      tabId: context.tabId, documentEpoch: context.documentEpoch, ref: input.sourceRef, targetRef: input.targetRef,
+    }, context.signal);
+    const checkCurrent = () => {
+      assertActionCurrent(context);
+      this.assertStillAuthorized(action, confirmed);
+    };
+    const checkEndpoints = (from: VerifiedBrowserElement, to: VerifiedBrowserElement) => {
+      if (JSON.stringify(actionForDrag(from, to, context.origin)) !== JSON.stringify(action)) {
+        throw new BrowserError('STALE_SNAPSHOT', 'The drag endpoints changed before input was dispatched.', true);
+      }
+    };
+    checkCurrent();
+    await this.withDispatchGuard(action, async () => {
+      const currentSource = await this.resolveVerified(context, input.sourceRef, true);
+      const currentTarget = await this.resolveVerified(context, input.targetRef, true);
+      checkEndpoints(currentSource, currentTarget);
+      const start = await this.dragPoint(currentSource);
+      await this.dragPoint(currentTarget, start);
+      checkCurrent();
+      await this.pointer.move(start, targetSummary(source.handle));
+      checkCurrent();
+      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...start });
+
+      const hoveredSource = await this.resolveVerified(context, input.sourceRef, true);
+      const hoveredTarget = await this.resolveVerified(context, input.targetRef, true);
+      checkEndpoints(hoveredSource, hoveredTarget);
+      const end = await this.dragPoint(hoveredTarget, start);
+      await this.assertDragHit(start, hoveredSource);
+      checkCurrent();
+      const verifyDrop = async () => {
+        const dropTarget = await this.resolveVerified(context, input.targetRef, true);
+        checkEndpoints(hoveredSource, dropTarget);
+        await this.assertDragHit(end, dropTarget);
+      };
+      try {
+        await this.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...start, button: 'left', buttons: 1, clickCount: 1 });
+        for (let step = 1; step <= 8; step += 1) {
+          const point = {
+            x: Math.round(start.x + (end.x - start.x) * step / 8),
+            y: Math.round(start.y + (end.y - start.y) * step / 8),
+          };
+          if (step === 8) {
+            await verifyDrop();
+          } else if (!await this.dragHit(point, source.handle.frameId)) {
+            throw new BrowserError('ACTION_BLOCKED', 'The drag path left the verified browser frame.');
+          }
+          checkCurrent();
+          await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point, button: 'left', buttons: 1 });
+          if (step === 1) await this.pointer.move(end, targetSummary(target.handle));
+        }
+        await verifyDrop();
+        checkCurrent();
+        await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...end, button: 'left', buttons: 0, clickCount: 1 });
+      } catch (error) {
+        await this.cdp.send('Input.cancelDragging').catch(() => undefined);
+        await this.cdp.send('Input.dispatchMouseEvent', {
+          type: 'mouseReleased', x: -1, y: -1, button: 'left', buttons: 0, clickCount: 0,
+        }).catch(() => undefined);
+        throw error;
+      }
+    });
+    if (this.gate.consume(action)) this.onPolicyChanged();
+    return { tabId: context.tabId, kind: 'drag', target: action.targetName, confirmed };
   }
 
   async type(
@@ -260,10 +337,13 @@ export class BrowserActionExecutor {
     }
   }
 
-  private async resolveVerified(context: BrowserActionContext, ref: string): Promise<VerifiedBrowserElement> {
+  private async resolveVerified(context: BrowserActionContext, ref: string, forDrag = false): Promise<VerifiedBrowserElement> {
     const initial = this.refs.resolve(ref, {
       tabId: context.tabId, documentEpoch: context.documentEpoch, expectedTargetId: context.targetId,
     });
+    if (initial.dragOnly && !forDrag) {
+      throw new BrowserError('UNSUPPORTED_ACTION', `Element ref ${ref} is only available for drag actions.`);
+    }
     const frameTree = await this.cdp.send<{ frameTree?: FrameTreeNode }>('Page.getFrameTree');
     const currentFrame = findFrame(frameTree.frameTree, initial.frameId);
     if (!currentFrame?.frame.loaderId) throw new BrowserError('STALE_SNAPSHOT', 'The target frame document is no longer attached.', true);
@@ -278,7 +358,10 @@ export class BrowserActionExecutor {
       this.cdp.send<QueryAxResult>('Accessibility.getPartialAXTree', { backendNodeId: handle.backendNodeId, fetchRelatives: true }),
     ]);
     const attributes = flatAttributes(description.node.attributes);
-    const axNode = ax.nodes?.find((node) => node.backendDOMNodeId === handle.backendNodeId) ?? ax.nodes?.[0];
+    const axNode = ax.nodes?.find((node) => node.backendDOMNodeId === handle.backendNodeId) ?? (forDrag ? undefined : ax.nodes?.[0]);
+    if (forDrag && (!axNode || (axNode.ignored && attributes.draggable?.toLowerCase() !== 'true'))) {
+      throw new BrowserError('STALE_SNAPSHOT', `Element ref ${ref} is no longer exposed for dragging.`, true);
+    }
     const role = primitiveText(axNode?.role?.value) || null;
     const name = primitiveText(axNode?.name?.value) || null;
     const parentAxNode = axNode?.parentId ? ax.nodes?.find((node) => node.nodeId === axNode.parentId) : undefined;
@@ -296,11 +379,14 @@ export class BrowserActionExecutor {
       throw new BrowserError('STALE_SNAPSHOT', `Element ref ${ref} no longer matches the captured element.`, true);
     }
     const disabled = axNode?.properties?.some((property) => property.name === 'disabled' && property.value?.value === true);
-    if (disabled) throw new BrowserError('ACTION_BLOCKED', 'The target element is disabled.');
-    if (description.node.nodeId && this.cdp.supports('CSS')) {
+    if (disabled || (forDrag && attributes['aria-disabled']?.toLowerCase() === 'true')) {
+      throw new BrowserError('ACTION_BLOCKED', 'The target element is disabled.');
+    }
+    const styleNode = forDrag && this.cdp.supports('CSS') ? await this.bindFrontEndNode(description.node) : description.node;
+    if (styleNode.nodeId && this.cdp.supports('CSS')) {
       const computed = await this.cdp.send<{ computedStyle?: Array<{ name?: string; value?: string }> }>(
         'CSS.getComputedStyleForNode',
-        { nodeId: description.node.nodeId },
+        { nodeId: styleNode.nodeId },
       ).catch(() => ({ computedStyle: [] }));
       const style = new Map((computed.computedStyle ?? []).flatMap((property) => property.name && property.value ? [[property.name, property.value] as const] : []));
       if (style.get('display') === 'none' || style.get('visibility') === 'hidden' || style.get('visibility') === 'collapse' || Number(style.get('opacity') ?? '1') <= 0) {
@@ -536,6 +622,37 @@ export class BrowserActionExecutor {
     }
   }
 
+  private async dragPoint(target: VerifiedBrowserElement, start?: BrowserPointerPoint): Promise<BrowserPointerPoint> {
+    for (const candidate of await this.actionPoints(target.handle.backendNodeId)) {
+      const point = { x: Math.round(candidate.x), y: Math.round(candidate.y) };
+      if (start && pointDistance(start, point) < 8) continue;
+      if (await this.dragHit(point, target.handle.frameId, target)) return point;
+    }
+    throw new BrowserError('STALE_SNAPSHOT', 'Drag endpoints must have separate unobscured points in the visible viewport.', true);
+  }
+
+  private async assertDragHit(point: BrowserPointerPoint, target: VerifiedBrowserElement): Promise<void> {
+    if (!await this.dragHit(point, target.handle.frameId, target)) {
+      throw new BrowserError('STALE_SNAPSHOT', 'A drag endpoint moved or became obscured.', true);
+    }
+  }
+
+  private async dragHit(point: BrowserPointerPoint, frameId: string, target?: VerifiedBrowserElement): Promise<boolean> {
+    const hit = await this.hitTest(point);
+    if (hit.frameId !== frameId) return false;
+    const node = await this.describeHit(hit);
+    if (!node || /^(?:iframe|frame|fencedframe|object|embed)$/iu.test(node.nodeName)) return false;
+    if (!target) return true;
+    if (flatAttributes(node.attributes).type?.toLowerCase() === 'file') return false;
+    return this.isAcceptableHit(hit, target, false, node);
+  }
+
+  private hitTest(point: BrowserPointerPoint): Promise<LocationResult> {
+    return this.cdp.send<LocationResult>('DOM.getNodeForLocation', {
+      x: Math.round(point.x), y: Math.round(point.y), includeUserAgentShadowDOM: true, ignorePointerEventsNone: false,
+    });
+  }
+
   private async findActionPoint(
     target: VerifiedBrowserElement,
     preferred?: { x: number; y: number } | null,
@@ -544,12 +661,7 @@ export class BrowserActionExecutor {
       const points = await this.actionPoints(target.handle.backendNodeId);
       const candidates = preferred ? [preferred, ...points.filter((point) => pointDistance(point, preferred) > 1)] : points;
       for (const candidate of candidates) {
-        const hit = await this.cdp.send<LocationResult>('DOM.getNodeForLocation', {
-          x: Math.round(candidate.x),
-          y: Math.round(candidate.y),
-          includeUserAgentShadowDOM: true,
-          ignorePointerEventsNone: false,
-        });
+        const hit = await this.hitTest(candidate);
         if (await this.isAcceptableHit(hit, target)) return candidate;
       }
       return null;
@@ -600,14 +712,16 @@ export class BrowserActionExecutor {
     return points;
   }
 
-  private async isAcceptableHit(hit: LocationResult, target: VerifiedBrowserElement): Promise<boolean> {
+  private async isAcceptableHit(hit: LocationResult, target: VerifiedBrowserElement, allowClickOwner = true, knownHitNode?: LiveDomNode): Promise<boolean> {
     const expectedBackendNodeId = target.handle.backendNodeId;
     if (hit.backendNodeId === expectedBackendNodeId) return true;
-    const hitNode = await this.describeHit(hit);
+    const hitNode = knownHitNode ?? await this.describeHit(hit);
     if (!hitNode) return false;
     if (!hitNode.parentId || !target.node.parentId) {
       const [hitPath = [], targetPath = []] = await this.snapshotPaths([hitNode.backendNodeId, target.handle.backendNodeId]);
-      if (hitPath.some((node) => node.backendNodeId === expectedBackendNodeId)) return true;
+      const targetIndex = hitPath.findIndex((node) => node.backendNodeId === expectedBackendNodeId);
+      if (targetIndex >= 0) return allowClickOwner || !hitPath.slice(0, targetIndex).some(isDistinctDragOwner);
+      if (!allowClickOwner) return false;
       const ownerIndex = targetPath.findIndex((node) => node.backendNodeId === hitNode.backendNodeId);
       return ownerIndex > 0 && ownerIndex <= 6 && await this.isVerifiedClickOwner(targetPath[ownerIndex]!, target);
     }
@@ -618,10 +732,13 @@ export class BrowserActionExecutor {
     const descendants = new Set<number>();
     for (let depth = 0; current && depth < 64; depth += 1) {
       if (current.backendNodeId === expectedBackendNodeId) return true;
+      if (!allowClickOwner && isDistinctDragOwner(current)) return false;
       if (!current.parentId || descendants.has(current.parentId)) break;
       descendants.add(current.parentId);
       current = (await this.cdp.send<DescribeNodeResult>('DOM.describeNode', { nodeId: current.parentId, depth: 0 })).node;
     }
+
+    if (!allowClickOwner) return false;
 
     // Labels and composite controls can expose a semantic child while a nearby
     // clickable ancestor owns hit testing. Accept only a bounded, interactive
@@ -721,6 +838,26 @@ export class BrowserActionExecutor {
   }
 }
 
+function actionForDrag(source: VerifiedBrowserElement, target: VerifiedBrowserElement, pageOrigin: string): ProposedBrowserAction & { targetName: string } {
+  if (source.handle.backendNodeId === target.handle.backendNodeId) {
+    throw new BrowserError('UNSUPPORTED_ACTION', 'Drag requires two distinct browser elements.');
+  }
+  if (source.handle.frameId !== target.handle.frameId || source.handle.frameOrigin !== target.handle.frameOrigin) {
+    throw new BrowserError('UNSUPPORTED_ACTION', 'Drag endpoints must be in the same browser frame.');
+  }
+  const consequences = [derivedConsequence(source.handle), derivedConsequence(target.handle)];
+  const sensitive = [source, target].some(({ handle, attributes }) => isSensitiveHandle(handle, attributes)
+    || isSecretNode(handle.fingerprint.role ?? '', handle.fingerprint.accessibleName ?? '', attributes));
+  return {
+    kind: 'drag',
+    origin: pageOrigin,
+    frameOrigin: source.handle.frameOrigin,
+    targetName: `${targetSummary(source.handle).slice(0, 480)} to ${targetSummary(target.handle).slice(0, 480)}`,
+    consequence: consequences.find((consequence) => consequence !== 'none') ?? 'none',
+    ...(sensitive ? { textClassification: 'secret' as const } : {}),
+  };
+}
+
 function actionFor(handle: BrowserElementHandle, kind: 'click' | 'type', consequence: BrowserConsequence, pageOrigin: string): ProposedBrowserAction {
   const action: ProposedBrowserAction = {
     kind,
@@ -813,6 +950,17 @@ function isClickableOwner(node: LiveDomNode): boolean {
     || new Set(['button', 'link', 'checkbox', 'radio', 'menuitem', 'option', 'switch', 'tab', 'treeitem']).has(role ?? '')
     || Object.prototype.hasOwnProperty.call(attributes, 'onclick')
     || Object.prototype.hasOwnProperty.call(attributes, 'tabindex');
+}
+function isDistinctDragOwner(node: LiveDomNode): boolean {
+  const attributes = flatAttributes(node.attributes);
+  const role = attributes.role?.toLowerCase() ?? '';
+  return isClickableOwner(node)
+    || /^(?:img|textarea|iframe|frame|fencedframe|object|embed)$/iu.test(node.nodeName)
+    || /^(?:textbox|searchbox|combobox|listbox|slider|spinbutton|gridcell|menuitemcheckbox|menuitemradio)$/u.test(role)
+    || attributes.draggable?.toLowerCase() === 'true'
+    || (attributes.contenteditable !== undefined && attributes.contenteditable.toLowerCase() !== 'false')
+    || isSensitiveLiveNode(attributes)
+    || isSecretNode(role, attributes['aria-label'] ?? '', attributes);
 }
 function normalizeKey(input: string): BrowserKeyStroke {
   const raw = input === ' ' ? input : input.trim();
