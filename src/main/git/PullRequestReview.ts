@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { z } from 'zod';
 import { type PullRequestReviewStatus } from '../../shared/contracts/pullRequestReview';
 import { executeGitInWorktree, githubRepositoryUrl, readGitReviewHead, validateSelectedRoot } from './GitService';
@@ -122,8 +121,7 @@ async function resolveGitHubCli(root: string): Promise<string | null> {
   return null;
 }
 
-function lookup(executable: string, owner: string, repo: string, head: string, branch: string): Promise<string> {
-  const env = getDefaultEnvironment();
+function lookup(executable: string, owner: string, repo: string, head: string, branch: string, env: NodeJS.ProcessEnv): Promise<string> {
   for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_CONFIG_DIR', 'XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR']) {
     const value = process.env[key];
     if (value !== undefined && !value.startsWith('()')) env[key] = value;
@@ -149,8 +147,10 @@ export async function readPullRequestReview(root: string, head: string, expected
     const executable = await resolveGitHubCli(root);
     if (!current()) return unavailable(head, 'head-changed');
     if (!executable) return unavailable(head, 'gh-missing');
+    const { getDefaultEnvironment } = await import('@modelcontextprotocol/sdk/client/stdio.js');
+    if (!current()) return unavailable(head, 'head-changed');
     const [owner, repo] = slug.split('/') as [string, string];
-    const response = await lookup(executable, owner, repo, head, branch).catch(() => null);
+    const response = await lookup(executable, owner, repo, head, branch, getDefaultEnvironment()).catch(() => null);
     const [end, newBranch, newSlug] = await Promise.all([readGitReviewHead(root), currentBranch(root), originRepository(root)]);
     if (end !== head || branch !== newBranch || slug !== newSlug || !current()) return unavailable(head, 'head-changed');
     if (response === null) return unavailable(head, 'auth-or-network');

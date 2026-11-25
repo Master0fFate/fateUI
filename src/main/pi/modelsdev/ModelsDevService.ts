@@ -31,6 +31,7 @@ import {
 export const MODELS_DEV_API_URL = 'https://models.dev/api.json';
 const FETCH_TIMEOUT_MS = 12_000;
 const LIVE_MODELS_TIMEOUT_MS = 8_000;
+const LIVE_OVERLAY_CONCURRENCY = 4;
 const MAX_PAYLOAD_BYTES = 24 * 1024 * 1024;
 const LIVE_MODELS_MAX_BYTES = 2 * 1024 * 1024;
 /** Crof (and similar WAFs) reject /v1/models with HTTP 403 when User-Agent is missing. */
@@ -94,23 +95,22 @@ export class ModelsDevService {
     const abortWithParent = () => controller.abort(signal?.reason);
     if (signal?.aborted) abortWithParent();
     else signal?.addEventListener('abort', abortWithParent, { once: true });
-    controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
-    let response: Awaited<ReturnType<ModelsDevFetch>>;
     try {
-      response = await this.fetchImpl(MODELS_DEV_API_URL, {
+      const response = await this.fetchImpl(MODELS_DEV_API_URL, {
         signal: controller.signal,
         headers: { accept: 'application/json' },
       });
+      if (!response.ok) throw new ModelsDevError(`models.dev responded with HTTP ${response.status}.`);
+      const body = await response.arrayBuffer();
+      if (body.byteLength > MAX_PAYLOAD_BYTES) throw new ModelsDevError('models.dev response exceeded the 24 MB safety limit.');
+      try {
+        return parseModelsDevCatalog(JSON.parse(new TextDecoder().decode(body)));
+      } catch {
+        throw new ModelsDevError('models.dev returned data that Fate UI could not parse.');
+      }
     } finally {
       clearTimeout(timer);
-    }
-    if (!response.ok) throw new ModelsDevError(`models.dev responded with HTTP ${response.status}.`);
-    const body = await response.arrayBuffer();
-    if (body.byteLength > MAX_PAYLOAD_BYTES) throw new ModelsDevError('models.dev response exceeded the 24 MB safety limit.');
-    try {
-      return parseModelsDevCatalog(JSON.parse(new TextDecoder().decode(body)));
-    } catch {
-      throw new ModelsDevError('models.dev returned data that Fate UI could not parse.');
+      signal?.removeEventListener('abort', abortWithParent);
     }
   }
 
@@ -295,28 +295,40 @@ export class ModelsDevService {
     }
     const updated: Array<{ id: string; config: GeneratedPiProviderConfig }> = [];
     const timestamp = this.now();
-    for (const id of ids) {
-      const entry = registry.providers[id]!;
-      const provider = catalog.get(id);
-      if (!provider) {
-        this.log(`models.dev no longer lists "${id}"; keeping the cached model list.`);
-        continue;
-      }
-      // Identity stays as the user added it; only the model list refreshes.
-      // Overlay GET /v1/models so ids missing from models.dev still appear.
-      const config = await this.applyLiveOpenAiOverlay(buildProviderConfig(provider, {
-        name: entry.name,
-        baseUrl: entry.baseUrl,
-        envVar: entry.envVar,
-        api: entry.api as GeneratedPiProviderConfig['api'],
-      }));
-      if (config.models.length === 0) continue;
-      try {
-        await this.store.upsertProviderConfig(config);
-        await this.store.upsertRegistryEntry({ ...entry, name: entry.name, checkedAt: timestamp, modelCount: config.models.length });
-        updated.push({ id, config });
-      } catch (error) {
-        this.log(`models.dev refresh failed for "${id}": ${error instanceof Error ? error.message : String(error)}`);
+    for (let start = 0; start < ids.length; start += LIVE_OVERLAY_CONCURRENCY) {
+      const batch = ids.slice(start, start + LIVE_OVERLAY_CONCURRENCY);
+      const prepared = batch.map(async (id) => {
+        const entry = registry.providers[id]!;
+        const provider = catalog.get(id);
+        if (!provider) return null;
+        // Identity stays as the user added it; only the model list refreshes.
+        // Overlay GET /v1/models so ids missing from models.dev still appear.
+        return this.applyLiveOpenAiOverlay(buildProviderConfig(provider, {
+          name: entry.name,
+          baseUrl: entry.baseUrl,
+          envVar: entry.envVar,
+          api: entry.api as GeneratedPiProviderConfig['api'],
+        }));
+      });
+      const results = await Promise.allSettled(prepared);
+      for (let index = 0; index < batch.length; index++) {
+        const id = batch[index]!;
+        const entry = registry.providers[id]!;
+        const result = results[index]!;
+        if (result.status === 'rejected') throw result.reason;
+        const config = result.value;
+        if (!config) {
+          this.log(`models.dev no longer lists "${id}"; keeping the cached model list.`);
+          continue;
+        }
+        if (config.models.length === 0) continue;
+        try {
+          await this.store.upsertProviderConfig(config);
+          await this.store.upsertRegistryEntry({ ...entry, name: entry.name, checkedAt: timestamp, modelCount: config.models.length });
+          updated.push({ id, config });
+        } catch (error) {
+          this.log(`models.dev refresh failed for "${id}": ${error instanceof Error ? error.message : String(error)}`);
+        }
       }
     }
     return updated;

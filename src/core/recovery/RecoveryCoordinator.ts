@@ -298,8 +298,17 @@ export class RecoveryCoordinator {
       if (!value) { value = this.checkout(root); checkoutCache.set(root, value); }
       return value;
     };
-    for (const record of latest.values()) {
-      const result = await this.reconcile(record, sources, childHealthCache);
+    const latestRecords = [...latest.values()];
+    const reconciled = new Array<RecoveredLifecycle>(latestRecords.length);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(8, latestRecords.length) }, async () => {
+      while (next < latestRecords.length) {
+        const index = next++;
+        reconciled[index] = await this.reconcile(latestRecords[index]!, sources, childHealthCache);
+      }
+    }));
+    for (const [index, record] of latestRecords.entries()) {
+      const result = reconciled[index]!;
       records.push(result);
       if (result.status === 'unknown' && (record.reference.teamId || record.reference.goalId || record.reference.taskId
         || record.reference.worktree || record.reference.requestId)) {

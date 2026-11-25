@@ -101,6 +101,7 @@ export const semanticNodeSchema = z.object({
   value: z.string().max(1_000).optional(),
   depth: z.number().int().nonnegative().max(1_000),
   disabled: z.boolean().optional(),
+  draggable: z.boolean().optional(),
   filled: z.boolean().optional(),
   box: browserRectSchema.optional(),
 }).strict();
@@ -121,7 +122,7 @@ export const browserConsequenceSchema = z.enum([
   'none', 'account', 'communication', 'destructive', 'financial', 'external-data-transfer',
 ]);
 export const browserActionKindSchema = z.enum([
-  'navigate', 'click', 'type', 'press', 'scroll', 'select', 'upload', 'download', 'submit',
+  'navigate', 'click', 'drag', 'type', 'press', 'scroll', 'select', 'upload', 'download', 'submit',
 ]);
 export const browserTextClassificationSchema = z.enum(['public', 'personal', 'secret']);
 export const proposedBrowserActionSchema = z.object({
@@ -184,7 +185,7 @@ export const browserStateSchema = z.object({
   grants: z.array(browserOriginGrantSchema).max(256),
 }).strict();
 export const browserWorkLogActionSchema = z.enum([
-  'navigate', 'snapshot', 'click', 'type', 'press', 'scroll', 'annotate', 'grant', 'revoke', 'blocked',
+  'navigate', 'snapshot', 'click', 'drag', 'type', 'press', 'scroll', 'annotate', 'grant', 'revoke', 'blocked',
 ]);
 export const browserConfirmationSchema = z.object({
   id: z.string().uuid(),

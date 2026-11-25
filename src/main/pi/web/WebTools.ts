@@ -1,8 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import { z } from 'zod';
@@ -53,8 +50,14 @@ async function cappedSearchFetch(url: string | URL, init: RequestInit | undefine
 }
 
 async function parallelSearch(sessionId: string, objective: string, queries: readonly string[], signal: AbortSignal | undefined): Promise<SearchPayload> {
+  const [{ Client }, { StreamableHTTPClientTransport }, { CallToolResultSchema }] = await Promise.all([
+    import('@modelcontextprotocol/sdk/client/index.js'),
+    import('@modelcontextprotocol/sdk/client/streamableHttp.js'),
+    import('@modelcontextprotocol/sdk/types.js'),
+  ]);
   const deadline = AbortSignal.timeout(SEARCH_TIMEOUT_MS);
   const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  requestSignal.throwIfAborted();
   const client = new Client({ name: 'fate-ui', version: '1.0.0' });
   const transport = new StreamableHTTPClientTransport(new URL(PARALLEL_SEARCH_URL), {
     reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 1_000, maxReconnectionDelay: 1_000, reconnectionDelayGrowFactor: 1 },
