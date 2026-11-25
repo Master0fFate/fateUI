@@ -11,7 +11,7 @@ export default defineConfig({
     outDir: path.resolve('dist/preload'),
     emptyOutDir: true,
     target: 'node20',
-    minify: false,
+    minify: 'oxc',
     rollupOptions: {
       external: ['electron'],
     },

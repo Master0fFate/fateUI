@@ -11,7 +11,7 @@ export default defineConfig({
     outDir: path.resolve('dist/main'),
     emptyOutDir: true,
     target: 'node22',
-    minify: false,
+    minify: 'oxc',
     rollupOptions: {
       // Chord carries native async-context identity shared by external Pi modules.
       // Do not duplicate it (or Durable's storage/context bindings) in the host bundle.

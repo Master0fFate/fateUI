@@ -13,7 +13,6 @@ import { ResizeHandle } from '../../components/ResizeHandle';
 import { IconButton } from '../../components/IconButton';
 import { SelectControl } from '../../components/SelectControl';
 import { Composer } from '../chat/Composer';
-import { ConversationTimeline } from '../chat/ConversationTimeline';
 import { ExtensionStatusRail } from '../chat/ExtensionStatusRail';
 import { DetailExpansionToggle, detailSessionKey, type DetailExpansionCommand } from '../chat/detailExpansion';
 import { useRuntimeStore } from '../../stores/runtimeStore';
@@ -25,6 +24,11 @@ import { WorkspaceActivityPulse } from './WorkspaceActivityPulse';
 import { WorkspaceBackground } from '../../background/BackgroundProvider';
 
 const TerminalPanel = lazy(() => import('../terminal/TerminalPanel').then((module) => ({ default: module.TerminalPanel })));
+const ConversationTimeline = lazy(() => import('../chat/ConversationTimeline').then((module) => ({ default: module.ConversationTimeline })));
+
+function ConversationTimelineFallback() {
+  return <section className="conversation" aria-label="Conversation timeline" aria-busy="true" />;
+}
 
 const welcomeIntents = {
   inspect: {
@@ -151,7 +155,7 @@ function BoundedWorkspace({ inspectorCollapsed, onToggleInspector }: WorkspacePr
       {snapshot.header.warnings.map((warning, index) => <span key={index}> {warning}</span>)}
     </div>}
     <div className="browser-thread-layout browser-thread-layout--idle"><div className="browser-thread-conversation">
-      <section className="welcome welcome--conversation"><GoalMaxRail /><GoalMaxTaskStrip /><ConversationTimeline />
+      <section className="welcome welcome--conversation"><GoalMaxRail /><GoalMaxTaskStrip /><Suspense fallback={<ConversationTimelineFallback />}><ConversationTimeline /></Suspense>
         <QueueControls />
         <Composer onOpenProject={() => undefined} connectionControlsMounted />
       </section>
@@ -315,7 +319,7 @@ function DesktopWorkspace({ inspectorCollapsed, onToggleInspector }: WorkspacePr
             <button className="action-card" type="button" disabled={projectPending} onClick={() => openProject('ship')}><span className="action-icon"><GitPullRequest size={19} /></span><strong>Ship a change</strong></button>
           </div>
         </>
-      ) : entryCount > 0 ? <ConversationTimeline expansionCommand={expansionCommand} /> : <div className="conversation conversation--empty" aria-hidden="true" />}
+      ) : entryCount > 0 ? <Suspense fallback={<ConversationTimelineFallback />}><ConversationTimeline expansionCommand={expansionCommand} /></Suspense> : <div className="conversation conversation--empty" aria-hidden="true" />}
       <Composer onOpenProject={() => openProject()} connectRequest={connectRequest} />
     </section>
   );

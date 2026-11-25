@@ -31,6 +31,7 @@ export interface PiBrowserToolHost {
     signal?: AbortSignal;
   }): Promise<SemanticPageSnapshot>;
   click(input: { ref: string; reason: string; sessionId: string; signal?: AbortSignal }): Promise<BrowserToolActionOutput>;
+  drag(input: { sourceRef: string; targetRef: string; reason: string; sessionId: string; signal?: AbortSignal }): Promise<BrowserToolActionOutput>;
   type(input: { ref: string; text: string; reason: string; sessionId: string; signal?: AbortSignal }): Promise<BrowserToolActionOutput>;
   press(input: { key: string; reason: string; sessionId: string; signal?: AbortSignal }): Promise<BrowserToolActionOutput>;
   scroll(input: { deltaX: number; deltaY: number; sessionId: string; signal?: AbortSignal }): Promise<BrowserToolActionOutput>;
@@ -122,6 +123,23 @@ export function createPiBrowserTools(resolveHost: BrowserToolHostResolver): Tool
       async execute(_toolCallId, params, signal, _onUpdate, context) {
         if (signal?.aborted) throw new Error('Browser click was cancelled.');
         return actionResult(await host().click({ ...params, sessionId: sessionId(context), ...(signal ? { signal } : {}) }));
+      },
+    }),
+    defineTool({
+      name: 'browser_drag',
+      label: 'Drag browser element',
+      description: 'Hold the left mouse button on a live element, move the visible virtual pointer, and release over another live element. Both refs must be visible in the same frame. Returns a fresh semantic snapshot.',
+      promptSnippet: 'Drag between two verified browser elements by semantic reference',
+      promptGuidelines: guidelines,
+      parameters: Type.Object({
+        sourceRef: Type.String({ minLength: 2, maxLength: 160, description: 'Ref of the element to drag from.' }),
+        targetRef: Type.String({ minLength: 2, maxLength: 160, description: 'Ref of the element to release over.' }),
+        reason,
+      }, { additionalProperties: false }),
+      executionMode: 'sequential',
+      async execute(_toolCallId, params, signal, _onUpdate, context) {
+        if (signal?.aborted) throw new Error('Browser drag was cancelled.');
+        return actionResult(await host().drag({ ...params, sessionId: sessionId(context), ...(signal ? { signal } : {}) }));
       },
     }),
     defineTool({
@@ -326,6 +344,7 @@ function actionResult(output: BrowserToolActionOutput) {
 
 function pastTense(kind: BrowserActionResult['kind']): string {
   if (kind === 'click') return 'Clicked';
+  if (kind === 'drag') return 'Dragged';
   if (kind === 'type') return 'Typed into';
   if (kind === 'press') return 'Pressed';
   if (kind === 'scroll') return 'Scrolled';

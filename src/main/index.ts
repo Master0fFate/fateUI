@@ -366,23 +366,35 @@ app.whenReady().then(async () => {
   const nativeConnectionRoot = path.join(process.env.FATE_GUI_DATA_DIR ? path.resolve(process.env.FATE_GUI_DATA_DIR)
     : path.join(os.homedir(), '.pi', 'fateGUI'), 'connections', 'v1');
   const targetStore = new ConnectionSelectionStore(path.join(nativeConnectionRoot, 'target.json'));
-  let selectedTarget: ConnectionSelection;
-  try { selectedTarget = await targetStore.load(); }
-  catch {
-    // Unreadable/corrupt selection is NOT proof of a local target. Explicit local selection clears this fence.
-    selectedTarget = { kind: 'remote', profileId: '00000000-0000-4000-8000-000000000003' };
-    logs.write('warn', 'connections', 'Saved desktop target unavailable; explicit target selection is required.');
-  }
-  let approvedProfiles: ConnectionProfileStore;
-  let profilesWritable = true;
   const connectionProfilesFile = process.env.FATE_DESKTOP_CONNECTION_PROFILES
     ? path.resolve(process.env.FATE_DESKTOP_CONNECTION_PROFILES) : path.join(nativeConnectionRoot, 'profiles.json');
-  try { approvedProfiles = await ConnectionProfileStore.fromFile(connectionProfilesFile); }
-  catch {
-    profilesWritable = false;
-    approvedProfiles = new ConnectionProfileStore();
-    logs.write('warn', 'connections', 'Approved desktop connection profiles unavailable.');
-  }
+  remoteOutcomes = new RemoteOutcomeStore(path.join(nativeConnectionRoot, 'outcomes.json'));
+  const outcomeStore = remoteOutcomes;
+  const [selectedTarget, profileResult, outcomeResult] = await Promise.all([
+    targetStore.load().catch((): ConnectionSelection => {
+      // Unreadable/corrupt selection is NOT proof of a local target. Explicit local selection clears this fence.
+      logs.write('warn', 'connections', 'Saved desktop target unavailable; explicit target selection is required.');
+      return { kind: 'remote', profileId: '00000000-0000-4000-8000-000000000003' };
+    }),
+    ConnectionProfileStore.fromFile(connectionProfilesFile).then(
+      (profiles) => ({ profiles, writable: true }),
+      () => {
+        logs.write('warn', 'connections', 'Approved desktop connection profiles unavailable.');
+        return { profiles: new ConnectionProfileStore(), writable: false };
+      },
+    ),
+    outcomeStore.load().then(
+      (outcomes) => ({ outcomes, available: true }),
+      () => {
+        logs.write('warn', 'connections', 'Remote command recovery state unavailable; remote mutations are disabled.');
+        return { outcomes: [] as PendingRemoteOutcome[], available: false };
+      },
+    ),
+  ]);
+  if (hostStopping) return;
+  const approvedProfiles = profileResult.profiles;
+  const profilesWritable = profileResult.writable;
+  const initialOutcomes = outcomeResult.outcomes, outcomeStorage = outcomeResult.available;
   const connectionEditor = profilesWritable ? new ConnectionProfileEditor(approvedProfiles, connectionProfilesFile, async (ownerId) => {
     const owner = BrowserWindow.getAllWindows().find((window) => !window.isDestroyed() && window.webContents.id === ownerId);
     if (!owner) throw new Error('The initiating window is unavailable.');
@@ -390,11 +402,6 @@ app.whenReady().then(async () => {
       properties: ['openFile'], filters: [{ name: 'Client credential', extensions: ['json'] }] });
     return result.canceled ? null : result.filePaths[0] ?? null;
   }) : undefined;
-  remoteOutcomes = new RemoteOutcomeStore(path.join(nativeConnectionRoot, 'outcomes.json'));
-  let initialOutcomes: PendingRemoteOutcome[] = [], outcomeStorage = true;
-  try { initialOutcomes = await remoteOutcomes.load(); }
-  catch { outcomeStorage = false; logs.write('warn', 'connections', 'Remote command recovery state unavailable; remote mutations are disabled.'); }
-  const outcomeStore = remoteOutcomes;
   connections = new DesktopConnectionRouter(approvedProfiles, { outcomeStorage, saveOutcomes: (outcomes) => outcomeStore.save(outcomes) }, {
     initialSelection: selectedTarget, initialOutcomes, persistSelection: (selection) => targetStore.save(selection),
   });
@@ -433,7 +440,8 @@ app.whenReady().then(async () => {
       notify: (change, osNotification) => { notifyAgentRun(change, osNotification && !BrowserWindow.getFocusedWindow()); } },
     google,
   });
-  core = await coreStartup;
+  const [started] = await Promise.all([coreStartup, windowState.load(), recovery.load()]);
+  core = started;
   if (hostStopping) { core.shutdownCore(); return; }
   runtime = core.runtime.asRouter();
   terminal = new TerminalService(files, runtime, settings, logs);
@@ -484,7 +492,6 @@ app.whenReady().then(async () => {
     // development bypasses only Vite's exact host and port.
     proxyBypassRules: developmentBypass ? `<-loopback>,${developmentBypass}` : '<-loopback>',
   });
-  await Promise.all([settings.load(), windowState.load()]);
   logs.write('info', 'app', `Fate UI ${app.getVersion()} started in instance slot ${instanceProfile.slot}.`);
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
     const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined;
@@ -508,7 +515,6 @@ app.whenReady().then(async () => {
       mediaTypes: ['audio'],
     })
   ));
-  await recovery.load();
   if (settings.get().computerUseElevated) {
     if (!isElevated()) {
       if (await relaunchElevated()) return;
@@ -565,7 +571,7 @@ app.whenReady().then(async () => {
   });
   voiceTarget = mainCommands.voiceTarget;
   dispatcher.setOpener(mainCommands.openProjectPath);
-  void hotkey.applySpeechSettings((await settings.load()).speech).then((status) => {
+  void hotkey.applySpeechSettings(settings.get().speech).then((status) => {
     if (status.reason) logs.write('warn', 'speech', status.reason);
   });
   if (hostStopping) return;
