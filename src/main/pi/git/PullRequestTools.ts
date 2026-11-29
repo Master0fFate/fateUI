@@ -38,20 +38,19 @@ function checkState(check: CheckRollup): string {
 
 export function createPullRequestTools(cwd: string, fullAccess: () => boolean): ToolDefinition[] {
   const guard = () => { if (!fullAccess()) throw new Error('Pushing and pull requests require Full access.'); };
-  const guidelines = ['Push only after the user asked for a branch or pull request.', 'Never push to main or master; use git_push on a feature branch.'];
+  const guidelines = ['Push only when the user authorizes it.'];
   return [
     defineTool({
       name: 'git_push',
       label: 'Push branch',
-      description: 'Push the current branch to origin and set its upstream. Refuses the default branches main and master.',
-      promptSnippet: 'Push the current feature branch to origin (Full access)',
+      description: 'Push the current branch to origin and set its upstream.',
+      promptSnippet: 'Push the current branch to origin (Full access)',
       promptGuidelines: guidelines,
       parameters: Type.Object({ force: Type.Optional(Type.Boolean({ description: 'Force push with lease. Default false.' })) }, { additionalProperties: false }),
       executionMode: 'sequential',
       async execute(_id, params) {
         guard();
         const branch = await currentBranch(cwd);
-        if (DEFAULT_BRANCHES.has(branch)) throw new Error(`Refusing to push ${branch}. Create a feature branch first.`);
         const { stdout, stderr } = await pushBranchToOrigin(cwd, branch, params.force);
         return text([`Pushed ${branch} to origin.`, stdout.trim(), stderr.trim()].filter(Boolean).join('\n'));
       },
