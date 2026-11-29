@@ -135,17 +135,20 @@ export class WorkspaceSnapshotService {
         queueContents: Boolean(state.queue?.items?.length || state.queue?.held?.length || state.queue?.recovered?.length) }, warnings,
     };
     const itemPages: SnapshotItem[][] = [[]];
+    let currentBytes = 2;
     let totalEstimate = bytes(header) + 2048;
     for (const item of items) {
       const size = bytes(item) + 2;
       let current = itemPages.at(-1)!;
       const pageHeaderBytes = itemPages.length === 1 ? bytes(header) : 0;
-      if (size + bytes(current) + pageHeaderBytes + 4096 > SNAPSHOT_PAGE_BYTES) {
+      if (size + currentBytes + pageHeaderBytes + 4096 > SNAPSHOT_PAGE_BYTES) {
         if (itemPages.length === 32) { header.omissions.history = true; break; }
         current = [];
+        currentBytes = 2;
         itemPages.push(current);
       }
       if (totalEstimate + size + 2048 > SNAPSHOT_TOTAL_BYTES) { header.omissions.history = true; break; }
+      currentBytes += size - (current.length === 0 ? 2 : 1);
       current.push(item);
       totalEstimate += size;
     }
