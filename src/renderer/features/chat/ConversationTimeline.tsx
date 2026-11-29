@@ -28,9 +28,10 @@ const MAX_FORK_POINT_TEXT = 2_000;
 const EMPTY_MESSAGE_ORDER: readonly string[] = [];
 const forkTextMatches = (messageText: string, pointText: string) => messageText.slice(0, MAX_FORK_POINT_TEXT) === pointText;
 
-export function forkEntryForMessage(messageId: string, messageOrder: readonly string[], messagesById: Record<string, { role: string; text: string }>, forkPoints: readonly { entryId: string; text: string }[] | undefined): string | null {
+const messageIndexesByOrder = new WeakMap<readonly string[], Map<string, number>>();
+
+function forkEntryAtIndex(messageIndex: number, messageOrder: readonly string[], messagesById: Record<string, { role: string; text: string }>, forkPoints: readonly { entryId: string; text: string }[] | undefined): string | null {
   if (!forkPoints?.length) return null;
-  const messageIndex = messageOrder.indexOf(messageId);
   let userMessageIndex = -1;
   for (let index = messageIndex; index >= 0; index -= 1) {
     if (messagesById[messageOrder[index] ?? '']?.role === 'user') {
@@ -66,6 +67,25 @@ export function forkEntryForMessage(messageId: string, messageOrder: readonly st
   return null;
 }
 
+export function forkEntryForMessage(messageId: string, messageOrder: readonly string[], messagesById: Record<string, { role: string; text: string }>, forkPoints: readonly { entryId: string; text: string }[] | undefined): string | null {
+  return forkEntryAtIndex(messageOrder.indexOf(messageId), messageOrder, messagesById, forkPoints);
+}
+
+function forkEntryForRow(messageId: string, messageOrder: readonly string[], messagesById: Record<string, { role: string; text: string }>, forkPoints: readonly { entryId: string; text: string }[] | undefined): string | null {
+  if (!forkPoints?.length) return null;
+  let indexes = messageIndexesByOrder.get(messageOrder);
+  if (!indexes) {
+    indexes = new Map();
+    messageIndexesByOrder.set(messageOrder, indexes);
+  }
+  let index = indexes.get(messageId);
+  if (index === undefined) {
+    index = messageOrder.indexOf(messageId);
+    indexes.set(messageId, index);
+  }
+  return forkEntryAtIndex(index, messageOrder, messagesById, forkPoints);
+}
+
 export const MessageRow = memo(function MessageRow({ messageId }: { messageId: string }) {
   const { ActionContent, MessageHeading } = useSkinComponents();
   const { message, sessionId, projectPath, streaming, streamingThisMessage, modelName, agentId, forkPoints, forkMessageOrder, forkCapable, sessionOperation } = useRuntimeStore(useShallow((state) => ({
@@ -94,7 +114,7 @@ export const MessageRow = memo(function MessageRow({ messageId }: { messageId: s
   if (!message || (message.role === 'assistant' && !message.text && !message.images?.length && !message.deferredImages)) return null;
   const isMonitorReply = message.origin === 'monitor';
   const richContent = !isMonitorReply && (message.role === 'assistant' || message.role === 'system' || Boolean(message.images?.length || message.deferredImages));
-  const forkEntryId = forkEntryForMessage(messageId, forkMessageOrder, useRuntimeStore.getState().messagesById, forkPoints);
+  const forkEntryId = forkEntryForRow(messageId, forkMessageOrder, useRuntimeStore.getState().messagesById, forkPoints);
   const canFork = Boolean(forkEntryId && forkCapable && !streaming && !sessionOperation);
   const label = isMonitorReply ? 'Monitor' : message.role === 'user' ? 'You' : message.role === 'assistant' ? agentName ?? modelName : message.role === 'system' ? 'System' : 'Tool result';
   const forkUnavailable = forking
@@ -404,6 +424,28 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
   const [scrollerElement, setScrollerElement] = useState<HTMLElement | null>(null);
   const [scrollbarMetrics, setScrollbarMetrics] = useState<ScrollbarMetrics | null>(null);
 
+  const cancelScheduledFollow = useCallback(() => {
+    if (followFrameRef.current !== null) {
+      window.cancelAnimationFrame(followFrameRef.current);
+      followFrameRef.current = null;
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!timelineSessionKey) {
+      positionedSessionRef.current = null;
+      return;
+    }
+    if (visibleOrder.length === 0 || positionedSessionRef.current === timelineSessionKey) return;
+    const virtuoso = virtuosoRef.current;
+    if (!virtuoso) return;
+    positionedSessionRef.current = timelineSessionKey;
+    // A new live conversation is already visible and follows the pinned-scroll
+    // path. Historical sessions instead open at their absolute final item.
+    pinnedToBottomRef.current = true;
+    if (hasHistoricalTimeline) virtuoso.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });
+  }, [hasHistoricalTimeline, timelineSessionKey, visibleOrder.length]);
+
   useLayoutEffect(() => {
     if (!flightDeckJump || flightDeckJump.projectPath !== projectPath || flightDeckJump.sessionId !== sessionId) return;
     const targetId = flightDeckJump.target.kind === 'message'
@@ -413,6 +455,10 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     if (!targetId) return;
     const index = displayOrder.indexOf(targetId);
     if (index >= 0) {
+      if (index < displayOrder.length - 1) {
+        pinnedToBottomRef.current = false;
+        cancelScheduledFollow();
+      }
       virtuosoRef.current?.scrollToIndex({ index, align: 'center', behavior: 'auto' });
       if (flightDeckJump.target.kind === 'tool') return;
     } else {
@@ -420,7 +466,7 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
         ? 'That tool execution is not shown in the conversation.' : 'That conversation activity is no longer kept.' });
     }
     clearFlightDeckJump(flightDeckJump.nonce);
-  }, [clearFlightDeckJump, displayOrder, flightDeckJump, projectPath, sessionId, showToast]);
+  }, [cancelScheduledFollow, clearFlightDeckJump, displayOrder, flightDeckJump, projectPath, sessionId, showToast]);
 
   const readScrollbarMetrics = useCallback(() => {
     const scroller = scrollerRef.current;
@@ -448,13 +494,6 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
       scrollbarFrameRef.current = null;
     });
   }, [refreshScrollbar]);
-
-  const cancelScheduledFollow = useCallback(() => {
-    if (followFrameRef.current !== null) {
-      window.cancelAnimationFrame(followFrameRef.current);
-      followFrameRef.current = null;
-    }
-  }, []);
 
   const markUserScrollIntent = useCallback(() => {
     // Cancel our pending frame before the browser applies manual scrolling.
@@ -507,22 +546,6 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     nextScroller?.addEventListener('touchmove', markUserScrollIntent, { passive: true });
     nextScroller?.addEventListener('keydown', markUserScrollIntent);
   }, [markUserScrollIntent, updatePinnedState]);
-
-  useLayoutEffect(() => {
-    if (!timelineSessionKey) {
-      positionedSessionRef.current = null;
-      return;
-    }
-    if (visibleOrder.length === 0 || positionedSessionRef.current === timelineSessionKey) return;
-    const virtuoso = virtuosoRef.current;
-    if (!virtuoso) return;
-    positionedSessionRef.current = timelineSessionKey;
-    // A new live conversation is already visible and follows the pinned-scroll
-    // path. Historical sessions instead open at their absolute final item.
-    if (!hasHistoricalTimeline) return;
-    pinnedToBottomRef.current = true;
-    virtuoso.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });
-  }, [hasHistoricalTimeline, timelineSessionKey, visibleOrder.length]);
 
   useLayoutEffect(() => {
     if (!scrollerElement) return;

@@ -215,22 +215,29 @@ function absorbSessionEntry(metadata: ScannedSessionMetadata, entry: JsonRecord,
   }
 }
 
-function parseMetadataLines(source: string, metadata: ScannedSessionMetadata, includeSearchText: boolean, expectHeader: boolean, discardFirstPartialLine = false): boolean {
+function parseMetadataHeader(source: string): { header: JsonRecord; end: number } | null {
+  for (let start = 0; start < source.length;) {
+    const newline = source.indexOf('\n', start);
+    const end = newline === -1 ? source.length : newline;
+    const header = parseJsonRecord(source.slice(start, end));
+    if (header) return header.type === 'session' && typeof header.id === 'string' && header.id
+      ? { header, end: newline === -1 ? end : end + 1 } : null;
+    start = end + 1;
+  }
+  return null;
+}
+
+function parseMetadataLines(source: string, metadata: ScannedSessionMetadata, includeSearchText: boolean, discardFirstPartialLine = false): void {
   const lines = source.split(/\r?\n/gu);
   if (discardFirstPartialLine) lines.shift();
-  let headerSeen = !expectHeader;
   for (const line of lines) {
     const entry = parseJsonRecord(line);
-    if (!entry) continue;
-    if (!headerSeen) {
-      if (entry.type !== 'session' || typeof entry.id !== 'string' || !entry.id) return false;
-      metadata.header = entry;
-      headerSeen = true;
-      continue;
-    }
-    absorbSessionEntry(metadata, entry, includeSearchText);
+    if (entry) absorbSessionEntry(metadata, entry, includeSearchText);
   }
-  return headerSeen;
+}
+
+function mayContainSessionInfo(source: string): boolean {
+  return source.includes('"session_info"') || source.includes('\\u');
 }
 
 async function readFileRange(handle: FileHandle, position: number, length: number): Promise<string> {
@@ -265,7 +272,7 @@ async function* scanSessionRecords(handle: FileHandle, size: number, parseLimit:
     }
   };
   const finish = (terminated: boolean) => {
-    const text = oversized ? '' : Buffer.concat(parts, length).toString('utf8');
+    const text = oversized ? '' : (parts.length === 1 ? parts[0]! : Buffer.concat(parts, length)).toString('utf8');
     const entry = oversized ? oversized.finish() : parseJsonRecord(text);
     const line = { entry, offset, length, projected: oversized !== null, blank: !entry && !oversized && !text.trim(), terminated };
     offset += length + 1;
@@ -454,21 +461,26 @@ async function readSessionMetadata(filePath: string, cwd: string, includeSearchT
     if (!sameFile(await handle.stat())) return null;
     const prefixLength = Math.min(stats.size, MAX_SESSION_METADATA_PREFIX_BYTES);
     const prefix = await readFileRange(handle, 0, prefixLength);
-    let metadata: ScannedSessionMetadata = { header: {}, firstMessage: '', messageCount: 0, searchText: '' };
-    if (!parseMetadataLines(prefix, metadata, includeSearchText, true) || !sessionProjectMatches(metadata.header.cwd, cwd)) return null;
+    const parsedHeader = parseMetadataHeader(prefix);
+    if (!parsedHeader || !sessionProjectMatches(parsedHeader.header.cwd, cwd)) return null;
+    const prefixEntries = prefix.slice(parsedHeader.end);
+    let metadata: ScannedSessionMetadata = { header: parsedHeader.header, firstMessage: '', messageCount: 0, searchText: '' };
     let sampledRecordsOmitted = false;
     let recovered: RecoveredSessionMetadata | null = null;
     const canonicalProject = resolve(cwd);
     const recoveryKey = `${process.platform === 'win32' ? canonicalProject.toLowerCase() : canonicalProject}\0${resolve(filePath)}\0${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}`;
 
+    let tail = '';
     if (stats.size > prefixLength) {
       const tailStart = Math.max(prefixLength, stats.size - MAX_SESSION_METADATA_TAIL_BYTES);
-      const tail = await readFileRange(handle, tailStart, stats.size - tailStart);
+      tail = await readFileRange(handle, tailStart, stats.size - tailStart);
       // A tail beginning immediately after a newline already starts on a valid
       // JSONL boundary. Otherwise discard its first partial record.
-      const discardFirstPartialLine = tailStart !== prefixLength || !prefix.endsWith('\n');
-      sampledRecordsOmitted = discardFirstPartialLine;
-      parseMetadataLines(tail, metadata, includeSearchText, false, discardFirstPartialLine);
+      sampledRecordsOmitted = tailStart !== prefixLength || !prefix.endsWith('\n');
+    }
+    if (!sampledRecordsOmitted || mayContainSessionInfo(prefixEntries) || mayContainSessionInfo(tail)) {
+      parseMetadataLines(prefixEntries, metadata, includeSearchText);
+      if (tail) parseMetadataLines(tail, metadata, includeSearchText, sampledRecordsOmitted);
     }
     if (sampledRecordsOmitted && (!metadata.messageCount || !metadata.firstMessage || !metadata.name)) {
       recovered = await recoveryCache.recover(recoveryKey, handle, stats.size, metadata.header, cwd);

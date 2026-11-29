@@ -90,7 +90,8 @@ export class CommandJournal {
     if (!Number.isSafeInteger(this.maxRecords) || this.maxRecords < 1 || !Number.isSafeInteger(this.maxBytes)
       || this.maxBytes < MAX_RECORD_BYTES) throw new Error('Invalid journal quota');
   }
-  private target(id: string): string { return path.join(this.options.root, `${createHash('sha256').update(id).digest('hex')}.json`); }
+  private recordName(id: string): string { return `${createHash('sha256').update(id).digest('hex')}.json`; }
+  private target(id: string): string { return path.join(this.options.root, this.recordName(id)); }
   private clockTarget(): string { return path.join(this.options.root, `clock-${createHash('sha256').update(this.epoch).digest('hex')}.json`); }
   private async advanceClock(now: number): Promise<void> {
     const target = this.clockTarget();
@@ -124,14 +125,14 @@ export class CommandJournal {
       if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EINVAL', 'EISDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
     }
   }
-  private async boundedRead(target: string): Promise<{ text: string; size: number }> {
+  private async boundedRead(target: string, getReadBuffer?: () => Buffer): Promise<{ text: string; size: number }> {
     const stat = await fs.lstat(target);
     if (!stat.isFile() || stat.size > MAX_RECORD_BYTES || stat.size < 1) throw unavailable();
     const handle = await fs.open(target, 'r');
     try {
       const live = await handle.stat();
       if (!live.isFile() || live.size > MAX_RECORD_BYTES || live.size < 1) throw unavailable();
-      const bytes = Buffer.alloc(MAX_RECORD_BYTES + 1);
+      const bytes = getReadBuffer?.() ?? Buffer.alloc(MAX_RECORD_BYTES + 1);
       const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
       if (bytesRead !== live.size) throw unavailable();
       return { text: bytes.toString('utf8', 0, bytesRead), size: bytesRead };
@@ -189,9 +190,11 @@ export class CommandJournal {
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw unavailable(); }
     if (entries.length > this.maxRecords * 2 + 64) throw unavailable();
     let count = 0, bytes = 0;
+    let buffer: Buffer | undefined;
+    const getReadBuffer = () => buffer ??= Buffer.alloc(MAX_RECORD_BYTES + 1);
     for (const name of entries) {
       if (/^clock-[a-f0-9]{64}\.json$/u.test(name)) {
-        const { text } = await this.boundedRead(path.join(this.options.root, name)).catch(() => { throw unavailable(); });
+        const { text } = await this.boundedRead(path.join(this.options.root, name), getReadBuffer).catch(() => { throw unavailable(); });
         let parsed: ReturnType<typeof clockSchema.safeParse>;
         try { parsed = clockSchema.safeParse(JSON.parse(text)); } catch { throw unavailable(); }
         if (!parsed.success || name !== `clock-${createHash('sha256').update(parsed.data.epoch).digest('hex')}.json`) throw unavailable();
@@ -205,10 +208,10 @@ export class CommandJournal {
       }
       if (!/^[a-f0-9]{64}\.json$/u.test(name)) throw unavailable();
       const target = path.join(this.options.root, name);
-      const { text, size } = await this.boundedRead(target).catch(() => { throw unavailable(); });
+      const { text, size } = await this.boundedRead(target, getReadBuffer).catch(() => { throw unavailable(); });
       let parsed: ReturnType<typeof recordSchema.safeParse>;
       try { parsed = recordSchema.safeParse(JSON.parse(text)); } catch { throw unavailable(); }
-      if (!parsed.success || path.basename(this.target(parsed.data.requestId)) !== name) throw unavailable();
+      if (!parsed.success || this.recordName(parsed.data.requestId) !== name) throw unavailable();
       if (prune && (parsed.data.state === 'settled' || parsed.data.state === 'rejected') && now - parsed.data.updatedAt > RETENTION_MS) {
         await fs.rm(target).catch(() => { throw unavailable(); });
         await this.syncDirectory().catch(() => { throw unavailable(); });

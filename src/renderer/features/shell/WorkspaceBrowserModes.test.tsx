@@ -85,7 +85,7 @@ describe('Workspace built-in browser', () => {
     expect(useUiStore.getState().browserPaneWidth).toBe(520);
   });
 
-  it('keeps the conversation mounted across browser open and close so scroll position survives', () => {
+  it('keeps the conversation mounted across browser open and close so scroll position survives', async () => {
     const setBrowserMode = vi.fn(async () => browserState({ controlLevel: 'interact' }));
     Object.defineProperty(window, 'piDesktop', {
       configurable: true,
@@ -97,7 +97,7 @@ describe('Workspace built-in browser', () => {
     }));
 
     render(<Workspace inspectorCollapsed={false} onToggleInspector={vi.fn()} />);
-    expect(screen.getByTestId('conversation-timeline')).toBeInTheDocument();
+    expect(await screen.findByTestId('conversation-timeline')).toBeInTheDocument();
     expect(timelineMounts.count).toBe(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Open browser' }));
