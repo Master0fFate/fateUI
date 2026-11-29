@@ -158,7 +158,7 @@ export class MultiProjectPiRuntime {
   private readonly requestedDefaultsByPath = new Map<string, SessionDefaults>();
   /** In-flight startup paths; never mistake one concurrent workspace for another. */
   private readonly pendingOpenPaths = new Set<string>();
-  private googleFocusRevision = 0;
+  private focusRevision = 0;
   private readonly googlePolicies = new Map<string, AgentGooglePolicy>();
   private readonly attentionByProject = new Map<string, Map<string, NonNullable<SessionSummary['attention']>>>();
   private readonly origins = new Map<string, { workspaceId: string; workspaceGeneration: number }>();
@@ -250,7 +250,7 @@ export class MultiProjectPiRuntime {
           return projectPath ? this.admissionGuards.get(projectPath)?.() === true || this.monitorPins?.(projectPath) === true : false;
         },
         onFocused: (service, projectPath) => {
-          this.googleFocusRevision += 1;
+          this.focusRevision += 1;
           this.deps.browserIntegration?.setFocusedProjectPath?.(projectPath);
           if (service && projectPath) {
             const sessionId = service.selectedSessionId;
@@ -301,6 +301,10 @@ export class MultiProjectPiRuntime {
 
   get focusedProjectPath(): string | null {
     return this.manager.focusedProjectPath;
+  }
+
+  get foregroundRevision(): number {
+    return this.focusRevision;
   }
 
   /**
@@ -625,7 +629,7 @@ export class MultiProjectPiRuntime {
     if (this.deps.agentSessionGate) service.setAgentSessionGate(this.deps.agentSessionGate);
     if (this.deps.google) service.setGoogleAccount(this.deps.google, () => {
       const targetGeneration = this.deps.googleDesktopTargetGeneration ? this.deps.googleDesktopTargetGeneration() : 0;
-      return this.getFocused() === service && targetGeneration !== null ? `${targetGeneration}:${this.googleFocusRevision}` : null;
+      return this.getFocused() === service && targetGeneration !== null ? `${targetGeneration}:${this.focusRevision}` : null;
     }, (id) => this.googlePolicies.get(id));
     service.setSessionSettledListener(() => this.deps.notifySessionSettled?.());
     if (this.deps.getDisabledModels) service.setDisabledModelsSource(this.deps.getDisabledModels);

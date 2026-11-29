@@ -53,7 +53,8 @@ export class CoreIpcAdapter {
       monitor: (input: unknown) => this.monitor(input, guard),
       monitorSession: <T>(scope: { workspaceRoot: string; sessionId: string }, work: MonitorWork<T>) => this.monitorSession(scope, work, guard),
       abort: (input: unknown) => this.abort(input, guard),
-      prompt: (input: unknown, schedule?: ScheduleMutation, localGoogleIntent?: () => boolean) => this.prompt(input, guard, schedule, localGoogleIntent),
+      prompt: (input: unknown, schedule?: ScheduleMutation, localGoogleIntent?: () => boolean, localChatWatch?: () => boolean) =>
+        this.prompt(input, guard, schedule, localGoogleIntent, localChatWatch),
       sendDirectMessage: (input: unknown, schedule?: ScheduleMutation) => this.sendDirectMessage(input, guard, schedule),
       select: (input: unknown) => this.select(input, guard),
     };
@@ -200,7 +201,7 @@ export class CoreIpcAdapter {
 
   /** The three portable mutations use one dispatcher; rich desktop-only inputs use scoped handlers. */
   private async dispatch(method: 'runtime.abort' | 'runtime.prompt' | 'session.select', input: object,
-    captured: Captured): Promise<{ result: unknown; domain: unknown }> {
+    captured: Captured, localChatWatch?: () => boolean): Promise<{ result: unknown; domain: unknown }> {
     const { identity, handle, command, authorize, live } = captured;
     const sessionId = command.expectedSessionId;
     if (!sessionId) throw changedError();
@@ -220,7 +221,7 @@ export class CoreIpcAdapter {
       },
       'runtime.prompt': async (payload) => {
         try {
-          const result = await createScopedRuntimeHandlers(handle, authorize).prompt(command, payload);
+          const result = await createScopedRuntimeHandlers(handle, authorize, undefined, false, undefined, localChatWatch).prompt(command, payload);
           const parsed = promptAcceptanceSchema.parse(result);
           domain = parsed;
           return { ...parsed, sessionId, viewRevision: handle.admission.snapshot().selectionRevision };
@@ -279,7 +280,8 @@ export class CoreIpcAdapter {
     return abortResultSchema.parse(response.domain);
   }
 
-  async prompt(input: unknown, senderGuard = this.trustedSender, schedule: ScheduleMutation = runNow, localGoogleIntent?: () => boolean) {
+  async prompt(input: unknown, senderGuard = this.trustedSender, schedule: ScheduleMutation = runNow,
+    localGoogleIntent?: () => boolean, localChatWatch?: () => boolean) {
     const parsed = promptInputSchema.parse(input);
     const localDesktop = this.hostCapabilities === desktopHostCapabilities;
     if (localDesktop && sessionMessagingCommand(parsed.text)) {
@@ -289,13 +291,14 @@ export class CoreIpcAdapter {
     return schedule(async () => {
       const captured = await this.capture(senderGuard);
       const googleIntent = localDesktop && localGoogleIntent ? () => captured.live() && localGoogleIntent() : undefined;
+      const watchIntent = localDesktop && localChatWatch ? () => captured.live() && localChatWatch() : undefined;
       if ((googleIntent?.() && captured.handle.runtime.hasForegroundGoogleWorkflow())
         || !uuidSchema.safeParse(captured.command.expectedSessionId).success || parsed.behavior !== 'prompt'
         || parsed.images || parsed.browserAnnotations || parsed.sessionReferences || parsed.learning) {
         // The portable catalog intentionally does not accept rich desktop prompt fields or a null session.
-        return createScopedRuntimeHandlers(captured.handle, captured.authorize, this.resolveReferencePath, false, googleIntent).prompt(captured.command, parsed);
+        return createScopedRuntimeHandlers(captured.handle, captured.authorize, this.resolveReferencePath, false, googleIntent, watchIntent).prompt(captured.command, parsed);
       }
-      const response = await this.dispatch('runtime.prompt', { text: parsed.text }, captured);
+      const response = await this.dispatch('runtime.prompt', { text: parsed.text }, captured, watchIntent);
       return promptAcceptanceSchema.parse(response.domain);
     });
   }

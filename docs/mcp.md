@@ -44,8 +44,16 @@ A Monitor watch uses a separate, one-shot connection to a named, enabled **local
 
 ## Watch CI from chat
 
-In a trusted desktop project, ask: “Watch this PR’s CI and tell me when it finishes.” Fate resolves the branch’s pull request and pins its current commit. You can also include a GitHub pull request or Actions run link in the request. An authenticated local `gh` CLI with access to the repository is required.
+In an idle chat in a trusted local desktop project, ask in your own words. For example: “Check what this Actions link points to, then let me know here how the run turns out.” The assistant can do a lookup first. You can also ask to be notified about the current workspace PR without supplying a link. GitHub watches require a signed-in local `gh` CLI with access to the target repository.
 
-You can also say “Hey, set up a watcher as soon as the CI passes.” The watch reports the result, including failures. Asking for a merge or a release in the same message does not schedule either action.
+The assistant calls `watch_ci` with one of these argument forms:
 
-The turn ends normally. **Run → Monitor → Watches** shows the status and lets you stop the watch. Fate reports the first confirmed failure for the pinned commit, even if other checks are still running. A success report waits for the complete set of checks. Chat watches post directly in the original chat without calling a model; if the chat is busy, the update waits until it is idle. Switching projects does not stop the watch. Watches expire after one hour and do not resume after quitting.
+- `{ "target": "current_pr" }` resolves the open PR for the checked-out branch on GitHub and verifies that its head matches the local commit.
+- `{ "target": "github_url", "url": "https://github.com/OWNER/REPO/actions/runs/123" }` pins an Actions run and its commit. GitHub PR URLs, including the PR’s `/checks` URL, pin the PR head at registration instead.
+- `{ "target": "mcp_event", "connector": "watch-demo", "eventId": "example-job", "revision": "demo-1" }` uses the exact event identity on a previously enabled local watch connector.
+
+There is no trigger phrase. Only direct requests to report back later count; quoted requests, attachments, tool results and one-time status checks are not instructions to start a watch. The assistant interprets the request, so review the confirmed target. The host permits at most one registration per direct prompt and does not grant wake-ups to queued prompts, saved agents, remote sessions or automated continuations. `watch_ci` cannot rerun CI, merge, publish, or schedule another action for when the watch completes.
+
+**Run → Monitor → Watches** shows the pinned target and lets you stop the watch. Registration confirms the watch was added, not that CI passed or that the connector already accepted its subscription. If registration fails, the assistant can correct the target and retry within the same prompt. For PRs, a confirmed failure can report before other checks finish; success requires a complete, nonempty set of checks.
+
+Notices are saved in the original chat without asking a model to write them. If the connector fails or GitHub polling exhausts its retries, the notice says the outcome could not be verified. If the chat is busy, delivery waits; a temporarily busy session file is retried without querying the source again. Stop cancels any pending notice. If delivery fails permanently, Monitor shows that the reply was not saved. Switching chats or projects does not retarget or stop a registered watch. Watches last at most one hour and do not resume after quitting.

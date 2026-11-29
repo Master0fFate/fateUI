@@ -142,7 +142,7 @@ import { TaskService } from './tasks/TaskService';
 import { createTaskTools, TASK_TOOL_NAMES } from './tasks/TaskTools';
 import { buildMonitorDashboard, type MonitorRunsSource } from './monitor/MonitorDashboard';
 import { createMonitorDashboardTool, MONITOR_DASHBOARD_TOOL_NAME } from './monitor/MonitorDashboardTool';
-import { createChatWatchTool, parseChatWatchRequest, type ChatWatchInput, type ChatWatchStarter } from './monitor/ChatWatchTool';
+import { createChatWatchTool, type ChatWatchInput, type ChatWatchStarter } from './monitor/ChatWatchTool';
 import type { MonitorDashboard, MonitorReadInput } from '../../shared/contracts/monitorDashboard';
 import { agentSessionPermission, bindAgentSessionPreset, filterAgentSessionTools, getAgentSessionPreset, presetPermission, readAgentSessionPreset, validateAgentSkills } from '../agents/AgentSessionPreset';
 import { AGENT_HOME_TOOL_NAMES, createRunInProjectTool, type AgentMessage, type AgentRunHandle, type AgentRunOutcome, type AgentRunStarter, type AgentRunTarget } from '../agents/AgentRunTool';
@@ -1442,14 +1442,11 @@ export class PiRuntimeService {
   private chatWatchStarter: ChatWatchStarter | null = null;
   private readonly chatWatchTurns = new Map<RuntimeSlot, {
     runId: string;
-    promptText: string;
-    input: ChatWatchInput;
     workspaceRoot: string;
     controller: AbortController;
-    signal: AbortSignal;
     current: () => boolean;
-    bound: boolean;
-    used: boolean;
+    phase: 'starting' | 'initial-message' | 'bound';
+    registration: 'idle' | 'pending' | 'registered';
   }>();
   private computerUse: ComputerUsePort | null = null;
   private agentRunStarter: AgentRunStarter | null = null;
@@ -1513,20 +1510,25 @@ export class PiRuntimeService {
     turn.controller.abort();
   }
 
-  private async startChatWatch(sessionId: string, signal?: AbortSignal): Promise<string> {
+  private async startChatWatch(sessionId: string, input: ChatWatchInput, signal?: AbortSignal) {
     const slot = this.findLiveSlot(sessionId);
     const turn = slot && this.chatWatchTurns.get(slot);
     const starter = this.chatWatchStarter;
     if (!starter) throw new Error('CI watching is unavailable in this session.');
-    if (!turn?.bound) throw new Error('No direct watch request was recognized for this turn. In an idle chat in a trusted desktop project, send “Watch CI on my PR”.');
+    if (turn?.phase !== 'bound') throw new Error('A watch can only start from a direct prompt in an idle, trusted local desktop chat.');
     if (!turn.current() || signal?.aborted) throw new Error('The watch request is no longer current.');
-    if (turn.used) throw new Error('This turn has already attempted to start a watch.');
-    turn.used = true;
-    const combined = signal ? AbortSignal.any([signal, turn.signal]) : turn.signal;
-    const current = () => !combined.aborted && turn.current();
-    const label = await starter({ workspaceRoot: turn.workspaceRoot, sessionId }, turn.input, current, combined);
-    if (!current()) throw new Error('The watch request is no longer current.');
-    return label;
+    if (turn.registration === 'pending') throw new Error('A watch registration is already in progress for this prompt.');
+    if (turn.registration === 'registered') throw new Error('Only one watch can be registered per direct prompt.');
+    turn.registration = 'pending';
+    const combined = AbortSignal.any([turn.controller.signal, AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]);
+    try {
+      const receipt = await starter({ workspaceRoot: turn.workspaceRoot, sessionId }, input, () => !combined.aborted && turn.current(), combined);
+      turn.registration = 'registered';
+      return receipt;
+    } catch (error) {
+      turn.registration = 'idle';
+      throw error;
+    }
   }
   setComputerUse(port: ComputerUsePort | null): void { this.computerUse = port; }
 
@@ -2488,10 +2490,10 @@ export class PiRuntimeService {
   }
 
   async prompt(input: PromptInput, skipCommandExpansion = false, preparedPrompt = false, replayedMessage?: QueuedMessageRecord,
-    assertAdmission?: () => void, localGoogleIntent?: () => boolean): Promise<PromptAcceptance> {
+    assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: () => boolean): Promise<PromptAcceptance> {
     const sessionId = this.selectedSessionId;
     const release = sessionId ? this.holdMonitorPrompt(sessionId) : undefined;
-    try { return await this.promptSelected(input, skipCommandExpansion, preparedPrompt, replayedMessage, assertAdmission, localGoogleIntent); }
+    try { return await this.promptSelected(input, skipCommandExpansion, preparedPrompt, replayedMessage, assertAdmission, localGoogleIntent, localChatWatch); }
     finally { release?.(); }
   }
 
@@ -2505,7 +2507,7 @@ export class PiRuntimeService {
   }
 
   private async promptSelected(input: PromptInput, skipCommandExpansion: boolean, preparedPrompt: boolean, replayedMessage: QueuedMessageRecord | undefined,
-    assertAdmission?: () => void, localGoogleIntent?: () => boolean): Promise<PromptAcceptance> {
+    assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: () => boolean): Promise<PromptAcceptance> {
     if (this.hostStopping) throw new Error('The core is shutting down; prompts are closed.');
     const direct = !skipCommandExpansion && !preparedPrompt && !replayedMessage;
     const googleCommand = direct && this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server'
@@ -2530,8 +2532,7 @@ export class PiRuntimeService {
     const sessionId = this.selectedSessionId;
     const hyp3rc0d3 = sessionId && !replayedMessage && HYP3RC0D3_KEYWORD.test(input.text) ? prepareHyp3rc0d3Session(sessionId) : null;
     const chatWatch = this.chatWatchStarter && this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server'
-      && !skipCommandExpansion && !preparedPrompt && !replayedMessage && !assertAdmission && input.behavior === 'prompt'
-      ? parseChatWatchRequest(input.text) : null;
+      && direct && !assertAdmission && input.behavior === 'prompt' && localChatWatch?.() ? localChatWatch : undefined;
     const selectionGeneration = this.coldSelectionGeneration;
     const foregroundRevision = this.googleForegroundRevision();
     const initialization = this.initialization;
@@ -2560,7 +2561,7 @@ export class PiRuntimeService {
       ...(workflowIntent && localGoogleIntent?.() && selectionGeneration === this.coldSelectionGeneration && this.selectedSessionId === sessionId
         && foregroundRevision === this.googleForegroundRevision() ? { localGoogleWorkflow: workflowIntent, localGoogleIntent } : {}),
       ...(chatWatch && !this.sessionHasActiveWork(this.selectedSlot!.runtime.session) && this.selectedSlot!.activeRunId === null
-        ? { chatWatch, selectionGeneration } : {}),
+        ? { chatWatch: () => chatWatch() && this.coldSelectionGeneration === selectionGeneration } : {}),
     });
   }
 
@@ -2617,7 +2618,7 @@ export class PiRuntimeService {
 
   private async promptSlot(slot: RuntimeSlot, input: PromptInput, skipCommandExpansion: boolean, preparedPrompt: boolean, replayedMessage: QueuedMessageRecord | undefined,
     options: { assertAdmission?: () => void; pinned?: boolean; hyp3rc0d3?: ReturnType<typeof prepareHyp3rc0d3Session> | null;
-      chatWatch?: ChatWatchInput; selectionGeneration?: number; googleInteractiveSelection?: number; foregroundRevision?: string;
+      chatWatch?: () => boolean; googleInteractiveSelection?: number; foregroundRevision?: string;
       googleWorkflow?: GoogleWorkflowAuthorization; googleGoalId?: string; localGoogleWorkflow?: GoogleWorkflowAuthorization; localGoogleIntent?: () => boolean }): Promise<PromptAcceptance> {
     if (this.hostStopping) throw new Error('The core is shutting down; prompts are closed.');
     const session = slot.runtime.session;
@@ -2992,18 +2993,17 @@ export class PiRuntimeService {
             if (goalWorkflow && startsRun && !queuedRecord && !streamingWhenRequested && slot.sessionTurnPhase === 'idle') {
               slot.googleWorkflowTurn = { authorization: goalWorkflow, runId, ...(goalId ? { goalId } : {}), text: promptText, bound: false };
             }
-            if (options.chatWatch && watchProject?.trusted && watchStarter && !queuedRecord && !promptStartsWithCommand
-              && slot.sessionTurnPhase === 'idle' && startsRun && !streamingWhenRequested) {
+            if (options.chatWatch?.() && watchProject?.trusted && !watchProject.agentId && !agentPreset && watchStarter
+              && !queuedRecord && !promptStartsWithCommand && slot.sessionTurnPhase === 'idle' && startsRun && !streamingWhenRequested) {
               const controller = new AbortController();
-              const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90_000)]);
               const current = (): boolean => {
-                if (signal.aborted || this.chatWatchTurns.get(slot)?.runId !== runId || this.chatWatchStarter !== watchStarter
+                if (controller.signal.aborted || this.chatWatchTurns.get(slot)?.runId !== runId || this.chatWatchStarter !== watchStarter
                   || !ownsSlot() || this.project !== watchProject || this.selectedSlot !== slot || this.replacementActive
-                  || this.coldSelectionGeneration !== options.selectionGeneration || slot.sessionGeneration !== watchGeneration
-                  || slot.activeRunId !== runId) return false;
+                  || !options.chatWatch?.() || slot.sessionGeneration !== watchGeneration || slot.activeRunId !== runId
+                  || this.goalMax.hasRunnableGoal(session.sessionId)) return false;
                 try { this.assertPermissionAdmission(slot); return true; } catch { return false; }
               };
-              this.chatWatchTurns.set(slot, { runId, promptText, input: options.chatWatch, workspaceRoot: watchProject.path, controller, signal, current, bound: false, used: false });
+              this.chatWatchTurns.set(slot, { runId, workspaceRoot: watchProject.path, controller, current, phase: 'starting', registration: 'idle' });
             }
             if (queuedRecord && !slot.acknowledgedQueueIds.has(queuedRecord.id)) {
               // The old stream ended in an SDK hook. Keep the reservation and
@@ -5803,14 +5803,16 @@ export class PiRuntimeService {
     if (this.initialization !== slot.projectGeneration || slot.disposed || generation !== slot.sessionGeneration || slot.runtime.session !== session) return;
     const watch = this.chatWatchTurns.get(slot);
     if (watch) {
-      if (!watch.current() || event.type === 'agent_end' || event.type === 'agent_settled'
-        || watch.bound && (event.type === 'agent_start' || event.type === 'turn_start')) {
+      if (!watch.current() || event.type === 'agent_end' || event.type === 'agent_settled') {
         this.clearChatWatchTurn(slot, watch.runId);
-      } else if (event.type === 'message_start' && event.message.role === 'user') {
-        const content = event.message.content;
-        const text = typeof content === 'string' ? content : content[0]?.type === 'text' ? content[0].text : undefined;
-        if (!watch.bound && text === watch.promptText) watch.bound = true;
+      } else if (event.type === 'agent_start') {
+        if (watch.phase === 'starting') watch.phase = 'initial-message';
         else this.clearChatWatchTurn(slot, watch.runId);
+      } else if (event.type === 'message_start') {
+        if (event.message.role === 'user' && watch.phase === 'initial-message') watch.phase = 'bound';
+        else if (event.message.role === 'user' || event.message.role === 'custom' || event.message.role === 'assistant' && watch.phase !== 'bound') {
+          this.clearChatWatchTurn(slot, watch.runId);
+        }
       }
     }
     const goalReport = event.type === 'message_start' && event.message.role === 'custom' && event.message.details && typeof event.message.details === 'object'
@@ -7236,7 +7238,7 @@ export class PiRuntimeService {
     }) : [])];
     tools.push(this.createRememberTool(), createCapabilitiesTool((sessionId) => this.agentCapabilities(sessionId)));
     if (this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server') {
-      tools.push(createChatWatchTool((sessionId, signal) => this.startChatWatch(sessionId, signal)));
+      tools.push(createChatWatchTool((sessionId, input, signal) => this.startChatWatch(sessionId, input, signal)));
     }
     for (const tool of tools) installToolExecutionAdmission(tool, () => {
       if (this.hostStopping) throw new Error('The core is shutting down; a live root session cannot admit retained tools.');

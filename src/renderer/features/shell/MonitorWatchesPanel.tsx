@@ -78,7 +78,7 @@ export function MonitorWatchesPanel({ api, workspaceRoot, sessionId, refresh }: 
       : !snapshot ? <p role="status" className="monitor-watches-note">Loading watches…</p>
         : snapshot.watches.length === 0 ? <div className="monitor-watches-empty">
             <strong>No watches</strong>
-            <p className="monitor-watches-note">Ask in chat: “Watch this PR’s CI and tell me when it finishes.”</p>
+            <p className="monitor-watches-note">Ask in chat to be notified about this PR, a GitHub Actions run, or a named MCP event.</p>
           </div>
           : <ul className="monitor-watch-list" aria-label="Session watches">
             {snapshot.watches.map(({ id, source, state, result, expiresAt, wakeStatus }) => {

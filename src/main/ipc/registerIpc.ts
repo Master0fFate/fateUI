@@ -1093,8 +1093,16 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
       return coreAdapter(event, core ?? monitorCore).prompt(parsed, (work) => runRuntimeMutation('changing messaging authorization', work));
     }
     const intent = () => Boolean(google && (!connections || connections.isLocal) && invocationGuards.get(event)?.());
-    return runRuntimeMutation('sending a prompt', () => core ? coreAdapter(event).prompt(parsed, undefined, intent)
-      : createRuntimeHandlers(runtime, (projectPath) => projects.prepareSessionListPath(projectPath), false, intent).prompt(parsed));
+    const documentIsCurrent = invocationGuards.get(event);
+    return runRuntimeMutation('sending a prompt', () => {
+      const owner = (core ?? monitorCore)?.runtime;
+      const foreground = owner?.foregroundRevision;
+      const target = connections?.localTargetGeneration;
+      const localChatWatch = owner && documentIsCurrent && typeof target === 'number' ? () =>
+        documentIsCurrent() && owner.foregroundRevision === foreground && connections?.localTargetGeneration === target : undefined;
+      return core ? coreAdapter(event).prompt(parsed, undefined, intent, localChatWatch)
+        : createRuntimeHandlers(runtime, (projectPath) => projects.prepareSessionListPath(projectPath), false, intent, localChatWatch).prompt(parsed);
+    });
   });
   handle(ipcChannels.runtimeOptimizePrompt, async (_event, input) => runRuntimeMutation('improving a prompt', async () => {
     const parsed = promptOptimizationInputSchema.parse(input);

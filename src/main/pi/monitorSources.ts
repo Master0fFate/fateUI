@@ -40,7 +40,7 @@ const githubPull = z.object({
 });
 const branchPulls = z.array(githubPull).max(2);
 const pullProjection = '{number, state, base: {repo: {full_name: .base.repo.full_name}}, head: {sha: .head.sha, ref: .head.ref, repo: (if .head.repo == null then null else {full_name: .head.repo.full_name} end)}}';
-const watchUrl = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(pull|actions\/runs)\/([1-9][0-9]{0,15})\/?$/u;
+const watchUrl = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(pull|actions\/runs)\/([1-9][0-9]{0,15})(\/checks)?\/?$/iu;
 const MAX_CHECK_PAGES = 10;
 const CHECKS_PER_PAGE = 100;
 const pullChecksQuery = `query FateMonitorPullChecks($owner: String!, $repo: String!, $number: Int!, $after: String) {
@@ -175,8 +175,9 @@ export async function resolveGitHubWatch(
 ): Promise<GitHubWatchSource> {
   signal.throwIfAborted();
   if (selector.url !== undefined) {
-    const [, slug = '', target, id = ''] = watchUrl.exec(selector.url) ?? [];
-    if (!monitorGitHubRepoSchema.safeParse(slug).success || !monitorGitHubIdSchema.safeParse(id).success) {
+    const [, slug = '', rawTarget, id = '', checks] = watchUrl.exec(selector.url) ?? [];
+    const target = rawTarget?.toLowerCase();
+    if ((checks && target !== 'pull') || !monitorGitHubRepoSchema.safeParse(slug).success || !monitorGitHubIdSchema.safeParse(id).success) {
       throw new Error('Supply a canonical https://github.com pull request or Actions run URL.');
     }
     if (selector.workflow !== undefined && target !== 'actions/runs') throw new Error('Supply the exact GitHub Actions run URL to watch one workflow.');
