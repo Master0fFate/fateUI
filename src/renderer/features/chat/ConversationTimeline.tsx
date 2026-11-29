@@ -28,9 +28,10 @@ const MAX_FORK_POINT_TEXT = 2_000;
 const EMPTY_MESSAGE_ORDER: readonly string[] = [];
 const forkTextMatches = (messageText: string, pointText: string) => messageText.slice(0, MAX_FORK_POINT_TEXT) === pointText;
 
-export function forkEntryForMessage(messageId: string, messageOrder: readonly string[], messagesById: Record<string, { role: string; text: string }>, forkPoints: readonly { entryId: string; text: string }[] | undefined): string | null {
+const messageIndexesByOrder = new WeakMap<readonly string[], Map<string, number>>();
+
+function forkEntryAtIndex(messageIndex: number, messageOrder: readonly string[], messagesById: Record<string, { role: string; text: string }>, forkPoints: readonly { entryId: string; text: string }[] | undefined): string | null {
   if (!forkPoints?.length) return null;
-  const messageIndex = messageOrder.indexOf(messageId);
   let userMessageIndex = -1;
   for (let index = messageIndex; index >= 0; index -= 1) {
     if (messagesById[messageOrder[index] ?? '']?.role === 'user') {
@@ -66,6 +67,25 @@ export function forkEntryForMessage(messageId: string, messageOrder: readonly st
   return null;
 }
 
+export function forkEntryForMessage(messageId: string, messageOrder: readonly string[], messagesById: Record<string, { role: string; text: string }>, forkPoints: readonly { entryId: string; text: string }[] | undefined): string | null {
+  return forkEntryAtIndex(messageOrder.indexOf(messageId), messageOrder, messagesById, forkPoints);
+}
+
+function forkEntryForRow(messageId: string, messageOrder: readonly string[], messagesById: Record<string, { role: string; text: string }>, forkPoints: readonly { entryId: string; text: string }[] | undefined): string | null {
+  if (!forkPoints?.length) return null;
+  let indexes = messageIndexesByOrder.get(messageOrder);
+  if (!indexes) {
+    indexes = new Map();
+    messageIndexesByOrder.set(messageOrder, indexes);
+  }
+  let index = indexes.get(messageId);
+  if (index === undefined) {
+    index = messageOrder.indexOf(messageId);
+    indexes.set(messageId, index);
+  }
+  return forkEntryAtIndex(index, messageOrder, messagesById, forkPoints);
+}
+
 export const MessageRow = memo(function MessageRow({ messageId }: { messageId: string }) {
   const { ActionContent, MessageHeading } = useSkinComponents();
   const { message, sessionId, projectPath, streaming, streamingThisMessage, modelName, agentId, forkPoints, forkMessageOrder, forkCapable, sessionOperation } = useRuntimeStore(useShallow((state) => ({
@@ -94,7 +114,7 @@ export const MessageRow = memo(function MessageRow({ messageId }: { messageId: s
   if (!message || (message.role === 'assistant' && !message.text && !message.images?.length && !message.deferredImages)) return null;
   const isMonitorReply = message.origin === 'monitor';
   const richContent = !isMonitorReply && (message.role === 'assistant' || message.role === 'system' || Boolean(message.images?.length || message.deferredImages));
-  const forkEntryId = forkEntryForMessage(messageId, forkMessageOrder, useRuntimeStore.getState().messagesById, forkPoints);
+  const forkEntryId = forkEntryForRow(messageId, forkMessageOrder, useRuntimeStore.getState().messagesById, forkPoints);
   const canFork = Boolean(forkEntryId && forkCapable && !streaming && !sessionOperation);
   const label = isMonitorReply ? 'Monitor' : message.role === 'user' ? 'You' : message.role === 'assistant' ? agentName ?? modelName : message.role === 'system' ? 'System' : 'Tool result';
   const forkUnavailable = forking

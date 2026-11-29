@@ -294,6 +294,7 @@ function gitAttributeTokens(line: string): string[] {
     if (escaped || closedAt < 0) throw new Error('Git attributes contain malformed pattern quoting.');
     remainder = trimmed.slice(closedAt + 1);
   } else {
+    if (!trimmed.includes('filter=')) return [];
     const separator = trimmed.search(/\s/u);
     pattern = separator < 0 ? trimmed : trimmed.slice(0, separator);
     remainder = separator < 0 ? '' : trimmed.slice(separator);
@@ -308,6 +309,7 @@ function addFilterDriver(driver: string, drivers: Set<string>): void {
 }
 
 function collectFilterDrivers(content: string, drivers: Set<string>): void {
+  if (!content.includes('filter=') && !content.includes('"')) return;
   for (const line of content.split(/\r?\n/u)) {
     for (const token of gitAttributeTokens(line).slice(1)) {
       if (token.startsWith('filter=')) addFilterDriver(token.slice('filter='.length), drivers);

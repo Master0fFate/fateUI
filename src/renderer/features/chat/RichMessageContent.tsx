@@ -354,7 +354,7 @@ function CodeBlock({ child }: { child: ReactElement<{ className?: string; childr
   );
 }
 
-const IntelligentAnswer = lazy(() => import('./intelligent-ui/IntelligentAnswer').then((module) => ({ default: module.IntelligentAnswer })));
+const IntelligentAnswer = memo(lazy(() => import('./intelligent-ui/IntelligentAnswer').then((module) => ({ default: module.IntelligentAnswer }))));
 
 class IntelligentAnswerBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
@@ -382,8 +382,8 @@ function MermaidAwarePre({ children, node }: { children?: ReactNode } & ExtraPro
     if (context.enabled && child.props.className?.split(' ').includes('language-openui')) {
       const offset = node?.position?.start.offset ?? 0;
       const end = node?.position?.end.offset ?? context.text.length;
-      const block = context.text.slice(offset, end);
-      const open = context.isStreaming && end >= context.text.length && !/(?:^|\n)[ \t]*(?:`{3,}|~{3,})[ \t]*$/u.test(block);
+      const open = context.isStreaming && end >= context.text.length
+        && !/(?:^|\n)[ \t]*(?:`{3,}|~{3,})[ \t]*$/u.test(context.text.slice(offset, end));
       const stateKey = context.stateKey ? JSON.stringify([context.stateKey, offset]) : undefined;
       return <IntelligentAnswerBoundary key={stateKey}><Suspense fallback={<div role="status">Loading interactive answer…</div>}><IntelligentAnswer source={String(child.props.children ?? '').replace(/\n$/, '')} isStreaming={open} {...(stateKey ? { stateKey } : {})} {...(context.onFollowUp ? { onFollowUp: context.onFollowUp } : {})} /></Suspense></IntelligentAnswerBoundary>;
     }
@@ -435,18 +435,15 @@ function MarkdownImage({ src, alt }: { src?: string | undefined; alt?: string | 
 
 const markdownPlugins = [remarkGfm, remarkAgentMentions];
 const markdownComponents = { a: AgentMentionLink, img: MarkdownImage, pre: MermaidAwarePre };
+const MarkdownBody = memo(ReactMarkdown);
 
 export const AssistantMarkdown = memo(function AssistantMarkdown({ text, images = [], interpretOpenUI = false, allowMedia = true, isStreaming = false, stateKey, onFollowUp }: { text: string; images?: RuntimeImage[] | undefined; interpretOpenUI?: boolean | undefined; allowMedia?: boolean | undefined; isStreaming?: boolean | undefined; stateKey?: string | undefined; onFollowUp?: ((text: string) => void) | undefined }) {
   return (
     <div className="markdown-content">
       <MarkdownContext.Provider value={{ enabled: interpretOpenUI, allowMedia, text, isStreaming, stateKey, onFollowUp }}>
-      <ReactMarkdown
-        remarkPlugins={markdownPlugins}
-        urlTransform={safeMarkdownUrl}
-        components={markdownComponents}
-      >
-        {text}
-      </ReactMarkdown>
+        <MarkdownBody remarkPlugins={markdownPlugins} urlTransform={safeMarkdownUrl} components={markdownComponents}>
+          {text}
+        </MarkdownBody>
       </MarkdownContext.Provider>
       {allowMedia && images.length > 0 ? <div className="chat-image-grid"><MessageImages images={images} /></div> : null}
     </div>
