@@ -44,7 +44,7 @@ describe('GoalMax repository', () => {
     expect(restored.taskPlanCaptured).toBe(true);
   });
 
-  it('does not backfill taskPlanCaptured for unplanned v2 snapshots', () => {
+  it('restores unplanned v2 snapshots without marking a task plan captured', () => {
     const unplanned = state();
     unplanned.criteria = [
       { id: 'c1', title: 'Plan the execution', description: 'Decompose the objective', required: true, status: 'pending', evidenceIds: [], ownerNodeIds: [], updatedAt: 10 },
@@ -52,7 +52,7 @@ describe('GoalMax repository', () => {
     ];
     const { taskPlanCaptured: _flag, ...withoutFlag } = unplanned;
     const restored = migrateGoalMaxSnapshot(withoutFlag);
-    expect(restored.taskPlanCaptured).toBeUndefined();
+    expect(restored.taskPlanCaptured).toBe(false);
   });
 
   it('atomically round-trips snapshots and enforces revision compare-and-swap', async () => {

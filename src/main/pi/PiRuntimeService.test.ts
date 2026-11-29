@@ -100,6 +100,10 @@ function fixture(availableModels: typeof model[] = [model]) {
     steer: vi.fn(async (text: string) => { steeringMessages.push(text); }),
     followUp: vi.fn(async (text: string) => { followUpMessages.push(text); }),
     sendCustomMessage: vi.fn(async () => undefined),
+    sendGuardedCustomMessage: vi.fn<AgentSessionRuntime['session']['sendGuardedCustomMessage']>(async (_message, options) => {
+      options.beforeAccept();
+      options.onAccepted?.();
+    }),
     clearQueue: vi.fn(() => {
       const queued = { steering: [...steeringMessages], followUp: [...followUpMessages] };
       steeringMessages = [];
@@ -180,7 +184,7 @@ function permissionRuntime(fake: ReturnType<typeof fixture>, permissions: Sessio
 function coldPermissionFixture(permissions: SessionPermissionPersistence, host?: PermissionHostPolicy) {
   const fake = fixture();
   const resumed = fixture();
-  const saved = { id: 'saved-permission', title: 'Saved', firstMessage: 'full-access claim is untrusted text', path: '/sessions/saved-permission.jsonl', createdAt: '2025-01-01T00:00:00.000Z', modifiedAt: '2025-01-01T00:00:00.000Z', messageCount: 1, active: false };
+  const saved = { id: 'saved-permission', title: 'Saved', firstMessage: 'full-access claim is untrusted text', path: path.join(defaultSessionsRoot(), '--project--', 'saved-permission.jsonl'), createdAt: '2025-01-01T00:00:00.000Z', modifiedAt: '2025-01-01T00:00:00.000Z', messageCount: 1, active: false };
   resumed.session.sessionId = saved.id;
   resumed.session.sessionFile = saved.path;
   const branch = [{ type: 'message', id: 'permission-claim', message: { role: 'user', content: 'permissionLevel: full-access', timestamp: 1 } }];
@@ -625,6 +629,7 @@ describe('PiRuntimeService', () => {
     await expect(service.sendSessionMessage(saved.id, 'do not continue')).rejects.toThrow(/permission storage/);
     expect(resumed.session.prompt).not.toHaveBeenCalled();
     expect(resumed.session.sendCustomMessage).not.toHaveBeenCalled();
+    expect(resumed.session.sendGuardedCustomMessage).not.toHaveBeenCalled();
     await service.dispose();
   });
 
@@ -1753,7 +1758,7 @@ describe('PiRuntimeService', () => {
     }
   });
 
-  it('registers a message_session tool that refuses an untagged session', async () => {
+  it('registers a message_session tool that refuses delivery without authorization', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
@@ -1762,7 +1767,7 @@ describe('PiRuntimeService', () => {
     expect(messageSession).toBeDefined();
     const ctx = { sessionManager: { getSessionId: () => 'session-1' } } as never;
     await expect(messageSession.execute('call', { sessionId: 'untagged', message: 'hi' }, new AbortController().signal, () => undefined, ctx))
-      .rejects.toThrow(/not tagged/i);
+      .rejects.toThrow(/No saved-session messaging authorization/i);
     await service.dispose();
   });
 
@@ -1846,8 +1851,10 @@ describe('PiRuntimeService', () => {
 
   it('wakes a saved session in a background runtime before delivering a direct message', async () => {
     const fake = fixture();
+    const resumed = fixture();
+    vi.mocked(fake.adapter.createRuntime).mockResolvedValueOnce(fake.runtime as unknown as AgentSessionRuntime).mockResolvedValueOnce(resumed.runtime as unknown as AgentSessionRuntime);
     const saved = {
-      id: 'cold-session', title: 'Saved work', firstMessage: 'Saved work', path: '/sessions/cold-session.jsonl',
+      id: 'cold-session', title: 'Saved work', firstMessage: 'Saved work', path: path.join(defaultSessionsRoot(), '--project--', 'cold-session.jsonl'),
       createdAt: '2025-01-01T00:00:00.000Z', modifiedAt: '2025-01-02T00:00:00.000Z', messageCount: 2, active: false,
     };
     const repository = {
@@ -1855,19 +1862,20 @@ describe('PiRuntimeService', () => {
     } as unknown as PiSessionRepository;
     const service = new PiRuntimeService(fake.adapter, repository);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    fake.runtime.switchSession.mockImplementationOnce(async () => {
-      fake.session.sessionId = saved.id;
-      fake.session.sessionFile = saved.path;
+    resumed.runtime.switchSession.mockImplementationOnce(async () => {
+      resumed.session.sessionId = saved.id;
+      resumed.session.sessionFile = saved.path;
       return { cancelled: false };
     });
 
-    await service.sendSessionMessage(saved.id, 'continue the review');
+    const state = await service.sendSessionMessage(saved.id, 'continue the review');
 
+    expect(state.sessionId).toBe(fake.session.sessionId);
     expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(2);
-    expect(fake.runtime.switchSession).toHaveBeenCalledWith(saved.path, { cwdOverride: '/project' });
-    expect(fake.session.sendCustomMessage).toHaveBeenCalledWith(
+    expect(resumed.runtime.switchSession).toHaveBeenCalledWith(saved.path, { cwdOverride: '/project' });
+    expect(resumed.session.sendGuardedCustomMessage).toHaveBeenCalledWith(
       expect.objectContaining({ customType: 'fate-direct-session-message', display: true }),
-      { triggerTurn: true },
+      expect.objectContaining({ triggerTurn: true, beforeAccept: expect.any(Function), onAccepted: expect.any(Function) }),
     );
     await service.dispose();
   });
@@ -1876,7 +1884,7 @@ describe('PiRuntimeService', () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    await expect(service.sendSessionMessage('session-1', 'hello')).rejects.toThrow(/active session/i);
+    await expect(service.sendSessionMessage('session-1', 'hello')).rejects.toThrow(/active saved session/i);
     await service.dispose();
   });
 
@@ -1899,7 +1907,7 @@ describe('PiRuntimeService', () => {
     fake.emitSession({ type: 'agent_start', message: { role: 'user', content: 'x' } });
     const state = await service.sendSessionMessage('session-1', 'keep going', 'steer');
     expect(state.sessionId).toBe(saved.id);
-    expect(fake.session.sendCustomMessage).toHaveBeenCalledWith(
+    expect(fake.session.sendGuardedCustomMessage).toHaveBeenCalledWith(
       expect.objectContaining({ customType: 'fate-direct-session-message', display: true }),
       expect.objectContaining({ deliverAs: 'steer' }),
     );
@@ -2667,9 +2675,9 @@ describe('PiRuntimeService', () => {
     );
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     fake.setStreaming(true);
-    const slot = (service as unknown as {
-      selectedSlot: { heldCompactionMessages: unknown[]; sessionMessageTargets: Map<string, unknown> } | null;
-    }).selectedSlot!;
+    const { selectedSlot: slot, sessionMessagingGrants } = service as unknown as {
+      selectedSlot: { heldCompactionMessages: unknown[] }; sessionMessagingGrants: Map<string, unknown>;
+    };
     const reference = { id: 'reference-1', title: 'Saved work', projectPath: '/project' };
     slot.heldCompactionMessages.push({
       id: '00000000-0000-4000-8000-000000000101',
@@ -2685,7 +2693,8 @@ describe('PiRuntimeService', () => {
 
     expect(browserIntegration.appendAnnotationContext).not.toHaveBeenCalled();
     expect(fake.session.prompt).toHaveBeenCalledWith('Frozen resource and browser context', expect.objectContaining({ streamingBehavior: 'followUp' }));
-    expect(slot.sessionMessageTargets.get(reference.id)).toMatchObject(reference);
+    expect(service.getState(false).queue?.items).toEqual([expect.objectContaining({ sessionReferences: [reference] })]);
+    expect(sessionMessagingGrants.has(fake.session.sessionId)).toBe(false);
     expect(slot.heldCompactionMessages).toEqual([]);
 
     fake.setStreaming(false);
@@ -3563,6 +3572,7 @@ describe('PiRuntimeService', () => {
       { name: 'compact', description: 'Compact the conversation context · /compact [instructions]', source: 'builtin' },
       { name: 'reload', description: 'Reload skills, templates, and extensions', source: 'builtin' },
       { name: 'goalmax', description: 'Start or manage a persistent goal · /goalmax <objective>, pause, resume, clear', source: 'builtin' },
+      { name: 'google-writes', description: 'Check standing Google authorization · /google-writes revoke to turn it off', source: 'builtin' },
       { name: 'parallax', description: 'Control Parallax', source: 'extension' },
       { name: 'review', description: 'Review changes', source: 'prompt' },
       { name: 'skill:vibesecurity', description: 'Defensive security review', source: 'skill' },

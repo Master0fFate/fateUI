@@ -1049,8 +1049,9 @@ describe('AgentTeamCoordinator vertical slice', () => {
   it('does not let legacy message-count values block agent results', async () => {
     let releasePrompt!: () => void;
     promptBarrier = new Promise<void>((resolve) => { releasePrompt = resolve; });
+    const root = rootSession();
     const coordinator = new AgentTeamCoordinator({
-      resolveRoot: () => ({ projectPath: dataRoot, session: rootSession(), permissionLevel: 'read-only' }),
+      resolveRoot: () => ({ projectPath: dataRoot, session: root, permissionLevel: 'read-only' }),
       getAgentWorkspacePolicy: () => ({ preferredMode: 'shared' as const, strict: false }), emit: () => undefined,
       persist: () => undefined,
     }, dataRoot);
@@ -1101,8 +1102,9 @@ describe('AgentTeamCoordinator vertical slice', () => {
     let releasePrompt: () => void = () => undefined;
     promptBarrier = new Promise<void>((resolve) => { releasePrompt = resolve; });
     const sendRootMessage = vi.fn(async () => undefined);
+    const root = rootSession();
     const coordinator = new AgentTeamCoordinator({
-      resolveRoot: () => ({ projectPath: dataRoot, session: rootSession(), permissionLevel: 'read-only' }),
+      resolveRoot: () => ({ projectPath: dataRoot, session: root, permissionLevel: 'read-only' }),
       getAgentWorkspacePolicy: () => ({ preferredMode: 'shared' as const, strict: false }), sendRootMessage,
       emit: () => undefined,
       persist: () => undefined,
@@ -1462,8 +1464,9 @@ describe('AgentTeamCoordinator vertical slice', () => {
       }
     };
     const sendRootMessage = vi.fn(async (): Promise<void> => undefined);
+    const root = rootSession();
     const coordinator = new AgentTeamCoordinator({
-      resolveRoot: () => ({ projectPath: dataRoot, session: rootSession(), permissionLevel: 'full-access' }),
+      resolveRoot: () => ({ projectPath: dataRoot, session: root, permissionLevel: 'full-access' }),
       getAgentWorkspacePolicy: () => ({ preferredMode: 'shared' as const, strict: false }), sendRootMessage,
       emit: () => undefined,
       persist: () => undefined,
@@ -1502,8 +1505,9 @@ describe('AgentTeamCoordinator vertical slice', () => {
     };
     const sendRootMessage = vi.fn(async (): Promise<void> => undefined);
     sendRootMessage.mockImplementationOnce(() => oldDelivery);
+    const root = rootSession();
     const coordinator = new AgentTeamCoordinator({
-      resolveRoot: () => ({ projectPath: dataRoot, session: rootSession(), permissionLevel: 'full-access' }),
+      resolveRoot: () => ({ projectPath: dataRoot, session: root, permissionLevel: 'full-access' }),
       getAgentWorkspacePolicy: () => ({ preferredMode: 'shared' as const, strict: false }), sendRootMessage,
       emit: () => undefined,
       persist: () => undefined,

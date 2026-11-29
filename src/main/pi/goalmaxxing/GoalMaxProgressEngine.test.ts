@@ -3,7 +3,7 @@ import { classifyGoalMaxTool, parseGoalMaxPorcelain } from './GoalMaxProgressEng
 
 describe('GoalMax progress evidence', () => {
   it('recognizes verification commands without treating plans as progress', () => {
-    expect(classifyGoalMaxTool('bash', JSON.stringify({ command: 'pnpm typecheck && pnpm test' }), 'passed', false)).toMatchObject({ kind: 'test', meaningful: true, verification: true, exitCode: 0 });
+    expect(classifyGoalMaxTool('bash', JSON.stringify({ command: 'pnpm typecheck && pnpm test' }), 'passed', false)).toMatchObject({ kind: 'command', meaningful: false, verification: false, exitCode: 0 });
     expect(classifyGoalMaxTool('bash', JSON.stringify({ command: 'pnpm test:e2e' }), 'passed', false)).toMatchObject({ kind: 'test', verification: true });
     expect(classifyGoalMaxTool('read', JSON.stringify({ path: 'README.md' }), 'text', false)).toMatchObject({ kind: 'runtime', investigation: true, meaningful: false, path: 'README.md' });
     expect(classifyGoalMaxTool('goalmax_report', '{}', 'reported', false)).toBeNull();

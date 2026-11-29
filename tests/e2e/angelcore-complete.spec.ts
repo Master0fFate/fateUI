@@ -342,8 +342,10 @@ test('v2 pack fonts, embedded image, density styles and user font overrides surv
     await restored.getByRole('button', { name: 'Collapse sidebar' }).hover();
     await expect(restored.getByRole('tooltip')).toHaveCSS('border-radius', '4px');
     await restored.mouse.move(500, 400);
-    await restored.getByRole('button', { name: /Open project/ }).first().click();
-    await restored.evaluate(() => window.piDesktop.createTask({ title: 'Hover task detail', detail: 'Native title tooltip detail' }));
+    await restored.evaluate(async () => {
+      await window.piDesktop.selectProject();
+      await window.piDesktop.createTask({ title: 'Hover task detail', detail: 'Native title tooltip detail' });
+    });
     await restored.locator('.goalmax-task-strip-copy strong').hover();
     await expect(restored.locator('.skin-native-tooltip')).toContainText('Native title tooltip detail');
     await expect(restored.locator('.skin-native-tooltip')).toHaveCSS('border-radius', '4px');

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { AgentSessionEvent, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import {
   GOALMAX_MAX_ASSIGNMENTS,
@@ -163,6 +164,7 @@ export class GoalMaxCoordinator {
   private readonly mutationQueues = new Map<string, Promise<void>>();
   private readonly toolStarts = new Map<string, Map<string, ToolStart>>();
   private readonly observationBuffers = new Map<string, ObservationBuffer>();
+  private readonly observationFlushes = new Map<string, Promise<void>>();
   private readonly turnMarkers = new Map<string, TurnMarker>();
   private readonly verificationRuns = new Map<string, Promise<void>>();
   private readonly userInputEpochs = new Map<string, number>();
@@ -1198,7 +1200,7 @@ export class GoalMaxCoordinator {
         : goal.executionState === 'running-children' || goal.executionState === 'waiting'
           ? 'idle'
           : goal.executionState;
-    if (stableAssignments(goal.childAssignments) === stableAssignments(previewAssignments)
+    if (isDeepStrictEqual(goal.childAssignments, previewAssignments)
       && incomingFingerprints.every((fingerprint) => retainedFingerprints.has(fingerprint))
       && goal.executionState === previewExecutionState) return;
 
@@ -1797,11 +1799,25 @@ export class GoalMaxCoordinator {
   private async flushObservations(sessionId: string): Promise<void> {
     const goal = this.stateForSession(sessionId);
     if (!goal) return;
+    const inFlight = this.observationFlushes.get(goal.id);
+    if (inFlight) {
+      await inFlight;
+      if (this.stateForSession(sessionId)?.id !== goal.id) return;
+      return this.flushObservations(sessionId);
+    }
     const buffer = this.observationBuffers.get(goal.id);
     if (!buffer) {
       await this.mutationQueues.get(goalKey(goal.projectPath, sessionId));
       return;
     }
+    const flush = this.persistObservations(goal, buffer);
+    this.observationFlushes.set(goal.id, flush);
+    try { await flush; }
+    finally { this.observationFlushes.delete(goal.id); }
+  }
+
+  private async persistObservations(goal: GoalMaxState, buffer: ObservationBuffer): Promise<void> {
+    const { sessionId } = goal;
     clearTimeout(buffer.timer);
     this.observationBuffers.delete(goal.id);
     const items = buffer.items.slice(-MAX_BUFFERED_OBSERVATIONS);
@@ -2156,6 +2172,10 @@ function isVerificationEvidence(evidence: GoalMaxEvidence): boolean {
 function sameVerificationScope(failedCommand: string | undefined, passingCommand: string | undefined): boolean {
   if (!failedCommand || !passingCommand) return false;
   if (failedCommand === passingCommand) return true;
+  const plainCheck = (command: string) => /^[A-Za-z0-9_.:/ \t-]+$/u.test(command)
+    && goalMaxCommandKind(command) !== 'command';
+  if (plainCheck(failedCommand) && plainCheck(passingCommand)
+    && failedCommand.trim().replace(/[ \t]+/gu, ' ') === passingCommand.trim().replace(/[ \t]+/gu, ' ')) return true;
   const failed = inlinePythonCheckScope(failedCommand);
   const passing = inlinePythonCheckScope(passingCommand);
   return Boolean(failed && passing && failed.surrounding === passing.surrounding
@@ -2352,9 +2372,9 @@ function assignmentFromChild(goal: GoalMaxState, child: GoalMaxRuntimeChild): Go
     goalId: goal.id,
     nodeId: child.nodeId,
     ...(child.teamId ? { teamId: child.teamId } : {}),
-    label: redactGoalMaxDiagnostic(child.label),
+    label: redactGoalMaxDiagnostic(child.label).slice(0, 160).trim(),
     lane: inferLane(child.objective),
-    objective: redactGoalMaxDiagnostic(child.objective),
+    objective: redactGoalMaxDiagnostic(child.objective).slice(0, 4_000).trim(),
     criterionIds: previous?.criterionIds.length ? previous.criterionIds : inferChildCriterionIds(goal, child.objective),
     status: child.status,
     requestedModel: child.requestedModel,
@@ -2414,10 +2434,6 @@ function inferLane(objective: string): GoalMaxChildAssignment['lane'] {
   if (/\bdoc|readme\b/u.test(value)) return 'documentation';
   if (/\bimplement|build|edit|write\b/u.test(value)) return 'implementation';
   return 'general';
-}
-
-function stableAssignments(assignments: GoalMaxChildAssignment[]): string {
-  return JSON.stringify(assignments.map(({ id: _id, ...assignment }) => assignment));
 }
 
 function evidenceSupportsCriterion(evidence: GoalMaxEvidence): boolean {

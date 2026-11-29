@@ -27,7 +27,7 @@ async function isolatedRoot() {
 }
 
 describe('real SDK root permission fencing (no provider requests)', () => {
-  it('preserves structured host denial details and synchronous shell refusal on retained tools', async () => {
+  it('preserves structured host denial details on retained write and shell tools', async () => {
     const root = await isolatedRoot();
     const service = new PiRuntimeService();
     try {
@@ -42,10 +42,9 @@ describe('real SDK root permission fencing (no provider requests)', () => {
       service.setExecutionAdmissionGuard(() => { throw new PiDesktopError(denial); });
       const expected = { ...denial, message: `Tool execution authority is unavailable. ${denial.message}` };
       await expect(write.execute('denied-write', { path: target, content: 'not allowed' })).rejects.toMatchObject({ normalized: expected });
-      let thrown: unknown;
-      try { bash.execute('denied-bash', { command: 'echo must-not-execute' }); } catch (error) { thrown = error; }
-      expect(thrown).toBeInstanceOf(PiDesktopError);
-      expect(thrown).toMatchObject({ normalized: expected });
+      const deniedBash = bash.execute('denied-bash', { command: 'echo must-not-execute' });
+      await expect(deniedBash).rejects.toBeInstanceOf(PiDesktopError);
+      await expect(deniedBash).rejects.toMatchObject({ normalized: expected });
       expect(await fs.readFile(target, 'utf8')).toBe('unchanged');
     } finally { await service.dispose(); }
   });
@@ -72,7 +71,7 @@ describe('real SDK root permission fencing (no provider requests)', () => {
       await fs.writeFile(target, 'unchanged');
       await service.setPermissionLevel('read-only');
       await expect(write!.execute('stale-write', { path: target, content: 'not allowed' })).rejects.toThrow(/authority|read.only/i);
-      expect(() => bash!.execute('stale-bash', { command: 'echo must-not-execute' })).toThrow(/authority|shell/i);
+      await expect(bash!.execute('stale-bash', { command: 'echo must-not-execute' })).rejects.toThrow(/authority|shell/i);
       expect(await fs.readFile(target, 'utf8')).toBe('unchanged');
       expect(session.getActiveToolNames()).not.toContain('write');
       expect(session.getActiveToolNames()).not.toContain('bash');
@@ -106,7 +105,7 @@ describe('real SDK root permission fencing (no provider requests)', () => {
         expect(write).toBeDefined();
         expect(bash).toBeDefined(); // Names are staged, but effective authority is not.
         await expect(write!.execute('staged-write', { path: target, content: 'not allowed' })).rejects.toThrow(/authority|project|read.only/i);
-        expect(() => bash!.execute('staged-bash', { command: 'echo must-not-execute' })).toThrow(/authority|shell/i);
+        await expect(bash!.execute('staged-bash', { command: 'echo must-not-execute' })).rejects.toThrow(/authority|shell/i);
         expect(await fs.readFile(target, 'utf8')).toBe('unchanged');
       } finally { release(); await change; }
       expect(service.getState(false).permissionLevel).toBe('full-access');
@@ -138,7 +137,7 @@ describe('real SDK root permission fencing (no provider requests)', () => {
       const target = path.join(firstProject, 'sentinel.txt');
       await fs.writeFile(target, 'unchanged');
       await expect(write!.execute('stale-write', { path: target, content: 'not allowed' })).rejects.toThrow(/authority|read.only/i);
-      expect(() => bash!.execute('stale-bash', { command: 'echo must-not-execute' })).toThrow(/authority|shell/i);
+      await expect(bash!.execute('stale-bash', { command: 'echo must-not-execute' })).rejects.toThrow(/authority|shell/i);
       expect(await fs.readFile(target, 'utf8')).toBe('unchanged');
     } finally { await Promise.all([first.dispose(), second.dispose()]); }
   });
@@ -175,7 +174,7 @@ describe('real SDK root permission fencing (no provider requests)', () => {
       const target = path.join(firstProject, 'sentinel.txt');
       await fs.writeFile(target, 'unchanged');
       await expect(write!.execute('stale-write', { path: target, content: 'not allowed' })).rejects.toThrow(/authority|read.only/i);
-      expect(() => bash!.execute('stale-bash', { command: 'echo must-not-execute' })).toThrow(/authority|shell/i);
+      await expect(bash!.execute('stale-bash', { command: 'echo must-not-execute' })).rejects.toThrow(/authority|shell/i);
       expect(await fs.readFile(target, 'utf8')).toBe('unchanged');
     } finally {
       release();

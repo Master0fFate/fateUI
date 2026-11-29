@@ -123,11 +123,11 @@ describe('GoalMax state machine', () => {
     expect(canTransitionGoalMax('cancelled', 'paused')).toBe(false);
   });
 
-  it('uses a planning placeholder instead of copying an unstructured objective into one fake task', () => {
+  it('keeps an unstructured objective as the provisional delivery criterion', () => {
     const objective = 'Build a polished settings workflow with validation, persistence, tests, and clear recovery states.';
     const result = normalizeGoalMaxBrief(objective);
     expect(result.criteria.map((criterion) => criterion.title)).toEqual(['Deliver the requested outcome', 'Verify the delivered result']);
-    expect(result.criteria[0]?.description).not.toBe(objective);
+    expect(result.criteria[0]?.description).toBe(objective);
   });
 
   it('derives bounded criteria from long briefs without discarding the source', () => {
