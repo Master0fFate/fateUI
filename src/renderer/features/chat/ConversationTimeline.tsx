@@ -424,6 +424,13 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
   const [scrollerElement, setScrollerElement] = useState<HTMLElement | null>(null);
   const [scrollbarMetrics, setScrollbarMetrics] = useState<ScrollbarMetrics | null>(null);
 
+  const cancelScheduledFollow = useCallback(() => {
+    if (followFrameRef.current !== null) {
+      window.cancelAnimationFrame(followFrameRef.current);
+      followFrameRef.current = null;
+    }
+  }, []);
+
   useLayoutEffect(() => {
     if (!flightDeckJump || flightDeckJump.projectPath !== projectPath || flightDeckJump.sessionId !== sessionId) return;
     const targetId = flightDeckJump.target.kind === 'message'
@@ -433,6 +440,10 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     if (!targetId) return;
     const index = displayOrder.indexOf(targetId);
     if (index >= 0) {
+      if (index < displayOrder.length - 1) {
+        pinnedToBottomRef.current = false;
+        cancelScheduledFollow();
+      }
       virtuosoRef.current?.scrollToIndex({ index, align: 'center', behavior: 'auto' });
       if (flightDeckJump.target.kind === 'tool') return;
     } else {
@@ -440,7 +451,7 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
         ? 'That tool execution is not shown in the conversation.' : 'That conversation activity is no longer kept.' });
     }
     clearFlightDeckJump(flightDeckJump.nonce);
-  }, [clearFlightDeckJump, displayOrder, flightDeckJump, projectPath, sessionId, showToast]);
+  }, [cancelScheduledFollow, clearFlightDeckJump, displayOrder, flightDeckJump, projectPath, sessionId, showToast]);
 
   const readScrollbarMetrics = useCallback(() => {
     const scroller = scrollerRef.current;
@@ -468,13 +479,6 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
       scrollbarFrameRef.current = null;
     });
   }, [refreshScrollbar]);
-
-  const cancelScheduledFollow = useCallback(() => {
-    if (followFrameRef.current !== null) {
-      window.cancelAnimationFrame(followFrameRef.current);
-      followFrameRef.current = null;
-    }
-  }, []);
 
   const markUserScrollIntent = useCallback(() => {
     // Cancel our pending frame before the browser applies manual scrolling.
