@@ -1,3 +1,5 @@
+/.agents/
+/Advancements_Temp/
 node_modules/
 dist/
 release/
