@@ -27,7 +27,6 @@ This directory holds the focused guides referenced by the [project README](../RE
 - [Native workflow uncertainty review](v2/native-workflow-review.md)
 - [Independent Linux host service](v2/remote-host-service.md)
 - [Node companion package](../build/server-package/README.md) and [source verification](v2/verification.md)
-- Historical only: [M5 Linux handoff](v2/M5-linux-handoff.md), [Windows verification prompt](v2/M5-Windows-verification-prompt.md), and [M5 preparation receipts](v2/M5-linux-preparation.md). Their old branches and gate statements are superseded by the current candidate guide.
 
 ## By audience
 

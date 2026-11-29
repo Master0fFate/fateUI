@@ -18,7 +18,7 @@ The combined presentation increment passed 61 focused tests, full TypeScript che
 
 The tip of `main` carries the stable version **2.3.0** (V2.3.0 - Hyper). Installed stable copies read `PRODVER` from `main` for their update check. While a later beta is in testing, the tip of `main` goes back to the stable version, as it did for `v2.0.0-beta`, `v2.0.1-beta` and `v2.2.0-beta`. `main` is the only branch; the earlier V2, verification and backup branches were merged or deleted, and the tag `archive/main-before-m4` keeps the old backup commits. Use exact published commits when comparing evidence.
 
-The [M5 Linux handoff](M5-linux-handoff.md), [Windows prompt](M5-Windows-verification-prompt.md), and [preparation record](M5-linux-preparation.md) preserve historical source bindings, counts and artifact receipts. Their commands, branch names, limits and acceptance statements are not current instructions. Missing older unpublished source has not been recovered and contributes no current acceptance evidence.
+Historical M5 preparation does not establish current acceptance. Missing older unpublished source has not been recovered and contributes no current acceptance evidence.
 
 ## Pi 1.0 and Durable rollout
 
