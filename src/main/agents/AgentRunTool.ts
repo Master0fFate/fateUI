@@ -1,14 +1,15 @@
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import type { AgentPermission } from '../../shared/contracts/agents';
+import type { GoogleWorkflowAuthorization } from '../google/GoogleWorkflow';
 import { CAPABILITIES_TOOL_NAME } from './AgentCapabilities';
 
 export const AGENT_HOME_TOOL_NAMES: ReadonlySet<string> = new Set(['run_in_project', CAPABILITIES_TOOL_NAME]);
 export interface ProjectRunRequest { project: string; request: string; mode: 'turn' | 'goal' }
 export type ProjectRunStarter = (sessionId: string, input: ProjectRunRequest) => Promise<string>;
-export interface AgentHomeContext { agentId: string; permission: AgentPermission; model: { provider: string; id: string } | null }
+export interface AgentHomeContext { agentId: string; permission: AgentPermission; model: { provider: string; id: string } | null; googleWorkflow?: GoogleWorkflowAuthorization }
 export type AgentRunStarter = (home: AgentHomeContext, input: ProjectRunRequest) => Promise<string>;
-export interface AgentRunTarget { sessionPath: string; sessionId: string; request: string; mode: 'turn' | 'goal'; permission: AgentPermission; timeLimitMs: number }
+export interface AgentRunTarget { sessionPath: string; sessionId: string; request: string; mode: 'turn' | 'goal'; permission: AgentPermission; timeLimitMs: number | null; googleWorkflow?: GoogleWorkflowAuthorization }
 export interface AgentRunOutcome { failed: boolean; summary: string; error: string | null }
 export interface AgentRunHandle { sessionId: string; settled: Promise<AgentRunOutcome>; abort(): Promise<void> }
 export interface AgentMessage { customType: 'fate-agent-run-result' | 'fate-agent-routine' | 'fate-agent-watch'; text: string; details: Record<string, unknown> }

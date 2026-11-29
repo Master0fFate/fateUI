@@ -214,7 +214,7 @@ export class DefinitionJournal {
     }
   }
 
-  async save(id: string, expected: Pick<DefinitionSnapshot, 'revision' | 'digest'> | null, draft: DefinitionDraft): Promise<DefinitionSnapshot> {
+  async save(id: string, expected: Pick<DefinitionSnapshot, 'revision' | 'digest'> | null, draft: DefinitionDraft, onPublished?: () => void): Promise<DefinitionSnapshot> {
     const directory = await this.directory(id);
     const lock = path.join(directory, 'writer.lock');
     // No age-based lock stealing: a sleeping writer may still own its transaction.
@@ -242,6 +242,7 @@ export class DefinitionJournal {
       try { await handle.writeFile(JSON.stringify({ ...next, file })); await handle.sync(); } finally { await handle.close(); }
       // Only the managed head is replaced. An external editor's old Markdown bytes remain intact.
       await retryWhileBusy(() => fs.rename(pending, path.join(directory, 'head.json')));
+      onPublished?.();
       if (process.platform !== 'win32') {
         const parent = await fs.open(directory, 'r');
         try { await parent.sync(); } finally { await parent.close(); }

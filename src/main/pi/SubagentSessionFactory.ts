@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   type AgentSession,
   type InlineExtension,
@@ -32,6 +34,9 @@ const SUBAGENT_TOOL_NAMES = ['subagent', 'subagent_start', 'subagent_manage', 's
 
 export interface ChildSessionInput {
   projectPath: string;
+  goalRootSessionId?: string;
+  observeGoalWorkspace?: () => boolean;
+  captureReadOnlyBash?: (id: string, command: string) => Promise<(() => Promise<void>) | undefined>;
   /** Current host/provider authority; synchronous so no gap is introduced at request dispatch. */
   assertExecutionAdmission?: () => void;
   /** Settings are inherited from the approved parent checkout, never from a newly checked-out base ref. */
@@ -163,20 +168,24 @@ export function installChildExecutionAdmission(session: AgentSession, assertAdmi
 
 export async function createSdkChildSession(input: ChildSessionInput): Promise<AgentSession> {
   input.assertExecutionAdmission?.();
-  const settingsManager = isolatedSettingsManager(input.settingsProjectPath ?? input.projectPath, input.agentDir);
+  const agentDir = input.agentDir || getAgentDir();
+  const settingsManager = isolatedSettingsManager(input.settingsProjectPath ?? input.projectPath, agentDir);
+  const separateCheckout = input.settingsProjectPath !== undefined && input.settingsProjectPath !== input.projectPath;
+  const isolatedContext = input.serverProfile === true || separateCheckout;
+  const globalSystemPrompt = isolatedContext && (!input.serverProfile || input.agentDir) ? resolve(agentDir, 'SYSTEM.md') : '';
   const selectedNames = input.selectedSkills.map((skill) => skill.name);
-  const appendSystemPrompt = [
+  const literalAppendSystemPrompt = [
     INTELLIGENT_UI_PROMPT,
     ...(input.profileSystemPrompt ? [input.profileSystemPrompt] : []),
     ...(input.instructions ? [input.instructions] : []),
     ...input.selectedSkills.flatMap((skill) => skill.content ? [`<pi-skill name="${skill.name}">\n${skill.content}\n</pi-skill>`] : []),
     subagentChildBoundary(input.role, input.agentName, input.permissionLevel, input.toolNames, input.teamIdentity),
     `Your assigned checkout is ${input.projectPath}.`,
-    ...(input.settingsProjectPath && input.settingsProjectPath !== input.projectPath ? ['This checkout is separate from the root project. Report your changes to the parent for explicit checkpointing and integration; do not modify the original checkout. Full-access shell commands are not sandboxed by a worktree.'] : []),
+    ...(separateCheckout ? ['This checkout is separate from the root project. Report your changes to the parent for explicit checkpointing and integration; do not modify the original checkout. Full-access shell commands are not sandboxed by a worktree.'] : []),
   ];
   const services = await createAgentSessionServices({
     cwd: input.projectPath,
-    ...(input.agentDir ? { agentDir: input.agentDir } : {}),
+    agentDir,
     modelRuntime: input.modelRuntime,
     settingsManager,
     resourceLoaderOptions: {
@@ -186,9 +195,11 @@ export async function createSdkChildSession(input: ChildSessionInput): Promise<A
       noPromptTemplates: true,
       // Server children inherit only host-bound resources, never context files
       // from ancestors above their canonical checkout/project root.
-      noContextFiles: input.serverProfile === true || input.settingsProjectPath !== undefined && input.settingsProjectPath !== input.projectPath,
+      noContextFiles: isolatedContext,
+      ...(isolatedContext ? { systemPrompt: globalSystemPrompt && existsSync(globalSystemPrompt) ? globalSystemPrompt : '' } : {}),
       ...(input.extensionFactories ? { extensionFactories: input.extensionFactories } : {}),
-      appendSystemPrompt,
+      appendSystemPrompt: [],
+      appendSystemPromptOverride: () => [...literalAppendSystemPrompt],
       skillsOverride: (base) => ({
         ...base,
         skills: filterSkillsForChild(input.approvedSkills ?? base.skills, input.skillMode, selectedNames),
@@ -209,6 +220,7 @@ export async function createSdkChildSession(input: ChildSessionInput): Promise<A
   };
   const access: ProjectToolAccess = {
     ...(input.assertExecutionAdmission ? { assertExecutionAdmission: input.assertExecutionAdmission } : {}),
+    ...(input.observeGoalWorkspace ? { observeGoalWorkspace: input.observeGoalWorkspace } : {}),
     get fullAccess() { return currentPermission() === 'full-access'; },
     get permissionLevel() { return currentPermission(); },
   };
@@ -223,6 +235,16 @@ export async function createSdkChildSession(input: ChildSessionInput): Promise<A
     ],
     { searchTools: true, ...(input.agentDir ? { imageAgentDir: input.agentDir } : {}), ...(input.attestationSink ? { attestations: input.attestationSink } : {}), ...(input.getImageGenerationSettings ? { getImageGenerationSettings: input.getImageGenerationSettings } : {}) },
   );
+  const bash = confinedTools.find((tool) => tool.name === 'bash');
+  if (bash && input.captureReadOnlyBash) {
+    const execute = bash.execute;
+    bash.execute = (async (...args: Parameters<typeof execute>) => {
+      const command = (args[1] as { command?: unknown }).command;
+      const finish = typeof command === 'string' ? await input.captureReadOnlyBash?.(args[0], command) : undefined;
+      try { return await Reflect.apply(execute, bash, args); }
+      finally { await finish?.(); }
+    }) as typeof bash.execute;
+  }
   if (input.sessionFile) assertSessionFitsInMemory(input.sessionFile);
   const sessionManager = input.sessionFile
     ? SessionManager.open(input.sessionFile, input.sessionDirectory, input.projectPath)

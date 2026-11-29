@@ -1,0 +1,28 @@
+diff --git a/dist/agent.d.ts b/dist/agent.d.ts
+index 0147d05..d8452df 100644
+--- a/dist/agent.d.ts
++++ b/dist/agent.d.ts
+@@ -95,6 +95,7 @@ export declare class Agent {
+     get followUpMode(): QueueMode;
+     /** Queue a message to be injected after the current assistant turn finishes. */
+     steer(message: AgentMessage): void;
++    removeSteeringMessages(messages: ReadonlySet<AgentMessage>): AgentMessage[];
+     /** Queue a message to run only after the agent would otherwise stop. */
+     followUp(message: AgentMessage): void;
+     /** Remove all queued steering messages. */
+diff --git a/dist/agent.js b/dist/agent.js
+index e34d91a..15503df 100644
+--- a/dist/agent.js
++++ b/dist/agent.js
+@@ -187,6 +187,11 @@ export class Agent {
+     steer(message) {
+         this.steeringQueue.enqueue(message);
+     }
++    removeSteeringMessages(messages) {
++        const queued = this.steeringQueue.messages;
++        this.steeringQueue.messages = queued.filter((message) => !messages.has(message));
++        return queued.filter((message) => messages.has(message));
++    }
+     /** Queue a message to run only after the agent would otherwise stop. */
+     followUp(message) {
+         this.followUpQueue.enqueue(message);

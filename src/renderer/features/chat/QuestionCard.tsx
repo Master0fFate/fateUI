@@ -120,6 +120,7 @@ function CurrentQuestion({ questionnaire, onAnswer, onBack }: QuestionCardProps)
       </div>
       <div id={bodyId} hidden={collapsed}>
         <h3 className="question-card-question" id={headingId} ref={heading} tabIndex={-1}>{questionnaire.question}</h3>
+        {questionnaire.preview && <pre className="question-card-action-preview" tabIndex={0} aria-label="Action to approve">{questionnaire.preview}</pre>}
         <div className="question-card-options">
           {questionnaire.options.map((option, index) => (
             <button className="question-card-option" type="button" key={index} aria-pressed={option.label === selected} disabled={busy} onClick={() => answer(option.label, 'option')}>

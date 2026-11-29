@@ -11,7 +11,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { ArrowRight, ArrowUp, AtSign, ChevronDown, ChevronRight, ChevronUp, CornerUpLeft, FileText, FolderOpen, GitFork, Globe2, Hash, History, ImagePlus, LoaderCircle, MessageSquarePlus, Mic, Paperclip, Pencil, Plug, Shield, ShieldCheck, Sparkles, Square, Target, Trash2, TriangleAlert, X, Zap } from 'lucide-react';
 import { type ChangeEvent, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { BrowserAnnotation, FileEntry, PromptInput, QueueMutationInput, SpeechStreamUpdate } from '../../../shared/contracts/ipc';
+import { sessionMessagingCommand, type BrowserAnnotation, type FileEntry, type PromptInput, type QueueMutationInput, type SpeechStreamUpdate } from '../../../shared/contracts/ipc';
 import { readSessionReference, type SessionReferenceAttachment } from '../../../shared/sessionReferences';
 import { subagentDisplayName, subagentHandle } from '../../../shared/subagentIdentity';
 import { AppTooltip } from '../../components/AppTooltip';
@@ -713,6 +713,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     status: state.runtime.status,
     project: state.runtime.project,
     sessionId: state.runtime.sessionId,
+    googleWriteScope: state.runtime.googleWriteScope,
     sessions: state.runtime.sessions,
     streaming: state.runtime.streaming,
     activeSessionRunning: state.runtime.activeSessionRunning,
@@ -791,7 +792,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const childWorkActive = runtime.childWorkActive;
   const goalCancelable = Boolean(activeGoal && activeGoal.status !== 'completed' && activeGoal.status !== 'cancelled');
   const hasPendingPrompt = Boolean(draft.trim() || images.length > 0 || browserAnnotationIds.length > 0 || sessionReferences.length > 0);
-  const liveAgentMessageTarget = liveAgentTarget !== null && liveAgentTarget.kind !== 'session';
+  const liveAgentMessageTarget = liveAgentTarget !== null;
   const sendButtonStops = !liveAgentMessageTarget && !hasPendingPrompt && (activeSessionRunning || goalCancelable || childWorkActive);
   const canFork = Boolean(runtime.sessionCapabilities?.fork && forkPoint && !activeSessionRunning && !runtime.sessionOperation);
   const branchLocked = sessionStarted || Boolean(forkPoint) || !connected || activeSessionRunning || Boolean(runtime.sessionOperation);
@@ -1355,7 +1356,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     if (alreadyCancelling) return;
     if (!getFateApiOptional() || typeof getFateApiOptional()?.abort !== 'function') return;
     try {
-      await getFateApi().abort();
+      await getFateApi().abort({ optimizationOnly: true });
     } catch {
       // Send still proceeds. Main also cancels leftover improvement on prompt().
     }
@@ -1400,8 +1401,9 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       updateDraft('');
       return;
     }
-    const reloadWithoutAuth = runtimeNow.status === 'auth-required' && /^\/reload$/iu.test(text);
-    if (!text || runtimeNow.status !== 'ready' && !reloadWithoutAuth || submittingRef.current || !getFateApiOptional()) return;
+    const googleCommand = /^\/google-writes(?:\s+(revoke|allow-workflow))?$/iu.exec(text);
+    const commandWithoutAuth = runtimeNow.status === 'auth-required' && (/^\/reload$/iu.test(text) || googleCommand);
+    if (!text || runtimeNow.status !== 'ready' && !commandWithoutAuth || submittingRef.current || !getFateApiOptional()) return;
     submittingRef.current = true;
     if (mounted.current) {
       setSubmitting(true);
@@ -1437,6 +1439,34 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       }
     };
     try {
+      if (googleCommand) {
+        if (voiceAttempt.current) return;
+        const desktop = getDesktopApiOptional();
+        const { googleWriteScope: scope, project, sessionId } = runtime;
+        if (!desktop?.controlGoogleWrites || !scope || !project || !sessionId || scope !== runtimeNow.googleWriteScope
+          || originDraftKey !== activeSessionDraftKey || originDraftKey !== activeDraftKey.current) {
+          throw new Error('Open the intended local desktop chat before using /google-writes. No Google authorization was changed.');
+        }
+        if (submittedImages.length || submittedBrowserAnnotationIds.length || submittedSessionReferences.length
+          || useLearningStore.getState().turns[learningDraftKey(project.path, sessionId)]?.pins.length) {
+          throw new Error('Send /google-writes without attachments or selected learning.');
+        }
+        const command = googleCommand[1]?.toLowerCase();
+        const action = command === 'revoke' || command === 'allow-workflow' ? command : 'status';
+        const result = await desktop.controlGoogleWrites({ action, scope, projectPath: project.path, sessionId });
+        const current = useRuntimeStore.getState().runtime;
+        if (current.project?.path === project.path && current.sessionId === sessionId && getDesktopConnectionState()?.kind !== 'remote') {
+          const direct = result.account ? ` Direct chat authorization is also on for ${result.account}.` : '';
+          const expiry = result.workflow?.expiresAt;
+          const duration = expiry == null ? 'with no time limit while this chat retains authority' : `until ${new Date(expiry).toLocaleString()}`;
+          showToast({ kind: 'info', title: 'Google writes', message: result.workflow
+            ? `Workflow authorization is on for ${result.workflow.account} ${duration}.${direct} Use /google-writes revoke to turn it off.`
+            : result.account ? `Standing authorization is on for ${result.account} in this chat. Use /google-writes revoke to turn it off.`
+              : action === 'revoke' ? 'Google write authorization is off in this chat.' : 'No standing Google write authorization in this chat.' });
+        }
+        clearSubmittedDraft();
+        return;
+      }
       if (optimizingPromptRef.current) await flushPromptOptimizationForSend();
       if (voiceAttempt.current) return;
       const goalCommand = parseGoalMaxCommand(text);
@@ -1484,9 +1514,16 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       const promptSessionReferences = submittedSessionReferences.map(({ id, title, projectPath }) => ({ id, title, projectPath }));
       const learningKey = learningDraftKey(runtimeNow.project?.path, runtimeNow.sessionId);
       const learning = useLearningStore.getState().turns[learningKey];
+      const messaging = sessionMessagingCommand(text);
+      const messagingSource = messaging && runtimeNow.project?.path && runtimeNow.sessionId
+        ? { projectPath: runtimeNow.project.path, sessionId: runtimeNow.sessionId } : undefined;
+      if (messaging && (!messagingSource || !getDesktopApiOptional() || getDesktopConnectionState()?.kind === 'remote')) {
+        throw new Error('Select the sender in the local desktop before changing messaging authorization.');
+      }
       const acceptance = await getFateApi().prompt({
         text,
         behavior,
+        ...(messagingSource ? { messagingSource } : {}),
         ...(promptImages.length ? { images: promptImages } : {}),
         ...(browserAnnotationRefs.length ? { browserAnnotations: browserAnnotationRefs } : {}),
         ...(promptSessionReferences.length ? { sessionReferences: promptSessionReferences } : {}),
@@ -1570,7 +1607,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     const after = editorDraft.slice(mentionContext.end);
     const mention = `${mentionContext.symbol}${agent.handle}`;
     const trailingSpace = after.length === 0 || !/^\s/u.test(after) ? ' ' : '';
-    const insertion = `${mention}${trailingSpace}`;
+    const insertion = agent.kind === 'session' ? '' : `${mention}${trailingSpace}`;
     const nextDraft = `${before}${insertion}${after}`;
     const nextCaret = before.length + insertion.length;
     pendingDraftSelection.current = {
@@ -1583,14 +1620,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     };
     updateDraft(nextDraft);
     setCaretPosition(nextCaret);
-    if (agent.kind === 'session') {
-      const session = attachableSessions.find((candidate) => candidate.id === agent.id);
-      if (session) updateSessionReferences((current) => [...current, session]);
-      setLiveAgentTarget(null);
-    } else {
-      setLiveAgentTarget(agent);
-      setLiveAgentDelivery(agent.active ? 'steer' : 'queue');
-    }
+    setLiveAgentTarget(agent);
+    setLiveAgentDelivery(agent.active && agent.kind !== 'session' ? 'steer' : 'queue');
     setMentionDismissed(true);
   };
 
@@ -1610,8 +1641,14 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const sendLiveAgentMessage = async () => {
     if (voiceStateRef.current !== 'idle') return;
     const target = liveAgentTarget;
+    const originDraftKey = activeDraftKey.current;
+    const submittedDraftRevision = draftRevision.current;
     const message = draftRef.current.trim();
     if (!target || !message || liveAgentBusy || !getFateApiOptional()) return;
+    if (target.kind === 'session' && (images.length || browserAnnotationIds.length || sessionReferences.length)) {
+      setComposerError('Direct saved-session messages can only send text. Remove attachments, or clear the message target to send them here.');
+      return;
+    }
     const steerActiveTurn = target.active && liveAgentDelivery === 'steer';
     const maximum = target.kind === 'team-node' ? 32_768 : target.active ? 20_000 : 200_000;
     if (new TextEncoder().encode(message).byteLength > maximum) {
@@ -1625,7 +1662,15 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       if (optimizingPromptRef.current) await flushPromptOptimizationForSend();
       if (voiceAttempt.current) return;
       let state;
-      if (target.kind === 'team-node') {
+      if (target.kind === 'session') {
+        const api = getFateApiOptional();
+        const current = useRuntimeStore.getState().runtime;
+        if (activeDraftKey.current !== originDraftKey || current.project?.path !== origin.project?.path || current.sessionId !== origin.sessionId) {
+          throw new Error('The originating conversation changed. No message was sent.');
+        }
+        if (!getDesktopApiOptional() || !api || typeof api.sendSessionMessage !== 'function') throw new Error('Direct saved-session messages require the local desktop.');
+        state = await api.sendSessionMessage({ sessionId: target.id, text: message, behavior: steerActiveTurn ? 'steer' : 'followUp' });
+      } else if (target.kind === 'team-node') {
         if (typeof getFateApiOptional()?.controlAgentTeam !== 'function') throw new Error('Restart Fate UI to message Agent Team sessions.');
         state = await getFateApi().controlAgentTeam({
           action: steerActiveTurn ? 'message' : 'followUp',
@@ -1648,39 +1693,16 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       const selectionIsOrigin = current.sessionId === origin.sessionId && current.project?.path === origin.project?.path;
       const resultIsCurrent = current.sessionId === state.sessionId && current.project?.path === state.project?.path;
       if (selectionIsOrigin || resultIsCurrent) useRuntimeStore.getState().setRuntime(state);
-      updateDraft('');
-      setLiveAgentTarget(null);
+      if (originDraftKey !== null && sessionDrafts.current.get(originDraftKey)?.textRevision === submittedDraftRevision) {
+        updateDraftForKey(originDraftKey, '');
+      }
+      if (mounted.current && activeDraftKey.current === originDraftKey) setLiveAgentTarget((current) => current === target ? null : current);
       showToast({ kind: 'success', title: 'Message delivered', message: `Sent to @${target.handle}${steerActiveTurn ? ' in its active turn.' : '.'}` });
     } catch (error) {
-      if (mounted.current) setComposerError(error instanceof Error ? error.message : 'The live agent message could not be delivered.');
+      if (mounted.current && activeDraftKey.current === originDraftKey) setComposerError(error instanceof Error ? error.message : 'The live agent message could not be delivered.');
     } finally {
       if (mounted.current) setLiveAgentBusy(false);
     }
-  };
-
-  const selectSessionTarget = (session: (typeof attachableSessions)[number]) => {
-    const handle = sessionMentionHandle(session.title, session.id);
-    const caret = Math.max(0, Math.min(editorDraft.length, caretPosition));
-    const before = editorDraft.slice(0, caret);
-    const after = editorDraft.slice(caret);
-    const prefix = before && !/\s$/u.test(before) ? ' ' : '';
-    const suffix = after.length === 0 || !/^\s/u.test(after) ? ' ' : '';
-    const insertion = `${prefix}~${handle}${suffix}`;
-    const nextDraft = `${before}${insertion}${after}`;
-    const nextCaret = before.length + insertion.length;
-    pendingDraftSelection.current = {
-      key: activeDraftKey.current,
-      text: nextDraft,
-      start: nextCaret,
-      end: nextCaret,
-      scrollTop: Math.max(0, textarea.current?.scrollTop ?? 0),
-      focus: true,
-    };
-    updateDraft(nextDraft);
-    setCaretPosition(nextCaret);
-    updateSessionReferences((current) => [...current, session]);
-    setLiveAgentTarget(null);
-    setAttachMenuOpen(false);
   };
 
   const attachSessionReference = (reference: SessionReferenceAttachment) => {
@@ -1722,7 +1744,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       event.preventDefault();
       return;
     }
-    if (event.key === 'Enter' && shouldSend && liveAgentTarget && liveAgentTarget.kind !== 'session') {
+    if (event.key === 'Enter' && shouldSend && liveAgentTarget) {
       event.preventDefault();
       void sendLiveAgentMessage();
       return;
@@ -2353,7 +2375,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     if (!optimizingPromptRef.current || !getFateApiOptional() || typeof getFateApiOptional()?.abort !== 'function') return;
     promptOptimizationCancelled.current = true;
     try {
-      await getFateApi().abort();
+      await getFateApi().abort({ optimizationOnly: true });
     } catch (error) {
       promptOptimizationCancelled.current = false;
       if (mounted.current) setComposerError(error instanceof Error ? error.message : 'Prompt improvement could not be cancelled.');
@@ -2808,11 +2830,11 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             onKeyDown={resizeComposerWithKeyboard}
           />
         </AppTooltip>
-        {liveAgentTarget && liveAgentTarget.kind !== 'session' && (
+        {liveAgentTarget && (
           <div className="composer-live-agent-target" role="status" aria-label={`Live message target: @${liveAgentTarget.handle}`}>
             <MessageSquarePlus size={14} aria-hidden="true" />
             <span><strong>Message @{liveAgentTarget.handle}</strong><small>{liveAgentTarget.displayName} · {liveAgentTarget.active ? 'active session' : 'ready session'}</small></span>
-            {liveAgentTarget.kind === 'team-node' && liveAgentTarget.active ? (
+            {liveAgentTarget.kind !== 'subagent' && liveAgentTarget.active ? (
               <button type="button" className="composer-live-agent-delivery" aria-label={`Delivery: ${liveAgentDelivery === 'steer' ? 'Steer active turn' : 'Queue after active turn'}`} onClick={() => setLiveAgentDelivery((current) => current === 'steer' ? 'queue' : 'steer')}>
                 {liveAgentDelivery === 'steer' ? 'Steer' : 'Queue'}
               </button>
@@ -2880,9 +2902,9 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                   <Popover.Content className="composer-tools-popover" role="dialog" aria-label="Composer tools" side="top" align="start" sideOffset={9} collisionPadding={12}>
                     <div className="composer-tools-list">
                       <details className="composer-saved-session-menu">
-                        <summary><MessageSquarePlus size={14} aria-hidden="true" /><span className="icon-label">Message saved session</span></summary>
+                        <summary title="Attach read-only context. Use /session-messaging once or allow with attachments to authorize the agent, or type ~ to send directly."><MessageSquarePlus size={14} aria-hidden="true" /><span className="icon-label">Reference saved session</span></summary>
                         <div role="group" aria-label="Saved sessions">
-                          {attachableSessions.length ? attachableSessions.map((session) => <button key={session.id} type="button" title={session.title} onClick={() => { setUtilityMenuOpen(false); selectSessionTarget(session); }}>{session.title}</button>) : <p>No other saved sessions are available.</p>}
+                          {attachableSessions.length ? attachableSessions.map((session) => <button key={session.id} type="button" title={session.title} onClick={() => { setUtilityMenuOpen(false); attachSessionReference(session); }}>{session.title}</button>) : <p>No other saved sessions are available.</p>}
                         </div>
                       </details>
                       <AppTooltip content={runtime.project?.name ?? 'Open project'}>
@@ -3005,9 +3027,9 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                           <ImagePlus size={14} aria-hidden="true" /><span className="icon-label">Attach image</span>
                         </button>
                         <details className="composer-saved-session-menu">
-                          <summary><MessageSquarePlus size={14} aria-hidden="true" /><span className="icon-label">Message saved session</span></summary>
+                          <summary title="Attach read-only context. Use /session-messaging once or allow with attachments to authorize the agent, or type ~ to send directly."><MessageSquarePlus size={14} aria-hidden="true" /><span className="icon-label">Reference saved session</span></summary>
                           <div role="group" aria-label="Saved sessions">
-                            {attachableSessions.length ? attachableSessions.map((session) => <button key={session.id} type="button" title={session.title} onClick={() => { setAttachMenuOpen(false); selectSessionTarget(session); }}>{session.title}</button>) : <p>No other saved sessions are available.</p>}
+                            {attachableSessions.length ? attachableSessions.map((session) => <button key={session.id} type="button" title={session.title} onClick={() => { setAttachMenuOpen(false); attachSessionReference(session); }}>{session.title}</button>) : <p>No other saved sessions are available.</p>}
                           </div>
                         </details>
                       </div>

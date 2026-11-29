@@ -15,13 +15,17 @@ The compact goal rail opens the Goal Flight Deck. Use its overview, criteria, ev
 - **Cancel / Stop** attempts to stop root and delegated work. Failures are reported rather than disguised as successful cancellation.
 - **Clear** removes the current goal from the workspace while retaining its archived record.
 
+GoalMax can start work directly with the tools allowed by the session's selected permission and project policy. It does not require an up-front plan, a status call each turn, or delegation. A saved plan and progress reports are available when useful. **Auto** allows delegation but does not require it; **Read only** limits delegated agents and **Off** disables delegation. None changes the root's tool permissions.
+
 GoalMax may continue an active goal automatically when the runtime is ready. Pause or cancel it when you do not want further work.
 
 ## Completion is a gate, not a confident sentence
 
 The normal completion tool uses deterministic evidence checks; the separate verification flow can use an independent reviewer. Strict verification adds stronger requirements. Inspect the recorded evidence to understand which checks actually ran.
 
-Pending workflow admission, live child tasks, parent/child joins, queued user work, and changed verification inputs prevent premature completion. A passing result that becomes stale during verification is not accepted as a final completion.
+Pending workflow admission, live child tasks, parent/child joins, queued user work, and changed verification inputs prevent premature completion. Run checks separately after mutations: a command only counts if the workspace snapshot stays stable around it. In Git projects, GoalMax observes the current revision and Git-visible changes. In other folders, it scans bounded workspace metadata without following links or scanning common dependency and cache directories. Neither mode checks external state.
+
+For verifiably Markdown- or PDF-only changes, read back the final files with `read` or `pdf_read`; a write receipt alone does not verify the result. PDF text extraction counts only for pages identified as text-only. Scans, forms, graphics and unrecognized pages require visual inspection; GoalMax reports a blocker rather than treating extracted text or a generic shell check as proof of their appearance. For other changes, help, discovery and dry-run commands do not count as executed checks. If a shell check is needed but Bash is unavailable at the selected permission (such as **Edit**), or if GoalMax cannot capture a reliable workspace snapshot, it stops with a blocker.
 
 No gate guarantees arbitrary model output is correct. Review important changes before merging or deploying them.
 

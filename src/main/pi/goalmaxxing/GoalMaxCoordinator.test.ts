@@ -19,7 +19,6 @@ function fixture(taskService: TaskService | null = null) {
     steerGoal: vi.fn(async () => undefined),
     abortGoal: vi.fn(async () => undefined),
     verifyGoal: vi.fn(async () => ({ verdict: 'pass' as const, report: 'VERDICT: pass\nFINDINGS:\n- note — all — current repository — none\nUNCERTAINTY: none', nodeId: 'verifier-1' })),
-    diagnoseGoal: vi.fn(async () => ({ report: 'DIAGNOSIS: repeated planning\nNEXT_ACTION: edit the implementation\nRISK: none', nodeId: 'diagnostic-1' })),
     persistSessionEvent: vi.fn(),
     emit: vi.fn((event) => { events.push(event); }),
   };
@@ -43,6 +42,8 @@ async function captureTestPlan(coordinator: GoalMaxCoordinator): Promise<void> {
 async function addCompletionEvidence(coordinator: GoalMaxCoordinator, outcome: 'progress' | 'completion-candidate' = 'progress'): Promise<void> {
   await captureTestPlan(coordinator);
   coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'completion-test', toolName: 'bash', args: { command: 'pnpm test' } } as never);
+  await coordinator.captureToolWorkspace('session-1', 'completion-test', 'bash', 'before');
+  await coordinator.captureToolWorkspace('session-1', 'completion-test', 'bash', 'after');
   coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'completion-test', toolName: 'bash', result: 'passed', isError: false } as never);
   const state = (await coordinator.statusForModel('session-1')).details;
   const evidence = state.evidence.findLast((item) => item.kind === 'test' && item.current && item.exitCode === 0);
@@ -77,7 +78,7 @@ describe('GoalMax coordinator', () => {
     expect(current?.progress.meaningfulTurnCount).toBe(1);
   });
 
-  it('blocks implementation work before the execution task plan is captured', async () => {
+  it('records implementation work without an execution task plan', async () => {
     const { coordinator, host, runtime } = fixture();
     await coordinator.create({ objective: 'Implement the settings workflow', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     runtime.idle = false; runtime.streaming = true;
@@ -87,12 +88,11 @@ describe('GoalMax coordinator', () => {
     runtime.idle = true; runtime.streaming = false;
     coordinator.observeSessionEvent('session-1', { type: 'agent_settled' } as never);
 
-    await vi.waitFor(async () => expect((await coordinator.statusForModel('session-1')).details.status).toBe('blocked'));
-    expect(host.continueGoal).not.toHaveBeenCalled();
-    expect((await coordinator.statusForModel('session-1')).details.blockedReason).toContain('plan gate');
+    await vi.waitFor(() => expect(host.continueGoal).toHaveBeenCalledOnce());
+    expect((await coordinator.statusForModel('session-1')).details).toMatchObject({ status: 'active', taskPlanCaptured: false });
   });
 
-  it('blocks a working turn that never consults the goal plane', async () => {
+  it('continues after a working turn that never consults the goal plane', async () => {
     const { coordinator, host, runtime } = fixture();
     await coordinator.create({ objective: 'Implement and verify the release', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     await captureTestPlan(coordinator);
@@ -103,24 +103,21 @@ describe('GoalMax coordinator', () => {
     runtime.idle = true; runtime.streaming = false;
     coordinator.observeSessionEvent('session-1', { type: 'agent_settled' } as never);
 
-    await vi.waitFor(async () => expect((await coordinator.statusForModel('session-1')).details.status).toBe('blocked'));
-    expect(host.continueGoal).not.toHaveBeenCalled();
-    expect((await coordinator.statusForModel('session-1')).details.blockedReason).toContain('goal plane');
+    await vi.waitFor(() => expect(host.continueGoal).toHaveBeenCalledOnce());
+    expect((await coordinator.statusForModel('session-1')).details).toMatchObject({ status: 'active', blockedReason: null });
   });
 
-  it('requires task planning before progress, implementation, or completion reports', async () => {
+  it('accepts reports without a plan and still requires completion evidence', async () => {
     const { coordinator } = fixture();
     await coordinator.create({ objective: 'Implement and validate the settings workflow', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
 
-    await expect(coordinator.report('session-1', { outcome: 'progress', phase: 'implementation', summary: 'Started implementation.' })).rejects.toThrow(/task plan/);
-    await expect(coordinator.report('session-1', { outcome: 'completion-candidate', phase: 'verification', summary: 'Claimed completion.' })).rejects.toThrow(/task plan/);
+    await expect(coordinator.report('session-1', { outcome: 'progress', phase: 'implementation', summary: 'Started implementation.' })).resolves.toMatchObject({ details: { status: 'active', taskPlanCaptured: false } });
     const unplanned = (await coordinator.statusForModel('session-1')).details;
     await expect(coordinator.requestCompletion('session-1', {
       summary: 'Premature completion.',
       criterionEvidence: [{ criterionId: unplanned.criteria[0]!.id, evidenceIds: ['missing-evidence'] }],
-    })).resolves.toMatchObject({ text: expect.stringContaining('task plan first'), details: { status: 'active' } });
-    await expect(coordinator.report('session-1', { outcome: 'blocked', phase: 'implementation', summary: 'Blocked.', blocker: 'A dependency is unavailable.' })).rejects.toThrow(/intake or planning/);
-    await expect(coordinator.report('session-1', { outcome: 'blocked', phase: 'intake', summary: 'Blocked.', blocker: 'A dependency is unavailable.' })).resolves.toMatchObject({ details: { phase: 'intake', status: 'blocked' } });
+    })).resolves.toMatchObject({ text: expect.stringContaining('Completion was not accepted'), details: { status: 'active' } });
+    await expect(coordinator.report('session-1', { outcome: 'blocked', phase: 'implementation', summary: 'Blocked.', blocker: 'A dependency is unavailable.' })).resolves.toMatchObject({ details: { phase: 'implementation', status: 'blocked' } });
   });
 
   it('rejects copied, placeholder, duplicate, and model-owned verification plan items', async () => {
@@ -146,7 +143,7 @@ describe('GoalMax coordinator', () => {
   it('replaces provisional criteria with one detailed model-authored execution plan', async () => {
     const { coordinator } = fixture();
     const created = await coordinator.create({ objective: 'Build a polished settings workflow with validation, persistence, tests, and recovery states.', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
-    expect(created.criteria.map((criterion) => criterion.title)).toEqual(['Plan the execution', 'Verify the delivered result']);
+    expect(created.criteria.map((criterion) => criterion.title)).toEqual(['Deliver the requested outcome', 'Verify the delivered result']);
 
     const planned = (await coordinator.report('session-1', {
       outcome: 'progress',
@@ -305,12 +302,12 @@ describe('GoalMax coordinator', () => {
     await coordinator.create({ objective: 'Fence late queue admission', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     await addCompletionEvidence(coordinator);
     const save = repository.save.bind(repository);
-    vi.spyOn(repository, 'save').mockImplementation(async (state, expected) => {
-      await save(state, expected);
+    vi.spyOn(repository, 'save').mockImplementation(async (state, expected, guard) => {
       if (state.status === 'completed') {
         if (boundary === 'queue') runtime.queuedUserMessages = 1;
         else coordinator.observeSessionEvent('session-1', { type: 'message_start', message: { role: 'user', content: [{ type: 'text', text: 'There is more work.' }], timestamp: Date.now() } } as never);
       }
+      await save(state, expected, guard);
     });
     const result = await coordinator.requestCompletion('session-1', { summary: 'Do not skip the arriving message.' });
     expect(result.details.status).toBe('active');
@@ -324,9 +321,9 @@ describe('GoalMax coordinator', () => {
     await coordinator.create({ objective: 'Fence workflow admission at final commit', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     await addCompletionEvidence(coordinator);
     const save = repository.save.bind(repository);
-    vi.spyOn(repository, 'save').mockImplementation(async (state, expectedRevision) => {
-      await save(state, expectedRevision);
+    vi.spyOn(repository, 'save').mockImplementation(async (state, expectedRevision, guard) => {
       if (state.status === 'completed') runtime.activeWorkflows = 1;
+      await save(state, expectedRevision, guard);
     });
 
     const result = await coordinator.requestCompletion('session-1', { summary: 'Do not finish ahead of newly admitted work.' });
@@ -348,9 +345,9 @@ describe('GoalMax coordinator', () => {
     const internals = coordinator as unknown as {
       inhibitAfterControlPersistenceFailure: (sessionId: string, action: 'pause', error: unknown) => void;
     };
-    vi.spyOn(repository, 'save').mockImplementation(async (state, expectedRevision) => {
-      await save(state, expectedRevision);
+    vi.spyOn(repository, 'save').mockImplementation(async (state, expectedRevision, guard) => {
       if (state.status === 'completed') internals.inhibitAfterControlPersistenceFailure('session-1', 'pause', new Error('late Stop persistence failure'));
+      await save(state, expectedRevision, guard);
     });
 
     const result = await coordinator.requestCompletion('session-1', { summary: 'This completion must lose to Stop.' });
@@ -413,6 +410,8 @@ describe('GoalMax coordinator', () => {
     const { coordinator, repository } = fixture();
     await coordinator.create({ objective: 'Keep evidence on disk errors', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'test-retry', toolName: 'bash', args: { command: 'pnpm test' } } as never);
+    await coordinator.captureToolWorkspace('session-1', 'test-retry', 'bash', 'before');
+    await coordinator.captureToolWorkspace('session-1', 'test-retry', 'bash', 'after');
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'test-retry', toolName: 'bash', result: 'passed', isError: false } as never);
     vi.spyOn(repository, 'save').mockRejectedValueOnce(new Error('disk full'));
     await expect(coordinator.statusForModel('session-1')).rejects.toThrow('disk full');
@@ -518,8 +517,11 @@ describe('GoalMax coordinator', () => {
     runtime.idle = false; runtime.streaming = true;
     coordinator.observeSessionEvent('session-1', { type: 'agent_start' } as never);
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'edit-1', toolName: 'edit', args: { path: 'src/app.ts' } } as never);
+    await coordinator.captureToolWorkspace('session-1', 'edit-1', 'edit', 'after');
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'edit-1', toolName: 'edit', result: 'done', isError: false } as never);
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'test-1', toolName: 'bash', args: { command: 'pnpm test' } } as never);
+    await coordinator.captureToolWorkspace('session-1', 'test-1', 'bash', 'before');
+    await coordinator.captureToolWorkspace('session-1', 'test-1', 'bash', 'after');
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'test-1', toolName: 'bash', result: 'passed', isError: false } as never);
     const evidenceState = (await coordinator.statusForModel('session-1')).details;
     const testEvidence = evidenceState.evidence.find((item) => item.kind === 'test')!;
@@ -607,6 +609,8 @@ describe('GoalMax coordinator', () => {
     const oldestEvidenceId = state.evidence[0]!.id;
 
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'ledger-test', toolName: 'bash', args: { command: 'pnpm test' } } as never);
+    await coordinator.captureToolWorkspace('session-1', 'ledger-test', 'bash', 'before');
+    await coordinator.captureToolWorkspace('session-1', 'ledger-test', 'bash', 'after');
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'ledger-test', toolName: 'bash', result: 'passed', isError: false } as never);
     state = (await coordinator.statusForModel('session-1')).details;
     const testEvidence = state.evidence.findLast((item) => item.kind === 'test')!;
@@ -693,15 +697,17 @@ describe('GoalMax coordinator', () => {
   it('keeps failed tool evidence current until the same operation succeeds', async () => {
     const { coordinator } = fixture();
     await coordinator.create({ objective: 'Run the verification command', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
-    const observe = (id: string, isError: boolean) => {
+    const observe = async (id: string, isError: boolean) => {
       coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: id, toolName: 'bash', args: { command: 'pnpm test' } } as never);
+      await coordinator.captureToolWorkspace('session-1', id, 'bash', 'before');
+      await coordinator.captureToolWorkspace('session-1', id, 'bash', 'after');
       coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: id, toolName: 'bash', result: isError ? 'failed' : 'passed', isError } as never);
     };
-    observe('test-1', true);
+    await observe('test-1', true);
     let state = (await coordinator.statusForModel('session-1')).details;
     expect(state.evidence.at(-1)).toMatchObject({ kind: 'test', exitCode: 1, current: true });
 
-    observe('test-2', false);
+    await observe('test-2', false);
     state = (await coordinator.statusForModel('session-1')).details;
     expect(state.evidence.filter((item) => item.command === 'pnpm test').map((item) => item.current)).toEqual([false, true]);
   });
@@ -1044,7 +1050,7 @@ describe('GoalMax coordinator', () => {
     expect((await coordinator.statusForModel('session-1')).details.childAssignments).toEqual([]);
   });
 
-  it('runs one bounded diagnostic reviewer at the third zero-progress turn', async () => {
+  it('records zero-progress turns without requiring a diagnostic reviewer', async () => {
     const { coordinator, host, runtime } = fixture();
     await coordinator.create({ objective: 'Escape repeated planning and implement the feature', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     for (let turn = 1; turn <= 3; turn += 1) {
@@ -1055,10 +1061,10 @@ describe('GoalMax coordinator', () => {
       coordinator.observeSessionEvent('session-1', { type: 'agent_settled' } as never);
       await vi.waitFor(() => expect((host.continueGoal as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThanOrEqual(turn));
     }
-    await vi.waitFor(() => expect(host.diagnoseGoal).toHaveBeenCalledOnce());
     const state = (await coordinator.statusForModel('session-1')).details;
+    expect(state.status).toBe('active');
     expect(state.progress.noProgressTurnCount).toBe(3);
-    expect(state.evidence).toContainEqual(expect.objectContaining({ kind: 'subagent', title: 'Diagnostic review completed' }));
+    expect(state.childAssignments).toEqual([]);
   });
 
   it('enforces strict criterion evidence before invoking the independent verifier', async () => {
@@ -1149,7 +1155,7 @@ describe('GoalMax coordinator', () => {
     const bound = new GoalMaxCoordinator(
       { runtime: vi.fn(() => ({ projectPath: '/project', sessionId: 'session-1', projectTrusted: true, permissionLevel: 'edit' as const, idle: true, streaming: false, queuedUserMessages: 0, tokensUsed: 0, activeChildren: 0, children: [] })),
         startGoal: vi.fn(async () => true), continueGoal: vi.fn(async () => undefined), steerGoal: vi.fn(async () => undefined), abortGoal: vi.fn(async () => undefined),
-        verifyGoal: vi.fn(async () => ({ verdict: 'pass' as const, report: 'VERDICT: pass' })), diagnoseGoal: vi.fn(async () => ({ report: 'ok' })), persistSessionEvent: vi.fn(), emit: vi.fn() },
+        verifyGoal: vi.fn(async () => ({ verdict: 'pass' as const, report: 'VERDICT: pass' })), persistSessionEvent: vi.fn(), emit: vi.fn() },
       new InMemoryGoalMaxRepository(),
       { capture: vi.fn(async () => ({ fingerprint: 'base', changedFileCount: 0, paths: [], repository: true })) } as never,
       tasks,
@@ -1174,9 +1180,9 @@ describe('GoalMax coordinator', () => {
       result: null, error: null, observations: [],
     };
     const originalSave = repository.save.bind(repository);
-    repository.save = async (state, expected) => {
+    repository.save = async (state, expected, guard) => {
       if (state.status === 'completed') coordinator.syncChildren('session-1', [newChild]);
-      return originalSave(state, expected);
+      return originalSave(state, expected, guard);
     };
     void host; void runtime;
 
@@ -1198,12 +1204,14 @@ describe('GoalMax coordinator', () => {
     const host: GoalMaxCoordinatorHost = {
       runtime: vi.fn((): GoalMaxRuntimeSnapshot => ({ projectPath: '/project', sessionId: 'session-1', projectTrusted: true, permissionLevel: 'edit', idle: true, streaming: false, queuedUserMessages: 0, tokensUsed: 0, activeChildren: 0, children: [] })),
       startGoal: vi.fn(async () => true), continueGoal: vi.fn(async () => undefined), steerGoal: vi.fn(async () => undefined), abortGoal: vi.fn(async () => undefined),
-      verifyGoal: vi.fn(async () => ({ verdict: 'pass' as const, report: 'ok' })), diagnoseGoal: vi.fn(async () => ({ report: 'ok' })), persistSessionEvent: vi.fn(), emit: vi.fn(),
+      verifyGoal: vi.fn(async () => ({ verdict: 'pass' as const, report: 'ok' })), persistSessionEvent: vi.fn(), emit: vi.fn(),
     };
     const coordinator = new GoalMaxCoordinator(host, repository, progress as never, tasks);
     await coordinator.create({ objective: 'Repair the projection after rebind', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     await captureTestPlan(coordinator);
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'repair-test', toolName: 'bash', args: { command: 'pnpm test' } } as never);
+    await coordinator.captureToolWorkspace('session-1', 'repair-test', 'bash', 'before');
+    await coordinator.captureToolWorkspace('session-1', 'repair-test', 'bash', 'after');
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'repair-test', toolName: 'bash', result: 'passed', isError: false } as never);
     const evidenceState = (await coordinator.statusForModel('session-1')).details;
     const testEvidence = evidenceState.evidence.find((item) => item.kind === 'test')!;
@@ -1275,6 +1283,8 @@ describe('GoalMax coordinator', () => {
 
     // The agent fixes the original criteria with current evidence and re-candidates: the goal completes.
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'recover-test', toolName: 'bash', args: { command: 'pnpm test' } } as never);
+    await coordinator.captureToolWorkspace('session-1', 'recover-test', 'bash', 'before');
+    await coordinator.captureToolWorkspace('session-1', 'recover-test', 'bash', 'after');
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'recover-test', toolName: 'bash', result: 'passed', isError: false } as never);
     const linked = (await coordinator.statusForModel('session-1')).details;
     const testEvidence = linked.evidence.findLast((item) => item.kind === 'test' && item.current && item.exitCode === 0)!;
@@ -1295,12 +1305,14 @@ describe('GoalMax coordinator', () => {
     await captureTestPlan(coordinator);
     const failedCommand = `python plans/tools/planctl.py check && python -c "assert 'task-manifest.json'" && pnpm typecheck`;
     const passingCommand = `python plans/tools/planctl.py check && python -c "assert 'task-manifest.json'.encode('utf-8')" && pnpm typecheck`;
-    const observe = (id: string, command: string, isError: boolean) => {
+    const observe = async (id: string, command: string, isError: boolean) => {
       coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: id, toolName: 'bash', args: { command } } as never);
+      await coordinator.captureToolWorkspace('session-1', id, 'bash', 'before');
+      await coordinator.captureToolWorkspace('session-1', id, 'bash', 'after');
       coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: id, toolName: 'bash', result: isError ? 'failed' : 'passed', isError } as never);
     };
-    observe('failed-inline', failedCommand, true);
-    observe('passing-inline', passingCommand, false);
+    await observe('failed-inline', failedCommand, true);
+    await observe('passing-inline', passingCommand, false);
     const state = (await coordinator.statusForModel('session-1')).details;
     const failed = state.evidence.find((item) => item.command === failedCommand)!;
     const passing = state.evidence.find((item) => item.command === passingCommand)!;
@@ -1332,6 +1344,8 @@ describe('GoalMax coordinator', () => {
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'inline-fail', toolName: 'bash', args: { command: `python -c "assert 'plan.json'" && pnpm typecheck` } } as never);
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'inline-fail', toolName: 'bash', result: 'failed', isError: true } as never);
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'inline-pass', toolName: 'bash', args: { command: `python -c "assert 'plan.json'.encode('utf-8')" && pnpm typecheck` } } as never);
+    await coordinator.captureToolWorkspace('session-1', 'inline-pass', 'bash', 'before');
+    await coordinator.captureToolWorkspace('session-1', 'inline-pass', 'bash', 'after');
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'inline-pass', toolName: 'bash', result: 'passed', isError: false } as never);
     const state = (await coordinator.statusForModel('session-1')).details;
     const failed = state.evidence.find((item) => item.command?.includes('plan.json') && item.exitCode === 1)!;
@@ -1348,13 +1362,15 @@ describe('GoalMax coordinator', () => {
     const { coordinator, repository } = fixture();
     await coordinator.create({ objective: 'Keep unresolved failures visible', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
     await captureTestPlan(coordinator);
-    const observe = (id: string, command: string, isError: boolean) => {
+    const observe = async (id: string, command: string, isError: boolean) => {
       coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: id, toolName: 'bash', args: { command } } as never);
+      await coordinator.captureToolWorkspace('session-1', id, 'bash', 'before');
+      await coordinator.captureToolWorkspace('session-1', id, 'bash', 'after');
       coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: id, toolName: 'bash', result: isError ? 'failed' : 'passed', isError } as never);
     };
-    observe('early-pass', 'pnpm typecheck', false);
-    observe('plan-fail', `python plans/tools/planctl.py check && python -c "assert 'task-manifest.json'" && pnpm typecheck`, true);
-    observe('unrelated-pass', `python plans/tools/planctl.py check && python -c "assert 'other.json'" && pnpm typecheck`, false);
+    await observe('early-pass', 'pnpm typecheck', false);
+    await observe('plan-fail', `python plans/tools/planctl.py check && python -c "assert 'task-manifest.json'" && pnpm typecheck`, true);
+    await observe('unrelated-pass', `python plans/tools/planctl.py check && python -c "assert 'other.json'" && pnpm typecheck`, false);
     const state = (await coordinator.statusForModel('session-1')).details;
     const failed = state.evidence.find((item) => item.exitCode === 1)!;
     const early = state.evidence.find((item) => item.command === 'pnpm typecheck')!;
@@ -1367,7 +1383,7 @@ describe('GoalMax coordinator', () => {
     await expect(resolve('evidence-not-present')).rejects.toThrow(/same scope/);
     expect((await repository.load('/project', 'session-1'))?.evidence.find((item) => item.id === failed.id)?.current).toBe(true);
     expect((await coordinator.requestCompletion('session-1', { summary: 'Still failing.' })).text).toContain('Resolve the current failed evidence');
-    observe('proper-pass', `python plans/tools/planctl.py check && python -c "assert 'task-manifest.json'.encode('utf-8')" && pnpm typecheck`, false);
+    await observe('proper-pass', `python plans/tools/planctl.py check && python -c "assert 'task-manifest.json'.encode('utf-8')" && pnpm typecheck`, false);
     const proper = (await coordinator.statusForModel('session-1')).details.evidence.find((item) => item.command?.includes(".encode('utf-8')"))!;
     await expect(coordinator.report('session-1', { outcome: 'progress', summary: 'Partial resolution must not commit.', resolvedFailures: [
       { failedEvidenceId: failed.id, passingEvidenceId: proper.id, reason: 'Corrected the quoted inline script.' },
@@ -1389,6 +1405,8 @@ describe('GoalMax coordinator', () => {
     // A passing test superseded by a failing re-run of the same command leaves
     // one stale record and one current record with exitCode 1.
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'pass-test', toolName: 'bash', args: { command: 'pnpm test' } } as never);
+    await coordinator.captureToolWorkspace('session-1', 'pass-test', 'bash', 'before');
+    await coordinator.captureToolWorkspace('session-1', 'pass-test', 'bash', 'after');
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'pass-test', toolName: 'bash', result: 'passed', isError: false } as never);
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'fail-test', toolName: 'bash', args: { command: 'pnpm test' } } as never);
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'fail-test', toolName: 'bash', result: 'failed', isError: true } as never);
@@ -1421,6 +1439,8 @@ describe('GoalMax coordinator', () => {
     await coordinator.create({ objective: 'Implement and verify the release', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     await captureTestPlan(coordinator);
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'capsule-test', toolName: 'bash', args: { command: 'pnpm test' } } as never);
+    await coordinator.captureToolWorkspace('session-1', 'capsule-test', 'bash', 'before');
+    await coordinator.captureToolWorkspace('session-1', 'capsule-test', 'bash', 'after');
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'capsule-test', toolName: 'bash', result: 'passed', isError: false } as never);
     const state = (await coordinator.statusForModel('session-1')).details;
     const testEvidence = state.evidence.findLast((item) => item.kind === 'test')!;
@@ -1449,9 +1469,8 @@ describe('GoalMax coordinator', () => {
     const rejected = await coordinator.requestCompletion('session-1', { summary: 'Complete without re-running the checks.' });
 
     expect(rejected.text).toContain('Completion was not accepted');
-    expect(rejected.text).toContain('test, build, lint, or typecheck after the latest workspace change');
-    expect(rejected.text).toContain('same turn');
-    expect(rejected.details.status).toBe('active');
+    expect(rejected.text).toContain('Bash is unavailable at the selected permission');
+    expect(rejected.details.status).toBe('blocked');
   });
 
   it('accepts a successful test recorded in the completing turn after the latest edit, without a turn marker (BUG 2 recovery)', async () => {
@@ -1460,8 +1479,11 @@ describe('GoalMax coordinator', () => {
     await captureTestPlan(coordinator);
     progress.capture.mockResolvedValue({ fingerprint: 'changed', changedFileCount: 1, paths: ['src/app.ts'], repository: true });
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'edit-late', toolName: 'edit', args: { path: 'src/app.ts' } } as never);
+    await coordinator.captureToolWorkspace('session-1', 'edit-late', 'edit', 'after');
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'edit-late', toolName: 'edit', result: 'done', isError: false } as never);
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'recover-test', toolName: 'bash', args: { command: 'pnpm test' } } as never);
+    await coordinator.captureToolWorkspace('session-1', 'recover-test', 'bash', 'before');
+    await coordinator.captureToolWorkspace('session-1', 'recover-test', 'bash', 'after');
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'recover-test', toolName: 'bash', result: 'passed', isError: false } as never);
     const state = (await coordinator.statusForModel('session-1')).details;
     const testEvidence = state.evidence.findLast((item) => item.kind === 'test' && item.current && item.exitCode === 0)!;

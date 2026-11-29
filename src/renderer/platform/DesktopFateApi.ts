@@ -34,6 +34,7 @@ export function selectDesktopMethods(bridge: DesktopOnlyApi): DesktopOnlyApi {
     closeTerminal: bridge.closeTerminal,
     connectGoogle: bridge.connectGoogle,
     controlBrowserHistory: bridge.controlBrowserHistory,
+    controlGoogleWrites: bridge.controlGoogleWrites,
     controlWindow: bridge.controlWindow,
     copyAutomationToRoutine: bridge.copyAutomationToRoutine,
     createBrowserTab: bridge.createBrowserTab,

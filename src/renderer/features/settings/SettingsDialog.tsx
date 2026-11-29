@@ -844,6 +844,11 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                     <span aria-hidden="true" />
                   </label>
                   <label className="settings-input-row"><span>Daily budget (USD)</span><input aria-label="Daily budget in USD" inputMode="decimal" value={settings.dailyBudgetUsd ?? ''} placeholder="No limit" onChange={(event) => { const value = Number(event.target.value); setSettings({ ...settings, dailyBudgetUsd: event.target.value.trim() === '' || !Number.isFinite(value) || value < 0 ? null : value }); }} /></label>
+                  <label className="settings-toggle">
+                    <div><strong>No time limit for project Agent runs</strong><small>After saving, removes the default 30-minute cutoff for new local project Agent runs only. Other limits still apply.</small></div>
+                    <input type="checkbox" checked={settings.unlimitedProjectAgentRuns === true} onChange={(event) => setSettings({ ...settings, unlimitedProjectAgentRuns: event.target.checked })} />
+                    <span aria-hidden="true" />
+                  </label>
                   <section className="workspace-preference" aria-label="Agent workspace policy">
                     <div className="settings-title settings-title--spaced"><div><h3>Agent workspaces</h3><p>Workspace preference for newly created agents.</p></div><span className="workspace-preference-scope">Global</span></div>
                     <div className="workspace-preference-options" role="radiogroup" aria-label="Preferred workspace">
@@ -980,7 +985,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
               {activeSection === 'workspace' && (
                 <div className="settings-panel" role="tabpanel" id="settings-panel-workspace" aria-labelledby="settings-tab-workspace">
                   <div className="settings-title"><div><h3>Project trust</h3></div></div>
-                  <div className="settings-notice"><ShieldCheck size={14} /><div><strong>Project-confined by default</strong><p>Read only and Edit files stay inside the trusted project. Full access explicitly unlocks host files and shell execution, is saved per session, and is not sandboxed.</p></div></div>
+                  <div className="settings-notice"><ShieldCheck size={14} /><div><strong>Ordinary trusted local sessions default to Full access</strong><p>With healthy permission storage, sessions without a saved grant can access host files and run shell commands without a sandbox. Use the composer to restrict the session to Read only or Edit files. Saved levels stay within the host limit.</p></div></div>
                   {computerUse.supported && <div className="settings-group">
                     <label className="settings-toggle"><div><strong>Computer use</strong><small>{computerUse.issue ?? (sessionRunning ? 'Stop Pi to change this.' : 'Pi sees your screen and controls the mouse and keyboard. Launches elevated for full OS control.')}</small></div><input type="checkbox" checked={computerUse.on} disabled={computerUse.busy || sessionRunning} onChange={(event) => { void computerUse.toggle(event.target.checked); }} /><span aria-hidden="true" /></label>
                   </div>}

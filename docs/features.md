@@ -46,9 +46,11 @@ On the local desktop, open **Work → Changes** and select a changed text file. 
 
 ## Pull requests
 
-In **Work → Changes**, **Check PR** looks up the current commit on `github.com` through the signed-in GitHub CLI. This only works for a local branch whose commit matches the known `origin` tracking branch and an unambiguous PR in that repository; fork PRs are not supported here. The row summarizes up to 30 checks and labels partial results. It does not poll, fetch Git refs, post, push, or merge. When Fate sees a new HEAD, the previous result is marked **Stale** until you check again.
+In **Work → Changes**, **Check PR** looks up the published current commit on `github.com` without changing Git refs. Public repositories use an anonymous lookup; private repositories require a host-enrolled origin and a signed-in GitHub CLI. The row summarizes up to 30 checks and labels partial results. When Fate sees a new HEAD, the previous result is marked **Stale** until you check again.
 
-Full-access root sessions get `git_push`, `pr_create`, and `pr_status`. `git_push` pushes the current feature branch to `origin` with an upstream and refuses `main` and `master`. `pr_create` opens a GitHub pull request through the GitHub CLI and pushes first when the branch has no upstream. `pr_status` reports state, review decision, mergeability, every check, and the failed log tail of up to three failing workflow runs, so a "CI failed, fix it" prompt has the evidence in one call. The GitHub CLI must be installed and signed in; Fate never stores GitHub credentials.
+`pr_status` is available at every permission level. Read-only and Edit sessions can inspect the verified published current commit; Full access also supports PR numbers, review decision, mergeability and failed CI logs. For a private repository at a restricted permission level, the host can set `FATE_UI_PR_ORIGINS` to a JSON object mapping absolute checkout paths to GitHub `OWNER/REPO` slugs, then restart Fate UI. The local `origin` tracking ref must match the current commit.
+
+Full-access root sessions also get `git_push` and `pr_create`. `git_push` pushes the current branch to `origin` and sets its upstream. `pr_create` verifies the target, pushes the captured commit to the verified origin destination, then opens the PR through the GitHub CLI. For fork PRs, provide the authorized `baseRepo` and `headRepo`. The GitHub CLI must be installed and signed in; Fate never stores GitHub credentials.
 
 ## Context inspector
 

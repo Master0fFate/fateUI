@@ -255,15 +255,17 @@ interface RecoveredSessionMetadata {
   complete: boolean;
 }
 
-async function* scanSessionRecords(handle: FileHandle, size: number, parseLimit: number) {
+type ScannedSessionRecord = { entry: JsonRecord | null; offset: number; length: number; projected: boolean; blank: boolean; terminated: boolean };
+
+async function scanSessionRecords<T>(handle: FileHandle, size: number, parseLimit: number, consume: (line: ScannedSessionRecord) => T | undefined): Promise<T | undefined> {
   let offset = 0;
   let parts: Buffer[] = [];
   let length = 0;
   let oversized: OversizedRecordFields | null = null;
-  const append = (bytes: Buffer) => {
+  const append = (bytes: Buffer, keepAcrossReads: boolean) => {
     length += bytes.length;
     if (oversized) oversized.write(bytes);
-    else if (length <= parseLimit) parts.push(Buffer.from(bytes));
+    else if (length <= parseLimit) parts.push(keepAcrossReads ? Buffer.from(bytes) : bytes);
     else {
       oversized = new OversizedRecordFields();
       for (const part of parts) oversized.write(part);
@@ -271,15 +273,15 @@ async function* scanSessionRecords(handle: FileHandle, size: number, parseLimit:
       parts = [];
     }
   };
-  const finish = (terminated: boolean) => {
-    const text = oversized ? '' : (parts.length === 1 ? parts[0]! : Buffer.concat(parts, length)).toString('utf8');
+  const finish = (terminated: boolean, decoded?: string) => {
+    const text = oversized ? '' : decoded ?? (parts.length === 1 ? parts[0]! : Buffer.concat(parts, length)).toString('utf8');
     const entry = oversized ? oversized.finish() : parseJsonRecord(text);
-    const line = { entry, offset, length, projected: oversized !== null, blank: !entry && !oversized && !text.trim(), terminated };
+    const result = consume({ entry, offset, length, projected: oversized !== null, blank: !entry && !oversized && !text.trim(), terminated });
     offset += length + 1;
     parts = [];
     length = 0;
     oversized = null;
-    return line;
+    return result;
   };
   const buffer = Buffer.allocUnsafe(SESSION_METADATA_READ_CHUNK_BYTES);
   for (let position = 0; position < size;) {
@@ -288,37 +290,44 @@ async function* scanSessionRecords(handle: FileHandle, size: number, parseLimit:
     const chunk = buffer.subarray(0, bytesRead);
     let start = 0;
     for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, start)) {
-      if (end > start) append(chunk.subarray(start, end));
-      yield finish(true);
+      let result: T | undefined;
+      if (length === 0 && end - start <= parseLimit) {
+        length = end - start;
+        result = finish(true, chunk.toString('utf8', start, end));
+      } else {
+        if (end > start) append(chunk.subarray(start, end), false);
+        result = finish(true);
+      }
+      if (result !== undefined) return result;
       start = end + 1;
     }
-    if (start < bytesRead) append(chunk.subarray(start));
+    if (start < bytesRead) append(chunk.subarray(start), position + bytesRead < size);
     position += bytesRead;
   }
-  if (length) yield finish(false);
+  return length ? finish(false) : undefined;
 }
 
 async function recoverSessionMetadata(handle: FileHandle, size: number, expectedHeader: JsonRecord, cwd: string): Promise<RecoveredSessionMetadata | null> {
   const metadata: ScannedSessionMetadata = { header: {}, firstMessage: '', messageCount: 0, searchText: '' };
   let headerSeen = false;
   let complete = true;
-  for await (const { entry, length, projected } of scanSessionRecords(handle, size, MAX_SESSION_METADATA_RECORD_BYTES)) {
+  const invalid = await scanSessionRecords(handle, size, MAX_SESSION_METADATA_RECORD_BYTES, ({ entry, length, projected }) => {
     if (!entry) {
       if (length > 0) complete = false;
-      continue;
+      return;
     }
     if (!headerSeen) {
-      if (projected || entry.type !== 'session' || entry.id !== expectedHeader.id || !sessionProjectMatches(entry.cwd, cwd)) return null;
+      if (projected || entry.type !== 'session' || entry.id !== expectedHeader.id || !sessionProjectMatches(entry.cwd, cwd)) return true;
       metadata.header = {
         type: 'session', id: entry.id, cwd: resolve(cwd),
         ...(typeof entry.timestamp === 'string' ? { timestamp: entry.timestamp } : {}),
         ...(typeof entry.parentSession === 'string' ? { parentSession: entry.parentSession } : {}),
       };
       headerSeen = true;
-      continue;
+      return;
     }
     if (typeof entry.id !== 'string' || !entry.id || (entry.parentId !== null && typeof entry.parentId !== 'string')
-      || typeof entry.type !== 'string' || !sessionEntryTypes.has(entry.type)) continue;
+      || typeof entry.type !== 'string' || !sessionEntryTypes.has(entry.type)) return;
     if (projected && entry.type === 'message' && (entry.messageRole === 'user' || entry.messageRole === 'assistant')) {
       metadata.messageCount += 1;
       const timestamp = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : NaN;
@@ -326,8 +335,8 @@ async function recoverSessionMetadata(handle: FileHandle, size: number, expected
         metadata.lastActivityTime = Math.max(metadata.lastActivityTime ?? Number.NEGATIVE_INFINITY, timestamp);
       }
     } else absorbSessionEntry(metadata, entry, true);
-  }
-  return headerSeen ? { metadata, complete } : null;
+  });
+  return !invalid && headerSeen ? { metadata, complete } : null;
 }
 
 function coldTeamEvent(entry: JsonRecord, sessionId: string) {
@@ -359,15 +368,15 @@ async function scanColdTeams(handle: FileHandle, size: number, cwd: string, sess
   let indexBytes = 0;
   let records = 0;
   let trailingBlank = false;
-  for await (const { entry, offset, length, projected, blank, terminated } of scanSessionRecords(handle, size, MAX_COLD_TEAM_RECORD_BYTES)) {
+  const rejected = await scanSessionRecords<ColdTeamRead>(handle, size, MAX_COLD_TEAM_RECORD_BYTES, ({ entry, offset, length, projected, blank, terminated }) => {
     if (!terminated) return { state: 'unknown', reason: length >= MAX_COLD_TEAM_RECORD_BYTES ? 'oversized' : 'partial-tail' };
     if (offset === 0) {
       if (projected) return { state: 'unknown', reason: 'oversized' };
       if (entry?.type !== 'session' || entry.id !== sessionId || !sessionProjectMatches(entry.cwd, cwd)) return { state: 'unknown', reason: 'corrupt' };
-      continue;
+      return;
     }
     if (++records > MAX_COLD_TEAM_RECORDS) return { state: 'unknown', reason: 'oversized' };
-    if (blank) { trailingBlank = true; continue; }
+    if (blank) { trailingBlank = true; return; }
     if (trailingBlank || !entry || typeof entry.id !== 'string' || !entry.id || entries.has(entry.id)
       || (entry.parentId !== null && typeof entry.parentId !== 'string')) return { state: 'unknown', reason: 'corrupt' };
     indexBytes += 2 * (entry.id.length + (entry.parentId?.length ?? 0));
@@ -383,7 +392,8 @@ async function scanColdTeams(handle: FileHandle, size: number, cwd: string, sess
     }
     leaf = copyIndexId(entry.id);
     entries.set(leaf, node);
-  }
+  });
+  if (rejected !== undefined) return rejected;
   const teams = new Map<string, AgentTeam | null>();
   const sequences = new Map<string, number>();
   let resultBytes = 0;

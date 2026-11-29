@@ -1,5 +1,5 @@
 import { goalMaxStateSchema, type GoalMaxState } from '../../../shared/contracts/goalmaxxing';
-import { GOALMAX_PLAN_PLACEHOLDER_TITLE, GOALMAX_TASK_PLAN_TIMELINE_PREFIX, GOALMAX_VERIFICATION_TITLE } from './GoalMaxStateMachine';
+import { GOALMAX_DELIVERY_TITLE, GOALMAX_PLAN_PLACEHOLDER_TITLE, GOALMAX_TASK_PLAN_TIMELINE_PREFIX, GOALMAX_VERIFICATION_TITLE } from './GoalMaxStateMachine';
 
 /** Upgrade and validate the authoritative snapshot without replaying conversation history. */
 export function migrateGoalMaxSnapshot(value: unknown): GoalMaxState {
@@ -42,6 +42,12 @@ function backfillTaskPlanCaptured(value: object): object {
   // plan was captured but the durable flag and timeline event were lost.
   const criteria = Array.isArray(record.criteria) ? record.criteria as Array<Record<string, unknown>> : [];
   const hasPlaceholder = criteria.some((criterion) => typeof criterion.title === 'string' && criterion.title.trim().toLocaleLowerCase() === GOALMAX_PLAN_PLACEHOLDER_TITLE.trim().toLocaleLowerCase());
+  if (hasPlaceholder && record.status !== 'completed' && record.status !== 'cancelled') {
+    return { ...record, taskPlanCaptured: false, criteria: criteria.map((criterion) => criterion.title === GOALMAX_PLAN_PLACEHOLDER_TITLE
+      ? { ...criterion, title: GOALMAX_DELIVERY_TITLE, description: String(record.objective ?? '').slice(0, 2_000) }
+      : criterion) };
+  }
+  if (record.taskPlanCaptured === false) return value;
   const hasVerificationCriterion = criteria.some((criterion) => typeof criterion.title === 'string' && criterion.title.trim().toLocaleLowerCase() === GOALMAX_VERIFICATION_TITLE.trim().toLocaleLowerCase());
   if (!hasPlaceholder && hasVerificationCriterion) return { ...record, taskPlanCaptured: true };
   return value;

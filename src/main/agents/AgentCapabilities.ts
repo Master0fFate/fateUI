@@ -21,10 +21,10 @@ function raise(level: PermissionLevel): string {
 }
 
 function googleLine(state: CapabilityState): string {
-  const { tools, google } = state;
-  if (tools.has('google_mail_search')) {
-    return google.status?.access === 'write'
-      ? 'Gmail and Google Calendar: on. Read mail and events freely; every send or event change waits for the user\'s approval in this chat.'
+  const { tools, google: { enabled, status } } = state;
+  if (enabled && status && status.access !== 'none' && tools.has('google_mail_search') && tools.has('google_calendar_read')) {
+    return status.access === 'write'
+      ? 'Gmail and Google Calendar: on. Sends and changes require approval by default. A local Full-access Agent chat can offer standing authorization for direct prompts; /google-writes checks it and /google-writes revoke turns it off.'
       : 'Gmail and Google Calendar: on, read only. To send mail or change events, the user selects Allow sending in Settings → Saved agents → Google.';
   }
   const steps = [
@@ -32,7 +32,6 @@ function googleLine(state: CapabilityState): string {
     'In Settings → Saved agents → Google: paste the client ID and secret, select Save client, then Connect and sign in. Select Allow sending if you should send mail or change events.',
     `On this Agent's card in ${AGENT_CARD}: turn on Google. This chat restarts with the mail and calendar tools.`,
   ];
-  const status = google.status;
   const remaining = !status?.clientId ? steps : !status.account ? steps.slice(1) : steps.slice(2);
   return `Gmail and Google Calendar: off. Setup steps left:\n${remaining.map((step, index) => `  ${index + 1}. ${step}`).join('\n')}`;
 }

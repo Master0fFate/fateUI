@@ -41,6 +41,11 @@ function boundedString(value: unknown, length = MAX_SCALAR_LENGTH): string | und
   return typeof value === 'string' ? value.slice(0, length) : undefined;
 }
 
+function ordinaryStringPrefix(text: string): number {
+  const special = text.search(/["\\\u0000-\u001f]/u);
+  return special === -1 ? text.length : special;
+}
+
 /** Validate the skipped payload so a malformed giant line cannot become a fake active leaf. */
 class JsonLineValidator {
   private readonly stack: Array<{ kind: 'object' | 'array'; state: 'key-or-end' | 'key' | 'colon' | 'value-or-end' | 'value' | 'comma-or-end' }> = [];
@@ -55,7 +60,9 @@ class JsonLineValidator {
   private invalid = false;
 
   write(text: string): void {
-    for (let index = 0; index < text.length && !this.invalid; index += 1) {
+    const start = text.length >= 256 && !this.invalid && this.token === 'string' && !this.escaped && this.unicodeDigits === 0
+      ? ordinaryStringPrefix(text) : 0;
+    for (let index = start; index < text.length && !this.invalid; index += 1) {
       const char = text[index]!;
       if (this.token === 'string') {
         if (this.unicodeDigits > 0) {
@@ -232,7 +239,9 @@ export class OversizedRecordFields {
 
   private consume(text: string): void {
     this.validator.write(text);
-    for (let i = 0; i < text.length; i += 1) {
+    const start = text.length >= 256 && this.insideString && !this.escaped && (!this.capture || this.captureOverflow)
+      ? ordinaryStringPrefix(text) : 0;
+    for (let i = start; i < text.length; i += 1) {
       const char = text[i]!;
       if (!/\s/u.test(char)) {
         if (!this.firstCharacter) this.firstCharacter = char;

@@ -192,6 +192,11 @@
       "node_modules/uiohook-napi/**/*",
       "node_modules/node-gyp-build/**/*",
       "node_modules/@earendil-works/pi-coding-agent/**/*",
+      {
+        "from": "node_modules/@earendil-works/pi-coding-agent",
+        "to": "node_modules/@earendil-works/pi-coding-agent",
+        "filter": ["README.md", "examples/**/*"]
+      },
       "package.json",
       "LICENSE",
       "NOTICE",

@@ -6,7 +6,7 @@ import { durableImportDigest, durableSessionKey, type DurableSessionImport } fro
 import { QUEUE_MAX_BYTES, assertBytes } from '../durable/StateDocuments';
 import { queuedMessageSchema } from '../../shared/contracts/ipc';
 import { taskListSchema } from '../../shared/contracts/tasks';
-import { goalMaxStateSchema, type GoalMaxState } from '../../shared/contracts/goalmaxxing';
+import { GOALMAX_MAX_SNAPSHOT_BYTES, goalMaxStateSchema, type GoalMaxState } from '../../shared/contracts/goalmaxxing';
 import { migrateGoalMaxSnapshot } from '../../main/pi/goalmaxxing/GoalMaxMigrations';
 import { agentTeamSchema, TEAM_CHECKPOINT_PRUNED } from '../../shared/contracts/multiAgent';
 import { readSessionSnapshot } from '../../main/pi/SessionSnapshotReader';
@@ -77,7 +77,7 @@ export async function readMigrationSource(paths: FatePaths): Promise<MigrationSo
           const snapshot = acquire(value.projectPath, value.sessionId); if (snapshot.tasks) throw new Error('Duplicate task snapshot.');
           snapshot.tasks = taskListSchema.parse({ ...value, tasks: value.tasks.map((item) => ({ ...item, status: item.status === 'in-progress' ? 'blocked' : item.status, verified: false, verifiedAt: null })) });
         } else if (parts.length === 5 && parts[4] === 'current.json' || parts.length === 6 && parts[4] === 'archive' && /^[a-f0-9]{24}-[1-9][0-9]*\.json$/u.test(parts[5]!)) {
-          const value = migrateGoalMaxSnapshot(await readMigrationJson(target, 4 * 1024 * 1024));
+          const value = migrateGoalMaxSnapshot(await readMigrationJson(target, GOALMAX_MAX_SNAPSHOT_BYTES));
           if (parts[2] !== migrationHash(canonical(value.projectPath)).slice(0, 32) || parts[3] !== migrationHash(value.sessionId).slice(0, 32)) throw new Error('Goal directory does not match its identity.');
           if (parts.length === 6 && parts[5] !== `${migrationHash(value.id).slice(0, 24)}-${value.revision}.json`) throw new Error('Archived goal filename does not match its identity.');
           const snapshot = acquire(value.projectPath, value.sessionId); directories.set(parts.slice(0, 4).join('/'), snapshot);

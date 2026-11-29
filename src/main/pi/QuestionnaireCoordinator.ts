@@ -6,7 +6,7 @@ import type { PendingQuestionnaire, QuestionnaireAnswerInput, QuestionnaireBackI
 const MAX_QUESTIONS = 8;
 const MAX_ANSWER_LENGTH = 2_000;
 
-type Question = { question: string; options: Array<{ label: string; description?: string }> };
+type Question = { question: string; preview?: string; options: Array<{ label: string; description?: string }> };
 type Answer = { index: number; question: string; answer: string; source: 'option' | 'custom' };
 type Pending = {
   view: PendingQuestionnaire;
@@ -76,6 +76,7 @@ export class QuestionnaireCoordinator {
       const view: PendingQuestionnaire = {
         id: randomUUID(), sessionId, index, total,
         question: question.question, options: question.options,
+        ...(question.preview ? { preview: question.preview } : {}),
         ...(given ? { given: { answer: given.answer, source: given.source } } : {}),
       };
       this.pending.set(sessionId, { view, resolve });

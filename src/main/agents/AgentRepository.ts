@@ -128,7 +128,7 @@ export class AgentRepository {
     return this.serialize(catalogKey, () => catalog.withLock(catalogKey, operation, { recoverDeadWriter: true }));
   }
 
-  async saveAgent(input: AgentSave): Promise<AgentDefinition> {
+  async saveAgent(input: AgentSave, onPublished?: (agent: AgentDefinition, previous: AgentDefinition | null) => void): Promise<AgentDefinition> {
     const { id, expected, value } = agentSaveSchema.parse(input);
     return this.catalog('agent', async () => {
       if (Boolean(id) !== Boolean(expected)) throw new Error('Updates require the exact revision and digest; creations cannot replace an existing definition.');
@@ -142,7 +142,7 @@ export class AgentRepository {
       const agent = agentDefinitionSchema.parse({ ...current?.item, ...value, schemaVersion: 1, id: identifier, scope: current?.item.scope ?? 'user', projectPath: current?.item.projectPath ?? null,
         revision: (current?.item.revision ?? 0) + 1, createdAt: current?.item.createdAt ?? now, updatedAt: now, deleted: false });
       const { instructions, ...metadata } = agent;
-      await (current?.journal ?? this.journal('user', 'agent')).save(identifier, expected, { metadata, body: instructions });
+      await (current?.journal ?? this.journal('user', 'agent')).save(identifier, expected, { metadata, body: instructions }, () => onPublished?.(agent, current?.item ?? null));
       return agent;
     });
   }
@@ -190,9 +190,9 @@ export class AgentRepository {
     });
   }
 
-  async remove(kind: Kind, id: string, expected: NonNullable<Expected>): Promise<void> {
+  async remove(kind: Kind, id: string, expected: NonNullable<Expected>, onPublished?: () => void): Promise<void> {
     const { item, snapshot, journal } = kind === 'agent' ? await this.getAgent(id) : kind === 'routine' ? await this.getRoutine(id) : await this.getWatch(id);
-    await journal.save(id, expected, { metadata: { ...snapshot.metadata, deleted: true, enabled: false, revision: item.revision + 1, updatedAt: Date.now() }, body: snapshot.body });
+    await journal.save(id, expected, { metadata: { ...snapshot.metadata, deleted: true, enabled: false, revision: item.revision + 1, updatedAt: Date.now() }, body: snapshot.body }, onPublished);
   }
 
   async migrateLegacyRoutines(): Promise<void> {

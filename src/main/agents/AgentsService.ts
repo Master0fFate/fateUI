@@ -11,7 +11,7 @@ import type { PiRuntimeService } from '../pi/PiRuntimeService';
 import type { MonitorRunsSource } from '../pi/monitor/MonitorDashboard';
 import { projectSessionDirectory } from '../pi/PiSessionRepository';
 import { AgentRepository } from './AgentRepository';
-import type { AgentHomeContext, AgentMessage, AgentRunHandle, ProjectRunRequest } from './AgentRunTool';
+import type { AgentHomeContext, AgentMessage, AgentRunHandle, AgentRunTarget, ProjectRunRequest } from './AgentRunTool';
 import { AgentInbox, runNotice, type AgentNotice, type RunOutcome } from './AgentInbox';
 import { previewAutomationCopy } from './AutomationCopy';
 import { HomeOwnership } from './HomeOwnership';
@@ -20,14 +20,17 @@ import { RoutineLedger } from './RoutineLedger';
 import { effectivePermission } from './RoutinePolicy';
 
 export type AgentWorkspace = Pick<PiRuntimeService, 'startAgentRun' | 'deliverAgentMessage' | 'refreshAgentSession' | 'stopAgentSession'>;
+export type AgentGooglePolicy = Pick<AgentDefinition, 'id' | 'revision' | 'enabled' | 'google'> & { permission: AgentPermission };
 export interface AgentHome { path: string; name: string; agentId: string; sessionId: string; file: string }
 export interface AgentsHost {
   workspace(project: { path: string; name: string; agentId?: string }): Promise<AgentWorkspace>;
   liveWorkspace(projectPath: string): AgentWorkspace | null;
   trustedProjects(): Promise<readonly string[]>;
+  allowUnlimitedProjectRuns?: () => boolean;
   currentModel(): { provider: string; id: string } | null;
   currentProjectPath(): string | null;
   homePermission?: (projectPath: string, sessionId: string, permission: AgentPermission) => Promise<void>;
+  publishGooglePolicy?: (policy: AgentGooglePolicy, revoke: boolean) => void;
   notify?: (change: AgentChange, os: boolean) => void;
   sessionsRoot?: string;
   /** Host storage gate for new saved-agent work; abort and inspection remain available. */
@@ -181,9 +184,13 @@ export class AgentsService {
 
   async saveAgent(input: AgentSave): Promise<AgentDefinition> {
     this.admitWork();
-    const agent = await this.repository.saveAgent(input);
-    if (!agent.enabled) await this.cancelMatching((active) => active.agent.id === agent.id);
+    const agent = await this.repository.saveAgent(input, (saved, previous) => {
+      const { id, revision, enabled, google, defaults: { permission } } = saved;
+      this.host.publishGooglePolicy?.({ id, revision, enabled, google, permission }, !enabled || !google
+        || Boolean(previous && previous.defaults.permission !== permission && permission !== 'full-access'));
+    });
     const state = await this.repository.state(agent.id);
+    if (!agent.enabled) await this.cancelMatching((active) => active.agent.id === agent.id);
     if (state?.homeProjectPath && state.homeSessionId) {
       if (agent.enabled) {
         await this.host.homePermission?.(state.homeProjectPath, state.homeSessionId, agent.defaults.permission);
@@ -220,11 +227,15 @@ export class AgentsService {
         const { name, agentId, message, intervalMinutes, timeZone, notify, osNotify } = routine;
         await this.repository.saveRoutine({ id: routine.id, expected: library.revisions[`routine:${routine.id}`]!, value: { name, agentId, message, intervalMinutes, timeZone, notify, osNotify, enabled: false } });
       }
+      await this.repository.remove(input.kind, input.id, input.expected, () => this.host.publishGooglePolicy?.({
+        id: input.id, revision: input.expected.revision + 1, enabled: false, google: false, permission: 'read-only',
+      }, true));
       await this.cancelMatching((active) => active.agent.id === input.id);
       const state = await this.repository.state(input.id);
       if (state?.homeProjectPath && state.homeSessionId) await this.host.liveWorkspace(state.homeProjectPath)?.stopAgentSession(state.homeSessionId).catch(() => undefined);
+    } else {
+      await this.repository.remove(input.kind, input.id, input.expected);
     }
-    await this.repository.remove(input.kind, input.id, input.expected);
     this.changed({});
     this.wake();
   }
@@ -282,13 +293,14 @@ export class AgentsService {
       { enabled: true, deleted: false, requirePreset: true }, agent.id);
     return { path: homePath, name: agent.name, agentId: agent.id, sessionId: home.sessionId, file: home.file };
   }
-  private async deliver(agent: AgentDefinition, message: AgentMessage): Promise<string> {
+  private async deliver(agent: AgentDefinition, message: AgentMessage, googleWorkflow?: AgentRunTarget['googleWorkflow']): Promise<string> {
     const current = await this.repository.getAgent(agent.id).catch(() => null);
     if (!current?.item.enabled) throw new Error(`Agent ${agent.name} is turned off; its chat did not receive this message.`);
     const home = await this.homeFor(agent);
     this.host.assertAdmission?.(home.path, home.sessionId);
     const workspace = await this.host.workspace({ path: home.path, name: home.name, agentId: home.agentId });
-    await workspace.deliverAgentMessage(home.file, home.sessionId, message);
+    await (googleWorkflow ? workspace.deliverAgentMessage(home.file, home.sessionId, message, googleWorkflow)
+      : workspace.deliverAgentMessage(home.file, home.sessionId, message));
     return home.sessionId;
   }
 
@@ -314,8 +326,12 @@ export class AgentsService {
     const run = agentRunSchema.parse({ schemaVersion: 2, id: `${RUNS}:${randomUUID()}`, agentId: agent.id, agentRevision: agent.revision, routineId: null, projectPath,
       request: input.request, mode: input.mode, scheduledFor: Date.now(), startedAt: null, finishedAt: null, status: 'queued', sessionId: null, resultSummary: '', error: null,
       permission: effectivePermission(home.permission, agent.defaults.permission) });
+    const workflow = home.googleWorkflow;
+    if (workflow && (run.permission !== 'full-access' || agent.id !== workflow.agentId || agent.revision !== workflow.agentRevision || !agent.google || !workflow.isCurrent())) {
+      throw new Error('The delegated Google workflow is no longer authorized.');
+    }
     await this.admit(agent.id, RUNS, run);
-    await this.launch(agent, run, model);
+    await this.launch(agent, run, model, workflow);
     this.changed({ agentId: agent.id, runId: run.id, status: 'running' });
     return `Started a ${input.mode === 'goal' ? 'goal' : 'run'} in ${path.basename(projectPath)} (${run.id}). Its result will be posted in this chat when it finishes.`;
   }
@@ -328,7 +344,8 @@ export class AgentsService {
     });
   }
 
-  private async launch(agent: AgentDefinition, run: AgentRun, model: { provider: string; id: string }): Promise<void> {
+  private async launch(agent: AgentDefinition, run: AgentRun, model: { provider: string; id: string }, googleWorkflow?: AgentRunTarget['googleWorkflow']): Promise<void> {
+    const timeLimitMs = this.host.allowUnlimitedProjectRuns?.() === true ? null : RUN_LIMIT_MS;
     const active: ActiveRun = { agent, run, handle: null, cancelled: false, timer: null, heartbeat: null, completion: null };
     this.active.set(run.id, active);
     try {
@@ -342,21 +359,25 @@ export class AgentsService {
         });
       }, 20_000);
       active.heartbeat.unref?.();
-      const preset: SavedAgentSession = { schemaVersion: 1, agentId: agent.id, revision: agent.revision, name: agent.name, instructions: agent.instructions, skillRefs: agent.skillRefs,
+      const preset: SavedAgentSession = { schemaVersion: 1, agentId: agent.id, revision: agent.revision, name: agent.name, instructions: agent.instructions, skillRefs: agent.skillRefs, ...(googleWorkflow ? { google: agent.google } : {}),
         defaults: { ...agent.defaults, model, permission: run.permission }, background: true, runId: run.id, projectPath: run.projectPath };
       const session = await new HomeOwnership(projectSessionDirectory(run.projectPath, this.host.sessionsRoot)).open({ agentId: agent.id, revision: agent.revision, instructions: agent.instructions, projectPath: run.projectPath, preset },
         { enabled: true, deleted: false, requirePreset: true }, randomUUID());
       const workspace = await this.host.workspace({ path: run.projectPath, name: path.basename(run.projectPath) });
       if (active.cancelled) throw new Error('The run was stopped before it started.');
-      const handle = await workspace.startAgentRun({ sessionPath: session.file, sessionId: session.sessionId, request: run.request, mode: run.mode, permission: run.permission, timeLimitMs: RUN_LIMIT_MS },
-        () => this.host.assertAdmission?.(run.projectPath, session.sessionId));
+      const handle = await workspace.startAgentRun({ sessionPath: session.file, sessionId: session.sessionId, request: run.request, mode: run.mode, permission: run.permission, timeLimitMs, ...(googleWorkflow ? { googleWorkflow } : {}) }, () => {
+        if (active.cancelled || googleWorkflow && !googleWorkflow.isCurrent()) throw new Error('The Agent run is no longer authorized to start.');
+        this.host.assertAdmission?.(run.projectPath, session.sessionId);
+      });
       active.handle = handle;
       if (active.cancelled) throw new Error('The run was stopped before it started.');
       await this.changeRun(agent.id, RUNS, run.id, (current) => ({ ...current, status: 'running', sessionId: handle.sessionId }));
       await this.repository.updateState(agent.id, (current) => ({ ...current, lastRunAt: Date.now() }));
-      active.timer = setTimeout(() => { active.cancelled = true; void handle.abort(); }, RUN_LIMIT_MS);
-      active.timer.unref?.();
-      active.completion = handle.settled.then((outcome) => this.finish(active, outcome.failed, outcome.summary, outcome.error)).catch((error: unknown) => {
+      if (timeLimitMs !== null) {
+        active.timer = setTimeout(() => { active.cancelled = true; void handle.abort(); }, timeLimitMs);
+        active.timer.unref?.();
+      }
+      active.completion = handle.settled.then((outcome) => this.finish(active, outcome.failed, outcome.summary, outcome.error, googleWorkflow)).catch((error: unknown) => {
         this.changed({ agentId: agent.id, runId: run.id, status: 'needs-attention', message: `Run finalization requires recovery: ${failure(error)}` });
       });
     } catch (error) {
@@ -375,7 +396,7 @@ export class AgentsService {
     active.heartbeat = null;
   }
 
-  private async finish(active: ActiveRun, failed: boolean, summary: string, error: string | null): Promise<void> {
+  private async finish(active: ActiveRun, failed: boolean, summary: string, error: string | null, googleWorkflow?: AgentRunTarget['googleWorkflow']): Promise<void> {
     this.stopTimers(active);
     const { agent, run } = active;
     const stopped = active.cancelled;
@@ -386,7 +407,7 @@ export class AgentsService {
       const text = stopped || failed
         ? `The run in ${project} failed: ${reason}\nRequest: ${run.request.slice(0, 1000)}${summary ? `\n\nLast reply:\n${summary}` : ''}`
         : `The run in ${project} finished.\nRequest: ${run.request.slice(0, 1000)}\n\nResult:\n${summary || 'No final reply.'}`;
-      if (!this.stopping) await this.deliver(agent, { customType: 'fate-agent-run-result', text, details: { runId: run.id, projectPath: run.projectPath, sessionId: active.handle?.sessionId ?? null, failed: stopped || failed } }).catch(() => undefined);
+      if (!this.stopping) await this.deliver(agent, { customType: 'fate-agent-run-result', text, details: { runId: run.id, projectPath: run.projectPath, sessionId: active.handle?.sessionId ?? null, failed: stopped || failed } }, googleWorkflow).catch(() => undefined);
       const outcome: RunOutcome = this.stopping ? 'interrupted' : stopped || failed ? 'failed' : 'succeeded';
       await this.announce(agent.id, runNotice(saved, outcome)).catch(() => undefined);
     } finally { this.active.delete(run.id); }

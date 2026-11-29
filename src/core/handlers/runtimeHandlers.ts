@@ -4,11 +4,12 @@ import type { WorkspaceHandle } from '../workspaces/WorkspaceHandle';
 import {
   abortResultSchema, emptyInputSchema, promptAcceptanceSchema, promptInputSchema,
   queueMutationInputSchema, queueMutationResultSchema, runtimeStateSchema,
-  setModelInputSchema, setThinkingInputSchema, setHyp3rc0d3InputSchema,
+  setModelInputSchema, setThinkingInputSchema, setHyp3rc0d3InputSchema, sessionDirectMessageInputSchema, sessionMessagingCommand,
 } from '../../shared/contracts/ipc';
 
 /** Existing Pi admission/queue and permission rules stay in this captured runtime. */
-export function createRuntimeHandlers(runtime: PiRuntimeService, resolveReferencePath?: (path: string) => Promise<string>) {
+export function createRuntimeHandlers(runtime: PiRuntimeService, resolveReferencePath?: (path: string) => Promise<string>,
+  localDesktop = false, localGoogleIntent?: () => boolean) {
   return {
     async prompt(input: unknown, expectedSessionId = runtime.getState(false).sessionId, reauthorize?: () => void) {
       const parsed = promptInputSchema.parse(input);
@@ -20,9 +21,16 @@ export function createRuntimeHandlers(runtime: PiRuntimeService, resolveReferenc
       if (runtime.getState(false).sessionId !== expectedSessionId) throw new WorkspaceAdmissionError('STALE_SESSION');
       reauthorize?.();
       const prompt = { ...parsed, ...(sessionReferences ? { sessionReferences } : {}) };
+      const messaging = localDesktop ? sessionMessagingCommand(prompt.text) : undefined;
+      if (messaging) return promptAcceptanceSchema.parse(await runtime.configureSessionMessaging(messaging, prompt, expectedSessionId, reauthorize));
       return promptAcceptanceSchema.parse(await (/^\/reload$/iu.test(parsed.text)
         ? runtime.prompt(prompt, false, false, undefined, reauthorize)
-        : runtime.prompt(prompt)));
+        : runtime.prompt(prompt, false, false, undefined, undefined, localGoogleIntent)));
+    },
+    async sendDirectMessage(input: unknown, reauthorize?: () => void) {
+      if (!localDesktop) throw new Error('Direct saved-session messaging requires the local desktop.');
+      const { sessionId, text, behavior } = sessionDirectMessageInputSchema.parse(input);
+      return runtimeStateSchema.parse(await runtime.sendSessionMessage(sessionId, text, behavior, reauthorize));
     },
     async abort(input: unknown) {
       emptyInputSchema.parse(input);
@@ -48,13 +56,18 @@ export function createRuntimeHandlers(runtime: PiRuntimeService, resolveReferenc
 
 /** The host must first resolve this handle through registry membership and generation checks. */
 export function createScopedRuntimeHandlers(handle: WorkspaceHandle, authorize: () => AdmissionAuthority,
-  resolveReferencePath?: (path: string) => Promise<string>) {
-  const handlers = createRuntimeHandlers(handle.runtime, resolveReferencePath);
+  resolveReferencePath?: (path: string) => Promise<string>, localDesktop = false, localGoogleIntent?: () => boolean) {
+  const handlers = createRuntimeHandlers(handle.runtime, resolveReferencePath, localDesktop, localGoogleIntent);
   const admission = handle.admission;
   return {
     prompt(command: SessionAdmission, input: unknown) {
       return admission.run(command, authorize, ({ sessionId }) => handlers.prompt(input, sessionId,
         () => { admission.assertCurrent(command, authorize); }));
+    },
+    sendDirectMessage(command: SessionAdmission, input: unknown) {
+      const reauthorize = () => { admission.assertCurrent(command, authorize); };
+      reauthorize();
+      return handlers.sendDirectMessage(input, reauthorize);
     },
     abort(command: SessionAdmission, input: unknown) { return admission.run(command, authorize, () => handlers.abort(input), false, true); },
     setModel(command: SessionAdmission, input: unknown) { return admission.run(command, authorize, () => handlers.setModel(input), false, true); },

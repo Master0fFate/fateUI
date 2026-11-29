@@ -4,7 +4,7 @@ import type { WordReviewApi } from './wordReview';
 import { gitReviewHeadSchema, pullRequestReviewChannels, type PullRequestReviewStatus } from './pullRequestReview';
 import { memoryLearningSettingsSchema, learningTurnSchema, type LearningApi } from './learning';
 import { agentChannels, agentInboxChannels, type AgentsApi } from './agents';
-import type { GoogleClientInput, GoogleConnectInput, GoogleStatus } from './google';
+import type { GoogleClientInput, GoogleConnectInput, GoogleStatus, GoogleWriteControlInput, GoogleWriteControlResult } from './google';
 import type { MonitorDashboard, MonitorReadInput } from './monitorDashboard';
 import { monitorWakeStatusSchema, monitorWatchResultSchema, monitorWatchSourceSchema, type MonitorWatchRequest, type MonitorWatchesSnapshot } from './monitorWatches';
 import { MAX_SPEECH_STREAM_FEED_SAMPLES, SPEECH_PCM_BYTES_PER_SAMPLE } from '../speech';
@@ -232,6 +232,7 @@ export const ipcChannels = {
   googleSetClient: 'google:set-client',
   googleConnect: 'google:connect',
   googleDisconnect: 'google:disconnect',
+  googleWriteControl: 'google:write-control',
   hooksGet: 'hooks:get',
   hooksSet: 'hooks:set',
   lspGet: 'lsp:get',
@@ -1066,6 +1067,7 @@ export const pendingQuestionnaireSchema = z.object({
   index: z.number().int().min(0).max(7),
   total: z.number().int().min(1).max(8),
   question: z.string().min(1).max(500),
+  preview: z.string().min(1).max(80_000).optional(),
   options: z.array(z.object({
     label: z.string().min(1).max(100),
     description: z.string().max(160).optional(),
@@ -1130,6 +1132,7 @@ export const runtimeStateSchema = z.object({
   project: projectStateSchema.nullable(),
   sessionId: z.string().min(1).nullable(),
   sessionFile: z.string().nullable(),
+  googleWriteScope: z.string().min(1).max(200).optional(),
   streaming: z.boolean(),
   activeSessionRunning: z.boolean().optional(),
   runningSessionCount: z.number().int().nonnegative().max(4).optional(),
@@ -1239,9 +1242,11 @@ export const piEventSchema = z.discriminatedUnion('type', [
 ]);
 
 export const piEventBatchSchema = z.array(piEventSchema).min(1).max(100);
+export const sessionMessagingCommand = (text: string) => /^\/session-messaging[ \t]+(allow|once|off)$/u.exec(text.trim())?.[1] as 'allow' | 'once' | 'off' | undefined;
 export const promptInputSchema = z.object({
   text: z.string().trim().min(1).max(200_000),
   behavior: z.enum(['prompt', 'steer', 'followUp']).default('prompt'),
+  messagingSource: z.object({ projectPath: z.string().min(1).max(32_768), sessionId: z.string().min(1).max(500) }).strict().optional(),
   images: promptImagesSchema.optional(),
   browserAnnotations: z.array(browserAnnotationReferenceSchema).max(24).optional(),
   sessionReferences: promptSessionReferencesSchema.optional(),
@@ -1250,6 +1255,7 @@ export const promptInputSchema = z.object({
 export const promptAcceptanceSchema = z.object({ accepted: z.boolean(), runId: z.string().min(1) });
 export const promptOptimizationInputSchema = z.object({ text: z.string().trim().min(1).max(200_000), advanced: z.boolean().default(false) }).strict();
 export const promptOptimizationResultSchema = z.object({ text: z.string().trim().min(1).max(200_000) }).strict();
+export const desktopAbortInputSchema = z.object({ optimizationOnly: z.literal(true).optional() }).strict();
 export const abortResultSchema = z.object({ aborted: z.boolean() });
 const subagentControlTargetSchema = z.string().trim().min(1).max(100).refine((target) => !/[\u0000-\u001f\u007f]/u.test(target), 'Subagent targets cannot contain control characters.');
 const individualSubagentTargetSchema = subagentControlTargetSchema.refine((target) => target.toLocaleLowerCase().replace(/^@/u, '') !== 'all', 'This action requires one agent handle.');
@@ -1504,6 +1510,7 @@ export const appSettingsSchema = z.object({
   thinkingLevel: thinkingLevelSchema,
   agentTeamMode: z.enum(['legacy', 'v2']).default('v2').transform((): 'legacy' | 'v2' => 'v2'),
   agentWorkspace: agentWorkspacePolicySchema,
+  unlimitedProjectAgentRuns: z.boolean().optional(),
   memoryLearning: memoryLearningSettingsSchema,
   confirmRiskyCommands: z.boolean(),
   piCodemode: z.boolean().default(false),
@@ -1769,7 +1776,7 @@ export interface PiDesktopApi extends LearningApi, AgentsApi, DesktopConnectionA
   stopMonitorWatch: (input: Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'> & { id: string }) => Promise<void>;
   prompt: (input: PromptInput) => Promise<PromptAcceptance>;
   optimizePrompt: (text: string, options?: PromptOptimizationOptions) => Promise<PromptOptimizationResult>;
-  abort: () => Promise<{ aborted: boolean }>;
+  abort: (options?: z.input<typeof desktopAbortInputSchema>) => Promise<{ aborted: boolean }>;
   answerQuestion: (input: QuestionnaireAnswerInput) => Promise<RuntimeState>;
   previousQuestion: (input: QuestionnaireBackInput) => Promise<RuntimeState>;
   controlSubagent: (input: SubagentControlInput) => Promise<RuntimeState>;
@@ -1856,6 +1863,7 @@ export interface PiDesktopApi extends LearningApi, AgentsApi, DesktopConnectionA
   setGoogleClient: (input: GoogleClientInput) => Promise<GoogleStatus>;
   connectGoogle: (input: GoogleConnectInput) => Promise<GoogleStatus>;
   disconnectGoogle: () => Promise<GoogleStatus>;
+  controlGoogleWrites: (input: GoogleWriteControlInput) => Promise<GoogleWriteControlResult>;
   getHooks: () => Promise<HookDefinition[]>;
   setHooks: (hooks: HookDefinition[]) => Promise<HookDefinition[]>;
   getLspServers: () => Promise<LspServerDefinition[]>;

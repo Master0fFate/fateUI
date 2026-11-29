@@ -1,6 +1,5 @@
 import type { GoalMaxState } from '../../../shared/contracts/goalmaxxing';
 import { AGENT_TEAM_MAX_MESSAGE_BYTES } from '../../../shared/contracts/multiAgent';
-import type { GoalMaxRecovery } from './GoalMaxStallDetector';
 import { GOALMAX_VERIFICATION_TITLE, hasGoalMaxTaskPlan } from './GoalMaxStateMachine';
 
 export const GOALMAX_CAPSULE_MAX_BYTES = 30 * 1_024;
@@ -29,7 +28,7 @@ function boundedItems<T>(items: readonly T[], maxBytes: number, format: (item: T
   }).join('\n');
 }
 
-export function goalMaxCapsule(goal: GoalMaxState, recovery?: GoalMaxRecovery): string {
+export function goalMaxCapsule(goal: GoalMaxState): string {
   const criteria = boundedItems(goal.criteria, 7 * 1_024, (criterion) => {
     const evidenceIds = criterion.evidenceIds.length === 0
       ? ''
@@ -51,31 +50,10 @@ export function goalMaxCapsule(goal: GoalMaxState, recovery?: GoalMaxRecovery): 
     return `- ${item.id} · ${item.kind} · current=${item.current ? 'yes' : 'no'} · exit=${exitCode} · criteria=${criterionIds} · ${item.title}${findings}`;
   }) || '- None recorded yet';
   const steering = boundedItems(goal.steering.slice(-8), 5 * 1_024, (item) => `- ${item.text}`) || '- None';
-  const diagnosis = clipUtf8(goal.evidence.findLast((item) => item.current && item.kind === 'subagent' && item.title.startsWith('Diagnostic review'))?.summary ?? 'None', 2 * 1_024);
   const blockers = clipUtf8(goal.blockedReason ?? 'None', 2 * 1_024);
-  const instruction = clipUtf8(recovery?.kind === 'blocked'
-    ? recovery.reason
-    : recovery?.instruction ?? 'Perform the highest-value concrete action that advances an unsatisfied criterion.', 2 * 1_024);
   const tokenLimit = goal.budget.tokenLimit === null ? 'none' : goal.budget.tokenLimit.toLocaleString('en-US');
   const timeLimit = goal.budget.timeLimitMs === null ? 'none' : `${Math.ceil(goal.budget.timeLimitMs / 60_000)}m`;
-  const delegated = goal.agentStrategy === 'auto';
-  const agentPolicy = goal.agentStrategy === 'off' ? 'root only' : goal.agentStrategy === 'read-only' ? 'read-only delegation' : 'delegated implementation (root plans, delegates, verifies)';
-  const gates = [
-    'PLAN GATE: write, edit, bash (other than read-only inspection), computer and delegation tools are rejected until the execution task plan is captured via goalmax_report (outcome "progress", phase "planning", taskPlan 2-12 tasks).',
-    'SYNC GATE: call goalmax_status or goalmax_report before the first workspace change or delegation of every turn; the task list is the single source of truth.',
-    ...(delegated ? ['DELEGATION GATE: the root agent plans, delegates, verifies and reports; it never edits files itself. Delegate each implementation task with spawn_agent or agent_workflow, wait for it, check the result with read-only tools and bash, then record evidence. Root write and edit calls are rejected.'] : []),
-    'CLOSE GATE: mark each finished task satisfied with current evidence via goalmax_report.criterionUpdates before moving on; only goalmax_complete finishes the goal.',
-    'Respect user messages delivered through the session: process steering now and follow-ups when delivered. Reconcile changed scope into the task plan before completing the goal.',
-  ];
-  const taskPlanCaptured = hasGoalMaxTaskPlan(goal);
-  const needsTaskPlan = !taskPlanCaptured && goal.status !== 'completed' && goal.status !== 'cancelled';
-  const planningContract = needsTaskPlan ? [
-    'PLANNING CONTRACT',
-    'Before implementation, decompose the objective into one cohesive, ordered execution plan.',
-    'Call goalmax_report once with outcome "progress", phase "planning", and taskPlan containing 2-12 concrete implementation tasks (use more only when the work truly requires it).',
-    'Each task needs a distinct action title and a detailed observable completion condition. Do not copy the objective, use placeholders, duplicate tasks, or add the final verification task; the control plane adds verification.',
-    '',
-  ] : [];
+  const agentPolicy = goal.agentStrategy === 'off' ? 'root only' : goal.agentStrategy === 'read-only' ? 'optional read-only delegation' : 'optional delegation';
   const capsule = [
     `GOALMAX OBJECTIVE · ${goal.status.toUpperCase()}`,
     clipUtf8(goal.objective, 5 * 1_024),
@@ -92,22 +70,16 @@ export function goalMaxCapsule(goal: GoalMaxState, recovery?: GoalMaxRecovery): 
     '',
     `EVIDENCE LEDGER · newest first\n${evidence}`,
     '',
-    `LATEST RECOVERY DIAGNOSIS\n${diagnosis}`,
-    '',
     `BLOCKERS\n${blockers}`,
     '',
-    ...planningContract,
-    'GATEWAY CONTRACT (ENFORCED)',
-    'The control plane enforces these gates when a tool is called: a violating call is rejected before it runs, and a turn that still slips through blocks the goal.',
-    ...gates.map((gate, index) => `${index + 1}. ${gate}`),
-    '',
     'NEXT-TURN CONTRACT',
-    instruction,
-    needsTaskPlan
-      ? 'Submit the execution task plan before implementation, then advance its first active task.'
-      : 'Use tools and change or verify real artefacts. Do not replace the captured plan unless new uncertainty requires a user-approved edit.',
-    'Use goalmax_status to inspect current evidence IDs. Use goalmax_report for interim progress or an exact blocker.',
-    'When all requested work and checks are finished, call goalmax_complete exactly once with current evidence. If it reports completion, stop tool use and end the root turn; otherwise continue the returned work.',
+    'Take the most useful authorized action directly. No plan, status call, delegation, or up-front verification is required before work.',
+    hasGoalMaxTaskPlan(goal)
+      ? 'Keep the saved plan useful by reporting meaningful progress and changes to scope.'
+      : 'For complex work, optionally save a concrete taskPlan via goalmax_report. The existing criteria can be used without a plan.',
+    'Use goalmax_status to inspect evidence IDs and goalmax_report for meaningful progress or an exact blocker.',
+    'Run checks separately after changes. If the selected permission or available tools cannot verify the result, report the blocker and end the turn. Do not claim an unavailable check ran or retry it in a loop.',
+    'When all requested work and checks are finished, call goalmax_complete with current evidence. If it reports completion, stop tool use and end the root turn; otherwise resolve actionable findings or stop and report the blocker.',
     'Never create a budget, elevate permissions, or claim completion in prose. Completion is decided atomically by the control plane from current evidence.',
   ].join('\n');
   return clipUtf8(capsule, GOALMAX_CAPSULE_MAX_BYTES);
@@ -150,32 +122,4 @@ export function goalMaxVerificationPrompt(goal: GoalMaxState): string {
     'A pass means every required criterion is observable in the repository and the evidence is current. A model claim alone is never evidence.',
   ].join('\n');
   return clipUtf8(prompt, GOALMAX_VERIFIER_PROMPT_MAX_BYTES);
-}
-
-export function goalMaxDiagnosticPrompt(goal: GoalMaxState): string {
-  const unsatisfied = boundedItems(
-    goal.criteria.filter((criterion) => criterion.required && criterion.status !== 'satisfied' && criterion.status !== 'waived'),
-    8 * 1_024,
-    (criterion) => `- ${criterion.id}: ${criterion.title}${criterion.description ? `\n  ${criterion.description}` : ''}`,
-  ) || '- None';
-  const recent = boundedItems(goal.evidence.filter((item) => item.current).slice(-12), 8 * 1_024, (item) => [
-    `- ${item.kind}: ${item.title}`,
-    item.command ? `  command: ${item.command}` : '',
-    item.summary ? `  ${item.summary}` : '',
-  ].filter(Boolean).join('\n')) || '- None';
-  return clipUtf8([
-    'You are a bounded read-only GoalMax diagnostic reviewer. Do not modify files and do not delegate.',
-    'Identify the pressure point behind repeated zero-progress turns. Recommend one materially different, concrete next action.',
-    '',
-    `OBJECTIVE\n${clipUtf8(goal.objective, 4 * 1_024)}`,
-    '',
-    `UNSATISFIED CRITERIA\n${unsatisfied}`,
-    '',
-    `RECENT EVIDENCE\n${recent}`,
-    '',
-    'Return exactly:',
-    'DIAGNOSIS: concise root cause',
-    'NEXT_ACTION: one concrete different action',
-    'RISK: concise risk or none',
-  ].join('\n'), GOALMAX_VERIFIER_PROMPT_MAX_BYTES);
 }

@@ -17,7 +17,7 @@ Prompts and chosen context go to the configured provider. Other enabled network 
 
 Authentication lets a scoped client observe a workspace. Explicit control grants a bounded, server-owned lease for supported mutations. Control does not grant full access, change host trust or raise the host permission maximum. Stale control/session/workspace generations are refused.
 
-New trusted local sessions default to Edit files. CLI-created server profiles start with a read-only maximum. Valid saved permissions restore only within current host policy; missing grants never imply full access. Corrupt/unreadable permission storage and incomplete escalation writes inhibit execution. A higher grant must be saved before it takes effect.
+Ordinary trusted local sessions without a saved grant default to Full access within host and parent limits. CLI-created server profiles start with a read-only maximum. Valid saved permissions restore only within current host policy. Corrupt/unreadable permission storage and incomplete escalation writes inhibit execution. A higher grant must be saved before it takes effect.
 
 The network permission selector uses the same scoped, one-use confirmation for reductions and elevations. A successful current response or the original durable receipt is required before treating a reduction as applied. Stale control, selection or permission state cannot confirm a pending change. Above-cap destinations remain denied, even when lower than the previous grant. Do not bypass confirmation or alter grant files while an owner is live.
 

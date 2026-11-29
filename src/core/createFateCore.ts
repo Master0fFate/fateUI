@@ -89,6 +89,7 @@ export interface FateCoreOptions {
     readonly legacy?: Pick<LegacyAutomations, 'list'>;
   };
   readonly google?: GoogleAccount;
+  readonly googleDesktopTargetGeneration?: () => number | null;
 }
 
 function sameHostPath(left: string, right: string): boolean {
@@ -313,6 +314,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
       },
       agentSessionGate: (agentId) => savedAgents ? savedAgents.assertHomeChatOpen(agentId) : Promise.resolve(),
       ...(options.google ? { google: options.google } : {}),
+      ...(options.googleDesktopTargetGeneration ? { googleDesktopTargetGeneration: options.googleDesktopTargetGeneration } : {}),
       ...(options.providerAuthUrlPresenter ? { providerAuthUrlPresenter: options.providerAuthUrlPresenter } : {}),
       ...(options.attention ? { notifySessionSettled: () => options.attention!.sessionSettled() } : {}),
       recordAttestation: createMutationRecorder(attestations, logs, checkpoints),
@@ -382,9 +384,11 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
         },
         liveWorkspace: (projectPath) => runtime.peekWorkspace(projectPath),
         trustedProjects: () => projects.trustedProjectPaths(),
+        allowUnlimitedProjectRuns: () => paths.profileKind === 'desktop' && settings.get().unlimitedProjectAgentRuns === true,
         currentModel: () => { const model = focused().model; return model ? { provider: model.provider, id: model.id } : null; },
         currentProjectPath: () => { const project = focused().project; return project?.trusted && !project.agentId ? project.path : null; },
         homePermission: (projectPath, sessionId, permission) => sessionPermissions.set(projectPath, sessionId, permission),
+        publishGooglePolicy: (policy, revoke) => runtime.publishAgentGooglePolicy(policy, revoke),
         sessionsRoot: paths.sessionsRoot,
         assertAdmission: () => recovery.assertAdmission(),
         ...(options.savedAgents.notify ? { notify: options.savedAgents.notify } : {}),

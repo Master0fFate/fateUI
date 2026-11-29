@@ -63,6 +63,16 @@ export const goalMaxPermissionSnapshotSchema = z.object({
   resolvedAt: z.number().int().nonnegative().safe(),
 }).strict();
 
+export const GOALMAX_MAX_SNAPSHOT_BYTES = 6 * 1024 * 1024;
+export const GOALMAX_MAX_WORKSPACE_PATHS = 20_000;
+export const GOALMAX_MAX_READBACK_RANGES = 128;
+
+export const goalMaxArtifactBaselineSchema = z.object({
+  scope: z.string().max(128),
+  facts: z.array(z.string().regex(/^[\w-]{86}$/u)).max(GOALMAX_MAX_WORKSPACE_PATHS),
+  pdfFacts: z.array(z.string().regex(/^[\w-]{86}$/u)).max(GOALMAX_MAX_WORKSPACE_PATHS).optional(),
+}).strict();
+
 export const goalMaxProgressSchema = z.object({
   meaningfulTurnCount: z.number().int().nonnegative().safe(),
   noProgressTurnCount: z.number().int().nonnegative().safe(),
@@ -70,6 +80,8 @@ export const goalMaxProgressSchema = z.object({
   planningOnlyTurnCount: z.number().int().nonnegative().safe(),
   changedFileCount: z.number().int().nonnegative().safe(),
   baselineWorkspaceFingerprint: z.string().max(128),
+  artifactBaseline: goalMaxArtifactBaselineSchema.optional(),
+  unclassifiedFileWrite: z.literal(true).optional(),
   latestWorkspaceFingerprint: z.string().max(128),
   latestEvidenceAt: z.number().int().nonnegative().safe().nullable(),
   latestMeaningfulProgressAt: z.number().int().nonnegative().safe().nullable(),
@@ -89,6 +101,13 @@ export const goalMaxEvidenceKindSchema = z.enum([
   'user-approval',
   'verification',
 ]);
+export const goalMaxArtifactReadbackSchema = z.object({
+  total: z.number().int().positive().safe(),
+  ranges: z.array(z.tuple([z.number().int().positive().safe(), z.number().int().positive().safe()])).max(GOALMAX_MAX_READBACK_RANGES),
+  hasContent: z.boolean(),
+  pdfAudit: z.enum(['text-only', 'render-required']).optional(),
+}).strict();
+
 export const goalMaxEvidenceSchema = z.object({
   id: boundedIdSchema,
   kind: goalMaxEvidenceKindSchema,
@@ -99,6 +118,7 @@ export const goalMaxEvidenceSchema = z.object({
   timestamp: z.number().int().nonnegative().safe(),
   current: z.boolean(),
   path: z.string().max(4_096).optional(),
+  artifactReadback: goalMaxArtifactReadbackSchema.optional(),
   command: z.string().max(8_000).optional(),
   exitCode: z.number().int().min(-2_147_483_648).max(2_147_483_647).optional(),
   fingerprint: z.string().max(128).optional(),
@@ -273,6 +293,8 @@ export type GoalMaxStatus = z.infer<typeof goalMaxStatusSchema>;
 export type GoalMaxPhase = z.infer<typeof goalMaxPhaseSchema>;
 export type GoalMaxCriterion = z.infer<typeof goalMaxCriterionSchema>;
 export type GoalMaxBudget = z.infer<typeof goalMaxBudgetSchema>;
+export type GoalMaxArtifactBaseline = z.infer<typeof goalMaxArtifactBaselineSchema>;
+export type GoalMaxArtifactReadback = z.infer<typeof goalMaxArtifactReadbackSchema>;
 export type GoalMaxEvidence = z.infer<typeof goalMaxEvidenceSchema>;
 export type GoalMaxSteering = z.infer<typeof goalMaxSteeringSchema>;
 export type GoalMaxChildAssignment = z.infer<typeof goalMaxChildAssignmentSchema>;

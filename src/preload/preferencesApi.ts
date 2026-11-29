@@ -30,7 +30,7 @@ import {
   diagnosticsSchema,
   type PiDesktopApi,
 } from '../shared/contracts/ipc';
-import { googleClientInputSchema, googleConnectInputSchema, googleStatusSchema } from '../shared/contracts/google';
+import { googleClientInputSchema, googleConnectInputSchema, googleStatusSchema, googleWriteControlInputSchema, googleWriteControlResultSchema } from '../shared/contracts/google';
 import { hookListSchema } from '../shared/contracts/hooks';
 import { lspServerListSchema } from '../shared/contracts/lsp';
 import { usageQueryInputSchema, usageQueryResultSchema } from '../shared/contracts/usage';
@@ -51,6 +51,7 @@ export const preferencesApi = {
   setGoogleClient: (input) => invoke(ipcChannels.googleSetClient, googleClientInputSchema, googleStatusSchema, input),
   connectGoogle: (input) => invoke(ipcChannels.googleConnect, googleConnectInputSchema, googleStatusSchema, input),
   disconnectGoogle: () => invoke(ipcChannels.googleDisconnect, emptyInputSchema, googleStatusSchema),
+  controlGoogleWrites: (input) => invoke(ipcChannels.googleWriteControl, googleWriteControlInputSchema, googleWriteControlResultSchema, input),
   getHooks: () => invoke(ipcChannels.hooksGet, emptyInputSchema, hookListSchema),
   setHooks: (hooks) => invoke(ipcChannels.hooksSet, hookListSchema, hookListSchema, hooks),
   getLspServers: () => invoke(ipcChannels.lspGet, emptyInputSchema, lspServerListSchema),

@@ -53,6 +53,7 @@
 .question-card .question-card-nav-button:disabled { color: var(--theme-muted); opacity: .4; }
 .question-card .question-card-option[aria-pressed='true'] { background: var(--theme-raised-hover); box-shadow: inset 2px 0 0 var(--theme-accent); }
 .question-card .question-card-question { margin: 0 0 8px; font: inherit; font-weight: 600; white-space: pre-wrap; }
+.question-card .question-card-action-preview { margin: 0 0 10px; padding: 8px; max-height: 16rem; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
 .question-card .question-card-options {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

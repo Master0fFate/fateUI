@@ -58,15 +58,15 @@ export function createGoalMaxTools(coordinator: GoalMaxCoordinator): ToolDefinit
       name: GOALMAX_TOOL_NAMES.report,
       label: 'Goal progress',
       promptSnippet: 'Report evidence-linked goal progress, a blocker, or a completion candidate',
-      description: 'Report bounded interim progress to the GoalMax control plane. During intake, the model may replace provisional criteria with a concrete taskPlan. It may also update phase, attach current evidence IDs to criteria, assign criterion ownership, or report an exact blocker. To retire a failed verification whose command needed a fix, submit resolvedFailures with the failed and later passing evidence IDs and a brief reason in a separate progress report; the control plane checks the verification scope and keeps the failed record for audit. The completion-candidate outcome remains available for compatibility; prefer goalmax_complete for the final handoff. This tool cannot pause, cancel, clear, budget, elevate permissions, or mark the goal completed.',
+      description: 'Report bounded interim progress to the GoalMax control plane. A taskPlan is optional and can record a concrete breakdown of the work. It may also update phase, attach current evidence IDs to criteria, assign criterion ownership, or report an exact blocker. To retire a failed verification whose command needed a fix, submit resolvedFailures with the failed and later passing evidence IDs and a brief reason in a separate progress report; the control plane checks the verification scope and keeps the failed record for audit. The completion-candidate outcome remains available for compatibility; prefer goalmax_complete for the final handoff. This tool cannot pause, cancel, clear, budget, elevate permissions, or mark the goal completed.',
       promptGuidelines: [
-        'At the first GoalMax turn, submit taskPlan before implementation. Use 2-12 ordered implementation tasks, or more only when necessary.',
+        'Start useful work directly with authorized tools. Use taskPlan for an optional durable breakdown, not as a prerequisite to work or completion.',
         'Give every planned task a distinct action title and a detailed observable completion condition. Do not copy the full objective, use placeholders, duplicate tasks, or add the final verification task.',
         'When new user steering changes remaining scope, use pendingTaskChanges. It may add new pending tasks or remove untouched pending criteria only; it never rewrites the active or completed work.',
         'Use only evidence IDs returned by goalmax_status; prose claims are not evidence.',
         'If a corrected validation command leaves its earlier failed run current, use resolvedFailures to link the failed ID to a later passing check of the same scope. An unrelated pass cannot clear a failure.',
         'Use goalmax_complete, not a prose claim, when all work and checks are finished.',
-        'Report an exact blocker instead of looping on the same failed action.',
+        'Report an exact blocker instead of looping on a failed or unavailable action. Never claim a check ran if your permission does not allow it.',
       ],
       parameters: Type.Object({
         outcome: enumString(['progress', 'blocked', 'completion-candidate'], 'Control-plane interpretation of this report.'),
@@ -104,7 +104,7 @@ export function createGoalMaxTools(coordinator: GoalMaxCoordinator): ToolDefinit
       executionMode: 'sequential',
       execute: async (_toolCallId, params, _signal, _onUpdate, context) => {
         const result = await coordinator.report(context.sessionManager.getSessionId(), params as GoalMaxReportInput);
-        return { content: [{ type: 'text' as const, text: result.text }], details: result.details, ...(result.rejections.length > 0 ? { rejections: result.rejections } : {}) };
+        return { content: [{ type: 'text' as const, text: result.text }], details: result.details, ...(result.rejections.length > 0 ? { rejections: result.rejections } : {}), ...(result.details.status === 'blocked' ? { terminate: true } : {}) };
       },
     }),
     defineTool({
@@ -116,7 +116,7 @@ export function createGoalMaxTools(coordinator: GoalMaxCoordinator): ToolDefinit
         'Call goalmax_status first and use only its current evidence IDs.',
         'Call this only when every user-work criterion has current non-verifier evidence. GoalMax owns the final atomic completion criterion.',
         'If the result says GoalMax completed, stop using tools and end the current root turn.',
-        'If completion is not accepted, continue the active goal and resolve the returned items; do not report success in prose.',
+        'If completion is not accepted, resolve actionable findings or stop and report the blocker. Do not claim success in prose.',
       ],
       parameters: Type.Object({
         summary: Type.String({ minLength: 1, maxLength: 4_000, description: 'Concise final handoff describing the finished work and checks.' }),
@@ -128,7 +128,7 @@ export function createGoalMaxTools(coordinator: GoalMaxCoordinator): ToolDefinit
       executionMode: 'sequential',
       execute: async (_toolCallId, params, _signal, _onUpdate, context) => {
         const result = await coordinator.requestCompletion(context.sessionManager.getSessionId(), params as GoalMaxCompletionInput);
-        return { content: [{ type: 'text' as const, text: result.text }], details: result.details };
+        return { content: [{ type: 'text' as const, text: result.text }], details: result.details, ...(result.details.status === 'blocked' ? { terminate: true } : {}) };
       },
     }),
   ] as ToolDefinition[];

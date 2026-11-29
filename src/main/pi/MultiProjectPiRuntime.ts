@@ -9,6 +9,7 @@ import type { MonitorRunsSource } from './monitor/MonitorDashboard';
 import type { ChatWatchStarter } from './monitor/ChatWatchTool';
 import type { AgentRunStarter } from '../agents/AgentRunTool';
 import type { GoogleAccount } from '../google/GoogleAccount';
+import type { AgentGooglePolicy } from '../agents/AgentsService';
 import type { PiBrowserRuntimeIntegration } from './BrowserRuntimeBridge';
 import type { GoalMaxPersistence } from './goalmaxxing/GoalMaxRepository';
 import type { ImageGenerationSettingsResolver } from './PiImageTool';
@@ -134,6 +135,7 @@ export interface MultiProjectPiRuntimeDeps {
   agentRunStarter?: AgentRunStarter;
   agentSessionGate?: (agentId: string) => Promise<void>;
   google?: GoogleAccount;
+  googleDesktopTargetGeneration?: () => number | null;
   defaults: () => Promise<SessionDefaults>;
   getDisabledModels?: () => readonly string[];
   /** Live global policy used by all focused and background Agent Team runtimes. */
@@ -156,6 +158,8 @@ export class MultiProjectPiRuntime {
   private readonly requestedDefaultsByPath = new Map<string, SessionDefaults>();
   /** In-flight startup paths; never mistake one concurrent workspace for another. */
   private readonly pendingOpenPaths = new Set<string>();
+  private googleFocusRevision = 0;
+  private readonly googlePolicies = new Map<string, AgentGooglePolicy>();
   private readonly attentionByProject = new Map<string, Map<string, NonNullable<SessionSummary['attention']>>>();
   private readonly origins = new Map<string, { workspaceId: string; workspaceGeneration: number }>();
   /** Independent of the registry's late-created admission queue. Never reset on an A→B→A switch. */
@@ -246,6 +250,7 @@ export class MultiProjectPiRuntime {
           return projectPath ? this.admissionGuards.get(projectPath)?.() === true || this.monitorPins?.(projectPath) === true : false;
         },
         onFocused: (service, projectPath) => {
+          this.googleFocusRevision += 1;
           this.deps.browserIntegration?.setFocusedProjectPath?.(projectPath);
           if (service && projectPath) {
             const sessionId = service.selectedSessionId;
@@ -272,6 +277,11 @@ export class MultiProjectPiRuntime {
   }
 
   /** The service the renderer currently sees (focused, or a disconnected boot service). */
+  publishAgentGooglePolicy(policy: AgentGooglePolicy, revoke: boolean): void {
+    this.googlePolicies.set(policy.id, policy);
+    if (revoke) this.manager.forEach((_path, service) => service.revokeAgentGoogle(policy.id));
+  }
+
   getFocused(): PiRuntimeService {
     return this.manager.getFocused() ?? this.bootService;
   }
@@ -613,7 +623,10 @@ export class MultiProjectPiRuntime {
     if (this.deps.computerUse) service.setComputerUse(this.deps.computerUse);
     if (this.deps.agentRunStarter) service.setAgentRunStarter(this.deps.agentRunStarter);
     if (this.deps.agentSessionGate) service.setAgentSessionGate(this.deps.agentSessionGate);
-    if (this.deps.google) service.setGoogleAccount(this.deps.google);
+    if (this.deps.google) service.setGoogleAccount(this.deps.google, () => {
+      const targetGeneration = this.deps.googleDesktopTargetGeneration ? this.deps.googleDesktopTargetGeneration() : 0;
+      return this.getFocused() === service && targetGeneration !== null ? `${targetGeneration}:${this.googleFocusRevision}` : null;
+    }, (id) => this.googlePolicies.get(id));
     service.setSessionSettledListener(() => this.deps.notifySessionSettled?.());
     if (this.deps.getDisabledModels) service.setDisabledModelsSource(this.deps.getDisabledModels);
     if (this.deps.getAgentWorkspacePolicy) service.setAgentWorkspacePolicySource(this.deps.getAgentWorkspacePolicy);

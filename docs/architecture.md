@@ -28,15 +28,15 @@ Every project — opened from the terminal or picked by hand — gets the same *
 
 ## Permission model
 
-New trusted Pi sessions start in project-confined **Edit files** mode. Existing sessions restore valid host-owned grants within the current host limit. The active level controls Fate's governed tools:
+Ordinary trusted local Pi sessions without a saved grant default to **Full access** within host and parent limits. Existing sessions restore valid host-owned grants within the current host limit. The active level controls Fate's governed tools:
 
 - Every level can read, search and list the active project with `read`, `grep`, `find` and `ls`, and read PDFs with `pdf_read`.
 - Every level can also use `web_fetch` and `web_search`. `web_fetch` reads one public http or https URL on port 80 or 443 and refuses private, loopback, link-local and cloud-metadata addresses, including after DNS resolution and redirects. `web_search` sends its objective and queries to Parallel (search.parallel.ai); **Settings → AI settings → Web search** turns it off. Agent Teams children do not get these tools.
 - **Read only** removes project and host mutation tools. If image generation is enabled, `generate_image` can still make a billable provider request and save its output under `~/.pi/agent/generated-images/`; it never writes into the project.
 - **Edit files** adds `write`, `edit`, `pdf_fill` and `pdf_create`, and confines Pi file operations to the active project.
-- **Full access** is intentionally unsandboxed and requires explicit confirmation. Pi can then run shell commands and access host paths with your user account's permissions. Full access is also the only level where the optional `computer` tool can see the screen and use the mouse and keyboard, after you turn computer use on.
+- **Full access** is intentionally unsandboxed. Pi can run shell commands and access host paths with your user account's permissions. Raising a lower session level to Full access in the desktop composer requires confirmation. Full access is also the only level where the optional `computer` tool can see the screen and use the mouse and keyboard, after you turn computer use on.
 
-Permissions belong to the host's project/session record, not to permission claims in conversation text. A missing record uses Edit files. Corrupt or unreadable metadata blocks execution and automatic continuation. Permission writes retain `session-permissions.intent.json` until the grant transaction finishes. A pending, unreadable, or malformed intent blocks fresh stores too; failed storage does not become a Full-access grant.
+Permissions belong to the host's project/session record, not to permission claims in conversation text. A missing record in a healthy store defaults to Full access before host and parent limits. Corrupt or unreadable metadata blocks execution and automatic continuation. Permission writes retain `session-permissions.intent.json` until the grant transaction finishes. A pending, unreadable, or malformed intent blocks fresh stores too; failed storage does not become a Full-access grant.
 
 To recover, stop Fate and inspect both the grant file and intent. Restore a known-good grant state or explicitly review the intended grant before removing the intent, then restart. **Do not delete the intent alone or start an older Fate binary over it:** the grant file can contain an uncommitted higher permission. There is no automatic replay or same-process retry after an incomplete transaction.
 
@@ -48,7 +48,7 @@ In Agent Teams, descendant permissions can only narrow the caller and host limit
 
 Delegation, goals, saved agents, and memory are parts of one runtime, not separate engines:
 
-- **Agent Teams** is the only executor for child Pi sessions. `spawn_agent`, `agent_workflow` nodes, and GoalMax verifier and diagnostic reviews all run as Team nodes under the same permission, workspace, and writer-lease rules. Runs saved by the retired standalone subagent engine load as read-only history that can only be renamed.
+- **Agent Teams** is the only executor for child Pi sessions. `spawn_agent`, `agent_workflow` nodes, and independent GoalMax verifiers all run as Team nodes under the same permission, workspace, and writer-lease rules. Runs saved by the retired standalone subagent engine load as read-only history that can only be renamed.
 - **GoalMax** is a mode of a root conversation. It adds criteria, evidence, and automatic continuation, and reads child progress from the Team executor; with no open goal it does no child bookkeeping.
 - **Agents** are saved personas with one conversation each, in a folder Fate UI owns. An Agent works in a trusted project by starting a run: an ordinary root conversation in an unselected slot of that project's runtime, which reports back into the Agent's conversation when it settles. Routines post messages into that conversation; the scheduler sleeps until the next due Routine and wakes early when a definition is saved.
 - **Memory Learning** attaches reviewed memory at the provider boundary of root turns. A turn that attaches or skips nothing writes nothing.

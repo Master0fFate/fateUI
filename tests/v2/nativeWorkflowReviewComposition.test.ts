@@ -34,7 +34,7 @@ async function fixture() {
     idle: true, streaming: false, queuedUserMessages: 0, tokensUsed: 0, activeChildren: 0, children: [] }),
     startGoal: async () => true, continueGoal: async () => undefined, steerGoal: async () => undefined,
     abortGoal: async () => undefined, verifyGoal: async () => ({ verdict: 'fail', report: 'Not executed' }),
-    diagnoseGoal: async () => ({ report: 'Not executed' }), persistSessionEvent: () => {}, emit: () => {} };
+    persistSessionEvent: () => {}, emit: () => {} };
   const seed = new GoalMaxCoordinator(host, dependencies.createGoalPersistence(), { capture: async () => ({ fingerprint: 'fixture', changedFileCount: 0, paths: [], repository: false }) } as never);
   await seed.create({ objective: 'Retained active goal requires new intent', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
   const id = 'old-unknown'; const models = createModels();

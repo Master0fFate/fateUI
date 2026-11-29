@@ -165,7 +165,7 @@ export class AgentWorkflowCoordinator {
     });
   }
 
-  createTool(modelRuntime: ModelRuntime): ToolDefinition {
+  createTool(modelRuntime: ModelRuntime, captureWorkflowAdmission?: (sessionId: string) => ((workflowId: string) => void) | undefined): ToolDefinition {
     return defineTool<typeof workflowParameters, WorkflowToolDetails>({
       name: 'agent_workflow',
       label: 'Agent workflow',
@@ -196,7 +196,8 @@ export class AgentWorkflowCoordinator {
             notification: parent.hyp3rc0d3 === true && input.notifyParent === undefined ? 'immediate' as const : request.notification,
           };
           const execution = this.preflight(parent.session.sessionId, start.nodes, start.maxConcurrency);
-          const workflow = this.workflows.start(parent.session.sessionId, toolCallId, start, modelRuntime, signal, execution);
+          const onWorkflowAdmitted = captureWorkflowAdmission?.(parent.session.sessionId);
+          const workflow = this.workflows.start(parent.session.sessionId, toolCallId, start, modelRuntime, signal, execution, onWorkflowAdmitted);
           return deliver([this.workflows.getWorkflowSummary(parent.session.sessionId, workflow.id)]);
         }
         if (input.action === 'list') return deliver(this.workflows.getWorkflowSummaries(parent.session.sessionId));

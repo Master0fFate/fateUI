@@ -1,17 +1,22 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { promises as fs, renameSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { GOALMAX_BRIEF_LIMIT, goalMaxStateSchema, type GoalMaxState } from '../../../shared/contracts/goalmaxxing';
+import { GOALMAX_BRIEF_LIMIT, GOALMAX_MAX_SNAPSHOT_BYTES, goalMaxStateSchema, type GoalMaxState } from '../../../shared/contracts/goalmaxxing';
 import { migrateGoalMaxSnapshot } from './GoalMaxMigrations';
 
-const MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024;
 const MAX_JOURNAL_BYTES = 2 * 1024 * 1024;
 const MAX_JOURNAL_EVENTS = 1_000;
 
+export interface GoalMaxPublicationGuard {
+  prepare(): Promise<void>;
+  validate(): void;
+  published?(): void;
+}
+
 export interface GoalMaxPersistence {
   load(projectPath: string, sessionId: string): Promise<GoalMaxState | null>;
-  save(state: GoalMaxState, expectedRevision: number | null): Promise<void>;
+  save(state: GoalMaxState, expectedRevision: number | null, guard?: GoalMaxPublicationGuard): Promise<void>;
   saveBrief(projectPath: string, sessionId: string, goalId: string, brief: string): Promise<{ ref: string; hash: string }>;
   archiveAndClear(state: GoalMaxState): Promise<void>;
   deleteSession(projectPath: string, sessionId: string): Promise<void>;
@@ -40,13 +45,16 @@ export class InMemoryGoalMaxRepository implements GoalMaxPersistence {
     return state ? clone(state) : null;
   }
 
-  async save(state: GoalMaxState, expectedRevision: number | null): Promise<void> {
+  async save(state: GoalMaxState, expectedRevision: number | null, guard?: GoalMaxPublicationGuard): Promise<void> {
     const parsed = goalMaxStateSchema.parse(state);
     const key = stateKey(parsed.projectPath, parsed.sessionId);
+    await guard?.prepare();
     const current = this.states.get(key);
     if ((current?.revision ?? null) !== expectedRevision) throw new Error('GoalMax snapshot changed before this mutation could commit.');
     if (parsed.revision !== (expectedRevision ?? 0) + 1) throw new Error('GoalMax snapshots must advance by exactly one revision.');
+    guard?.validate();
     this.states.set(key, clone(parsed));
+    guard?.published?.();
   }
 
   async saveBrief(projectPath: string, sessionId: string, goalId: string, brief: string): Promise<{ ref: string; hash: string }> {
@@ -93,10 +101,10 @@ export class GoalMaxRepository implements GoalMaxPersistence {
     return state;
   }
 
-  save(state: GoalMaxState, expectedRevision: number | null): Promise<void> {
+  save(state: GoalMaxState, expectedRevision: number | null, guard?: GoalMaxPublicationGuard): Promise<void> {
     const parsed = goalMaxStateSchema.parse(state);
     const serialized = `${JSON.stringify(parsed, null, 2)}\n`;
-    if (Buffer.byteLength(serialized, 'utf8') > MAX_SNAPSHOT_BYTES) return Promise.reject(new Error('GoalMax snapshot exceeds its size limit; the previous snapshot is preserved.'));
+    if (Buffer.byteLength(serialized, 'utf8') > GOALMAX_MAX_SNAPSHOT_BYTES) return Promise.reject(new Error('GoalMax snapshot exceeds its size limit; the previous snapshot is preserved.'));
     return this.enqueue(parsed.projectPath, parsed.sessionId, async () => {
       const key = stateKey(parsed.projectPath, parsed.sessionId);
       const known = this.revisions.has(key)
@@ -106,8 +114,15 @@ export class GoalMaxRepository implements GoalMaxPersistence {
       if (parsed.revision !== (expectedRevision ?? 0) + 1) throw new Error('GoalMax snapshots must advance by exactly one revision.');
       const directory = this.sessionDirectory(parsed.projectPath, parsed.sessionId);
       await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-      await this.atomicWrite(path.join(directory, 'current.json'), serialized);
-      this.revisions.set(key, parsed.revision);
+      await this.atomicWrite(path.join(directory, 'current.json'), serialized, guard && {
+        prepare: () => guard.prepare(),
+        validate: () => guard.validate(),
+        published: () => {
+          this.revisions.set(key, parsed.revision);
+          guard.published?.();
+        },
+      });
+      if (!guard) this.revisions.set(key, parsed.revision);
       await this.appendJournal(directory, {
         goalId: parsed.id,
         revision: parsed.revision,
@@ -179,7 +194,7 @@ export class GoalMaxRepository implements GoalMaxPersistence {
     try {
       const stat = await fs.stat(target);
       snapshotExists = true;
-      if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_SNAPSHOT_BYTES) throw new Error('Saved GoalMax snapshot exceeds its size limit.');
+      if (!stat.isFile() || stat.size <= 0 || stat.size > GOALMAX_MAX_SNAPSHOT_BYTES) throw new Error('Saved GoalMax snapshot exceeds its size limit.');
       const state = migrateGoalMaxSnapshot(JSON.parse(await fs.readFile(target, 'utf8')));
       if (state.sessionId !== sessionId || !sameProjectPath(state.projectPath, projectPath)) throw new Error('Saved GoalMax snapshot identity does not match its session directory.');
       if (state.originalBriefRef && state.originalBriefHash) {
@@ -202,7 +217,7 @@ export class GoalMaxRepository implements GoalMaxPersistence {
     return path.join(this.dataRoot, safeHash(canonicalProjectPath(projectPath)).slice(0, 32), safeHash(sessionId).slice(0, 32));
   }
 
-  private async atomicWrite(target: string, content: string): Promise<void> {
+  private async atomicWrite(target: string, content: string, guard?: GoalMaxPublicationGuard): Promise<void> {
     const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
     let handle: Awaited<ReturnType<typeof fs.open>> | null = null;
     try {
@@ -211,7 +226,12 @@ export class GoalMaxRepository implements GoalMaxPersistence {
       await handle.sync();
       await handle.close();
       handle = null;
-      await fs.rename(temporary, target);
+      if (guard) {
+        await guard.prepare();
+        guard.validate();
+        renameSync(temporary, target);
+        guard.published?.();
+      } else await fs.rename(temporary, target);
     } catch (error) {
       await handle?.close().catch(() => undefined);
       await fs.rm(temporary, { force: true }).catch(() => undefined);

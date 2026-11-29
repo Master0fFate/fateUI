@@ -5,11 +5,11 @@ import { defineDoc, defineDocFamily } from '@earendil-works/pi-durable';
 import type { JsonRepresentation } from '@earendil-works/chord';
 import { queuedMessageSchema } from '../../shared/contracts/ipc';
 import { taskListSchema } from '../../shared/contracts/tasks';
-import { GOALMAX_BRIEF_LIMIT, goalMaxStateSchema } from '../../shared/contracts/goalmaxxing';
+import { GOALMAX_BRIEF_LIMIT, GOALMAX_MAX_SNAPSHOT_BYTES, goalMaxStateSchema } from '../../shared/contracts/goalmaxxing';
 
 export const QUEUE_MAX_BYTES = 64 * 1024 * 1024;
 export const TASK_MAX_BYTES = 1024 * 1024;
-export const GOAL_MAX_BYTES = 4 * 1024 * 1024;
+export const GOAL_MAX_BYTES = GOALMAX_MAX_SNAPSHOT_BYTES;
 export const BRIEF_MAX_BYTES = GOALMAX_BRIEF_LIMIT * 4;
 export const GOAL_DOCUMENT_MAX_BYTES = 32 * 1024 * 1024;
 export const IMPORT_MAX_BYTES = 256 * 1024 * 1024;

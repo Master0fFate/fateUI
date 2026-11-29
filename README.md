@@ -218,13 +218,13 @@ Projects, session history, settings, and credentials are stored locally. **Promp
 | :-- | :-- |
 | Project trust | Choose **Trust**, **Open without Pi**, or **Cancel** when opening a project. |
 | Read only | Fate's governed project-write and shell tools are unavailable. |
-| Edit files | Default for new trusted sessions. Agent file operations remain project-confined. |
-| Full access | Explicitly unsandboxed access with your account’s permissions. Use deliberately. |
+| Edit files | Agent file operations remain project-confined; agent shell execution is unavailable. |
+| Full access | Default for ordinary trusted local sessions without a saved grant, unless a lower host or parent limit applies. Unsandboxed access with your account’s permissions. |
 | Computer use | Off by default. Needs Full access, relaunches Fate UI elevated, and lets the agent see the screen and use the mouse and keyboard. The overlay shows only while the agent acts; its Stop button stops the session. |
 | Agent worktrees | Isolated Git checkouts, **not security sandboxes**. Integration is a separate action. |
 | Local credentials | Fate’s provider store is separate from Pi Terminal’s; existing credentials copy on first run, and missing entries can be imported later without replacing Fate values. |
 
-Saved per-session permissions restore only within the host's current limit. Missing records use Edit files; unreadable or corrupt permission storage blocks agent execution until repaired. Permission changes must be saved before increased authority takes effect. An incomplete write leaves a blocking intent record; do not delete it without repairing or reviewing the grant file. The manual terminal and trusted user extensions are separate host capabilities, not a general sandbox.
+Saved per-session permissions restore only within the host's current limit. Missing records default to Full access within the host and parent limits; unreadable or corrupt permission storage blocks agent execution until repaired. Permission changes must be saved before increased authority takes effect. An incomplete write leaves a blocking intent record; do not delete it without repairing or reviewing the grant file. The manual terminal and trusted user extensions are separate host capabilities, not a general sandbox.
 
 Keep important work backed up and review changes before merging or deploying. Activity links and local hash records aid investigation; they are not tamper-proof proof of authorship. [Architecture and security →](docs/architecture.md)
 

@@ -343,6 +343,7 @@ export class SubagentWorkflowEngine {
     modelRuntime: ModelRuntime,
     parentSignal?: AbortSignal,
     execution?: SubagentWorkflowExecutionBinding,
+    onWorkflowAdmitted?: (workflowId: string) => void,
   ): SubagentWorkflow {
     const id = deterministicWorkflowId(parentSessionId, parentToolCallId);
     if (this.active.has(this.key(parentSessionId, id))) throw new Error(`Subagent workflow ${id} is already running.`);
@@ -380,6 +381,7 @@ export class SubagentWorkflowEngine {
       updatedAt: now,
     };
     this.store(workflow);
+    onWorkflowAdmitted?.(id);
     const controller = new AbortController();
     let removeParentAbort: (() => void) | undefined;
     if (parentSignal) {

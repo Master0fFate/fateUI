@@ -15,6 +15,7 @@ import {
 } from '../../../shared/contracts/goalmaxxing';
 
 export const GOALMAX_PLAN_PLACEHOLDER_TITLE = 'Plan the execution';
+export const GOALMAX_DELIVERY_TITLE = 'Deliver the requested outcome';
 export const GOALMAX_VERIFICATION_TITLE = 'Verify the delivered result';
 export const GOALMAX_TASK_PLAN_TIMELINE_PREFIX = 'Execution task plan captured:';
 
@@ -128,8 +129,8 @@ export function normalizeGoalMaxBrief(brief: string): { objective: string; crite
   const criteria = unique.length > 0
     ? unique.map((description) => ({ title: criterionTitle(description), description, required: true }))
     : [{
-        title: GOALMAX_PLAN_PLACEHOLDER_TITLE,
-        description: 'Decompose the objective into concrete, ordered tasks with observable completion conditions before implementation.',
+        title: GOALMAX_DELIVERY_TITLE,
+        description: objective.slice(0, 2_000),
         required: true,
       }];
   criteria.push({

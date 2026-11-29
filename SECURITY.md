@@ -51,7 +51,7 @@ High-value areas include:
 - malicious session/import handling;
 - release artifact or update-chain compromise.
 
-Full access is intentionally unsandboxed after explicit user confirmation. A report that only demonstrates the documented authority of Full access is not a vulnerability unless it also bypasses the confirmation or exceeds the stated boundary.
+Full access is intentionally unsandboxed. Ordinary trusted local sessions without a saved grant default to Full access within host and parent limits; the desktop composer confirms an increase from a lower level. A report that only demonstrates the documented authority of Full access is not a vulnerability unless it bypasses an applicable authority check or exceeds the stated boundary.
 
 ## Safe harbor
 

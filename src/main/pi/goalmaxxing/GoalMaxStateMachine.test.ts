@@ -126,7 +126,7 @@ describe('GoalMax state machine', () => {
   it('uses a planning placeholder instead of copying an unstructured objective into one fake task', () => {
     const objective = 'Build a polished settings workflow with validation, persistence, tests, and clear recovery states.';
     const result = normalizeGoalMaxBrief(objective);
-    expect(result.criteria.map((criterion) => criterion.title)).toEqual(['Plan the execution', 'Verify the delivered result']);
+    expect(result.criteria.map((criterion) => criterion.title)).toEqual(['Deliver the requested outcome', 'Verify the delivered result']);
     expect(result.criteria[0]?.description).not.toBe(objective);
   });
 

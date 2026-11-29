@@ -62,6 +62,7 @@ export function createAgentCollaborationTools(
   coordinator: AgentTeamCoordinator,
   callerNodeId: string | null,
   modelRuntime: ModelRuntime,
+  captureTaskAdmission?: (sessionId: string) => ((taskId: string) => void) | undefined,
 ): ToolDefinition[] {
   const caller = (sessionId: string, requestedTeamId?: string) => callerNodeId ?? coordinator.rootNodeId(sessionId, requestedTeamId);
   const workspacePolicyTool = defineTool({
@@ -118,7 +119,10 @@ export function createAgentCollaborationTools(
       promptGuidelines: ['Delegate one bounded outcome. Before a root final report after delegation, call agent_workflow action finalize (discover it with tool_search if needed), collect and synthesize all recursive results, and recheck after further work; do not finish until ready. Use bounded wait_agent with stateOnly:true rather than status polling; review paused or unresolved work explicitly. Delayed notifications warrant user updates only for material changes.', 'Omit workspace to use the global preference; if you already work in an isolated worktree, an omitted workspace keeps the child in your worktree, and you request mode worktree to give it its own. When policy is soft, shared children inherit the caller checkout and isolated worktrees require parent review; strict policy rejects an incompatible explicit mode.', 'Worktrees start from committed files; uncommitted parent changes stay behind. Choose shared explicitly if the task needs those files and strict policy permits it.', 'If wait_agent reports blocked-by-caller-turn for a shared-checkout writer child, finish your current turn to yield its writer lease; automatic child joining resumes you for synthesis.'],
       parameters: spawnParameters, executionMode: 'sequential',
       execute: async (toolCallId, params, signal, _onUpdate, ctx) => {
-        const receipt = await coordinator.spawn(caller(ctx.sessionManager.getSessionId(), params.teamId), params, toolCallId, modelRuntime, signal);
+        const sessionId = ctx.sessionManager.getSessionId();
+        const onTaskAdmitted = captureTaskAdmission?.(sessionId);
+        const receipt = await coordinator.spawn(caller(sessionId, params.teamId), params, toolCallId, modelRuntime, signal,
+          onTaskAdmitted ? { onTaskAdmitted } : undefined);
         const workspaceDetails = receipt.workspace ? ` workspace=${receipt.workspace.mode} path=${receipt.workspace.path}${receipt.workspace.branch ? ` branch=${receipt.workspace.branch}` : ''}` : '';
         return text(`Spawned @${receipt.handle} at ${receipt.path} (${receipt.status}).${workspaceDetails}`, {
           ...receipt, kind: 'fate-agent-team-spawn', version: 1,
@@ -149,7 +153,9 @@ export function createAgentCollaborationTools(
       description: 'Create a new persisted task for an owned direct child. An idle/interrupted child is resumed with its existing Pi context.',
       parameters: Type.Object({ teamId, target, task: message }, { additionalProperties: false }), executionMode: 'sequential',
       execute: async (toolCallId, params, signal, _onUpdate, ctx) => {
-        const receipt = await coordinator.followUp(caller(ctx.sessionManager.getSessionId(), params.teamId), params.target, params.task, toolCallId, modelRuntime, signal);
+        const sessionId = ctx.sessionManager.getSessionId();
+        const onTaskAdmitted = captureTaskAdmission?.(sessionId);
+        const receipt = await coordinator.followUp(caller(sessionId, params.teamId), params.target, params.task, toolCallId, modelRuntime, signal, false, onTaskAdmitted);
         return text(`Follow-up ${receipt.taskId} for ${receipt.path} is ${receipt.status}.`, receipt);
       },
     }),

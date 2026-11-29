@@ -24,6 +24,7 @@ allowBuilds:
   uiohook-napi: true
 patchedDependencies:
   'react-remove-scroll@2.7.2': patches/react-remove-scroll@2.7.2.patch
+  '@earendil-works/pi-agent-core@1.5.0': patches/@earendil-works__pi-agent-core@1.5.0.patch
   '@earendil-works/pi-ai@1.5.0': patches/@earendil-works__pi-ai@1.5.0.patch
   '@earendil-works/pi-coding-agent@1.5.0': patches/@earendil-works__pi-coding-agent@1.5.0.patch
   node-pty@1.1.0: patches/node-pty@1.1.0.patch

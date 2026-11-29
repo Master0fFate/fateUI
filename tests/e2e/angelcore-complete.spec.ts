@@ -108,8 +108,8 @@ test('Angelcore styles populated surfaces and never wraps the composer toolbar w
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1440, 900));
     await page.getByRole('button', { name: 'Open composer tools' }).click();
     const tools = page.getByRole('dialog', { name: 'Composer tools' });
-    await expect(tools.getByText('Message saved session', { exact: true })).toBeVisible();
-    await tools.getByText('Message saved session', { exact: true }).click();
+    await expect(tools.getByText('Reference saved session', { exact: true })).toBeVisible();
+    await tools.getByText('Reference saved session', { exact: true }).click();
     await expect(tools.getByRole('group', { name: 'Saved sessions' })).toContainText('Second session');
     await page.keyboard.press('Escape');
 

@@ -84,16 +84,15 @@ describe('GoalMax prompts', () => {
     expect(capsule).toContain('constraint-31');
     expect(capsule).not.toContain('constraint-23');
     expect(capsule).not.toContain('�');
-    expect(capsule).toContain('call goalmax_complete exactly once');
+    expect(capsule).toContain('call goalmax_complete with current evidence');
     expect(capsule).toMatch(/Completion is decided atomically by the control plane from current evidence\.$/u);
   });
 
-  it('requires one detailed AI task plan during intake and stops asking after capture', () => {
+  it('offers optional planning during intake and reminds the agent to keep a saved plan useful', () => {
     const intake = { ...largeGoal(), phase: 'intake' as const, status: 'active' as const, executionState: 'running-root' as const };
     const initialCapsule = goalMaxCapsule(intake);
-    expect(initialCapsule).toContain('PLANNING CONTRACT');
-    expect(initialCapsule).toContain('taskPlan containing 2-12 concrete implementation tasks');
-    expect(initialCapsule).toContain('Do not copy the objective');
+    expect(initialCapsule).toContain('optionally save a concrete taskPlan');
+    expect(initialCapsule).toContain('No plan, status call, delegation, or up-front verification is required before work.');
 
     const plannedCapsule = goalMaxCapsule({
       ...intake,
@@ -101,7 +100,7 @@ describe('GoalMax prompts', () => {
       taskPlanCaptured: true,
       timeline: [],
     });
-    expect(plannedCapsule).not.toContain('PLANNING CONTRACT');
+    expect(plannedCapsule).toContain('Keep the saved plan useful');
   });
 
   it('fits the Agent Team UTF-8 envelope while retaining every criterion and the newest evidence', () => {

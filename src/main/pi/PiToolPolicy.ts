@@ -17,6 +17,8 @@ import { rasterImageMimeType } from '../files/FilesystemService';
 import { PiDesktopError } from './errors';
 import { createConfiguredImageGenerator, createGenerateImageTool, createGeneratedImageStore, type ImageGenerationSettingsResolver } from './PiImageTool';
 import { createPdfTools, MAX_PDF_BYTES } from './PiPdfTools';
+import { passiveGitStatusArgs, readGitStatus } from './goalmaxxing/GoalMaxProgressEngine';
+import { captureMarkdownRead, withMarkdownReadback } from './goalmaxxing/GoalMaxArtifactRead';
 import {
   MAX_PRE_HASH_BYTES,
   type AttestationContext,
@@ -72,6 +74,7 @@ function isContained(root: string, candidate: string): boolean {
 export interface ProjectToolAccess {
   /** A live host fence independent of file permission level; includes read/image tools. */
   readonly assertExecutionAdmission?: () => void;
+  observeGoalWorkspace?: () => boolean;
   fullAccess: boolean;
   /** A live ceiling for managed sessions; omitted for existing foreground callers. */
   readonly permissionLevel?: PermissionLevel;
@@ -478,6 +481,7 @@ export async function createProjectConfinedTools(
       if (content.toString('latin1', 0, 5) === '%PDF-') {
         throw new PiDesktopError({ code: 'INVALID_REQUEST', message: `${filePath} is a PDF. Use pdf_read for its text, pages and form fields.`, retryable: false });
       }
+      captureMarkdownRead(filePath, content);
       return content;
     },
     access: async (filePath: string) => { await withReadable(filePath, false); },
@@ -543,7 +547,25 @@ export async function createProjectConfinedTools(
       },
     }),
   ] : [];
-  const bash = createBashToolDefinition(canonicalCwd, { operations: createBoundedBashOperations() });
+  const bashOperations = createBoundedBashOperations();
+  const bash = createBashToolDefinition(canonicalCwd, { operations: {
+    async exec(command, cwd, options) {
+      const status = access.observeGoalWorkspace?.() ? passiveGitStatusArgs(command) : null;
+      if (!status) return bashOperations.exec(command, cwd, options);
+      if (options.signal?.aborted) throw new Error('aborted');
+      try {
+        const output = await readGitStatus(cwd, status);
+        if (options.signal?.aborted) throw new Error('aborted');
+        options.onData(output);
+        return { exitCode: 0 };
+      } catch (error) {
+        if (options.signal?.aborted) throw new Error('aborted');
+        options.onData(Buffer.from(error instanceof Error ? error.message : String(error)));
+        const code = (error as { code?: unknown }).code;
+        return { exitCode: typeof code === 'number' ? code : 1 };
+      }
+    },
+  } });
   // The SDK schema says "no default timeout". Fate always applies one, so the
   // model must see the real contract.
   bash.parameters = Type.Object({
@@ -568,7 +590,7 @@ export async function createProjectConfinedTools(
   const guardedImageFetch: typeof fetch = (request, init) => { access.assertExecutionAdmission?.(); return fetch(request, init); };
   const tools = [
     bash,
-    createReadToolDefinition(canonicalCwd, { operations: readOperations }),
+    withMarkdownReadback(createReadToolDefinition(canonicalCwd, { operations: readOperations })),
     createWriteToolDefinition(canonicalCwd, { operations: writeOperations }),
     createEditToolDefinition(canonicalCwd, { operations: { ...readOperations, writeFile: (filePath: string, content: string) => secureWriteFile(filePath, content, 'edit') } }),
     createGenerateImageTool(createConfiguredImageGenerator(options.getImageGenerationSettings, guardedImageFetch), options.imageAgentDir ? createGeneratedImageStore(options.imageAgentDir) : undefined),

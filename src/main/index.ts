@@ -439,6 +439,7 @@ app.whenReady().then(async () => {
     savedAgents: { scheduleRoutines: false, legacy: legacyAutomations,
       notify: (change, osNotification) => { notifyAgentRun(change, osNotification && !BrowserWindow.getFocusedWindow()); } },
     google,
+    googleDesktopTargetGeneration: () => connections?.localTargetGeneration ?? null,
   });
   const [started] = await Promise.all([coreStartup, windowState.load(), recovery.load()]);
   core = started;

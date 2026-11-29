@@ -4,6 +4,7 @@ import {
   PDFButton,
   PDFCheckBox,
   PDFDocument,
+  PDFDict,
   PDFDropdown,
   PDFHexString,
   PDFName,
@@ -18,7 +19,7 @@ import {
   type PDFForm,
   type PDFPage,
 } from 'pdf-lib';
-import { getDocumentProxy } from 'unpdf';
+import { getDocumentProxy, getResolvedPDFJS } from 'unpdf';
 
 const MAX_PDF_PAGES_PER_READ = 100;
 const MAX_LISTED_FIELDS = 200;
@@ -121,8 +122,41 @@ async function describeForm(bytes: Uint8Array): Promise<string> {
   return [`Form fields (${fields.length}):${xfa}`, ...listed].join('\n');
 }
 
-export async function readPdf(bytes: Uint8Array, pagesSpec: string | undefined, displayPath: string, maxCharacters: number): Promise<string> {
-  const pdf = await getDocumentProxy(new Uint8Array(bytes), { disableFontFace: true, useSystemFonts: false, verbosity: 0 }).catch((error: unknown) => {
+async function textPageAudit(bytes: Uint8Array) {
+  const [document, { OPS }] = await Promise.all([
+    PDFDocument.load(bytes, { updateMetadata: false, throwOnInvalidObject: true }),
+    getResolvedPDFJS(),
+  ]);
+  if (document.catalog.has(PDFName.of('AcroForm')) || document.catalog.has(PDFName.of('OCProperties'))) return null;
+  const textOps = new Set<number>([
+    OPS.dependency, OPS.save, OPS.restore, OPS.beginText, OPS.endText, OPS.setLeading, OPS.setFont,
+    OPS.moveText, OPS.setLeadingMoveText, OPS.setTextMatrix, OPS.nextLine, OPS.showText, OPS.setFillRGBColor,
+  ]);
+  const supportedFonts = new Set<string>(Object.values(StandardFonts).map((name) => `/${name}`));
+  const pages = document.getPages();
+  return (page: number, operators: number[], args: unknown[][]) => {
+    const leaf = pages[page - 1]?.node;
+    const fonts = leaf?.Resources()?.lookupMaybe(PDFName.of('Font'), PDFDict);
+    return !!leaf && !(leaf.Annots()?.size()) && !!fonts?.entries().length
+      && fonts.entries().every(([, font]) => {
+        const dict = document.context.lookupMaybe(font, PDFDict);
+        return dict?.get(PDFName.of('Subtype'))?.toString() === '/Type1'
+          && supportedFonts.has(dict.get(PDFName.of('BaseFont'))?.toString() ?? '')
+          && !dict.has(PDFName.of('FontDescriptor'));
+      }) && operators.includes(OPS.showText) && operators.every((op, i) => {
+        if (!textOps.has(op)) return false;
+        if (op === OPS.setFillRGBColor) return args[i]?.[0] === '#000000';
+        if (op === OPS.setTextMatrix) {
+          const matrix = args[i]?.[0];
+          return matrix instanceof Float32Array && matrix[0] === 1 && matrix[1] === 0 && matrix[2] === 0 && matrix[3] === 1;
+        }
+        return true;
+      });
+  };
+}
+
+export async function readPdf(bytes: Uint8Array, pagesSpec: string | undefined, displayPath: string, maxCharacters: number) {
+  const pdf = await getDocumentProxy(new Uint8Array(bytes), { disableFontFace: true, useSystemFonts: false, stopAtErrors: true, verbosity: 0 }).catch((error: unknown) => {
     throw error instanceof Error && error.name === 'PasswordException' ? new Error(`${displayPath} is password protected.`) : error;
   });
   try {
@@ -136,22 +170,36 @@ export async function readPdf(bytes: Uint8Array, pagesSpec: string | undefined, 
       return typeof value === 'string' && value.trim() ? [`${key}: ${clip(value.trim(), 300)}`] : [];
     });
     const sections: string[] = [];
+    const readablePages: Array<[number, number]> = [];
+    const visualPages: number[] = [];
+    const audit = await textPageAudit(bytes).catch(() => null);
     let used = 0;
     let withText = 0;
     for (const pageNumber of pages) {
       if (sections.length >= MAX_PDF_PAGES_PER_READ || used >= maxCharacters) break;
       const page = await pdf.getPage(pageNumber);
-      const content = await page.getTextContent();
+      const content = await page.getTextContent().catch(() => null);
+      let pageText = content?.items.map((item) => 'str' in item ? `${item.str}${item.hasEOL ? '\n' : ''}` : '').join('').trim() ?? '';
+      if (sections.length && used + pageText.length > maxCharacters) { page.cleanup(); break; }
+      const [left, bottom, right, top] = page.view as [number, number, number, number];
+      const visible = content?.items.every((item) => {
+        if (!('str' in item) || !item.str.trim()) return true;
+        const [a, b, c, d, x, y] = item.transform as [number, number, number, number, number, number];
+        return b === 0 && c === 0 && a >= 4 && d >= 4 && item.width > 0 && item.height >= 4
+          && x >= left && x + item.width <= right && y >= bottom && y + item.height <= top;
+      });
+      const textOnly = pageText && visible && audit && await page.getOperatorList({ intent: 'display' })
+        .then((list) => audit(pageNumber, list.fnArray, list.argsArray)).catch(() => false);
       page.cleanup();
-      let pageText = content.items.map((item) => 'str' in item ? `${item.str}${item.hasEOL ? '\n' : ''}` : '').join('').trim();
-      if (sections.length && used + pageText.length > maxCharacters) break;
+      if (!textOnly) visualPages.push(pageNumber);
       if (pageText.length > maxCharacters) pageText = `${pageText.slice(0, maxCharacters)}\n[rest of page ${pageNumber} cut at ${maxCharacters} characters]`;
+      else if (textOnly) readablePages.push([pageNumber, pageNumber]);
       if (pageText) withText += 1;
       used += pageText.length;
       sections.push(`--- Page ${pageNumber} ---\n${pageText || '(no text layer)'}`);
     }
     const remaining = pages.slice(sections.length);
-    return [
+    const text = [
       `${displayPath}: ${pdf.numPages} page${pdf.numPages === 1 ? '' : 's'}`,
       ...metadata,
       '',
@@ -159,8 +207,10 @@ export async function readPdf(bytes: Uint8Array, pagesSpec: string | undefined, 
       '',
       ...sections,
       ...(remaining.length ? ['', `Output limit reached. Call pdf_read again with pages "${formatPages(remaining)}" for the rest.`] : []),
-      ...(sections.length && !withText ? ['', 'None of these pages has a text layer, so they are probably scanned images. pdf_read does not run OCR.'] : []),
+      ...(sections.length && !withText ? ['', 'No readable text layer was found on these pages. pdf_read does not run OCR.'] : []),
+      ...(visualPages.length ? ['', `Page-render inspection required for pages ${formatPages(visualPages)}; text and form extraction do not verify their appearance.`] : []),
     ].join('\n');
+    return { text, total: pdf.numPages, readablePages, visualReviewRequired: visualPages.length > 0 };
   } finally {
     await pdf.loadingTask.destroy();
   }

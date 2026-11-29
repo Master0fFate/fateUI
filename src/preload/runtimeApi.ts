@@ -1,6 +1,7 @@
 import {
   abortResultSchema,
   compactInputSchema,
+  desktopAbortInputSchema,
   emptyInputSchema,
   ipcChannels,
   monitorWatchesSnapshotSchema,
@@ -77,7 +78,7 @@ export const runtimeApi = {
   stopMonitorWatch: (input) => invoke(ipcChannels.runtimeMonitorWatchStop, monitorWatchStopSchema, ignoreResult, input),
   prompt: (input) => invoke(ipcChannels.runtimePrompt, promptInputSchema, promptAcceptanceSchema, input),
   optimizePrompt: (text, options) => invoke(ipcChannels.runtimeOptimizePrompt, promptOptimizationInputSchema, promptOptimizationResultSchema, { text, advanced: options?.advanced ?? false }),
-  abort: () => invoke(ipcChannels.runtimeAbort, emptyInputSchema, abortResultSchema),
+  abort: (options) => invoke(ipcChannels.runtimeAbort, desktopAbortInputSchema, abortResultSchema, options ?? {}),
   answerQuestion: (input) => invoke(ipcChannels.runtimeAnswerQuestion, questionnaireAnswerInputSchema, runtimeStateSchema, input),
   previousQuestion: (input) => invoke(ipcChannels.runtimePreviousQuestion, questionnaireBackInputSchema, runtimeStateSchema, input),
   controlSubagent: (input) => invoke(ipcChannels.runtimeControlSubagent, subagentControlInputSchema, runtimeStateSchema, input),

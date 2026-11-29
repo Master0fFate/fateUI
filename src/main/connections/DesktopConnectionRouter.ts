@@ -45,6 +45,7 @@ export class DesktopConnectionRouter {
     }
   }
   get isLocal(): boolean { return this.selection.kind === 'local'; }
+  get localTargetGeneration(): number | null { return this.isLocal && !this.selecting ? this.generation : null; }
   get state(): DesktopConnectionState {
     if (this.client) return this.client.state;
     if (this.disconnectedState) return desktopConnectionStateSchema.parse({ ...this.disconnectedState, pending: this.outcomes });

@@ -542,6 +542,11 @@ export function verifyPackagedNativeDeps({ appOutDir, platform, arch }) {
   const piRuntime = 'node_modules/@earendil-works/pi-coding-agent';
   for (const relative of [
     'package.json',
+    'README.md',
+    'docs/sdk.md',
+    'examples/README.md',
+    'examples/sdk/01-minimal.ts',
+    'examples/extensions/README.md',
     'dist/index.js',
     'dist/core/agent-session.js',
     'dist/core/agent-session-runtime.js',

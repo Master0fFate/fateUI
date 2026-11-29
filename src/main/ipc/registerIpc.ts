@@ -19,7 +19,8 @@ import { appReleaseDisplayVersion, releaseMetadata } from '../releaseMetadata';
 import type { LearningService } from '../learning/LearningService';
 import { getAgentDir } from '@earendil-works/pi-coding-agent';
 import type { GoogleAccount } from '../google/GoogleAccount';
-import { googleClientInputSchema, googleConnectInputSchema, googleStatusSchema } from '../../shared/contracts/google';
+import { GOOGLE_WORKFLOW_HOURS } from '../google/GoogleWorkflow';
+import { googleClientInputSchema, googleConnectInputSchema, googleStatusSchema, googleWriteControlInputSchema, googleWriteControlResultSchema } from '../../shared/contracts/google';
 import { McpConfigService } from '../pi/McpConfigService';
 import { McpService } from '../pi/McpService';
 import { PiMigrationService } from '../pi/PiMigrationService';
@@ -29,12 +30,16 @@ import packageManifest from '../../../package.json';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import {
+  abortResultSchema,
   appInfoSchema,
   appSettingsSchema,
+  desktopAbortInputSchema,
   compactInputSchema,
   clipboardTextInputSchema,
   clipboardWriteResultSchema,
   emptyInputSchema,
+  promptInputSchema,
+  sessionMessagingCommand,
   filePathInputSchema,
   getAppInfoInputSchema,
   sessionExportResultSchema,
@@ -86,7 +91,6 @@ import {
   sessionEntryInputSchema,
   sessionDeleteInputSchema,
   sessionRenameInputSchema,
-  sessionDirectMessageInputSchema,
   forkSessionResultSchema,
   navigateSessionBranchResultSchema,
   deleteSessionBranchResultSchema,
@@ -1082,14 +1086,28 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     const request = monitorWatchStopSchema.parse(input);
     return coreAdapter(event, core ?? monitorCore).monitorSession(request, (root, sessionId) => watchService().stop(root, sessionId, request.id));
   });
-  handle(ipcChannels.runtimePrompt, async (event, input) => runRuntimeMutation('sending a prompt', () => core
-    ? coreAdapter(event).prompt(input) : runtimeHandlers.prompt(input)));
+  handle(ipcChannels.runtimePrompt, (event, input) => {
+    const parsed = promptInputSchema.parse(input);
+    if (sessionMessagingCommand(parsed.text)) {
+      if (!parsed.messagingSource) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Select the sender in the local desktop before changing messaging authorization.', retryable: true });
+      return coreAdapter(event, core ?? monitorCore).prompt(parsed, (work) => runRuntimeMutation('changing messaging authorization', work));
+    }
+    const intent = () => Boolean(google && (!connections || connections.isLocal) && invocationGuards.get(event)?.());
+    return runRuntimeMutation('sending a prompt', () => core ? coreAdapter(event).prompt(parsed, undefined, intent)
+      : createRuntimeHandlers(runtime, (projectPath) => projects.prepareSessionListPath(projectPath), false, intent).prompt(parsed));
+  });
   handle(ipcChannels.runtimeOptimizePrompt, async (_event, input) => runRuntimeMutation('improving a prompt', async () => {
     const parsed = promptOptimizationInputSchema.parse(input);
     return promptOptimizationResultSchema.parse(await runtime.optimizePrompt(parsed.text, parsed.advanced));
   }));
-  handle(ipcChannels.runtimeAbort, (event, input) => core
-    ? coreAdapter(event).abort(input) : runtimeHandlers.abort(input));
+  handle(ipcChannels.runtimeAbort, (event, input) => {
+    if (desktopAbortInputSchema.parse(input).optimizationOnly) {
+      connections?.assertLocal();
+      if (!invocationGuards.get(event)?.()) throw new Error('The initiating renderer document is unavailable.');
+      return abortResultSchema.parse({ aborted: runtime.cancelPromptOptimization() });
+    }
+    return core ? coreAdapter(event).abort(input) : runtimeHandlers.abort(input);
+  });
   handle(ipcChannels.runtimeAnswerQuestion, (_event, input) => runRuntimeMutation('answering a question', () => (
     runtimeStateSchema.parse(runtime.answerQuestion(questionnaireAnswerInputSchema.parse(input)))
   )));
@@ -1181,8 +1199,12 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   handle(ipcChannels.runtimeGoalMaxGet, (event, input) => scoped(event, () => goalHandlers.get(input),
     ({ handle: workspace, authorize }) => createScopedGoalHandlers(workspace, authorize).get(input)));
   const goalMutation = (event: Electron.IpcMainInvokeEvent, input: unknown, action: string,
-    method: 'create' | 'control' | 'update' | 'clear' | 'editSteering' | 'removeSteering') => runRuntimeMutation(action, () => scoped<unknown>(event,
-      () => goalHandlers[method](input), ({ handle: workspace, authorize, command }) => createScopedGoalHandlers(workspace, authorize)[method](command, input)));
+    method: 'create' | 'control' | 'update' | 'clear' | 'editSteering' | 'removeSteering') => {
+    const intent = () => (!connections || connections.isLocal) && invocationGuards.get(event)?.() === true;
+    return runRuntimeMutation(action, () => scoped<unknown>(event,
+      () => createGoalHandlers(runtime, intent)[method](input),
+      ({ handle: workspace, authorize, command }) => createScopedGoalHandlers(workspace, authorize, intent)[method](command, input)));
+  };
   handle(ipcChannels.runtimeGoalMaxCreate, (event, input) => goalMutation(event, input, 'creating a goal', 'create'));
   handle(ipcChannels.runtimeGoalMaxControl, (event, input) => goalMutation(event, input, 'controlling a goal', 'control'));
   handle(ipcChannels.runtimeGoalMaxUpdate, (event, input) => goalMutation(event, input, 'editing a goal', 'update'));
@@ -1205,10 +1227,8 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     ({ handle: workspace, authorize }) => createScopedSessionHandlers(workspace, authorize).listSessions(input)));
   handle(ipcChannels.runtimeSwitchSession, async (event, input) => runRuntimeMutation('switching sessions', () => core
     ? coreAdapter(event).select(input) : sessionHandlers.selectSession(input)));
-  handle(ipcChannels.runtimeSendSessionMessage, async (_event, input) => {
-    const parsed = sessionDirectMessageInputSchema.parse(input);
-    return runRuntimeMutation('sending a direct session message', async () => runtimeStateSchema.parse(await runtime.sendSessionMessage(parsed.sessionId, parsed.text, parsed.behavior)));
-  });
+  handle(ipcChannels.runtimeSendSessionMessage, (event, input) => coreAdapter(event, core ?? monitorCore)
+    .sendDirectMessage(input, (work) => runRuntimeMutation('sending a direct session message', work)));
   handle(ipcChannels.runtimeRenameSession, async (_event, input) => {
     const parsed = sessionRenameInputSchema.parse(input);
     return runRuntimeMutation('renaming a session', async () => runtimeStateSchema.parse(await runtime.renameSession(parsed.sessionId, parsed.name)));
@@ -1585,6 +1605,25 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   handle(ipcChannels.googleDisconnect, async (_event, input) => {
     emptyInputSchema.parse(input);
     return googleStatusSchema.parse(await googleAccount().disconnect());
+  });
+  handle(ipcChannels.googleWriteControl, async (event, input) => {
+    const request = googleWriteControlInputSchema.parse(input);
+    const assertWindow = () => {
+      connections?.assertLocal();
+      if (!invocationGuards.get(event)?.()) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The initiating renderer document is unavailable.', retryable: false });
+    };
+    assertWindow();
+    if (request.action !== 'allow-workflow') return googleWriteControlResultSchema.parse(runtime.controlGoogleWrites(request));
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (!window || window.isDestroyed()) throw new Error('Google workflow authorization requires an active desktop window.');
+    return googleWriteControlResultSchema.parse(await runtime.allowGoogleWorkflow(request, async (agent, account) => {
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'warning', message: `Allow Google workflow writes for ${agent}?`,
+        detail: `Google account: ${account}\n\nDirect prompts in this foreground chat, and new or explicitly resumed GoalMax goals and their automatic continuations, can send Gmail and create, update or delete events on your primary Calendar without asking again. The grant also covers Full-access runs by this Agent in trusted projects started by those prompts or goals. It does not cover routines, watches, queued prompts, or other Agents.\n\nChoose ${GOOGLE_WORKFLOW_HOURS} hours or no time limit. Either choice ends on Stop, /google-writes revoke, loss of account or chat authority (including a permission downgrade), or app restart. Revoking here also ends access for project runs started under this grant.`,
+        buttons: ['Cancel', `Allow for ${GOOGLE_WORKFLOW_HOURS} hours`, 'Allow with no time limit'], defaultId: 0, cancelId: 0, noLink: true,
+      });
+      return response === 1 ? 'timed' : response === 2 ? 'no-timeout' : null;
+    }, assertWindow));
   });
   handle(ipcChannels.piMigrationInspect, async (_event, input) => {
     emptyInputSchema.parse(input);

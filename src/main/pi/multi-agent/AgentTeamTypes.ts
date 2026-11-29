@@ -1,6 +1,6 @@
 import type { AgentSession, ModelRuntime, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import type { ModelInfo, PermissionLevel, ThinkingLevel } from '../../../shared/contracts/ipc';
-import type { AgentTeam, AgentTeamEnvelope, AgentTeamNode, AgentTeamTask, AgentWorkspacePolicy, AgentWorkspaceRequest } from '../../../shared/contracts/multiAgent';
+import type { AgentTeam, AgentTeamEnvelope, AgentTeamEnvelopeDelivery, AgentTeamNode, AgentTeamTask, AgentWorkspacePolicy, AgentWorkspaceRequest } from '../../../shared/contracts/multiAgent';
 import type { ToolProvenance } from '../../../shared/contracts/provenance';
 import type { ChildToolName } from '../SubagentProtocol';
 import type { SelectedSubagentSkill } from '../SubagentSkills';
@@ -63,6 +63,7 @@ export interface AgentTeamRuntime {
 export interface SpawnAgentOptions {
   allowDelegation?: boolean;
   onInitialTaskOutcome?: (outcome: AgentTaskOutcome) => void;
+  onTaskAdmitted?: (taskId: string) => void;
   bypassGoalPolicy?: boolean;
   /** Persist the result without notifying the requester when false. Defaults to true. */
   deliverFinalAnswer?: boolean;
@@ -115,8 +116,8 @@ export interface AgentTeamCoordinatorHost {
   sendRootMessage?(
     rootSessionId: string,
     message: Parameters<AgentSession['sendCustomMessage']>[0],
-    activeDelivery: 'steer' | 'followUp',
-    triggerWhenIdle: boolean,
+    delivery: AgentTeamEnvelopeDelivery,
+    triggerWhenIdle: false,
   ): Promise<void>;
   emit(rootSessionId: string, team: AgentTeam): void;
   persist(rootSessionId: string, event: AgentTeamLedgerEvent): void;

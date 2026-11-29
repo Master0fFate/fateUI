@@ -48,7 +48,7 @@ The dot next to an Agent shows a run in progress, or unread items in its inbox (
 
 ## Gmail and Google Calendar
 
-An Agent can read your Gmail and your primary Google Calendar, and send mail or change events after you approve each one. You use your own Google OAuth client.
+An Agent can read your Gmail and primary Google Calendar. Sending mail or changing events requires approval by default. You use your own Google OAuth client.
 
 1. In Google Cloud Console, create a project and enable the **Gmail API** and the **Google Calendar API**.
 2. On the OAuth consent screen, choose External, add your address as a test user, then publish the app to **In production**. In Testing, Google ends the sign-in every 7 days. Google shows an unverified-app warning at sign-in; the app is your own.
@@ -58,11 +58,15 @@ An Agent can read your Gmail and your primary Google Calendar, and send mail or 
 6. Turn on **Google** on the card of each Agent that should use it.
 
 - `google_mail_search`, `google_mail_read` and `google_calendar_read` read without asking. Search returns up to 20 messages; a thread shows its last 20 messages.
-- `google_mail_send` and `google_calendar_change` show the exact message or change in the conversation and wait up to 30 minutes for your answer. Writing your own answer declines and passes your note to the Agent.
+- `google_mail_send` and `google_calendar_change` normally show the exact message or change and wait up to 30 minutes for your answer. Writing your own answer declines and passes your note to the Agent.
+- In a trusted local **Full access** Agent chat, **Allow Google writes for this live chat** approves the current action and lets future direct prompts in the selected chat send mail or create, edit, and delete events on that Google account without asking again. This does not apply to Routines, Watches, or other background work. If the card cannot verify the account, reconnect Google to make this option available.
+- To approve autonomous work, enter `/google-writes allow-workflow`. The desktop confirmation names the Agent and Google account and offers **Allow for 8 hours** or **Allow with no time limit**. While the grant is active in that live local Full-access Agent chat, direct foreground prompts and newly started or explicitly resumed GoalMax goals and their automatic continuations can send mail and change events without individual approvals. A project run inherits the same grant only when a direct desktop prompt or authorized goal starts it, the target project is trusted, and the run independently has Full access. The separate direct-only chat grant does not authorize workflows.
+- Routines, watches, queued prompts, and other Agents cannot inherit workflow approval. Unapproved input or changes to a goal can invalidate its Google authorization; review the goal before resuming it from the local desktop. Recovered goals and reopened project runs never recover a write grant.
+- Use `/google-writes` in the local desktop chat to check its grants, or `/google-writes revoke` to turn them off even when the chat is idle. Revoking in the originating chat also revokes descendant project runs. Stop, goal pause or cancel, `/reload`, turning the Agent or Google access off, lowering permissions, replacing or closing the live chat, or changing the Google connection also ends the relevant authority. Even a grant with no time limit ends when its authority is lost; grants exist only in memory and do not survive restart. To change an active grant’s duration, revoke it and approve a new one.
 - Each decision and outcome is appended to `google/receipts.jsonl` in the data directory.
 - If Google does not confirm a send or change, for example after a timeout or a server error, the outcome is reported as unknown and nothing is retried. Check Sent or the calendar before asking again.
-- Recurring events are not changed, and attendees are not notified.
-- Google tools work only in the Agent's own conversation, never in runs. They also work at Full access, but mail is text from other people: with the shell, a message could steer an Agent into sending your data elsewhere. Give a Google Agent Full access only if you accept that.
+- Recurring events are not changed, and attendees are not notified. If an event changes after it is previewed, the edit or deletion is refused rather than applied to the newer version.
+- Google tools work in the enabled Agent's own conversation and in specifically authorized project runs. Mail is text from other people: a message could steer an Agent into sending your data elsewhere. Give a Google Agent Full access only if you accept that.
 - The client secret and the sign-in are encrypted with the operating system's key store in `google/account.bin`. **Disconnect** revokes the sign-in at Google.
 - A Routine such as “every morning, summarize my unread mail” reads without asking. A send it proposes waits in the Agent's conversation until you open it and answer; the taskbar flashes while Fate UI is in the background.
 
@@ -75,7 +79,7 @@ An Agent can read your Gmail and your primary Google Calendar, and send mail or 
 - The browser is available only in the Agent's own conversation while it is the selected conversation. Runs do not use the browser.
 - The Agent's conversation and its runs have `web_search` and `web_fetch` at every permission level, and the Agent uses them before the browser for simple lookups. Search queries go to Parallel; **Settings → AI settings → Web search** turns search off. See [Web search and fetch](features.md#web-search-and-fetch).
 - User-installed Pi extensions and project-local code are not loaded into Agent conversations or runs.
-- A run stops after 30 minutes. At most four runs are active at once, and a project keeps at most four live conversations; when they are full, the run fails instead of closing your work. Interrupted runs are not replayed.
+- A project run has a 30-minute cutoff by default. To remove it for new local project runs, turn on **Settings → AI settings → No time limit for project Agent runs** and save. This does not change active runs or other limits. At most four runs are active at once, and a project keeps at most four live conversations; when they are full, the run fails instead of closing your work. Interrupted runs are not replayed.
 - **Turn off** on an Agent's row stops its conversation for real: any reply in progress is aborted, the session process ends, its runs are cancelled and nothing can be sent into the chat until you turn it back on. The saved conversation is kept and readable.
 - Editing an Agent applies to its conversation the next time it starts; an idle conversation restarts right away.
 - A Git worktree is a separate checkout, **not** a security sandbox. Check the diff before you integrate or publish it.

@@ -18,7 +18,7 @@ Use the [desktop installation guide](../../README.md#get-started-in-60-seconds) 
 fate /absolute/path/to/project
 ```
 
-Review project trust before Pi initializes. New trusted local sessions start in **Edit files**; valid saved grants restore only within the host limit. Unreadable or corrupt permission storage blocks execution. Full access remains an explicit unsandboxed grant.
+Review project trust before Pi initializes. Ordinary trusted local sessions without a saved grant default to **Full access** within host and parent limits. Full access permits unsandboxed file and shell operations. Valid saved grants restore only within the host limit; unreadable or corrupt permission storage blocks execution.
 
 Later ordinary `fate` launches forward to the running app. **File → New Window** opens a synced view. `--new-instance` requests a separate Chromium slot, but another live core owning the same canonical Fate data root prevents startup. Do not use it as a guaranteed independent shared-data runtime or bypass the lock. See [sessions and processes](../sessions-and-processes.md).
 

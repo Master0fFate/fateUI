@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
+import { attestArtifactRead } from './goalmaxxing/GoalMaxArtifactRead';
 
 export const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const MAX_PDF_TEXT_CHARACTERS = 50_000;
@@ -20,7 +21,7 @@ function formatBytes(bytes: number): string {
   return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function defaultFilledPath(source: string): string {
+export function defaultFilledPdfPath(source: string): string {
   return path.join(path.dirname(source), `${path.basename(source, path.extname(source))}-filled.pdf`);
 }
 
@@ -42,7 +43,9 @@ export function createPdfTools(files: PdfFiles): ToolDefinition[] {
       async execute(_toolCallId, params) {
         const bytes = await files.read(params.path);
         const { readPdf } = await import('./PdfDocuments');
-        return text(await readPdf(bytes, params.pages, params.path, MAX_PDF_TEXT_CHARACTERS));
+        const result = await readPdf(bytes, params.pages, params.path, MAX_PDF_TEXT_CHARACTERS);
+        return attestArtifactRead(text(result.text), params.path, result.total, result.readablePages, result.readablePages.length > 0,
+          result.visualReviewRequired ? 'render-required' : 'text-only');
       },
     }),
     defineTool({
@@ -69,7 +72,7 @@ export function createPdfTools(files: PdfFiles): ToolDefinition[] {
       }, { additionalProperties: false }),
       executionMode: 'sequential',
       async execute(_toolCallId, params) {
-        const output = params.output ?? defaultFilledPath(params.path);
+        const output = params.output ?? defaultFilledPdfPath(params.path);
         if (!params.replaceSource && await files.sameFile(params.path, output)) {
           throw new Error('The output is the source PDF. Choose another output path, or pass replaceSource: true if the user asked to overwrite the original.');
         }

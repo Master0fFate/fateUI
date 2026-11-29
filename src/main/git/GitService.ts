@@ -161,7 +161,7 @@ function execute(root: string, args: string[], maxBuffer = MAX_GIT_OUTPUT, addit
   });
 }
 
-export { execute as executeGitInWorktree };
+export { execute as executeGitInWorktree, executeWithoutWorkTree as executeGitAtPath };
 
 export async function readGitReviewHead(root: string): Promise<string | null> {
   try {
@@ -238,7 +238,7 @@ async function createHooksDirectory(temporaryRoot: string): Promise<string> {
   return fs.mkdtemp(path.join(temporaryRoot, 'fate-ui-git-hooks-'));
 }
 
-async function executeNetwork(root: string, args: string[], temporaryRoot = tmpdir()): Promise<{ stdout: string; stderr: string }> {
+async function executeNetwork(root: string, args: string[], temporaryRoot = tmpdir(), binding?: { config: string[]; admit: () => void }): Promise<{ stdout: string; stderr: string }> {
   const hooksDirectory = await createHooksDirectory(temporaryRoot);
   try {
     const credentialConfig = await trustedCredentialConfig(root);
@@ -261,7 +261,8 @@ async function executeNetwork(root: string, args: string[], temporaryRoot = tmpd
     const environment = gitEnvironment();
     environment.GIT_ALLOW_PROTOCOL = 'https:http:ssh:git';
     if (ssh) environment.GIT_SSH = ssh;
-    return await executeWithStderr(root, args, networkConfig, environment, MAX_GIT_NETWORK_RUNTIME_MS);
+    binding?.admit();
+    return await executeWithStderr(root, args, [...networkConfig, ...(binding?.config ?? [])], environment, MAX_GIT_NETWORK_RUNTIME_MS);
   } finally {
     await fs.rm(hooksDirectory, { recursive: true, force: true }).catch(() => undefined);
   }
@@ -272,6 +273,21 @@ export function pushBranchToOrigin(root: string, branch: string, force = false):
   return executeNetwork(root, [
     'push', '--set-upstream', '--recurse-submodules=no', ...(force ? ['--force-with-lease'] : []), 'origin', `${ref}:${ref}`,
   ]);
+}
+
+export async function originPushUrl(root: string): Promise<string> {
+  const urls = (await execute(root, ['remote', 'get-url', '--push', '--all', 'origin'], 8_192)).toString('utf8').split(/\r?\n/u);
+  if (urls.length !== 2 || !urls[0] || urls[1] !== '') throw new Error('Pull request creation requires exactly one origin push URL.');
+  return urls[0];
+}
+
+export function pushBranchToVerifiedUrl(root: string, branch: string, head: string, url: string, admit: () => void): Promise<{ stdout: string; stderr: string }> {
+  const destination = `fate-pr-${randomUUID()}`;
+  return executeNetwork(root, ['--no-replace-objects', 'push', '--recurse-submodules=no', '--no-follow-tags', '--', destination, `${head}:refs/heads/${branch}`], tmpdir(), {
+    config: ['-c', `url.${url}.insteadOf=${destination}`, '-c', `url.${url}.pushInsteadOf=${destination}`,
+      '-c', 'http.followRedirects=false', ...(/^https:\/\//iu.test(url) ? ['-c', `http.${url}.followRedirects=false`] : [])],
+    admit,
+  });
 }
 
 interface AttributeBudget { bytes: number }
@@ -579,6 +595,20 @@ async function assertBranchName(root: string, name: string): Promise<void> {
     await execute(root, ['check-ref-format', '--branch', name], 16_384);
   } catch {
     throw new Error(`Invalid branch name: ${name}`);
+  }
+}
+
+async function resolveBranchBase(root: string, base: string): Promise<string> {
+  try {
+    await assertBranchName(root, base);
+    return base;
+  } catch {
+    if (base && base.length <= MAX_BRANCH_NAME_LENGTH && !base.startsWith('-') && !/[\u0000-\u001f\u007f]/u.test(base)) {
+      const raw = await execute(root, ['--no-replace-objects', 'rev-parse', '--verify', '--quiet', '--end-of-options', `${base}^{commit}`], 1_024).catch(() => null);
+      const commit = raw?.toString('utf8').trim();
+      if (commit && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(commit)) return `${commit}^{commit}`;
+    }
+    throw new Error('Invalid branch name or start point. Use a local commit-ish that resolves to a commit, or use Bash if the session already has Full access.');
   }
 }
 
@@ -939,7 +969,8 @@ export class GitService {
     const initial = await this.readStatus(root);
     if (!initial.repository) throw new Error('Branch controls require a repository.');
     await assertBranchName(root, name);
-    if (base !== undefined) await assertBranchName(root, base);
+    if (!create && base !== undefined) await assertBranchName(root, base);
+    const start = create && base !== undefined ? await resolveBranchBase(root, base) : undefined;
     const hooksDirectory = await this.hooksDirectory();
     try {
       const switchConfig = [
@@ -952,7 +983,7 @@ export class GitService {
       ];
       if (create) {
         if (await refExists(root, `refs/heads/${name}`)) throw new Error(`Branch already exists: ${name}`);
-        await executeWithStderr(root, ['switch', '-c', name, ...(base ? [base] : [])], switchConfig, gitEnvironment(), MAX_GIT_RUNTIME_MS);
+        await executeWithStderr(root, [...(start ? ['--no-replace-objects'] : []), 'switch', '-c', name, ...(start ? ['--', start] : [])], switchConfig, gitEnvironment(), MAX_GIT_RUNTIME_MS);
       } else {
         await executeWithStderr(root, ['switch', '--guess', '--', name], switchConfig, gitEnvironment(), MAX_GIT_RUNTIME_MS);
       }

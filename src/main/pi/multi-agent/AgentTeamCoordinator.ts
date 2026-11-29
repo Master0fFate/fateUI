@@ -48,6 +48,10 @@ const settledTaskStatuses = new Set<AgentTeamTask['status']>(['completed', 'inte
 
 type WaitChange = { path: string; reason: string };
 type TeamListener = (change: WaitChange) => void;
+type PendingAdmission = { modelRuntime: ModelRuntime; signal?: AbortSignal; detachAbort?: () => void; restart: boolean; scheduled?: boolean };
+
+class CheckoutContentionError extends Error {}
+class WorkspacePolicyError extends Error {}
 
 function effectivePermission(requested: PermissionLevel, caller: PermissionLevel): PermissionLevel {
   return permissionRank[requested] <= permissionRank[caller] ? requested : caller;
@@ -75,6 +79,10 @@ export class AgentTeamCoordinator {
   private readonly ownedWorktrees = new Map<string, OwnerLock>();
   private readonly lifecycleReceipts = new Map<string, string>();
   private readonly mutationQueues = new Map<string, Promise<void>>();
+  private readonly cancellingRoots = new Map<string, Promise<void>>();
+  private readonly pendingAdmissions = new Map<AgentTeamTask, PendingAdmission>();
+  private readonly admittingTasks = new Map<AgentTeamNode, AgentTeamTask>();
+  private readonly explicitlyInterrupted = new WeakSet<AgentTeamNode>();
   private readonly listeners = new Map<string, Set<TeamListener>>();
   private readonly idleReleaseTimers = new Map<string, CancelableTimer>();
   private readonly pendingObservations = new Map<string, { emit: ReturnType<typeof setTimeout> | null; persist: ReturnType<typeof setTimeout> | null; type: string }>();
@@ -93,8 +101,8 @@ export class AgentTeamCoordinator {
     this.dataRoot = this.storageRoots[0]!;
   }
 
-  createRootTools(modelRuntime: ModelRuntime): ToolDefinition[] {
-    return createAgentCollaborationTools(this, null, modelRuntime);
+  createRootTools(modelRuntime: ModelRuntime, captureTaskAdmission?: (sessionId: string) => ((taskId: string) => void) | undefined): ToolDefinition[] {
+    return createAgentCollaborationTools(this, null, modelRuntime, captureTaskAdmission);
   }
 
   /** Current task id for a team node, resolved at write time (nodes reuse sessions across tasks). */
@@ -207,14 +215,14 @@ export class AgentTeamCoordinator {
       caller = this.requireNode(runtime, callerNodeId);
       const rootPolicy = this.host.resolveRoot(runtime.state.rootSessionId)?.agentStrategy;
       if (rootPolicy === 'off' && options.bypassGoalPolicy !== true) throw new Error('Goal agent strategy is off; complete this turn with the root agent.');
-      if (runtime.state.status !== 'active' && runtime.state.status !== 'restored-interrupted') throw new Error(`Agent team ${runtime.state.name} (${runtime.state.id}) is ${runtime.state.status} and cannot accept new work.`);
+      if (!this.teamAdmitsExecution(runtime)) throw new Error(`Agent team ${runtime.state.name} (${runtime.state.id}) is ${this.executionStatus(runtime)} and cannot accept new work.`);
       if (caller.status === 'closed' || caller.status === 'released' || caller.status === 'failed') throw new Error(`Caller ${caller.path} is not reusable.`);
       if (caller.depth >= runtime.state.limits.maxDepth) throw new Error(`Agent team ${runtime.state.id} maximum descendant depth is ${runtime.state.limits.maxDepth}.`);
       if (Buffer.byteLength(request.task, 'utf8') > runtime.state.limits.maxMessageBytes) throw new Error(`Agent team messages are limited to ${runtime.state.limits.maxMessageBytes} UTF-8 bytes.`);
       prepared = await this.prepareRequest(runtime, caller, request, modelRuntime, options.bypassGoalPolicy === true);
       if (signal?.aborted) throw Object.assign(new Error('Spawn cancelled.'), { name: 'AbortError' });
       const currentCaller = this.requireNode(runtime, callerNodeId);
-      if ((runtime.state.status !== 'active' && runtime.state.status !== 'restored-interrupted') || currentCaller.status === 'closing' || currentCaller.status === 'closed' || currentCaller.status === 'released' || currentCaller.status === 'failed') throw new Error(`Agent team ${runtime.state.id} or caller ${caller.path} stopped accepting work during spawn preparation.`);
+      if (!this.teamAdmitsExecution(runtime) || !this.nodeAllowsExecution(runtime, currentCaller)) throw new Error(`Agent team ${runtime.state.id} or caller ${caller.path} stopped accepting work during spawn preparation.`);
     } catch (error) {
       // This boundary performs only normalization, policy, model availability and
       // resource reads. No node/workspace/session is created before it returns.
@@ -261,6 +269,7 @@ export class AgentTeamCoordinator {
     const task = addTask(runtime, { assigneeNodeId: node.id, requesterNodeId: caller.id, inputEnvelopeId: input.id, deliverFinalAnswer: options.deliverFinalAnswer !== false, summary: taskSummary(request.task), status: 'queued' }, now);
     input.taskId = task.id;
     node.currentTaskId = task.id;
+    options.onTaskAdmitted?.(task.id);
     const receipt = { key: receiptKey, operation: 'spawn' as const, entityId: node.id, createdAt: now };
     runtime.operationReceipts.set(receiptKey, receipt);
     let nodeRuntime: AgentNodeRuntime | undefined;
@@ -389,7 +398,7 @@ export class AgentTeamCoordinator {
     if (node.status === 'closed' || node.status === 'released' || node.status === 'failed') return;
     const existingTask = [...runtime.tasks.values()].find((task) => task.assigneeNodeId === node.id && task.inputEnvelopeId === envelope.id);
     if (existingTask) return;
-    if (!this.teamAdmitsExecution(runtime) || this.hasLiveCurrentTask(runtime, node) || this.hasOutstandingTurn(runtime, node)) {
+    if (!this.teamAdmitsExecution(runtime) || this.hasLiveCurrentTask(runtime, node) || this.hasOutstandingTurn(runtime, node) || this.firstQueuedTask(runtime, node)) {
       const task = addTask(runtime, {
         assigneeNodeId: node.id,
         requesterNodeId: runtime.state.rootNodeId,
@@ -399,7 +408,9 @@ export class AgentTeamCoordinator {
         status: 'queued',
       });
       envelope.taskId = task.id;
-      this.changed(runtime, `Direct message ${envelope.id} queued until ${node.path}'s interrupted turn drains.`);
+      this.pendingAdmissions.set(task, { modelRuntime, restart: node.status === 'interrupted' && !this.hasLiveCurrentTask(runtime, node) });
+      this.changed(runtime, `Direct message ${envelope.id} queued for ${node.path}.`);
+      await this.startNextQueuedTask(runtime, node);
       return;
     }
     let lease: TurnLease | undefined;
@@ -432,13 +443,14 @@ export class AgentTeamCoordinator {
       envelope.deliveredAt = node.updatedAt;
       this.changed(runtime, `${node.path} started a direct message turn.`);
       this.startTurn(runtime, node, task, prompt);
+      if (task.status === 'running') this.explicitlyInterrupted.delete(node);
     } catch (error) {
       this.failTurnAdmission(runtime, node, envelope, task, lease, error);
       throw error;
     }
   }
 
-  private failTurnAdmission(runtime: AgentTeamRuntime, node: AgentTeamNode, envelope: AgentTeamEnvelope, task: AgentTeamTask | undefined, lease: TurnLease | undefined, error: unknown): void {
+  private failTurnAdmission(runtime: AgentTeamRuntime, node: AgentTeamNode, envelope: AgentTeamEnvelope, task: AgentTeamTask | undefined, lease: TurnLease | undefined, error: unknown, { status = 'failed', preserveNode = false }: { status?: 'failed' | 'interrupted'; preserveNode?: boolean } = {}): void {
     lease?.release();
     const nodeRuntime = runtime.nodeRuntime.get(node.id);
     if (nodeRuntime && nodeRuntime.lease === lease) delete nodeRuntime.lease;
@@ -446,14 +458,16 @@ export class AgentTeamCoordinator {
     envelope.state = 'failed';
     envelope.error = message.slice(0, 2_000);
     if (task) {
-      task.status = 'failed';
+      task.status = status;
       task.error = message;
       task.endedAt = Date.now();
     }
-    if (node.status !== 'closed' && node.status !== 'released') node.status = 'interrupted';
-    node.lastError = message;
-    node.updatedAt = Date.now();
-    if (node.status === 'interrupted' && nodeRuntime?.session && !nodeRuntime.turn && !nodeRuntime.retentionTimer) this.armRetention(runtime, node, nodeRuntime);
+    if (!preserveNode) {
+      if (node.status !== 'closed' && node.status !== 'released') node.status = 'interrupted';
+      node.lastError = message;
+      node.updatedAt = Date.now();
+      if (node.status === 'interrupted' && nodeRuntime?.session && !nodeRuntime.turn && !nodeRuntime.retentionTimer) this.armRetention(runtime, node, nodeRuntime);
+    }
     this.changed(runtime, `${node.path} failed turn admission.`);
   }
 
@@ -466,7 +480,7 @@ export class AgentTeamCoordinator {
 
   private hasOutstandingTurn(runtime: AgentTeamRuntime, node: AgentTeamNode): boolean {
     const nodeRuntime = runtime.nodeRuntime.get(node.id);
-    return Boolean(nodeRuntime?.turn || nodeRuntime?.turnId || nodeRuntime?.lease || nodeRuntime?.session?.isStreaming);
+    return Boolean(this.admittingTasks.has(node) || nodeRuntime?.turn || nodeRuntime?.turnId || nodeRuntime?.lease || nodeRuntime?.session?.isStreaming);
   }
 
   private idleReleaseKey(runtime: AgentTeamRuntime, node: AgentTeamNode): string {
@@ -531,12 +545,12 @@ export class AgentTeamCoordinator {
     armAt(deadline);
   }
 
-  followUp(callerNodeId: string, target: string, content: string, operationId: string, modelRuntime: ModelRuntime, signal?: AbortSignal, directReply = false) {
+  followUp(callerNodeId: string, target: string, content: string, operationId: string, modelRuntime: ModelRuntime, signal?: AbortSignal, directReply = false, onTaskAdmitted?: (taskId: string) => void) {
     const runtime = this.runtimeForCaller(callerNodeId);
-    return this.serializeMutation(runtime, () => this.followUpInternal(callerNodeId, target, content, operationId, modelRuntime, signal, directReply));
+    return this.serializeMutation(runtime, () => this.followUpInternal(callerNodeId, target, content, operationId, modelRuntime, signal, directReply, onTaskAdmitted));
   }
 
-  private async followUpInternal(callerNodeId: string, target: string, content: string, operationId: string, modelRuntime: ModelRuntime, signal?: AbortSignal, directReply = false) {
+  private async followUpInternal(callerNodeId: string, target: string, content: string, operationId: string, modelRuntime: ModelRuntime, signal?: AbortSignal, directReply = false, onTaskAdmitted?: (taskId: string) => void) {
     const runtime = this.runtimeForCaller(callerNodeId);
     const key = operationKey(callerNodeId, operationId);
     const previous = runtime.operationReceipts.get(key) as AgentTeam['operationReceipts'][number] | undefined;
@@ -548,23 +562,148 @@ export class AgentTeamCoordinator {
     const caller = this.requireNode(runtime, callerNodeId);
     const node = this.resolveTarget(runtime, target);
     if (node.parentNodeId !== caller.id) throw new Error('followup_task may target only an owned direct child.');
-    if (runtime.state.status !== 'active' && runtime.state.status !== 'restored-interrupted') throw new Error(`Agent team ${runtime.state.id} is ${runtime.state.status} and cannot accept follow-up work.`);
-    if (node.status === 'closed' || node.status === 'released' || node.status === 'failed') throw new Error(`${node.path} is ${node.status} and cannot receive follow-up work.`);
+    if (!this.teamAdmitsExecution(runtime)) throw new Error(`Agent team ${runtime.state.id} is ${this.executionStatus(runtime)} and cannot accept follow-up work.`);
+    if (!this.nodeAllowsExecution(runtime, caller) || !this.nodeAllowsExecution(runtime, node)) throw new Error(`Follow-up from ${caller.path} to ${node.path} cannot be accepted.`);
+    this.host.assertExecutionAdmission?.(runtime.state.rootSessionId);
+    const preserveNode = this.isNodeBusy(runtime, node);
     const envelope = addEnvelope(runtime, { kind: 'NEW_TASK', authorNodeId: caller.id, recipientNodeId: node.id, content, triggerTurn: true });
     const task = addTask(runtime, { assigneeNodeId: node.id, requesterNodeId: caller.id, inputEnvelopeId: envelope.id, directReply, summary: taskSummary(content), status: 'queued' });
     envelope.taskId = task.id;
+    onTaskAdmitted?.(task.id);
     runtime.operationReceipts.set(key, { key, operation: 'followup', entityId: task.id, createdAt: Date.now() });
-    if (node.status === 'active' || node.status === 'creating' || this.hasOutstandingTurn(runtime, node) || this.hasLiveCurrentTask(runtime, node)) {
-      this.changed(runtime, `Follow-up ${task.id} queued until ${node.path}'s current task settles.`);
-      return { taskId: task.id, path: node.path, status: task.status };
+    try {
+      this.assertWorkspacePolicy(node);
+    } catch (error) {
+      this.failTurnAdmission(runtime, node, envelope, task, undefined, error, { preserveNode });
+      throw error;
     }
+    const pending: PendingAdmission | undefined = signal?.aborted ? undefined
+      : { modelRuntime, ...(signal ? { signal } : {}), restart: node.status === 'interrupted' && !this.hasLiveCurrentTask(runtime, node) };
+    if (pending) this.pendingAdmissions.set(task, pending);
+    if (pending && signal) {
+      const abort = () => {
+        if (task.status !== 'queued' || !this.pendingAdmissions.has(task)) return;
+        this.interruptQueuedTask(runtime, node, task, signal.reason instanceof Error ? signal.reason.message : 'Follow-up cancelled before admission.');
+      };
+      signal.addEventListener('abort', abort, { once: true });
+      pending.detachAbort = () => signal.removeEventListener('abort', abort);
+    }
+    const first = this.firstQueuedTask(runtime, node);
+    try {
+      if (!pending) {
+        this.markQueuedTaskInterrupted(task, envelope, signal?.reason instanceof Error ? signal.reason.message : 'Follow-up cancelled before admission.');
+        this.changed(runtime, `${node.path} interrupted queued task ${task.id}.`);
+      } else {
+        if (first === task) await this.admitPendingTask(runtime, node, task, pending);
+        if (task.status === 'queued') this.changed(runtime, `Follow-up ${task.id} queued for ${node.path}.`);
+      }
+    } catch (error) {
+      if (!pending || task.status === 'queued') {
+        this.removePendingAdmission(task);
+        runtime.tasks.delete(task.id);
+        runtime.envelopes.delete(envelope.id);
+        runtime.operationReceipts.delete(key);
+        runtime.state.timeline = runtime.state.timeline.filter((event) => event.taskId !== task.id && event.envelopeId !== envelope.id);
+        this.wakeQueuedTasks(runtime.state.projectPath, new Set([this.checkoutKey(node.workspace?.path ?? runtime.state.projectPath)]));
+      }
+      throw error;
+    }
+    if (!pending) this.afterQueuedTaskSettlement(runtime, node);
+    else if (first !== task && this.pendingAdmissions.get(task) === pending) await this.startNextQueuedTask(runtime, node).catch(() => undefined);
+    return { taskId: task.id, path: node.path, status: task.status };
+  }
+
+  private firstQueuedTask(runtime: AgentTeamRuntime, node: AgentTeamNode): AgentTeamTask | undefined {
+    for (const task of runtime.tasks.values()) {
+      if (task.assigneeNodeId === node.id && task.status === 'queued') return task;
+    }
+    return undefined;
+  }
+
+  private removePendingAdmission(task: AgentTeamTask): void {
+    this.pendingAdmissions.get(task)?.detachAbort?.();
+    this.pendingAdmissions.delete(task);
+  }
+
+  private markQueuedTaskInterrupted(task: AgentTeamTask, envelope: AgentTeamEnvelope | undefined, reason: string): void {
+    task.status = 'interrupted';
+    task.error = reason.slice(0, 4_000);
+    task.endedAt = Date.now();
+    if (envelope) {
+      envelope.state = 'expired';
+      envelope.error = reason.slice(0, 2_000);
+    }
+  }
+
+  private interruptQueuedTask(runtime: AgentTeamRuntime, node: AgentTeamNode, task: AgentTeamTask, reason: string): void {
+    this.removePendingAdmission(task);
+    this.markQueuedTaskInterrupted(task, runtime.envelopes.get(task.inputEnvelopeId), reason);
+    try { this.changed(runtime, `${node.path} interrupted queued task ${task.id}.`); } catch {}
+    if (this.admittingTasks.get(node) !== task) this.afterQueuedTaskSettlement(runtime, node);
+  }
+
+  private afterQueuedTaskSettlement(runtime: AgentTeamRuntime, node: AgentTeamNode): void {
+    const nodeRuntime = runtime.nodeRuntime.get(node.id);
+    if (nodeRuntime?.session && !nodeRuntime.retentionTimer && !this.isNodeBusy(runtime, node)
+      && (node.status === 'ready' || node.status === 'interrupted')) this.armRetention(runtime, node, nodeRuntime);
+    this.wakeQueuedTasks(runtime.state.projectPath, new Set([this.checkoutKey(node.workspace?.path ?? runtime.state.projectPath)]));
+    if (node.parentNodeId) queueMicrotask(() => {
+      if (this.teamsById.get(runtime.state.id) === runtime) void this.resumeWaitingParent(runtime, node.parentNodeId!).catch(() => undefined);
+    });
+    this.notifyListeners(runtime, { path: node.path, reason: node.status });
+    this.host.settled?.(runtime.state.rootSessionId);
+  }
+
+  private canRestartQueuedWork(runtime: AgentTeamRuntime, node: AgentTeamNode): boolean {
+    for (const task of runtime.tasks.values()) {
+      if (task.assigneeNodeId === node.id && task.status === 'queued' && this.pendingAdmissions.get(task)?.restart) return true;
+    }
+    return false;
+  }
+
+  private pendingTaskReady(runtime: AgentTeamRuntime, node: AgentTeamNode, task: AgentTeamTask): boolean {
+    return this.teamAdmitsExecution(runtime) && this.nodeAllowsExecution(runtime, node)
+      && node.status !== 'active' && node.status !== 'creating' && (node.status !== 'interrupted' || this.canRestartQueuedWork(runtime, node))
+      && !this.hasOutstandingTurn(runtime, node) && !this.hasLiveCurrentTask(runtime, node)
+      && this.firstQueuedTask(runtime, node) === task;
+  }
+
+  private async admitPendingTask(runtime: AgentTeamRuntime, node: AgentTeamNode, task: AgentTeamTask, pending: PendingAdmission, retry = false): Promise<void> {
+    if (!this.pendingTaskReady(runtime, node, task)) return;
+    const envelope = runtime.envelopes.get(task.inputEnvelopeId)!;
+    const assertAdmission = () => {
+      const caller = this.requireNode(runtime, task.requesterNodeId);
+      if (!this.nodeAllowsExecution(runtime, caller)) throw new Error(`Caller ${caller.path} is not reusable.`);
+      this.host.assertExecutionAdmission?.(runtime.state.rootSessionId);
+      this.assertWorkspacePolicy(node);
+    };
     let lease: TurnLease | undefined;
     try {
-      lease = this.acquireLease(runtime, node.id, node.permissionLevel);
+      assertAdmission();
+      if (task.status !== 'queued') return;
+      const checkout = this.checkoutKey(this.checkoutForNode(runtime, node));
+      if (node.writer) {
+        for (const earlier of this.pendingAdmissions.keys()) {
+          if (earlier === task) break;
+          const team = this.teamsById.get(earlier.teamId);
+          const sibling = team?.nodes.get(earlier.assigneeNodeId);
+          if (team && sibling?.writer && sibling.workspace?.state !== 'removed'
+            && this.checkoutKey(this.checkoutForNode(team, sibling)) === checkout
+            && this.pendingTaskReady(team, sibling, earlier)) return;
+        }
+      }
+      try { lease = this.acquireLease(runtime, node.id, node.permissionLevel); }
+      catch (error) { if (error instanceof CheckoutContentionError) return; throw error; }
+      this.admittingTasks.set(node, task);
       this.syncScheduler(runtime);
-      const nodeRuntime = await this.ensureNodeSession(runtime, node, modelRuntime);
-      this.assertWorkspacePolicy(node);
-      assertContextTransfer('Agent Team V2 follow-up', nodeRuntime.session!.model ?? this.requireParentModel(runtime), content, nodeRuntime.session!);
+      const nodeRuntime = await this.ensureNodeSession(runtime, node, pending.modelRuntime);
+      if (task.status !== 'queued' || !this.teamAdmitsExecution(runtime) || !this.nodeAllowsExecution(runtime, node)
+        || (node.status === 'interrupted' && !this.canRestartQueuedWork(runtime, node))) return;
+      assertAdmission();
+      const directMessage = envelope.kind === 'MESSAGE';
+      const prompt = directMessage ? `[Direct message from ${this.requireNode(runtime, envelope.authorNodeId).path}; envelope ${envelope.id}]\n${envelope.content}` : envelope.content;
+      const kind = directMessage ? 'direct message' : 'follow-up';
+      assertContextTransfer(`Agent Team V2 ${kind}`, nodeRuntime.session!.model ?? this.requireParentModel(runtime), prompt, nodeRuntime.session!);
       if (nodeRuntime.retentionTimer) clearTimeout(nodeRuntime.retentionTimer);
       delete nodeRuntime.retentionTimer;
       nodeRuntime.lease = lease;
@@ -575,12 +714,36 @@ export class AgentTeamCoordinator {
       node.updatedAt = Date.now();
       task.status = 'running';
       task.startedAt = node.updatedAt;
-      this.changed(runtime, `${node.path} started follow-up ${task.id}.`);
-      this.startTurn(runtime, node, task, content, signal);
-      return { taskId: task.id, path: node.path, status: task.status };
+      this.changed(runtime, `${node.path} started ${kind} ${task.id}.`);
+      if (!settledTaskStatuses.has(task.status)) {
+        if (this.cancellingRoots.has(runtime.state.rootSessionId)) {
+          this.cancelUnstartedTask(runtime, node, task);
+          this.changed(runtime, `${node.path} cancelled follow-up ${task.id} before prompt admission.`);
+          return;
+        }
+        if (!this.teamAdmitsExecution(runtime)) throw new Error(`Agent team ${runtime.state.id} stopped accepting work during follow-up admission.`);
+        assertAdmission();
+        this.startTurn(runtime, node, task, prompt, pending.signal);
+        if (!settledTaskStatuses.has(task.status)) this.explicitlyInterrupted.delete(node);
+        lease = undefined;
+      }
     } catch (error) {
-      this.failTurnAdmission(runtime, node, envelope, task, lease, error);
+      if (!settledTaskStatuses.has(task.status)) {
+        const status = retry && !lease && error instanceof WorkspacePolicyError ? 'interrupted' : 'failed';
+        this.failTurnAdmission(runtime, node, envelope, task, lease, error, { status });
+      }
       throw error;
+    } finally {
+      this.admittingTasks.delete(node);
+      if (lease) {
+        const nodeRuntime = runtime.nodeRuntime.get(node.id);
+        if (nodeRuntime?.lease === lease) delete nodeRuntime.lease;
+        lease.release();
+        this.syncScheduler(runtime);
+      }
+      if (task.status !== 'queued') this.removePendingAdmission(task);
+      if (task.status === 'failed') void this.startNextQueuedTask(runtime, node, true).catch(() => undefined);
+      if (settledTaskStatuses.has(task.status)) this.afterQueuedTaskSettlement(runtime, node);
     }
   }
 
@@ -595,10 +758,11 @@ export class AgentTeamCoordinator {
     this.assertNoWaitCycle(runtime, caller.id, nodes.map((node) => node.id));
     const immediateChanges = () => nodes.flatMap((node): WaitChange[] => {
       const writer = node.writer ? this.projectWriter.get(this.checkoutKey(this.checkoutForNode(runtime, node))) : undefined;
-      if (writer?.teamId === runtime.state.id && writer.nodeId === caller.id && !this.hasOutstandingTurn(runtime, node) && this.isNodeBusy(runtime, node)) {
+      const runnable = this.hasRunnableWork(runtime, node);
+      if (writer?.teamId === runtime.state.id && writer.nodeId === caller.id && !this.hasOutstandingTurn(runtime, node) && runnable) {
         return [{ path: node.path, reason: 'blocked-by-caller-turn: the child needs this checkout writer lease; return from your current turn to yield, then automatic child joining will resume you for synthesis.' }];
       }
-      return (!stateOnly && node.unreadMessages > 0) || !this.isNodeBusy(runtime, node)
+      return (!stateOnly && node.unreadMessages > 0) || !runnable
         ? [{ path: node.path, reason: !stateOnly && node.unreadMessages > 0 ? 'unread-mail' : node.status }]
         : [];
     });
@@ -732,7 +896,21 @@ export class AgentTeamCoordinator {
     const nodeRuntime = runtime.nodeRuntime.get(node.id);
     const interruptedTurnId = nodeRuntime?.turnId;
     const interruptedTaskId = nodeRuntime?.turnTaskId ?? node.currentTaskId;
-    const task = interruptedTaskId ? runtime.tasks.get(interruptedTaskId) : undefined;
+    const task = this.admittingTasks.get(node) ?? (interruptedTaskId ? runtime.tasks.get(interruptedTaskId) : undefined);
+    const queuedTask = !interruptedTurnId && (!task || settledTaskStatuses.has(task.status) || task.status === 'queued')
+      ? task?.status === 'queued' ? task : this.firstQueuedTask(runtime, node) : undefined;
+    this.explicitlyInterrupted.add(node);
+    for (const candidate of runtime.tasks.values()) {
+      const pending = candidate.assigneeNodeId === node.id ? this.pendingAdmissions.get(candidate) : undefined;
+      if (pending) pending.restart = false;
+    }
+    if (queuedTask && this.pendingAdmissions.has(queuedTask)) {
+      node.status = 'interrupted';
+      node.lastError = reason;
+      node.updatedAt = Date.now();
+      this.interruptQueuedTask(runtime, node, queuedTask, reason);
+      return { nodeId: node.id, path: node.path, status: node.status };
+    }
     if (node.status === 'interrupted' && !interruptedTurnId && (!task || settledTaskStatuses.has(task.status))) {
       return { nodeId: node.id, path: node.path, status: node.status };
     }
@@ -753,6 +931,8 @@ export class AgentTeamCoordinator {
     // will release exactly that lease after the outstanding prompt actually settles.
     if (session && interruptedTurnId) {
       try { void session.abort().catch(() => undefined); } catch { /* Settlement remains observable through the outstanding turn. */ }
+    } else if (!this.hasOutstandingTurn(runtime, node)) {
+      this.afterQueuedTaskSettlement(runtime, node);
     }
     return { nodeId: node.id, path: node.path, status: node.status };
   }
@@ -900,6 +1080,9 @@ export class AgentTeamCoordinator {
     runtime.state.status = 'paused';
     appendTimeline(runtime, 'team.paused', `Agent team ${runtime.state.name} paused.`);
     this.changed(runtime, `Agent team ${runtime.state.name} paused.`, 'team.paused');
+    const checkouts = new Set([...runtime.nodes.values()].filter((node) => node.depth > 0)
+      .map((node) => this.checkoutKey(node.workspace?.path ?? runtime.state.projectPath)));
+    if (checkouts.size) this.wakeQueuedTasks(runtime.state.projectPath, checkouts);
     return projectTeam(runtime);
   }
 
@@ -1052,7 +1235,7 @@ export class AgentTeamCoordinator {
     finally {
       for (const key of keys) this.workspaceOperationLocks.delete(key);
       const ownerRuntime = this.teamsById.get(this.nodeToTeam.get(caller.id) ?? '');
-      if (ownerRuntime) queueMicrotask(() => { void this.drainQueuedTasks(ownerRuntime.state.projectPath).catch(() => undefined); });
+      if (ownerRuntime) this.wakeQueuedTasks(ownerRuntime.state.projectPath, keys);
     }
   }
 
@@ -1245,16 +1428,22 @@ export class AgentTeamCoordinator {
     if (failures.length) throw new AggregateError(failures, 'Agent Team cancellation was incomplete.');
   }
 
-  async cancelRoot(rootSessionId: string): Promise<void> {
-    const failures: unknown[] = [];
-    for (const runtime of this.runtimesForRoot(rootSessionId)) {
-      try {
-        await this.closeTeam(rootSessionId, runtime.state.id, true);
-      } catch (error) {
-        failures.push(error);
+  cancelRoot(rootSessionId: string): Promise<void> {
+    const existing = this.cancellingRoots.get(rootSessionId);
+    if (existing) return existing;
+    const cancellation = Promise.resolve().then(async () => {
+      const failures: unknown[] = [];
+      for (const runtime of this.runtimesForRoot(rootSessionId)) {
+        try {
+          await this.closeTeam(rootSessionId, runtime.state.id, true);
+        } catch (error) {
+          failures.push(error);
+        }
       }
-    }
-    if (failures.length) throw new AggregateError(failures, `Agent Team cancellation for root ${rootSessionId} was incomplete.`);
+      if (failures.length) throw new AggregateError(failures, `Agent Team cancellation for root ${rootSessionId} was incomplete.`);
+    }).finally(() => this.cancellingRoots.delete(rootSessionId));
+    this.cancellingRoots.set(rootSessionId, cancellation);
+    return cancellation;
   }
 
   releaseRoot(rootSessionId: string): void {
@@ -1314,6 +1503,7 @@ export class AgentTeamCoordinator {
   }
 
   private uninstallRuntime(runtime: AgentTeamRuntime): void {
+    for (const task of runtime.tasks.values()) this.removePendingAdmission(task);
     for (const node of runtime.nodes.values()) this.cancelIdleRelease(runtime, node, false);
     for (const nodeRuntime of runtime.nodeRuntime.values()) {
       if (nodeRuntime.retentionTimer) clearTimeout(nodeRuntime.retentionTimer);
@@ -1359,8 +1549,13 @@ export class AgentTeamCoordinator {
     return [...runtime.nodes.values()].some((node) => node.depth > 0 && this.isNodeBusy(runtime, node));
   }
 
+  private executionStatus(runtime: AgentTeamRuntime): AgentTeam['status'] {
+    return this.cancellingRoots.has(runtime.state.rootSessionId) ? 'closing' : runtime.state.status;
+  }
+
   private teamAdmitsExecution(runtime: AgentTeamRuntime): boolean {
-    return runtime.state.status === 'active' || runtime.state.status === 'restored-interrupted';
+    const status = this.executionStatus(runtime);
+    return status === 'active' || status === 'restored-interrupted';
   }
 
   private nodeAllowsExecution(runtime: AgentTeamRuntime, node: AgentTeamNode): boolean {
@@ -1375,7 +1570,13 @@ export class AgentTeamCoordinator {
     return activeNodeStatuses.has(node.status)
       || this.hasOutstandingTurn(runtime, node)
       || this.hasLiveCurrentTask(runtime, node)
-      || [...runtime.tasks.values()].some((task) => task.assigneeNodeId === node.id && task.status === 'queued');
+      || Boolean(this.firstQueuedTask(runtime, node));
+  }
+
+  private hasRunnableWork(runtime: AgentTeamRuntime, node: AgentTeamNode): boolean {
+    return activeNodeStatuses.has(node.status) || this.hasOutstandingTurn(runtime, node) || this.hasLiveCurrentTask(runtime, node)
+      || (this.nodeAllowsExecution(runtime, node) && Boolean(this.firstQueuedTask(runtime, node))
+        && (node.status !== 'interrupted' || this.canRestartQueuedWork(runtime, node)));
   }
 
   private selectFallback(rootSessionId: string, excludedTeamId: string): void {
@@ -1448,7 +1649,7 @@ export class AgentTeamCoordinator {
     // Legacy restored nodes without metadata inherited the root checkout and are therefore shared.
     const mode = requested?.mode ?? this.effectiveWorkspaceMode(node);
     if (policy.strict && mode !== policy.preferredMode) {
-      throw new Error(`Global Agent workspace policy strictly requires ${policy.preferredMode}; requested ${mode} is refused. Use Settings > AI settings to change the policy.`);
+      throw new WorkspacePolicyError(`Global Agent workspace policy strictly requires ${policy.preferredMode}; requested ${mode} is refused. Use Settings > AI settings to change the policy.`);
     }
   }
 
@@ -1506,7 +1707,10 @@ export class AgentTeamCoordinator {
       return;
     }
     const branch = choice.branch ?? `fate/agent/${node.handle}-${node.id.slice(-8)}`;
-    if (parent.permissionLevel === 'read-only' || this.host.resolveRoot(runtime.state.rootSessionId)?.permissionLevel === 'read-only') throw new Error('Creating an agent worktree requires edit or full-access authority.');
+    if (parent.permissionLevel === 'read-only' || this.host.resolveRoot(runtime.state.rootSessionId)?.permissionLevel === 'read-only') {
+      const sharedHint = !requested && !this.workspacePolicy().strict ? ' Request a shared workspace explicitly to delegate without creating a worktree.' : '';
+      throw new Error(`Creating an agent worktree requires edit or full-access authority.${sharedHint}`);
+    }
     const parentKey = this.checkoutKey(parentPath);
     if (this.workspaceOperationLocks.has(parentKey)) throw new Error('A workspace operation holds the parent checkout. Retry after it finishes.');
     this.workspaceOperationLocks.add(parentKey);
@@ -1517,9 +1721,13 @@ export class AgentTeamCoordinator {
         // Git mutation is settled before waiting for checkout ownership.
         this.ownedWorktrees.set(created.path, await this.checkoutOwnership.checkout(created.path));
       }
-      return () => { this.workspaceOperationLocks.delete(parentKey); };
+      return () => {
+        this.workspaceOperationLocks.delete(parentKey);
+        this.wakeQueuedTasks(runtime.state.projectPath, new Set([parentKey]));
+      };
     } catch (error) {
       this.workspaceOperationLocks.delete(parentKey);
+      this.wakeQueuedTasks(runtime.state.projectPath, new Set([parentKey]));
       throw error;
     }
   }
@@ -1548,17 +1756,20 @@ export class AgentTeamCoordinator {
     // Every executable admission, including restored/queued/direct-message turns, rechecks live strict policy.
     this.assertWorkspacePolicy(node);
     const checkout = this.checkoutKey(this.checkoutForNode(runtime, node));
-    if (this.workspaceOperationLocks.has(checkout)) throw new Error('A workspace operation holds this checkout. Retry after it finishes.');
+    if (this.workspaceOperationLocks.has(checkout)) throw new CheckoutContentionError('A workspace operation holds this checkout. Retry after it finishes.');
     const held = this.projectWriter.get(checkout);
-    if (writer && held && (held.teamId !== runtime.state.id || held.nodeId !== nodeId)) throw new Error(`Project writer lease is held by node ${held.nodeId} in team ${held.teamId}; team ${runtime.state.id} cannot start writer ${nodeId}.`);
+    if (writer && held && (held.teamId !== runtime.state.id || held.nodeId !== nodeId)) throw new CheckoutContentionError(`Project writer lease is held by node ${held.nodeId} in team ${held.teamId}; team ${runtime.state.id} cannot start writer ${nodeId}.`);
     const lease = this.scheduler(runtime).acquire(nodeId, permissionLevel, checkout);
     if (writer) this.projectWriter.set(checkout, { teamId: runtime.state.id, nodeId });
     const release = lease.release.bind(lease);
+    let released = false;
     lease.release = () => {
+      if (released) return;
+      released = true;
       release();
       const current = this.projectWriter.get(checkout);
       if (current?.teamId === runtime.state.id && current.nodeId === nodeId) this.projectWriter.delete(checkout);
-      queueMicrotask(() => { void this.drainQueuedTasks(runtime.state.projectPath).catch(() => undefined); });
+      this.wakeQueuedTasks(runtime.state.projectPath, new Set([checkout]));
     };
     return lease;
   }
@@ -1719,6 +1930,7 @@ export class AgentTeamCoordinator {
       ...(assertExecutionAdmission ? { assertExecutionAdmission } : {}),
       projectPath: workspacePath,
       settingsProjectPath: root.projectPath,
+      goalRootSessionId: runtime.state.rootSessionId,
       approvedSkills: root.session.resourceLoader.getSkills().skills,
       modelRuntime,
       model: prepared.modelValue,
@@ -1775,7 +1987,9 @@ export class AgentTeamCoordinator {
         } catch { /* Try the next compatible storage root. */ }
       }
     }
-    if (!sessionFile) throw new Error(`Persistent child session storage for ${node.path} is unavailable.`);
+    if (!sessionFile || !(await fs.stat(sessionFile).catch(() => undefined))?.isFile()) {
+      throw new Error(`Persistent child session storage for ${node.path} is unavailable.`);
+    }
     const root = this.host.resolveRoot(runtime.state.rootSessionId);
     const model = modelRuntime.getModel(node.model.provider, node.model.id);
     if (!root || !model) throw new Error(`Stored model ${node.model.provider}/${node.model.id} is unavailable for ${node.path}.`);
@@ -1793,6 +2007,7 @@ export class AgentTeamCoordinator {
       ...(assertExecutionAdmission ? { assertExecutionAdmission } : {}),
       projectPath: workspacePath,
       settingsProjectPath: root.projectPath,
+      goalRootSessionId: runtime.state.rootSessionId,
       approvedSkills: root.session.resourceLoader.getSkills().skills,
       modelRuntime,
       model,
@@ -1931,6 +2146,24 @@ export class AgentTeamCoordinator {
     nodeRuntime.turn = Promise.resolve().then(() => this.runTurn(runtime, node, task, prompt, nodeRuntime, session, lease, turnId, signal));
   }
 
+  private cancelUnstartedTask(runtime: AgentTeamRuntime, node: AgentTeamNode, task: AgentTeamTask): void {
+    const reason = 'Closed with the Agent Team.';
+    task.status = 'cancelled';
+    task.error = reason;
+    task.endedAt = Date.now();
+    delete task.startedAt;
+    const envelope = runtime.envelopes.get(task.inputEnvelopeId);
+    if (envelope) {
+      envelope.state = 'expired';
+      envelope.error = reason;
+      delete envelope.deliveredAt;
+    }
+    node.status = 'interrupted';
+    node.lastError = reason;
+    node.updatedAt = task.endedAt;
+    appendTimeline(runtime, 'task.cancelled', `Task ${task.id} cancelled before prompt admission.`, { nodeId: node.id, taskId: task.id });
+  }
+
   private async runTurn(
     runtime: AgentTeamRuntime,
     node: AgentTeamNode,
@@ -1958,6 +2191,10 @@ export class AgentTeamCoordinator {
       // Admission state can be synchronously interrupted by a host callback before
       // this deferred turn begins; never launch prompt side effects for stale work.
       if (turnStopped()) return;
+      if (this.cancellingRoots.has(runtime.state.rootSessionId)) {
+        this.cancelUnstartedTask(runtime, node, task);
+        return;
+      }
       if (signal?.aborted) {
         task.status = 'interrupted';
         const error = signal.reason instanceof Error ? signal.reason.message : 'Turn cancelled before prompt admission.';
@@ -1972,7 +2209,7 @@ export class AgentTeamCoordinator {
       await session.prompt(prompt);
       // An explicit interrupt is durable even when prompt resolves normally after abort.
       if (turnStopped()) return;
-      const activeChildren = node.childIds.map((id) => runtime.nodes.get(id)).filter((child): child is AgentTeamNode => Boolean(child && this.isNodeBusy(runtime, child)));
+      const activeChildren = node.childIds.map((id) => runtime.nodes.get(id)).filter((child): child is AgentTeamNode => Boolean(child && this.hasRunnableWork(runtime, child)));
       if (activeChildren.length) {
         task.status = 'waiting-for-children';
         node.status = 'interrupted';
@@ -2066,12 +2303,12 @@ export class AgentTeamCoordinator {
       }
       this.syncScheduler(runtime);
       if (stillOwnsTurn && node.currentTaskId === task.id) {
+        const wasWaiting = task.status === 'waiting-for-children';
         node.updatedAt = Date.now();
         this.changed(runtime, `${node.path} changed to ${node.status}.`);
         if (node.status !== 'closed' && node.status !== 'released') await this.flushQueuedMessages(runtime, node).catch(() => undefined);
         if (node.status !== 'closed' && node.status !== 'released') {
-          // The node's own settlement may re-admit its queued work even from an interrupted state.
-          await this.startNextQueuedTask(runtime, node, true).catch(() => undefined);
+          await this.startNextQueuedTask(runtime, node, !wasWaiting).catch(() => undefined);
           await this.drainQueuedTasks(runtime.state.projectPath).catch(() => undefined);
         }
         if (task.status === 'completed' && node.status === 'ready' && node.idleReleaseMs && !this.hasOutstandingTurn(runtime, node)) {
@@ -2192,12 +2429,26 @@ export class AgentTeamCoordinator {
     envelope.state = 'dispatching';
     this.persist(runtime, 'envelope.dispatching');
     try {
-      if (target.id === runtime.state.rootNodeId && this.host.sendRootMessage) {
-        await this.host.sendRootMessage(runtime.state.rootSessionId, message, 'steer', false);
+      const root = target.id === runtime.state.rootNodeId;
+      const steer = allowSteer && this.teamAdmitsExecution(runtime)
+        && this.nodeAllowsExecution(runtime, sender) && this.nodeAllowsExecution(runtime, target)
+        && (root || target.status === 'active');
+      if (this.sessionForNode(runtime, target.id) !== session) throw new Error('The recipient session changed before delivery.');
+      if (steer && envelope.kind === 'MESSAGE' && session.isStreaming) this.host.assertExecutionAdmission?.(runtime.state.rootSessionId);
+      if (root && this.host.sendRootMessage) {
+        await this.host.sendRootMessage(runtime.state.rootSessionId, message, steer ? 'steer' : 'queue', false);
       } else {
-        await session.sendCustomMessage(message, allowSteer && session.isStreaming ? { triggerTurn: false, deliverAs: 'steer' } : { triggerTurn: false });
+        await session.sendCustomMessage(message, steer && envelope.kind === 'MESSAGE' && session.isStreaming
+          ? { triggerTurn: false, deliverAs: 'steer' }
+          : root && envelope.kind === 'MESSAGE' && session.isStreaming
+            ? { triggerTurn: false, deliverAs: 'afterRun' }
+            : { triggerTurn: false });
       }
-      for (const candidate of session.messages) this.observeDeliveredMessage(runtime.state.rootSessionId, session, candidate);
+      if (envelope.state === 'dispatching') {
+        const entry = session.sessionManager.getBranch?.().find((candidate) => candidate.type === 'custom_message'
+          && (candidate.details as { envelopeId?: string } | undefined)?.envelopeId === envelope.id);
+        if (entry) this.observeDeliveredMessage(runtime.state.rootSessionId, session, { ...entry, role: 'custom' });
+      }
     } catch (error) {
       if (envelope.state === 'dispatching') {
         envelope.state = 'failed';
@@ -2229,16 +2480,19 @@ export class AgentTeamCoordinator {
     for (const envelope of queued) await this.deliverEnvelope(runtime, envelope, false, false);
   }
 
-  private async drainQueuedTasks(projectPath: string): Promise<void> {
+  private wakeQueuedTasks(projectPath: string, checkouts?: ReadonlySet<string>): void {
+    queueMicrotask(() => { void this.drainQueuedTasks(projectPath, checkouts).catch(() => undefined); });
+  }
+
+  private async drainQueuedTasks(projectPath: string, checkouts?: ReadonlySet<string>): Promise<void> {
     const waiting: Array<{ runtime: AgentTeamRuntime; node: AgentTeamNode; createdAt: number }> = [];
     for (const runtime of this.teamsById.values()) {
-      if (runtime.state.projectPath !== projectPath || !this.teamAdmitsExecution(runtime)) continue;
+      if (!this.teamAdmitsExecution(runtime)) continue;
       for (const node of runtime.nodes.values()) {
+        if (runtime.state.projectPath !== projectPath && !checkouts?.has(this.checkoutKey(node.workspace?.path ?? runtime.state.projectPath))) continue;
         // A fresh spawn without a session is still provisioning; its own spawn path starts it.
         if (node.status === 'creating' && !runtime.nodeRuntime.get(node.id)?.session) continue;
-        const queued = [...runtime.tasks.values()]
-          .filter((task) => task.assigneeNodeId === node.id && task.status === 'queued')
-          .sort((left, right) => left.createdAt - right.createdAt)[0];
+        const queued = this.firstQueuedTask(runtime, node);
         if (queued) waiting.push({ runtime, node, createdAt: queued.createdAt });
       }
     }
@@ -2247,22 +2501,35 @@ export class AgentTeamCoordinator {
   }
 
   private async startNextQueuedTask(runtime: AgentTeamRuntime, node: AgentTeamNode, allowRestart = false): Promise<void> {
-    // A node interrupted by anything other than its own settlement keeps queued work parked
-    // until it is explicitly resumed; cross-node drains never revive interrupted nodes.
-    if (!this.teamAdmitsExecution(runtime) || !this.nodeAllowsExecution(runtime, node) || node.status === 'active' || (node.status === 'creating' && !allowRestart) || (node.status === 'interrupted' && !allowRestart) || this.hasOutstandingTurn(runtime, node)) return;
-    const task = [...runtime.tasks.values()]
-      .filter((candidate) => candidate.assigneeNodeId === node.id && candidate.status === 'queued')
-      .sort((left, right) => left.createdAt - right.createdAt)[0];
+    allowRestart &&= !this.explicitlyInterrupted.has(node);
+    if (!this.teamAdmitsExecution(runtime) || !this.nodeAllowsExecution(runtime, node) || node.status === 'active' || (node.status === 'creating' && !allowRestart) || this.hasOutstandingTurn(runtime, node)) return;
+    const task = this.firstQueuedTask(runtime, node);
     if (!task) return;
     const currentTask = node.currentTaskId ? runtime.tasks.get(node.currentTaskId) : undefined;
     if (currentTask && currentTask.id !== task.id && !settledTaskStatuses.has(currentTask.status)) return;
+    const pending = this.pendingAdmissions.get(task);
+    if (pending && allowRestart && node.status === 'interrupted') pending.restart = true;
+    if (node.status === 'interrupted' && !allowRestart && !this.canRestartQueuedWork(runtime, node)) return;
+    if (pending) {
+      if (pending.scheduled) return;
+      pending.scheduled = true;
+      void this.serializeMutation(runtime, async () => {
+        pending.scheduled = false;
+        if (this.pendingAdmissions.get(task) === pending) await this.admitPendingTask(runtime, node, task, pending, true);
+      }).catch(() => undefined);
+      return;
+    }
     const envelope = runtime.envelopes.get(task.inputEnvelopeId);
     const nodeRuntime = runtime.nodeRuntime.get(node.id);
     if (!envelope || !nodeRuntime?.session) {
       task.status = 'failed';
-      task.error = 'The queued follow-up could not reopen its persistent child session.';
+      task.error = 'The queued task could not reopen its persistent child session.';
       this.retainInitialTaskOutcome(nodeRuntime, task, { status: 'failed', error: task.error });
       task.endedAt = Date.now();
+      if (envelope) {
+        envelope.state = 'failed';
+        envelope.error = task.error;
+      }
       node.status = 'interrupted';
       node.lastError = task.error;
       this.changed(runtime, `Queued follow-up ${task.id} for ${node.path} failed.`);
@@ -2272,8 +2539,8 @@ export class AgentTeamCoordinator {
     try {
       lease = this.acquireLease(runtime, node.id, node.permissionLevel);
     } catch (error) {
+      if (error instanceof CheckoutContentionError) return;
       const admissionError = error instanceof Error ? error.message : String(error);
-      if (/(?:writer lease|capacity is full|workspace operation holds)/iu.test(admissionError)) return;
       task.status = 'interrupted';
       const errorText = `Queued task admission refused: ${admissionError}`;
       task.error = errorText.slice(0, 4_000);
@@ -2350,7 +2617,7 @@ export class AgentTeamCoordinator {
     if (!task || task.status !== 'waiting-for-children') return;
     const activeChildren = parent.childIds.some((id) => {
       const child = runtime.nodes.get(id);
-      return Boolean(child && this.isNodeBusy(runtime, child));
+      return Boolean(child && this.hasRunnableWork(runtime, child));
     });
     if (activeChildren) return;
     const nodeRuntime = runtime.nodeRuntime.get(parent.id);
@@ -2518,8 +2785,13 @@ export class AgentTeamCoordinator {
     node.lastError = reason;
     node.closedAt = Date.now();
     node.updatedAt = node.closedAt;
+    let cancelledFollowUp = false;
     for (const task of runtime.tasks.values()) {
       if (task.assigneeNodeId !== node.id || settledTaskStatuses.has(task.status)) continue;
+      if (this.pendingAdmissions.has(task)) {
+        this.removePendingAdmission(task);
+        cancelledFollowUp = true;
+      }
       task.status = 'cancelled';
       task.error = reason;
       task.endedAt = node.closedAt;
@@ -2535,6 +2807,7 @@ export class AgentTeamCoordinator {
     runtime.waitEdges.delete(node.id);
     for (const targets of runtime.waitEdges.values()) targets.delete(node.id);
     appendTimeline(runtime, 'node.closed', `${node.path} closed.`, { nodeId: node.id, taskId: node.currentTaskId });
+    if (cancelledFollowUp) this.wakeQueuedTasks(runtime.state.projectPath, new Set([this.checkoutKey(node.workspace?.path ?? runtime.state.projectPath)]));
     this.syncScheduler(runtime);
     try {
       this.changed(runtime, `${node.path} closed.`, 'node.closed');
@@ -2590,7 +2863,9 @@ export class AgentTeamCoordinator {
   }
 
   private notifyListeners(runtime: AgentTeamRuntime, change: WaitChange): void {
-    for (const listener of this.listenersFor(runtime)) listener(change);
+    for (const listener of this.listenersFor(runtime)) {
+      try { listener(change); } catch {}
+    }
   }
 
   private changed(runtime: AgentTeamRuntime, summary: string, persistenceType = summary): void {
@@ -2600,8 +2875,12 @@ export class AgentTeamCoordinator {
     this.clearPendingObservation(runtime.state.id);
     const team = projectTeam(runtime);
     this.host.persist(runtime.state.rootSessionId, ledgerSnapshot(runtime, persistenceType, team));
-    this.host.emit(runtime.state.rootSessionId, team);
+    this.emitTeam(runtime, team);
     this.notifyPath(runtime, summary);
+  }
+
+  private emitTeam(runtime: AgentTeamRuntime, team: AgentTeam): void {
+    try { this.host.emit(runtime.state.rootSessionId, team); } catch {}
   }
 
   private observed(runtime: AgentTeamRuntime, summary: string): void {
@@ -2612,7 +2891,7 @@ export class AgentTeamCoordinator {
     pending.type = summary;
     pending.emit ??= setTimeout(() => {
       pending.emit = null;
-      if (this.teamsById.get(teamId) === runtime) this.host.emit(runtime.state.rootSessionId, projectTeam(runtime));
+      if (this.teamsById.get(teamId) === runtime) this.emitTeam(runtime, projectTeam(runtime));
     }, OBSERVATION_EMIT_MS);
     pending.persist ??= setTimeout(() => {
       pending.persist = null;

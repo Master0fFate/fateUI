@@ -8,7 +8,7 @@ import type { WorkspaceHandle } from '../../core/workspaces/WorkspaceHandle';
 import type { AdmissionAuthority, SessionAdmission } from '../../core/workspaces/WorkspaceAdmissionQueue';
 import { ProtocolFault } from '../../shared/protocol/errors';
 import { createMutationIdentity, uuidSchema } from '../../shared/protocol/requestIds';
-import { abortResultSchema, emptyInputSchema, promptAcceptanceSchema, promptInputSchema, runtimeStateSchema, sessionIdInputSchema } from '../../shared/contracts/ipc';
+import { abortResultSchema, emptyInputSchema, promptAcceptanceSchema, promptInputSchema, runtimeStateSchema, sessionIdInputSchema, sessionMessagingCommand } from '../../shared/contracts/ipc';
 import { monitorDashboardSchema, monitorReadInputSchema, type MonitorDashboard } from '../../shared/contracts/monitorDashboard';
 import { PiDesktopError } from '../pi/errors';
 import type { MultiProjectPiRuntime } from '../pi/MultiProjectPiRuntime';
@@ -20,6 +20,9 @@ const changedError = () => new PiDesktopError({ code: 'INVALID_REQUEST', message
 type DesktopOwner = Pick<MultiProjectPiRuntime, 'asRouter' | 'peekWorkspace' | 'workspaceOrigin' | 'workspaceSelectionRevision'>
   & Partial<Pick<MultiProjectPiRuntime, 'onFocusChanged'>>;
 type MonitorWork<T> = (workspaceRoot: string, sessionId: string, current: () => boolean) => T | Promise<T>;
+type ScheduleMutation = <T>(work: () => Promise<T>) => Promise<T>;
+type MessagingView = { projectPath: string; sessionId: string };
+const runNow: ScheduleMutation = (work) => work();
 type DesktopRegistry = Pick<WorkspaceRegistry, 'registerHostPath' | 'resolve'>;
 type Captured = {
   readonly identity: RequestContext;
@@ -50,7 +53,8 @@ export class CoreIpcAdapter {
       monitor: (input: unknown) => this.monitor(input, guard),
       monitorSession: <T>(scope: { workspaceRoot: string; sessionId: string }, work: MonitorWork<T>) => this.monitorSession(scope, work, guard),
       abort: (input: unknown) => this.abort(input, guard),
-      prompt: (input: unknown) => this.prompt(input, guard),
+      prompt: (input: unknown, schedule?: ScheduleMutation, localGoogleIntent?: () => boolean) => this.prompt(input, guard, schedule, localGoogleIntent),
+      sendDirectMessage: (input: unknown, schedule?: ScheduleMutation) => this.sendDirectMessage(input, guard, schedule),
       select: (input: unknown) => this.select(input, guard),
     };
   }
@@ -90,6 +94,32 @@ export class CoreIpcAdapter {
     const authorize = (): AdmissionAuthority => ({ currentGeneration: live() ? handle.generation : -1,
       controlGeneration: live() ? this.controlGeneration : null, permission: live(), principalId: identity.principalId });
     return { identity, handle, command, authorize, live };
+  }
+
+  private async withMessagingView<T>(senderGuard: () => boolean, schedule: ScheduleMutation,
+    work: (captured: Captured) => Promise<T>, view?: MessagingView): Promise<T> {
+    if (!this.localTarget() || !senderGuard()) throw senderError();
+    const router = this.runtime.asRouter();
+    const state = router.getState(false);
+    const root = state.project?.path;
+    if (!root || !state.project?.trusted || !state.sessionId
+      || view && (view.projectPath !== root || view.sessionId !== state.sessionId)) throw changedError();
+    const revision = this.runtime.workspaceSelectionRevision(root);
+    const workspace = this.runtime.peekWorkspace(root);
+    const generation = this.runtime.workspaceOrigin(root)?.workspaceGeneration;
+    if (!workspace || generation === undefined || revision === null) throw changedError();
+    let focusChanged = false;
+    const unsubscribe = this.runtime.onFocusChanged?.(() => { focusChanged = true; });
+    const guard = () => {
+      if (!senderGuard()) return false;
+      const current = router.getState(false);
+      if (focusChanged || current.project?.path !== root || current.sessionId !== state.sessionId
+        || this.runtime.peekWorkspace(root) !== workspace || this.runtime.workspaceOrigin(root)?.workspaceGeneration !== generation
+        || this.runtime.workspaceSelectionRevision(root) !== revision) throw changedError();
+      return true;
+    };
+    try { return await schedule(async () => work(await this.capture(guard))); }
+    finally { unsubscribe?.(); }
   }
 
   /** Desktop-only named reads and rich legacy calls use the same captured workspace and queue. */
@@ -249,16 +279,31 @@ export class CoreIpcAdapter {
     return abortResultSchema.parse(response.domain);
   }
 
-  async prompt(input: unknown, senderGuard = this.trustedSender) {
+  async prompt(input: unknown, senderGuard = this.trustedSender, schedule: ScheduleMutation = runNow, localGoogleIntent?: () => boolean) {
     const parsed = promptInputSchema.parse(input);
-    const captured = await this.capture(senderGuard);
-    if (!uuidSchema.safeParse(captured.command.expectedSessionId).success || parsed.behavior !== 'prompt' || parsed.images || parsed.browserAnnotations
-      || parsed.sessionReferences || parsed.learning) {
-      // The portable catalog intentionally does not accept rich desktop prompt fields or a null session.
-      return createScopedRuntimeHandlers(captured.handle, captured.authorize, this.resolveReferencePath).prompt(captured.command, parsed);
+    const localDesktop = this.hostCapabilities === desktopHostCapabilities;
+    if (localDesktop && sessionMessagingCommand(parsed.text)) {
+      return this.withMessagingView(senderGuard, schedule, ({ handle, authorize, command }) =>
+        createScopedRuntimeHandlers(handle, authorize, this.resolveReferencePath, true).prompt(command, parsed), parsed.messagingSource);
     }
-    const response = await this.dispatch('runtime.prompt', { text: parsed.text }, captured);
-    return promptAcceptanceSchema.parse(response.domain);
+    return schedule(async () => {
+      const captured = await this.capture(senderGuard);
+      const googleIntent = localDesktop && localGoogleIntent ? () => captured.live() && localGoogleIntent() : undefined;
+      if ((googleIntent?.() && captured.handle.runtime.hasForegroundGoogleWorkflow())
+        || !uuidSchema.safeParse(captured.command.expectedSessionId).success || parsed.behavior !== 'prompt'
+        || parsed.images || parsed.browserAnnotations || parsed.sessionReferences || parsed.learning) {
+        // The portable catalog intentionally does not accept rich desktop prompt fields or a null session.
+        return createScopedRuntimeHandlers(captured.handle, captured.authorize, this.resolveReferencePath, false, googleIntent).prompt(captured.command, parsed);
+      }
+      const response = await this.dispatch('runtime.prompt', { text: parsed.text }, captured);
+      return promptAcceptanceSchema.parse(response.domain);
+    });
+  }
+
+  async sendDirectMessage(input: unknown, senderGuard = this.trustedSender, schedule: ScheduleMutation = runNow) {
+    if (this.hostCapabilities !== desktopHostCapabilities) throw new ProtocolFault('UNSUPPORTED_CAPABILITY');
+    return this.withMessagingView(senderGuard, schedule, ({ handle, authorize, command }) =>
+      createScopedRuntimeHandlers(handle, authorize, undefined, true).sendDirectMessage(command, input));
   }
 
   async select(input: unknown, senderGuard = this.trustedSender) {

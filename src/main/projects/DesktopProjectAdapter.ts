@@ -21,7 +21,7 @@ export class DesktopProjectAdapter {
           type: 'warning' as const,
           title: 'Trust this project?',
           message: `Do you trust “${name}”?`,
-          detail: `New Pi sessions start in Edit files mode: Fate's file tools stay confined to this project and agent shell execution is disabled. Valid saved session permissions restore within the host limit. Full access requires an explicit choice and confirmation in the composer. Trusted project settings, skills, prompts, and configured packages may be loaded. Fate UI still blocks project-local extensions. Commands in the manual terminal remain under your control and are not confined by the agent permission level.`,
+          detail: `With healthy permission storage, ordinary local Pi sessions without a saved grant start with Full access unless a lower limit applies. Pi can run shell commands and access files outside the project with your account's permissions. Choose Read only or Edit files in the composer to restrict the session; saved permissions restore within the host limit. Trusted project settings, skills, prompts, and configured packages may be loaded. Fate UI blocks project-local Pi extensions, but enabled language servers can run project code. The manual terminal is separate and is not sandboxed.`,
           buttons: ['Trust and open', 'Open without Pi', 'Cancel'],
           defaultId: 2,
           cancelId: 2,

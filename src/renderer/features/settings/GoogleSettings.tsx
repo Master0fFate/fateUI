@@ -44,7 +44,7 @@ export function GoogleSettings() {
   const showAllow = status?.access === 'read';
   const notice = message || (status && !status.secureStorage ? 'Secure storage is unavailable on this PC.' : '');
   return <>
-    <div className="settings-title settings-title--spaced"><div><h3>Google</h3><p>Lets Agents read Gmail and Calendar. Sending mail and calendar changes ask you first.</p></div></div>
+    <div className="settings-title settings-title--spaced"><div><h3>Google</h3><p>Lets Agents read Gmail and Calendar. Writes ask first by default. In a local Full-access Agent chat, use /google-writes allow-workflow to approve direct prompts, GoalMax, and eligible project runs for 8 hours or with no time limit while the chat retains authority.</p></div></div>
     <details className="workspace-preference-details"><summary>Setup steps</summary>
       <p>In Google Cloud Console, create a project and enable the Gmail API and Google Calendar API. On the OAuth consent screen, add yourself as a test user, then publish the app to In production; in Testing, Google ends the sign-in every 7 days.</p>
       <p>Create an OAuth client of type Desktop app and paste its ID and secret here. Fate UI keeps the secret and sign-in encrypted on this PC. Agents read mail only when their Google toggle is on.</p>
