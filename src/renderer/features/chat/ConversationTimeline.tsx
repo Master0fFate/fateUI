@@ -432,6 +432,21 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
   }, []);
 
   useLayoutEffect(() => {
+    if (!timelineSessionKey) {
+      positionedSessionRef.current = null;
+      return;
+    }
+    if (visibleOrder.length === 0 || positionedSessionRef.current === timelineSessionKey) return;
+    const virtuoso = virtuosoRef.current;
+    if (!virtuoso) return;
+    positionedSessionRef.current = timelineSessionKey;
+    // A new live conversation is already visible and follows the pinned-scroll
+    // path. Historical sessions instead open at their absolute final item.
+    pinnedToBottomRef.current = true;
+    if (hasHistoricalTimeline) virtuoso.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });
+  }, [hasHistoricalTimeline, timelineSessionKey, visibleOrder.length]);
+
+  useLayoutEffect(() => {
     if (!flightDeckJump || flightDeckJump.projectPath !== projectPath || flightDeckJump.sessionId !== sessionId) return;
     const targetId = flightDeckJump.target.kind === 'message'
       ? flightDeckJump.target.timelineId ?? `message:${flightDeckJump.target.messageId}`
@@ -531,22 +546,6 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     nextScroller?.addEventListener('touchmove', markUserScrollIntent, { passive: true });
     nextScroller?.addEventListener('keydown', markUserScrollIntent);
   }, [markUserScrollIntent, updatePinnedState]);
-
-  useLayoutEffect(() => {
-    if (!timelineSessionKey) {
-      positionedSessionRef.current = null;
-      return;
-    }
-    if (visibleOrder.length === 0 || positionedSessionRef.current === timelineSessionKey) return;
-    const virtuoso = virtuosoRef.current;
-    if (!virtuoso) return;
-    positionedSessionRef.current = timelineSessionKey;
-    // A new live conversation is already visible and follows the pinned-scroll
-    // path. Historical sessions instead open at their absolute final item.
-    if (!hasHistoricalTimeline) return;
-    pinnedToBottomRef.current = true;
-    virtuoso.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });
-  }, [hasHistoricalTimeline, timelineSessionKey, visibleOrder.length]);
 
   useLayoutEffect(() => {
     if (!scrollerElement) return;
