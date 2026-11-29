@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SessionInfo } from '@earendil-works/pi-coding-agent';
 import { PiSessionRepository } from '../../src/main/pi/PiSessionRepository';
+import { MultiProjectPiRuntime } from '../../src/main/pi/MultiProjectPiRuntime';
 import { createTeamRuntime, projectTeam } from '../../src/main/pi/multi-agent/AgentTeamStore';
 import { inspectAgentTeamChildStorage, safeDirectoryKey } from '../../src/main/pi/multi-agent/AgentTeamHistory';
 import { WorkspaceAdmissionQueue } from '../../src/core/workspaces/WorkspaceAdmissionQueue';
@@ -61,17 +62,23 @@ async function fixture() {
 async function registeredCore(root: string, project: string, goals = new InMemoryGoalMaxRepository()) {
   const adapter = new FakePiSdkAdapter();
   let registeredId: string | null = null;
+  let sessions: PiSessionRepository;
   const core = await createFateCore({ adapter,
     paths: new FatePaths({ dataRoot: path.join(root, 'profile'), piAgentDir: path.join(root, 'pi'),
       sessionsRoot: path.join(root, 'pi', 'sessions'), attachmentRoot: path.join(root, 'attachments'),
       lockRoot: path.join(root, 'locks'), profileId: 'test' }),
     persistence: { createGoals: () => goals },
+    createRuntime: (dependencies) => {
+      sessions = dependencies.createSessionRepository!();
+      return new MultiProjectPiRuntime(dependencies);
+    },
     workspaceRegistration: { isRegistered: (canonical) => canonical === project },
     workspaceMembership: (_identity, id) => id === registeredId });
   await core.runtime.openProject({ path: project, name: path.basename(project), trusted: true });
   const handle = await core.workspaces!.registerHostPath(project);
   registeredId = handle.id;
   return { core, adapter, handle, ipc: new CoreIpcAdapter(core.runtime, core.workspaces!, () => true),
+    invalidateSessionCatalog: () => sessions.invalidate(project),
     dispose: async () => { await core.dispose(); await adapter.dispose(); } };
 }
 
@@ -378,6 +385,7 @@ describe('T28 bounded cold recovery', () => {
       await fs.writeFile(path.join(directory, `2025-01-01_${sessionId}.jsonl`), JSON.stringify({
         type: 'session', id: sessionId, version: 3, cwd: project, timestamp: new Date(0).toISOString(),
       }) + '\n');
+      first.invalidateSessionCatalog();
       const goal = goalMaxStateSchema.parse({ schemaVersion: 2, id: goalId, sessionId, projectPath: project,
         revision: 1, objective: 'Private completed outcome', originalBriefRef: null, originalBriefHash: null,
         status: 'completed', phase: 'verification', executionState: 'idle', verificationLevel: 'normal', agentStrategy: 'off',
