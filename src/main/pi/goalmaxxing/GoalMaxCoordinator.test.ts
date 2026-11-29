@@ -1013,8 +1013,9 @@ describe('GoalMax coordinator', () => {
   });
 
   it('does not persist or rerender identical child evidence twice', async () => {
-    const { coordinator, host } = fixture();
+    const { coordinator, host, runtime } = fixture();
     const goal = await coordinator.create({ objective: 'Inspect and preserve the runtime boundary', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    runtime.idle = false; runtime.streaming = true;
     const now = Math.max(Date.now(), goal.createdAt + 1);
     const child = {
       nodeId: 'child-stable', label: 'Runtime reviewer', objective: 'Inspect the runtime boundary', status: 'completed' as const,
@@ -1024,17 +1025,20 @@ describe('GoalMax coordinator', () => {
     };
 
     coordinator.syncChildren('session-1', [child]);
-    await vi.waitFor(async () => expect((await coordinator.statusForModel('session-1')).details.childAssignments).toHaveLength(1));
     const first = (await coordinator.statusForModel('session-1')).details;
+    expect(first.childAssignments).toHaveLength(1);
+    expect(first.evidence).toHaveLength(1);
     const persistenceCalls = vi.mocked(host.persistSessionEvent).mock.calls.length;
+    const emitCalls = vi.mocked(host.emit).mock.calls.length;
 
     coordinator.syncChildren('session-1', [child]);
-    await new Promise((resolve) => setTimeout(resolve, 20));
     const second = (await coordinator.statusForModel('session-1')).details;
 
     expect(second.revision).toBe(first.revision);
-    expect(second.evidence).toHaveLength(first.evidence.length);
+    expect(second.evidence).toEqual(first.evidence);
     expect(host.persistSessionEvent).toHaveBeenCalledTimes(persistenceCalls);
+    expect(host.emit).toHaveBeenCalledTimes(emitCalls);
+    await coordinator.dispose();
   });
 
   it('ignores a completed child that started before the current goal', async () => {
