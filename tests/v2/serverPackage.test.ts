@@ -34,8 +34,12 @@ describe('independent server package closure and artifact boundaries', () => {
       '@modelcontextprotocol/sdk': '1.25.2', ws: '8.22.0', 'node-pty': '1.1.0' });
     expect(result.packageKeys).toContain('@earendil-works/pi-agent-core@1.5.0');
     expect(result.packageKeys.some(key => /^(electron|transcribe-cpp|uiohook-napi|koffi)(?:@|\/)/u.test(key))).toBe(false);
-    expect(result.patches).toEqual({ '@earendil-works/pi-ai@1.5.0': 'patches/@earendil-works__pi-ai@1.5.0.patch',
-      '@earendil-works/pi-coding-agent@1.5.0': 'patches/@earendil-works__pi-coding-agent@1.5.0.patch', 'node-pty@1.1.0': 'patches/node-pty@1.1.0.patch' });
+    expect(result.patches).toEqual({
+      '@earendil-works/pi-agent-core@1.5.0': 'patches/@earendil-works__pi-agent-core@1.5.0.patch',
+      '@earendil-works/pi-ai@1.5.0': 'patches/@earendil-works__pi-ai@1.5.0.patch',
+      '@earendil-works/pi-coding-agent@1.5.0': 'patches/@earendil-works__pi-coding-agent@1.5.0.patch',
+      'node-pty@1.1.0': 'patches/node-pty@1.1.0.patch',
+    });
     expect(result.sourceHashes.lock).toBe(sha(await readFile(path.join(root, 'pnpm-lock.yaml'), 'utf8')));
     expect(result.sourceHashes.workspace).toBe(sha(await readFile(path.join(root, 'pnpm-workspace.yaml'), 'utf8')));
   });
