@@ -309,7 +309,10 @@ describe('BrowserActionExecutor enforcement', () => {
     );
     expect(fixture.policy.canInteract('https://receive.test')).toBe(false);
     expect(policyChanged).toHaveBeenCalledOnce();
-    expect(beginGuard).toHaveBeenCalledWith(expect.objectContaining({ kind: 'submit', destinationUrl: 'https://receive.test/submit' }));
+    expect(beginGuard).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'submit', destinationUrl: 'https://receive.test/submit' }),
+      undefined,
+    );
     expect(releaseGuard).toHaveBeenCalledOnce();
   });
 
