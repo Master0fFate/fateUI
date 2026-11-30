@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, lstat, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { readReleaseMetadata, shouldMarkReleaseLatest } from './release-metadata.mjs';
 
@@ -98,6 +98,49 @@ async function checksums(args) {
   process.stdout.write(`Verified ${fileNames.length} release artifacts and wrote SHA256SUMS.\n`);
 }
 
+function updatePublicKey() {
+  const pem = process.env.FATE_UPDATE_PUBLIC_KEY;
+  if (!pem) throw new Error('FATE_UPDATE_PUBLIC_KEY is required.');
+  const key = createPublicKey(pem);
+  if (key.asymmetricKeyType !== 'ed25519') throw new Error('FATE_UPDATE_PUBLIC_KEY must be an Ed25519 public key.');
+  return key;
+}
+
+async function signedManifest(args) {
+  const source = path.resolve(root, option(args, '--source', 'artifacts'));
+  const { version, isPrerelease } = await readReleaseMetadata(root);
+  await assertReleaseArtifactSet(source, version);
+  const privatePem = process.env.FATE_UPDATE_PRIVATE_KEY;
+  if (!privatePem) throw new Error('FATE_UPDATE_PRIVATE_KEY is required.');
+  const privateKey = createPrivateKey(privatePem);
+  if (privateKey.asymmetricKeyType !== 'ed25519') throw new Error('FATE_UPDATE_PRIVATE_KEY must be an Ed25519 private key.');
+  const publicKey = updatePublicKey();
+  const derived = createPublicKey(privateKey).export({ type: 'spki', format: 'der' });
+  if (!derived.equals(publicKey.export({ type: 'spki', format: 'der' }))) throw new Error('Update signing keys do not match.');
+  const targets = [['win32', 'x64'], ['darwin', 'arm64'], ['darwin', 'x64'], ['linux', 'x64']];
+  const artifacts = [];
+  for (const [platform, arch] of targets) {
+    const asset = platformArtifacts(version, platform, arch)[0];
+    artifacts.push({ platform, arch, asset, sha256: await sha256File(path.join(source, asset)) });
+  }
+  const bytes = Buffer.from(JSON.stringify({ version, channel: isPrerelease ? 'beta' : 'stable', artifacts }) + '\n');
+  const signature = sign(null, bytes, privateKey);
+  if (!verify(null, bytes, publicKey, signature)) throw new Error('Update manifest signature verification failed.');
+  await writeFile(path.join(source, 'UPDATE-MANIFEST.json'), bytes);
+  await writeFile(path.join(source, 'UPDATE-MANIFEST.sig'), `${signature.toString('base64')}\n`, 'utf8');
+  process.stdout.write('Wrote and verified signed update manifest.\n');
+}
+
+async function verifyManifest(args) {
+  const source = path.resolve(root, option(args, '--source', 'artifacts'));
+  const bytes = await readFile(path.join(source, 'UPDATE-MANIFEST.json'));
+  const encoded = (await readFile(path.join(source, 'UPDATE-MANIFEST.sig'), 'utf8')).trim();
+  if (!/^[A-Za-z0-9+/]{86}==$/.test(encoded) || !verify(null, bytes, updatePublicKey(), Buffer.from(encoded, 'base64'))) {
+    throw new Error('Update manifest signature verification failed.');
+  }
+  process.stdout.write('Update manifest signature verified.\n');
+}
+
 async function validateTag(args) {
   const tag = option(args, '--tag');
   const metadata = await readReleaseMetadata(root);
@@ -129,10 +172,13 @@ const [command, ...args] = process.argv.slice(2);
 try {
   if (command === 'stage') await stage(args);
   else if (command === 'checksums') await checksums(args);
+  else if (command === 'key-fingerprint') process.stdout.write(`${createHash('sha256').update(updatePublicKey().export({ type: 'spki', format: 'der' })).digest('hex')}\n`);
+  else if (command === 'manifest') await signedManifest(args);
+  else if (command === 'verify-manifest') await verifyManifest(args);
   else if (command === 'validate-tag') await validateTag(args);
   else if (command === 'latest-policy') await latestPolicy(args);
   else if (command === 'metadata') await printMetadata(args);
-  else throw new Error('Usage: node scripts/release-artifacts.mjs <stage|checksums|validate-tag|latest-policy|metadata> [options]');
+  else throw new Error('Usage: node scripts/release-artifacts.mjs <stage|checksums|key-fingerprint|manifest|verify-manifest|validate-tag|latest-policy|metadata> [options]');
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
