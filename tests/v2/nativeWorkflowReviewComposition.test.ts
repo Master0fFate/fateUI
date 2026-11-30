@@ -140,6 +140,8 @@ describe('actual reviewed UNKNOWN startup composition', () => {
       }]);
       expect(internal.allowsRecoveredContinuation(session.sessionId)).toBe(false);
       await service.sendSessionMessage(session.sessionId, 'A fresh direct instruction');
+      // Acknowledgment arrives before the background model turn settles.
+      await session.waitForIdle();
       expect(modelCalls).toBe(1);
       expect(consumedBeforeModel).toBe(true); expect(intentDuringModel).toBe(true);
       expect(consumed).toEqual(['fate-direct-session-message']);
