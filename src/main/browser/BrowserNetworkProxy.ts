@@ -224,8 +224,8 @@ export async function resolveTarget(
   if (isCloudMetadataHostname(hostname)) throw new Error('Cloud metadata endpoints are blocked.');
   const decision = policy.inspectUrl(url.href);
   const origin = decision.origin ?? url.origin;
-  const privateNetworkAllowed = policy.allowsPrivateNetworkForOrigin(origin) || allowsPrivateNetwork(origin);
-  if ((!decision.allowed && !(decision.privateNetwork && privateNetworkAllowed)) || !origin) throw new Error(decision.reason);
+  const privateNetworkAllowed = () => policy.allowsPrivateNetworkForOrigin(origin) || allowsPrivateNetwork(origin);
+  if ((!decision.allowed && !(decision.privateNetwork && privateNetworkAllowed())) || !origin) throw new Error(decision.reason);
   const resolved = isIP(hostname)
     ? [{ address: hostname }]
     : await withTimeout(resolve(hostname, { all: true, verbatim: true }), DNS_TIMEOUT_MS, signal);
@@ -238,7 +238,7 @@ export async function resolveTarget(
     throw new Error('The browser destination did not resolve to an approved address.');
   }
   const privateAddress = addresses.some((address) => isPrivateNetworkHostname(address));
-  if (privateAddress && !isLoopbackHostname(hostname) && !privateNetworkAllowed) {
+  if (privateAddress && !isLoopbackHostname(hostname) && !privateNetworkAllowed()) {
     throw new Error('The browser destination resolved to a private address without permission. Open it in the built-in browser address bar, then press “Allow agent” on the access strip, or switch the session to Full access.');
   }
   return {

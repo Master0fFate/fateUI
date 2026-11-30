@@ -456,6 +456,7 @@ app.whenReady().then(async () => {
   const proxyUrl = await rendererNetworkProxy.start();
   const browserHistory = new BrowserHistoryRepository();
   browserHost = new BrowserHost({
+    isLocal: () => !hostStopping && connections?.isLocal !== false,
     currentProject: () => connections?.isLocal === false ? null : runtime.getState(false).project,
     currentPermissionLevel: () => connections?.isLocal === false ? 'read-only' : runtime.getState(false).permissionLevel ?? 'read-only',
     sessionPermissionLevel: (projectPath, sessionId) => browserBridge.permissionForSession({ projectPath, sessionId }) ?? 'read-only',

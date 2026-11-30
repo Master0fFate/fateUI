@@ -6,6 +6,7 @@ import { BrowserPolicy } from './BrowserPolicy';
 import { BrowserRefRegistry, fingerprintHash } from './BrowserRefRegistry';
 import { BrowserAnnotationRepository } from './BrowserAnnotationRepository';
 import { redactPotentialSecretText, redactSnapshotUrl, SNAPSHOT_STYLE_PROPERTIES } from './SemanticSnapshotEngine';
+import { browserSafePath } from '../../shared/browserUrlPrivacy';
 
 interface AnnotationContext {
   tabId: string;
@@ -464,7 +465,7 @@ function safeLocatorValue(name: string, value: string): string {
     const url = new URL(redacted);
     return redactSnapshotUrl(url.href).slice(0, 500);
   } catch {
-    return redacted.split(/[?#]/u, 1)[0] ?? '';
+    return browserSafePath(redacted.split(/[?#]/u, 1)[0] ?? '');
   }
 }
 function sanitizeAnnotationHtml(value: string): string {
@@ -489,11 +490,7 @@ function originOf(value: string): string {
   } catch { return 'null'; }
 }
 function redactAnnotationUrl(value: string): string {
-  try {
-    const url = new URL(value);
-    if (url.protocol === 'file:' || url.protocol === 'fate-local:') return redactSnapshotUrl(url.href);
-    url.username = ''; url.password = ''; url.search = ''; url.hash = ''; return url.href;
-  } catch { return 'about:blank'; }
+  return redactSnapshotUrl(value);
 }
 function primitive(value: unknown): string { return typeof value === 'string' ? value.slice(0, 1_000) : ''; }
 function flatAttributes(encoded: readonly string[] | undefined): Record<string, string> {

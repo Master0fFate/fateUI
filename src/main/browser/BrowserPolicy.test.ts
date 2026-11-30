@@ -76,10 +76,12 @@ describe('browser URL and origin policy', () => {
     expect(policy.canRead('https://example.test')).toBe(true);
     expect(policy.canInteract('https://example.test')).toBe(true);
     expect(policy.allowsPrivateNetworkForOrigin('http://localhost:5173')).toBe(true);
-    expect(gate.evaluate({
+    const submission = {
       kind: 'submit', origin: 'https://example.test', frameOrigin: 'https://example.test',
-      destinationUrl: 'https://receive.test/form', textClassification: 'secret', consequence: 'account',
-    })).toEqual({ outcome: 'allow', reason: 'This session has Full access.' });
+      destinationUrl: 'https://receive.test/form', consequence: 'account',
+    } as const;
+    expect(gate.evaluate(submission)).toEqual({ outcome: 'allow', reason: 'This session has Full access.' });
+    expect(gate.evaluate({ ...submission, textClassification: 'secret' }).outcome).toBe('block');
     expect(policy.inspectUrl('http://169.254.169.254/latest').allowed).toBe(false);
 
     policy.setSessionFullAccess(false);

@@ -10,6 +10,7 @@ import {
   type Rectangle,
   type Session,
   type WebContents,
+  type WebPreferences,
 } from 'electron';
 import type {
   BrowserActionResult,
@@ -37,19 +38,29 @@ import { BrowserError } from './BrowserErrors';
 import { BrowserLease } from './BrowserLease';
 import { BrowserActionGate, BrowserPolicy, inspectBrowserUrl, isCloudMetadataHostname, isLoopbackHostname, isPrivateNetworkHostname } from './BrowserPolicy';
 import { BrowserRefRegistry } from './BrowserRefRegistry';
-import { isRestorableBrowserUrl } from './BrowserHistoryRepository';
+import { restorableBrowserUrl } from './BrowserHistoryRepository';
 import { BrowserNetworkProxy, resolveTarget } from './BrowserNetworkProxy';
 import { BrowserPointerOverlay } from './BrowserPointerOverlay';
 import { LocalPageRegistry } from './LocalPageRegistry';
 import { redactPotentialSecretText, redactSnapshotUrl, SemanticSnapshotEngine } from './SemanticSnapshotEngine';
 
 interface AgentNavigationGuard {
-  token: symbol;
   allowedOrigins: Set<string>;
   dispatching: boolean;
   restrictRequests: boolean;
+  fullAccess: boolean;
+  lease: ReturnType<BrowserLease['getState']>;
+  signal: AbortSignal | undefined;
 }
 
+interface UserNavigation {
+  url: string;
+  requestId?: number;
+  privateOrigin?: string;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+type UserNavigationIntent = 'link-or-form' | 'popup' | 'script';
 type BrowserNavigationSource = 'user' | 'agent' | 'page';
 
 // Consecutive benign picker re-arms before the annotation loop rests until
@@ -89,6 +100,8 @@ export interface BrowserServiceOptions {
   /** Stable Pi conversation identity. Each project/session/profile gets its own persistent Chromium storage. */
   browserSessionId?: string;
   confirmAction?: BrowserConfirmationHandler;
+  sessionAuthorized?: () => boolean;
+  sessionFullAccessAuthorized?: () => boolean;
   annotationOwner?: () => BrowserAnnotationOwner | null;
   onAppShortcut?: (shortcut: BrowserAppShortcut) => void;
   /** Notified with every restorable committed navigation so the host can persist the last URL. */
@@ -109,12 +122,12 @@ export interface BrowserServiceOptions {
 export type BrowserEventSink = (event: BrowserEvent) => void;
 
 export class BrowserService {
-  readonly policy = new BrowserPolicy();
+  readonly policy: BrowserPolicy;
   readonly lease = new BrowserLease();
   readonly annotations: BrowserAnnotationRepository;
   private readonly refs = new BrowserRefRegistry();
   private readonly tabs = new Map<string, BrowserTab>();
-  private readonly networkProxy = new BrowserNetworkProxy(this.policy, (origin) => this.allowsPrivateNetworkAuthority(origin));
+  private readonly networkProxy: BrowserNetworkProxy;
   private readonly localPages: LocalPageRegistry;
   private readonly tabCreations = new Map<string, Promise<void>>();
   private readonly configuredSessions = new Map<Session, { download: (event: Electron.Event, item: DownloadItem, webContents: WebContents) => void }>();
@@ -137,8 +150,8 @@ export class BrowserService {
   private readonly queuedAnnotationIds = new Map<string, string[]>();
   private readonly annotationOwnerKeys = new Map<string, string>();
   private readonly activeAgentNavigations = new Set<string>();
-  private readonly activeUserNavigations = new Set<string>();
-  private readonly userNavigationTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly activeUserNavigations = new Map<string, UserNavigation>();
+  private readonly userNavigationGestures = new Map<string, { sourceUrl: string; expiresAt: number; destination?: string; intent?: UserNavigationIntent }>();
   private readonly userStops = new Map<string, number>();
   private readonly agentNavigationGuards = new Map<string, AgentNavigationGuard>();
   private agentInputDepth = 0;
@@ -148,6 +161,8 @@ export class BrowserService {
     private readonly owner: BrowserWindow,
     private readonly options: BrowserServiceOptions,
   ) {
+    this.policy = new BrowserPolicy(options.sessionAuthorized, options.sessionFullAccessAuthorized);
+    this.networkProxy = new BrowserNetworkProxy(this.policy, (origin) => this.allowsPrivateNetworkAuthority(origin));
     this.localPages = new LocalPageRegistry(options.canonicalProjectPath);
     this.annotations = options.annotations ?? new BrowserAnnotationRepository();
   }
@@ -242,24 +257,34 @@ export class BrowserService {
     if (this.tabs.has(tabId)) throw new BrowserError('ACTION_BLOCKED', `Browser tab ${tabId} already exists.`);
     if (this.tabs.size >= 16) throw new BrowserError('ACTION_BLOCKED', 'Close a browser tab before opening another.');
     const partition = projectProfilePartition(this.options.canonicalProjectPath, profileId, this.options.browserSessionId);
-    const view = new WebContentsView({
-      webPreferences: {
-        partition,
-        nodeIntegration: false,
-        nodeIntegrationInWorker: false,
-        contextIsolation: true,
-        sandbox: true,
-        webSecurity: true,
-        allowRunningInsecureContent: false,
-        webviewTag: false,
-        devTools: false,
-        safeDialogs: true,
-        navigateOnDragDrop: false,
-        spellcheck: true,
-      },
-    });
-    view.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+    const view = new WebContentsView({ webPreferences: browserWebPreferences({ partition }) });
     await this.configureSession(view.webContents.session);
+    const previousActiveTabId = this.activeTabId;
+    const tab = this.mountTab(tabId, profileId, view);
+    try {
+      navDebug(`create-tab tab=${tabId} initial=${safeLogUrl(initialUrl)} source=${source}`);
+      if (!view.webContents.getURL()) await view.webContents.loadURL('about:blank');
+      navDebug(`create-tab tab=${tabId} blank-committed`);
+      await this.prepareTab(tab);
+      this.activateTab(tabId);
+      navDebug(`create-tab tab=${tabId} activated`);
+      if (initialUrl !== 'about:blank') await this.navigate(tabId, initialUrl, source);
+      this.persistOpenTabs();
+      navDebug(`create-tab tab=${tabId} complete`);
+    } catch (error) {
+      await this.destroyTab(tab);
+      this.tabs.delete(tabId);
+      if (this.activeTabId === tabId) {
+        this.activeTabId = previousActiveTabId && this.tabs.has(previousActiveTabId) ? previousActiveTabId : null;
+        this.applyVisibility();
+        this.emitState();
+      }
+      throw error;
+    }
+  }
+
+  private mountTab(tabId: string, profileId: string, view: WebContentsView): BrowserTab {
+    view.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     const removeFullscreenShortcut = installFullscreenShortcut(view.webContents, this.owner);
     const cdp = new CdpClient(view.webContents);
     const gate = new BrowserActionGate(this.policy);
@@ -276,7 +301,7 @@ export class BrowserService {
         gate,
         this.options.confirmAction,
         () => this.networkProxy.resetConnections(),
-        (action) => this.beginAgentNavigationGuard(tabId, action, true),
+        (action, signal) => this.beginAgentNavigationGuard(tabId, action, true, signal),
         pointerOverlay,
       ),
       annotationService: new AnnotationService(cdp, this.policy, this.annotations, this.refs),
@@ -299,37 +324,17 @@ export class BrowserService {
       this.emitState();
     });
     this.configureNavigation(tab);
-    const previousActiveTabId = this.activeTabId;
     this.tabs.set(tabId, tab);
     this.owner.contentView.addChildView(view);
     view.setBounds(this.bounds);
     view.setVisible(false);
-    try {
-      // A second hidden WebContentsView can exist before Chromium has committed
-      // its initial document. CDP domain enables then wait forever. Commit the
-      // blank document before attaching, and await it so it cannot race the
-      // user's first address.
-      navDebug(`create-tab tab=${tabId} initial=${initialUrl} source=${source}`);
-      if (!view.webContents.getURL()) await view.webContents.loadURL('about:blank');
-      navDebug(`create-tab tab=${tabId} blank-committed`);
-      await cdp.attach();
-      navDebug(`create-tab tab=${tabId} cdp-attached`);
-      await this.applyDeviceEmulation(tab);
-      this.activateTab(tabId);
-      navDebug(`create-tab tab=${tabId} activated`);
-      if (initialUrl !== 'about:blank') await this.navigate(tabId, initialUrl, source);
-      this.persistOpenTabs();
-      navDebug(`create-tab tab=${tabId} complete`);
-    } catch (error) {
-      await this.destroyTab(tab);
-      this.tabs.delete(tabId);
-      if (this.activeTabId === tabId) {
-        this.activeTabId = previousActiveTabId && this.tabs.has(previousActiveTabId) ? previousActiveTabId : null;
-        this.applyVisibility();
-        this.emitState();
-      }
-      throw error;
-    }
+    return tab;
+  }
+
+  private async prepareTab(tab: BrowserTab): Promise<void> {
+    await tab.cdp.attach();
+    navDebug(`create-tab tab=${tab.id} cdp-attached`);
+    await this.applyDeviceEmulation(tab);
   }
 
   async createUserTab(initialUrl = 'about:blank'): Promise<string> {
@@ -338,10 +343,45 @@ export class BrowserService {
     return tabId;
   }
 
-  private async createPageTab(initialUrl: string): Promise<string> {
-    const tabId = `tab-${randomUUID()}`;
-    await this.createTab(tabId, 'project', initialUrl, 'page');
-    return tabId;
+  private openPopup(opener: BrowserTab, details: Electron.HandlerDetails): Electron.WindowOpenHandlerResponse {
+    const contents = opener.view.webContents;
+    const human = this.consumeUserNavigationGesture(opener, details.url) === 'popup';
+    const decision = this.inspectNavigation(opener, details.url, human);
+    if (this.tabs.size >= 16 || this.localPages.isAuthorized(contents.getURL(), opener.id)
+      || this.localPages.isAuthorized(details.url, opener.id) || !decision.allowed
+      || (!human && !this.agentNavigationAllowed(opener, details.url))) {
+      this.navigationBlocked(opener.id, details.url, decision.allowed ? 'This page cannot open a browser tab to that address.' : decision.reason);
+      return { action: 'deny' };
+    }
+    const webPreferences = browserWebPreferences({ session: contents.session });
+    const guard = this.agentNavigationGuards.get(opener.id);
+    return {
+      action: 'allow',
+      outlivesOpener: true,
+      overrideBrowserWindowOptions: { webPreferences },
+      createWindow: (options) => {
+        const nativeContents = (options as typeof options & { webContents?: WebContents }).webContents;
+        const view = new WebContentsView(nativeContents ? { webContents: nativeContents } : { webPreferences });
+        const tab = this.mountTab(`tab-${randomUUID()}`, opener.profileId, view);
+        if (human) this.beginUserNavigation(tab.id, details.url);
+        else if (guard) this.agentNavigationGuards.set(tab.id, guard);
+        const guest = tab.view.webContents;
+        guest.once('destroyed', () => {
+          if (this.tabs.get(tab.id) === tab) void this.closeTab(tab.id).catch(() => undefined);
+        });
+        guest.once('dom-ready', () => { void this.prepareTab(tab).catch(() => undefined); });
+        if (details.disposition !== 'background-tab') this.activateTab(tab.id);
+        this.persistOpenTabs();
+        if (!nativeContents) {
+          const post = details.postBody;
+          void guest.loadURL(details.url, {
+            httpReferrer: details.referrer,
+            ...(post ? { postData: post.data, extraHeaders: `Content-Type: ${post.contentType}${post.boundary ? `; boundary=${post.boundary}` : ''}` } : {}),
+          }).catch(() => undefined);
+        }
+        return guest;
+      },
+    };
   }
 
   setBounds(bounds: BrowserBounds | Rectangle): void {
@@ -389,13 +429,16 @@ export class BrowserService {
   }
 
   setControlLevel(level: BrowserControlLevel): void {
+    const previous = this.policy.getControlLevel();
     this.policy.setControlLevel(level);
+    if (previous === 'interact' && level !== 'interact') this.cancelAgentNavigation();
     if (level === 'off') this.cancelAnnotationSelection();
     this.emitState();
   }
 
   setSessionFullAccess(enabled: boolean): void {
     if (!this.policy.setSessionFullAccess(enabled)) return;
+    if (!enabled) this.cancelAgentNavigation();
     this.networkProxy.resetConnections();
     this.emitState();
   }
@@ -468,7 +511,10 @@ export class BrowserService {
   }
 
   beginTask(taskOrRunId: string): void {
-    if (this.policy.beginTask(taskOrRunId)) this.networkProxy.resetConnections();
+    if (this.policy.beginTask(taskOrRunId)) {
+      this.cancelAgentNavigation();
+      this.networkProxy.resetConnections();
+    }
     this.emitState();
   }
 
@@ -482,6 +528,7 @@ export class BrowserService {
   revokeOriginGrant(origin: string): boolean {
     const removed = this.policy.revokeGrant(origin);
     if (removed) {
+      if (!this.policy.hasSessionFullAccess()) this.cancelAgentNavigation();
       this.networkProxy.resetConnections();
       this.eventSink?.({ type: 'work-log', tabId: this.activeTabId ?? 'browser-main', action: 'revoke', target: safeLogUrl(origin), timestamp: Date.now() });
     }
@@ -490,6 +537,7 @@ export class BrowserService {
   }
 
   endTask(): void {
+    this.cancelAgentNavigation();
     this.policy.clearScopedGrants('once');
     this.policy.clearScopedGrants('task');
     this.networkProxy.resetConnections();
@@ -498,19 +546,19 @@ export class BrowserService {
   /** Revoke a Pi session's outstanding browser work without destroying its
    *  tabs or persistent partition. A later run can acquire this same service. */
   revokeSessionControl(): void {
-    this.cancelActions();
     this.endTask();
   }
 
   async navigate(tabId: string, value: string, source: BrowserNavigationSource = 'user', signal?: AbortSignal): Promise<void> {
     const tab = this.tab(tabId);
     navDebug(`navigate tab=${tabId} source=${source} value=${safeLogUrl(value)}`);
-    if (source === 'user') this.clearAgentNavigationGuard(tabId);
+    if (source === 'user') this.takeOverNavigation(tabId);
     const destination = await this.resolveNavigation(tab, value, source);
     navDebug(`navigate tab=${tabId} resolved=${safeLogUrl(destination.url)}`);
     if (source === 'agent') {
       const activeSignal = signal ? AbortSignal.any([this.actionController.signal, signal]) : this.actionController.signal;
       assertBrowserOperationActive(activeSignal);
+      const documentEpoch = tab.documentEpoch;
       const action = {
         kind: 'navigate' as const,
         origin: destination.origin,
@@ -522,7 +570,7 @@ export class BrowserService {
       if (decision.outcome === 'block') throw new BrowserError('ACTION_BLOCKED', decision.reason);
       if (decision.outcome === 'confirm' && (!this.options.confirmAction || !await this.options.confirmAction(action, decision.reason, {
         tabId,
-        documentEpoch: tab.documentEpoch,
+        documentEpoch,
       }, activeSignal))) {
         throw new BrowserError('ACTION_BLOCKED', 'The browser navigation was not confirmed.');
       }
@@ -535,11 +583,15 @@ export class BrowserService {
       }
       assertBrowserOperationActive(activeSignal);
       assertNavigationStillAuthorized(tab.gate, action, decision.outcome === 'confirm');
-      const releaseNavigationGuard = this.beginAgentNavigationGuard(tabId, action, false);
+      if (tab.documentEpoch !== documentEpoch) throw new BrowserError('STALE_SNAPSHOT', 'The browser document changed before navigation.', true);
+      const releaseNavigationGuard = this.beginAgentNavigationGuard(tabId, action, false, activeSignal);
       this.activeAgentNavigations.add(tabId);
       try {
         await tab.view.webContents.loadURL(destination.url);
         assertBrowserOperationActive(activeSignal);
+      } catch (error) {
+        assertBrowserOperationActive(activeSignal);
+        throw browserLoadError(error);
       } finally {
         this.activeAgentNavigations.delete(tabId);
         releaseNavigationGuard();
@@ -548,21 +600,21 @@ export class BrowserService {
       this.logNavigation(tab, destination.url);
       return;
     }
-    const releaseUserNavigation = source === 'user' ? this.beginUserNavigation(tabId) : null;
+    const releaseUserNavigation = source === 'user' ? this.beginUserNavigation(tabId, destination.url) : null;
     const preNavigationUrl = tab.view.webContents.getURL() || 'about:blank';
     try {
-      navDebug(`user-load tab=${tabId} from=${preNavigationUrl} to=${destination.url}`);
+      navDebug(`user-load tab=${tabId} from=${safeLogUrl(preNavigationUrl)} to=${safeLogUrl(destination.url)}`);
       await tab.view.webContents.loadURL(destination.url);
-      navDebug(`user-loaded tab=${tabId} url=${tab.view.webContents.getURL()}`);
+      navDebug(`user-loaded tab=${tabId} url=${safeLogUrl(tab.view.webContents.getURL())}`);
       this.logNavigation(tab, destination.url);
     } catch (error) {
-      if (source !== 'user' || !isSupersededNavigationError(error)) throw error;
+      if (source !== 'user' || !isSupersededNavigationError(error)) throw browserLoadError(error);
       const currentUrl = tab.view.webContents.getURL();
-      navDebug(`user-aborted tab=${tabId} error=${error instanceof Error ? error.message : String(error)} url=${currentUrl}`);
+      navDebug(`user-aborted tab=${tabId} url=${safeLogUrl(currentUrl)}`);
       if (currentUrl && currentUrl !== preNavigationUrl) {
         this.logNavigation(tab, currentUrl);
       } else if (!this.consumeRecentUserStop(tabId)) {
-        throw error;
+        throw browserLoadError(error);
       }
     } finally {
       releaseUserNavigation?.();
@@ -570,24 +622,33 @@ export class BrowserService {
   }
 
   back(tabId: string): void {
-    this.clearAgentNavigationGuard(tabId);
+    this.takeOverNavigation(tabId);
     const history = this.tab(tabId).view.webContents.navigationHistory;
     if (history.canGoBack()) {
-      this.beginUserNavigation(tabId);
+      this.beginUserNavigation(tabId, history.getEntryAtIndex(history.getActiveIndex() - 1)?.url ?? '');
       history.goBack();
     }
   }
   forward(tabId: string): void {
-    this.clearAgentNavigationGuard(tabId);
+    this.takeOverNavigation(tabId);
     const history = this.tab(tabId).view.webContents.navigationHistory;
     if (history.canGoForward()) {
-      this.beginUserNavigation(tabId);
+      this.beginUserNavigation(tabId, history.getEntryAtIndex(history.getActiveIndex() + 1)?.url ?? '');
       history.goForward();
     }
   }
-  reload(tabId: string): void { this.clearAgentNavigationGuard(tabId); this.tab(tabId).view.webContents.reload(); }
+  reload(tabId: string): void {
+    this.takeOverNavigation(tabId);
+    const contents = this.tab(tabId).view.webContents;
+    this.beginUserNavigation(tabId, contents.getURL());
+    contents.reload();
+  }
   stop(tabId: string): void {
     this.userStops.set(tabId, Date.now());
+    this.endUserNavigation(tabId);
+    this.userNavigationGestures.delete(tabId);
+    if (this.agentNavigationGuards.has(tabId)) this.cancelAgentNavigation();
+    else this.cancelActions();
     this.tab(tabId).view.webContents.stop();
   }
 
@@ -595,8 +656,16 @@ export class BrowserService {
     const tab = this.tab(tabId);
     const internalUrl = tab.view.webContents.getURL() || 'about:blank';
     const origin = browserSecurityOrigin(internalUrl);
-    if (origin !== 'null' && !this.policy.canRead(origin)) throw new BrowserError('ORIGIN_NOT_GRANTED', 'The page origin is not readable.');
+    const assertReadable = () => {
+      if (this.options.sessionAuthorized?.() === false || (origin !== 'null' && !this.policy.canRead(origin))) {
+        throw new BrowserError('ORIGIN_NOT_GRANTED', 'The page origin is not readable.');
+      }
+    };
+    assertReadable();
     const epoch = tab.documentEpoch;
+    const signal = this.actionController.signal;
+    const lease = this.lease.getState();
+    const readOrigins = new Set<string>();
     const result = await tab.snapshots.capture({
       tabId,
       documentEpoch: epoch,
@@ -606,9 +675,24 @@ export class BrowserService {
       targetId: String(tab.view.webContents.id),
       ...(input.scopeRef ? { scopeRef: input.scopeRef } : {}),
       ...(input.query ? { query: input.query } : {}),
-      canReadOrigin: (frameOrigin) => frameOrigin !== 'opaque' && this.policy.canRead(frameOrigin),
+      canReadOrigin: (frameOrigin) => {
+        if (frameOrigin === 'opaque' || !this.policy.canRead(frameOrigin)) return false;
+        readOrigins.add(frameOrigin);
+        return true;
+      },
     });
-    if (tab.documentEpoch !== epoch) throw new BrowserError('STALE_SNAPSHOT', 'The page navigated while its snapshot was being captured.', true);
+    if (this.tabs.get(tabId) !== tab || tab.documentEpoch !== epoch) throw new BrowserError('STALE_SNAPSHOT', 'The page navigated while its snapshot was being captured.', true);
+    try {
+      assertReadable();
+      const currentLease = this.lease.getState();
+      if (signal.aborted || lease?.ownerSessionId !== currentLease?.ownerSessionId || lease?.acquiredAt !== currentLease?.acquiredAt
+        || [...readOrigins].some((frameOrigin) => !this.policy.canRead(frameOrigin))) {
+        throw new BrowserError('ORIGIN_NOT_GRANTED', 'Browser read authority changed during the snapshot.');
+      }
+    } catch (error) {
+      this.refs.clearTab(tabId);
+      throw error;
+    }
     tab.pageRevision = result.revision;
     this.eventSink?.({ type: 'work-log', tabId, action: 'snapshot', target: `${result.nodeCount} semantic nodes`, timestamp: Date.now() });
     return result;
@@ -785,8 +869,10 @@ export class BrowserService {
     const wasActive = this.activeTabId === tabId;
     this.cancelAnnotationSelection();
     this.endUserNavigation(tabId);
-    await this.destroyTab(tab);
+    this.userNavigationGestures.delete(tabId);
     this.tabs.delete(tabId);
+    this.clearAgentNavigationGuard(tabId);
+    await this.destroyTab(tab);
     this.refs.clearTab(tabId);
     // Composer attachments are immutable snapshots and must survive their
     // source tab closing. They remain bounded by the repository and can still
@@ -822,6 +908,7 @@ export class BrowserService {
         session.setPermissionRequestHandler(null);
         session.setPermissionCheckHandler(null);
         session.webRequest.onBeforeRequest(null);
+        session.webRequest.onBeforeRedirect(null);
       });
       await attemptDisposal('session proxy reset', 'browser', () => session.setProxy({ mode: 'direct' }));
     }
@@ -870,24 +957,50 @@ export class BrowserService {
     session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     session.setPermissionCheckHandler(() => false);
     session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (details, callback) => {
-      void this.allowNetworkRequest(details.url, details.webContentsId).then(
+      void this.allowNetworkRequest(details).then(
         (allowed) => callback({ cancel: !allowed }),
         () => callback({ cancel: true }),
       );
     });
+    session.webRequest.onBeforeRedirect((details) => {
+      if (details.resourceType !== 'mainFrame') return;
+      const tab = this.tabForWebContents(details.webContentsId);
+      const navigation = tab && this.activeUserNavigations.get(tab.id);
+      if (navigation?.requestId === details.id && navigation.url === navigationRequestUrl(details.url)) {
+        navigation.url = navigationRequestUrl(details.redirectURL);
+        delete navigation.privateOrigin;
+      }
+    });
   }
 
-  private async allowNetworkRequest(value: string, webContentsId?: number): Promise<boolean> {
-    if (!this.agentRequestAllowed(value)) return false;
-    const url = policyNetworkUrl(value);
-    if (!url || isCloudMetadataHostname(url.hostname)) return false;
-    const tab = [...this.tabs.values()].find((candidate) => candidate.view.webContents.id === webContentsId);
-    const humanApprovedPrivate = Boolean(tab?.humanNetworkOrigins.has(url.origin));
-    const decision = this.policy.inspectUrl(url.href);
-    if (!decision.allowed && !(decision.privateNetwork && humanApprovedPrivate)) return false;
-    if (isPrivateNetworkHostname(url.hostname)) {
-      return this.policy.allowsPrivateNetworkForOrigin(url.origin) || humanApprovedPrivate;
+  private async allowNetworkRequest(details: Electron.OnBeforeRequestListenerDetails): Promise<boolean> {
+    const url = policyNetworkUrl(details.url);
+    if (!url || url.username || url.password || isCloudMetadataHostname(url.hostname)) return false;
+    const tab = this.tabForWebContents(details.webContentsId);
+    const mainFrame = details.resourceType === 'mainFrame';
+    const guard = tab && this.agentNavigationGuards.get(tab.id);
+    const navigation = tab && mainFrame ? this.activeUserNavigations.get(tab.id) : undefined;
+    const requestUrl = navigation ? navigationRequestUrl(details.url) : '';
+    if (navigation?.url === requestUrl && navigation.requestId === undefined) navigation.requestId = details.id;
+    const agentAllowed = () => tab
+      ? (!guard || this.agentNavigationGuards.get(tab.id) === guard) && this.agentRequestAllowed(tab, url.href, mainFrame)
+      : ![...this.agentNavigationGuards.values()].some((guard) => guard.dispatching && guard.restrictRequests
+        && !(guard.fullAccess && this.policy.hasSessionFullAccess()));
+    if (!agentAllowed()) {
+      if (tab && details.resourceType === 'mainFrame') this.navigationBlocked(tab.id, url.href, 'The agent action did not authorize navigation to this origin.');
+      return false;
     }
+    const privateAllowed = () => this.policy.allowsPrivateNetworkForOrigin(url.origin) || Boolean(tab && !this.agentNavigationGuards.has(tab.id) && (
+      tab.humanNetworkOrigins.has(url.origin)
+      || (navigation?.requestId === details.id && this.activeUserNavigations.get(tab.id) === navigation
+        && navigation.url === requestUrl)
+    ));
+    const allowPrivate = () => {
+      if (!privateAllowed()) return false;
+      if (navigation?.requestId === details.id) navigation.privateOrigin = url.origin;
+      return true;
+    };
+    if (isPrivateNetworkHostname(url.hostname)) return allowPrivate();
     try {
       // Bound the DNS lookup. On macOS, AAAA/IPv6 resolution for some hosts can
       // stall getaddrinfo, and an unbounded lookup here would freeze the
@@ -899,10 +1012,11 @@ export class BrowserService {
         lookup(url.hostname, { all: true, verbatim: true }),
         new Promise<Array<{ address: string; family: number }>>((resolve) => setTimeout(() => resolve([]), 4_000)),
       ]);
+      if (!agentAllowed()) return false;
       if (addresses.length === 0) return true;
       if (addresses.some((entry) => isCloudMetadataHostname(entry.address))) return false;
       const resolvesPrivate = addresses.some((entry) => isPrivateNetworkHostname(entry.address));
-      return !resolvesPrivate || humanApprovedPrivate || this.policy.allowsPrivateNetworkForOrigin(url.origin);
+      return !resolvesPrivate || allowPrivate();
     } catch { return false; }
   }
 
@@ -935,11 +1049,11 @@ export class BrowserService {
     if (!decision.allowed || !decision.normalizedUrl || !decision.origin) {
       throw new BrowserError(decision.privateNetwork ? 'PRIVATE_NETWORK_BLOCKED' : 'INVALID_URL', decision.reason);
     }
-    if ((source === 'user' || isLoopbackHostname(parsed.hostname)) && decision.privateNetwork) tab.humanNetworkOrigins.add(decision.origin);
+    if (source === 'page' && isLoopbackHostname(parsed.hostname) && decision.privateNetwork) tab.humanNetworkOrigins.add(decision.origin);
     return { url: decision.normalizedUrl, origin: decision.origin, network: decision.normalizedUrl !== 'about:blank' };
   }
 
-  private inspectNavigation(tab: BrowserTab, value: string): ReturnType<typeof inspectBrowserUrl> {
+  private inspectNavigation(tab: BrowserTab, value: string, human = false): ReturnType<typeof inspectBrowserUrl> {
     if (this.localPages.isAuthorized(value, tab.id)) {
       const url = new URL(value);
       return {
@@ -956,8 +1070,9 @@ export class BrowserService {
       }
     } catch { /* The shared URL policy returns the canonical parse error. */ }
     const decision = this.policy.inspectUrl(value);
-    if (decision.allowed || !decision.privateNetwork || !decision.origin || !tab.humanNetworkOrigins.has(decision.origin)) return decision;
-    return { ...decision, allowed: true, reason: 'The user opened this private-network origin.' };
+    if (decision.allowed || !decision.privateNetwork || !decision.origin) return decision;
+    if (!human && (this.agentNavigationGuards.has(tab.id) || !tab.humanNetworkOrigins.has(decision.origin))) return decision;
+    return inspectBrowserUrl(value, new Set([decision.origin]));
   }
 
   private displayUrl(tab: BrowserTab): string {
@@ -972,53 +1087,67 @@ export class BrowserService {
 
   private configureNavigation(tab: BrowserTab): void {
     const contents = tab.view.webContents;
-    contents.setWindowOpenHandler(({ url }) => {
-      if (this.localPages.isAuthorized(contents.getURL(), tab.id)) {
-        this.navigationBlocked(tab.id, url, 'Local previews cannot open external pages. Enter the address directly to leave the preview.');
-        return { action: 'deny' };
-      }
-      void this.createPageTab(url).catch((error: unknown) => {
-        this.navigationBlocked(tab.id, url, error instanceof Error ? error.message : 'The new tab could not be opened.');
-      });
-      return { action: 'deny' };
-    });
-    contents.on('will-frame-navigate', (event) => {
+    contents.setWindowOpenHandler((details) => this.openPopup(tab, details));
+    const guardNavigation = (event: Electron.Event & { url: string; isMainFrame: boolean }, redirect: boolean) => {
+      const intent = event.isMainFrame && !redirect ? this.consumeUserNavigationGesture(tab, event.url) : undefined;
+      const human = event.isMainFrame && (redirect
+        ? this.activeUserNavigations.get(tab.id)?.url === navigationRequestUrl(event.url)
+        : intent === 'link-or-form');
       const leavingLocalPreview = this.localPages.isAuthorized(contents.getURL(), tab.id)
         && !this.localPages.isAuthorized(event.url, tab.id)
-        && !this.activeUserNavigations.has(tab.id)
+        && !(redirect && human)
         && !this.activeAgentNavigations.has(tab.id);
-      const decision = this.inspectNavigation(tab, event.url);
-      // A human link click or a page redirect on the MAIN frame is human
-      // intent: approve the private-network destination instead of blocking
-      // it. Cloud metadata stays hard-blocked and subframes keep the guard so
-      // a public page cannot embed or drive local services in a frame.
-      let effective = decision;
-      if (
-        event.isMainFrame
-        && !this.activeAgentNavigations.has(tab.id)
-        && !decision.allowed
-        && decision.privateNetwork
-        && decision.origin
-        && !isCloudMetadataHostname(hostnameOf(event.url))
-      ) {
-        tab.humanNetworkOrigins.add(decision.origin);
-        effective = { ...decision, allowed: true, reason: 'The user opened this private-network origin.' };
-      }
-      const guardAllowed = effective.allowed && this.agentNavigationAllowed(tab.id, event.url);
-      if (leavingLocalPreview || !effective.allowed || !guardAllowed) {
+      if (event.isMainFrame && !redirect) this.endUserNavigation(tab.id);
+      const decision = this.inspectNavigation(tab, event.url, human);
+      const guardAllowed = decision.allowed && (human || this.agentNavigationAllowed(tab, event.url));
+      if (leavingLocalPreview || !guardAllowed) {
         event.preventDefault();
+        if (!leavingLocalPreview && intent === 'script' && this.inspectNavigation(tab, event.url, true).allowed
+          && policyNetworkUrl(event.url) && this.options.confirmAction) {
+          this.confirmScriptNavigation(tab, event.url);
+          return;
+        }
         this.navigationBlocked(
           tab.id,
           event.url,
           leavingLocalPreview
             ? 'Local previews cannot navigate externally. Enter the address directly to leave the preview.'
-            : effective.allowed
+            : decision.allowed
               ? 'The agent action did not authorize navigation to this origin.'
-              : effective.reason,
+              : decision.reason,
         );
+      } else if (human && !redirect) {
+        this.cancelActions();
+        this.clearAgentNavigationGuard(tab.id);
+        this.beginUserNavigation(tab.id, event.url);
       }
+    };
+    contents.on('will-frame-navigate', (event) => guardNavigation(event, false));
+    contents.on('will-redirect', (event) => guardNavigation(event, true));
+    const navigationIntent = (_event: Electron.Event, method: string, params: unknown) => {
+      const gesture = this.userNavigationGestures.get(tab.id);
+      if (!gesture || !params || typeof params !== 'object') return;
+      const navigation = params as { url?: unknown; reason?: unknown; userGesture?: unknown };
+      if (typeof navigation.url !== 'string') return;
+      if (method === 'Page.windowOpen' && navigation.userGesture === true) {
+        gesture.destination = navigationRequestUrl(navigation.url);
+        gesture.intent = 'popup';
+      } else if (method === 'Page.frameRequestedNavigation') {
+        const reason = navigation.reason;
+        if (reason !== 'anchorClick' && reason !== 'formSubmissionGet' && reason !== 'formSubmissionPost' && reason !== 'scriptInitiated') return;
+        gesture.destination = navigationRequestUrl(navigation.url);
+        gesture.intent = reason === 'scriptInitiated' ? 'script' : 'link-or-form';
+      }
+    };
+    contents.debugger?.on('message', navigationIntent);
+    contents.on('before-mouse-event', (_event, input) => {
+      if (input.type === 'mouseUp' && (input.button === 'left' || input.button === 'middle')) this.markUserNavigationGesture(tab);
     });
     contents.on('before-input-event', (event, input) => {
+      if (!input.isAutoRepeat && !input.alt && !input.control && !input.meta
+        && ((input.type === 'keyDown' && input.key === 'Enter') || (input.type === 'keyUp' && input.key === ' '))) {
+        this.markUserNavigationGesture(tab);
+      }
       if (input.type !== 'keyDown') return;
       const key = input.key.toLocaleLowerCase();
       const primary = input.control || input.meta;
@@ -1027,7 +1156,8 @@ export class BrowserService {
         this.options.onAppShortcut?.('focus-address');
       } else if (primary && key === 'r') {
         event.preventDefault();
-        contents.reload();
+        if (!this.agentInputDepth) this.reload(tab.id);
+        else contents.reload();
       } else if (primary && key === 'w') {
         event.preventDefault();
         void this.closeTab(tab.id).catch(() => undefined);
@@ -1049,7 +1179,7 @@ export class BrowserService {
     contents.on('did-start-navigation', (event) => {
       if (!event.isMainFrame) return;
       this.cancelAnnotationSelection();
-      if (!this.activeAgentNavigations.has(tab.id)) this.cancelActions();
+      if (!this.agentNavigationGuards.has(tab.id) && !this.activeAgentNavigations.has(tab.id)) this.cancelActions();
       if (!event.isSameDocument) {
         tab.documentEpoch += 1;
         void tab.annotationOverlay.clear();
@@ -1059,13 +1189,24 @@ export class BrowserService {
     contents.on('did-navigate', (_event, url) => {
       this.localPages.retainForNavigation(tab.id, url);
       const committedOrigin = networkOrigin(url);
-      for (const origin of [...tab.humanNetworkOrigins]) if (origin !== committedOrigin) tab.humanNetworkOrigins.delete(origin);
+      const guard = this.agentNavigationGuards.get(tab.id);
+      if (guard && !guard.fullAccess) {
+        this.agentNavigationGuards.set(tab.id, { ...guard, allowedOrigins: new Set(), dispatching: false });
+      }
+      const human = this.activeUserNavigations.get(tab.id);
+      for (const origin of tab.humanNetworkOrigins) if (origin !== committedOrigin) tab.humanNetworkOrigins.delete(origin);
+      if (committedOrigin && human?.url === navigationRequestUrl(url) && human.privateOrigin === committedOrigin) {
+        tab.humanNetworkOrigins.add(committedOrigin);
+      }
+      this.endUserNavigation(tab.id);
+      this.userNavigationGestures.delete(tab.id);
       // Persist the user-facing address. A local preview stores its file://
       // display URL; the per-service capability token can never reload after
       // this service is gone, so it must never reach the history store.
-      const persisted = this.localPages.displayUrl(url, tab.id) ?? url;
-      if (isRestorableBrowserUrl(persisted)) this.options.onNavigated?.(persisted);
-      this.persistOpenTabs();
+      this.rememberNavigation(tab, url);
+    });
+    contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+      if (isMainFrame) this.rememberNavigation(tab, url);
     });
     contents.on('did-start-loading', () => this.emitState());
     contents.on('did-stop-loading', () => {
@@ -1073,8 +1214,38 @@ export class BrowserService {
       if (this.mode === 'annotate' && this.activeTabId === tab.id) this.startAnnotationLoop();
       this.emitState();
     });
-    contents.on('did-fail-load', () => this.endUserNavigation(tab.id));
+    contents.on('did-fail-load', (_event, _code, _description, url, isMainFrame) => {
+      if (isMainFrame && this.activeUserNavigations.get(tab.id)?.url === navigationRequestUrl(url)) this.endUserNavigation(tab.id);
+    });
     contents.on('page-title-updated', () => this.emitState());
+  }
+
+  private rememberNavigation(tab: BrowserTab, url: string): void {
+    const persisted = restorableBrowserUrl(this.localPages.displayUrl(url, tab.id) ?? url);
+    if (persisted) this.options.onNavigated?.(persisted);
+    this.persistOpenTabs();
+  }
+
+  private confirmScriptNavigation(tab: BrowserTab, destinationUrl: string): void {
+    const confirm = this.options.confirmAction;
+    if (!confirm || destinationUrl.length > 8_192 || this.options.sessionAuthorized?.() === false) return;
+    const contents = tab.view.webContents;
+    const source = contents.getURL();
+    const origin = browserSecurityOrigin(source);
+    const documentEpoch = tab.documentEpoch;
+    const signal = this.actionController.signal;
+    const guard = this.agentNavigationGuards.get(tab.id);
+    const action: ProposedBrowserAction = {
+      kind: 'navigate', origin, frameOrigin: origin, destinationUrl, targetName: safeLogUrl(destinationUrl).slice(0, 1_000), consequence: 'none',
+    };
+    void confirm(action, 'This site’s script requested a navigation. Open the destination as a manual browser action?', {
+      tabId: tab.id, documentEpoch,
+    }, signal).then(async (approved) => {
+      if (!approved || signal.aborted || this.tabs.get(tab.id) !== tab || this.activeTabId !== tab.id
+        || tab.documentEpoch !== documentEpoch || webContentsGone(contents) || contents.getURL() !== source
+        || this.agentNavigationGuards.get(tab.id) !== guard || this.options.sessionAuthorized?.() === false) return;
+      await this.navigate(tab.id, destinationUrl, 'user');
+    }).catch(() => this.navigationBlocked(tab.id, destinationUrl, 'The approved page could not be opened.'));
   }
 
   private allowsPrivateNetworkAuthority(origin: string): boolean {
@@ -1088,9 +1259,15 @@ export class BrowserService {
     };
     if (this.policy.allowsPrivateNetworkForOrigin(origin)) return true;
     for (const grant of this.policy.listGrants()) {
-      if (grant.allowPrivateNetwork && authorityMatches(grant.origin)) return true;
+      if (grant.allowPrivateNetwork && authorityMatches(grant.origin) && this.policy.allowsPrivateNetworkForOrigin(grant.origin)) return true;
     }
-    return [...this.tabs.values()].some((tab) => [...tab.humanNetworkOrigins].some(authorityMatches));
+    for (const tab of this.tabs.values()) {
+      if (this.agentNavigationGuards.has(tab.id)) continue;
+      if ([...tab.humanNetworkOrigins].some(authorityMatches)) return true;
+      const navigation = this.activeUserNavigations.get(tab.id);
+      if (navigation?.requestId !== undefined && authorityMatches(navigation.url)) return true;
+    }
+    return false;
   }
 
   /** A Stop press aborts the in-flight load at the same URL; the resulting
@@ -1103,27 +1280,47 @@ export class BrowserService {
     return true;
   }
 
-  private beginUserNavigation(tabId: string): () => void {
+  private tabForWebContents(id: number | undefined): BrowserTab | undefined {
+    if (id === undefined) return undefined;
+    for (const tab of this.tabs.values()) if (tab.view.webContents?.id === id) return tab;
+  }
+
+  private markUserNavigationGesture(tab: BrowserTab): void {
+    if (this.agentInputDepth || this.activeAgentNavigations.has(tab.id) || this.activeTabId !== tab.id
+      || !this.visible || this.viewBlockers.size || this.mode === 'annotate') return;
+    this.userNavigationGestures.set(tab.id, { sourceUrl: tab.view.webContents.getURL(), expiresAt: Date.now() + 500 });
+  }
+
+  private consumeUserNavigationGesture(tab: BrowserTab, destination: string): UserNavigationIntent | undefined {
+    const gesture = this.userNavigationGestures.get(tab.id);
+    this.userNavigationGestures.delete(tab.id);
+    if (!gesture || this.agentInputDepth || this.activeAgentNavigations.has(tab.id) || this.activeTabId !== tab.id
+      || !this.visible || this.viewBlockers.size || this.mode === 'annotate' || gesture.expiresAt < Date.now()
+      || gesture.sourceUrl !== tab.view.webContents.getURL() || gesture.destination !== navigationRequestUrl(destination)) return;
+    return gesture.intent;
+  }
+
+  private beginUserNavigation(tabId: string, url: string): () => void {
     this.endUserNavigation(tabId);
-    this.activeUserNavigations.add(tabId);
     const timer = setTimeout(() => this.endUserNavigation(tabId), 30_000);
     timer.unref?.();
-    this.userNavigationTimers.set(tabId, timer);
+    const navigation: UserNavigation = { url: navigationRequestUrl(url), timer };
+    this.activeUserNavigations.set(tabId, navigation);
     return () => {
-      if (this.userNavigationTimers.get(tabId) === timer) this.endUserNavigation(tabId);
+      if (this.activeUserNavigations.get(tabId) === navigation) this.endUserNavigation(tabId);
     };
   }
 
   private endUserNavigation(tabId: string): void {
-    const timer = this.userNavigationTimers.get(tabId);
-    if (timer) clearTimeout(timer);
-    this.userNavigationTimers.delete(tabId);
+    const navigation = this.activeUserNavigations.get(tabId);
+    if (navigation) clearTimeout(navigation.timer);
     this.activeUserNavigations.delete(tabId);
   }
 
   private clearUserNavigations(): void {
     this.userStops.clear();
-    for (const tabId of [...this.activeUserNavigations]) this.endUserNavigation(tabId);
+    this.userNavigationGestures.clear();
+    for (const tabId of this.activeUserNavigations.keys()) this.endUserNavigation(tabId);
   }
 
   private async withAgentInput<T>(operation: () => Promise<T>): Promise<T> {
@@ -1146,42 +1343,60 @@ export class BrowserService {
     tabId: string,
     action: ProposedBrowserAction,
     restrictRequests: boolean,
+    signal?: AbortSignal,
   ): () => void {
     const allowedOrigins = new Set<string>();
     for (const value of [action.origin, action.frameOrigin, action.destinationUrl]) {
       const origin = networkOrigin(value);
       if (origin) allowedOrigins.add(origin);
     }
-    const token = Symbol(`browser-action:${tabId}`);
     const guard: AgentNavigationGuard = {
-      token,
       allowedOrigins,
       dispatching: true,
       restrictRequests,
+      fullAccess: this.policy.hasSessionFullAccess(),
+      lease: this.lease.getState(),
+      signal,
     };
+    this.userNavigationGestures.delete(tabId);
+    this.endUserNavigation(tabId);
     this.agentNavigationGuards.set(tabId, guard);
     return () => {
-      const current = this.agentNavigationGuards.get(tabId);
-      if (!current || current.token !== token) return;
       // Keep the authorized-origin guard until the next browser action or
       // explicit human takeover. A page must not bypass the ActionGate by
       // scheduling a delayed cross-origin navigation after input returns.
-      current.dispatching = false;
+      guard.dispatching = false;
     };
   }
 
-  private agentNavigationAllowed(tabId: string, value: string): boolean {
-    const guard = this.agentNavigationGuards.get(tabId);
+  private agentNavigationAllowed(tab: BrowserTab, value: string): boolean {
+    const guard = this.agentNavigationGuards.get(tab.id);
     if (!guard) return true;
+    const lease = this.lease.getState();
+    if (guard.signal?.aborted || guard.lease?.ownerSessionId !== lease?.ownerSessionId || guard.lease?.acquiredAt !== lease?.acquiredAt
+      || this.policy.getControlLevel() !== 'interact' || this.options.sessionAuthorized?.() === false) return false;
+    if (guard.fullAccess) return this.policy.hasSessionFullAccess();
     const origin = networkOrigin(value);
-    return Boolean(origin && guard.allowedOrigins.has(origin));
+    return Boolean(origin && (guard.allowedOrigins.has(origin) || origin === networkOrigin(tab.view.webContents.getURL())));
   }
 
-  private agentRequestAllowed(value: string): boolean {
-    const active = [...this.agentNavigationGuards.values()].filter((guard) => guard.dispatching && guard.restrictRequests);
-    if (active.length === 0) return true;
-    const origin = networkOrigin(value);
-    return Boolean(origin && active.some((guard) => guard.allowedOrigins.has(origin)));
+  private agentRequestAllowed(tab: BrowserTab, value: string, mainFrame: boolean): boolean {
+    const guard = this.agentNavigationGuards.get(tab.id);
+    return (!mainFrame && !(guard?.dispatching && guard.restrictRequests)) || this.agentNavigationAllowed(tab, value);
+  }
+
+  private takeOverNavigation(tabId: string): void {
+    if (this.agentNavigationGuards.has(tabId)) this.cancelAgentNavigation();
+    this.clearAgentNavigationGuard(tabId);
+  }
+
+  private cancelAgentNavigation(): void {
+    for (const [tabId, guard] of this.agentNavigationGuards) {
+      const contents = this.tabs.get(tabId)?.view.webContents;
+      if (webContentsGone(contents)) continue;
+      if (guard.dispatching || contents.isLoadingMainFrame()) contents.stop();
+    }
+    this.cancelActions();
   }
 
   private clearAgentNavigationGuard(tabId: string): void {
@@ -1378,8 +1593,8 @@ export class BrowserService {
   }
 
   private async restoreOpenTabs(): Promise<void> {
-    const urls = (this.options.restoreTabs ?? []).filter((url) => isRestorableBrowserUrl(url)).slice(0, 16);
-    navDebug(`restore tabs=${JSON.stringify(urls)} restoreUrl=${this.options.restoreUrl ?? 'none'}`);
+    const urls = (this.options.restoreTabs ?? []).map(restorableBrowserUrl).filter((url): url is string => url !== null).slice(0, 16);
+    navDebug(`restore tabs=${JSON.stringify(urls.map(safeLogUrl))} restoreUrl=${safeLogUrl(this.options.restoreUrl ?? '')}`);
     if (urls.length === 0) {
       await this.createTab('browser-main', 'project', this.options.restoreUrl ?? 'about:blank');
       return;
@@ -1394,7 +1609,10 @@ export class BrowserService {
 
   private persistOpenTabs(): void {
     if (!this.options.onTabsChanged) return;
-    const live = this.getState().tabs.filter((tab) => isRestorableBrowserUrl(tab.url));
+    const live = this.getState().tabs.flatMap((tab) => {
+      const url = restorableBrowserUrl(tab.url);
+      return url ? [{ id: tab.id, url }] : [];
+    });
     const activeId = this.activeTabId;
     const activeIndex = Math.max(0, live.findIndex((tab) => tab.id === activeId));
     this.options.onTabsChanged(live.map((tab) => tab.url), live.length === 0 ? 0 : Math.min(activeIndex, live.length - 1));
@@ -1469,8 +1687,22 @@ export function projectProfilePartition(canonicalProjectPath: string, profileId 
   return `persist:fate-browser-${digest}-${profile}`;
 }
 
-function hostnameOf(value: string): string {
-  try { return new URL(value).hostname; } catch { return ''; }
+function browserWebPreferences(storage: Pick<WebPreferences, 'partition' | 'session'>): WebPreferences {
+  return {
+    ...storage,
+    nodeIntegration: false,
+    nodeIntegrationInWorker: false,
+    nodeIntegrationInSubFrames: false,
+    contextIsolation: true,
+    sandbox: true,
+    webSecurity: true,
+    allowRunningInsecureContent: false,
+    webviewTag: false,
+    devTools: false,
+    safeDialogs: true,
+    navigateOnDragDrop: false,
+    spellcheck: true,
+  };
 }
 
 function webContentsGone(contents: WebContents | null | undefined): contents is null | undefined {
@@ -1508,12 +1740,21 @@ function clamp(value: number, minimum: number, maximum: number): number {
 }
 
 function safeLogUrl(value: string): string {
+  return redactSnapshotUrl(value);
+}
+
+function navigationRequestUrl(value: string): string {
   try {
     const url = new URL(value);
-    return url.protocol === 'fate-local:' ? value : `${url.protocol}//${url.hostname}${url.pathname}`;
-  } catch {
-    return value;
-  }
+    url.hash = '';
+    return url.href;
+  } catch { return ''; }
+}
+
+function browserLoadError(error: unknown): BrowserError {
+  const code = typeof error === 'object' && error && 'code' in error && typeof error.code === 'string'
+    && /^ERR_[A-Z0-9_]{1,80}$/u.test(error.code) ? ` (${error.code})` : '';
+  return new BrowserError('ACTION_BLOCKED', `The browser page could not be loaded${code}.`, true);
 }
 
 /** Opt-in navigation tracing for E2E diagnosis; set FATE_NAV_DEBUG=1. */

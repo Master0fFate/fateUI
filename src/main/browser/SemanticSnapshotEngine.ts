@@ -2,6 +2,7 @@ import type { BrowserSnapshotMode, SemanticNode, SemanticPageSnapshot } from '..
 import { BROWSER_MAX_SNAPSHOT_CHARACTERS, semanticPageSnapshotSchema } from '../../shared/contracts/browser';
 import type { BrowserCdpClient } from './CdpClient';
 import { BrowserError } from './BrowserErrors';
+import { browserSafePath, redactEmbeddedBrowserUrls } from '../../shared/browserUrlPrivacy';
 import { BrowserRefRegistry, fingerprintHash, type BrowserElementFingerprint } from './BrowserRefRegistry';
 
 const SEMANTIC_VISIBILITY_STYLE_PROPERTIES = ['display', 'visibility', 'opacity'] as const;
@@ -154,10 +155,11 @@ export class SemanticSnapshotEngine {
       if (input.canReadOrigin && !input.canReadOrigin(dom.origin)) continue;
 
       const role = textValue(axNode.role) || inferRole(dom);
-      const rawName = boundedText(textValue(axNode.name), limits.maxTextPerNode);
-      const rawValue = boundedText(textValue(axNode.value), limits.maxTextPerNode);
+      const accessibleName = textValue(axNode.name);
+      const rawName = boundedText(accessibleName, limits.maxTextPerNode);
+      const rawValue = textValue(axNode.value);
       const dragLabel = draggable ? dom.attributes['aria-label'] || dom.attributes.title || 'Draggable element' : '';
-      const name = redactPotentialSecretText(rawName || dragLabel, limits.maxTextPerNode);
+      const name = redactPotentialSecretText(accessibleName || dragLabel, limits.maxTextPerNode);
       const safeValue = redactPotentialSecretText(rawValue, limits.maxTextPerNode);
       const properties = new Map((axNode.properties ?? []).map((property) => [property.name, property.value?.value]));
       const secret = isSecretNode(role, rawName, dom.attributes, properties);
@@ -441,14 +443,12 @@ export function redactSnapshotUrl(value: string): string {
     url.password = '';
     url.search = '';
     url.hash = '';
-    url.pathname = url.pathname.split('/').map((segment) => (
-      /(?:token|secret|password|passwd|credential|auth|session|reset|verify)/iu.test(segment) ? '[redacted]' : segment
-    )).join('/');
+    url.pathname = browserSafePath(url.pathname);
     return url.href;
   } catch { return 'about:blank'; }
 }
 export function redactPotentialSecretText(value: string, max: number): string {
-  const redacted = boundedText(value, max)
+  const redacted = redactEmbeddedBrowserUrls(boundedText(value, value.length))
     .replace(/\b(password|passwd|otp|token|secret|api[_ -]?key|verification[_ -]?code|authorization)\s*[:=]\s*\S+/giu, '$1=[redacted]')
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}\b/giu, 'Bearer [redacted]')
     .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\b/gu, '[token redacted]')
@@ -456,7 +456,7 @@ export function redactPotentialSecretText(value: string, max: number): string {
     .replace(/\b(?:gh[opusr]|github_pat)_[A-Za-z0-9_]{16,}\b/gu, '[credential redacted]')
     .replace(/\bAKIA[A-Z0-9]{16}\b/gu, '[credential redacted]')
     .replace(/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/gu, '[private key redacted]');
-  return redactPaymentCardNumbers(redacted);
+  return redactPaymentCardNumbers(redacted).slice(0, max);
 }
 export function containsPaymentCardNumber(value: string): boolean {
   return paymentCardMatches(value).some(({ digits }) => passesLuhn(digits));

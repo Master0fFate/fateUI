@@ -15,7 +15,7 @@ import { BrowserError } from './BrowserErrors';
 import type { BrowserConfirmationBinding } from './BrowserActionExecutor';
 import { BrowserService } from './BrowserService';
 import { BrowserHistoryRepository } from './BrowserHistoryRepository';
-import { redactSnapshotUrl } from './SemanticSnapshotEngine';
+import { redactPotentialSecretText, redactSnapshotUrl } from './SemanticSnapshotEngine';
 
 const CONFIRMATION_TTL_MS = 30_000;
 const MAX_PERSISTED_ANNOTATION_STORES = 24;
@@ -41,6 +41,7 @@ interface PendingConfirmation {
 
 export interface BrowserHostOptions {
   currentProject(): ProjectState | null;
+  isLocal?(): boolean;
   currentPermissionLevel?(): PermissionLevel;
   /** Authority for this exact Pi session. Background sessions must never
    *  inherit the foreground conversation's permission level. */
@@ -156,6 +157,8 @@ export class BrowserHost {
     const service = new BrowserService(owner, {
       canonicalProjectPath: project.path,
       browserSessionId: sessionId,
+      sessionAuthorized: () => this.services.get(key) === entry && stillCurrent(),
+      sessionFullAccessAuthorized: () => this.permissionLevel(entry) === 'full-access',
       confirmAction: (action, reason, binding, signal) => this.requestConfirmation(entry, action, reason, binding, signal),
       annotationOwner: () => ({ projectPath: project.path, sessionId }),
       onAppShortcut: (command) => {
@@ -281,7 +284,7 @@ export class BrowserHost {
         origin: action.origin,
         frameOrigin: action.frameOrigin,
         ...(action.targetRole ? { targetRole: action.targetRole } : {}),
-        ...(action.targetName ? { targetName: action.targetName } : {}),
+        ...(action.targetName ? { targetName: redactPotentialSecretText(action.targetName, 1_000) } : {}),
         ...(action.destinationUrl ? { destinationUrl: redactSnapshotUrl(action.destinationUrl) } : {}),
         consequence: action.consequence,
       },
@@ -327,7 +330,7 @@ export class BrowserHost {
   }
 
   private isAuthorizedSession(projectPath: string, sessionId: string): boolean {
-    if (!sessionId) return false;
+    if (!sessionId || this.options.isLocal?.() === false) return false;
     const project = this.options.currentProject();
     if (project && samePath(project.path, projectPath) && !project.trusted) return false;
     if (this.options.bridge.permissionForSession?.({ projectPath, sessionId }) != null) return true;
@@ -376,10 +379,13 @@ export class BrowserHost {
     }
   }
 
-  private syncSessionAccess(entry: ServiceEntry): void {
-    const level = this.options.sessionPermissionLevel?.(entry.projectPath, entry.sessionId)
+  private permissionLevel(entry: ServiceEntry): PermissionLevel | undefined {
+    return this.options.sessionPermissionLevel?.(entry.projectPath, entry.sessionId)
       ?? (this.isForeground(entry) ? this.options.currentPermissionLevel?.() : 'read-only');
-    entry.service.setSessionFullAccess(level === 'full-access');
+  }
+
+  private syncSessionAccess(entry: ServiceEntry): void {
+    entry.service.setSessionFullAccess(this.permissionLevel(entry) === 'full-access');
   }
 }
 

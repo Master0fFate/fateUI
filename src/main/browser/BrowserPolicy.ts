@@ -168,6 +168,11 @@ export class BrowserPolicy {
   private readonly grants = new Map<string, { grant: BrowserOriginGrant; taskId?: string }>();
   private activeTaskId: string | null = null;
 
+  constructor(
+    private readonly sessionAuthorized: () => boolean = () => true,
+    private readonly sessionFullAccessAuthorized: () => boolean = () => true,
+  ) {}
+
   setControlLevel(level: BrowserControlLevel): void {
     this.controlLevel = level;
   }
@@ -183,7 +188,7 @@ export class BrowserPolicy {
   }
 
   hasSessionFullAccess(): boolean {
-    return this.sessionFullAccess;
+    return this.sessionFullAccess && this.sessionAuthorized() && this.sessionFullAccessAuthorized();
   }
 
   beginTask(taskId: string): boolean {
@@ -221,10 +226,11 @@ export class BrowserPolicy {
   }
 
   inspectUrl(value: string): BrowserUrlDecision {
-    const privateOrigins = new Set(
-      [...this.grants.values()].filter((entry) => this.isActive(entry) && entry.grant.allowPrivateNetwork).map((entry) => entry.grant.origin),
-    );
-    if (this.sessionFullAccess) {
+    const privateOrigins = new Set<string>();
+    if (this.sessionAuthorized()) {
+      for (const entry of this.grants.values()) if (this.isActive(entry) && entry.grant.allowPrivateNetwork) privateOrigins.add(entry.grant.origin);
+    }
+    if (this.hasSessionFullAccess()) {
       try {
         const url = new URL(value.trim());
         if ((url.protocol === 'http:' || url.protocol === 'https:') && !isCloudMetadataHostname(url.hostname)) privateOrigins.add(url.origin);
@@ -249,29 +255,33 @@ export class BrowserPolicy {
       const normalized = normalizeNetworkOrigin(origin);
       const hostname = new URL(normalized).hostname;
       if (isCloudMetadataHostname(hostname)) return false;
-      if (isLoopbackHostname(hostname) || this.sessionFullAccess) return true;
+      if (isLoopbackHostname(hostname)) return true;
+      if (!this.sessionAuthorized()) return false;
+      if (this.hasSessionFullAccess()) return true;
       const entry = this.grants.get(normalized);
       return Boolean(entry && this.isActive(entry) && entry.grant.allowPrivateNetwork);
     } catch { return false; }
   }
 
   canRead(origin: string): boolean {
+    if (!this.sessionAuthorized()) return false;
     if (isLocalPageOrigin(origin)) return true;
     if (origin === 'null') return false;
     try {
       const normalized = normalizeNetworkOrigin(origin);
-      if (this.sessionFullAccess && !isCloudMetadataHostname(new URL(normalized).hostname)) return true;
+      if (this.hasSessionFullAccess() && !isCloudMetadataHostname(new URL(normalized).hostname)) return true;
       const entry = this.grants.get(normalized);
       return Boolean(entry && this.isActive(entry) && entry.grant.read);
     } catch { return false; }
   }
 
   canInteract(origin: string): boolean {
+    if (!this.sessionAuthorized()) return false;
     if (isLocalPageOrigin(origin)) return true;
     if (origin === 'null') return false;
     try {
       const normalized = normalizeNetworkOrigin(origin);
-      if (this.sessionFullAccess && !isCloudMetadataHostname(new URL(normalized).hostname)) return true;
+      if (this.hasSessionFullAccess() && !isCloudMetadataHostname(new URL(normalized).hostname)) return true;
       const entry = this.grants.get(normalized);
       return Boolean(entry && this.isActive(entry) && entry.grant.interact);
     } catch { return false; }
@@ -313,13 +323,16 @@ export class BrowserActionGate {
     const action = proposedBrowserActionSchema.parse(rawAction);
     const level = this.policy.getControlLevel();
     if (level !== 'interact') return { outcome: 'block', reason: `Browser control level ${level} does not permit agent actions.` };
+    if (action.kind === 'navigate' && action.destinationUrl === 'about:blank' && this.policy.hasSessionFullAccess()) {
+      return { outcome: 'allow', reason: 'This session has Full access.' };
+    }
     if (!this.policy.canRead(action.origin) || !this.policy.canRead(action.frameOrigin)) {
       return { outcome: 'block', reason: 'The action references an origin that is not readable.' };
     }
     if (!this.policy.canInteract(action.origin) || !this.policy.canInteract(action.frameOrigin)) {
       return { outcome: 'block', reason: 'The action references an origin that is not writable.' };
     }
-    if (action.textClassification === 'secret' && !this.policy.hasSessionFullAccess()) {
+    if (action.textClassification === 'secret') {
       return { outcome: 'block', reason: 'Secrets, passwords, and one-time codes require human takeover.' };
     }
     if (action.destinationUrl) {

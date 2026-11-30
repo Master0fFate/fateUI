@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { restorableUrlWithoutSecrets } from '../../shared/browserUrlPrivacy';
 
 const SCHEMA_VERSION = 2;
 const MAX_ENTRIES = 2_000;
@@ -37,8 +38,15 @@ function isRestorableProtocol(url: string): boolean {
  * can never reload after the service that issued it is gone.
  */
 export function isRestorableBrowserUrl(url: string): boolean {
-  if (!url || url.length > MAX_URL_CHARACTERS) return false;
-  return isRestorableProtocol(url);
+  return restorableBrowserUrl(url) !== null;
+}
+
+export function restorableBrowserUrl(value: string): string | null {
+  if (!value || value.length > MAX_URL_CHARACTERS || !isRestorableProtocol(value)) return null;
+  const url = new URL(value);
+  const original = url.href;
+  const safe = restorableUrlWithoutSecrets(url);
+  return safe === original ? value : safe;
 }
 
 function hashKey(projectPath: string, sessionId?: string): string {
@@ -52,8 +60,8 @@ function hashKey(projectPath: string, sessionId?: string): string {
 
 function boundedSession(tabs: readonly string[], activeIndex: number): BrowserHistorySession | null {
   const bounded = tabs
-    .filter((url) => isRestorableBrowserUrl(url))
-    .map((url) => url.slice(0, MAX_URL_CHARACTERS))
+    .map(restorableBrowserUrl)
+    .filter((url): url is string => url !== null)
     .slice(0, MAX_TABS);
   if (bounded.length === 0) return null;
   return {
@@ -104,8 +112,9 @@ export class BrowserHistoryRepository {
       const state = await this.read();
       if (value === null) delete state.sessions[key];
       else if (typeof value === 'string') {
-        if (!isRestorableBrowserUrl(value)) return;
-        state.sessions[key] = { tabs: [value.slice(0, MAX_URL_CHARACTERS)], activeIndex: 0 };
+        const url = restorableBrowserUrl(value);
+        if (!url) return;
+        state.sessions[key] = { tabs: [url], activeIndex: 0 };
       } else {
         const session = boundedSession(value.tabs, value.activeIndex);
         if (!session) delete state.sessions[key];
@@ -128,7 +137,10 @@ export class BrowserHistoryRepository {
     try {
       const stat = await fs.stat(this.statePath);
       if (!stat.isFile() || stat.size > MAX_STATE_BYTES) return emptyState();
-      return parseState(JSON.parse(await fs.readFile(this.statePath, 'utf8')));
+      const original: unknown = JSON.parse(await fs.readFile(this.statePath, 'utf8'));
+      const sanitized = parseState(original);
+      if (JSON.stringify(original) !== JSON.stringify(sanitized)) await this.persist(sanitized).catch(() => undefined);
+      return sanitized;
     } catch {
       return emptyState();
     }
@@ -156,9 +168,8 @@ function parseState(value: unknown): BrowserHistoryState {
   if (raw.schemaVersion === 1 && raw.urls && typeof raw.urls === 'object') {
     const sessions: Record<string, BrowserHistorySession> = {};
     for (const [key, entry] of Object.entries(raw.urls as Record<string, unknown>)) {
-      if (typeof entry === 'string' && isRestorableBrowserUrl(entry)) {
-        sessions[key] = { tabs: [entry.slice(0, MAX_URL_CHARACTERS)], activeIndex: 0 };
-      }
+      const url = typeof entry === 'string' ? restorableBrowserUrl(entry) : null;
+      if (url) sessions[key] = { tabs: [url], activeIndex: 0 };
       if (Object.keys(sessions).length >= MAX_ENTRIES) break;
     }
     return { schemaVersion: SCHEMA_VERSION, sessions };

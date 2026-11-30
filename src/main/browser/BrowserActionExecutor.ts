@@ -17,6 +17,7 @@ interface LiveDomNode {
   nodeName: string;
   attributes?: string[];
   frameId?: string;
+  shadowRoots?: LiveDomNode[];
 }
 interface DescribeNodeResult { node: LiveDomNode }
 interface QueryAxResult {
@@ -64,7 +65,18 @@ export type BrowserConfirmationHandler = (
   binding: BrowserConfirmationBinding,
   signal?: AbortSignal,
 ) => Promise<boolean>;
-export type BrowserDispatchGuard = (action: ProposedBrowserAction) => () => void;
+export type BrowserDispatchGuard = (action: ProposedBrowserAction, signal?: AbortSignal) => () => void;
+
+const SENSITIVE_FORM_CONTROLS = [
+  'input[type="password" i]',
+  'input[type="file" i]',
+  'input[autocomplete~="current-password" i]',
+  'input[autocomplete~="new-password" i]',
+  'input[autocomplete~="one-time-code" i]',
+  'input[autocomplete~="cc-number" i]',
+  'input[autocomplete~="cc-csc" i]',
+  'input[autocomplete^="cc-exp" i]',
+];
 
 const NOOP_POINTER: Pick<BrowserPointerOverlay, 'move' | 'click'> = {
   move: async () => undefined,
@@ -122,7 +134,7 @@ export class BrowserActionExecutor {
     }
     this.assertStillAuthorized(action, confirmed);
 
-    await this.withDispatchGuard(action, async () => {
+    await this.withDispatchGuard(action, context.signal, async () => {
       await this.pointer.move(dispatchPoint!, targetSummary(target.handle));
       await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dispatchPoint!.x, y: dispatchPoint!.y });
       assertNotAborted(context.signal);
@@ -181,7 +193,7 @@ export class BrowserActionExecutor {
       }
     };
     checkCurrent();
-    await this.withDispatchGuard(action, async () => {
+    await this.withDispatchGuard(action, context.signal, async () => {
       const currentSource = await this.resolveVerified(context, input.sourceRef, true);
       const currentTarget = await this.resolveVerified(context, input.targetRef, true);
       checkEndpoints(currentSource, currentTarget);
@@ -260,7 +272,7 @@ export class BrowserActionExecutor {
     this.assertStillAuthorized(action, confirmed);
     assertActionCurrent(context);
     await this.actionPoints(target.handle.backendNodeId);
-    await this.withDispatchGuard(action, async () => {
+    await this.withDispatchGuard(action, context.signal, async () => {
       await this.cdp.send('DOM.focus', { backendNodeId: target.handle.backendNodeId });
       const modifier = process.platform === 'darwin' ? 4 : 2;
       await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: modifier });
@@ -287,6 +299,10 @@ export class BrowserActionExecutor {
   async press(context: BrowserActionContext, key: string): Promise<BrowserActionResult> {
     assertActionCurrent(context);
     const stroke = normalizeKey(key);
+    if (((stroke.modifiers & 6) !== 0 && stroke.key.toLowerCase() === 'v')
+      || ((stroke.modifiers & 8) !== 0 && stroke.key === 'Insert')) {
+      throw new BrowserError('ACTION_BLOCKED', 'Pasting from the system clipboard requires human takeover.');
+    }
     const initial = await this.actionForFocusedKey(context, stroke);
     const confirmed = await this.authorize(initial.action, { tabId: context.tabId, documentEpoch: context.documentEpoch }, context.signal);
     assertNotAborted(context.signal);
@@ -301,7 +317,7 @@ export class BrowserActionExecutor {
       ...(stroke.code ? { code: stroke.code } : {}),
       ...(stroke.modifiers ? { modifiers: stroke.modifiers } : {}),
     };
-    await this.withDispatchGuard(initial.action, async () => {
+    await this.withDispatchGuard(initial.action, context.signal, async () => {
       await this.cdp.send('Input.dispatchKeyEvent', {
         type: 'keyDown',
         ...event,
@@ -321,15 +337,15 @@ export class BrowserActionExecutor {
     const confirmed = await this.authorize(action, { tabId: context.tabId, documentEpoch: context.documentEpoch }, context.signal);
     assertActionCurrent(context);
     this.assertStillAuthorized(action, confirmed);
-    await this.withDispatchGuard(action, () => this.cdp.send('Input.dispatchMouseEvent', {
+    await this.withDispatchGuard(action, context.signal, () => this.cdp.send('Input.dispatchMouseEvent', {
       type: 'mouseWheel', x: 1, y: 1, deltaX, deltaY,
     }));
     if (this.gate.consume(action)) this.onPolicyChanged();
     return { tabId: context.tabId, kind: 'scroll', target: 'active viewport', confirmed };
   }
 
-  private async withDispatchGuard<T>(action: ProposedBrowserAction, operation: () => Promise<T>): Promise<T> {
-    const release = this.beginDispatchGuard(action);
+  private async withDispatchGuard<T>(action: ProposedBrowserAction, signal: AbortSignal | undefined, operation: () => Promise<T>): Promise<T> {
+    const release = this.beginDispatchGuard(action, signal);
     try {
       return await operation();
     } finally {
@@ -459,15 +475,27 @@ export class BrowserActionExecutor {
       nodeId: documentNodeId,
       selector: ':focus',
     });
-    if (!focused.nodeId) return { action };
+    const editsFocusedValue = stroke.printable || key === 'Enter' || key === 'Backspace' || key === 'Delete';
+    if (!focused.nodeId) {
+      if (editsFocusedValue && (await this.cdp.send<{ nodeId: number }>('DOM.querySelector', {
+        nodeId: documentNodeId, selector: SENSITIVE_FORM_CONTROLS.join(','),
+      })).nodeId) action.textClassification = 'secret';
+      return { action };
+    }
 
-    const description = await this.cdp.send<DescribeNodeResult>('DOM.describeNode', { nodeId: focused.nodeId, depth: 0 });
+    let description = await this.cdp.send<DescribeNodeResult>('DOM.describeNode', { nodeId: focused.nodeId, depth: 1, pierce: true });
+    for (let depth = 0; editsFocusedValue && description.node.shadowRoots?.some((root) => root.nodeName === '#document-fragment'); depth++) {
+      const root = description.node.shadowRoots.find((candidate) => candidate.nodeName === '#document-fragment')!;
+      if (!root.nodeId || depth >= 8) throw new BrowserError('ACTION_BLOCKED', 'Typing into an unverified browser field requires human takeover.');
+      const inner = await this.cdp.send<{ nodeId: number }>('DOM.querySelector', { nodeId: root.nodeId, selector: ':focus' });
+      if (!inner.nodeId) break;
+      description = await this.cdp.send<DescribeNodeResult>('DOM.describeNode', { nodeId: inner.nodeId, depth: 1, pierce: true });
+    }
     const tagName = description.node.nodeName.toLowerCase();
     if (tagName === 'iframe') {
       throw new BrowserError('ACTION_BLOCKED', 'Keyboard actions require a verified focused frame; take over or focus a semantic element first.');
     }
     const attributes = flatAttributes(description.node.attributes);
-    const editsFocusedValue = stroke.printable || key === 'Enter' || key === 'Backspace' || key === 'Delete';
     if (editsFocusedValue && isSensitiveLiveNode(attributes)) action.textClassification = 'secret';
     if (key === 'Enter' && (tagName === 'a' || tagName === 'area') && Object.prototype.hasOwnProperty.call(attributes, 'href')) {
       const rawHref = attributes.href ?? '';
@@ -562,26 +590,16 @@ export class BrowserActionExecutor {
   }
 
   private async formContainsSensitiveControl(form: LiveFormDetails): Promise<boolean> {
-    const controls = [
-      'input[type="password" i]',
-      'input[type="file" i]',
-      'input[autocomplete~="current-password" i]',
-      'input[autocomplete~="new-password" i]',
-      'input[autocomplete~="one-time-code" i]',
-      'input[autocomplete~="cc-number" i]',
-      'input[autocomplete~="cc-csc" i]',
-      'input[autocomplete^="cc-exp" i]',
-    ];
     const query = async (nodeId: number, selector: string) => this.cdp.send<{ nodeId: number }>('DOM.querySelector', {
       nodeId,
       selector,
     }).catch(() => {
       throw new BrowserError('ACTION_BLOCKED', 'The browser could not verify whether the form contains protected data.');
     });
-    if ((await query(form.formNodeId, controls.join(','))).nodeId) return true;
+    if ((await query(form.formNodeId, SENSITIVE_FORM_CONTROLS.join(','))).nodeId) return true;
     const formId = form.attributes.id;
     if (!formId || formId.length > 500) return false;
-    const external = controls.map((selector) => selector.replace(/^input/u, `input[form=${cssString(formId)}]`));
+    const external = SENSITIVE_FORM_CONTROLS.map((selector) => selector.replace(/^input/u, `input[form=${cssString(formId)}]`));
     return Boolean((await query(form.documentNodeId, external.join(','))).nodeId);
   }
 
@@ -887,7 +905,8 @@ function classifyTypedText(
   handle: BrowserElementHandle,
   liveAttributes: Readonly<Record<string, string>> = {},
 ): 'public' | 'secret' {
-  if (isSensitiveHandle(handle, liveAttributes)) return 'secret';
+  if (isSensitiveHandle(handle, liveAttributes)
+    || isSecretNode(handle.fingerprint.role ?? '', handle.fingerprint.accessibleName ?? '', liveAttributes)) return 'secret';
   const bounded = text.slice(0, 100_000);
   if (containsPaymentCardNumber(bounded)) return 'secret';
   return /(?:\bBearer\s+[A-Za-z0-9._~+/=-]{8,}\b|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\b|\b(?:sk|pk|rk)-(?:live|test)-[A-Za-z0-9_-]{12,}\b|\b(?:gh[opusr]|github_pat)_[A-Za-z0-9_]{16,}\b|\bAKIA[A-Z0-9]{16}\b|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/u.test(bounded)

@@ -4,6 +4,7 @@ import {
   browserAnnotationSchema,
   type BrowserAnnotation,
 } from '../../shared/contracts/browser';
+import { browserSafePath, redactEmbeddedBrowserUrls } from '../../shared/browserUrlPrivacy';
 
 const MAX_ANNOTATION_CHARACTERS = 8_000;
 const MAX_STYLE_ENTRIES = 40;
@@ -92,13 +93,7 @@ export function modelSafeUrl(value: string): string {
     const url = new URL(value);
     if (url.href === 'about:blank') return url.href;
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return '[blocked URL]';
-    const path = url.pathname.split('/').map((segment) => {
-      if (!segment) return segment;
-      return /(?:token|secret|password|passwd|credential|auth|session|reset|verify)/iu.test(segment)
-        ? '[redacted]'
-        : segment;
-    }).join('/');
-    return `${url.origin}${path}`;
+    return `${url.origin}${browserSafePath(url.pathname)}`;
   } catch {
     return '[invalid URL]';
   }
@@ -111,7 +106,7 @@ function redactBrowserMarkup(value: string): string {
 }
 
 export function redactSecretLikeText(value: string): string {
-  return value
+  return redactEmbeddedBrowserUrls(value)
     .replace(/\b(password|passwd|otp|token|secret|api[_ -]?key|verification[_ -]?code|authorization)\s*[:=]\s*\S+/giu, '$1=[redacted]')
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}\b/giu, 'Bearer [redacted]')
     .replace(/\b(?:sk|pk|rk)-(?:live|test)-[A-Za-z0-9_-]{12,}\b/gu, '[credential redacted]')

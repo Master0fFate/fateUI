@@ -85,7 +85,7 @@ describe('browser annotation context', () => {
   });
 
   it('strips query, fragment, userinfo, and sensitive path segments from model URLs', () => {
-    expect(modelSafeUrl('https://user:pass@example.test/reset-token/abc?code=secret#x')).toBe('https://example.test/[redacted]/abc');
+    expect(modelSafeUrl('https://user:pass@example.test/reset-token/abc?code=secret#x')).toBe('https://example.test/[redacted]');
     expect(modelSafeUrl('about:blank')).toBe('about:blank');
     expect(modelSafeUrl('file:///tmp/private')).toBe('[blocked URL]');
     expect(modelSafeUrl('not a url')).toBe('[invalid URL]');

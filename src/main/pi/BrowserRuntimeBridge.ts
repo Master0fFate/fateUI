@@ -3,7 +3,7 @@ import type { BrowserAnnotation } from '../../shared/contracts/browser';
 import type { PermissionLevel } from '../../shared/contracts/ipc';
 import type { BrowserService } from '../browser/BrowserService';
 import type { ActiveBrowserRoot, BrowserIntegrationPort as PiBrowserRuntimeIntegration } from '../../core/ports';
-import { appendBrowserAnnotationContext, modelSafeUrl, type BrowserAnnotationContextSource } from './BrowserAnnotationContext';
+import { appendBrowserAnnotationContext, modelSafeUrl, redactSecretLikeText, type BrowserAnnotationContextSource } from './BrowserAnnotationContext';
 import {
   createPiBrowserTools,
   type BrowserToolActionOutput,
@@ -48,7 +48,7 @@ export class BrowserRuntimeBridge implements PiBrowserRuntimeIntegration, PiBrow
     if (!service) return null;
     const state = service.getState();
     if (!state.tabs.length) return null;
-    const tabs = state.tabs.slice(0, 16).map((tab) => `- ${JSON.stringify(tab.title.slice(0, 120))}: ${modelSafeUrl(tab.url)}`);
+    const tabs = state.tabs.slice(0, 16).map((tab) => `- ${JSON.stringify(redactSecretLikeText(tab.title).slice(0, 120))}: ${modelSafeUrl(tab.url)}`);
     let page = '';
     if (state.activeTabId) {
       try {

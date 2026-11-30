@@ -227,7 +227,8 @@ describe('PiEventNormalizer', () => {
     expect(typed).toContain('[redacted browser input');
     expect(typed).not.toContain('private browser value');
     const navigated = safeToolInput('browser_navigate', { url: 'https://example.test/reset-token/abc?token=secret#fragment' });
-    expect(navigated).toContain('https://example.test/[redacted]/abc');
+    expect(navigated).toContain('https://example.test/[redacted]');
+    expect(navigated).not.toContain('/abc');
     expect(navigated).not.toContain('secret');
   });
 

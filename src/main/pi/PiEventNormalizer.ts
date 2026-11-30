@@ -4,6 +4,7 @@ import type { ToolActor, ToolProvenance } from '../../shared/contracts/provenanc
 import { normalizeError } from './errors';
 import { createToolProvenance } from './ToolProvenance';
 import { modelSafeUrl } from './BrowserAnnotationContext';
+import { redactEmbeddedBrowserUrls } from '../../shared/browserUrlPrivacy';
 
 const MAX_SERIALIZED_LENGTH = 64_000;
 const MAX_DELTA_LENGTH = 32_000;
@@ -66,16 +67,17 @@ export function safeText(value: unknown, maximum = MAX_SERIALIZED_LENGTH): strin
 }
 
 export function safeToolInput(toolName: string, value: unknown): string {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return safeText(value);
+  if (!toolName.startsWith('browser_') || !value || typeof value !== 'object' || Array.isArray(value)) return safeText(value);
   const input = value as Record<string, unknown>;
-  if (toolName === 'browser_type') {
-    const text = typeof input.text === 'string' ? input.text : '';
-    return safeText({ ...input, text: `[redacted browser input${text ? ` · ${text.length} characters` : ''}]` });
-  }
-  if (toolName === 'browser_navigate' && typeof input.url === 'string') {
-    return safeText({ ...input, url: modelSafeUrl(input.url) });
-  }
-  return safeText(value);
+  return safeText(Object.fromEntries(Object.entries(input).map(([key, entry]) => {
+    if (key === 'text' && toolName === 'browser_type') {
+      const text = typeof entry === 'string' ? entry : '';
+      return [key, `[redacted browser input${text ? ` · ${text.length} characters` : ''}]`];
+    }
+    if (typeof entry !== 'string') return [key, entry];
+    if (key === 'url' && (toolName === 'browser_navigate' || toolName === 'browser_tabs')) return [key, modelSafeUrl(entry)];
+    return [key, redactEmbeddedBrowserUrls(entry)];
+  })));
 }
 
 export function messageText(message: unknown): string {
