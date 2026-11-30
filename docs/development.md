@@ -13,7 +13,7 @@ How to build, verify, package, and release Fate UI from source. For the contribu
 ## Setup
 
 ```bash
-git clone https://github.com/Master0fFate/pi-fategui.git
+git clone https://github.com/Master0fFate/fateUI.git
 cd pi-fategui
 corepack enable
 pnpm install --frozen-lockfile

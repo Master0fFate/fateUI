@@ -15,9 +15,9 @@ Keep conversations, agents, browser context, files, Git, and terminals in one pl
 
 [![Platforms](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-Desktop-333a46?style=flat-square)](#download)
 [![License](https://img.shields.io/badge/License-Apache--2.0-6f63ff?style=flat-square)](LICENSE)
-[![Build and package](https://github.com/Master0fFate/pi-fategui/actions/workflows/cross-platform.yml/badge.svg)](https://github.com/Master0fFate/pi-fategui/actions/workflows/cross-platform.yml)
+[![Build and package](https://github.com/Master0fFate/fateUI/actions/workflows/cross-platform.yml/badge.svg)](https://github.com/Master0fFate/fateUI/actions/workflows/cross-platform.yml)
 
-[**Download**](https://github.com/Master0fFate/pi-fategui/releases) · [**Get started**](#get-started-in-60-seconds) · [**Skins**](#skins-and-themes) · [**Documentation**](docs/README.md) · [**Contribute**](CONTRIBUTING.md)
+[**Download**](https://github.com/Master0fFate/fateUI/releases/latest) · [**Get started**](#get-started-in-60-seconds) · [**Skins**](#skins-and-themes) · [**Documentation**](docs/README.md) · [**Contribute**](CONTRIBUTING.md)
 
 </div>
 
@@ -152,7 +152,7 @@ Drop in a PNG, JPEG, or WebP. Fate converts it on this machine to a still, palet
 
 ## Download
 
-Get installers and `SHA256SUMS` from [GitHub Releases](https://github.com/Master0fFate/pi-fategui/releases).
+Get installers and `SHA256SUMS` from the [latest release](https://github.com/Master0fFate/fateUI/releases/latest). Under **Assets**, select the installer for your platform.
 
 | Platform | Architecture | Installer |
 | :-- | :-- | :-- |
@@ -198,13 +198,13 @@ fate
 # Or: fate /path/to/project
 ```
 
-Review the project trust decision, choose the agent’s permission level, and send a prompt. Inspect tool activity and Git changes as the work progresses.
+Review the project trust decision and choose the agent’s permission level. For a first run, open a small repository and try this prompt:
 
 ```text
-Inspect this repository and propose a focused plan.
-Implement the change, run the relevant checks, and show me what changed.
-Preserve existing behavior outside the requested scope.
+List the top-level files and tell me which command runs the project's tests.
 ```
+
+Check the reply against the files in the project sidebar. Open the tool activity to see which files the agent read.
 
 Later `fate` launches reuse the running workspace. **File → New Window** opens another synced view. In the current V2 candidate, `--new-instance` selects a separate Chromium profile slot, but startup is refused while another core owns the same canonical Fate data root. Independent shared-data runtimes remain an unresolved ownership requirement. [Sessions and processes →](docs/sessions-and-processes.md) · [V2 candidate status →](docs/v2/current-status.md)
 
@@ -246,6 +246,6 @@ Fate UI is an independent community project, not an official Pi distribution.
 
 ## Build with us
 
-Found a bug or have a focused feature idea? [Open an issue](https://github.com/Master0fFate/pi-fategui/issues). For code contributions, start with [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately through [GitHub Security Advisories](https://github.com/Master0fFate/pi-fategui/security/advisories/new).
+Found a bug or have a focused feature idea? [Open an issue](https://github.com/Master0fFate/fateUI/issues). For code contributions, start with [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately through [GitHub Security Advisories](https://github.com/Master0fFate/fateUI/security/advisories/new).
 
 Fate UI is licensed under [Apache-2.0](LICENSE). Distribution requirements and third-party attribution are documented in [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [FONT_LICENSES.md](FONT_LICENSES.md). The license does not grant trademark rights; see [TRADEMARKS.md](TRADEMARKS.md).
