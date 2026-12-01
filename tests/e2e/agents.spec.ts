@@ -63,12 +63,15 @@ for (const skin of ['default', 'dreamcore', 'm3-expressive'] as const) {
       const card = settings.locator('#saved-agent-new');
       await card.getByLabel('Agent name', { exact: true }).fill('Reviewer');
       await card.getByLabel('Agent instructions').fill('Review carefully. Report back here.');
+      await card.getByRole('combobox', { name: 'Agent permission' }).click();
+      await page.getByRole('option', { name: 'Read only', exact: true }).click();
       await card.screenshot({ path: await evidenceOutputPath('agents', `${skin}-settings.png`), animations: 'disabled' });
       await card.getByRole('button', { name: 'Save agent', exact: true }).click();
+      await expect(card).toBeHidden();
       await expect(settings.getByRole('region', { name: 'Agent Reviewer' })).toBeVisible();
       await settings.getByRole('button', { name: 'Close settings', exact: true }).click();
 
-      await page.getByRole('button', { name: /^Reviewer/ }).getByText('Reviewer', { exact: true }).click();
+      await page.locator('.session-open').filter({ hasText: 'Reviewer' }).click();
       await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).project?.agentId)).toBeTruthy();
       await expect(page.getByRole('tab', { name: 'Agents', exact: true })).toHaveAttribute('data-state', 'active');
       await expect(page.locator('.session-row--current')).toContainText('Reviewer');

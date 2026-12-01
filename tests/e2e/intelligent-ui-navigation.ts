@@ -32,7 +32,10 @@ export async function openSavedAgent(page: Page) {
   const card = settings.locator('#saved-agent-new');
   await card.getByLabel('Agent name', { exact: true }).fill('Release reviewer');
   await card.getByLabel('Agent instructions').fill('Review release readiness.');
+  await card.getByRole('combobox', { name: 'Agent permission' }).click();
+  await page.getByRole('option', { name: 'Read only', exact: true }).click();
   await card.getByRole('button', { name: 'Save agent', exact: true }).click();
+  await expect(card).toBeHidden();
   await expect(settings.getByRole('region', { name: 'Agent Release reviewer' })).toBeVisible();
   await settings.getByRole('button', { name: 'Close settings', exact: true }).click();
   await page.getByRole('button', { name: /^Release reviewer/ }).getByText('Release reviewer', { exact: true }).click();

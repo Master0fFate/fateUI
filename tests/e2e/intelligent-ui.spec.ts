@@ -111,7 +111,7 @@ test('interactive answers work and remain isolated in regular and saved Agent ch
     await page.getByRole('button', { name: /^Second session/ }).click();
     await expect(page.locator('.intelligent-answer')).toHaveCount(0);
     await page.getByRole('tab', { name: 'Agents', exact: true }).click();
-    await page.getByRole('button', { name: /^Release reviewer/ }).getByText('Release reviewer', { exact: true }).click();
+    await page.locator('.session-open').filter({ hasText: 'Release reviewer' }).click();
     await expectControlsPersist(page);
   } finally {
     await cleanup();

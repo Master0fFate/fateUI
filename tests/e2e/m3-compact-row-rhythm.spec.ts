@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { appSettingsSchema } from '../../src/shared/contracts/ipc';
 
-test('M3 compact current session has centered title and metadata', async () => {
+test('M3 compact session rows center text and show a current badge', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'fate-row-rhythm-'));
   const project = path.join(directory, 'project');
   const userData = path.join(directory, 'profile');
@@ -22,11 +22,14 @@ test('M3 compact current session has centered title and metadata', async () => {
     await page.mouse.move(1000, 800);
     const row = page.locator('.session-row--current');
     await expect(row).toContainText('First session');
-    await expect(row.locator('small')).toHaveText('0 messages · 1y ago');
+    await expect(row.locator('.session-current-label')).toBeVisible();
+    await expect(row.locator('small')).toBeHidden();
+    const metadataRow = page.locator('.session-row--preview').filter({ hasText: 'Second session' });
+    await expect(metadataRow.locator('small')).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('data-skin', 'm3-expressive');
     await expect(page.locator('html')).toHaveAttribute('data-compact-mode', 'false');
     await expect(page.locator('html')).toHaveAttribute('data-compact-sessions', 'true');
-    const geometry = await row.evaluate(row => {
+    const geometry = await metadataRow.evaluate(row => {
       const rect = (el: Element) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: r.height, center: r.top + r.height / 2, left: r.left, right: r.right }; };
       const text = (selector: string) => {
         const el = row.querySelector(selector)!;
@@ -61,7 +64,7 @@ test('M3 compact current session has centered title and metadata', async () => {
     expect(geometry.action.center).toBe(geometry.row.center);
     // Measure actual Electron raster ink too, not just canvas font metrics or
     // equal baselines. Ignore faint antialias fringes (15 RGB levels/channel).
-    const raster = await row.screenshot({ animations: 'disabled', scale: 'css' });
+    const raster = await metadataRow.screenshot({ animations: 'disabled', scale: 'css' });
     const ink = await page.evaluate(async ({ image, geometry }) => {
       const img = new Image(); img.src = image; await img.decode();
       const canvas = document.createElement('canvas');
@@ -105,14 +108,16 @@ test('M3 compact current session has centered title and metadata', async () => {
     await page.getByRole('button', { name: 'Cancel rename', exact: true }).click();
     // The deterministic Electron fixture does not persist renames. Stress the
     // real rendered title node after verifying the actual rename action.
-    await row.locator('.session-preview-title').evaluate(el => { el.textContent = 'A deliberately long session title to verify compact truncation preserves metadata'; });
+    const metadataTitle = metadataRow.locator('.session-preview-title');
+    await metadataTitle.evaluate(el => { el.textContent = 'Second session with a deliberately long title to verify compact truncation preserves metadata'; });
     await page.mouse.move(1000, 800);
-    await expect(row.locator('.session-preview-title')).toContainText('A deliberately long');
-    expect(await row.evaluate(el => {
+    await expect(metadataTitle).toContainText('a deliberately long');
+    expect(await metadataRow.evaluate(el => {
       const title = el.querySelector<HTMLElement>('.session-preview-title')!;
       const small = el.querySelector<HTMLElement>('small')!;
       return { truncates: title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis', metadataFits: small.getBoundingClientRect().right <= el.getBoundingClientRect().right, height: el.getBoundingClientRect().height };
     })).toEqual({ truncates: true, metadataFits: true, height: 26 });
+    await metadataTitle.evaluate(el => { el.textContent = 'Second session'; });
     await page.getByRole('button', { name: 'Second session 1 message · 1y ago', exact: true }).click();
     await expect(page.locator('.session-row--current')).toContainText('Second session');
     // Probe the cascade on the same real preview row: outside Compact sessions,

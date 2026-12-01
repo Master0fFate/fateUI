@@ -105,6 +105,7 @@ export class FakePiRuntimeService {
   private conversationBranchesEnabled = false;
   private activeConversationBranchId = 'e2e-path-current';
   private readonly sessionPermissions = new Map<string, PermissionLevel>();
+  private permissionGeneration = 0;
   private readonly intelligentMessages = new Map<string, RuntimeState['messages']>();
   private createdSessionSequence = 0;
   private permissionKey(sessionId: string): string { return `${this.project?.path ?? ''}\0${sessionId}`; }
@@ -449,7 +450,16 @@ export class FakePiRuntimeService {
   async setModel(): Promise<RuntimeState> { return this.getState(); }
   setThinkingLevel(_level: ThinkingLevel): RuntimeState { return this.getState(); }
   setHyp3rc0d3(enabled: boolean): RuntimeState { this.hyp3rc0d3 = enabled; this.emitState(); return this.getState(); }
-  async setPermissionLevel(level: PermissionLevel): Promise<RuntimeState> { const key = this.permissionKey(this.activeSession); this.permissionLevel = level; this.sessionPermissions.set(key, level); this.emitState(); return this.getState(); }
+  getPermissionGeneration(): number { return this.permissionGeneration; }
+  async setPermissionLevel(level: PermissionLevel, beforeSave?: (storedLevel: PermissionLevel) => void): Promise<RuntimeState> {
+    const key = this.permissionKey(this.activeSession);
+    beforeSave?.(this.sessionPermissions.get(key) ?? 'edit');
+    this.sessionPermissions.set(key, level);
+    this.permissionGeneration += 1;
+    this.permissionLevel = level;
+    this.emitState();
+    return this.getState();
+  }
   async mutateQueuedMessage(input: QueueMutationInput): Promise<QueueMutationResult> {
     const target = this.queuedMessages.find((item) => item.id === input.id);
     if (!target) throw new Error('That queued message is no longer waiting.');

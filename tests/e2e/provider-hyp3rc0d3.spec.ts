@@ -351,9 +351,42 @@ async function readySynthetic(page: Page, model = 'plain'): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.status)), READY).toBe('ready');
   await page.evaluate(async ({ provider, id }) => {
     await window.piDesktop.setModel(provider, id);
-    await window.piDesktop.setPermissionLevel('full-access');
     await window.piDesktop.setHyp3rc0d3(true);
   }, { provider: PROVIDER, id: model });
+}
+
+async function approveFixtureEdits(application: ElectronApplication, page: Page, project: string): Promise<void> {
+  const state = await page.evaluate(() => window.piDesktop.getRuntimeState());
+  expect(state).toMatchObject({ project: { path: project, trusted: true }, permissionLevel: 'read-only' });
+  expect(state.sessionId).toBeTruthy();
+  const detail = `Edit files can change files in the project.\n\nProject: ${project}\nSession: ${state.sessionId}\nCurrent: read-only\nRequested: edit`;
+  const approval = await application.evaluateHandle(({ dialog }, expectedDetail) => {
+    const original = dialog.showMessageBox;
+    let approved = false;
+    dialog.showMessageBox = async (_owner: Electron.BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => {
+      dialog.showMessageBox = original;
+      if (options?.title !== 'Increase session permissions' || options.message !== 'Allow Edit files for this session?'
+        || options.detail !== expectedDetail || options.type !== 'warning' || options.defaultId !== 0 || options.cancelId !== 0
+        || options.noLink !== true || JSON.stringify(options.buttons) !== '["Cancel","Allow"]') {
+        throw new Error('Unexpected native dialog while approving edits for the fixture session');
+      }
+      approved = true;
+      return { response: 1, checkboxChecked: false };
+    };
+    return () => {
+      dialog.showMessageBox = original;
+      return approved;
+    };
+  }, detail);
+  let approved: boolean;
+  try {
+    const updated = await page.evaluate(() => window.piDesktop.setPermissionLevel('edit'));
+    expect(updated).toMatchObject({ sessionId: state.sessionId, permissionLevel: 'edit' });
+  } finally {
+    try { approved = await approval.evaluate((restore) => restore()); }
+    finally { await approval.dispose(); }
+  }
+  expect(approved, 'Expected native confirmation for fixture edits').toBe(true);
 }
 
 function workflowNode(id: string, task: string, permission: 'read-only' | 'inherit' = 'read-only', tools: string[] = []) {
@@ -519,6 +552,7 @@ test('production workflow descendants join for synthesis and omitted node permis
     application = launched.application;
     const page = launched.page;
     await readySynthetic(page);
+    await approveFixtureEdits(application, page, fixture.project);
     const workflow = await startWorkflow(page, 'nested', [workflowNode('parent', 'e2e:child:delegate:parent'),
       workflowNode('writer', 'e2e:child:write:writer', 'inherit', ['write']), workflowNode('reader', 'e2e:child:hold:reader')], 3);
     await expect.poll(() => application!.evaluate(() => [...((globalThis as SyntheticGlobal).fateE2eSynthetic?.held.keys() ?? [])].sort()), READY).toEqual(['leaf', 'reader']);
@@ -527,7 +561,7 @@ test('production workflow descendants join for synthesis and omitted node permis
     expect(state.subagentWorkflows?.find((item) => item.id === workflow.id)?.status).toBe('running');
     expect(state.messages.some((item) => item.text === `e2e-notified:${workflow.id}`)).toBe(false);
     const nodes = state.agentTeams?.flatMap((team) => team.nodes) ?? [];
-    expect(nodes.find((node) => node.depth === 1 && node.enabledTools.includes('write'))?.permissionLevel).toBe('full-access');
+    expect(nodes.find((node) => node.depth === 1 && node.enabledTools.includes('write'))?.permissionLevel).toBe('edit');
     expect(nodes.filter((node) => node.depth > 0 && !node.enabledTools.includes('write')).every((node) => node.permissionLevel === 'read-only')).toBe(true);
     expect(nodes.map((node) => node.depth)).toEqual(expect.arrayContaining([1, 2, 3]));
     const nestedRecords = (await requestRecords(recordsPath)).filter((record) => record.tag?.startsWith('delegate:'));

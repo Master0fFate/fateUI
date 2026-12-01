@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test';
+import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -18,6 +18,42 @@ async function expectHoverTooltip(page: Page, trigger: Locator, content: string)
     await trigger.hover();
     await expect(tooltip).toBeVisible({ timeout: 2_000 });
   }).toPass({ intervals: [100, 250, 500], timeout: 10_000 });
+}
+
+async function respondToFullAccessConfirmation(application: ElectronApplication, page: Page, choice: 'allow' | 'cancel'): Promise<void> {
+  const state = await page.evaluate(() => window.piDesktop.getRuntimeState());
+  expect(state.project?.trusted).toBe(true);
+  expect(state.sessionId).toBeTruthy();
+  const detail = `Full access can run commands and access files outside the project. It is not sandboxed.\n\nProject: ${state.project?.path}\nSession: ${state.sessionId}\nCurrent: ${state.permissionLevel}\nRequested: full-access`;
+  const restore = await application.evaluateHandle(({ BrowserWindow, dialog }, { detail, choice }) => {
+    const original = dialog.showMessageBox;
+    let matched = false;
+    dialog.showMessageBox = async (owner: Electron.BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => {
+      dialog.showMessageBox = original;
+      if (owner !== BrowserWindow.getAllWindows()[0] || options?.title !== 'Increase session permissions'
+        || options.message !== 'Allow Full access for this session?' || options.detail !== detail || options.type !== 'warning'
+        || options.defaultId !== 0 || options.cancelId !== 0 || options.noLink !== true
+        || JSON.stringify(options.buttons) !== '["Cancel","Allow"]') {
+        throw new Error('Unexpected native session permission confirmation');
+      }
+      matched = true;
+      return { response: choice === 'allow' ? 1 : 0, checkboxChecked: false };
+    };
+    return () => {
+      dialog.showMessageBox = original;
+      return matched;
+    };
+  }, { detail, choice });
+  let matched: boolean;
+  try {
+    const permissionDialog = page.getByRole('dialog', { name: 'Permission level' });
+    await permissionDialog.getByRole('button', { name: 'Full access', exact: true }).click();
+    await expect(permissionDialog).toHaveCount(0);
+  } finally {
+    try { matched = await restore.evaluate((cleanup) => cleanup()); }
+    finally { await restore.dispose(); }
+  }
+  expect(matched, 'Expected native Full access confirmation').toBe(true);
 }
 
 async function openInspectorView(page: Page, destination: 'Work' | 'Run' | 'System', view: string | RegExp): Promise<void> {
@@ -824,12 +860,10 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await page.getByRole('button', { name: 'Read only' }).click();
     await expect(page.getByRole('button', { name: 'Permission level: Read only' })).toBeVisible();
     await page.getByRole('button', { name: 'Permission level: Read only' }).click();
-    await page.getByRole('button', { name: 'Full access' }).click();
-    await expect(page.getByText('Enable Full access?')).toBeVisible();
-    await page.getByRole('dialog', { name: 'Permission level' }).getByRole('button', { name: 'Cancel', exact: true }).click();
+    await respondToFullAccessConfirmation(application, page, 'cancel');
     await expect(page.getByRole('button', { name: 'Permission level: Read only' })).toBeVisible();
-    await page.getByRole('button', { name: 'Full access', exact: true }).click();
-    await page.getByRole('button', { name: 'Enable full access' }).click();
+    await page.getByRole('button', { name: 'Permission level: Read only' }).click();
+    await respondToFullAccessConfirmation(application, page, 'allow');
     await expect(page.getByRole('button', { name: 'Permission level: Full access' })).toBeVisible();
     await page.getByRole('button', { name: 'Permission level: Full access' }).click();
     await page.getByRole('button', { name: 'Edit files' }).click();
@@ -1709,8 +1743,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await expect(page.getByRole('button', { name: 'Change worktree. Current branch: main' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Permission level: Edit files' }).click();
-    await page.getByRole('button', { name: 'Full access' }).click();
-    await page.getByRole('button', { name: 'Enable full access' }).click();
+    await respondToFullAccessConfirmation(application, page, 'allow');
     await expect(page.getByRole('button', { name: 'Permission level: Full access' })).toBeVisible();
 
     // Switching worktrees reopens Pi at another folder; make sure the active
