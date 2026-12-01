@@ -747,6 +747,7 @@ describe('first-launch shell', () => {
     let resolveState: ((state: RuntimeState) => void) | undefined;
     let listener: ((events: PiEvent[]) => void) | undefined;
     const statePromise = new Promise<RuntimeState>((resolve) => { resolveState = resolve; });
+    const reportRendererReady = vi.fn(() => expect(useRuntimeStore.getState().messagesById.live?.text).toBe('not lost'));
     const initial: RuntimeState = {
       status: 'ready', project: { path: '/project', name: 'project', trusted: true }, sessionId: 's1', sessionFile: null,
       streaming: true, model: null, models: [], thinkingLevel: 'medium', messages: [], commands: [], error: null,
@@ -756,13 +757,16 @@ describe('first-launch shell', () => {
       value: {
         getRuntimeState: vi.fn(() => statePromise),
         onEvents: vi.fn((next: (events: PiEvent[]) => void) => { listener = next; return () => undefined; }),
+        reportRendererReady,
       } as unknown as PiDesktopApi,
     });
 
     render(<App />);
     act(() => listener?.([{ type: 'assistant.text', messageId: 'live', delta: 'not lost', timestamp: 1 }]));
+    expect(reportRendererReady).not.toHaveBeenCalled();
     await act(async () => { resolveState?.(initial); await statePromise; });
     await waitFor(() => expect(useRuntimeStore.getState().messagesById.live?.text).toBe('not lost'));
+    expect(reportRendererReady).toHaveBeenCalledOnce();
   });
 
   it('replays only events newer than the hydration watermark', async () => {
@@ -813,17 +817,20 @@ describe('first-launch shell', () => {
     let rejectState: ((error: Error) => void) | undefined;
     let listener: ((events: PiEvent[]) => void) | undefined;
     const statePromise = new Promise<RuntimeState>((_resolve, reject) => { rejectState = reject; });
+    const reportRendererReady = vi.fn();
     Object.defineProperty(window, 'piDesktop', {
       configurable: true,
       value: {
         getRuntimeState: vi.fn(() => statePromise),
         onEvents: vi.fn((next: (events: PiEvent[]) => void) => { listener = next; return () => undefined; }),
+        reportRendererReady,
       } as unknown as PiDesktopApi,
     });
 
     render(<App />);
     await act(async () => { rejectState?.(new Error('hydrate failed')); await statePromise.catch(() => undefined); });
     expect(await screen.findByRole('alert')).toHaveTextContent('hydrate failed');
+    expect(reportRendererReady).not.toHaveBeenCalled();
     act(() => listener?.([{ type: 'assistant.text', messageId: 'after-failure', delta: 'still bounded', timestamp: 2, cursor: 2 }]));
     expect(useRuntimeStore.getState().messagesById['after-failure']?.text).toBe('still bounded');
   });

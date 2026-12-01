@@ -11,7 +11,7 @@ const token = `fc1_${'a'.repeat(43)}`;
 beforeEach(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'profile-editor-')); await fs.chmod(root, 0o700);
   credential = path.join(root, 'credential.json'); file = path.join(root, 'profiles.json'); await fs.writeFile(credential, token, { mode: 0o600 }); });
 afterEach(async () => { await fs.rm(root, { recursive: true, force: true }); });
-const fields = () => ({ label: 'Linux host', hostId: randomUUID(), sshAlias: 'fate-fixture', remotePort: 47119,
+const fields = () => ({ label: 'Linux host', hostId: randomUUID(), sshAlias: 'fate-fixture', remotePort: 47119, tlsFingerprint: 'a'.repeat(64),
   workspaceId: randomUUID(), workspaceGeneration: 1, trust: true });
 
 describe('main-owned SSH profile editor', () => {
@@ -26,6 +26,33 @@ describe('main-owned SSH profile editor', () => {
     expect(await (await ConnectionProfileStore.fromFile(file)).credential(result.id)).toBe(token);
     expect(await fs.readFile(credential, 'utf8')).toBe(token);
     await expect(editor.save(7, () => true, { ...fields(), ...picked })).rejects.toThrow();
+    const second = await editor.pick(7, () => true);
+    const other = await editor.save(7, () => true, { ...fields(), ...second });
+    const replacement = await editor.pick(7, () => true);
+    const updated = await editor.save(7, () => true, { ...fields(), tlsFingerprint: 'b'.repeat(64), ...replacement, replaceProfileId: result.id });
+    expect(updated.id).not.toBe(result.id);
+    expect(store.resolve(updated.id)).toMatchObject({ tlsFingerprint: 'b'.repeat(64) });
+    await editor.delete(updated.id, () => true);
+    expect(store.list()).toEqual([other]);
+    expect(await store.credential(other.id)).toBe(token);
+    expect(await fs.readFile(credential, 'utf8')).toBe(token);
+  });
+  it('replaces and deletes legacy direct profiles without changing their credentials', async () => {
+    const direct = Array.from({ length: 16 }, () => ({ id: randomUUID(), label: 'Legacy host', hostId: randomUUID(),
+      approved: true as const, baseUrl: 'http://127.0.0.1:47119', credentialRef: credential }));
+    await fs.writeFile(file, JSON.stringify({ version: 1, profiles: direct }), { mode: 0o600 });
+    const store = await ConnectionProfileStore.fromFile(file);
+    const editor = new ConnectionProfileEditor(store, file, async () => credential);
+    const picked = await editor.pick(7, () => true);
+    const updated = await editor.save(7, () => true, { ...fields(), ...picked, replaceProfileId: direct[0]!.id });
+    expect(store.list()).toHaveLength(16);
+    expect(store.resolve(updated.id)).toMatchObject({ transport: 'ssh' });
+    expect(() => store.resolve(direct[0]!.id)).toThrow();
+    await editor.delete(direct[1]!.id, () => true);
+    expect(store.list()).toHaveLength(15);
+    expect((await ConnectionProfileStore.fromFile(file)).list()).toEqual(store.list());
+    expect(await fs.readFile(credential, 'utf8')).toBe(token);
+    expect(await fs.readFile(file, 'utf8')).not.toContain(token);
   });
   it('fences the original document while its native picker is open', async () => {
     let live = true;

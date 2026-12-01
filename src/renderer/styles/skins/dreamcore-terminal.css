@@ -54,7 +54,7 @@
 :root[data-skin="dreamcore"] .sidebar-toolbar-action > button { width: auto; min-width: 44px; height: 26px; padding: 0 3px; border-radius: 0; background: transparent; }
 :root[data-skin="dreamcore"] :is(.folder-header, .session-row, .session-open, .folder-preview-row, .change-row, .resource-type-row, .resource-result-row, .automation-row) { border-radius: 0; box-shadow: none; }
 :root[data-skin="dreamcore"] .session-row { border: 0; border-left: 1px solid transparent; background: transparent; }
-:root[data-skin="dreamcore"] .session-row[data-current="true"] { border-left-color: var(--theme-accent); }
+:root[data-skin="dreamcore"] .session-row.session-row--current { border-left: 3px solid var(--theme-text); background: var(--theme-current-session); }
 :root[data-skin="dreamcore"] .session-open { padding: 7px 8px 26px; }
 :root[data-skin="dreamcore"] .folder-open { font-family: var(--font-code); }
 :root[data-skin="dreamcore"] .inspector-primary-trigger { justify-content: flex-start; padding-inline: 8px; }

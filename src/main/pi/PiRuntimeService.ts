@@ -145,7 +145,7 @@ import { createMonitorDashboardTool, MONITOR_DASHBOARD_TOOL_NAME } from './monit
 import { createChatWatchTool, type ChatWatchInput, type ChatWatchStarter } from './monitor/ChatWatchTool';
 import type { MonitorDashboard, MonitorReadInput } from '../../shared/contracts/monitorDashboard';
 import { agentSessionPermission, bindAgentSessionPreset, filterAgentSessionTools, getAgentSessionPreset, presetPermission, readAgentSessionPreset, validateAgentSkills } from '../agents/AgentSessionPreset';
-import { AGENT_HOME_TOOL_NAMES, createRunInProjectTool, type AgentMessage, type AgentRunHandle, type AgentRunOutcome, type AgentRunStarter, type AgentRunTarget } from '../agents/AgentRunTool';
+import { AGENT_HOME_TOOL_NAMES, createRunInProjectTool, type AgentMessage, type AgentRunHandle, type AgentRunOutcome, type AgentRunPermissionCommit, type AgentRunStarter, type AgentRunTarget, type LocalChatIntent } from '../agents/AgentRunTool';
 import { createCapabilitiesTool, type CapabilityState } from '../agents/AgentCapabilities';
 import type { AgentGooglePolicy } from '../agents/AgentsService';
 import type { GoogleWriteControlInput, GoogleWriteControlResult } from '../../shared/contracts/google';
@@ -1447,6 +1447,7 @@ export class PiRuntimeService {
     current: () => boolean;
     phase: 'starting' | 'initial-message' | 'bound';
     registration: 'idle' | 'pending' | 'registered';
+    approveProjectRun?: LocalChatIntent['approveProjectRun'];
   }>();
   private computerUse: ComputerUsePort | null = null;
   private agentRunStarter: AgentRunStarter | null = null;
@@ -1515,7 +1516,7 @@ export class PiRuntimeService {
     const turn = slot && this.chatWatchTurns.get(slot);
     const starter = this.chatWatchStarter;
     if (!starter) throw new Error('CI watching is unavailable in this session.');
-    if (turn?.phase !== 'bound') throw new Error('A watch can only start from a direct prompt in an idle, trusted local desktop chat.');
+    if (turn?.phase !== 'bound' || this.project?.agentId) throw new Error('A watch can only start from a direct prompt in an idle, trusted local desktop chat.');
     if (!turn.current() || signal?.aborted) throw new Error('The watch request is no longer current.');
     if (turn.registration === 'pending') throw new Error('A watch registration is already in progress for this prompt.');
     if (turn.registration === 'registered') throw new Error('Only one watch can be registered per direct prompt.');
@@ -2324,18 +2325,12 @@ export class PiRuntimeService {
   }
 
   async optimizePrompt(text: string, advanced = false): Promise<PromptOptimizationResult> {
-    const session = this.requireSession();
-    const slot = this.selectedSlot!;
-    if (!this.modelRuntime || !session.model) {
-      throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'The selected session model is unavailable. Reconnect and try again.', retryable: true });
-    }
-    if (session.isStreaming || this.promptOptimizationActive) {
+    if (this.promptOptimizationActive) {
       throw new PiDesktopError({ code: 'RUN_ACTIVE', message: 'Wait for the active Pi operation to finish before improving the prompt.', retryable: true });
     }
-    const model = slot.pendingModel?.model ?? session.model;
-    // Basic rewriting stays at off, or low when the model cannot disable reasoning.
-    const reasoning = advanced ? slot.pendingThinkingLevel?.level ?? session.thinkingLevel : basicPromptOptimizerReasoning(model);
-    const modelRuntime = this.modelRuntime;
+    const sessionId = this.selectedSessionId;
+    const initialization = this.initialization;
+    const selectionGeneration = this.coldSelectionGeneration;
     const controller = new AbortController();
     this.promptOptimizationAbort = controller;
     const signal = controller.signal;
@@ -2358,6 +2353,21 @@ export class PiRuntimeService {
     };
     this.promptOptimizationActive = true;
     try {
+      await this.materializeColdSession();
+      throwIfAborted();
+      if (initialization !== this.initialization || selectionGeneration !== this.coldSelectionGeneration || sessionId !== this.selectedSessionId) throw this.replacementSuperseded();
+      if (!sessionId) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Open a session before improving a prompt.', retryable: true });
+      const session = this.requireSession();
+      const slot = this.selectedSlot!;
+      if (!this.modelRuntime || !session.model) {
+        throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'The selected session model is unavailable. Reconnect and try again.', retryable: true });
+      }
+      if (session.isStreaming) {
+        throw new PiDesktopError({ code: 'RUN_ACTIVE', message: 'Wait for the active Pi operation to finish before improving the prompt.', retryable: true });
+      }
+      const model = slot.pendingModel?.model ?? session.model;
+      const reasoning = advanced ? slot.pendingThinkingLevel?.level ?? session.thinkingLevel : basicPromptOptimizerReasoning(model);
+      const modelRuntime = this.modelRuntime;
       // Advanced mode first explores the project read-only, then grounds the
       // rewrite in the verified brief. A research failure degrades to the
       // standard rewrite instead of failing the whole request.
@@ -2395,8 +2405,10 @@ export class PiRuntimeService {
       throwIfAborted();
       return { text: optimized };
     } finally {
-      this.promptOptimizationActive = false;
-      if (this.promptOptimizationAbort === controller) this.promptOptimizationAbort = null;
+      if (this.promptOptimizationAbort === controller) {
+        this.promptOptimizationActive = false;
+        this.promptOptimizationAbort = null;
+      }
     }
   }
 
@@ -2490,7 +2502,7 @@ export class PiRuntimeService {
   }
 
   async prompt(input: PromptInput, skipCommandExpansion = false, preparedPrompt = false, replayedMessage?: QueuedMessageRecord,
-    assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: () => boolean): Promise<PromptAcceptance> {
+    assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent): Promise<PromptAcceptance> {
     const sessionId = this.selectedSessionId;
     const release = sessionId ? this.holdMonitorPrompt(sessionId) : undefined;
     try { return await this.promptSelected(input, skipCommandExpansion, preparedPrompt, replayedMessage, assertAdmission, localGoogleIntent, localChatWatch); }
@@ -2507,7 +2519,7 @@ export class PiRuntimeService {
   }
 
   private async promptSelected(input: PromptInput, skipCommandExpansion: boolean, preparedPrompt: boolean, replayedMessage: QueuedMessageRecord | undefined,
-    assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: () => boolean): Promise<PromptAcceptance> {
+    assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent): Promise<PromptAcceptance> {
     if (this.hostStopping) throw new Error('The core is shutting down; prompts are closed.');
     const direct = !skipCommandExpansion && !preparedPrompt && !replayedMessage;
     const googleCommand = direct && this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server'
@@ -2531,7 +2543,7 @@ export class PiRuntimeService {
     if (this.status === 'auth-required') throw new PiDesktopError(this.stateError ?? authRequiredError());
     const sessionId = this.selectedSessionId;
     const hyp3rc0d3 = sessionId && !replayedMessage && HYP3RC0D3_KEYWORD.test(input.text) ? prepareHyp3rc0d3Session(sessionId) : null;
-    const chatWatch = this.chatWatchStarter && this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server'
+    const chatWatch = (this.chatWatchStarter || localChatWatch?.approveProjectRun) && this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server'
       && direct && !assertAdmission && input.behavior === 'prompt' && localChatWatch?.() ? localChatWatch : undefined;
     const selectionGeneration = this.coldSelectionGeneration;
     const foregroundRevision = this.googleForegroundRevision();
@@ -2561,7 +2573,8 @@ export class PiRuntimeService {
       ...(workflowIntent && localGoogleIntent?.() && selectionGeneration === this.coldSelectionGeneration && this.selectedSessionId === sessionId
         && foregroundRevision === this.googleForegroundRevision() ? { localGoogleWorkflow: workflowIntent, localGoogleIntent } : {}),
       ...(chatWatch && !this.sessionHasActiveWork(this.selectedSlot!.runtime.session) && this.selectedSlot!.activeRunId === null
-        ? { chatWatch: () => chatWatch() && this.coldSelectionGeneration === selectionGeneration } : {}),
+        ? { chatWatch: Object.assign(() => chatWatch() && this.coldSelectionGeneration === selectionGeneration,
+          chatWatch.approveProjectRun ? { approveProjectRun: chatWatch.approveProjectRun } : {}) } : {}),
     });
   }
 
@@ -2618,7 +2631,7 @@ export class PiRuntimeService {
 
   private async promptSlot(slot: RuntimeSlot, input: PromptInput, skipCommandExpansion: boolean, preparedPrompt: boolean, replayedMessage: QueuedMessageRecord | undefined,
     options: { assertAdmission?: () => void; pinned?: boolean; hyp3rc0d3?: ReturnType<typeof prepareHyp3rc0d3Session> | null;
-      chatWatch?: () => boolean; googleInteractiveSelection?: number; foregroundRevision?: string;
+      chatWatch?: LocalChatIntent; googleInteractiveSelection?: number; foregroundRevision?: string;
       googleWorkflow?: GoogleWorkflowAuthorization; googleGoalId?: string; localGoogleWorkflow?: GoogleWorkflowAuthorization; localGoogleIntent?: () => boolean }): Promise<PromptAcceptance> {
     if (this.hostStopping) throw new Error('The core is shutting down; prompts are closed.');
     const session = slot.runtime.session;
@@ -2993,7 +3006,9 @@ export class PiRuntimeService {
             if (goalWorkflow && startsRun && !queuedRecord && !streamingWhenRequested && slot.sessionTurnPhase === 'idle') {
               slot.googleWorkflowTurn = { authorization: goalWorkflow, runId, ...(goalId ? { goalId } : {}), text: promptText, bound: false };
             }
-            if (options.chatWatch?.() && watchProject?.trusted && !watchProject.agentId && !agentPreset && watchStarter
+            if (options.chatWatch?.() && watchProject?.trusted
+              && ((!watchProject.agentId && !agentPreset && watchStarter)
+                || (watchProject.agentId && agentPreset?.agentId === watchProject.agentId && !agentPreset.runId && options.chatWatch.approveProjectRun))
               && !queuedRecord && !promptStartsWithCommand && slot.sessionTurnPhase === 'idle' && startsRun && !streamingWhenRequested) {
               const controller = new AbortController();
               const current = (): boolean => {
@@ -3003,7 +3018,8 @@ export class PiRuntimeService {
                   || this.goalMax.hasRunnableGoal(session.sessionId)) return false;
                 try { this.assertPermissionAdmission(slot); return true; } catch { return false; }
               };
-              this.chatWatchTurns.set(slot, { runId, workspaceRoot: watchProject.path, controller, current, phase: 'starting', registration: 'idle' });
+              this.chatWatchTurns.set(slot, { runId, workspaceRoot: watchProject.path, controller, current, phase: 'starting', registration: 'idle',
+                ...(agentPreset && options.chatWatch.approveProjectRun ? { approveProjectRun: options.chatWatch.approveProjectRun } : {}) });
             }
             if (queuedRecord && !slot.acknowledgedQueueIds.has(queuedRecord.id)) {
               // The old stream ended in an SDK hook. Keep the reservation and
@@ -3349,18 +3365,22 @@ export class PiRuntimeService {
     return this.getState(false);
   }
 
-  async setPermissionLevel(level: PermissionLevel): Promise<RuntimeState> {
+  getPermissionGeneration(): number { return this.sessionPermissions.generation; }
+
+  getSelectionGeneration(): number { return this.coldSelectionGeneration; }
+
+  async setPermissionLevel(level: PermissionLevel, beforeSave?: (storedLevel: PermissionLevel) => void): Promise<RuntimeState> {
     if (this.hostStopping) throw new Error('The core is shutting down; permission changes are closed.');
     // Reserve ownership before any synchronous state event can reenter shutdown.
     // Keep immediate reduction fencing; do not defer the transaction to a microtask.
     let settled!: () => void;
     const pending = new Promise<void>((resolve) => { settled = resolve; });
     this.pendingPermissionChanges.add(pending);
-    try { return await this.setPermissionLevelOwned(level); }
+    try { return await this.setPermissionLevelOwned(level, beforeSave); }
     finally { this.pendingPermissionChanges.delete(pending); settled(); }
   }
 
-  private async setPermissionLevelOwned(level: PermissionLevel): Promise<RuntimeState> {
+  private async setPermissionLevelOwned(level: PermissionLevel, beforeSave?: (storedLevel: PermissionLevel) => void): Promise<RuntimeState> {
     if (this.sdkCompatibilityFailure) throw new PiDesktopError(this.sdkCompatibilityFailure);
     const project = this.project;
     if (!project?.trusted) throw new PiDesktopError({ code: 'PROJECT_NOT_TRUSTED', message: 'Open and trust a project before changing permissions.', retryable: true });
@@ -3398,6 +3418,7 @@ export class PiRuntimeService {
       else target.permissionLevel = level;
     };
     let previousToolNames: string[] | null = null;
+    let validationFailed = false;
     try {
       // A reduction fences tools and descendants immediately, even if saving
       // fails. It cannot retroactively sandbox an already running shell.
@@ -3411,7 +3432,20 @@ export class PiRuntimeService {
         session.setActiveToolsByName(filterAgentSessionTools(session, activeToolsForPermission(previousToolNames, level)));
       }
       if (!ownsSession()) throw this.replacementSuperseded();
-      await this.sessionPermissions.set(project.path, sessionId, level);
+      await this.sessionPermissions.set(project.path, sessionId, level, (stored) => {
+        try {
+          if (!ownsSession()) throw this.replacementSuperseded();
+          if (this.resolveHealthyPermission(undefined, level) !== level) throw new Error('The requested permission exceeds the host permission ceiling.');
+          if (beforeSave) {
+            const effective = this.resolveHealthyPermission(stored);
+            const preset = cold ? readAgentSessionPreset({ getEntries: () => cold.snapshot.entries }) : undefined;
+            beforeSave(preset?.runId ? presetPermission(preset, effective) : session ? agentSessionPermission(session, effective) : effective);
+          }
+        } catch (error) {
+          validationFailed = true;
+          throw error;
+        }
+      });
       this.sessionPermissions.assertHealthy();
       if (!ownsSession()) throw this.replacementSuperseded();
       // No SDK tool activation remains after persistence. Publish the effective
@@ -3430,8 +3464,9 @@ export class PiRuntimeService {
       // staged names. Even if SDK cleanup also throws, old authority and the
       // error fence remain, and an SDK staging failure never touched storage.
       if (previousToolNames && session) {
-        try { session.setActiveToolsByName(previousToolNames); } catch { /* Keep the execution fence below. */ }
+        try { session.setActiveToolsByName(previousToolNames); } catch { validationFailed = false; }
       }
+      if (validationFailed) throw error;
       target.permissionError = normalizeError(new Error(`Session permission could not be changed safely. Execution is blocked until permissions are saved successfully: ${error instanceof Error ? error.message : String(error)}`));
       this.emitError(target.permissionError);
       throw new PiDesktopError(target.permissionError);
@@ -3478,7 +3513,10 @@ export class PiRuntimeService {
       try { slot.runtime.session.setActiveToolsByName(filterAgentSessionTools(slot.runtime.session, activeToolsForPermission(slot.runtime.session.getActiveToolNames(), 'read-only'))); } catch { /* Retained handles are fenced above even if SDK tool-name cleanup fails. */ }
       try { this.agentTeams.lowerRootPermission(slot.runtime.session.sessionId, 'read-only'); } catch { /* Keep fencing the other roots. */ }
     }
-    if (this.coldSession) this.coldSession.permissionError = failure;
+    if (this.coldSession) {
+      this.coldSession.permissionError = failure;
+      this.coldSession.permissionLevel = 'read-only';
+    }
     this.emitState();
   }
 
@@ -4102,13 +4140,17 @@ export class PiRuntimeService {
     });
   }
 
-  async startAgentRun(target: AgentRunTarget, assertAdmission: () => void): Promise<AgentRunHandle> {
+  async startAgentRun(target: AgentRunTarget, assertAdmission: () => void, commitPermission: AgentRunPermissionCommit): Promise<AgentRunHandle> {
     if (this.hostStopping) throw new Error('The core is shutting down; Agent runs are closed.');
     if (this.status === 'auth-required') throw new PiDesktopError(this.stateError ?? authRequiredError());
     const project = this.project;
-    if (!project?.trusted) throw new Error('Agent runs need a trusted project.');
+    if (!project?.trusted || project.path !== target.projectPath) throw new Error('Agent runs need the approved trusted project.');
     assertAdmission();
-    await this.sessionPermissions.set(project.path, target.sessionId, target.permission);
+    await commitPermission((validate) => this.sessionPermissions.set(project.path, target.sessionId, target.permission, (current) => {
+      if (this.hostStopping || this.project !== project || !project.trusted) throw this.replacementSuperseded();
+      assertAdmission();
+      validate(current);
+    }));
     if (this.project !== project) throw this.replacementSuperseded();
     const slot = await this.createAdditionalSlot(target.sessionPath, target.sessionId);
     const sessionId = slot.runtime.session.sessionId;
@@ -4266,7 +4308,8 @@ export class PiRuntimeService {
     if (cold?.snapshot.summary.id === sessionId && this.project) {
       const permissionLevel = await this.permissionForColdSession(this.project.path, sessionId);
       if (this.coldSession === cold) {
-        cold.permissionLevel = permissionLevel;
+        const preset = readAgentSessionPreset({ getEntries: () => cold.snapshot.entries });
+        cold.permissionLevel = preset ? presetPermission(preset, permissionLevel) : permissionLevel;
         this.emitState();
       }
       return;
@@ -4515,7 +4558,7 @@ export class PiRuntimeService {
       const pendingThinkingLevel = this.coldPendingThinkingLevels.get(summary.id) ?? null;
       const savedPermission = await this.permissionForColdSession(projectPath, summary.id, () => selectionGeneration === this.coldSelectionGeneration);
       const preset = readAgentSessionPreset({ getEntries: () => snapshot.entries });
-      const permissionLevel = preset?.runId ? presetPermission(preset, savedPermission) : savedPermission;
+      const permissionLevel = preset ? presetPermission(preset, savedPermission) : savedPermission;
       if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath) throw this.replacementSuperseded();
       if (this.sessionWriterTransitions.has(writerKey)) throw this.activeOperationError('opening this saved session');
       const opened = this.findLiveSlot(sessionId);
@@ -5456,10 +5499,7 @@ export class PiRuntimeService {
     }
     let permission: PermissionLevel;
     try {
-      const home = getAgentSessionPreset(session);
-      permission = home && !home.runId
-        ? this.resolveHealthyPermission(home.defaults.permission)
-        : agentSessionPermission(session, await this.permissionForSession(session, ownsSession));
+      permission = agentSessionPermission(session, await this.permissionForSession(session, ownsSession));
     } catch (error) {
       if (!ownsSession()) return;
       slot.permissionError = normalizeError(error);
@@ -7227,7 +7267,24 @@ export class PiRuntimeService {
       if (workflow && (!this.isGoogleWorkflowCurrent(slot, workflow) || scoped && !this.isBoundGoogleWorkflowTurn(slot, workflow))) {
         throw new Error('The delegated Google workflow is no longer authorized.');
       }
-      return this.agentRunStarter({ agentId: preset.agentId, permission: slot.permissionLevel, model: model ? { provider: model.provider, id: model.id } : null,
+      const project = this.project;
+      const session = slot.runtime.session;
+      const generation = slot.sessionGeneration;
+      const permission = slot.permissionLevel;
+      const turn = this.chatWatchTurns.get(slot);
+      const approveProjectRun = turn?.phase === 'bound' && turn.current() && turn.approveProjectRun
+        ? async (target: Parameters<NonNullable<LocalChatIntent['approveProjectRun']>>[0]) => {
+          if (!turn.current() || turn.phase !== 'bound') throw new Error('The initiating Agent chat is no longer current. Open the Agent chat on the host and retry.');
+          const validate = await turn.approveProjectRun!(target);
+          return () => {
+            if (!turn.current() || turn.phase !== 'bound') throw new Error('The initiating Agent chat is no longer current. Open the Agent chat on the host and retry.');
+            validate();
+          };
+        } : undefined;
+      return this.agentRunStarter({ agentId: preset.agentId, permission, model: model ? { provider: model.provider, id: model.id } : null,
+        ...(approveProjectRun ? { approveProjectRun } : {}),
+        isCurrent: () => !this.hostStopping && this.project === project && !slot.disposed && !slot.sessionInvalidated
+          && slot.sessionGeneration === generation && slot.runtime.session === session && slot.permissionLevel === permission,
         ...(workflow ? { googleWorkflow: workflow } : {}) }, input);
     }), ...(google ? createGoogleTools(google, {
       agentFor: (sessionId) => {

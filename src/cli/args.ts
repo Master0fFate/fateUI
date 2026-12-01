@@ -1,9 +1,9 @@
-export type CliMode = 'init' | 'serve' | 'web' | 'provider' | 'auth-code' | 'access-key' | 'doctor' | 'migrate' | 'workflow-review';
+export type CliMode = 'init' | 'serve' | 'web' | 'provider' | 'auth-code' | 'access-key' | 'doctor' | 'migrate' | 'workflow-review' | 'tls';
 export type CliCommand =
   | { readonly mode: 'desktop'; readonly project: string | null; readonly newInstance: boolean }
   | { readonly mode: 'connect'; readonly profile: string }
   | { readonly mode: CliMode; readonly profile: string; readonly verb: string | null; readonly options: Readonly<Record<string, string | true>> };
-const modes = new Set(['init', 'serve', 'web', 'connect', 'provider', 'auth-code', 'access-key', 'doctor', 'migrate', 'workflow-review']);
+const modes = new Set(['init', 'serve', 'web', 'connect', 'provider', 'auth-code', 'access-key', 'doctor', 'migrate', 'workflow-review', 'tls']);
 const profilePattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/u;
 export class CliUsageError extends Error {
   constructor(scope: 'arguments' | 'desktop' = 'arguments') {
@@ -20,6 +20,7 @@ const flags: Record<CliMode | 'desktop' | 'connect', readonly string[]> = {
   'access-key': ['profile', 'workspace', 'out-file', 'client-id'],
   migrate: ['profile', 'desktop', 'backup-root', 'source-version', 'out-file', 'plan-file', 'plan-digest', 'confirm-apply', 'confirm-rollback'],
   'workflow-review': ['profile', 'desktop', 'out-file', 'plan-file', 'plan-digest', 'acknowledge-unknown'],
+  tls: ['profile', 'port'],
 };
 /** Pure parsing. No process, profile, credential or filesystem is touched here. */
 export function parseCliArgs(argv: readonly string[], entry: 'desktop' | 'server' = 'desktop'): CliCommand {
@@ -34,6 +35,10 @@ export function parseCliArgs(argv: readonly string[], entry: 'desktop' | 'server
   if (mode === 'provider' || mode === 'access-key') {
     verb = argv[index++] ?? null;
     if (!(mode === 'provider' ? ['login', 'status', 'cancel'] : ['create', 'revoke']).includes(verb ?? '')) fail();
+  }
+  if (mode === 'tls') {
+    verb = argv[index++] ?? null;
+    if (!['provision', 'rotate'].includes(verb ?? '')) fail();
   }
   if (mode === 'migrate') {
     verb = argv[index] && !argv[index]!.startsWith('--') ? argv[index++]! : 'dry-run';
@@ -71,6 +76,7 @@ export function parseCliArgs(argv: readonly string[], entry: 'desktop' | 'server
   if (!profilePattern.test(profile)) fail();
   if ((mode === 'init' || mode === 'web') && (!options.workspace || options['trust-workspace'] !== true)) fail();
   if (options.port && (!/^[1-9][0-9]{0,4}$/u.test(String(options.port)) || Number(options.port) > 65535)) fail();
+  if (mode === 'tls' && (verb === 'provision' ? !options.port : Boolean(options.port))) fail();
   if (mode === 'init') {
     if (options['state-persistence'] && !['legacy-json', 'native-durable'].includes(String(options['state-persistence']))) fail();
     if (options['max-permission'] && !['read-only', 'edit', 'full-access'].includes(String(options['max-permission']))) fail();

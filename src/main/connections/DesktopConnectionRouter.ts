@@ -25,6 +25,7 @@ export class DesktopConnectionRouter {
   private readonly outcomes: PendingRemoteOutcome[] = [];
   private readonly listeners = new Set<(state: DesktopConnectionState) => void>();
   private connecting = false;
+  private closed = false;
   private connectionError = false;
   private disconnectedState: DesktopConnectionState | null = null;
   private selecting = false;
@@ -57,6 +58,13 @@ export class DesktopConnectionRouter {
       pending: this.outcomes, outcomeStorage: this.options.outcomeStorage === false || !this.options.saveOutcomes ? 'blocked' : 'ready', message: this.isLocal ? 'local' : this.connectionError ? this.connectionMessage : this.connecting ? this.connectionMessage : 'selected' });
   }
   listProfiles() { return this.profiles.list(); }
+  async editProfile<T>(id: string, operation: () => Promise<T>): Promise<T> {
+    if (this.selecting || this.selection.kind === 'remote' && this.selection.profileId === id) {
+      throw new Error('Select another host before changing this profile.');
+    }
+    this.selecting = true;
+    try { return await operation(); } finally { this.selecting = false; }
+  }
   subscribe(listener: (state: DesktopConnectionState) => void): () => void {
     this.listeners.add(listener); return () => { this.listeners.delete(listener); };
   }
@@ -74,7 +82,7 @@ export class DesktopConnectionRouter {
   }
   async select(input: unknown): Promise<DesktopConnectionState> {
     const selection = connectionSelectSchema.parse(input);
-    if (this.localOperations !== 0 || this.selecting) throw new Error('Wait for pending local operations before changing hosts.');
+    if (this.closed || this.localOperations !== 0 || this.selecting) throw new Error('Wait for pending local operations before changing hosts.');
     if (selection.kind === 'remote') this.profiles.resolve(selection.profileId);
     this.selecting = true;
     try {
@@ -97,7 +105,7 @@ export class DesktopConnectionRouter {
   }
   private checkGeneration(input: unknown): number {
     const { generation } = connectionGenerationSchema.parse(input);
-    if (this.selecting || generation !== this.generation || this.selection.kind !== 'remote') throw new Error('Desktop connection selection changed.');
+    if (this.closed || this.selecting || generation !== this.generation || this.selection.kind !== 'remote') throw new Error('Desktop connection selection changed.');
     return generation;
   }
   async connect(input: unknown, trusted: () => boolean): Promise<DesktopConnectionState> {
@@ -112,42 +120,48 @@ export class DesktopConnectionRouter {
     const generation = ++this.generation;
     this.connectionMessage = 'connecting';
     this.connecting = true; this.connectionError = false; this.notify();
-    const live = () => trusted() && !aborter.signal.aborted && !this.selecting && this.generation === generation && this.selection.kind === 'remote'
+    let ownedTunnel: SshTunnel | null = null;
+    const live = () => trusted() && !this.closed && !aborter.signal.aborted && !this.selecting && this.generation === generation && this.selection.kind === 'remote'
       && this.selection.profileId === selection.profileId;
     try {
       await this.stopTunnel();
       if (!live()) return this.state;
       const profile = this.profiles.resolve(selection.profileId);
-      this.connectionMessage = isSshConnectionProfile(profile) ? 'ssh-connecting' : 'connecting'; this.notify();
+      if (!isSshConnectionProfile(profile)) {
+        this.connecting = false; this.connectionError = true; this.connectionMessage = 'direct-profile-unavailable'; return this.state;
+      }
+      if (!profile.tlsFingerprint) {
+        this.connecting = false; this.connectionError = true; this.connectionMessage = 'ssh-service-verification-unavailable'; return this.state;
+      }
+      this.connectionMessage = 'ssh-connecting'; this.notify();
       const credential = await this.profiles.credential(selection.profileId);
       if (!live()) return this.state;
-      let endpointProfile, clientOptions = this.options;
-      if (isSshConnectionProfile(profile)) {
-        const tunnel = new SshTunnel(profile, this.target.tunnelOptions, () => this.tunnelLost(tunnel));
-        this.tunnel = tunnel;
-        const endpoint = await tunnel.open(aborter.signal);
-        if (!live()) { await this.stopTunnel(); return this.state; }
-        endpointProfile = { id: profile.id, label: profile.label, hostId: profile.hostId, approved: true as const,
-          baseUrl: endpoint.baseUrl, credentialRef: profile.credentialRef };
-        clientOptions = { ...this.options, forwardedHost: endpoint.forwardedHost,
-          handshake: { hostId: profile.hostId, workspaceId: profile.workspaceId, workspaceGeneration: profile.workspaceGeneration } };
-        this.connectionMessage = 'connecting'; this.notify();
-      } else endpointProfile = profile;
+      const tunnel = new SshTunnel({ ...profile, tlsFingerprint: profile.tlsFingerprint }, this.target.tunnelOptions, () => this.tunnelLost(tunnel));
+      this.tunnel = tunnel; ownedTunnel = tunnel;
+      const endpoint = await tunnel.open(aborter.signal);
+      if (!live()) { await this.stopTunnel(ownedTunnel); return this.state; }
+      const endpointProfile = { id: profile.id, label: profile.label, hostId: profile.hostId, approved: true as const,
+        baseUrl: endpoint.baseUrl, credentialRef: profile.credentialRef };
+      const clientOptions = { ...this.options, forwardedHost: endpoint.forwardedHost, tlsFingerprint: profile.tlsFingerprint,
+        handshake: { hostId: profile.hostId, workspaceId: profile.workspaceId, workspaceGeneration: profile.workspaceGeneration } };
+      this.connectionMessage = 'connecting'; this.notify();
       const client = new RemoteCoreClient(endpointProfile, credential, generation,
-        () => { if (this.client === client) this.notify(); }, this.outcomes, clientOptions);
+        () => { if (this.client === client) this.notify(); }, this.outcomes, clientOptions,
+        () => this.remoteLost(client, tunnel, generation));
       this.client = client;
       await client.connect(live);
-      if (!live()) { client.close(); if (this.client === client) this.client = null; await this.stopTunnel(); }
-      else if (['error', 'incompatible', 'disconnected'].includes(client.state.status)) await this.stopTunnel();
+      if (!live()) { client.close(); if (this.client === client) this.client = null; if (ownedTunnel) await this.stopTunnel(ownedTunnel); }
+      else if (ownedTunnel && ['error', 'incompatible', 'disconnected'].includes(client.state.status)) await this.stopTunnel(ownedTunnel);
     } catch (error) {
-      try { await this.stopTunnel(); }
+      try { if (ownedTunnel) await this.stopTunnel(ownedTunnel); }
       catch { if (live()) { this.client?.close(); this.client = null; this.connectionError = true; this.connectionMessage = 'ssh-stop-pending'; } }
       if (live()) {
         this.connectionError = true;
         if (this.connectionMessage !== 'ssh-stop-pending') this.connectionMessage = error instanceof SshTunnelError
           ? error.code === 'host-verification-required' ? 'ssh-host-verification-required'
             : error.code === 'authentication-failed' ? 'ssh-authentication-failed'
-              : error.code === 'port-collision' ? 'ssh-port-collision' : error.code === 'ssh-unavailable' ? 'ssh-unavailable' : 'connection-failed'
+              : error.code === 'port-collision' ? 'ssh-port-collision' : error.code === 'ssh-unavailable' ? 'ssh-unavailable'
+                : error.code === 'unsupported-config' ? 'ssh-unsupported-config' : error.code === 'config-unavailable' ? 'ssh-config-unavailable' : 'connection-failed'
           : 'connection-failed';
       }
     } finally { if (this.generation === generation) { this.connecting = false; this.notify(); } }
@@ -196,12 +210,28 @@ export class DesktopConnectionRouter {
     return (!trusted() || this.client !== client || this.generation !== scope.generation || this.isLocal)
       && result.status !== 'not-started' ? { ...result, status: 'outcome_unknown' } : result;
   }
-  private stopTunnel(): Promise<void> {
+  private stopTunnel(expected?: SshTunnel): Promise<void> {
+    if (expected && this.tunnel !== expected) return Promise.resolve();
     if (this.tunnelStop) return this.tunnelStop;
     const tunnel = this.tunnel;
     if (!tunnel) return Promise.resolve();
     return this.tunnelStop = tunnel.close().then(() => { if (this.tunnel === tunnel) this.tunnel = null; })
       .finally(() => { this.tunnelStop = null; });
+  }
+  private remoteLost(client: RemoteCoreClient, tunnel: SshTunnel, generation: number): void {
+    if (this.client !== client || this.tunnel !== tunnel || this.generation !== generation) return;
+    const previous = client.state;
+    this.attempt?.abort(); this.attempt = null; client.close(); this.client = null; this.generation++;
+    this.connecting = false; this.connectionError = false;
+    this.disconnectedState = { ...previous, generation: this.generation, scope: null, status: 'disconnected',
+      controlGeneration: null, permissionLevel: null, message: 'ssh-stop-pending' };
+    const disconnectedGeneration = this.generation;
+    void this.stopTunnel(tunnel).then(() => {
+      if (this.generation === disconnectedGeneration && this.disconnectedState) { this.disconnectedState.message = 'disconnected'; this.notify(); }
+    }, () => {
+      if (this.generation === disconnectedGeneration && this.disconnectedState) { this.disconnectedState.status = 'error'; this.notify(); }
+    });
+    this.notify();
   }
   private tunnelLost(tunnel: SshTunnel): void {
     if (this.tunnel !== tunnel) return;
@@ -213,7 +243,17 @@ export class DesktopConnectionRouter {
       controlGeneration: null, permissionLevel: null, message: 'disconnected' };
     this.notify();
   }
+  async closeForShutdown(): Promise<void> {
+    try { await this.close(); }
+    catch (error) {
+      const tunnel = this.tunnel;
+      if (!tunnel) throw error;
+      await tunnel.waitForExit();
+      await this.close();
+    }
+  }
   close(): Promise<void> {
+    this.closed = true;
     this.attempt?.abort(); this.attempt = null; this.generation++;
     this.client?.close(); this.client = null; this.listeners.clear();
     return this.stopTunnel();

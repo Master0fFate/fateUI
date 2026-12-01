@@ -14,12 +14,13 @@ const reference = z.string().refine((value) => path.isAbsolute(value) && path.no
 export const approvedConnectionProfileSchema = connectionProfileSchema.extend({ approved: z.literal(true),
   baseUrl: origin, credentialRef: reference }).strict();
 export const approvedSshConnectionProfileSchema = sshConnectionProfileSchema.extend({ credentialRef: reference }).strict();
-export type ApprovedSshConnectionProfile = z.infer<typeof approvedSshConnectionProfileSchema>;
+const storedSshConnectionProfileSchema = approvedSshConnectionProfileSchema.extend({ tlsFingerprint: approvedSshConnectionProfileSchema.shape.tlsFingerprint.optional() });
+export type ApprovedSshConnectionProfile = z.infer<typeof storedSshConnectionProfileSchema>;
 export type StoredConnectionProfile = ApprovedConnectionProfile | ApprovedSshConnectionProfile;
 export function isSshConnectionProfile(profile: StoredConnectionProfile): profile is ApprovedSshConnectionProfile {
   return 'transport' in profile && profile.transport === 'ssh';
 }
-const storeSchema = z.object({ version: z.literal(1), profiles: z.array(z.union([approvedConnectionProfileSchema, approvedSshConnectionProfileSchema])).max(16) }).strict()
+const storeSchema = z.object({ version: z.literal(1), profiles: z.array(z.union([approvedConnectionProfileSchema, storedSshConnectionProfileSchema])).max(16) }).strict()
   .refine(({ profiles }) => new Set(profiles.map((profile) => profile.id)).size === profiles.length);
 export type ApprovedConnectionProfile = z.infer<typeof approvedConnectionProfileSchema>;
 const unavailable = () => new Error('Approved desktop connection profiles are unavailable.');
@@ -62,8 +63,25 @@ export class ConnectionProfileStore {
   list(): readonly ConnectionProfile[] {
     return this.profiles.map(({ id, label, hostId }) => connectionProfileSchema.parse({ id, label, hostId }));
   }
-  saveSsh(input: unknown, file: string, live: () => boolean): Promise<void> {
+  saveSsh(input: unknown, file: string, live: () => boolean, replaceId?: string): Promise<void> {
     const profile = approvedSshConnectionProfileSchema.parse(input);
+    const expected = replaceId ? this.resolve(replaceId) : undefined;
+    return this.update(file, live, (profiles) => {
+      if (!replaceId) return [...profiles, profile];
+      const index = profiles.findIndex((item) => item.id === replaceId);
+      if (index < 0 || JSON.stringify(profiles[index]) !== JSON.stringify(expected)) throw unavailable();
+      return profiles.map((item, position) => position === index ? profile : item);
+    });
+  }
+  deleteSsh(id: string, file: string, live: () => boolean): Promise<void> {
+    const expected = this.resolve(id);
+    return this.update(file, live, (profiles) => {
+      const found = profiles.find((item) => item.id === id);
+      if (!found || JSON.stringify(found) !== JSON.stringify(expected)) throw unavailable();
+      return profiles.filter((item) => item.id !== id);
+    });
+  }
+  private update(file: string, live: () => boolean, change: (profiles: readonly StoredConnectionProfile[]) => readonly StoredConnectionProfile[]): Promise<void> {
     const write = this.writes.then(async () => {
       if (!live() || !path.isAbsolute(file) || path.normalize(file) !== file) throw unavailable();
       const parent = path.dirname(file);
@@ -74,7 +92,7 @@ export class ConnectionProfileStore {
         const disk = await readPrivateConnectionJson(file, 64 * 1024);
         const previous = disk === undefined ? [] : storeSchema.parse(disk).profiles;
         if (JSON.stringify(previous) !== JSON.stringify(this.profiles)) throw unavailable();
-        const next = storeSchema.parse({ version: 1, profiles: [...this.profiles, profile] });
+        const next = storeSchema.parse({ version: 1, profiles: change(this.profiles) });
         await writePrivateConnectionJson(file, next, 64 * 1024, live);
         this.profiles = next.profiles;
       } finally { await owner.release(); }

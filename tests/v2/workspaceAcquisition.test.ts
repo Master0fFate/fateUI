@@ -30,7 +30,7 @@ describe('non-focused workspace acquisition', () => {
     const create = vi.fn(async (root: string) => { if (root === 'B') await gate; return { root, busy: false }; });
     const { runtime, focus } = manager(create);
     await runtime.openProject(known('A'), (value) => state(value.root));
-    runtime.registerKnownProject(known('B'));
+    await runtime.registerKnownProject(known('B'));
     const first = runtime.acquireKnownProject('B', (value) => state(value.root));
     const second = runtime.acquireKnownProject('B', (value) => state(value.root));
     expect(runtime.focusedProjectPath).toBe('A');
@@ -47,12 +47,12 @@ describe('non-focused workspace acquisition', () => {
     const create = vi.fn(async (root: string) => ({ root, busy: false }));
     const { runtime, dispose } = manager(create, 2);
     await expect(runtime.acquireKnownProject('unknown', (value) => state(value.root))).rejects.toThrow(/unknown or untrusted/);
-    expect(() => runtime.registerKnownProject({ ...known('B'), trusted: false })).toThrow(/trusted/);
+    await expect(runtime.registerKnownProject({ ...known('B'), trusted: false })).rejects.toThrow(/trusted/);
     await runtime.openProject(known('A'), (value) => state(value.root));
-    runtime.registerKnownProject(known('B'));
+    await runtime.registerKnownProject(known('B'));
     const b = (await runtime.acquireKnownProject('B', (value) => state(value.root))).runtime;
     b.busy = true; // Represents an active descendant or a retained failed-to-stop writer.
-    runtime.registerKnownProject(known('C'));
+    await runtime.registerKnownProject(known('C'));
     await expect(runtime.acquireKnownProject('C', (value) => state(value.root))).rejects.toThrow(/slots are busy or focused/);
     expect(dispose).not.toHaveBeenCalled();
     expect(create).toHaveBeenCalledTimes(2);
@@ -71,7 +71,7 @@ describe('non-focused workspace acquisition', () => {
     await manager.openProject(known('A'), (value) => state(value.root));
     await manager.openProject(known('X'), (value) => state(value.root));
     manager.focus('A');
-    for (const root of ['B', 'C']) manager.registerKnownProject(known(root));
+    for (const root of ['B', 'C']) await manager.registerKnownProject(known(root));
     const b = manager.acquireKnownProject('B', (value) => state(value.root));
     const c = manager.acquireKnownProject('C', (value) => state(value.root));
     await vi.waitFor(() => expect(disposing).toBe(true));
@@ -86,7 +86,7 @@ describe('non-focused workspace acquisition', () => {
     const create = vi.fn(async (root: string) => { if (root === 'B') throw new Error('startup failed'); return { root, busy: false }; });
     const { runtime } = manager(create);
     await runtime.openProject(known('A'), (value) => state(value.root));
-    runtime.registerKnownProject(known('B'));
+    await runtime.registerKnownProject(known('B'));
     await expect(runtime.acquireKnownProject('B', (value) => state(value.root))).rejects.toThrow('startup failed');
     expect(runtime.focusedProjectPath).toBe('A');
     expect(runtime.has('B')).toBe(false);
@@ -103,7 +103,7 @@ describe('non-focused workspace acquisition', () => {
     const core = await createFateCore({ adapter, paths: new FatePaths({ dataRoot: path.join(root, 'data'), piAgentDir: path.join(root, 'pi'), sessionsRoot: path.join(root, 'pi', 'sessions'), attachmentRoot: path.join(root, 'attachments'), lockRoot: path.join(root, 'locks'), profileId: 'test' }) });
     try {
       await core.runtime.openProject({ path: a, name: 'A', trusted: true });
-      core.runtime.registerKnownWorkspace({ path: b, name: 'B', trusted: true });
+      await core.runtime.registerKnownWorkspace({ path: b, name: 'B', trusted: true });
       const [first, second] = await Promise.all([core.runtime.acquireWorkspace(b), core.runtime.acquireWorkspace(b)]);
       expect(first).toBe(second);
       expect(first.getState(false).project?.path).toBe(b);

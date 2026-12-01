@@ -142,33 +142,54 @@ describe('T36 control through the authenticated command route', () => {
       const approval = { sessionId, action: 'runtime.setPermission', oldLevel: 'read-only', newLevel: 'edit' };
       const approvalScope = { workspaceId: workspaceScope.workspaceId,
         workspaceGeneration: workspaceScope.workspaceGeneration, selectionRevision, controlGeneration: 1 };
-      const issued = await f.command(first.ticket, { ...scoped('permission.issue', approval), ...approvalScope });
-      expect(issued).toMatchObject({ ok: true, result: { oldLevel: 'read-only', newLevel: 'edit', sessionId } });
+      expect(await f.command(first.ticket, { ...scoped('permission.issue', approval), ...approvalScope }))
+        .toMatchObject({ ok: false, error: { code: 'PERMISSION_REQUIRED', recovery: 'request-access' } });
+      expect(grantTransaction).not.toHaveBeenCalled();
+      expect(runtime.getState(false).permissionLevel).toBe('read-only');
+      await runtime.setPermissionLevel('edit');
+      grantTransaction.mockClear();
+      const reduction = { ...approval, oldLevel: 'edit', newLevel: 'read-only' };
+      const stale = await f.command(first.ticket, { ...scoped('permission.issue', reduction), ...approvalScope });
+      if (!stale.ok || stale.method !== 'permission.issue') throw new Error('Permission nonce was not issued.');
+      await runtime.setPermissionLevel('read-only');
+      await runtime.setPermissionLevel('edit');
+      expect(await f.command(first.ticket, { ...scoped('permission.confirm', { ...reduction, challengeId: stale.result.challengeId }),
+        ...approvalScope, ...createMutationIdentity(first.serverEpoch) }))
+        .toMatchObject({ ok: false, error: { code: 'PERMISSION_REQUIRED' } });
+      expect(runtime.getState(false).permissionLevel).toBe('edit');
+      grantTransaction.mockClear();
+      const issued = await f.command(first.ticket, { ...scoped('permission.issue', reduction), ...approvalScope });
+      expect(issued).toMatchObject({ ok: true, result: { oldLevel: 'edit', newLevel: 'read-only', sessionId } });
       if (!issued.ok || issued.method !== 'permission.issue') throw new Error('Permission nonce was not issued.');
       const challengeId = issued.result.challengeId;
-      const confirm = { ...scoped('permission.confirm', { ...approval, challengeId }), ...approvalScope,
+      const confirm = { ...scoped('permission.confirm', { ...reduction, challengeId }), ...approvalScope,
         ...createMutationIdentity(first.serverEpoch) };
       expect(await f.command(first.ticket, confirm)).toMatchObject({ ok: true, requestId: confirm.requestId,
-        result: { applied: true, sessionId, level: 'edit' } });
+        result: { applied: true, sessionId, level: 'read-only' } });
       expect(await f.command(first.ticket, scoped('command.status', { requestId: confirm.requestId })))
         .toMatchObject({ ok: true, result: { state: 'settled', receipt: { kind: 'permission', requestId: confirm.requestId,
-          durability: 'journaled', outcome: 'applied', sessionId, challengeId, ...approvalScope, oldLevel: 'read-only', newLevel: 'edit' } } });
-      expect(await f.server.core.sessionPermissions.get(f.workspace, sessionId)).toBe('edit');
+          durability: 'journaled', outcome: 'applied', sessionId, challengeId, ...approvalScope, oldLevel: 'edit', newLevel: 'read-only' } } });
+      expect(await f.server.core.sessionPermissions.get(f.workspace, sessionId)).toBe('read-only');
       expect(grantTransaction).toHaveBeenCalledTimes(1);
       expect(await f.command(first.ticket, { ...confirm, ...createMutationIdentity(first.serverEpoch) }))
         .toMatchObject({ ok: false, error: { code: 'PERMISSION_REQUIRED' } });
       expect(await f.command(first.ticket, { ...scoped('permission.issue', { ...approval, oldLevel: 'edit', newLevel: 'full-access' }), ...approvalScope }))
         .toMatchObject({ ok: false, error: { code: 'PERMISSION_REQUIRED' } });
-      expect(runtime.getState(false).permissionLevel).toBe('edit');
+      expect(runtime.getState(false).permissionLevel).toBe('read-only');
       expect(await f.command(first.ticket, { ...scoped('control.release', { generation: 1 }), ownerId: first.clientId }))
         .toMatchObject({ ok: false, error: { code: 'INVALID_REQUEST' } });
       expect(await f.command(first.ticket, { ...scoped('control.renew', { generation: 1 }), maxPermission: 'full-access' }))
         .toMatchObject({ ok: false, error: { code: 'INVALID_REQUEST' } });
-      const closed = new Promise<void>((resolve) => { first!.socket.once('close', () => resolve()); });
-      first.socket.close(); await closed;
-      // The server callback revokes exactly the ticket-backed client's lease. It does not abort a run.
+      const socket = (first.socket as unknown as { _socket: import('node:net').Socket })._socket;
+      socket.pause();
+      first.socket.send('invalid');
       await vi.waitFor(async () => expect(await f.command(second!.ticket, scoped('control.claim')))
         .toMatchObject({ ok: true, result: { generation: 3 } }));
+      expect(first.socket.readyState).toBe(WebSocket.OPEN);
+      const refused = await fetch(`${f.url}/api/command`, { method: 'POST', headers: { Cookie: f.cookie, Origin: f.url,
+        'Content-Type': 'application/json', 'X-Fate-Csrf': f.csrf, 'X-Fate-Client-Ticket': first.ticket },
+        body: JSON.stringify(scoped('control.renew', { generation: 1 })) });
+      expect(refused.status).toBe(401);
       expect(await f.command(second.ticket, scoped('control.release', { generation: 3 })))
         .toMatchObject({ ok: true, result: { generation: 4, expiresAt: null } });
     } finally {

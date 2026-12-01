@@ -211,7 +211,7 @@ describe('T36 single-use atomic runtime permission confirmation', () => {
     const generation = control.claim(a, workspaceId).generation;
     const target: ApprovalTarget = { workspaceId, sessionId, action: 'runtime.setPermission',
       oldLevel: 'read-only', newLevel: 'edit', controlGeneration: generation, selectionRevision: 0 };
-    const atomicGrant = vi.fn(async (_context: unknown, current: ApprovalTarget) => { level = current.newLevel; });
+    const atomicGrant = vi.fn(async (_context: unknown, current: ApprovalTarget, validate: (storedLevel: ApprovalTarget['oldLevel']) => void) => { validate(level); level = current.newLevel; });
     const approvals = new ApprovalChallenges({ now: () => now,
       mayApprove: (context, value) => control.hasControl(context, workspaceId, value.controlGeneration ?? -1),
       readState: () => ({ trusted: true, storageHealthy: true, currentLevel: level, hostMaximum: cap }), atomicGrant });
@@ -266,7 +266,7 @@ describe('T36 single-use atomic runtime permission confirmation', () => {
     const approvals = new ApprovalChallenges({ now: () => at,
       mayApprove: (context, value) => control.hasControl(context, workspaceId, value.controlGeneration ?? -1),
       readState: () => ({ trusted: true, storageHealthy: true, currentLevel: level, hostMaximum: 'edit' }),
-      atomicGrant: async () => { await gate; level = 'edit'; } });
+      atomicGrant: async (_context, _target, validate) => { validate(level); await gate; level = 'edit'; } });
     const admitted = approvals.issue(a, target), pending = approvals.issue(a, target);
     let admissionCount = 0;
     const running = approvals.consume(a, admitted.id, target, () => { admissionCount++; });

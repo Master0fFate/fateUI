@@ -8,7 +8,7 @@ done
 
 # Server modes require a separately installed Node companion.
 case "${1-}" in
-  init|serve|web|--web|provider|auth-code|access-key|doctor)
+  init|serve|web|--web|provider|auth-code|access-key|doctor|tls)
     command -v fate-server >/dev/null 2>&1 || { echo 'Install the separate fate-server Node package (Node 22.19+).' >&2; exit 1; }
     exec fate-server "$@" ;;
 esac

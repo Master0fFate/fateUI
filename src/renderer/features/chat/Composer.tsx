@@ -2975,7 +2975,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                         <button type="button" data-active={permissionLevel === 'edit'} aria-label="Edit files" disabled={permissionBusy} onClick={() => void changePermissionLevel('edit')}>
                           <ShieldCheck size={15} aria-hidden="true" /><strong>Edit files</strong>
                         </button>
-                        <button type="button" className="permission-option--danger" data-active={permissionLevel === 'full-access'} aria-label="Full access" disabled={permissionBusy} onClick={() => permissionLevel === 'full-access' ? void changePermissionLevel('full-access') : setConfirmFullAccess(true)}>
+                        <button type="button" className="permission-option--danger" data-active={permissionLevel === 'full-access'} aria-label="Full access" disabled={permissionBusy} onClick={() => runtime.project?.agentId && permissionLevel !== 'full-access' ? setConfirmFullAccess(true) : void changePermissionLevel('full-access')}>
                           <Zap size={15} aria-hidden="true" /><strong>Full access</strong>
                         </button>
                       </div>

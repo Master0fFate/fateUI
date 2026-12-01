@@ -3,7 +3,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { describe, expect, it, vi } from 'vitest';
-import { ConnectionProfileStore, type ApprovedConnectionProfile } from '../../src/main/connections/ConnectionProfileStore';
+import { ConnectionProfileStore, type ApprovedSshConnectionProfile } from '../../src/main/connections/ConnectionProfileStore';
 import { ConnectionSelectionStore } from '../../src/main/connections/ConnectionSelectionStore';
 import { RemoteOutcomeStore } from '../../src/main/connections/RemoteOutcomeStore';
 import { DesktopConnectionRouter } from '../../src/main/connections/DesktopConnectionRouter';
@@ -19,6 +19,14 @@ import { RemoteDesktopFateApi } from '../../src/renderer/platform/RemoteDesktopF
 import type { EventConnectionInfo } from '../../src/client/EventTransport';
 import type { NativeEvents } from '../../src/main/connections/NativeEventTransport';
 import type { RemoteClientOptions } from '../../src/main/connections/RemoteCoreClient';
+
+vi.mock('../../src/main/connections/SshTunnel', () => ({
+  SshTunnel: class {
+    async open() { return { baseUrl: 'http://127.0.0.1:49331', forwardedHost: '127.0.0.1:49331' }; }
+    async close() {}
+  },
+  SshTunnelError: class extends Error {},
+}));
 
 const credential = `fc1_${'t'.repeat(43)}`; // Synthetic. Never reads a user/provider store.
 const hostId = randomUUID(), epoch = randomUUID(), originalSessionId = randomUUID();
@@ -108,7 +116,9 @@ async function fakeHost(options: { refuse?: boolean; differentHost?: boolean; in
         const info: WireResultOf<'host.info'> = { hostId: options.differentHost ? randomUUID() : hostId, hostName: 'Synthetic approved host',
           takeoverAllowed: true, protocol: 1, serverEpoch: epoch, serverTime: hostNow(), appVersion: '1.1.0',
           capabilities: ['host.info', 'workspace.list', 'workspace.snapshot', 'workspace.monitor', 'workspace.control',
-            'permission.approve', 'runtime.prompt', 'runtime.abort', 'session.select', 'file.read', 'goal.read', 'task.read'], networkDispatchEnabled: true };
+            'permission.approve', 'runtime.prompt', 'runtime.abort', 'session.select', 'file.read', 'goal.read', 'task.read'], networkDispatchEnabled: true,
+          readiness: { ready: true, profileLock: 'held', workspaceRegistry: 'ready', permissionStore: 'healthy', commandJournal: 'healthy',
+            authentication: 'ready', requiredServices: 'ready', provider: 'unverified' } };
         if (options.incompatible) return new Response(JSON.stringify({ ...info, protocol: 2 }), { status: 200 });
         return reply(command, info);
       }
@@ -166,8 +176,9 @@ async function fakeHost(options: { refuse?: boolean; differentHost?: boolean; in
         scope: null, execution: 'not-started', operationId: null, error: safeError('UNSUPPORTED_CAPABILITY') }), { status: 400 });
     }
   };
-  const profile: ApprovedConnectionProfile = { id: randomUUID(), label: 'Approved remote', hostId, approved: true,
-    baseUrl: 'http://127.0.0.1:49331', credentialRef: privateSentinel };
+  const profile: ApprovedSshConnectionProfile = { id: randomUUID(), label: 'Approved remote', hostId, approved: true,
+    transport: 'ssh', sshAlias: 'fixture', remotePort: 49331, tlsFingerprint: 'a'.repeat(64),
+    workspaceId: workspace.workspaceId, workspaceGeneration: workspace.workspaceGeneration, credentialRef: privateSentinel };
   const readCredential = vi.fn(async () => credential);
   const profiles = new ConnectionProfileStore([profile], readCredential);
   const clientOptions: RemoteClientOptions = {
@@ -194,14 +205,15 @@ async function fakeHost(options: { refuse?: boolean; differentHost?: boolean; in
   };
   const scope = async () => { expect((await selectAndConnect()).status).toBe('observing'); return refresh(); };
   return { get router() { return router; }, profile, headers, requests, outcomes, outcomeFile, beforeSend, readCredential, selectAndConnect, scope, refresh, monitorEntered,
-    restart: async (legacy = false) => {
+    restart: async (legacy = false, rotate = false) => {
       router.close();
       const initialOutcomes = await outcomes.load();
       if (legacy) for (const item of initialOutcomes) if (item.permission) {
         delete item.permission.challengeId; delete item.permission.controlGeneration;
       }
-      router = new DesktopConnectionRouter(profiles, clientOptions, {
-        initialSelection: { kind: 'remote', profileId: profile.id }, initialOutcomes,
+      const currentProfile = rotate ? { ...profile, id: randomUUID() } : profile;
+      router = new DesktopConnectionRouter(rotate ? new ConnectionProfileStore([currentProfile], readCredential) : profiles, clientOptions, {
+        initialSelection: { kind: 'remote', profileId: currentProfile.id }, initialOutcomes,
       });
       await router.connect({ generation: router.state.generation }, () => true); return refresh();
     },
@@ -300,8 +312,8 @@ describe('T43 main-owned sole desktop remote target under the outbound guard', (
       expect(host.router.state.pending[0]).toMatchObject({ requestId: outcome.requestId, method: 'runtime.prompt', status: 'outcome_unknown' });
       host.router.disconnect({ generation: scope.generation }); expect(host.router.state.kind).toBe('remote');
       expect(host.router.state.controlGeneration).toBeNull(); expect(host.router.state.lastConfirmedStatus).toBe('running');
-      await host.router.connect({ generation: host.router.state.generation }, () => true);
-      const refreshed = await host.refresh();
+      const refreshed = await host.restart(false, true);
+      expect(refreshed.profileId).not.toBe(scope.profileId);
       const status = await host.router.read(refreshed.generation, () => true, (client) => client.review(refreshed, outcome.requestId));
       expect(status.state).toBe('absent'); expect(host.router.state.pending[0]?.status).toBe('outcome_unknown');
       expectOriginalStatusRequests(host, scope, outcome.requestId, 2);
@@ -498,7 +510,8 @@ describe('T43 main-owned sole desktop remote target under the outbound guard', (
     const host = await fakeHost({ losePrompt: true });
     try {
       const scope = await host.scope(); await host.router.read(scope.generation, () => true, (client) => client.claim(scope));
-      const outcome = await host.router.mutate(scope, () => true, 'runtime.prompt', { text: 'Original only' }), refreshed = await host.refresh();
+      const outcome = await host.router.mutate(scope, () => true, 'runtime.prompt', { text: 'Original only' }), refreshed = await host.restart(false, true);
+      expect(refreshed.profileId).not.toBe(scope.profileId);
       const receipt = { kind: 'prompt' as const, requestId: outcome.requestId, durability: 'journaled' as const,
         outcome: 'accepted' as const, sessionId: scope.sessionId!, runId: randomUUID(), viewRevision: 4 };
       for (const wrong of [{ ...receipt, sessionId: randomUUID() },
@@ -814,7 +827,7 @@ describe('T43 native remote facade revision and lifecycle fences', () => {
   });
   it('keeps original pending method/session/scope through a current-session mismatch and cannot dismiss unknown status', async () => {
     const f = rendererFixture(), requestId = `${epoch}.1000.${randomUUID()}`;
-    f.emit({ ...f.state, pending: [{ scope: f.scope, requestId, method: 'permission.confirm', sessionId: originalSessionId,
+    f.emit({ ...f.state, pending: [{ scope: { ...f.scope, profileId: randomUUID() }, requestId, method: 'permission.confirm', sessionId: originalSessionId,
       selectionRevision: 4, status: 'outcome_unknown', permission: { oldLevel: 'edit', newLevel: 'full-access',
         challengeId: randomUUID(), controlGeneration: 7, observed: null } }] });
     await f.api.initialize();
@@ -822,6 +835,8 @@ describe('T43 native remote facade revision and lifecycle fences', () => {
     expect(pending).toMatchObject({ kind: 'blocked', reason: 'mismatch', value: { requestId, method: 'permission.confirm',
       sessionId: originalSessionId, hostId, serverEpoch: epoch, workspaceId: workspace.workspaceId, workspaceGeneration: 3 } });
     f.api.clearPendingPromptReview(); expect(f.api.pendingPromptReview(workspace, originalSessionId)).toMatchObject({ kind: 'match', value: { requestId } });
+    f.api.rememberPendingPromptReview(workspace, originalSessionId, requestId, 'permission.confirm');
+    expect(f.api.pendingPromptReview({ ...workspace, workspaceGeneration: 4 }, originalSessionId)).toMatchObject({ kind: 'blocked', reason: 'mismatch', value: { requestId } });
     f.api.close();
   });
 });

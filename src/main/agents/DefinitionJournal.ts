@@ -1,4 +1,4 @@
-import { constants, promises as fs } from 'node:fs';
+import { constants, promises as fs, renameSync, lstatSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
@@ -94,6 +94,34 @@ export class DefinitionJournal {
     const source = await this.readFile(path.join(directory, head.file));
     // External edits are visible, but a save requires the exact bytes last read.
     return { ...decodeDefinition(source), revision: head.revision, digest: digest(source) };
+  }
+
+  validateSnapshot(id: string, expected: { revision: number; digest: string }): void {
+    if (!idPattern.test(id)) throw new Error('Invalid definition identity.');
+    const directory = path.join(this.root, id);
+    const read = (file: string): string => {
+      const before = lstatSync(file);
+      if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1 || before.size > MAX_BYTES) throw new Error('Unsafe or oversized definition file.');
+      const descriptor = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      try {
+        const opened = fstatSync(descriptor);
+        if (opened.ino !== before.ino || opened.dev !== before.dev || opened.size !== before.size) throw new Error('Definition changed during open.');
+        const source = Buffer.alloc(opened.size + 1);
+        let length = 0;
+        while (length < source.length) {
+          const count = readSync(descriptor, source, length, source.length - length, null);
+          if (!count) break;
+          length += count;
+        }
+        const after = fstatSync(descriptor);
+        const named = lstatSync(file);
+        if (length !== opened.size || after.mtimeMs !== opened.mtimeMs || named.ino !== opened.ino || named.dev !== opened.dev || named.isSymbolicLink()) throw new Error('Definition changed during read.');
+        return source.subarray(0, length).toString('utf8');
+      } finally { closeSync(descriptor); }
+    };
+    const head = JSON.parse(read(path.join(directory, 'head.json'))) as Head;
+    if (head.revision !== expected.revision || !/^[a-f0-9]{64}$/u.test(head.digest) || head.file !== `${head.revision}-${head.digest}.md`
+      || digest(read(path.join(directory, head.file))) !== expected.digest) throw new Error('The Agent changed during permission approval.');
   }
 
   async ids(limit = 1000): Promise<string[]> {
@@ -214,7 +242,7 @@ export class DefinitionJournal {
     }
   }
 
-  async save(id: string, expected: Pick<DefinitionSnapshot, 'revision' | 'digest'> | null, draft: DefinitionDraft, onPublished?: () => void): Promise<DefinitionSnapshot> {
+  async save(id: string, expected: Pick<DefinitionSnapshot, 'revision' | 'digest'> | null, draft: DefinitionDraft, onPublished?: () => void, beforePublish?: () => void, aroundPublish?: (publish: () => Promise<void>) => Promise<void>): Promise<DefinitionSnapshot> {
     const directory = await this.directory(id);
     const lock = path.join(directory, 'writer.lock');
     // No age-based lock stealing: a sleeping writer may still own its transaction.
@@ -232,17 +260,28 @@ export class DefinitionJournal {
       const source = encodeDefinition(draft);
       const next = { revision: (current?.revision ?? 0) + 1, digest: digest(source) };
       const file = `${next.revision}-${next.digest}.md`;
-      const version = await fs.open(path.join(directory, file), 'wx', 0o600);
-      try { await version.writeFile(source); await version.sync(); } finally { await version.close(); }
+      const versionPath = path.join(directory, file);
+      const version = await fs.open(versionPath, 'wx', 0o600).catch(async (error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || await this.readFile(versionPath) !== source) throw error;
+        return null;
+      });
+      if (version) {
+        try { await version.writeFile(source); await version.sync(); } finally { await version.close(); }
+      }
       const checked = await this.snapshot(directory);
       if (checked?.revision !== current?.revision || checked?.digest !== current?.digest) throw new Error('Definition conflict. Both versions were preserved.');
       const pending = path.join(directory, `${token}.tmp`);
       temp = pending;
       const handle = await fs.open(pending, 'wx', 0o600);
       try { await handle.writeFile(JSON.stringify({ ...next, file })); await handle.sync(); } finally { await handle.close(); }
-      // Only the managed head is replaced. An external editor's old Markdown bytes remain intact.
-      await retryWhileBusy(() => fs.rename(pending, path.join(directory, 'head.json')));
-      onPublished?.();
+      const publish = async () => {
+        const latest = await this.snapshot(directory);
+        if (latest?.revision !== current?.revision || latest?.digest !== current?.digest) throw new Error('Definition conflict. Both versions were preserved.');
+        await retryWhileBusy(async () => { beforePublish?.(); renameSync(pending, path.join(directory, 'head.json')); });
+        onPublished?.();
+      };
+      if (aroundPublish) await aroundPublish(publish);
+      else await publish();
       if (process.platform !== 'win32') {
         const parent = await fs.open(directory, 'r');
         try { await parent.sync(); } finally { await parent.close(); }

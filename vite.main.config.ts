@@ -2,6 +2,9 @@ import { defineConfig } from 'vite';
 import path from 'node:path';
 
 export default defineConfig({
+  define: {
+    __FATE_UPDATE_PUBLIC_KEY__: JSON.stringify(process.env.FATE_UPDATE_PUBLIC_KEY ?? ''),
+  },
   build: {
     lib: {
       entry: path.resolve('src/main/index.ts'),

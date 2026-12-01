@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { constants, promises as fs, lstatSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import path from 'node:path';
 import type { ProjectState } from '../../shared/contracts/ipc';
 import { PiDesktopError } from '../../main/pi/errors';
@@ -108,6 +108,34 @@ export class ProjectTrustService {
     const fresh = new ProjectTrustService(this.dataRoot);
     await fresh.loadTrustedProjects();
     return [...fresh.trustedProjects];
+  }
+
+  assertTrustedProject(projectPath: string): void {
+    try {
+      const target = path.join(this.dataRoot, 'trusted-projects.json');
+      const before = lstatSync(target);
+      if (!before.isFile() || before.isSymbolicLink() || before.size > MAX_TRUST_STATE_BYTES) throw new Error('Invalid project trust state.');
+      const file = openSync(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      let value: unknown;
+      try {
+        const opened = fstatSync(file);
+        if (opened.ino !== before.ino || opened.dev !== before.dev || opened.size !== before.size) throw new Error('Project trust state changed.');
+        const bytes = Buffer.alloc(opened.size + 1);
+        let length = 0;
+        while (length < bytes.length) {
+          const count = readSync(file, bytes, length, bytes.length - length, null);
+          if (!count) break;
+          length += count;
+        }
+        const after = fstatSync(file);
+        const named = lstatSync(target);
+        if (length !== opened.size || after.mtimeMs !== opened.mtimeMs || named.ino !== opened.ino || named.dev !== opened.dev || named.isSymbolicLink()) throw new Error('Project trust state changed.');
+        value = JSON.parse(bytes.subarray(0, length).toString('utf8')) as unknown;
+      } finally { closeSync(file); }
+      if (!value || typeof value !== 'object' || !('version' in value) || value.version !== 1 || !('paths' in value) || !Array.isArray(value.paths)
+        || value.paths.length > MAX_TRUSTED_PROJECTS || !value.paths.every((item: unknown) => typeof item === 'string' && item.length > 0 && item.length <= MAX_PROJECT_PATH_CHARACTERS && !item.includes('\0') && path.isAbsolute(item))
+        || !value.paths.some((item: string) => this.projectPathsMatch(path.normalize(item), path.normalize(projectPath)))) throw new Error('Project is not trusted.');
+    } catch { throw new Error('The project trust state changed or is unavailable. Trust the project on the host and retry.'); }
   }
 
   /** Return the last project only when Fate UI already trusts it. */

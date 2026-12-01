@@ -2,7 +2,7 @@
 // tracks the actual grant rename (intent creation adds an earlier directory
 // sync) and requires fresh-store refusal while the uncommitted intent remains.
 // Simulates POSIX control flow on Windows; not a native power-loss test.
-import { promises as fs } from 'node:fs';
+import fsSync, { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -21,7 +21,10 @@ it('does not restore a higher grant after an error on directory fsync following 
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   if (!platform?.configurable) throw new Error('Cannot emulate POSIX directory fsync on this Node runtime');
   const open = fs.open.bind(fs);
-  const rename = fs.rename.bind(fs);
+  const rename = fsSync.renameSync.bind(fsSync);
+  const openSync = fsSync.openSync.bind(fsSync);
+  const fsyncSync = fsSync.fsyncSync.bind(fsSync);
+  const closeSync = fsSync.closeSync.bind(fsSync);
   let escalation = false;
   let escalationRenamed = false;
   Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
@@ -35,8 +38,14 @@ it('does not restore a higher grant after an error on directory fsync following 
       }
       return open(...args);
     });
-    vi.spyOn(fs, 'rename').mockImplementation(async (...args) => {
-      await rename(...args);
+    vi.spyOn(fsSync, 'openSync').mockImplementation((...args) => args[0] === root && args[1] === 'r' ? -1 : openSync(...args));
+    vi.spyOn(fsSync, 'fsyncSync').mockImplementation((fd) => {
+      if (fd !== -1) return fsyncSync(fd);
+      if (escalationRenamed) throw new Error('synthetic directory fsync failure');
+    });
+    vi.spyOn(fsSync, 'closeSync').mockImplementation((fd) => { if (fd !== -1) closeSync(fd); });
+    vi.spyOn(fsSync, 'renameSync').mockImplementation((...args) => {
+      rename(...args);
       if (escalation && args[1] === path.join(root, 'session-permissions.json')) escalationRenamed = true;
     });
     const store = new SessionPermissionStore(new AppLogService(), root);
@@ -59,6 +68,9 @@ it('does not replace the old grant when the intent directory entry cannot be flu
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   if (!platform?.configurable) throw new Error('Cannot emulate POSIX directory fsync on this Node runtime');
   const open = fs.open.bind(fs);
+  const openSync = fsSync.openSync.bind(fsSync);
+  const fsyncSync = fsSync.fsyncSync.bind(fsSync);
+  const closeSync = fsSync.closeSync.bind(fsSync);
   let failDirectorySync = false;
   Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
   try {
@@ -71,10 +83,13 @@ it('does not replace the old grant when the intent directory entry cannot be flu
       }
       return open(...args);
     });
+    vi.spyOn(fsSync, 'openSync').mockImplementation((...args) => args[0] === root && args[1] === 'r' ? -1 : openSync(...args));
+    vi.spyOn(fsSync, 'fsyncSync').mockImplementation((fd) => { if (fd !== -1) fsyncSync(fd); });
+    vi.spyOn(fsSync, 'closeSync').mockImplementation((fd) => { if (fd !== -1) closeSync(fd); });
     const store = new SessionPermissionStore(new AppLogService(), root);
     await store.set('/project', 'session-1', 'edit');
     const previous = await fs.readFile(path.join(root, 'session-permissions.json'), 'utf8');
-    const rename = vi.spyOn(fs, 'rename');
+    const rename = vi.spyOn(fsSync, 'renameSync');
     failDirectorySync = true;
     await expect(store.set('/project', 'session-1', 'full-access')).rejects.toThrow(/storage failed/);
     expect(rename).not.toHaveBeenCalled();

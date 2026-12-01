@@ -62,7 +62,7 @@ try {
   foreach ($value in $LaunchArgs) {
     if ($value -cmatch '(fo1|fc1|fb1|fs1|ft1|fx1)_' -or $value -match '[\x00\r\n]' -or $value.Length -gt 32768) { throw 'Invalid command-line value. Do not pass credentials.' }
   }
-  $modes = @('init','serve','web','--web','provider','auth-code','access-key','doctor')
+  $modes = @('init','serve','web','--web','provider','auth-code','access-key','doctor','tls')
   if ($LaunchArgs.Count -gt 0 -and $modes -ccontains $LaunchArgs[0]) {
     # Get-Command returns EVERY application match on PATH (several Node installs,
     # or both npm and pnpm shims). Take the first, as the shell itself would; a

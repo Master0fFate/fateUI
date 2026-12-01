@@ -447,8 +447,9 @@ describe('SettingsDialog feedback', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('FateGUI is up to date. Installed version: 1.4.0');
   });
 
-  it('prevents duplicate checks and opens the releases page only from an available-update result', async () => {
+  it('prevents duplicate checks and offers the releases page for Linux', async () => {
     const bridge = installBridge(vi.fn(async (value) => value));
+    Object.assign(bridge, { getAppInfo: vi.fn(async () => ({ name: 'Fate UI', version: '0.4.1-beta1', platform: 'linux' })) });
     let finishCheck: ((result: Awaited<ReturnType<PiDesktopApi['checkForUpdates']>>) => void) | undefined;
     bridge.checkForUpdates.mockImplementationOnce(() => new Promise((resolve) => { finishCheck = resolve; }));
     const user = userEvent.setup();
@@ -462,13 +463,15 @@ describe('SettingsDialog feedback', () => {
 
     finishCheck?.({
       status: 'available',
-      message: 'Update available. Click to download.',
+      message: 'Update available.',
       installedVersion: '0.4.1-beta1',
       productionVersion: '0.4.1-beta2',
     });
-    const download = await screen.findByRole('button', { name: 'Download & install 0.4.1-beta2' });
+    const download = await screen.findByRole('button', { name: 'View 0.4.1-beta2 release' });
     await user.click(download);
-    expect(bridge.downloadAndInstallUpdate).toHaveBeenCalledWith('0.4.1-beta2');
+    expect(bridge.openUpdateDownload).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Install update' })).not.toBeInTheDocument();
+    expect(bridge.downloadAndInstallUpdate).not.toHaveBeenCalled();
   });
 
   it('defers diagnostics and logs until the System section is opened', async () => {

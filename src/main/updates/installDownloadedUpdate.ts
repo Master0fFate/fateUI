@@ -1,13 +1,22 @@
 import { execFile, spawn } from 'node:child_process';
-import { copyFile, readdir, rm } from 'node:fs/promises';
+import { constants, lstatSync } from 'node:fs';
+import { copyFile, mkdir, open, readdir, rename, rm } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   MACOS_INSTALL_DIR,
   MACOS_LEGACY_APP_BUNDLE_NAMES,
   resolveMacOSUpdateBundle,
+  parseSemanticVersion,
+  platformAssetName,
+  verifyUpdateProof,
+  type UpdateProof,
   type MacOSBundleDirEntry,
 } from './UpdateService';
+import { assertLinuxProductTarget, assertLinuxUpdateHelper, assertSafeUpdateDirectory, assertUnprivilegedUpdate, installLinuxAppImage } from './linuxAppImageHandoff';
+
+declare const __FATE_UPDATE_PUBLIC_KEY__: string;
 
 /**
  * Read a mounted update image as bundle entries. Kept as a standalone default
@@ -32,11 +41,17 @@ export interface DetachedChild {
 }
 
 export interface UpdateInstallerAdapters {
+  assertSafeHandoff(): void;
+  verifyProtectedStage?(filePath: string, version: string, proof: UpdateProof | undefined): Promise<string>;
+  installLinux?(filePath: string, digest: string): Promise<void>;
+  installedMacBundle?: string;
   /** Spawn a detached process that survives this app quitting. */
   spawn(command: string, args: readonly string[], options: { detached: true; stdio: 'ignore' }): DetachedChild;
   /** Run a platform command and notify the callback (error is null on success). */
   execFile(file: string, args: readonly string[], callback: (error: Error | null) => void): void;
   copyFile(source: string, destination: string): Promise<void>;
+  makeDirectory(target: string): Promise<void>;
+  rename(source: string, destination: string): Promise<void>;
   remove(target: string): Promise<void>;
   readBundleDir(directoryPath: string): Promise<readonly MacOSBundleDirEntry[]>;
   /** Quit (not exit) this process so the detached installer can take over. */
@@ -45,6 +60,7 @@ export interface UpdateInstallerAdapters {
   warn?(message: string): void;
   platform: string;
   execPath: string;
+  appImagePath?: string;
   temporaryDirectory: string;
   /** macOS install destination. Defaults to /Applications; smoke tests use a temp directory. */
   installDir?: string;
@@ -53,8 +69,9 @@ export interface UpdateInstallerAdapters {
 }
 
 export interface UpdateInstaller {
+  assertAvailable(): void;
   /** Install a downloaded updater for the current platform, then relaunch and quit. */
-  install(filePath: string, version: string): Promise<void>;
+  install(filePath: string, version: string, proof?: UpdateProof): Promise<void>;
 }
 
 /**
@@ -62,7 +79,6 @@ export interface UpdateInstaller {
  * quits. Platform dispatch and side effects go through the injected adapters so
  * the ordering is testable without running real installer commands.
  *
- * - Windows: runs the NSIS installer (silent) which replaces the app.
  * - macOS: mounts the DMG, copies the staged bundle over /Applications under
  *   its own shipped name, verifies the launcher executable, then relaunches.
  * - Linux: replaces the running AppImage at its path, then relaunches it.
@@ -145,71 +161,163 @@ export function createUpdateInstaller(adapters: UpdateInstallerAdapters): Update
     }
   }
 
-  async function install(filePath: string, _version: string): Promise<void> {
+  async function install(filePath: string, version: string, proof?: UpdateProof): Promise<void> {
+    adapters.assertSafeHandoff();
+    const digest = await adapters.verifyProtectedStage?.(filePath, version, proof);
     if (adapters.platform === 'win32') {
-      await relaunchOrThrow(filePath, ['/S']);
-      scheduleQuit();
-      return;
+      throw new Error('Automatic Windows installation is unavailable until the existing installation can be preserved. Verify and install the release manually.');
     }
     if (adapters.platform === 'darwin') {
-      const mountPoint = path.join(adapters.temporaryDirectory, `fate-ui-update-${Date.now()}`);
-      await execRejecting('hdiutil', ['attach', filePath, '-nobrowse', '-mountpoint', mountPoint]);
+      const mountDirectory = path.join(path.dirname(path.dirname(filePath)), `fate-ui-mount-${randomUUID()}`);
+      const mountPoint = path.join(mountDirectory, 'image');
+      await adapters.makeDirectory(mountDirectory);
+      let mounted = false;
       try {
-        const { sourceApp, targetApp, executableName } = await resolveMacOSUpdateBundle(mountPoint, adapters.readBundleDir, {
+        await adapters.makeDirectory(mountPoint);
+        await execRejecting('hdiutil', ['attach', filePath, '-readonly', '-nobrowse', '-mountpoint', mountPoint]);
+        mounted = true;
+        const resolution = await resolveMacOSUpdateBundle(mountPoint, adapters.readBundleDir, {
           ...(adapters.installDir !== undefined ? { installDir: adapters.installDir } : {}),
         });
-        // The old bundle must actually be gone before copying: `cp -R` into a
-        // surviving directory copies inside it instead of replacing it.
-        await adapters.remove(targetApp).catch(async (error: unknown) => {
-          throw new Error(`${updateInstallerMessages.unremovableTarget} ${error instanceof Error ? error.message : String(error)}`);
-        });
-        await execRejecting('cp', ['-R', sourceApp, targetApp]);
-        await verifyInstalledExecutable(targetApp, executableName);
-        await execSettling('xattr', ['-dr', 'com.apple.quarantine', targetApp]);
-        await removeLegacyBundles(targetApp);
-        await relaunchOrThrow(path.posix.join(targetApp, 'Contents', 'MacOS', executableName));
+        const { sourceApp, executableName } = resolution;
+        const targetApp = adapters.installedMacBundle ?? resolution.targetApp;
+        const suffix = randomUUID();
+        const stagedApp = `${targetApp}.update-${suffix}`;
+        const backupApp = `${targetApp}.backup-${suffix}`;
+        let backedUp = false;
+        let replaced = false;
+        try {
+          await execRejecting('cp', ['-R', sourceApp, stagedApp]);
+          await verifyInstalledExecutable(stagedApp, executableName);
+          await execSettling('xattr', ['-dr', 'com.apple.quarantine', stagedApp]);
+          try {
+            await adapters.rename(targetApp, backupApp);
+            backedUp = true;
+          } catch (error: unknown) {
+            if (adapters.installedMacBundle || (error as NodeJS.ErrnoException).code !== 'ENOENT') {
+              throw new Error(`${updateInstallerMessages.unremovableTarget} ${error instanceof Error ? error.message : String(error)}`);
+            }
+          }
+          await adapters.rename(stagedApp, targetApp);
+          replaced = true;
+          await relaunchOrThrow(path.posix.join(targetApp, 'Contents', 'MacOS', executableName));
+        } catch (error) {
+          try {
+            if (replaced) await adapters.remove(targetApp);
+            if (backedUp) await adapters.rename(backupApp, targetApp);
+          } catch (restoreError) {
+            throw new Error(`The update failed and the previous application could not be restored. Its backup is at ${backupApp}. ${String(restoreError)}`, { cause: error });
+          }
+          throw error;
+        } finally {
+          await adapters.remove(stagedApp).catch(() => undefined);
+        }
+        if (backedUp) await adapters.remove(backupApp).catch((error: unknown) => adapters.warn?.(`Update backup cleanup failed: ${error instanceof Error ? error.message : String(error)}`));
+        if (!adapters.installedMacBundle) await removeLegacyBundles(targetApp);
       } finally {
-        await execSettling('hdiutil', ['detach', mountPoint]);
+        if (mounted) {
+          try {
+            await execRejecting('hdiutil', ['detach', mountPoint]);
+            mounted = false;
+          } catch (error) {
+            adapters.warn?.(`Update image detach failed: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+        if (!mounted) await adapters.remove(mountDirectory).catch(() => undefined);
       }
       scheduleQuit();
       return;
     }
     if (adapters.platform === 'linux') {
-      const target = adapters.execPath;
-      await execRejecting('chmod', ['+x', filePath]);
-      await adapters.copyFile(filePath, target);
-      await relaunchOrThrow(target);
+      if (!adapters.installLinux || !digest) throw new Error('A secure AppImage handoff is unavailable. Please update manually from the releases page.');
+      await adapters.installLinux(filePath, digest);
       scheduleQuit();
       return;
     }
     throw new Error(`Auto-update is not supported on ${adapters.platform}.`);
   }
 
-  return { install };
+  return { install, assertAvailable: () => adapters.assertSafeHandoff() };
+}
+
+async function verifyProtectedStage(filePath: string, version: string, proof: UpdateProof | undefined, platform: string): Promise<string> {
+  const uid = assertUnprivilegedUpdate();
+  const parsed = parseSemanticVersion(version);
+  if (!parsed || !proof || !path.isAbsolute(filePath)) throw new Error('The update authentication proof is missing or invalid.');
+  const asset = platformAssetName(parsed.normalized, platform, process.arch);
+  if (path.basename(filePath) !== asset) throw new Error('The staged update filename is invalid.');
+  const publicKey = typeof __FATE_UPDATE_PUBLIC_KEY__ === 'string' ? __FATE_UPDATE_PUBLIC_KEY__ : '';
+  const digest = verifyUpdateProof(proof, parsed, asset, platform, process.arch, publicKey);
+  const directory = assertSafeUpdateDirectory(path.dirname(filePath), uid, true);
+  if (directory !== path.dirname(filePath)) throw new Error('The update stage path is not canonical.');
+  const handle = await open(path.join(directory, asset), constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.uid !== uid || info.nlink !== 1 || (info.mode & 0o077) !== 0) throw new Error('The update stage is not private.');
+    const hash = createHash('sha256');
+    for await (const chunk of handle.createReadStream({ autoClose: false })) hash.update(chunk);
+    if (hash.digest('hex') !== digest) throw new Error('The staged update failed checksum verification.');
+    return digest;
+  } finally {
+    await handle.close();
+  }
 }
 
 /** Production adapter set: real spawn/execFile/fs against this process. */
 export function createProductionUpdateInstallerAdapters(options: {
   platform?: string;
   execPath?: string;
+  appImagePath?: string;
+  isPackaged?: boolean;
+  resourcesPath?: string;
+  launchArgs?: readonly string[];
+  onLinuxHandoff?: (details: { backup: string; recoveryPath: string; notePath: string }) => void;
   temporaryDirectory?: string;
   installDir?: string;
   quit: () => void;
   quitDelayMs?: number;
   warn?: (message: string) => void;
 }): UpdateInstallerAdapters {
-  return {
+  const appImagePath = options.appImagePath ?? process.env.APPIMAGE;
+  const platform = options.platform ?? process.platform;
+  const execPath = options.execPath ?? process.execPath;
+  const adapters: UpdateInstallerAdapters = {
+    assertSafeHandoff: () => {
+      if (platform !== 'linux' || !options.isPackaged || !options.resourcesPath || !options.onLinuxHandoff) {
+        throw new Error('Automatic installation is unavailable until a secure installer handoff is supported. Verify and install the release manually.');
+      }
+      assertLinuxUpdateHelper();
+      const target = assertLinuxProductTarget(appImagePath, execPath, options.resourcesPath, options.isPackaged);
+      try {
+        lstatSync(`${target}.fate-update.json`);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+        throw error;
+      }
+      throw new Error('A previous update requires recovery before another update can start.');
+    },
+    verifyProtectedStage: (filePath, version, proof) => verifyProtectedStage(filePath, version, proof, platform),
+    installLinux: async (filePath, digest) => {
+      const verifyTarget = () => assertLinuxProductTarget(appImagePath, execPath, options.resourcesPath ?? '', options.isPackaged === true);
+      const target = verifyTarget();
+      const details = await installLinuxAppImage(filePath, target, digest, verifyTarget, options.launchArgs, options.onLinuxHandoff);
+      options.warn?.(`Previous AppImage retained at ${details.backup}`);
+    },
     spawn: (command, args, options) => spawn(command, [...args], options),
     execFile: (file, args, callback) => execFile(file, [...args], (error) => callback(error)),
-    copyFile: (source, destination) => copyFile(source, destination),
+    copyFile: (source, destination) => copyFile(source, destination, constants.COPYFILE_EXCL),
+    makeDirectory: async (target) => { await mkdir(target, { mode: 0o700 }); },
+    rename: (source, destination) => rename(source, destination),
     remove: (target) => rm(target, { recursive: true, force: true }),
     readBundleDir: readMacOSBundleDir,
     quit: options.quit,
     ...(options.warn !== undefined ? { warn: options.warn } : {}),
-    platform: options.platform ?? process.platform,
-    execPath: options.execPath ?? process.execPath,
+    platform,
+    execPath,
+    ...(appImagePath ? { appImagePath } : {}),
     temporaryDirectory: options.temporaryDirectory ?? tmpdir(),
     ...(options.installDir !== undefined ? { installDir: options.installDir } : {}),
     ...(options.quitDelayMs !== undefined ? { quitDelayMs: options.quitDelayMs } : {}),
   };
+  return adapters;
 }

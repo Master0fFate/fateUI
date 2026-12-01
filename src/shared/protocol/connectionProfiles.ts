@@ -11,7 +11,7 @@ const label = z.string().min(1).max(128).refine((value) => !/[\\/:\u0000-\u001f\
 /** Main-owned private profile, never the renderer's public profile DTO. */
 export const sshConnectionProfileSchema = z.object({ id: uuidSchema, label, hostId: uuidSchema,
   approved: z.literal(true), transport: z.literal('ssh'), sshAlias: sshAliasSchema,
-  remotePort: connectionPortSchema, localPort: connectionPortSchema.optional(),
+  remotePort: connectionPortSchema, tlsFingerprint: z.string().regex(/^[a-f0-9]{64}$/u), localPort: connectionPortSchema.optional(),
   credentialRef: z.string().min(1).max(4096), workspaceId: uuidSchema,
   workspaceGeneration: z.number().int().nonnegative().safe(),
 }).strict();

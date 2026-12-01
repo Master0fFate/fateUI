@@ -9,7 +9,7 @@ import { connectionProfilesSchema, connectionSelectSchema, connectionGenerationS
   remoteOperationInputSchema, remoteIssuePermissionInputSchema, remoteConfirmPermissionInputSchema } from '../../shared/contracts/connections';
 import type { DesktopConnectionRouter } from './DesktopConnectionRouter';
 import type { ConnectionProfileEditor } from './ConnectionProfileEditor';
-import { credentialSelectionSchema, saveSshProfileSchema } from '../../shared/contracts/connectionEditor';
+import { credentialSelectionSchema, deleteSshProfileSchema, saveSshProfileSchema } from '../../shared/contracts/connectionEditor';
 import { connectionProfileSchema } from '../../shared/contracts/connections';
 
 type Register = (channel: string, handler: (event: Electron.IpcMainInvokeEvent, input: unknown) => unknown | Promise<unknown>) => void;
@@ -22,7 +22,14 @@ export function registerConnectionIpc(handle: Register, router: DesktopConnectio
       return credentialSelectionSchema.parse(await editor.pick(event.sender.id, trusted(event)));
     });
     handle(ipcChannels.connectionProfileSave, async (event, value) => {
-      return connectionProfileSchema.parse(await editor.save(event.sender.id, trusted(event), saveSshProfileSchema.parse(value)));
+      const input = saveSshProfileSchema.parse(value), live = trusted(event);
+      const save = () => editor.save(event.sender.id, live, input);
+      return connectionProfileSchema.parse(await (input.replaceProfileId ? router.editProfile(input.replaceProfileId, save) : save()));
+    });
+    handle(ipcChannels.connectionProfileDelete, async (event, value) => {
+      const { profileId } = deleteSshProfileSchema.parse(value), live = trusted(event);
+      await router.editProfile(profileId, () => editor.delete(profileId, live));
+      return null;
     });
   }
   const named = <I extends z.ZodTypeAny, O extends z.ZodTypeAny>(channel: string, inputSchema: I, outputSchema: O,

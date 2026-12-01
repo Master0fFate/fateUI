@@ -126,6 +126,7 @@ export function selectDesktopMethods(bridge: DesktopOnlyApi): DesktopOnlyApi {
     removeSkinPack: bridge.removeSkinPack,
     releaseSpeechAttempt: bridge.releaseSpeechAttempt,
     removeSpeechModel: bridge.removeSpeechModel,
+    ...(bridge.reportRendererReady ? { reportRendererReady: bridge.reportRendererReady } : {}),
     resizeTerminal: bridge.resizeTerminal,
     resolveMusicTrack: bridge.resolveMusicTrack,
     respondProviderLogin: bridge.respondProviderLogin,

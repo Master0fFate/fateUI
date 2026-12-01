@@ -53,7 +53,7 @@ for (const backend of ['legacy-json', 'native-durable'] as const) {
           createSessionTitleGenerator: () => ({ generate: async () => null }) }) }));
         let socket: WebSocket | undefined;
         const reached = barrier(), resume = barrier();
-        let blockTaken = false, lateWrites = 0, releasedOwner = false, receiptCommitted = false;
+        let blockTaken = false, lateWrites = 0, releasedOwner = false, terminalCommitted = false;
         let requestFinished: Promise<unknown> | undefined;
         const profileResource = await canonicalFuturePath(path.dirname(server.core.paths.dataRoot));
         const originalOpen = fs.open.bind(fs), originalRename = fs.rename.bind(fs), originalRelease = OwnerLock.prototype.release;
@@ -73,6 +73,8 @@ for (const backend of ['legacy-json', 'native-durable'] as const) {
           const handle = await server.core.workspaces!.registerHostPath(workspace);
           const sessionId = handle.runtime.getState(false).sessionId;
           if (!sessionId) throw new Error('Missing actual selected session.');
+          await handle.runtime.setPermissionLevel('edit');
+          expect(handle.runtime.getState(false).permissionLevel).toBe('edit');
           const scope = { protocol: 1, workspaceId: handle.id, workspaceGeneration: handle.generation,
             serverEpoch: ready.serverEpoch, issuedAt: Date.now() };
           const send = async (value: unknown) => {
@@ -87,7 +89,7 @@ for (const backend of ['legacy-json', 'native-durable'] as const) {
           const target = { sessionId, action: 'runtime.setPermission', oldLevel: 'edit', newLevel: 'read-only' };
           const scoped = { ...scope, selectionRevision: handle.admission.snapshot().selectionRevision, controlGeneration: claim.result.generation };
           const challenge = await send({ ...scoped, method: 'permission.issue', requestId: randomUUID(), input: target });
-          if (!challenge.ok || challenge.method !== 'permission.issue') throw new Error('No real permission challenge.');
+          if (!challenge.ok || challenge.method !== 'permission.issue') throw new Error(`No real permission challenge: ${JSON.stringify(challenge)}`);
           const confirm = { ...scoped, ...createMutationIdentity(ready.serverEpoch), method: 'permission.confirm',
             input: { ...target, challengeId: challenge.result.challengeId } };
           const journalRoot = path.join(server.core.paths.dataRoot, 'commands', 'v1');
@@ -95,7 +97,7 @@ for (const backend of ['legacy-json', 'native-durable'] as const) {
           const intentFile = path.join(server.core.paths.dataRoot, 'session-permissions.intent.json');
           vi.spyOn(OwnerLock.prototype, 'release').mockImplementation(async function (this: OwnerLock) {
             if (blockTaken && [profileResource, workspace].some((value) => normalize(value) === normalize(this.record.resource))) {
-              expect(receiptCommitted).toBe(true);
+              expect(terminalCommitted).toBe(true);
               releasedOwner = true;
             }
             await originalRelease.call(this);
@@ -110,10 +112,10 @@ for (const backend of ['legacy-json', 'native-durable'] as const) {
           vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
             if (to === journalFile) {
               const record: unknown = JSON.parse(await fs.readFile(from, 'utf8'));
-              if (record && typeof record === 'object' && 'state' in record && record.state === 'settled') {
-                if (held === 'journal-receipt' && !blockTaken) { blockTaken = true; reached.release(); await resume.promise; }
+              if (record && typeof record === 'object' && 'state' in record && (record.state === 'settled' || record.state === 'rejected')) {
+                if (held === 'journal-receipt' && record.state === 'settled' && !blockTaken) { blockTaken = true; reached.release(); await resume.promise; }
                 if (releasedOwner) lateWrites++;
-                await originalRename(from, to); receiptCommitted = true; return;
+                await originalRename(from, to); terminalCommitted = true; return;
               }
             }
             if ((to === journalFile || to === path.join(server.core.paths.dataRoot, 'session-permissions.json')) && releasedOwner) lateWrites++;
@@ -140,15 +142,17 @@ for (const backend of ['legacy-json', 'native-durable'] as const) {
           const result = await stopping;
           if (result.status !== 'settled') await server.settled();
           await requestFinished;
-          expect(receiptCommitted).toBe(true);
+          expect(terminalCommitted).toBe(true);
           expect(releasedOwner).toBe(true);
           expect(lateWrites).toBe(0);
           const record: unknown = JSON.parse(await fs.readFile(journalFile, 'utf8'));
-          expect(record).toMatchObject({ requestId: confirm.requestId, state: 'settled', receipt: {
-            kind: 'permission', requestId: confirm.requestId, newLevel: 'read-only', outcome: 'applied', durability: 'journaled',
-          } });
+          const expectedState = held === 'permission-intent' ? 'rejected' : 'settled';
+          expect(record).toMatchObject(held === 'permission-intent' ? { requestId: confirm.requestId, state: 'rejected', receipt: null }
+            : { requestId: confirm.requestId, state: 'settled', receipt: {
+              kind: 'permission', requestId: confirm.requestId, newLevel: 'read-only', outcome: 'applied', durability: 'journaled',
+            } });
           const journal = new CommandJournal({ root: journalRoot, serverEpoch: ready.serverEpoch });
-          expect(await journal.status(confirm.requestId, handle.id, credential.clientId)).toMatchObject({ state: 'settled' });
+          expect(await journal.status(confirm.requestId, handle.id, credential.clientId)).toMatchObject({ state: expectedState });
           vi.restoreAllMocks();
           const replacement = await OwnerLock.acquire(server.core.paths.lockRoot, 'profile', profileResource);
           await replacement.release();

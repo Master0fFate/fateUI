@@ -176,6 +176,7 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
     const handle = current(identity, target.workspaceId);
     if (!handle || target.action !== 'runtime.setPermission' || target.controlGeneration === undefined
       || !control.hasControl(identity, target.workspaceId, target.controlGeneration)) return false;
+    if (permissionRank[target.newLevel] > permissionRank[target.oldLevel]) throw new ProtocolFault('PERMISSION_REQUIRED');
     const snapshot = handle.admission.snapshot();
     const state = handle.runtime.getState(false);
     return snapshot.selectedSessionId === target.sessionId && snapshot.selectionRevision === target.selectionRevision
@@ -195,18 +196,18 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
       const project = state?.project;
       return { trusted: Boolean(handle && project && project.trusted === true && project.path === handle.root
         && state?.sessionId === target.sessionId), storageHealthy,
-        currentLevel: state?.permissionLevel ?? 'read-only', hostMaximum };
+        currentLevel: state?.permissionLevel ?? 'read-only', permissionGeneration: core.sessionPermissions.generation, hostMaximum };
     },
-    atomicGrant: async (identity, target) => {
-      // Admission completed synchronously in ApprovalChallenges. Control transfer
-      // after this point cannot cancel a grant already admitted, just as it cannot
-      // un-run a prompt. PiRuntimeService owns the sole durable save and tool fence.
+    atomicGrant: async (identity, target, validate) => {
       const handle = current(identity, target.workspaceId);
       if (!handle || !mayApprove(identity, target)) throw new ProtocolFault('CONTROL_REQUIRED');
       try {
-        const state = await handle.runtime.setPermissionLevel(target.newLevel);
+        const state = await handle.runtime.setPermissionLevel(target.newLevel, (storedLevel) => {
+          if (current(identity, target.workspaceId) !== handle) throw new ProtocolFault('CONTROL_REQUIRED');
+          validate(storedLevel);
+        });
         if (state.sessionId !== target.sessionId || state.permissionLevel !== target.newLevel) throw new ProtocolFault('OUTCOME_UNKNOWN');
-      } catch { throw new ProtocolFault('OUTCOME_UNKNOWN'); }
+      } catch (error) { throw error instanceof ProtocolFault ? error : new ProtocolFault('OUTCOME_UNKNOWN'); }
       try {
         if (await core.sessionPermissions.get(handle.root, target.sessionId) !== target.newLevel) throw new ProtocolFault('OUTCOME_UNKNOWN');
       } catch { throw new ProtocolFault('OUTCOME_UNKNOWN'); }

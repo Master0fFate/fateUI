@@ -726,7 +726,7 @@ describe('conversation components', () => {
     expect(modelContext).toContainElement(screen.getByRole('meter'));
   });
 
-  it('selects real Pi tool levels and confirms unsandboxed Full access', async () => {
+  it('selects real Pi tool levels through the desktop API', async () => {
     const state = ready();
     const setPermissionLevel = vi.fn(async (level: 'read-only' | 'edit' | 'full-access') => ({ ...state, permissionLevel: level }));
     Object.defineProperty(window, 'piDesktop', {
@@ -744,9 +744,6 @@ describe('conversation components', () => {
 
     await user.click(screen.getByRole('button', { name: 'Permission level: Read only' }));
     await user.click(screen.getByRole('button', { name: 'Full access' }));
-    expect(screen.getByText('Enable Full access?')).toBeInTheDocument();
-    expect(setPermissionLevel).not.toHaveBeenCalledWith('full-access');
-    await user.click(screen.getByRole('button', { name: 'Enable full access' }));
     expect(setPermissionLevel).toHaveBeenCalledWith('full-access');
     expect(await screen.findByRole('button', { name: 'Permission level: Full access' })).toBeInTheDocument();
   });

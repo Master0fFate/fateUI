@@ -20,13 +20,15 @@ Start with [candidate status](current-status.md), [setup](quickstart.md), and [s
 
 **Workspace is visible but actions are disabled.** Confirm connection/snapshot readiness, the selected workspace/session, current control lease, advertised capability and permission. New clients are observers. CLI profiles start read-only. Control cannot raise the host cap or enable unsupported features. Do not infer provider readiness from listener health.
 
-**Permission reduction failed.** This is a known candidate integration gap: the selector currently sends reductions to an increase-only challenge route. A failed request has not reduced authority. Preserve the refusal and wait for the reviewed implementation; do not claim success or bypass the guard.
+**A remote permission increase is denied.** The companion has no independent host-human approval channel, so remote increases are refused even when the client holds control. Contact the host operator; no supported approval path is currently connected to a running companion. A local desktop has its own native confirmation, but cannot approve a remote request. Do not edit permission files or bypass the refusal. Host permission ceilings still apply. Remote reductions remain available; confirm the resulting session state rather than assuming a failed request succeeded.
 
 **A previously sent action has no clear result.** Keep its original request identity and inspect the original status and observable effects. A fresh-ID resend can duplicate an effect. Reconnecting, claiming control or restarting does not resolve uncertainty automatically.
 
 **Old messages or Monitor data are absent.** Unsupported Monitor must be shown as unavailable. Snapshot paging is implemented, but the separate older-history service is not yet connected to a production client. Do not interpret either case as proof that no work or history exists.
 
 ## Remote connection fails
+
+**SSH service verification is unavailable.** Older SSH profiles without a TLS fingerprint are blocked before the client credential is read or sent. Verify the companion fingerprint through a trusted channel and add a new SSH profile using the TLS port. After certificate rotation, verify the new fingerprint and add a new profile; old pins fail closed. Do not bypass verification with a manually forwarded direct profile.
 
 **SSH host verification is required.** Compare the host-key fingerprint with the operator through a trusted channel and use the system SSH tools to establish the known-host record. A changed key requires investigation. Fate deliberately uses strict checking and does not accept unknown keys or password prompts.
 

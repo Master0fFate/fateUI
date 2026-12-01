@@ -32,8 +32,10 @@ async function fixture(oldLevel: Level = 'read-only', newLevel: Level = 'edit') 
   let active: Level = oldLevel;
   const control = new WorkspaceControl({ now: () => time, isMember: (context) => member && context.principalId === principalId });
   const generation = control.claim(owner, workspaceId).generation;
-  const atomicGrant = vi.fn(async (_context: unknown, target: { newLevel: 'read-only' | 'edit' | 'full-access' }) => {
-    await store.set(root, sessionId, target.newLevel); active = target.newLevel;
+  const atomicGrant = vi.fn(async (_context: unknown, target: { newLevel: Level }, validate: (storedLevel: Level) => void) => {
+    const rank = { 'read-only': 0, edit: 1, 'full-access': 2 };
+    if (rank[target.newLevel] < rank[active]) active = target.newLevel;
+    await store.set(root, sessionId, target.newLevel, (stored) => validate(stored ?? 'full-access')); active = target.newLevel;
   });
   const approvals = new ApprovalChallenges({ now: () => time,
     mayApprove: (context, target) => member && target.workspaceId === workspaceId && target.sessionId === sessionId

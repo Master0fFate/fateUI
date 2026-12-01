@@ -6,7 +6,7 @@
 
 - **Local desktop:** the installed desktop app owns Pi and your project on this computer. Normal local use does not require the Node companion.
 - **Local web:** a separate Node companion owns the project and serves a loopback login page. Closing the browser does not stop the host.
-- **Remote desktop:** the desktop connects through system OpenSSH to an already installed, independently running Node companion. Execution and provider credentials belong to the remote host.
+- **Remote desktop:** use an SSH tunnel to a separately provisioned TLS companion, with its certificate fingerprint verified and pinned before sending the client credential.
 
 The network client has fewer capabilities than local desktop. In particular, it has no native browser, file reveal, voice or network manual terminal, and ordinary Git writes and rich media transport are unavailable. Review the full [capability matrix](current-status.md#capability-matrix).
 
@@ -38,7 +38,7 @@ node "/absolute/path/Fate server/dist/cli/main.js" help
 
 Replace `help` with the same subcommand and arguments shown after `fate-server` below.
 
-The desktop launcher delegates `init`, `serve`, `web`/`--web`, `provider`, `auth-code`, `access-key` and `doctor` to the installed companion. It does not download one or use Electron as a hidden Node server. Use direct `fate-server` commands for migration and workflow review; do not assume every Node command is a desktop-launcher alias.
+The desktop launcher delegates `init`, `serve`, `web`/`--web`, `provider`, `auth-code`, `access-key`, `tls` and `doctor` to the installed companion. It does not download one or use Electron as a hidden Node server. Use direct `fate-server` commands for migration and workflow review; do not assume every Node command is a desktop-launcher alias.
 
 ## Local web login
 
@@ -102,8 +102,17 @@ Ctrl+C requests controlled host shutdown. Wait for real settlement before restar
 
 ## Desktop through SSH
 
-1. Have the operator preinstall and start the reviewed Node package on a reachable Linux x64 host. Record the server ID, registered workspace ID/generation and loopback port from the host's ready output. A listening port alone is not readiness.
-2. Configure a normal system OpenSSH host alias on the desktop. Independently verify the host-key fingerprint through a trusted channel, then establish the known-host entry using your SSH tools. Unknown or changed keys block Fate connections. Do not disable strict checking, discard known-host records, or enable agent forwarding to make a test pass. Fate's tunnel uses noninteractive key/agent authentication, not a password prompt.
+Provision a separate TLS port while the host is stopped, then start it:
+
+```sh
+fate-server tls provision --profile remote --port 47120
+fate-server serve --profile remote
+```
+
+The provision command and ready output report `tlsPort` and `tlsFingerprint` (64 lowercase SHA-256 hex characters). The TLS port must differ from the HTTP port. The certificate and private key stay in the private host profile. No client certificate is required. Verify the TLS fingerprint and server ID through a trusted channel independent of the connection being set up. Never use the HTTP port or bypass the pin with a manually forwarded direct profile.
+
+1. Have the operator preinstall and start the reviewed Node package on a reachable Linux x64 host. Record the server ID, registered workspace ID/generation, TLS fingerprint and TLS port from the host's ready output. A listening port alone is not readiness.
+2. Configure an exact system OpenSSH host alias on the desktop. Fate reads `~/.ssh/config` and accepts exact single-name `Host` entries, not wildcards, global options, `Include` or `Match`. The selected entry must have `HostName`; its only other supported options are `User`, `Port`, `IdentityFile`, `UserKnownHostsFile` and `IdentitiesOnly`, each at most once. Use absolute or `~/` paths for the two file options. Review and adapt the config without weakening other SSH connections. Independently verify the host-key fingerprint through a trusted channel, then establish the known-host entry using your SSH tools. Unknown or changed keys block Fate connections. Do not disable strict checking, discard known-host records, or enable agent forwarding to make a test pass. Fate's tunnel uses noninteractive key/agent authentication, not a password prompt.
 3. On the running execution host, issue a workspace-scoped **Fate client credential** into a new private file:
 
    ```sh
@@ -111,7 +120,9 @@ Ctrl+C requests controlled host shutdown. Wait for real settlement before restar
    ```
 
    Arrange an explicitly approved secure transfer of this client file to a private desktop location. The command does not transfer it. This is neither the SSH private key nor the server owner/provider credential.
-4. In the desktop app, open **Settings → Hosts** and select **Add SSH host**. Enter the SSH alias, remote port, verified server ID, workspace ID/generation and label. Use the native picker for the private client file, then confirm the server identity. Saving a profile does not deploy, connect or start agent work.
+4. In the desktop app, open **Settings → Hosts** and select **Add SSH host**. Enter the SSH alias, remote TLS port, verified server ID, TLS fingerprint, workspace ID/generation and label. Use the native picker for the private client file, then explicitly confirm both the server ID and fingerprint. Saving a profile does not deploy, connect or start agent work.
 5. Select the saved host in **Settings → Hosts**, or use `fate connect PROFILE`, where `PROFILE` is the saved profile identifier. The main process owns the tunnel and credential read. It verifies identity, protocol, workspace and readiness before permitting work. Failure does not start a local agent as a fallback.
+
+Existing SSH profiles without a fingerprint remain saved but cannot connect. After independently verifying the fingerprint, select another host in the desktop app, then use **Settings → Hosts → Replace** on the old profile. Re-enter the SSH alias, TLS port, workspace ID/generation and credential file, verify the server ID and fingerprint, and confirm the replacement. To rotate the certificate, stop the host, run `fate-server tls rotate --profile remote`, independently verify the new fingerprint, restart the host, and replace the old desktop profile the same way. Replacement creates a new profile identifier, so update any `fate connect PROFILE` shortcuts. Old pins fail closed.
 
 Disconnect closes only the owned tunnel. Independently hosted work may remain active and incur provider charges. [Troubleshooting](troubleshooting.md) covers host verification, stale state and uncertain outcomes. Real SSH, native picker, service and active-loss acceptance remain pending for the final candidate.

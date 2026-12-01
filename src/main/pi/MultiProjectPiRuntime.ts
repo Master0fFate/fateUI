@@ -342,9 +342,9 @@ export class MultiProjectPiRuntime {
   }
 
   /** Host-validated registration; ordinary clients cannot supply ProjectState. */
-  registerKnownWorkspace(project: ProjectState): void {
+  async registerKnownWorkspace(project: ProjectState): Promise<void> {
     if (this.stopping) throw new Error('The core is shutting down; project admission is closed.');
-    this.manager.registerKnownProject(project);
+    await this.manager.registerKnownProject(project);
   }
 
   /** Host admission keeps a workspace pinned during queued or running commands. */

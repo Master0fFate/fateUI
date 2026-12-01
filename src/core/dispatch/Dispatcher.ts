@@ -724,7 +724,7 @@ export class Dispatcher {
               return mutationReceiptSchema.parse({ ...response.result, durability: 'journaled' });
             } catch (error) {
               // A nonce/state/authority refusal BEFORE atomicGrant admission is a proven rejection.
-              if (request.method === 'permission.confirm' && !grantAdmitted && error instanceof ProtocolFault) {
+              if (request.method === 'permission.confirm' && !grantAdmitted && error instanceof ProtocolFault && error.code !== 'OUTCOME_UNKNOWN') {
                 throw new JournalRejected(error.code);
               }
               throw error;

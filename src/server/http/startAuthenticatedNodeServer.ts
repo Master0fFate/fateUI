@@ -23,11 +23,13 @@ import { createHostShutdown } from '../HostShutdown';
 import { createProviderAdminPort } from '../admin/providerMethods';
 import { fateProviderStoragePaths } from '../../main/pi/FateProviderStorage';
 import type { PublicHostReadiness } from '../../shared/protocol/methods';
+import { readTlsIdentity } from '../TlsIdentity';
 
 export interface AuthenticatedNodeServer {
   readonly core: FateCore;
   readonly auth: AuthService;
   readonly http: HttpService;
+  readonly companion: Readonly<{ port: number; fingerprint: string }> | null;
   readonly tickets: ClientTickets;
   readonly serverEpoch: string;
   readonly hostId: string;
@@ -81,6 +83,7 @@ export async function startAuthenticatedNodeServerWithFactory(input: unknown,
   };
   const base: NodeServer = await startNodeServerWithFactory(input, makeCore, membership);
   let http: HttpService | null = null;
+  let tls: HttpService | null = null;
   let events: EventConnection | null = null;
   let terminal: ReturnType<typeof createTerminalBridge> | null = null;
   let attachments: TextAttachmentStore | null = null;
@@ -91,7 +94,7 @@ export async function startAuthenticatedNodeServerWithFactory(input: unknown,
       if (expiryTimer) clearInterval(expiryTimer);
       // Start every close independently and synchronously. HTTP seals request
       // admission and drains full handlers, including their final journal writes.
-      const callbacks = [() => http?.stop(), () => events?.close(), () => tickets?.close(),
+      const callbacks = [() => http?.stop(), () => tls?.stop(), () => events?.close(), () => tickets?.close(),
         () => terminal?.close(), () => attachments?.close()];
       const results = await Promise.allSettled(callbacks.map(async (close) => close()));
       const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason] : []);
@@ -158,21 +161,39 @@ export async function startAuthenticatedNodeServerWithFactory(input: unknown,
           serverEpoch, sessionId: handle.admission.snapshot().selectedSessionId ?? 'no-session', projectPath: handle.root };
       } });
     const liveEvents = events;
+    const identity = base.readiness.tlsPort === undefined ? null : await readTlsIdentity(path.dirname(base.core.paths.dataRoot));
     http = await createHttpServer({ auth, host: base.readiness.host, port: base.readiness.configuredPort,
       profileId: base.core.paths.dataRoot, allowedOrigins: base.readiness.browserOrigins, serverEpoch, ready: () => !base.core.lifecycle.isStopping,
       logger: new RedactedLog(diagnosticSink), providerAdmin, ...(builtWebDirectory === undefined ? {} : { staticDirectory: builtWebDirectory }),
       onCommand: commands.onCommand,
       onUpgrade: (request, socket, head, config, cookieName) => liveEvents.handleUpgrade(request, socket, head, config, cookieName) });
+    let companion: AuthenticatedNodeServer['companion'] = null;
+    if (base.readiness.tlsPort !== undefined && identity) {
+      tls = await createHttpServer({ auth, host: base.readiness.host, port: base.readiness.tlsPort,
+        tls: { key: identity.key, cert: identity.cert }, profileId: base.core.paths.dataRoot, serverEpoch,
+        ready: () => !base.core.lifecycle.isStopping, logger: new RedactedLog(diagnosticSink),
+        onCommand: commands.onCommand,
+        onUpgrade: (request, socket, head, config, cookieName) => liveEvents.handleUpgrade(request, socket, head, config, cookieName) });
+      companion = Object.freeze({ port: tls.port, fingerprint: identity.fingerprint });
+    }
     const listener = http;
-    return { core: base.core, auth, http: listener, tickets: liveTickets, serverEpoch, hostId,
+    return { core: base.core, auth, http: listener, companion, tickets: liveTickets, serverEpoch, hostId,
       readiness: Object.freeze({ ready: true, listener: 'bound', host: base.readiness.host, port: listener.port }),
       stop: shutdown.stop, settled: shutdown.settled };
   } catch (error) {
-    try {
-      const result = await shutdown.stop();
-      if (result.status !== 'settled') throw new Error('Authenticated host shutdown is incomplete; ownership remains held.');
+    const result = await shutdown.stop();
+    if (result.status !== 'settled') {
+      diagnosticSink('Authenticated listener startup failed; shutdown is incomplete and ownership remains held.');
+      const retention = setInterval(() => undefined, 60_000);
+      try {
+        const actual = shutdown.settled();
+        if (!actual) await new Promise<void>(() => undefined);
+        else await actual;
+        clearInterval(retention);
+      } catch {
+        await new Promise<void>(() => undefined);
+      }
     }
-    catch (cleanupError) { throw new AggregateError([error, cleanupError], 'Authenticated listener startup failed and owner shutdown was incomplete.'); }
     throw error;
   }
 }

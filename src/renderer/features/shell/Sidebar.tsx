@@ -73,6 +73,8 @@ const attentionLabels = {
   error: 'Session error — needs attention',
 } as const;
 
+const attentionShortLabels = { running: 'Running', completed: 'New', error: 'Error' } as const;
+
 function sidebarErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) return sidebarErrorMessage(error.message, fallback);
   if (typeof error === 'string') {
@@ -1054,9 +1056,10 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
               <span className="session-title-label">{session.parentSessionPath && <GitFork size={11} aria-label="Forked session" />}{session.title}</span>
             </button>
           </AppTooltip>
+          {session.active && <span className="session-current-label">Current</span>}
           {!session.active && session.attention && (
             <AppTooltip content={attentionLabels[session.attention]} side="right" sideOffset={6}>
-              <span className="session-attention-dot" data-attention={session.attention} role="img" aria-label={attentionLabels[session.attention]} />
+              <span className="session-attention-dot session-status-label" data-attention={session.attention} role="img" aria-label={attentionLabels[session.attention]}>{attentionShortLabels[session.attention]}</span>
             </AppTooltip>
           )}
           <Popover.Root>
@@ -1098,9 +1101,10 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
             <small title={`Updated ${new Date(session.modifiedAt).toLocaleString()}`}>{session.parentSessionPath ? `Fork of ${sessionTitleByPath.get(session.parentSessionPath) ?? 'another session'} · ` : ''}{gitBranch ? `${gitBranch} · ` : ''}{session.messageCount} messages · updated <time dateTime={session.modifiedAt}>{formatRelativeTime(session.modifiedAt, relativeNow)}</time></small>
           </button>
         </AppTooltip>
+        {session.active && <span className="session-current-label">Current</span>}
         {!session.active && session.attention && (
           <AppTooltip content={attentionLabels[session.attention]} side="right" sideOffset={6}>
-            <span className="session-attention-dot" data-attention={session.attention} role="img" aria-label={attentionLabels[session.attention]} />
+            <span className="session-attention-dot session-status-label" data-attention={session.attention} role="img" aria-label={attentionLabels[session.attention]}>{attentionShortLabels[session.attention]}</span>
           </AppTooltip>
         )}
         {renderSessionActions(session, false)}
@@ -1156,7 +1160,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     // folder's own sessions lock during a replacement to avoid conflicts in
     // the same runtime.
     const disabled = (asActiveFolder && replacementBusy) || (localRuntimeReady && session.active);
-    const openTitle = `${session.active ? 'Active: ' : 'Open '}“${session.title}” in ${project.name}`;
+    const openTitle = `${session.active && asActiveFolder ? 'Current: ' : 'Open '}“${session.title}” in ${project.name}`;
     return (
       <div
         key={session.id}
@@ -1177,9 +1181,10 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
             <small>{session.messageCount} {session.messageCount === 1 ? 'message' : 'messages'} · {formatRelativeTime(session.modifiedAt, relativeNow)}</small>
           </button>
         </AppTooltip>
-        {!session.active && session.attention && (
+        {asActiveFolder && session.active && <span className="session-current-label">Current</span>}
+        {!(asActiveFolder && session.active) && session.attention && (
           <AppTooltip content={attentionLabels[session.attention]} side="right" sideOffset={6}>
-            <span className="session-attention-dot session-attention-dot--preview" data-attention={session.attention} role="img" aria-label={attentionLabels[session.attention]} />
+            <span className="session-attention-dot session-attention-dot--preview session-status-label" data-attention={session.attention} role="img" aria-label={attentionLabels[session.attention]}>{attentionShortLabels[session.attention]}</span>
           </AppTooltip>
         )}
         <Popover.Root>

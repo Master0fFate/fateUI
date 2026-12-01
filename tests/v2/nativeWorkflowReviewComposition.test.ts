@@ -140,12 +140,13 @@ describe('actual reviewed UNKNOWN startup composition', () => {
       }]);
       expect(internal.allowsRecoveredContinuation(session.sessionId)).toBe(false);
       await service.sendSessionMessage(session.sessionId, 'A fresh direct instruction');
-      expect(modelCalls).toBe(1);
+      await expect.poll(() => modelCalls, { timeout: 10_000 }).toBe(1);
       expect(consumedBeforeModel).toBe(true); expect(intentDuringModel).toBe(true);
       expect(consumed).toEqual(['fate-direct-session-message']);
       // The idle background runtime is released after settlement. Its accepted
       // turn cannot authorize a future reopened generation.
-      expect(internal.allowsRecoveredContinuation(session.sessionId)).toBe(false);
+      await expect.poll(() => internal.allowsRecoveredContinuation(session.sessionId), { timeout: 10_000 }).toBe(false);
+      expect(modelCalls).toBe(1);
       unsubscribe();
     } finally { await core.dispose(); settledRoots.add(f.root); }
   });

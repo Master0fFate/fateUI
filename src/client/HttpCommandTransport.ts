@@ -34,7 +34,7 @@ export class HttpCommandTransport {
     private readonly credentials: () => Readonly<Record<string, string>>,
     private readonly ticket: () => string | null,
     private readonly send: typeof fetch = fetch) {
-    if (!/^http:\/\/(?:127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$/u.test(baseUrl)) throw new Error('Only an explicit loopback server is supported.');
+    if (!/^(?:http:\/\/(?:127\.0\.0\.1|localhost)|https:\/\/127\.0\.0\.1):[1-9][0-9]{0,4}$/u.test(baseUrl)) throw new Error('Only an explicit loopback server is supported.');
   }
   async command(request: WireRequest): Promise<ProtocolResponse> {
     const parsed = requestEnvelopeSchema.parse(request);

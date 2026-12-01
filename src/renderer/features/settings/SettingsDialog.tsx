@@ -230,7 +230,9 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
     if (typeof desktop?.getAppInfo !== 'function') return;
     let current = true;
     void desktop.getAppInfo().then((info) => {
-      if (current) setReleaseLabel(info.displayVersion ?? formatReleaseDisplayVersion(info.version, info.releaseName));
+      if (current) {
+        setReleaseLabel(info.displayVersion ?? formatReleaseDisplayVersion(info.version, info.releaseName));
+      }
     }).catch(() => undefined);
     return () => { current = false; };
   }, []);
@@ -243,9 +245,6 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   const [saving, setSaving] = useState(false);
   const [checkingForUpdates, setCheckingForUpdates] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
-  const [updateProgress, setUpdateProgress] = useState<{ percent: number; version: string } | null>(null);
-  const [updateInstalling, setUpdateInstalling] = useState(false);
-  const updateProgressPending = useRef(false);
   const [speechStatus, setSpeechStatus] = useState<SpeechStatus | null>(null);
   const [speechBusy, setSpeechBusy] = useState<SpeechModelId | null>(null);
   const [speechProgress, setSpeechProgress] = useState<SpeechDownloadProgress | null>(null);
@@ -496,38 +495,6 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
         title: 'Could not open releases',
         message: error instanceof Error ? error.message : 'Open the Fate UI releases page in your browser and try again.',
       });
-    }
-  };
-
-  useEffect(() => {
-    if (!hasCapability('updater') || typeof getDesktopApiOptional()?.onUpdatesProgress !== 'function') return;
-    const unsubscribe = getDesktopApi().onUpdatesProgress((progress) => {
-      setUpdateProgress({ percent: progress.percent, version: progress.version });
-    });
-    return unsubscribe;
-  }, []);
-
-  const downloadAndInstallUpdate = async () => {
-    const version = updateResult?.productionVersion;
-    if (!version || !hasCapability('updater') || typeof getDesktopApiOptional()?.downloadAndInstallUpdate !== 'function' || updateProgressPending.current) return;
-    updateProgressPending.current = true;
-    setUpdateInstalling(true);
-    setUpdateProgress({ percent: 0, version });
-    try {
-      await getDesktopApi().downloadAndInstallUpdate(version);
-      // The installer launches and the app quits; this line runs only if the
-      // download finished but the launcher deferred the quit.
-      setUpdateProgress({ percent: 1, version });
-    } catch (error) {
-      setUpdateInstalling(false);
-      setUpdateProgress(null);
-      setToast({
-        kind: 'error',
-        title: 'Update failed',
-        message: error instanceof Error ? error.message : 'The update could not be downloaded. Try again or open the releases page.',
-      });
-    } finally {
-      updateProgressPending.current = false;
     }
   };
 
@@ -1057,9 +1024,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
               {releaseLabel ? <span className="settings-release-version" aria-label="Application version" title={releaseLabel}>{releaseLabel}</span> : null}
               {status || !settingsLoaded ? <span>{status ?? 'Loading settings…'}</span> : null}
               {updateResult && (updateResult.status === 'available'
-                ? (updateInstalling && updateProgress
-                    ? <span className="update-check-result" role="status">Installing {updateProgress.version}… {Math.round(updateProgress.percent * 100)}%</span>
-                    : <button type="button" className="update-download-link" disabled={updateInstalling} onClick={() => void downloadAndInstallUpdate()}>Download &amp; install {updateResult.productionVersion ?? 'update'}</button>)
+                ? <button type="button" className="update-download-link" onClick={() => void openUpdateDownload()}>View {updateResult.productionVersion ?? 'update'} release</button>
                 : <span className="update-check-result" role="status">{updateResult.message}</span>)}
             </div>
             <div className="settings-footer-actions">

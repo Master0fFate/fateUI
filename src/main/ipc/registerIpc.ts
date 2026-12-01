@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, webContent
 import { isElevated, relaunchElevated } from '../computer/elevation';
 import { registerLearningIpc } from '../learning/registerLearningIpc';
 import { createRuntimeHandlers, createScopedRuntimeHandlers } from '../../core/handlers/runtimeHandlers';
+import { permissionRank } from '../../core/security/PermissionPolicy';
 import { createSessionHandlers, createScopedSessionHandlers } from '../../core/handlers/sessionHandlers';
 import { createGoalHandlers, createScopedGoalHandlers } from '../../core/handlers/goalHandlers';
 import { createTaskHandlers, createScopedTaskHandlers } from '../../core/handlers/taskHandlers';
@@ -718,10 +719,56 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     if (state.status === 'error' || !state.project || state.sessionId === home.sessionId) return runtimeStateSchema.parse(state);
     return runtimeStateSchema.parse(await runtime.switchSession(home.sessionId));
   });
+  const agentApproval = (event: Electron.IpcMainInvokeEvent) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    const documentIsCurrent = invocationGuards.get(event) ?? (() => false);
+    return async (target: import('../agents/AgentsService').AgentPermissionTarget) => {
+    const connectionGeneration = connections?.state.generation;
+    const before = runtime.getState(false);
+    const permissionGeneration = runtime.getPermissionGeneration();
+    const selectionGeneration = runtime.getSelectionGeneration();
+    const foreground = (core ?? monitorCore)?.runtime;
+    const foregroundRevision = foreground?.foregroundRevision;
+    const validate = () => {
+      const state = runtime.getState(false);
+      if (!owner || owner.isDestroyed() || BrowserWindow.fromWebContents(event.sender) !== owner || !documentIsCurrent()
+        || connections && (!connections.isLocal || connections.state.generation !== connectionGeneration)
+        || state.project?.path !== before.project?.path || state.project?.trusted !== before.project?.trusted
+        || state.sessionId !== before.sessionId || state.permissionLevel !== before.permissionLevel
+        || runtime.getPermissionGeneration() !== permissionGeneration || runtime.getSelectionGeneration() !== selectionGeneration
+        || foreground?.foregroundRevision !== foregroundRevision) {
+        throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The application window or active session changed during permission approval.', retryable: true });
+      }
+    };
+    validate();
+    const display = (value: string, limit = 500) => {
+      const characters = Array.from(value.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, ' ').trim());
+      return characters.length > limit ? `${characters.slice(0, limit).join('')}… (truncated)` : characters.join('');
+    };
+    if (target.kind === 'project' && (!target.projectRun || !['turn', 'goal'].includes(target.projectRun.mode))) {
+      throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Project run approval context is unavailable.', retryable: true });
+    }
+    const projectRunDetail = target.kind === 'project' && target.projectRun
+      ? `\nMode: ${target.projectRun.mode === 'goal' ? 'Goal' : 'Turn'}\nTask preview (sanitized): ${display(target.projectRun.request) || '(empty)'}` : '';
+    const result = await dialog.showMessageBox(owner!, {
+      type: 'warning', title: 'Increase Agent permissions',
+      message: `Allow ${target.requested === 'full-access' ? 'Full access' : 'Edit files'} for this Agent?`,
+      detail: `${target.requested === 'full-access' ? 'Full access can run commands and access files outside the project. It is not sandboxed.' : 'Edit files can change files in the project.'}\n\nOperation: ${target.kind === 'home' ? 'Home session' : target.kind === 'project' ? 'Project run' : 'Agent definition'}\nAgent: ${display(target.name)} (${display(target.agentId ?? 'new')})\nRevision: ${target.revision ?? 'new'}\nCurrent digest: ${target.digest ?? 'new'}\nRequested digest: ${target.requestDigest}${projectRunDetail}\nProject: ${display(target.projectPath ?? '(Agent runs)')}\nSession: ${display(target.sessionId ?? '(future sessions)')}\nCurrent: ${target.current}\nRequested: ${target.requested}\nHost: ${target.host}\nHost limit: ${target.maximum}`,
+      buttons: ['Cancel', 'Allow'], defaultId: 0, cancelId: 0, noLink: true,
+    });
+    validate();
+    if (result.response !== 1) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Agent permission approval was canceled.', retryable: true });
+    return validate;
+    };
+  };
+  agents?.setProjectRunApproval((target, home) => {
+    if (!home.approveProjectRun) throw new Error('Host-human approval is required for this project run. Open the Agent chat on the host and retry; unattended runs cannot grant permissions.');
+    return home.approveProjectRun(target);
+  });
   registerAgentsIpc(handle, agents, {
     home: (home) => connections ? connections.local(() => localOpenAgentHome(home)) : localOpenAgentHome(home),
     session: (projectPath, sessionId, owner) => openProjectPath(projectPath, owner, { sessionId }),
-  });
+  }, agentApproval);
   const runRuntimeMutation = <T>(action: string, operation: () => T | Promise<T>) => queueProjectActivation.runRuntimeMutation(action, operation);
   const scoped = <T>(event: Electron.IpcMainInvokeEvent, legacy: () => T | Promise<T>,
     work: (captured: Parameters<Parameters<CoreIpcAdapter['scoped']>[0]>[0]) => T | Promise<T>) =>
@@ -1098,8 +1145,9 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
       const owner = (core ?? monitorCore)?.runtime;
       const foreground = owner?.foregroundRevision;
       const target = connections?.localTargetGeneration;
-      const localChatWatch = owner && documentIsCurrent && typeof target === 'number' ? () =>
-        documentIsCurrent() && owner.foregroundRevision === foreground && connections?.localTargetGeneration === target : undefined;
+      const localChatWatch = owner && documentIsCurrent && typeof target === 'number' ? Object.assign(() =>
+        documentIsCurrent() && owner.foregroundRevision === foreground && connections?.localTargetGeneration === target,
+      { approveProjectRun: agentApproval(event) }) : undefined;
       return core ? coreAdapter(event).prompt(parsed, undefined, intent, localChatWatch)
         : createRuntimeHandlers(runtime, (projectPath) => projects.prepareSessionListPath(projectPath), false, intent, localChatWatch).prompt(parsed);
     });
@@ -1160,14 +1208,64 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
         return recoveryReviewSchema.parse(recovery.reviewFor(workspace.root, scope.sessionId));
       }));
   });
-  handle(ipcChannels.runtimeSetPermission, async (_event, input) => {
+  handle(ipcChannels.runtimeSetPermission, async (event, input) => {
     const parsed = setPermissionInputSchema.parse(input);
     return runRuntimeMutation('changing permissions', async () => {
-      const state = await runtime.setPermissionLevel(parsed.level);
-      // Browser authority follows the selected session immediately; the host
-      // emits a browser-state update when this changes.
-      browser.current();
-      return runtimeStateSchema.parse(state);
+      const change = async (assertCurrent: () => void) => {
+        const before = runtime.getState(false);
+        const permissionGeneration = runtime.getPermissionGeneration();
+        if (!before.permissionLevel) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'The session permission is unavailable.', retryable: true });
+        const documentIsCurrent = invocationGuards.get(event) ?? (() => false);
+        const connectionGeneration = connections?.state.generation;
+        const current = () => {
+          const state = runtime.getState(false);
+          return documentIsCurrent() && (!connections || connections.isLocal && connections.state.generation === connectionGeneration)
+            && state.project?.trusted === true && state.project.path === before.project?.path
+            && state.sessionId === before.sessionId && state.permissionLevel === before.permissionLevel
+            && runtime.getPermissionGeneration() === permissionGeneration;
+        };
+        const increasing = permissionRank[parsed.level] > permissionRank[before.permissionLevel]
+          || before.error !== null && parsed.level !== 'read-only' && parsed.level === before.permissionLevel;
+        let approved = false;
+        if (increasing) {
+          if (!current() || !before.sessionId) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'A current trusted session is required to increase permissions.', retryable: true });
+          const result = await dialog.showMessageBox(ownerWindow(event), {
+            type: 'warning',
+            title: 'Increase session permissions',
+            message: `Allow ${parsed.level === 'full-access' ? 'Full access' : 'Edit files'} for this session?`,
+            detail: `${parsed.level === 'full-access'
+              ? 'Full access can run commands and access files outside the project. It is not sandboxed.'
+              : 'Edit files can change files in the project.'}\n\nProject: ${before.project?.path}\nSession: ${before.sessionId}\nCurrent: ${before.permissionLevel}\nRequested: ${parsed.level}`,
+            buttons: ['Cancel', 'Allow'],
+            defaultId: 0,
+            cancelId: 0,
+            noLink: true,
+          });
+          if (!current()) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The session or application window changed during confirmation.', retryable: true });
+          assertCurrent();
+          if (result.response !== 1) return runtimeStateSchema.parse(runtime.getState(false));
+          approved = true;
+        }
+        assertCurrent();
+        const state = await runtime.setPermissionLevel(parsed.level, (storedLevel) => {
+          assertCurrent();
+          const storedIncrease = permissionRank[parsed.level] > permissionRank[storedLevel];
+          if (increasing) {
+            if (!approved || !current() || storedLevel !== before.permissionLevel) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The permission approval is no longer valid. Refresh the session and try again.', retryable: true });
+            approved = false;
+          } else if (storedIncrease) {
+            throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The stored session permission changed. Refresh the session and try again.', retryable: true });
+          }
+        });
+        browser.current();
+        return runtimeStateSchema.parse(state);
+      };
+      return core && runtime.getState(false).project?.trusted
+        ? coreAdapter(event).scoped(({ handle: workspace, command, authorize }) =>
+          workspace.admission.run(command, authorize, () => change(() => { workspace.admission.assertCurrent(command, authorize); })))
+        : change(() => {
+          if (!(invocationGuards.get(event) ?? (() => false))()) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The application window changed.', retryable: true });
+        });
     });
   });
   handle(ipcChannels.runtimeProviderLoginInitialize, async (_event, input) => {

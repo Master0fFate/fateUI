@@ -4,6 +4,8 @@ import { eventCursorSchema, type EventCursor } from '../../shared/protocol/event
 import { forwardedHostSchema } from '../../shared/protocol/connectionProfiles';
 import { NetworkEventReplayGate, networkEventSchema, type NetworkEvent } from '../../shared/protocol/diagnostics';
 import type { EventConnectionInfo } from '../../client/EventTransport';
+import { createPinnedTlsAgent } from './PinnedTlsAgent';
+import type { Agent } from 'node:https';
 
 const readySchema = z.object({ protocol: z.literal(1), type: z.literal('ready'), clientId: z.string().uuid(),
   serverEpoch: z.string().uuid(), ticket: z.string().regex(/^ft1_[A-Za-z0-9_-]{43}$/u) }).strict();
@@ -24,14 +26,19 @@ export class NativeEventTransport implements NativeEvents {
   private socket: WebSocket | null = null;
   private info: EventConnectionInfo | null = null;
   private gate: NetworkEventReplayGate | null = null;
+  private readonly agent: Agent | undefined;
   private waiting: { resolve(cursor: EventCursor): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>;
     cursor: EventCursor } | null = null;
   constructor(private readonly origin: string, private readonly credential: string,
     private readonly onEvent: (event: NetworkEvent) => void, private readonly onDisconnect: () => void,
-    private readonly forwardedHost?: string) {
-    if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/u.test(origin) || Number(new URL(origin).port) > 65535
-      || !/^fc1_[A-Za-z0-9_-]{43}$/u.test(credential)) throw new Error('Invalid native connection.');
-    if (forwardedHost !== undefined) forwardedHostSchema.parse(forwardedHost);
+    private readonly forwardedHost?: string, fingerprint?: string) {
+    if (!/^fc1_[A-Za-z0-9_-]{43}$/u.test(credential)) throw new Error('Invalid native connection.');
+    if (forwardedHost !== undefined) {
+      forwardedHostSchema.parse(forwardedHost);
+      if (fingerprint === undefined) throw new Error('Invalid native connection.');
+      this.agent = createPinnedTlsAgent(origin, fingerprint);
+    } else if (fingerprint !== undefined || !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/u.test(origin)
+      || Number(new URL(origin).port) > 65535) throw new Error('Invalid native connection.');
   }
   get connection(): EventConnectionInfo | null { return this.info; }
   private refuseWaiting(): void {
@@ -40,7 +47,8 @@ export class NativeEventTransport implements NativeEvents {
   }
   connect(): Promise<EventConnectionInfo> {
     if (this.socket) throw new Error('Remote event connection already active.');
-    const socket = new WebSocket(`${this.origin.replace(/^http:/u, 'ws:')}/api/events`, {
+    const socket = new WebSocket(`${this.origin.replace(/^http/u, 'ws')}/api/events`, {
+      ...(this.agent ? { agent: this.agent } : {}),
       headers: { Authorization: `Bearer ${this.credential}`, ...(this.forwardedHost === undefined ? {} : { Host: this.forwardedHost }) }, handshakeTimeout: 5000,
       maxPayload: 1024 * 1024, perMessageDeflate: false, followRedirects: false,
     });

@@ -161,7 +161,7 @@ Get installers and `SHA256SUMS` from [GitHub Releases](https://github.com/Master
 | Linux | x64 | `.AppImage` or `.deb` |
 
 > [!IMPORTANT]
-> **Installers are currently unsigned; macOS builds are not notarized.** Windows SmartScreen and macOS Gatekeeper may warn or block launch. Download from this repository’s Releases page and verify the artifact against its `SHA256SUMS`. Checksums detect mismatched downloads; they do not replace publisher code signing.
+> **Installers are currently unsigned; macOS builds are not notarized.** Windows SmartScreen and macOS Gatekeeper may warn or block launch. Automatic installation is disabled on all platforms; update manually. `SHA256SUMS` detects mismatched downloads but does not authenticate them. To authenticate a manual download, verify its exact filename and digest against a signed manifest using an independently trusted public key; see [signed updates](docs/signed-updates.md) for instructions, bootstrap, and key rotation.
 
 ## Get started in 60 seconds
 

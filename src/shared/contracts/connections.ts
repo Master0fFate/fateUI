@@ -93,7 +93,7 @@ export const desktopConnectionStateSchema = z.object({ kind: z.enum(['local', 'r
   lastConfirmedStatus: z.enum(['running', 'idle', 'unknown']), lastConfirmedAt: z.number().finite().nullable(),
   pending: z.array(pendingRemoteOutcomeSchema).max(128), outcomeStorage: z.enum(['ready', 'blocked']),
   message: z.enum(['local', 'selected', 'connecting', 'ready', 'disconnected', 'connection-failed', 'identity-mismatch', 'protocol-incompatible', 'refresh-required',
-    'ssh-connecting', 'ssh-unavailable', 'ssh-host-verification-required', 'ssh-authentication-failed', 'ssh-port-collision', 'ssh-stop-pending',
+    'ssh-connecting', 'ssh-unavailable', 'ssh-config-unavailable', 'ssh-unsupported-config', 'ssh-host-verification-required', 'ssh-authentication-failed', 'ssh-port-collision', 'ssh-stop-pending', 'ssh-service-verification-unavailable', 'direct-profile-unavailable',
     'profile-unhealthy', 'workspace-mismatch', 'provider-auth-required']),
 }).strict();
 export type ConnectionProfile = z.infer<typeof connectionProfileSchema>;
@@ -108,6 +108,7 @@ export type RemoteMutation = z.infer<typeof remoteMutationSchema>;
 export interface DesktopConnectionApi {
   pickConnectionCredential?(): Promise<{ selectionId: string } | null>;
   saveSshConnectionProfile?(input: SaveSshProfile): Promise<ConnectionProfile>;
+  deleteSshConnectionProfile?(profileId: string): Promise<null>;
   listConnectionProfiles(): Promise<readonly ConnectionProfile[]>;
   getConnectionState(): Promise<DesktopConnectionState>;
   selectConnectionProfile(selection: ConnectionSelection): Promise<DesktopConnectionState>;
@@ -152,6 +153,7 @@ export interface DesktopConnectionApi {
 export function selectConnectionMethods(api: DesktopConnectionApi): DesktopConnectionApi {
   return { ...(api.pickConnectionCredential ? { pickConnectionCredential: api.pickConnectionCredential } : {}),
     ...(api.saveSshConnectionProfile ? { saveSshConnectionProfile: api.saveSshConnectionProfile } : {}),
+    ...(api.deleteSshConnectionProfile ? { deleteSshConnectionProfile: api.deleteSshConnectionProfile } : {}),
     listConnectionProfiles: api.listConnectionProfiles, getConnectionState: api.getConnectionState,
     selectConnectionProfile: api.selectConnectionProfile, connectConnection: api.connectConnection,
     disconnectConnection: api.disconnectConnection, onConnectionState: api.onConnectionState,

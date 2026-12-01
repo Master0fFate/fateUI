@@ -2,18 +2,18 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Check, FolderClosed, KeyRound, LoaderCircle, Plus, Server, ShieldCheck, X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { saveSshProfileSchema } from '../../../shared/contracts/connectionEditor';
-import type { DesktopConnectionApi } from '../../../shared/contracts/connections';
+import type { ConnectionProfile, DesktopConnectionApi } from '../../../shared/contracts/connections';
 import { useSkinComponents } from '../../skins/SkinProvider';
 
 type ProfileEditorApi = Pick<DesktopConnectionApi, 'pickConnectionCredential' | 'saveSshConnectionProfile'>;
 type Pending = 'pick' | 'save' | 'refresh' | null;
-export function ConnectionProfileEditor({ api, onSaved, triggerClassName = 'settings-inline-action' }: { api: ProfileEditorApi; onSaved: () => Promise<void>; triggerClassName?: string }) {
+export function ConnectionProfileEditor({ api, onSaved, triggerClassName = 'settings-inline-action', replace }: { api: ProfileEditorApi; onSaved: () => Promise<void>; triggerClassName?: string; replace?: ConnectionProfile }) {
   const { ActionContent } = useSkinComponents();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null), firstField = useRef<HTMLInputElement>(null), pendingRef = useRef(false);
   const [open, setOpen] = useState(false), [pending, setPending] = useState<Pending>(null), [error, setError] = useState<string | null>(null);
-  const [label, setLabel] = useState(''), [alias, setAlias] = useState(''), [hostId, setHostId] = useState('');
-  const [workspaceId, setWorkspaceId] = useState(''), [generation, setGeneration] = useState('1'), [remotePort, setRemotePort] = useState('47119');
+  const [label, setLabel] = useState(replace?.label ?? ''), [alias, setAlias] = useState(''), [hostId, setHostId] = useState(replace?.hostId ?? ''), [tlsFingerprint, setTlsFingerprint] = useState('');
+  const [workspaceId, setWorkspaceId] = useState(''), [generation, setGeneration] = useState('1'), [remotePort, setRemotePort] = useState('47120');
   const [selectionId, setSelectionId] = useState<string | null>(null), [trust, setTrust] = useState(false);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [saved, setSaved] = useState(false);
@@ -21,8 +21,8 @@ export function ConnectionProfileEditor({ api, onSaved, triggerClassName = 'sett
   const busy = pending !== null, locked = busy || saved;
   const refreshError = 'Host profile was saved, but the host list could not be refreshed. Retry refresh; do not save it again.';
   const number = (value: string) => value.trim() ? Number(value) : Number.NaN;
-  const input = { label, hostId, sshAlias: alias, remotePort: number(remotePort), workspaceId,
-    workspaceGeneration: number(generation), selectionId, trust };
+  const input = { label, hostId, sshAlias: alias, remotePort: number(remotePort), tlsFingerprint, workspaceId,
+    workspaceGeneration: number(generation), selectionId, trust, ...(replace ? { replaceProfileId: replace.id } : {}) };
   const parsed = saveSshProfileSchema.safeParse(input);
   const ready = parsed.success && label.trim().length > 0;
   const invalid = new Set(parsed.success ? [] : parsed.error.issues.map((issue) => String(issue.path[0])));
@@ -52,8 +52,8 @@ export function ConnectionProfileEditor({ api, onSaved, triggerClassName = 'sett
     else if (!pendingRef.current) { setOpen(true); setSelectionId(null); setTrust(false); setError(null); setTouched(new Set()); }
   }}>
     <Dialog.Trigger asChild>
-      <button ref={trigger} className={triggerClassName} type="button" disabled={busy} aria-label="Add SSH host">
-        <Plus size={13} aria-hidden="true" /><ActionContent text="add ssh host">Add SSH host</ActionContent>
+      <button ref={trigger} className={triggerClassName} type="button" disabled={busy} aria-label={replace ? `Replace ${replace.label}` : 'Add SSH host'}>
+        <Plus size={13} aria-hidden="true" /><ActionContent text={replace ? 'replace' : 'add ssh host'}>{replace ? 'Replace' : 'Add SSH host'}</ActionContent>
       </button>
     </Dialog.Trigger>
     <Dialog.Portal>
@@ -65,7 +65,7 @@ export function ConnectionProfileEditor({ api, onSaved, triggerClassName = 'sett
         onInteractOutside={(event) => { if (pendingRef.current) event.preventDefault(); }}>
         <header className="agent-workspace-dialog-header ssh-profile-header">
           <span className="ssh-profile-mark"><Server size={20} aria-hidden="true" /></span>
-          <div><Dialog.Title>Add SSH host</Dialog.Title>
+          <div><Dialog.Title>{replace ? 'Replace SSH host' : 'Add SSH host'}</Dialog.Title>
             <Dialog.Description>Connect to an existing Fate server through your SSH configuration.</Dialog.Description></div>
           <button type="button" aria-label="Cancel profile" disabled={busy} onClick={close}><ActionContent text="x"><X size={16} /></ActionContent></button>
         </header>
@@ -118,6 +118,12 @@ export function ConnectionProfileEditor({ api, onSaved, triggerClassName = 'sett
                   onBlur={() => markTouched('hostId')} onChange={(event) => { setHostId(event.target.value); setTrust(false); }} />
                 <small id={`${id}-host-help`} className={showInvalid('hostId') ? 'ssh-profile-field-error' : ''}>{showInvalid('hostId') ? 'Enter the verified server UUID.' : 'Compare with the server identity on the host.'}</small>
               </label>
+              <label className="ssh-profile-field">TLS certificate SHA-256 fingerprint
+                <input aria-label="TLS certificate SHA-256 fingerprint" className="ssh-profile-id" value={tlsFingerprint} maxLength={64} placeholder="64 lowercase hexadecimal characters" disabled={locked} spellCheck={false}
+                  aria-invalid={showInvalid('tlsFingerprint')} aria-describedby={`${id}-fingerprint-help`}
+                  onBlur={() => markTouched('tlsFingerprint')} onChange={(event) => { setTlsFingerprint(event.target.value); setTrust(false); }} />
+                <small id={`${id}-fingerprint-help`} className={showInvalid('tlsFingerprint') ? 'ssh-profile-field-error' : ''}>{showInvalid('tlsFingerprint') ? 'Enter 64 lowercase hexadecimal characters.' : 'Compare the fingerprint with the execution host through a trusted channel.'}</small>
+              </label>
               <label className="ssh-profile-field">Host workspace ID
                 <input aria-label="Host workspace ID" className="ssh-profile-id" value={workspaceId} placeholder="Registered workspace UUID" disabled={locked} spellCheck={false}
                   aria-invalid={showInvalid('workspaceId')} aria-describedby={showInvalid('workspaceId') ? `${id}-workspace-error` : undefined}
@@ -150,13 +156,13 @@ export function ConnectionProfileEditor({ api, onSaved, triggerClassName = 'sett
               <dl className="ssh-profile-facts"><dt>Profile</dt><dd>{label.trim() || 'Name this host above'}</dd>
                 <dt>SSH route</dt><dd><code>{alias || 'SSH config alias'} → 127.0.0.1:{remotePort || 'port'}</code></dd></dl>
               <label className="ssh-profile-trust"><input type="checkbox" checked={trust} disabled={locked} onChange={(event) => setTrust(event.target.checked)} />
-                <span>I verified this server ID on the execution host.<small>Changing the server ID clears this confirmation.</small></span></label>
-              <p className="ssh-profile-note">Saving adds a profile only. No deployment, connection, local fallback or agent work is started.</p>
+                <span>I verified the server ID and TLS fingerprint on the execution host.<small>Changing either value clears this confirmation.</small></span></label>
+              <p className="ssh-profile-note">{replace ? 'Saving replaces this profile. Select another host before replacing it.' : 'Saving adds a profile only.'} No deployment, connection, local fallback or agent work is started.</p>
             </section>
           </div>
           <footer className="ssh-profile-footer">
             <div className="ssh-profile-feedback" aria-live="polite">{error ? <p className="ssh-profile-error" role="alert">{error}</p>
-              : <p>{pending === 'pick' ? 'Waiting for the native private-file picker…' : saved ? 'Refreshing the saved host list…' : pending === 'save' ? 'Saving the host profile…' : !ready ? 'Complete the host details, choose a client file and confirm the server ID.' : 'Ready to save. You can connect from the host selector afterward.'}</p>}</div>
+              : <p>{pending === 'pick' ? 'Waiting for the native private-file picker…' : saved ? 'Refreshing the saved host list…' : pending === 'save' ? 'Saving the host profile…' : !ready ? 'Complete the host details, choose a client file and confirm the server ID and TLS fingerprint.' : 'Ready to save. You can connect from the host selector afterward.'}</p>}</div>
             <div className="agent-workspace-actions"><button type="button" disabled={busy} onClick={close}><ActionContent text={saved ? 'close' : 'cancel'}>{saved ? 'Close' : 'Cancel'}</ActionContent></button>
               {saved ? <button className="agent-workspace-primary" type="button" aria-label="Retry refresh" aria-busy={busy} disabled={busy}
                 onClick={() => { if (savedRef.current) void act('refresh', refreshSaved); }}>

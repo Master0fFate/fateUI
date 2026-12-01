@@ -16,7 +16,7 @@
     "noImplicitOverride": true,
     "useUnknownInCatchVariables": true,
     "skipLibCheck": true,
-    "types": ["node", "vitest/globals", "@testing-library/jest-dom"]
+    "types": ["node", "vite/client", "vitest/globals", "@testing-library/jest-dom"]
   },
   "include": ["src", "tests/**/*.ts", "tests/**/*.tsx", "*.config.ts", "vitest.setup.ts"]
 }

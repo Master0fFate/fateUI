@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
@@ -22,6 +23,7 @@ export interface HttpServiceOptions {
   readonly auth: AuthService;
   readonly host: '127.0.0.1';
   readonly port: number;
+  readonly tls?: Readonly<{ key: string; cert: string }>;
   readonly profileId: string;
   readonly allowedOrigins?: readonly string[];
   readonly serverEpoch: string;
@@ -101,7 +103,7 @@ export async function createHttpServer(options: HttpServiceOptions): Promise<Htt
   const activeRequests = new Set<Promise<void>>();
   let stopping = false;
   let stopResult: Promise<void> | null = null;
-  const server = createServer((request, response) => {
+  const handleRequest = (request: IncomingMessage, response: ServerResponse) => {
     // Socket count alone does not bound pipelined, asynchronously pending work.
     if (stopping || activeRequests.size >= MAX_ACTIVE_REQUESTS) {
       response.setHeader('Connection', 'close');
@@ -125,6 +127,7 @@ export async function createHttpServer(options: HttpServiceOptions): Promise<Htt
       durationMs: Math.max(0, Date.now() - started), count: 1 }); });
     const processing = (async () => {
       const path = apiPath(request);
+      if (options.tls && path !== '/api/command' && path !== '/api/info' && path !== '/healthz') throw new ProtocolFault('FORBIDDEN');
       const origin = guardRequest(request, config, { browserMutation: path === '/api/auth/exchange' || path === '/api/auth/logout'
         || path === '/api/command' && oneHeader(request, 'cookie') !== null,
         ownerAdmin: path === '/api/admin' });
@@ -203,7 +206,8 @@ export async function createHttpServer(options: HttpServiceOptions): Promise<Htt
     });
     activeRequests.add(processing);
     void processing.then(() => activeRequests.delete(processing), () => activeRequests.delete(processing));
-  });
+  };
+  const server = options.tls ? createHttpsServer({ ...options.tls, minVersion: 'TLSv1.2' }, handleRequest) : createServer(handleRequest);
   server.on('upgrade', (request, socket, head) => {
     if (stopping || !options.onUpgrade) { socket.destroy(); return; }
     try { options.onUpgrade(request, socket, head, config, cookieName); }

@@ -50,10 +50,13 @@ export class ConnectionProfileEditor {
     if (await fs.realpath(choice.path) !== choice.path) throw new Error('Choose the client credential again.');
     if (!sameIdentity(choice.identity, await credentialIdentity(choice.path))) throw new Error('Choose the client credential again.');
     if (!choice.live() || !live()) throw new Error('The initiating document changed.');
-    const { selectionId: _selection, trust: _trust, ...publicFields } = value;
+    const { selectionId: _selection, trust: _trust, replaceProfileId, ...publicFields } = value;
     const profile = { ...publicFields, id: randomUUID(), approved: true as const, transport: 'ssh' as const, credentialRef: choice.path };
     // The private store validates before persisting. No credentials are copied or returned.
-    await this.store.saveSsh(profile, this.storeFile, () => choice.live() && live());
+    await this.store.saveSsh(profile, this.storeFile, () => choice.live() && live(), replaceProfileId);
     return connectionProfileSchema.parse({ id: profile.id, label: profile.label, hostId: profile.hostId });
+  }
+  async delete(id: string, live: () => boolean): Promise<void> {
+    await this.store.deleteSsh(id, this.storeFile, live);
   }
 }

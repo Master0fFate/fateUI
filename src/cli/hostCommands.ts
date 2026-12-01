@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { CliCommand } from './args';
-import { initializeHostProfile, readHostProfile, assertPrivateOutputPath, writePrivateHostOutput } from './profile';
+import { initializeHostProfile, readHostProfile, assertPrivateOutputPath, writePrivateHostOutput, configureCompanionTls } from './profile';
 import { createHostAdminClient, type HostAdminClient } from './adminClient';
 import { createProviderLoginIo, runProviderLogin } from './providerLogin';
 import { writeClientCredentialReference } from '../server/auth/AuthStore';
@@ -70,6 +70,11 @@ export async function runHostCommand(command: HostCommand): Promise<void> {
     if (profile.config.flags.terminal) process.stdout.write('Manual terminal enabled: unsandboxed execution-host shell. Agent permissions do not limit shell commands.\n');
     return;
   }
+  if (command.mode === 'tls') {
+    const result = await configureCompanionTls(command.profile, command.verb as 'provision' | 'rotate', portText === undefined ? undefined : Number(portText));
+    process.stdout.write(`${JSON.stringify({ tlsPort: result.port, tlsFingerprint: result.fingerprint })}\n`);
+    return;
+  }
   if (command.mode === 'web') {
     if (!workspace) throw new Error('Workspace is required.');
     try { await readHostProfile(command.profile); }
@@ -91,17 +96,18 @@ export async function runHostCommand(command: HostCommand): Promise<void> {
       throw new Error('The web workspace is not registered in this host profile.');
     }
     if (portText && Number(portText) !== profile.config.port) throw new Error('The selected port does not match the host profile.');
-    const server = command.mode === 'web' ? await startProductionWebNodeServer(profile.input) : await startAuthenticatedNodeServer(profile.input);
-    const url = `http://127.0.0.1:${server.http.port}/`;
-    const workspaces = profile.config.workspaces.flatMap((root) => {
-      const origin = server.core.runtime.workspaceOrigin(root);
-      return origin ? [{ workspaceId: origin.workspaceId, workspaceGeneration: origin.workspaceGeneration }] : [];
-    });
-    process.stdout.write(`${JSON.stringify({ ready: true, host: '127.0.0.1', port: server.http.port, profile: command.profile,
-      hostId: server.hostId, serverEpoch: server.serverEpoch, workspaces })}\n`);
-    if (command.mode === 'web') process.stderr.write(`Open the login page: ${url}\n`);
-    if (command.mode === 'web') openLoginPage(url);
-    await runForegroundHost(server); return;
+    await runForegroundHost(() => command.mode === 'web' ? startProductionWebNodeServer(profile.input) : startAuthenticatedNodeServer(profile.input),
+      process, (text) => { process.stderr.write(text); }, (server) => {
+        const url = `http://127.0.0.1:${server.http.port}/`;
+        const workspaces = profile.config.workspaces.flatMap((root) => {
+          const origin = server.core.runtime.workspaceOrigin(root);
+          return origin ? [{ workspaceId: origin.workspaceId, workspaceGeneration: origin.workspaceGeneration }] : [];
+        });
+        process.stdout.write(`${JSON.stringify({ ready: true, host: '127.0.0.1', port: server.http.port, profile: command.profile,
+          hostId: server.hostId, serverEpoch: server.serverEpoch, workspaces, ...(server.companion ? { tlsPort: server.companion.port, tlsFingerprint: server.companion.fingerprint } : {}) })}\n`);
+        if (command.mode === 'web') { process.stderr.write(`Open the login page: ${url}\n`); openLoginPage(url); }
+      });
+    return;
   }
   const client = createHostAdminClient(profile.paths, profile.config.port);
   if (command.mode === 'auth-code') {

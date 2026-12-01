@@ -128,7 +128,16 @@ export class AgentRepository {
     return this.serialize(catalogKey, () => catalog.withLock(catalogKey, operation, { recoverDeadWriter: true }));
   }
 
-  async saveAgent(input: AgentSave, onPublished?: (agent: AgentDefinition, previous: AgentDefinition | null) => void): Promise<AgentDefinition> {
+  async withAgentSnapshot<T>(id: string, expected: { revision: number; digest: string }, operation: (validate: () => void) => Promise<T>): Promise<T> {
+    const initial = await this.getAgent(id);
+    return initial.journal.withLock(id, async () => {
+      const current = await this.getAgent(id);
+      if (!current.item.enabled || current.snapshot.revision !== expected.revision || current.snapshot.digest !== expected.digest) throw new Error('The Agent changed during permission approval.');
+      return operation(() => current.journal.validateSnapshot(id, expected));
+    });
+  }
+
+  async saveAgent(input: AgentSave, onPublished?: (agent: AgentDefinition, previous: AgentDefinition | null) => void, beforePublish?: () => void, aroundPublish?: (previous: AgentDefinition | null, publish: () => Promise<void>) => Promise<void>): Promise<AgentDefinition> {
     const { id, expected, value } = agentSaveSchema.parse(input);
     return this.catalog('agent', async () => {
       if (Boolean(id) !== Boolean(expected)) throw new Error('Updates require the exact revision and digest; creations cannot replace an existing definition.');
@@ -142,7 +151,8 @@ export class AgentRepository {
       const agent = agentDefinitionSchema.parse({ ...current?.item, ...value, schemaVersion: 1, id: identifier, scope: current?.item.scope ?? 'user', projectPath: current?.item.projectPath ?? null,
         revision: (current?.item.revision ?? 0) + 1, createdAt: current?.item.createdAt ?? now, updatedAt: now, deleted: false });
       const { instructions, ...metadata } = agent;
-      await (current?.journal ?? this.journal('user', 'agent')).save(identifier, expected, { metadata, body: instructions }, () => onPublished?.(agent, current?.item ?? null));
+      await (current?.journal ?? this.journal('user', 'agent')).save(identifier, expected, { metadata, body: instructions }, () => onPublished?.(agent, current?.item ?? null), beforePublish,
+        aroundPublish ? (publish) => aroundPublish(current?.item ?? null, publish) : undefined);
       return agent;
     });
   }
@@ -231,6 +241,27 @@ export class AgentRepository {
     const state = agentStateSchema.parse(saved.metadata);
     if (state.agentId !== agentId || state.revision !== saved.revision) throw new Error('Agent state ownership conflict.');
     return state;
+  }
+
+  async withStateLock<T>(agentId: string, operation: () => Promise<T>): Promise<T> {
+    return this.stateJournal().withLock(agentId, operation);
+  }
+
+  async homeStateSnapshot(agentId: string, projectPath: string, sessionId: string): Promise<{ revision: number; digest: string } | null> {
+    const snapshot = await this.stateJournal().read(agentId);
+    if (!snapshot) return null;
+    const state = agentStateSchema.parse(snapshot.metadata);
+    if (state.agentId !== agentId || state.revision !== snapshot.revision
+      || (state.homeProjectPath !== null || state.homeSessionId !== null) && (state.homeProjectPath !== projectPath || state.homeSessionId !== sessionId)) throw new Error('Agent home state changed during permission approval.');
+    return { revision: snapshot.revision, digest: snapshot.digest };
+  }
+
+  async withHomeStateSnapshot<T>(agentId: string, projectPath: string, sessionId: string, expected: { revision: number; digest: string } | null, operation: () => Promise<T>): Promise<T> {
+    return this.stateJournal().withLock(agentId, async () => {
+      const current = await this.homeStateSnapshot(agentId, projectPath, sessionId);
+      if (current?.revision !== expected?.revision || current?.digest !== expected?.digest) throw new Error('Agent home state changed during permission approval.');
+      return operation();
+    });
   }
 
   async updateState(agentId: string, change: (state: AgentState) => AgentState): Promise<AgentState> {

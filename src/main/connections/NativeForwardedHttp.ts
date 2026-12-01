@@ -1,12 +1,13 @@
-import { request } from 'node:http';
+import { request } from 'node:https';
+import { createPinnedTlsAgent } from './PinnedTlsAgent';
 import { forwardedHostSchema } from '../../shared/protocol/connectionProfiles';
 import { MAX_COMMAND_BYTES, MAX_RESULT_BYTES } from '../../shared/protocol/methods';
 
 const unavailable = () => new Error('Remote command transport is unavailable.');
 
 /** Main-only exact command route. Node fetch can replace Host with the local relay port. */
-export function createNativeForwardedFetch(origin: string, expectedHost: string): typeof fetch {
-  if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/u.test(origin) || Number(new URL(origin).port) > 65535) throw unavailable();
+export function createNativeForwardedFetch(origin: string, expectedHost: string, fingerprint: string): typeof fetch {
+  const agent = createPinnedTlsAgent(origin, fingerprint);
   const host = forwardedHostSchema.parse(expectedHost), endpoint = `${origin}/api/command`;
   return async (input, init) => {
     if (typeof input !== 'string' || input !== endpoint || init?.method !== 'POST' || typeof init.body !== 'string'
@@ -15,7 +16,7 @@ export function createNativeForwardedFetch(origin: string, expectedHost: string)
     if (!authorization || !/^Bearer fc1_[A-Za-z0-9_-]{43}$/u.test(authorization) || !ticket || !/^ft1_[A-Za-z0-9_-]{43}$/u.test(ticket)) throw unavailable();
     const body = init.body;
     return new Promise<Response>((resolve, reject) => {
-      const call = request(new URL(endpoint), { method: 'POST', timeout: 10_000,
+      const call = request(new URL(endpoint), { method: 'POST', timeout: 10_000, agent,
         ...(init.signal ? { signal: init.signal } : {}),
         headers: { Host: host, Authorization: authorization, 'X-Fate-Client-Ticket': ticket,
           'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body, 'utf8') },

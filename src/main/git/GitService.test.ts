@@ -8,7 +8,8 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FilesystemService } from '../files/FilesystemService';
-import { GitService, githubRepositoryUrl, parseCredentialConfig, parseGitDecorations, parseGitHistory, parseGitWorktrees, parseNumstat, parsePorcelainStatus } from './GitService';
+import { createPullRequestTools } from '../pi/git/PullRequestTools';
+import { GitService, githubRepositoryUrl, parseCredentialConfig, parseGitDecorations, parseGitHistory, parseGitWorktrees, parseNumstat, parsePorcelainStatus, pushBranchToOrigin, pushBranchToVerifiedUrl } from './GitService';
 
 const run = promisify(execFile);
 const temporary: string[] = [];
@@ -455,6 +456,7 @@ describe('GitService', { timeout: 30_000 }, () => {
     await run('git', ['config', `branch.${branch}.merge`, 'refs/heads/release'], { cwd: root });
     await run('git', ['config', 'remote.pushDefault', 'publish'], { cwd: root });
     await run('git', ['config', `branch.${branch}.pushRemote`, 'preferred'], { cwd: root });
+    await run('git', ['config', 'remote.preferred.vcs', 'benign-helper'], { cwd: root });
     const marker = path.join(root, 'pre-push-ran');
     const hook = path.join(root, '.git', 'hooks', 'pre-push');
     await fs.writeFile(hook, '#!/bin/sh\nprintf hit > pre-push-ran\n');
@@ -491,6 +493,61 @@ describe('GitService', { timeout: 30_000 }, () => {
     await expect(git.runOperation('pull')).resolves.toMatchObject({ operation: 'pull' });
     const pulled = await fs.readFile(path.join(root, 'tracked.txt'), 'utf8');
     expect(pulled.replace(/\r\n/gu, '\n')).toBe('three\n');
+
+    const linked = path.join(remotesRoot, 'linked');
+    await run('git', ['config', '--unset', 'remote.pushDefault'], { cwd: root });
+    await run('git', ['worktree', 'add', '-b', 'linked', linked], { cwd: root });
+    const linkedFiles = new FilesystemService();
+    await linkedFiles.setRoot(linked);
+    const linkedGit = new GitService(linkedFiles);
+    await expect(linkedGit.runOperation('push')).resolves.toMatchObject({ status: { upstream: 'origin/linked' } });
+    expect(String((await run('git', ['rev-parse', 'refs/remotes/origin/linked'], { cwd: linked })).stdout).trim()).toBe(String((await run('git', ['rev-parse', 'HEAD'], { cwd: linked })).stdout).trim());
+    await fs.writeFile(path.join(linked, 'tracked.txt'), 'linked\n');
+    await run('git', ['add', 'tracked.txt'], { cwd: linked });
+    await run('git', ['commit', '-m', 'linked'], { cwd: linked });
+    await pushBranchToOrigin(linked, 'linked', true, () => undefined);
+    await fs.writeFile(path.join(updater, 'tracked.txt'), 'other\n');
+    await run('git', ['add', 'tracked.txt'], { cwd: updater });
+    await run('git', ['commit', '-m', 'other'], { cwd: updater });
+    await run('git', ['push', '--force', 'origin', 'HEAD:refs/heads/linked'], { cwd: updater });
+    await expect(pushBranchToOrigin(linked, 'linked', true, () => undefined)).rejects.toThrow();
+    await run('git', ['fetch', 'origin'], { cwd: linked });
+    await expect(pushBranchToOrigin(linked, 'linked', true, () => undefined)).resolves.toBeDefined();
+    const head = String((await run('git', ['rev-parse', 'HEAD'], { cwd: linked })).stdout).trim();
+    let admitted = false;
+    await run('git', ['branch', 'verified', head], { cwd: linked });
+    await pushBranchToVerifiedUrl(linked, 'verified', head, remoteUrl('origin'), () => { admitted = true; });
+    expect(admitted).toBe(true);
+    expect(String((await run('git', ['rev-parse', 'refs/heads/verified'], { cwd: path.join(remotesRoot, 'origin.git') })).stdout).trim()).toBe(head);
+    await expect(pushBranchToVerifiedUrl(linked, 'linked', head, `benign-helper::${remoteUrl('origin')}`, () => undefined)).rejects.toThrow('Unsupported Git push URL');
+    await run('git', ['remote', 'set-url', '--push', 'origin', `benign-helper::${remoteUrl('origin')}`], { cwd: linked });
+    await expect(linkedGit.runOperation('push')).rejects.toThrow('Unsupported Git push URL');
+    await run('git', ['remote', 'set-url', '--push', 'origin', remoteUrl('origin')], { cwd: linked });
+    await fs.writeFile(path.join(linked, 'tracked.txt'), 'metadata failure\n');
+    await run('git', ['add', 'tracked.txt'], { cwd: linked });
+    await run('git', ['commit', '-m', 'metadata failure'], { cwd: linked });
+    const newHead = String((await run('git', ['rev-parse', 'HEAD'], { cwd: linked })).stdout).trim();
+    let permissionChecks = 0;
+    const restrictedPush = createPullRequestTools(linked, () => ++permissionChecks < 3, () => undefined, true).find((tool) => tool.name === 'git_push')!;
+    await expect(restrictedPush.execute('call', {} as never, undefined, undefined, {} as never)).rejects.toThrow('require Full access');
+    expect(permissionChecks).toBe(3);
+    const controller = new AbortController();
+    let admissionChecks = 0;
+    const cancelledPush = createPullRequestTools(linked, () => true, () => {
+      if (++admissionChecks === 3) controller.abort();
+    }, true).find((tool) => tool.name === 'git_push')!;
+    await expect(cancelledPush.execute('call', {} as never, controller.signal, undefined, {} as never)).rejects.toThrow();
+    expect(admissionChecks).toBe(3);
+    expect(String((await run('git', ['rev-parse', 'refs/heads/linked'], { cwd: path.join(remotesRoot, 'origin.git') })).stdout).trim()).toBe(head);
+    expect(String((await run('git', ['rev-parse', 'refs/remotes/origin/linked'], { cwd: linked })).stdout).trim()).toBe(head);
+    const configLock = path.join(root, '.git', 'config.lock');
+    await fs.writeFile(configLock, '');
+    try {
+      await expect(pushBranchToOrigin(linked, 'linked', false, () => undefined)).rejects.toThrow('Push succeeded, but local tracking or upstream metadata is incomplete');
+      expect(String((await run('git', ['rev-parse', 'refs/heads/linked'], { cwd: path.join(remotesRoot, 'origin.git') })).stdout).trim()).toBe(newHead);
+    } finally {
+      await fs.rm(configLock, { force: true });
+    }
   }, 60_000);
 
   it('rejects fetches without remotes and unsafe local remote protocols without running repository hooks', async () => {

@@ -1,5 +1,5 @@
 import { resolveStatePersistenceBackend } from '../shared/v2FeaturePolicy';
-import { app, BrowserWindow, dialog, protocol, safeStorage, session, shell, systemPreferences, type Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, session, shell, systemPreferences, type IpcMainEvent, type Tray } from 'electron';
 import { getAgentDir } from '@earendil-works/pi-coding-agent';
 import { createFateCore } from '../core/createFateCore';
 import { hostCheckoutOwnership } from '../core/ownership/CheckoutOwnership';
@@ -54,6 +54,7 @@ import { GlobalHotkeyService } from './speech/GlobalHotkeyService';
 import { smokeTerminalRuntime, TerminalService } from './terminal/TerminalService';
 import { UpdateService } from './updates/UpdateService';
 import { createProductionUpdateInstallerAdapters, createUpdateInstaller } from './updates/installDownloadedUpdate';
+import { acknowledgeLinuxUpdate, recoverLinuxAppImage } from './updates/linuxAppImageHandoff';
 import { runUpdaterSmoke } from './updates/updaterSmoke';
 import { WindowStateService } from './windowState';
 import { LaunchDispatcher } from './windows/launchDispatcher';
@@ -175,6 +176,18 @@ const projects = new TargetProjectService(() => connections?.isLocal !== false);
 const files = new FilesystemService(undefined, new DesktopFileActions());
 const git = new GitService(files, undefined, undefined, hostCheckoutOwnership());
 const updateInstaller = createUpdateInstaller(createProductionUpdateInstallerAdapters({
+  isPackaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  launchArgs: process.argv.slice(1),
+  onLinuxHandoff: ({ notePath }) => {
+    dialog.showMessageBoxSync({
+      type: 'info',
+      title: 'Update ready',
+      message: 'Fate UI will close to install the update.',
+      detail: `If the update fails or is interrupted and Fate UI cannot start, recovery instructions are saved at:\n\n${notePath}`,
+      buttons: ['Continue'],
+    });
+  },
   quit: () => app.quit(),
   warn: (message) => logs.write('warn', 'updates', message),
 }));
@@ -186,7 +199,8 @@ const updates = new UpdateService(path.join(app.isPackaged ? process.resourcesPa
       if (!window.isDestroyed()) window.webContents.send(ipcChannels.updatesProgress, progress);
     }
   },
-  launchInstaller: (filePath, version) => updateInstaller.install(filePath, version),
+  assertInstallAvailable: () => updateInstaller.assertAvailable(),
+  launchInstaller: (filePath, version, proof) => updateInstaller.install(filePath, version, proof),
 });
 const windowState = new WindowStateService(logs);
 const music = new MusicService();
@@ -251,6 +265,7 @@ function reportLaunchError(error: unknown): void {
   void (owner ? dialog.showMessageBox(owner, options) : dialog.showMessageBox(options));
 }
 
+let shutdownExitReady = false;
 const shutdown = new ShutdownCoordinator({
   onBeforeDispose: () => {
     // The desktop coordinator stays the sole exit owner. Fence the core now,
@@ -277,7 +292,12 @@ const shutdown = new ShutdownCoordinator({
   onError: (error) => logs.write('warn', 'app', `Application shutdown failed: ${error instanceof Error ? error.message : String(error)}`),
   onExit: (status) => {
     if (status === 'incomplete') logs.write('error', 'app', 'Shutdown incomplete; recovery status is uncertain.');
-    app.exit(desktopStartupExitCode(startupFailed, status));
+    void (connections?.closeForShutdown() ?? Promise.resolve()).then(() => {
+      shutdownExitReady = true;
+      app.exit(desktopStartupExitCode(startupFailed, status));
+    }, (error: unknown) => {
+      logs.write('error', 'app', `SSH shutdown could not be confirmed: ${error instanceof Error ? error.message : String(error)}`);
+    });
   },
 });
 
@@ -287,12 +307,10 @@ function wireSmoke(window: BrowserWindow): void {
       const updaterSmokeDmg = process.env.FATE_UI_UPDATER_SMOKE;
       if (updaterSmokeDmg) {
         await runUpdaterSmoke({
-          dmgPath: updaterSmokeDmg,
-          installDir: process.env.FATE_UI_UPDATER_INSTALL_DIR ?? path.join(os.tmpdir(), 'fate-ui-updater-smoke'),
-          log: (line) => console.log(line),
           error: (line) => console.error(line),
           exit: (code) => app.exit(code),
         });
+        return;
       }
       await runProductionSmoke({
         speech,
@@ -363,6 +381,12 @@ if (instanceProfile.mode === 'single' && instancePrimaryApp) {
 
 app.whenReady().then(async () => {
   if (!instancePrimaryApp) return;
+  let confirmUpdateRecovery: (() => void) | null = null;
+  try {
+    confirmUpdateRecovery = await recoverLinuxAppImage(process.env.APPIMAGE, process.execPath, process.resourcesPath, app.isPackaged, process.argv.slice(1));
+  } catch (error) {
+    logs.write('warn', 'updates', `Update recovery needs attention: ${error instanceof Error ? error.message : String(error)}`);
+  }
   const nativeConnectionRoot = path.join(process.env.FATE_GUI_DATA_DIR ? path.resolve(process.env.FATE_GUI_DATA_DIR)
     : path.join(os.homedir(), '.pi', 'fateGUI'), 'connections', 'v1');
   const targetStore = new ConnectionSelectionStore(path.join(nativeConnectionRoot, 'target.json'));
@@ -575,7 +599,25 @@ app.whenReady().then(async () => {
   });
   if (hostStopping) return;
   windows.installMenu();
-  windows.createWindow({ initial: true });
+  const initialWindow = windows.createWindow({ initial: true });
+  let initialRendererReady = false;
+  let initialWindowShown = false;
+  const confirmUpdateStartup = () => {
+    if (!initialRendererReady || !initialWindowShown || initialWindow.isDestroyed() || hostStopping || startupFailed) return;
+    ipcMain.removeListener(ipcChannels.rendererReady, onRendererReady);
+    confirmUpdateRecovery?.();
+    confirmUpdateRecovery = null;
+    acknowledgeLinuxUpdate(app.isPackaged, instancePrimaryApp);
+  };
+  const onRendererReady = (event: IpcMainEvent) => {
+    if (event.sender !== initialWindow.webContents || event.senderFrame !== initialWindow.webContents.mainFrame
+      || !isTrustedRendererUrl(event.senderFrame.url, rendererPolicy)) return;
+    initialRendererReady = true;
+    confirmUpdateStartup();
+  };
+  ipcMain.on(ipcChannels.rendererReady, onRendererReady);
+  initialWindow.once('closed', () => ipcMain.removeListener(ipcChannels.rendererReady, onRendererReady));
+  initialWindow.once('ready-to-show', () => { initialWindowShown = true; confirmUpdateStartup(); });
   openAppWindow = () => {
     if (!hostStopping && !startupFailed) windows.openWindow();
   };
@@ -606,7 +648,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', (event) => {
-  if (shutdown.requestShutdown()) event.preventDefault();
+  if (shutdown.requestShutdown() || !shutdownExitReady) event.preventDefault();
 });
 
 app.on('window-all-closed', () => {

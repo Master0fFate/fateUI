@@ -72,7 +72,7 @@ export class WorkspaceRegistry {
     }
     // The runtime boundary owns the checkout for both legacy desktop and
     // scoped host calls. The registry must not acquire a second lock.
-    this.options.runtime.registerKnownWorkspace(project);
+    await this.options.runtime.registerKnownWorkspace(project);
     const runtime = await this.options.runtime.acquireWorkspace(root);
     this.options.assertStorageAdmission?.();
     if (this.options.checkoutOwnership && !this.options.runtime.ownsCheckout(root)) throw new Error('A live workspace runtime requires checkout ownership.');

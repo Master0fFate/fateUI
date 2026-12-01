@@ -6,7 +6,9 @@ export const credentialSelectionSchema = z.object({ selectionId: z.string().uuid
 export const saveSshProfileSchema = z.object({
   label: connectionProfileSchema.shape.label, hostId: z.string().uuid(),
   sshAlias: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u), remotePort: port, localPort: port.optional(),
+  tlsFingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
   workspaceId: z.string().uuid(), workspaceGeneration: z.number().int().safe().nonnegative(),
-  selectionId: z.string().uuid(), trust: z.literal(true),
+  selectionId: z.string().uuid(), trust: z.literal(true), replaceProfileId: z.string().uuid().optional(),
 }).strict();
+export const deleteSshProfileSchema = z.object({ profileId: z.string().uuid() }).strict();
 export type SaveSshProfile = z.infer<typeof saveSshProfileSchema>;

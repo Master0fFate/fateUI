@@ -68,6 +68,7 @@ export const ipcChannels = {
   connectionProfiles: 'connections:list-profiles',
   connectionCredentialPick: 'connections:pick-private-credential',
   connectionProfileSave: 'connections:save-ssh-profile',
+  connectionProfileDelete: 'connections:delete-ssh-profile',
   connectionState: 'connections:get-state',
   connectionSelect: 'connections:select',
   connectionConnect: 'connections:connect',
@@ -105,6 +106,7 @@ export const ipcChannels = {
   remoteAbort: 'connections:remote-abort',
   remoteSession: 'connections:remote-session',
   remoteCommandStatus: 'connections:remote-command-status',
+  rendererReady: 'window:renderer-ready',
   systemGetInfo: 'system:get-info',
   windowControl: 'window:control',
   windowGetState: 'window:get-state',
@@ -1724,6 +1726,7 @@ export type ModelsDevRemoveInput = z.infer<typeof modelsDevRemoveInputSchema>;
 export type ModelsDevMutationResult = z.infer<typeof modelsDevMutationResultSchema>;
 
 export interface PiDesktopApi extends LearningApi, AgentsApi, DesktopConnectionApi, WordReviewApi {
+  reportRendererReady?: () => void;
   getPullRequestStatus(projectPath: string, head: string, branch: string): Promise<PullRequestReviewStatus>;
   getAppInfo: () => Promise<AppInfo>;
   controlWindow: (action: WindowControlAction) => Promise<WindowState>;

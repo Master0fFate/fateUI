@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createUpdateInstaller, type UpdateInstallerAdapters } from './installDownloadedUpdate';
+import { createProductionUpdateInstallerAdapters, createUpdateInstaller, type UpdateInstallerAdapters } from './installDownloadedUpdate';
 
 interface FakeRuntime {
   adapters: UpdateInstallerAdapters;
   calls: string[];
+  commands: Array<{ file: string; args: readonly string[] }>;
+  directories: string[];
   quit: ReturnType<typeof vi.fn>;
   childUnref: ReturnType<typeof vi.fn>;
   warns: string[];
@@ -28,10 +30,13 @@ function fakeRuntime(platform: string, overrides: {
   installDir?: string;
 } = {}): FakeRuntime {
   const calls: string[] = [];
+  const commands: Array<{ file: string; args: readonly string[] }> = [];
+  const directories: string[] = [];
   const quit = vi.fn();
   const childUnref = vi.fn();
   const warns: string[] = [];
   const adapters: UpdateInstallerAdapters = {
+    assertSafeHandoff: () => undefined,
     spawn: (command, args) => {
       calls.push(`spawn ${[command, ...args].join(' ').replace(/\\/g, '/')}`.trim());
       const listeners: Array<{ event: 'spawn' | 'error'; listener: (error?: Error) => void }> = [];
@@ -44,54 +49,72 @@ function fakeRuntime(platform: string, overrides: {
       return { unref: childUnref, on: (event, listener) => { listeners.push({ event, listener }); } };
     },
     execFile: (file, args, callback) => {
+      commands.push({ file, args });
       calls.push(`${file} ${args[0] ?? ''}`.trim());
       callback(null);
     },
     copyFile: async (source, destination) => {
-      calls.push(`copyFile ${source.replace(/\\/g, '/')} ${destination.replace(/\\/g, '/')}`);
+      calls.push(`copyFile ${source.replace(/\\/g, '/')} ${destination.replace(/\\/g, '/').replace(/\.(update|backup)-[0-9a-f-]+/g, '.$1')}`);
+    },
+    makeDirectory: async (target) => { directories.push(target); },
+    rename: async (source, destination) => {
+      const normalized = source.replace(/\\/g, '/');
+      if (overrides.removeErrorFor?.(normalized)) throw new Error('EPERM operation not permitted');
+      calls.push(`rename ${normalized.replace(/\.(update|backup)-[0-9a-f-]+/g, '.$1')} ${destination.replace(/\\/g, '/').replace(/\.(update|backup)-[0-9a-f-]+/g, '.$1')}`);
     },
     remove: async (target) => {
       const normalized = target.replace(/\\/g, '/');
       if (overrides.removeErrorFor?.(normalized)) throw new Error('EPERM operation not permitted');
-      calls.push(`remove ${normalized}`);
+      calls.push(`remove ${normalized.replace(/\.(update|backup)-[0-9a-f-]+/g, '.$1').replace(/fate-ui-mount-[0-9a-f-]+/g, 'fate-ui-mount')}`);
     },
     readBundleDir: (directoryPath) => defaultReadBundleDir(directoryPath, overrides.targetMacOs),
     quit,
     warn: (message) => { warns.push(message); },
     platform,
     execPath: '/usr/bin/fate',
+    appImagePath: '/home/user/fate.AppImage',
     temporaryDirectory: '/tmp',
     ...(overrides.installDir !== undefined ? { installDir: overrides.installDir } : {}),
     quitDelayMs: 0,
   };
-  return { adapters, calls, quit, childUnref, warns };
+  return { adapters, calls, commands, directories, quit, childUnref, warns };
 }
 
 const flushQuit = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
 
 describe('downloaded update installer', () => {
-  it('runs the NSIS installer silently, then quits on Windows', async () => {
+  it('refuses the Windows NSIS handoff without spawning or quitting', async () => {
     const { adapters, calls, quit, childUnref } = fakeRuntime('win32');
-    await createUpdateInstaller(adapters).install('/dl/setup.exe', '1.2.3');
-
-    expect(calls).toEqual(['spawn /dl/setup.exe /S']);
-    expect(childUnref).toHaveBeenCalledTimes(1);
+    await expect(createUpdateInstaller(adapters).install('/dl/setup.exe', '1.2.3')).rejects.toThrow(
+      /existing installation can be preserved/i,
+    );
+    expect(calls).toEqual([]);
+    expect(childUnref).not.toHaveBeenCalled();
     await flushQuit();
-    expect(quit).toHaveBeenCalledTimes(1);
+    expect(quit).not.toHaveBeenCalled();
   });
 
   it('mounts, replaces the shipped bundle, cleans legacy bundles, detaches, relaunches, then quits on macOS', async () => {
-    const { adapters, calls, quit, childUnref } = fakeRuntime('darwin');
+    const { adapters, calls, commands, directories, quit, childUnref } = fakeRuntime('darwin');
     await createUpdateInstaller(adapters).install('/dl/update.dmg', '1.2.3');
+
+    expect(directories).toHaveLength(2);
+    expect(directories[1]).toBe(`${directories[0]}${directories[0]!.includes('\\') ? '\\' : '/'}image`);
+    expect(commands[0]?.args).toContain('-readonly');
+    expect(commands[0]?.args).toContain(directories[1]);
 
     expect(calls).toEqual([
       'hdiutil attach',
-      'remove /Applications/fate-ui.app',
       'cp -R',
       'xattr -dr',
-      'remove /Applications/Fate UI.app',
+      'rename /Applications/fate-ui.app /Applications/fate-ui.app.backup',
+      'rename /Applications/fate-ui.app.update /Applications/fate-ui.app',
       'spawn /Applications/fate-ui.app/Contents/MacOS/fate-ui',
+      'remove /Applications/fate-ui.app.update',
+      'remove /Applications/fate-ui.app.backup',
+      'remove /Applications/Fate UI.app',
       'hdiutil detach',
+      'remove /fate-ui-mount',
     ]);
     expect(childUnref).toHaveBeenCalledTimes(1);
     await flushQuit();
@@ -102,7 +125,7 @@ describe('downloaded update installer', () => {
     const { adapters, calls } = fakeRuntime('darwin', { installDir: '/smoke/apps' });
     await createUpdateInstaller(adapters).install('/dl/update.dmg', '1.2.3');
 
-    expect(calls).toContain('remove /smoke/apps/fate-ui.app');
+    expect(calls).toContain('rename /smoke/apps/fate-ui.app /smoke/apps/fate-ui.app.backup');
     expect(calls).toContain('remove /smoke/apps/Fate UI.app');
     expect(calls).toContain('spawn /smoke/apps/fate-ui.app/Contents/MacOS/fate-ui');
   });
@@ -115,7 +138,7 @@ describe('downloaded update installer', () => {
     await expect(createUpdateInstaller(adapters).install('/dl/update.dmg', '1.2.3')).rejects.toThrow(
       /could not be replaced.*releases page/i,
     );
-    expect(calls).toEqual(['hdiutil attach', 'hdiutil detach']);
+    expect(calls).toEqual(['hdiutil attach', 'cp -R', 'xattr -dr', 'remove /Applications/fate-ui.app.update', 'hdiutil detach', 'remove /fate-ui-mount']);
     expect(childUnref).not.toHaveBeenCalled();
     await flushQuit();
     expect(quit).not.toHaveBeenCalled();
@@ -158,26 +181,23 @@ describe('downloaded update installer', () => {
     expect(quit).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects a Windows relaunch failure without quitting', async () => {
-    const { adapters, quit } = fakeRuntime('win32', { spawnOutcome: 'error' });
-
-    await expect(createUpdateInstaller(adapters).install('/dl/setup.exe', '1.2.3')).rejects.toThrow(
-      /could not be relaunched/i,
-    );
-    await flushQuit();
-    expect(quit).not.toHaveBeenCalled();
-  });
-
-  it('makes the download executable, replaces the running binary, relaunches, then quits on Linux', async () => {
+  it('verifies the protected stage before handing it to the Linux installer', async () => {
     const { adapters, calls, quit, childUnref } = fakeRuntime('linux');
-    await createUpdateInstaller(adapters).install('/dl/update.AppImage', '1.2.3');
+    const proof = { manifest: 'manifest', signature: 'signature' };
+    const digest = 'a'.repeat(64);
+    adapters.verifyProtectedStage = async (filePath, version, receivedProof) => {
+      expect([filePath, version, receivedProof]).toEqual(['/dl/update.AppImage', '1.2.3', proof]);
+      calls.push('verify stage');
+      return digest;
+    };
+    adapters.installLinux = async (filePath, receivedDigest) => {
+      expect([filePath, receivedDigest]).toEqual(['/dl/update.AppImage', digest]);
+      calls.push('install Linux');
+    };
+    await createUpdateInstaller(adapters).install('/dl/update.AppImage', '1.2.3', proof);
 
-    expect(calls).toEqual([
-      'chmod +x',
-      'copyFile /dl/update.AppImage /usr/bin/fate',
-      'spawn /usr/bin/fate',
-    ]);
-    expect(childUnref).toHaveBeenCalledTimes(1);
+    expect(calls).toEqual(['verify stage', 'install Linux']);
+    expect(childUnref).not.toHaveBeenCalled();
     await flushQuit();
     expect(quit).toHaveBeenCalledTimes(1);
   });
@@ -191,5 +211,28 @@ describe('downloaded update installer', () => {
     expect(childUnref).not.toHaveBeenCalled();
     await flushQuit();
     expect(quit).not.toHaveBeenCalled();
+    for (const platform of ['win32', 'darwin', 'linux', process.platform]) {
+      const quit = vi.fn();
+      const adapters = createProductionUpdateInstallerAdapters({
+        platform,
+        execPath: '/tmp/Electron.app/Contents/MacOS/Electron',
+        appImagePath: '/home/user/unrelated.AppImage',
+        quit,
+      });
+      const spawn = vi.spyOn(adapters, 'spawn');
+      const execFile = vi.spyOn(adapters, 'execFile');
+      const rename = vi.spyOn(adapters, 'rename');
+      const remove = vi.spyOn(adapters, 'remove');
+      const verify = vi.spyOn(adapters, 'verifyProtectedStage');
+      const production = createUpdateInstaller(adapters);
+      expect(() => production.assertAvailable()).toThrow(/secure installer handoff/i);
+      await expect(production.install('/dl/update', '1.2.3')).rejects.toThrow(/secure installer handoff/i);
+      expect(spawn).not.toHaveBeenCalled();
+      expect(execFile).not.toHaveBeenCalled();
+      expect(rename).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      expect(verify).not.toHaveBeenCalled();
+      expect(quit).not.toHaveBeenCalled();
+    }
   });
 });

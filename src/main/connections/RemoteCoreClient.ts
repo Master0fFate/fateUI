@@ -27,6 +27,7 @@ export interface RemoteClientOptions {
   readonly saveOutcomes?: (outcomes: readonly PendingRemoteOutcome[]) => Promise<void>;
   /** Trusted main-owned SSH endpoint/pin only. Never accepted over the renderer bridge. */
   readonly forwardedHost?: string;
+  readonly tlsFingerprint?: string;
   readonly handshake?: RemoteHandshakePin;
 }
 const unavailable = () => new Error('Remote connection or scope is unavailable. Refresh the selected host.');
@@ -70,15 +71,16 @@ export class RemoteCoreClient {
   private readonly privateValues: string[];
   private readonly approvals = new Map<string, { scope: RemoteScope; control: number; challenge: WireResultOf<'permission.issue'> }>();
   constructor(readonly profile: ApprovedConnectionProfile, private readonly credential: string, readonly generation: number,
-    private readonly notify: () => void, private readonly outcomes: PendingRemoteOutcome[], private readonly options: RemoteClientOptions = {}) {
+    private readonly notify: () => void, private readonly outcomes: PendingRemoteOutcome[], private readonly options: RemoteClientOptions = {},
+    private readonly onDisconnect: () => void = () => undefined) {
     this.storageHealthy = options.outcomeStorage !== false && typeof options.saveOutcomes === 'function';
     if (options.forwardedHost !== undefined) forwardedHostSchema.parse(options.forwardedHost);
     if (options.handshake !== undefined) remoteHandshakePinSchema.parse(options.handshake);
     this.privateValues = [credential, profile.credentialRef, profile.baseUrl];
     this.events = options.makeEvents?.((event) => this.invalidate(event), () => this.lost())
-      ?? new NativeEventTransport(profile.baseUrl, credential, (event) => this.invalidate(event), () => this.lost(), options.forwardedHost);
+      ?? new NativeEventTransport(profile.baseUrl, credential, (event) => this.invalidate(event), () => this.lost(), options.forwardedHost, options.tlsFingerprint);
     const send = options.send ?? (options.forwardedHost === undefined ? ((input, init) => globalThis.fetch(input, init))
-      : createNativeForwardedFetch(profile.baseUrl, options.forwardedHost));
+      : createNativeForwardedFetch(profile.baseUrl, options.forwardedHost, options.tlsFingerprint ?? ''));
     this.commands = new HttpCommandTransport(profile.baseUrl, () => ({ Authorization: `Bearer ${this.credential}`,
       ...(options.forwardedHost === undefined ? {} : { Host: options.forwardedHost }) }),
       () => this.events.connection?.ticket ?? null, async (input, init) => {
@@ -337,8 +339,8 @@ export class RemoteCoreClient {
   }
   private requireOutcomeStorage(scope: RemoteScope): void {
     if (!this.storageHealthy) throw new Error('STORAGE_UNAVAILABLE');
-    if (this.outcomes.some((item) => item.scope.profileId === scope.profileId && item.scope.hostId === scope.hostId && item.scope.workspaceId === scope.workspaceId
-      && item.scope.workspaceGeneration === scope.workspaceGeneration && ['sending', 'outcome_unknown'].includes(item.status))) {
+    if (this.outcomes.some((item) => item.scope.hostId === scope.hostId && item.scope.workspaceId === scope.workspaceId
+      && ['sending', 'outcome_unknown'].includes(item.status))) {
       throw new Error('Review the original uncertain command before starting another effect.');
     }
   }
@@ -441,7 +443,7 @@ export class RemoteCoreClient {
     return { requestId: request.requestId, status, response };
   }
   async review(scope: RemoteScope, requestId: string): Promise<WireResultOf<'command.status'>> {
-    const pending = this.outcomes.find((item) => item.requestId === requestId && item.scope.profileId === scope.profileId && item.scope.hostId === scope.hostId
+    const pending = this.outcomes.find((item) => item.requestId === requestId && item.scope.hostId === scope.hostId
       && item.scope.workspaceId === scope.workspaceId && item.scope.workspaceGeneration === scope.workspaceGeneration);
     if (!pending) throw new Error('Only an original command for this host and workspace can be reviewed.');
     const result = await this.read(scope, 'command.status', { requestId });
@@ -505,7 +507,8 @@ export class RemoteCoreClient {
     if (this.closed) return;
     this.connected = false; this.header = null; this.streamId = null; this.controlRequest++; this.clearLease(); this.revision++;
     for (const item of this.outcomes) if (item.scope.generation === this.generation && item.status === 'sending') item.status = 'outcome_unknown';
-    this.changed('disconnected', 'disconnected');
+    this.status = 'disconnected'; this.message = 'disconnected';
+    this.onDisconnect(); this.notify();
   }
   close(): void {
     this.closed = true; this.connected = false; this.handshake.close(); this.aborter.abort(); this.events.close();

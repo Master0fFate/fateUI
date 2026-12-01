@@ -115,7 +115,7 @@ export function createPullRequestTools(cwd: string, fullAccess: () => boolean, a
         guard(signal);
         const branch = await currentBranch(cwd);
         guard(signal);
-        const { stdout, stderr } = await pushBranchToOrigin(cwd, branch, params.force);
+        const { stdout, stderr } = await pushBranchToOrigin(cwd, branch, params.force, () => guard(signal));
         return text([`Pushed ${branch} to origin.`, stdout.trim(), stderr.trim()].filter(Boolean).join('\n'));
       },
     }),
@@ -165,20 +165,24 @@ export function createPullRequestTools(cwd: string, fullAccess: () => boolean, a
         if (!commit || await currentBranch(cwd) !== branch) throw new Error('The pull request requires a commit on the current branch.');
         guard(signal);
         await pushBranchToVerifiedUrl(cwd, branch, commit, url, () => guard(signal));
-        guard(signal);
-        const endpoint = `repos/${slug}/pulls`;
-        const headRef = head === slug ? branch : `${head.split('/')[0]}:${branch}`;
-        const draft = params.draft ? ['-F', 'draft=true'] : [];
-        const headRepository = head === slug ? [] : ['-f', `head_repo=${head.split('/')[1]}`];
-        const result = await gh(executable, cwd, ['api', '--hostname', host, '--method', 'POST', endpoint,
-          '-f', `head=${headRef}`, '-f', `base=${base}`, '-f', `title=${params.title}`, '-f', `body=${params.body}`, ...draft, ...headRepository, '--jq', '.html_url'], signal);
-        const created = URL.parse(result.trim());
-        const prefix = `/${slug}/pull/`;
-        if (!created || created.protocol !== 'https:' || created.host !== host || created.username || created.password || created.search || created.hash
-          || !created.pathname.toLowerCase().startsWith(prefix) || !/^[1-9]\d*$/u.test(created.pathname.slice(prefix.length))) {
-          throw new Error('The branch was pushed, but GitHub did not return a verifiable pull request URL. Check the target repository before retrying.');
+        try {
+          guard(signal);
+          const endpoint = `repos/${slug}/pulls`;
+          const headRef = head === slug ? branch : `${head.split('/')[0]}:${branch}`;
+          const draft = params.draft ? ['-F', 'draft=true'] : [];
+          const headRepository = head === slug ? [] : ['-f', `head_repo=${head.split('/')[1]}`];
+          const result = await gh(executable, cwd, ['api', '--hostname', host, '--method', 'POST', endpoint,
+            '-f', `head=${headRef}`, '-f', `base=${base}`, '-f', `title=${params.title}`, '-f', `body=${params.body}`, ...draft, ...headRepository, '--jq', '.html_url'], signal);
+          const created = URL.parse(result.trim());
+          const prefix = `/${slug}/pull/`;
+          if (!created || created.protocol !== 'https:' || created.host !== host || created.username || created.password || created.search || created.hash
+            || !created.pathname.toLowerCase().startsWith(prefix) || !/^[1-9]\d*$/u.test(created.pathname.slice(prefix.length))) {
+            throw new Error('GitHub did not return a verifiable pull request URL.');
+          }
+          return text(`Pull request created: ${created.href}`);
+        } catch (error) {
+          throw new Error(`The branch was pushed, but pull request creation did not complete or could not be verified. Check GitHub before retrying. ${(error as Error).message}`);
         }
-        return text(`Pull request created: ${created.href}`);
       },
     }),
     defineTool({

@@ -1,4 +1,5 @@
 import { constants, promises as fs } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import type { FatePaths } from '../core/FatePaths';
@@ -6,12 +7,13 @@ import { createServerProfile } from '../core/storage/ServerProfile';
 import { OwnerLock, canonicalFuturePath } from '../core/ownership/OwnerLock';
 import { assertPrivateWindowsAcl, assertPrivateWindowsTree } from '../core/storage/WindowsPrivateAcl';
 import { parseServerConfig, type ServerConfig } from '../server/config';
+import { provisionTlsIdentity, readTlsIdentity } from '../server/TlsIdentity';
 import { permissionLevelSchema, type PermissionLevel } from '../shared/contracts/ipc';
 import { statePersistenceBackendSchema, type StatePersistenceBackend } from '../shared/v2FeaturePolicy';
 
 const descriptorSchema = z.object({ version: z.literal(1), profileId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/u),
   workspaces: z.array(z.string().min(1).max(32_768)).min(1).max(8), host: z.literal('127.0.0.1'),
-  port: z.number().int().min(1).max(65_535), maxPermission: permissionLevelSchema,
+  port: z.number().int().min(1).max(65_535), tlsPort: z.number().int().min(1).max(65_535).optional(), maxPermission: permissionLevelSchema,
   statePersistence: statePersistenceBackendSchema.optional(),
   workspaceTrustAccepted: z.literal(true), flags: z.object({ terminal: z.boolean(),
     terminalWarningAccepted: z.literal(true).optional(), browser: z.literal(false) }).strict()
@@ -55,7 +57,7 @@ export async function writePrivateHostOutput(target: string, value: string): Pro
 }
 function serverInput(descriptor: HostDescriptor, home?: string): unknown {
   return { profile: profileOptions(descriptor.profileId, home), workspaces: descriptor.workspaces, host: descriptor.host,
-    port: descriptor.port, flags: descriptor.flags, maxPermission: descriptor.maxPermission,
+    port: descriptor.port, ...(descriptor.tlsPort === undefined ? {} : { tlsPort: descriptor.tlsPort }), flags: descriptor.flags, maxPermission: descriptor.maxPermission,
     ...(descriptor.statePersistence === undefined ? {} : { statePersistence: descriptor.statePersistence }) };
 }
 /** No engine, auth store or credential copy. The profile lock covers the descriptor write. */
@@ -104,4 +106,38 @@ export async function readHostProfile(profileId: string, home?: string): Promise
   if (descriptor.profileId !== profileId) unavailable();
   const raw = serverInput(descriptor, home);
   return { paths, config: await parseServerConfig(raw), input: raw };
+}
+
+export async function configureCompanionTls(profileId: string, operation: 'provision' | 'rotate', port?: number, home?: string): Promise<{ port: number; fingerprint: string }> {
+  const paths = await createServerProfile(profileOptions(profileId, home));
+  const root = path.dirname(paths.dataRoot);
+  const owner = await OwnerLock.acquire(paths.lockRoot, 'profile', await canonicalFuturePath(root));
+  try {
+    const profile = await readHostProfile(profileId, home);
+    if (operation === 'rotate') {
+      if (profile.config.tlsPort === undefined || port !== undefined) throw new Error('Provision companion TLS before rotation.');
+      const identity = await provisionTlsIdentity(root, true);
+      return { port: profile.config.tlsPort, fingerprint: identity.fingerprint };
+    }
+    if (profile.config.tlsPort !== undefined || port === undefined || !Number.isInteger(port) || port < 1 || port > 65535 || port === profile.config.port) {
+      throw new Error('Choose a distinct companion TLS port for an unprovisioned profile.');
+    }
+    let identity;
+    try { identity = await provisionTlsIdentity(root); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      identity = await readTlsIdentity(root);
+    }
+    const target = descriptorPath(paths);
+    const descriptor = descriptorSchema.parse(JSON.parse(await fs.readFile(target, 'utf8')));
+    const updated = descriptorSchema.parse({ ...descriptor, tlsPort: port });
+    await parseServerConfig(serverInput(updated, home));
+    const temporary = path.join(root, `.server-${randomUUID()}.tmp`);
+    try {
+      await writePrivateHostOutput(temporary, `${JSON.stringify(updated, null, 2)}\n`);
+      await fs.rename(temporary, target);
+      await syncDirectory(root);
+    } finally { await fs.unlink(temporary).catch(() => undefined); }
+    return { port, fingerprint: identity.fingerprint };
+  } finally { await owner.release(); }
 }

@@ -28,7 +28,8 @@ function fixture(readCredential: (file: string) => Promise<string> = async () =>
   vi.mocked(BrowserWindow.fromWebContents).mockReturnValue(owner as never);
   vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([owner as never]);
   const profile = { id: randomUUID(), hostId: randomUUID(), label: 'Approved host', approved: true as const,
-    baseUrl: 'http://127.0.0.1:49301', credentialRef: path.resolve('synthetic-private-client.key') };
+    transport: 'ssh' as const, sshAlias: 'fixture', remotePort: 49301, tlsFingerprint: 'a'.repeat(64),
+    workspaceId: randomUUID(), workspaceGeneration: 1, credentialRef: path.resolve('synthetic-private-client.key') };
   const eventConnect = vi.fn(async () => ({ clientId: randomUUID(), serverEpoch: randomUUID(), ticket: `ft1_${'t'.repeat(43)}` }));
   const connections = new DesktopConnectionRouter(new ConnectionProfileStore([profile], readCredential), {
     makeEvents: () => ({ connection: null, connect: eventConnect, subscribe: vi.fn(), close: vi.fn() }),

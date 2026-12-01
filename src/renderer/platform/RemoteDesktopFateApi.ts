@@ -278,22 +278,22 @@ export class RemoteDesktopFateApi implements NetworkWorkspaceApi {
   rememberPendingPromptReview(workspace: WebWorkspace, sessionId: string, requestId: string, method: PendingCommandMethod = 'runtime.prompt'): void {
     if (!this.state?.pending.some((item) => item.requestId === requestId && item.sessionId === sessionId && item.method === method
       && item.scope.workspaceId === workspace.workspaceId && item.scope.workspaceGeneration === workspace.workspaceGeneration
-      && item.scope.profileId === this.state?.profile?.id && item.scope.hostId === this.state?.profile?.hostId)) {
+      && item.scope.hostId === this.state?.profile?.hostId)) {
       throw new Error('Original command identity is unavailable. Do not resend.');
     }
   }
   pendingPromptReview(workspace: WebWorkspace, sessionId: string): PendingPromptReviewLookup {
     if (this.state?.outcomeStorage !== 'ready') return { kind: 'blocked', reason: 'unavailable' };
     const pending = this.state.pending.find((item) => !this.dismissed.has(item.requestId)
-      && ['sending', 'outcome_unknown'].includes(item.status) && item.scope.profileId === this.state?.profile?.id
-      && item.scope.hostId === this.state?.profile?.hostId && item.scope.workspaceId === workspace.workspaceId
-      && item.scope.workspaceGeneration === workspace.workspaceGeneration);
+      && ['sending', 'outcome_unknown'].includes(item.status)
+      && item.scope.hostId === this.state?.profile?.hostId && item.scope.workspaceId === workspace.workspaceId);
     if (!pending) return { kind: 'none' };
     const value: PendingPromptReview = { version: 1, origin: this.origin, authSessionId: this.authenticatedSessionId,
       hostId: pending.scope.hostId, method: pending.method, workspaceId: pending.scope.workspaceId,
       workspaceGeneration: pending.scope.workspaceGeneration, sessionId: pending.sessionId,
       serverEpoch: pending.scope.serverEpoch, requestId: pending.requestId };
-    return pending.sessionId !== sessionId ? { kind: 'blocked', reason: 'mismatch', value } : { kind: 'match', value };
+    return pending.sessionId !== sessionId || pending.scope.workspaceGeneration !== workspace.workspaceGeneration
+      ? { kind: 'blocked', reason: 'mismatch', value } : { kind: 'match', value };
   }
   clearPendingPromptReview(): void {
     for (const item of this.state?.pending ?? []) if (['confirmed', 'not-started'].includes(item.status)) this.dismissed.add(item.requestId);

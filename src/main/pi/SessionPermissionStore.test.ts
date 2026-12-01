@@ -1,4 +1,5 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import fsSync from 'node:fs';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -118,7 +119,7 @@ describe('SessionPermissionStore', () => {
   it('syncs a private intent before writing and syncing the private temporary grant file', async () => {
     const root = await dataRoot();
     const open = fs.open.bind(fs);
-    const rename = fs.rename.bind(fs);
+    const rename = fsSync.renameSync.bind(fsSync);
     let intentSynced = false;
     let grantSynced = false;
     vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
@@ -135,9 +136,9 @@ describe('SessionPermissionStore', () => {
       }
       return file;
     });
-    vi.spyOn(fs, 'rename').mockImplementation(async (...args) => {
+    vi.spyOn(fsSync, 'renameSync').mockImplementation((...args) => {
       expect(intentSynced && grantSynced).toBe(true);
-      await rename(...args);
+      rename(...args);
     });
     await new SessionPermissionStore(new AppLogService(), root).set('/project', 'session-1', 'full-access');
     expect(intentSynced && grantSynced).toBe(true);
@@ -152,7 +153,7 @@ describe('SessionPermissionStore', () => {
     const notified: Error[] = [];
     store.onFailure(() => { throw new Error('broken observer'); });
     const unsubscribe = store.onFailure((error) => { notified.push(error); });
-    vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('disk full'));
+    vi.spyOn(fsSync, 'renameSync').mockImplementationOnce(() => { throw new Error('disk full'); });
     if (operation === 'set') await expect(store.set('/project', 'session-1', 'full-access')).rejects.toThrow(/storage failed/);
     else await expect(store.delete('/project', 'session-1')).rejects.toThrow(/storage failed/);
     expect(notified).toHaveLength(1);
@@ -173,7 +174,7 @@ describe('SessionPermissionStore', () => {
       if (String(args[0]).endsWith('.tmp')) vi.spyOn(file, 'sync').mockRejectedValueOnce(new Error('sync failed'));
       return file;
     });
-    const rename = vi.spyOn(fs, 'rename');
+    const rename = vi.spyOn(fsSync, 'renameSync');
     const store = new SessionPermissionStore(new AppLogService(), root);
     await expect(store.set('/project', 'session-1', 'full-access')).rejects.toThrow(/storage failed/);
     expect(rename).not.toHaveBeenCalled();
@@ -186,7 +187,7 @@ describe('SessionPermissionStore', () => {
     const store = new SessionPermissionStore(new AppLogService(), root);
     await store.set('/project', 'session-1', 'edit');
     const oldGrant = await readFile(target, 'utf8');
-    const rename = vi.spyOn(fs, 'rename').mockRejectedValueOnce(Object.assign(new Error('disk full'), { code: 'ENOSPC' }));
+    const rename = vi.spyOn(fsSync, 'renameSync').mockImplementationOnce(() => { throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); });
     await expect(store.set('/project', 'session-1', 'full-access')).rejects.toThrow(/storage failed/);
     await expect(store.get('/project', 'session-1')).rejects.toThrow(/storage failed/);
     expect(await readFile(target, 'utf8')).toBe(oldGrant);
@@ -228,7 +229,7 @@ describe('SessionPermissionStore', () => {
       }
       return file;
     });
-    const rename = vi.spyOn(fs, 'rename');
+    const rename = vi.spyOn(fsSync, 'renameSync');
     await expect(store.set('/project', 'session-1', 'full-access')).rejects.toThrow(/storage failed/);
     expect(rename).not.toHaveBeenCalled();
     expect(await readFile(target, 'utf8')).toBe(oldGrant);
@@ -244,7 +245,7 @@ describe('SessionPermissionStore', () => {
     const root = await dataRoot();
     const store = new SessionPermissionStore(new AppLogService(), root);
     await store.set('/project', 'session-1', 'edit');
-    const unlink = vi.spyOn(fs, 'unlink').mockRejectedValueOnce(new Error('marker cleanup denied'));
+    const unlink = vi.spyOn(fsSync, 'unlinkSync').mockImplementationOnce(() => { throw new Error('marker cleanup denied'); });
     await expect(store.set('/project', 'session-1', 'full-access')).rejects.toThrow(/storage failed/);
     expect(await readFile(path.join(root, 'session-permissions.json'), 'utf8')).toContain('full-access');
     expect((await fs.lstat(path.join(root, intentName))).isFile()).toBe(true);
@@ -255,15 +256,15 @@ describe('SessionPermissionStore', () => {
 
   it('performs no fallible filesystem operation after successful marker removal', async () => {
     const root = await dataRoot();
-    const unlink = fs.unlink.bind(fs);
+    const unlink = fsSync.unlinkSync.bind(fsSync);
     const open = fs.open.bind(fs);
     const lstat = fs.lstat.bind(fs);
-    const rename = fs.rename.bind(fs);
+    const rename = fsSync.renameSync.bind(fsSync);
     let committed = false;
     vi.spyOn(fs, 'open').mockImplementation((...args) => { if (committed) throw new Error('post-commit open'); return open(...args); });
     vi.spyOn(fs, 'lstat').mockImplementation((...args) => { if (committed) throw new Error('post-commit stat'); return lstat(...args); });
-    vi.spyOn(fs, 'rename').mockImplementation((...args) => { if (committed) throw new Error('post-commit rename'); return rename(...args); });
-    vi.spyOn(fs, 'unlink').mockImplementation(async (...args) => { await unlink(...args); committed = true; });
+    vi.spyOn(fsSync, 'renameSync').mockImplementation((...args) => { if (committed) throw new Error('post-commit rename'); return rename(...args); });
+    vi.spyOn(fsSync, 'unlinkSync').mockImplementation((...args) => { unlink(...args); committed = true; });
     await expect(new SessionPermissionStore(new AppLogService(), root).set('/project', 'session-1', 'full-access')).resolves.toBeUndefined();
     expect(committed).toBe(true);
   });
@@ -299,8 +300,15 @@ describe('SessionPermissionStore', () => {
   it('does not remove an intent replaced by another owner before commit', async () => {
     const root = await dataRoot();
     const marker = path.join(root, intentName);
-    const rename = fs.rename.bind(fs);
-    vi.spyOn(fs, 'rename').mockImplementationOnce(async (...args) => { await rename(...args); await writeFile(marker, foreignIntent); });
+    const open = fs.open.bind(fs);
+    vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      const file = await open(...args);
+      if (String(args[0]).endsWith('.tmp')) {
+        const close = file.close.bind(file);
+        vi.spyOn(file, 'close').mockImplementationOnce(async () => { await close(); await writeFile(marker, foreignIntent); });
+      }
+      return file;
+    });
     await expect(new SessionPermissionStore(new AppLogService(), root).set('/project', 'session-1', 'full-access')).rejects.toThrow(/storage failed/);
     expect(await readFile(marker, 'utf8')).toBe(foreignIntent);
     await expect(new SessionPermissionStore(new AppLogService(), root).get('/project', 'session-1')).rejects.toThrow(/write intent/);

@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs';
+import fsSync, { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentSessionRuntime } from '@earendil-works/pi-coding-agent';
@@ -49,14 +49,14 @@ describe('real SDK root permission fencing (no provider requests)', () => {
     } finally { await service.dispose(); }
   });
 
-  it('starts full access, persists before escalation, and revokes retained write/bash handles on reduction', async () => {
+  it('starts read-only, persists before escalation, and revokes retained write/bash handles on reduction', async () => {
     const root = await isolatedRoot();
     const permissions = new InMemorySessionPermissionStore();
     const service = new PiRuntimeService(undefined, undefined, permissions);
     try {
       const state = await service.openProject({ path: root, name: 'fixture', trusted: true });
       expect(state.status).toBe('auth-required');
-      expect(state.permissionLevel).toBe('full-access');
+      expect(state.permissionLevel).toBe('read-only');
       await service.setPermissionLevel('edit');
       const slot = (service as unknown as { selectedSlot: { runtime: AgentSessionRuntime } }).selectedSlot;
       const session = slot.runtime.session;
@@ -131,7 +131,7 @@ describe('real SDK root permission fencing (no provider requests)', () => {
       expect(write).toBeDefined();
       expect(bash).toBeDefined();
       await second.openProject({ path: secondProject, name: 'second', trusted: true });
-      vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('grant rename failed'));
+      vi.spyOn(fsSync, 'renameSync').mockImplementationOnce(() => { throw new Error('grant rename failed'); });
       await expect(second.setPermissionLevel('full-access')).rejects.toThrow(/blocked/);
       expect(first.getState(false).permissionLevel).toBe('read-only');
       const target = path.join(firstProject, 'sentinel.txt');
@@ -169,7 +169,7 @@ describe('real SDK root permission fencing (no provider requests)', () => {
       vi.spyOn(workflows, 'cancelAll').mockImplementationOnce(async () => { entered(); await blocked; });
       disposal = first.dispose();
       await waiting;
-      vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('grant rename failed'));
+      vi.spyOn(fsSync, 'renameSync').mockImplementationOnce(() => { throw new Error('grant rename failed'); });
       await expect(second.setPermissionLevel('full-access')).rejects.toThrow(/blocked/);
       const target = path.join(firstProject, 'sentinel.txt');
       await fs.writeFile(target, 'unchanged');

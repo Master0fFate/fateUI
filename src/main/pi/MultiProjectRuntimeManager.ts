@@ -46,9 +46,9 @@ export class MultiProjectRuntimeManager<R> {
     this.evictionEnabled = options.evictionEnabled ?? true;
     this.coordinator = new ProjectRuntimeCoordinator<R>(
       {
-        createRuntime: async (projectPath, projectName) => {
+        createRuntime: async (projectPath) => {
           const project = this.projectStates.get(projectPath);
-          if (!project || project.name !== projectName) throw new Error('A known project registration is required before runtime creation.');
+          if (!project) throw new Error('A known project registration is required before runtime creation.');
           return this.hooks.createRuntime(project);
         },
         disposeRuntime: (runtime) => this.hooks.disposeRuntime(runtime),
@@ -90,14 +90,16 @@ export class MultiProjectRuntimeManager<R> {
   }
 
   /** Host-only registration step. The network adapter must never call this with a request path. */
-  registerKnownProject(project: ProjectState): void {
+  async registerKnownProject(project: ProjectState): Promise<void> {
     if (!project.trusted || !project.path || !project.name) throw new Error('A trusted, known project is required.');
     const previous = this.projectStates.get(project.path);
-    if (previous?.trusted && previous.agentId && !project.agentId) return;
-    if (previous && (previous.name !== project.name || !previous.trusted) && this.coordinator.has(project.path)) {
-      throw new Error('Close the previous project runtime before replacing its registration.');
+    if (previous && !previous.trusted) await this.close(project.path);
+    const current = this.projectStates.get(project.path);
+    if (current?.trusted) {
+      this.projectStates.set(project.path, { ...project, name: current.name, agentId: project.agentId ?? current.agentId });
+    } else {
+      this.projectStates.set(project.path, project);
     }
-    this.projectStates.set(project.path, project);
   }
 
   /** Acquire a host-registered project without changing desktop focus. */
@@ -117,7 +119,7 @@ export class MultiProjectRuntimeManager<R> {
     // A folder opened without Pi is intentionally represented by a
     // disconnected runtime. If the user later trusts that same folder, replace
     // the disconnected context instead of reusing it forever.
-    if (existing && previous && (previous.trusted !== project.trusted || previous.name !== project.name)) {
+    if (existing && previous && previous.trusted !== project.trusted) {
       await this.close(project.path);
     }
     this.projectStates.set(project.path, project);

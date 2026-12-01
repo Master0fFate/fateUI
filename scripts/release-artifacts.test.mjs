@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,6 +43,16 @@ describe('release artifact verification', () => {
     expect(lines).toHaveLength(7);
     expect(lines.map((line) => line.replace(/^[0-9a-f]{64}  /u, ''))).toEqual(expected);
     expect(lines.join('\n')).not.toContain('Modulo');
+
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const env = { ...process.env, FATE_UPDATE_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }), FATE_UPDATE_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+    await execFileAsync(process.execPath, [script, 'manifest', '--source', directory], { cwd: root, env });
+    const manifest = JSON.parse(await readFile(path.join(directory, 'UPDATE-MANIFEST.json'), 'utf8'));
+    expect(manifest.artifacts.map((artifact) => artifact.asset).sort()).toEqual(expected);
+    await execFileAsync(process.execPath, [script, 'verify-manifest', '--source', directory], { cwd: root, env });
+    await writeFile(path.join(directory, `Fate-UI-${version}-Linux-x64.deb`), 'tampered');
+    await expect(execFileAsync(process.execPath, [script, 'verify-manifest', '--source', directory], { cwd: root, env }))
+      .rejects.toMatchObject({ stderr: expect.stringContaining('Update artifact verification failed') });
   });
 
   it('stages native builder output under canonical public names on every platform', async () => {

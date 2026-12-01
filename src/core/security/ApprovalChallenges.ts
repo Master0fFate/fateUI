@@ -23,6 +23,7 @@ export interface ApprovalChallenge extends ApprovalTarget {
   /** The ticket-backed identity, not a browser-selected owner ID. */
   readonly clientId: string;
   readonly hostMaximum: PermissionLevel;
+  readonly permissionGeneration?: number;
   readonly expiresAt: number;
 }
 export interface ApprovalState {
@@ -30,6 +31,7 @@ export interface ApprovalState {
   readonly storageHealthy: boolean;
   /** The currently active level, not an uncommitted persistent write. */
   readonly currentLevel: PermissionLevel;
+  readonly permissionGeneration?: number;
   /** Host-owned configuration. Network profiles default to edit in the host policy. */
   readonly hostMaximum: PermissionLevel;
 }
@@ -46,7 +48,8 @@ function validTarget(target: ApprovalTarget): boolean {
 }
 function validState(state: ApprovalState): boolean {
   return typeof state?.trusted === 'boolean' && typeof state.storageHealthy === 'boolean'
-    && validLevel(state.currentLevel) && validLevel(state.hostMaximum);
+    && validLevel(state.currentLevel) && validLevel(state.hostMaximum)
+    && (state.permissionGeneration === undefined || Number.isSafeInteger(state.permissionGeneration) && state.permissionGeneration >= 0);
 }
 
 /** Memory-only, one-use confirmations. The host supplies authoritative state and persistence;
@@ -71,9 +74,7 @@ export class ApprovalChallenges {
     readonly activate: (context: RequestContext, target: ApprovalTarget) => void;
     readonly atomicGrant?: never;
   } | {
-    /** Existing runtime transaction: fences its session, persists once, then publishes tools.
-     * A consumed confirmation is admitted BEFORE awaiting this operation. */
-    readonly atomicGrant: (context: RequestContext, target: ApprovalTarget) => Promise<void>;
+    readonly atomicGrant: (context: RequestContext, target: ApprovalTarget, validate: (storedLevel: PermissionLevel) => void) => Promise<void>;
     readonly save?: never;
     readonly activate?: never;
   })) {}
@@ -85,10 +86,11 @@ export class ApprovalChallenges {
     if (!isAdapterCreatedContext(context) || context.adapter !== 'authenticated-server' || context.expiresAt <= now) throw new ProtocolFault('UNAUTHENTICATED');
     if (!validTarget(target)) throw new ProtocolFault('INVALID_REQUEST');
   }
-  private current(context: RequestContext, target: ApprovalTarget, expectedMaximum?: PermissionLevel): ApprovalState {
+  private current(context: RequestContext, target: ApprovalTarget, expectedMaximum?: PermissionLevel, expectedLevel = target.oldLevel, expectedGeneration?: number): ApprovalState {
     const state = this.options.readState(context, target);
     if (!validState(state) || !state.trusted || !state.storageHealthy) throw new ProtocolFault('PERMISSION_REQUIRED');
-    if (state.currentLevel !== target.oldLevel || expectedMaximum !== undefined && state.hostMaximum !== expectedMaximum
+    if (state.currentLevel !== expectedLevel || expectedMaximum !== undefined && state.hostMaximum !== expectedMaximum
+      || expectedGeneration !== undefined && state.permissionGeneration !== expectedGeneration
       // The same scoped transaction handles reductions and elevations. Reject
       // no-ops, not reductions; the destination must still obey the host cap.
       || target.newLevel === target.oldLevel
@@ -117,6 +119,7 @@ export class ApprovalChallenges {
     const state = this.current(context, clean);
     const challenge: ApprovalChallenge = Object.freeze({ ...clean, id: uuidSchema.parse(globalThis.crypto.randomUUID()),
       principalId: context.principalId, clientId: context.clientId, hostMaximum: state.hostMaximum,
+      ...(state.permissionGeneration === undefined ? {} : { permissionGeneration: state.permissionGeneration }),
       expiresAt: Math.min(now + APPROVAL_CHALLENGE_MS, context.expiresAt) });
     this.pending.set(challenge.id, challenge);
     return challenge;
@@ -143,15 +146,23 @@ export class ApprovalChallenges {
     this.inFlight.set(id, challenge);
     try {
       if (this.options.mayApprove(context, clean) !== true) throw new ProtocolFault('CONTROL_REQUIRED');
-      this.current(context, clean, challenge.hostMaximum);
+      this.current(context, clean, challenge.hostMaximum, clean.oldLevel, challenge.permissionGeneration);
       if (this.options.atomicGrant) {
-        // Admission is the last synchronous authority check. The runtime's own
-        // permissionChange fence performs one durable write before publication.
-        // Like an admitted run, this transaction may complete after lease expiry
-        // or connection loss. A pending/unadmitted nonce does not survive either.
-        onAdmitted?.();
-        try { await this.options.atomicGrant(context, clean); }
-        catch (error) { throw error instanceof ProtocolFault ? error : new ProtocolFault('OUTCOME_UNKNOWN'); }
+        let admitted = false;
+        try {
+          await this.options.atomicGrant(context, clean, (storedLevel) => {
+            if (admitted || this.inFlight.get(id) !== challenge || this.revoked.has(id)) throw new ProtocolFault('PERMISSION_REQUIRED');
+            const at = this.time();
+            this.identity(context, clean, at);
+            if (at >= challenge.expiresAt || storedLevel !== clean.oldLevel) throw new ProtocolFault('PERMISSION_REQUIRED');
+            if (this.options.mayApprove(context, clean) !== true) throw new ProtocolFault('CONTROL_REQUIRED');
+            const reduction = permissionRank[clean.newLevel] < permissionRank[clean.oldLevel];
+            this.current(context, clean, challenge.hostMaximum, reduction ? clean.newLevel : clean.oldLevel, challenge.permissionGeneration);
+            admitted = true;
+            onAdmitted?.();
+          });
+        } catch (error) { throw error instanceof ProtocolFault ? error : new ProtocolFault('OUTCOME_UNKNOWN'); }
+        if (!admitted) throw new ProtocolFault('OUTCOME_UNKNOWN');
         return;
       }
       onAdmitted?.();
@@ -162,7 +173,7 @@ export class ApprovalChallenges {
       const afterSave = this.time();
       if (afterSave >= challenge.expiresAt || context.expiresAt <= afterSave || this.revoked.has(id)) throw new ProtocolFault('PERMISSION_REQUIRED');
       if (this.options.mayApprove(context, clean) !== true) throw new ProtocolFault('CONTROL_REQUIRED');
-      this.current(context, clean, challenge.hostMaximum);
+      this.current(context, clean, challenge.hostMaximum, clean.oldLevel, challenge.permissionGeneration);
       this.options.activate!(context, clean);
     } finally { this.inFlight.delete(id); this.revoked.delete(id); this.saving.delete(key); }
   }

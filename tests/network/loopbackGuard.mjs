@@ -16,7 +16,7 @@ const hostFrom = (args) => {
     return first.host ?? first.hostname ?? null;
   }
   if (typeof first === 'string') {
-    try { const url = new URL(first); return url.protocol === 'http:' ? url.hostname : null; }
+    try { const url = new URL(first); return url.protocol === 'http:' || url.protocol === 'https:' ? url.hostname : null; }
     catch { return null; } // Socket paths and malformed URLs are not destinations.
   }
   return typeof args[1] === 'string' ? args[1] : null;
@@ -36,8 +36,22 @@ http.get = function (...args) {
   if (hostFrom(args) !== '127.0.0.1') return deny();
   return originalGet.apply(this, args);
 };
-https.request = deny; https.get = deny;
-tls.connect = deny; dgram.createSocket = deny;
+const originalHttpsRequest = https.request;
+https.request = function (...args) {
+  if (hostFrom(args) !== '127.0.0.1') return deny();
+  return originalHttpsRequest.apply(this, args);
+};
+const originalHttpsGet = https.get;
+https.get = function (...args) {
+  if (hostFrom(args) !== '127.0.0.1') return deny();
+  return originalHttpsGet.apply(this, args);
+};
+const originalTlsConnect = tls.connect;
+tls.connect = function (...args) {
+  if (hostFrom(args) !== '127.0.0.1') return deny();
+  return originalTlsConnect.apply(this, args);
+};
+dgram.createSocket = deny;
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);

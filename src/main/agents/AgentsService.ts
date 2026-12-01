@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   agentRunSchema,
   type AgentChange, type AgentDefinition, type AgentLibrary, type AgentPermission, type AgentRun, type AgentSave, type LegacyImportItem, type RoutineDefinition, type RoutineSave, type SavedAgentSession,
@@ -18,18 +18,30 @@ import { HomeOwnership } from './HomeOwnership';
 import { PageWatches } from './PageWatches';
 import { RoutineLedger } from './RoutineLedger';
 import { effectivePermission } from './RoutinePolicy';
+import { hostPermissionMaximum, permissionRank, type PermissionHostPolicy } from '../../core/security/PermissionPolicy';
 
 export type AgentWorkspace = Pick<PiRuntimeService, 'startAgentRun' | 'deliverAgentMessage' | 'refreshAgentSession' | 'stopAgentSession'>;
 export type AgentGooglePolicy = Pick<AgentDefinition, 'id' | 'revision' | 'enabled' | 'google'> & { permission: AgentPermission };
 export interface AgentHome { path: string; name: string; agentId: string; sessionId: string; file: string }
+export interface AgentPermissionTarget {
+  kind: 'definition' | 'home' | 'project'; agentId: string | null; name: string; revision: number | null; digest: string | null; requestDigest: string;
+  projectPath: string | null; sessionId: string | null; current: AgentPermission; requested: AgentPermission; maximum: AgentPermission; host: 'local' | 'network';
+  projectRun?: { request: string; mode: ProjectRunRequest['mode'] };
+}
+export type AgentPermissionApproval = (target: AgentPermissionTarget) => Promise<() => void>;
 export interface AgentsHost {
   workspace(project: { path: string; name: string; agentId?: string }): Promise<AgentWorkspace>;
   liveWorkspace(projectPath: string): AgentWorkspace | null;
   trustedProjects(): Promise<readonly string[]>;
+  assertTrustedProject?: (projectPath: string) => void;
   allowUnlimitedProjectRuns?: () => boolean;
   currentModel(): { provider: string; id: string } | null;
   currentProjectPath(): string | null;
-  homePermission?: (projectPath: string, sessionId: string, permission: AgentPermission) => Promise<void>;
+  homePermission?: (projectPath: string, sessionId: string, permission: AgentPermission, beforeSave?: (current: AgentPermission | undefined) => void) => Promise<void>;
+  readHomePermission?: (projectPath: string, sessionId: string) => Promise<AgentPermission | undefined>;
+  readProjectPermission?: (projectPath: string, sessionId: string) => Promise<AgentPermission | undefined>;
+  permissionGeneration?: () => number;
+  permissionHost?: PermissionHostPolicy;
   publishGooglePolicy?: (policy: AgentGooglePolicy, revoke: boolean) => void;
   notify?: (change: AgentChange, os: boolean) => void;
   sessionsRoot?: string;
@@ -52,6 +64,9 @@ export class AgentsService {
   private readonly active = new Map<string, ActiveRun>();
   private readonly queues = new Map<string, Promise<unknown>>();
   private readonly opening = new Map<string, Promise<AgentHome>>();
+  private readonly policyFences = new Set<string>();
+  private projectRunApproval: ((target: AgentPermissionTarget, home: AgentHomeContext) => Promise<() => void>) | null = null;
+  private projectRunApprovalGeneration = 0;
   private initialized: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private started = false;
@@ -74,6 +89,10 @@ export class AgentsService {
       if (!paused) this.changed({ agentId });
       else void this.announce(agentId, { kind: 'watch', status: 'failed', ...paused, runId: null, source: 'chat' }).catch(() => undefined);
     } });
+  }
+  setProjectRunApproval(approval: ((target: AgentPermissionTarget, home: AgentHomeContext) => Promise<() => void>) | null): void {
+    this.projectRunApproval = approval;
+    this.projectRunApprovalGeneration++;
   }
   setChangeSink(sink: (change: AgentChange) => void): void {
     this.changed = (change) => { this.monitorCache = null; sink(change); };
@@ -182,26 +201,140 @@ export class AgentsService {
       names: Object.fromEntries(runs.map((run) => [run.id, `${agents.get(run.agentId) ?? 'Deleted agent'} · ${run.routineId ? routines.get(run.routineId) ?? 'Routine' : path.basename(run.projectPath)}`])) };
   }
 
-  async saveAgent(input: AgentSave): Promise<AgentDefinition> {
+  async saveAgent(input: AgentSave, approve?: AgentPermissionApproval): Promise<AgentDefinition> {
     this.admitWork();
-    const agent = await this.repository.saveAgent(input, (saved, previous) => {
-      const { id, revision, enabled, google, defaults: { permission } } = saved;
-      this.host.publishGooglePolicy?.({ id, revision, enabled, google, permission }, !enabled || !google
-        || Boolean(previous && previous.defaults.permission !== permission && permission !== 'full-access'));
-    });
-    const state = await this.repository.state(agent.id);
-    if (!agent.enabled) await this.cancelMatching((active) => active.agent.id === agent.id);
-    if (state?.homeProjectPath && state.homeSessionId) {
-      if (agent.enabled) {
-        await this.host.homePermission?.(state.homeProjectPath, state.homeSessionId, agent.defaults.permission);
-        await this.host.liveWorkspace(state.homeProjectPath)?.refreshAgentSession(state.homeSessionId);
-      } else {
-        await this.host.liveWorkspace(state.homeProjectPath)?.stopAgentSession(state.homeSessionId).catch(() => undefined);
+    return this.serialize(`policy:${input.id ?? 'new'}`, async () => {
+    const previous = input.id ? await this.repository.getAgent(input.id) : null;
+    if (previous && (previous.snapshot.revision !== input.expected?.revision || previous.snapshot.digest !== input.expected?.digest)) throw new Error('Definition conflict. Reload before saving.');
+    const maximum = hostPermissionMaximum(this.host.permissionHost);
+    const current = previous?.item.enabled ? effectivePermission(previous.item.defaults.permission, maximum) : 'read-only';
+    const requested = input.value.enabled ? effectivePermission(input.value.defaults.permission, maximum) : 'read-only';
+    let validate: (() => void) | undefined;
+    if (permissionRank[requested] > permissionRank[current]) {
+      if (!approve) throw new Error('Native approval is required to increase Agent permissions.');
+      const validateApproval = await approve({ kind: 'definition', agentId: input.id ?? null, name: input.value.name, revision: previous?.snapshot.revision ?? null, digest: previous?.snapshot.digest ?? null,
+        requestDigest: createHash('sha256').update(JSON.stringify(input.value)).digest('hex'), projectPath: null, sessionId: null, current, requested, maximum, host: this.host.permissionHost?.mode ?? 'local' });
+      validate = () => {
+        if (hostPermissionMaximum(this.host.permissionHost) !== maximum) throw new Error('The host permission limit changed during approval.');
+        validateApproval();
+      };
+      validate();
+    }
+    let prepared = false;
+    let published = false;
+    let homeGeneration: number | undefined;
+    let agent: AgentDefinition;
+    const fence = previous && (!input.value.enabled || permissionRank[input.value.defaults.permission] < permissionRank[previous.item.defaults.permission]);
+    if (fence) this.policyFences.add(previous.item.id);
+    try {
+      agent = await this.repository.saveAgent(input, (saved, prior) => {
+        published = true;
+        const { id, revision, enabled, google, defaults: { permission } } = saved;
+        this.host.publishGooglePolicy?.({ id, revision, enabled, google, permission }, !enabled || !google
+          || Boolean(prior && prior.defaults.permission !== permission && permission !== 'full-access'));
+      }, () => {
+        if (hostPermissionMaximum(this.host.permissionHost) !== maximum) throw new Error('The host permission limit changed during save.');
+        if (homeGeneration !== undefined && this.host.permissionGeneration?.() !== homeGeneration) throw new Error('Home permission state changed during save.');
+        validate?.();
+      }, async (prior, publish) => {
+        if (!prior) return publish();
+        await this.repository.withStateLock(prior.id, async () => {
+          const state = await this.repository.state(prior.id);
+          let home = state?.homeProjectPath && state.homeSessionId ? { projectPath: state.homeProjectPath, sessionId: state.homeSessionId } : null;
+          if (!home) {
+            const homePath = this.repository.homePath(prior.id);
+            const existing = await fs.lstat(homePath).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+            if (existing) {
+              const projectPath = await fs.realpath(homePath);
+              const file = path.join(projectSessionDirectory(projectPath, this.host.sessionsRoot), `${prior.id}.jsonl`);
+              const session = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+              if (session) {
+                const retained = await new HomeOwnership(path.dirname(file)).open({ agentId: prior.id, revision: prior.revision, instructions: prior.instructions, projectPath }, { enabled: true, deleted: false, requireExisting: true, requirePreset: true });
+                home = { projectPath, sessionId: retained.sessionId };
+              }
+            }
+          }
+          if (!input.value.enabled) {
+            prepared = true;
+            await this.cancelMatching((active) => active.agent.id === prior.id);
+          }
+          if (home) {
+            const { projectPath, sessionId } = home;
+            const saved = this.host.homePermission ? await this.host.readHomePermission?.(projectPath, sessionId) : undefined;
+            if (this.host.homePermission && !this.host.readHomePermission) throw new Error('Home permission state is unavailable.');
+            const generation = this.host.permissionGeneration?.();
+            const reduce = this.host.homePermission && permissionRank[saved ?? 'read-only'] > permissionRank[requested];
+            if (!input.value.enabled || reduce || permissionRank[prior.defaults.permission] > permissionRank[input.value.defaults.permission]) {
+              prepared = true;
+              let reductionError: unknown;
+              if (reduce) {
+                try {
+                  await this.host.homePermission!(projectPath, sessionId, requested, (actual) => {
+                    if (actual !== saved || hostPermissionMaximum(this.host.permissionHost) !== maximum || generation !== undefined && this.host.permissionGeneration?.() !== generation) throw new Error('The home session permission or host limit changed during reduction.');
+                  });
+                } catch (error) { reductionError = error; }
+              }
+              try { await this.host.liveWorkspace(projectPath)?.stopAgentSession(sessionId); }
+              catch (error) {
+                if (reductionError) throw new AggregateError([reductionError, error], 'Home permission reduction and session stop failed.');
+                throw error;
+              }
+              if (reductionError) throw reductionError;
+            }
+            if (this.host.readHomePermission) {
+              const actual = await this.host.readHomePermission(projectPath, sessionId);
+              if (permissionRank[actual ?? 'read-only'] > permissionRank[requested]) throw new Error('Home permission changed during save.');
+              homeGeneration = this.host.permissionGeneration?.();
+            }
+          }
+          await publish();
+        });
+      });
+    } catch (error) {
+      if (prepared || published) {
+        if (input.id) this.changed({ agentId: input.id });
+        this.wake();
+        throw new Error(published ? `The Agent definition was published, but saving did not complete: ${failure(error)}` : `The Agent definition was not saved; its home session may have been stopped or its permission reduced: ${failure(error)}`, { cause: error });
       }
+      throw error;
+    } finally {
+      if (fence) this.policyFences.delete(previous.item.id);
     }
     this.changed({ agentId: agent.id });
     this.wake();
+    try {
+      const state = await this.repository.state(agent.id);
+      if (agent.enabled && state?.homeProjectPath && state.homeSessionId) await this.host.liveWorkspace(state.homeProjectPath)?.refreshAgentSession(state.homeSessionId);
+    } catch (error) {
+      throw new Error(`The Agent definition was saved, but its home session could not be refreshed: ${failure(error)}`, { cause: error });
+    }
     return agent;
+    });
+  }
+  private async applyHomePermission(agent: AgentDefinition, projectPath: string, sessionId: string, approve?: AgentPermissionApproval, allowIncrease = true): Promise<void> {
+    if (!this.host.homePermission) return;
+    if (!this.host.readHomePermission) throw new Error('Home permission state is unavailable.');
+    const generation = this.host.permissionGeneration?.();
+    const saved = await this.host.readHomePermission(projectPath, sessionId);
+    const maximum = hostPermissionMaximum(this.host.permissionHost);
+    const current = effectivePermission(saved ?? 'read-only', maximum);
+    const requested = effectivePermission(agent.defaults.permission, maximum);
+    const definition = await this.repository.getAgent(agent.id);
+    const homeState = await this.repository.homeStateSnapshot(agent.id, projectPath, sessionId);
+    if (definition.item.revision !== agent.revision || !definition.item.enabled) throw new Error('The Agent changed before permission approval.');
+    let validate: (() => void) | undefined;
+    if (permissionRank[requested] > permissionRank[current]) {
+      if (!allowIncrease) return;
+      if (!approve || generation === undefined) throw new Error('Native approval and permission generation are required to increase home session permissions.');
+      validate = await approve({ kind: 'home', agentId: agent.id, name: agent.name, revision: definition.snapshot.revision, digest: definition.snapshot.digest,
+        requestDigest: definition.snapshot.digest, projectPath, sessionId, current, requested, maximum, host: this.host.permissionHost?.mode ?? 'local' });
+      validate();
+    }
+    await this.repository.withAgentSnapshot(agent.id, definition.snapshot, () => this.repository.withHomeStateSnapshot(agent.id, projectPath, sessionId, homeState, () => this.host.homePermission!(projectPath, sessionId, requested, (actual) => {
+      if (actual !== saved || hostPermissionMaximum(this.host.permissionHost) !== maximum || validate && this.host.permissionGeneration?.() !== generation) throw new Error('The home session permission or host limit changed during approval.');
+      validate?.();
+    })));
+    if (permissionRank[requested] < permissionRank[current]) await this.host.liveWorkspace(projectPath)?.stopAgentSession(sessionId);
   }
   async saveRoutine(input: RoutineSave): Promise<RoutineDefinition> {
     this.admitWork();
@@ -222,6 +355,7 @@ export class AgentsService {
   async remove(input: { kind: 'agent' | 'routine' | 'watch'; id: string; expected: { revision: number; digest: string } }): Promise<void> {
     this.admitWork();
     if (input.kind === 'agent') {
+      await this.serialize(`policy:${input.id}`, async () => {
       const library = await this.repository.list();
       for (const routine of library.routines.filter((item) => item.agentId === input.id && item.enabled)) {
         const { name, agentId, message, intervalMinutes, timeZone, notify, osNotify } = routine;
@@ -233,6 +367,7 @@ export class AgentsService {
       await this.cancelMatching((active) => active.agent.id === input.id);
       const state = await this.repository.state(input.id);
       if (state?.homeProjectPath && state.homeSessionId) await this.host.liveWorkspace(state.homeProjectPath)?.stopAgentSession(state.homeSessionId).catch(() => undefined);
+      });
     } else {
       await this.repository.remove(input.kind, input.id, input.expected);
     }
@@ -247,7 +382,9 @@ export class AgentsService {
   }
 
   async assertHomeChatOpen(agentId: string): Promise<void> {
+    if (this.policyFences.has(agentId)) throw new Error('This Agent is changing permissions. Retry after the save completes.');
     const { item } = await this.repository.getAgent(agentId);
+    if (this.policyFences.has(agentId)) throw new Error('This Agent is changing permissions. Retry after the save completes.');
     if (!item.enabled) throw new Error('This Agent is turned off. Turn it back on to continue its chat.');
   }
 
@@ -259,18 +396,18 @@ export class AgentsService {
       defaults: { ...item.defaults, model: item.defaults.model ?? preset.defaults.model } };
   }
 
-  open(agentId: string): Promise<AgentHome> {
+  open(agentId: string, approve?: AgentPermissionApproval): Promise<AgentHome> {
     this.admitWork();
     const existing = this.opening.get(agentId);
     if (existing) return existing;
-    const operation = (async () => {
+    const operation = this.serialize(`policy:${agentId}`, async () => {
       const { item: agent } = await this.repository.getAgent(agentId);
       if (!agent.enabled) throw new Error('Enable this Agent before opening its chat.');
       const home = await this.homeFor(agent);
       await this.repository.updateState(agentId, (current) => ({ ...current, homeSessionId: home.sessionId, homeProjectPath: home.path, appliedRevision: agent.revision, lastOpenedAt: Date.now() }));
-      await this.host.homePermission?.(home.path, home.sessionId, agent.defaults.permission);
+      await this.applyHomePermission(agent, home.path, home.sessionId, approve);
       return home;
-    })();
+    });
     this.opening.set(agentId, operation);
     void operation.then(() => undefined, () => undefined).then(() => { if (this.opening.get(agentId) === operation) this.opening.delete(agentId); });
     return operation;
@@ -294,14 +431,18 @@ export class AgentsService {
     return { path: homePath, name: agent.name, agentId: agent.id, sessionId: home.sessionId, file: home.file };
   }
   private async deliver(agent: AgentDefinition, message: AgentMessage, googleWorkflow?: AgentRunTarget['googleWorkflow']): Promise<string> {
-    const current = await this.repository.getAgent(agent.id).catch(() => null);
-    if (!current?.item.enabled) throw new Error(`Agent ${agent.name} is turned off; its chat did not receive this message.`);
-    const home = await this.homeFor(agent);
-    this.host.assertAdmission?.(home.path, home.sessionId);
-    const workspace = await this.host.workspace({ path: home.path, name: home.name, agentId: home.agentId });
-    await (googleWorkflow ? workspace.deliverAgentMessage(home.file, home.sessionId, message, googleWorkflow)
-      : workspace.deliverAgentMessage(home.file, home.sessionId, message));
-    return home.sessionId;
+    return this.serialize(`policy:${agent.id}`, async () => {
+      const current = await this.repository.getAgent(agent.id).catch(() => null);
+      if (!current?.item.enabled) throw new Error(`Agent ${agent.name} is turned off; its chat did not receive this message.`);
+      const home = await this.homeFor(current.item);
+      await this.repository.updateState(agent.id, (state) => ({ ...state, homeSessionId: home.sessionId, homeProjectPath: home.path, appliedRevision: current.item.revision }));
+      await this.applyHomePermission(current.item, home.path, home.sessionId);
+      this.host.assertAdmission?.(home.path, home.sessionId);
+      const workspace = await this.host.workspace({ path: home.path, name: home.name, agentId: home.agentId });
+      await (googleWorkflow ? workspace.deliverAgentMessage(home.file, home.sessionId, message, googleWorkflow)
+        : workspace.deliverAgentMessage(home.file, home.sessionId, message));
+      return home.sessionId;
+    });
   }
 
   private async resolveProject(reference: string): Promise<string> {
@@ -316,7 +457,7 @@ export class AgentsService {
   async startProjectRun(home: AgentHomeContext, input: ProjectRunRequest): Promise<string> {
     this.admitWork();
     await this.initialize();
-    const { item: agent } = await this.repository.getAgent(home.agentId);
+    const { item: agent, snapshot } = await this.repository.getAgent(home.agentId);
     if (!agent.enabled) throw new Error('Enable this Agent before it starts runs.');
     const projectPath = await this.resolveProject(input.project);
     this.host.assertAdmission?.(projectPath);
@@ -325,13 +466,13 @@ export class AgentsService {
     if (!model) throw new Error('Choose a model for this Agent before it starts runs.');
     const run = agentRunSchema.parse({ schemaVersion: 2, id: `${RUNS}:${randomUUID()}`, agentId: agent.id, agentRevision: agent.revision, routineId: null, projectPath,
       request: input.request, mode: input.mode, scheduledFor: Date.now(), startedAt: null, finishedAt: null, status: 'queued', sessionId: null, resultSummary: '', error: null,
-      permission: effectivePermission(home.permission, agent.defaults.permission) });
+      permission: effectivePermission(effectivePermission(home.permission, agent.defaults.permission), hostPermissionMaximum(this.host.permissionHost)) });
     const workflow = home.googleWorkflow;
     if (workflow && (run.permission !== 'full-access' || agent.id !== workflow.agentId || agent.revision !== workflow.agentRevision || !agent.google || !workflow.isCurrent())) {
       throw new Error('The delegated Google workflow is no longer authorized.');
     }
     await this.admit(agent.id, RUNS, run);
-    await this.launch(agent, run, model, workflow);
+    await this.launch(agent, snapshot, run, model, home, workflow);
     this.changed({ agentId: agent.id, runId: run.id, status: 'running' });
     return `Started a ${input.mode === 'goal' ? 'goal' : 'run'} in ${path.basename(projectPath)} (${run.id}). Its result will be posted in this chat when it finishes.`;
   }
@@ -344,11 +485,13 @@ export class AgentsService {
     });
   }
 
-  private async launch(agent: AgentDefinition, run: AgentRun, model: { provider: string; id: string }, googleWorkflow?: AgentRunTarget['googleWorkflow']): Promise<void> {
+  private async launch(agent: AgentDefinition, snapshot: { revision: number; digest: string }, run: AgentRun, model: { provider: string; id: string }, home: AgentHomeContext, googleWorkflow?: AgentRunTarget['googleWorkflow']): Promise<void> {
     const timeLimitMs = this.host.allowUnlimitedProjectRuns?.() === true ? null : RUN_LIMIT_MS;
     const active: ActiveRun = { agent, run, handle: null, cancelled: false, timer: null, heartbeat: null, completion: null };
     this.active.set(run.id, active);
     try {
+      const current = await this.repository.getAgent(agent.id);
+      if (this.policyFences.has(agent.id) || !current.item.enabled || current.snapshot.revision !== snapshot.revision || current.snapshot.digest !== snapshot.digest) throw new Error('The Agent changed before the run could start.');
       await this.serialize(agent.id, () => this.ledger(agent.id).claim(RUNS, run.id, this.processId, Date.now()));
       active.heartbeat = setInterval(() => {
         if (this.active.get(run.id) !== active || active.cancelled) return;
@@ -363,11 +506,46 @@ export class AgentsService {
         defaults: { ...agent.defaults, model, permission: run.permission }, background: true, runId: run.id, projectPath: run.projectPath };
       const session = await new HomeOwnership(projectSessionDirectory(run.projectPath, this.host.sessionsRoot)).open({ agentId: agent.id, revision: agent.revision, instructions: agent.instructions, projectPath: run.projectPath, preset },
         { enabled: true, deleted: false, requirePreset: true }, randomUUID());
-      const workspace = await this.host.workspace({ path: run.projectPath, name: path.basename(run.projectPath) });
-      if (active.cancelled) throw new Error('The run was stopped before it started.');
-      const handle = await workspace.startAgentRun({ sessionPath: session.file, sessionId: session.sessionId, request: run.request, mode: run.mode, permission: run.permission, timeLimitMs, ...(googleWorkflow ? { googleWorkflow } : {}) }, () => {
-        if (active.cancelled || googleWorkflow && !googleWorkflow.isCurrent()) throw new Error('The Agent run is no longer authorized to start.');
+      if (!this.host.readProjectPermission || !this.host.permissionGeneration || !this.host.assertTrustedProject) throw new Error('Project run permission state is unavailable. Open the Agent chat on the host and retry.');
+      const saved = await this.host.readProjectPermission(run.projectPath, session.sessionId);
+      const generation = this.host.permissionGeneration();
+      const maximum = hostPermissionMaximum(this.host.permissionHost);
+      const host = this.host.permissionHost?.mode ?? 'local';
+      const definition = await this.repository.getAgent(agent.id);
+      if (!definition.item.enabled || definition.snapshot.revision !== snapshot.revision || definition.snapshot.digest !== snapshot.digest) throw new Error('The Agent changed before permission approval.');
+      const currentPermission = effectivePermission(saved ?? 'read-only', maximum);
+      let validateApproval: (() => void) | undefined;
+      if (permissionRank[run.permission] > permissionRank[currentPermission]) {
+        const approval = this.projectRunApproval;
+        const approvalGeneration = this.projectRunApprovalGeneration;
+        if (!approval) throw new Error('Host-human approval is required for this project run. Open the Agent chat on the host and retry; unattended runs cannot grant permissions.');
+        const validate = await approval({ kind: 'project', agentId: agent.id, name: agent.name, revision: definition.snapshot.revision, digest: definition.snapshot.digest,
+          requestDigest: createHash('sha256').update(JSON.stringify({ runId: run.id, request: run.request, mode: run.mode })).digest('hex'),
+          projectPath: run.projectPath, sessionId: session.sessionId, current: currentPermission, requested: run.permission, maximum, host,
+          projectRun: { request: run.request, mode: run.mode } }, home);
+        validateApproval = () => {
+          if (this.projectRunApproval !== approval || this.projectRunApprovalGeneration !== approvalGeneration) throw new Error('Project run approval is no longer available. Open the Agent chat on the host and retry.');
+          validate();
+        };
+        validateApproval();
+      }
+      const assertCurrent = () => {
+        if (active.cancelled || this.stopping || this.policyFences.has(agent.id) || home.isCurrent && !home.isCurrent() || googleWorkflow && !googleWorkflow.isCurrent()) throw new Error('The Agent run is no longer authorized to start.');
         this.host.assertAdmission?.(run.projectPath, session.sessionId);
+      };
+      const workspace = await this.host.workspace({ path: run.projectPath, name: path.basename(run.projectPath) });
+      assertCurrent();
+      const handle = await workspace.startAgentRun({ projectPath: run.projectPath, sessionPath: session.file, sessionId: session.sessionId, request: run.request, mode: run.mode, permission: run.permission, timeLimitMs, ...(googleWorkflow ? { googleWorkflow } : {}) }, assertCurrent, async (write) => {
+        await this.repository.withAgentSnapshot(agent.id, definition.snapshot, async (validateDefinition) => {
+          if (!(await this.host.trustedProjects()).some((project) => same(path.normalize(project), path.normalize(run.projectPath)))) throw new Error('The project is no longer trusted.');
+          await write((actual) => {
+            validateDefinition();
+            this.host.assertTrustedProject!(run.projectPath);
+            assertCurrent();
+            if (actual !== saved || this.host.permissionGeneration!() !== generation || hostPermissionMaximum(this.host.permissionHost) !== maximum || (this.host.permissionHost?.mode ?? 'local') !== host) throw new Error('Project run permissions or host policy changed during approval. Retry from the Agent chat.');
+            validateApproval?.();
+          });
+        });
       });
       active.handle = handle;
       if (active.cancelled) throw new Error('The run was stopped before it started.');

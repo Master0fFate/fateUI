@@ -379,15 +379,20 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
         workspace: async (project) => {
           const live = runtime.peekWorkspace(project.path);
           if (live) return live;
-          runtime.registerKnownWorkspace({ path: project.path, name: project.name, trusted: true, ...(project.agentId ? { agentId: project.agentId } : {}) });
+          await runtime.registerKnownWorkspace({ path: project.path, name: project.name, trusted: true, ...(project.agentId ? { agentId: project.agentId } : {}) });
           return runtime.acquireWorkspace(project.path);
         },
         liveWorkspace: (projectPath) => runtime.peekWorkspace(projectPath),
         trustedProjects: () => projects.trustedProjectPaths(),
+        assertTrustedProject: (projectPath) => projects.assertTrustedProject(projectPath),
         allowUnlimitedProjectRuns: () => paths.profileKind === 'desktop' && settings.get().unlimitedProjectAgentRuns === true,
         currentModel: () => { const model = focused().model; return model ? { provider: model.provider, id: model.id } : null; },
         currentProjectPath: () => { const project = focused().project; return project?.trusted && !project.agentId ? project.path : null; },
-        homePermission: (projectPath, sessionId, permission) => sessionPermissions.set(projectPath, sessionId, permission),
+        homePermission: (projectPath, sessionId, permission, beforeSave) => sessionPermissions.set(projectPath, sessionId, permission, beforeSave),
+        readHomePermission: (projectPath, sessionId) => sessionPermissions.get(projectPath, sessionId),
+        readProjectPermission: (projectPath, sessionId) => sessionPermissions.get(projectPath, sessionId),
+        permissionGeneration: () => sessionPermissions.generation,
+        ...(options.permissionHost ? { permissionHost: options.permissionHost } : {}),
         publishGooglePolicy: (policy, revoke) => runtime.publishAgentGooglePolicy(policy, revoke),
         sessionsRoot: paths.sessionsRoot,
         assertAdmission: () => recovery.assertAdmission(),

@@ -1,4 +1,5 @@
-import type { PiDesktopApi } from '../shared/contracts/ipc';
+import { ipcRenderer } from 'electron';
+import { ipcChannels, type PiDesktopApi } from '../shared/contracts/ipc';
 import { browserApi } from './browserApi';
 import { computerUseApi } from './computerUseApi';
 import { connectionApi } from './connectionApi';
@@ -10,6 +11,7 @@ import { runtimeApi } from './runtimeApi';
 import { workspaceApi } from './workspaceApi';
 
 export const piDesktopApi: PiDesktopApi = Object.freeze({
+  reportRendererReady: () => ipcRenderer.send(ipcChannels.rendererReady),
   ...browserApi,
   ...computerUseApi,
   ...connectionApi,

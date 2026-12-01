@@ -1,4 +1,6 @@
 import http from 'node:http';
+import https from 'node:https';
+import tls from 'node:tls';
 import net from 'node:net';
 import { expect, it } from 'vitest';
 
@@ -28,6 +30,8 @@ it('permits actual numeric loopback through Node normalized connect arguments wi
     for (const host of ['localhost', '::1', '0.0.0.0', 'provider.invalid', '192.0.2.1']) {
       expect(() => net.createConnection(address.port, host)).toThrow('NETWORK_TEST_OUTBOUND_BLOCKED');
       expect(() => net.createConnection({ port: address.port, host })).toThrow('NETWORK_TEST_OUTBOUND_BLOCKED');
+      expect(() => tls.connect({ port: address.port, host })).toThrow('NETWORK_TEST_OUTBOUND_BLOCKED');
+      expect(() => https.request({ port: address.port, host })).toThrow('NETWORK_TEST_OUTBOUND_BLOCKED');
       if (host !== '::1') {
         expect(() => http.get(`http://${host}:${address.port}/`)).toThrow('NETWORK_TEST_OUTBOUND_BLOCKED');
         expect(() => http.request(new URL(`http://${host}:${address.port}/`))).toThrow('NETWORK_TEST_OUTBOUND_BLOCKED');

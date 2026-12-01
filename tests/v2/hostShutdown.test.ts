@@ -87,20 +87,25 @@ describe('host shutdown waits for transport-owned writers before core ownership 
   });
 
   it('foreground retention follows the whole host promise, not a missing or already completed core promise', async () => {
-    const host = deferred();
+    const host = deferred(), startup = deferred();
     const signals = new EventEmitter();
-    const write = vi.fn();
+    const write = vi.fn(), ready = vi.fn();
     let returned = false;
-    const foreground = runForegroundHost({ stop: async () => ({ status: 'incomplete', reason: 'timeout' }),
-      settled: () => host.promise, core: { lifecycle: { settled: () => Promise.resolve() } } }, signals, write)
-      .then(() => { returned = true; });
-    signals.emit('SIGINT');
+    const foreground = runForegroundHost(async () => {
+      await startup.promise;
+      return { stop: async () => ({ status: 'incomplete' as const, reason: 'timeout' as const }),
+        settled: () => host.promise, core: { lifecycle: { settled: () => Promise.resolve() } } };
+    }, signals, write, ready).then(() => { returned = true; });
+    signals.emit('SIGHUP');
+    startup.resolve();
     await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(ready).not.toHaveBeenCalled();
     expect(returned).toBe(false);
     expect(write).toHaveBeenCalledWith(expect.stringContaining('shutdown is incomplete'));
     host.resolve(); await foreground;
     expect(returned).toBe(true);
     expect(signals.listenerCount('SIGINT')).toBe(0);
     expect(signals.listenerCount('SIGTERM')).toBe(0);
+    expect(signals.listenerCount('SIGHUP')).toBe(0);
   });
 });

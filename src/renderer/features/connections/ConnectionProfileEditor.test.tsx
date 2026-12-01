@@ -6,23 +6,24 @@ import { ConnectionProfileEditor } from './ConnectionProfileEditor';
 import type { SaveSshProfile } from '../../../shared/contracts/connectionEditor';
 const id = '10000000-0000-4000-8000-000000000001';
 const selectionId = '10000000-0000-4000-8000-000000000002';
+const tlsFingerprint = 'a'.repeat(64);
 afterEach(() => { delete document.documentElement.dataset.skin; });
 function fillValid() {
-  for (const [name, value] of [['Host label', 'Host'], ['SSH config alias', 'fixture'], ['Verified server ID', id], ['Host workspace ID', id]] as const) fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  for (const [name, value] of [['Host label', 'Host'], ['SSH config alias', 'fixture'], ['Verified server ID', id], ['TLS certificate SHA-256 fingerprint', tlsFingerprint], ['Host workspace ID', id]] as const) fireEvent.change(screen.getByLabelText(name), { target: { value } });
 }
 it('uses an opaque credential choice and explicit identity trust before saving', async () => {
   const pick = vi.fn(async () => ({ selectionId })), save = vi.fn(async (_input: SaveSshProfile) => ({ id, label: 'Host', hostId: id })), onSaved = vi.fn(async () => undefined);
   render(<ConnectionProfileEditor api={{ pickConnectionCredential: pick, saveSshConnectionProfile: save }} onSaved={onSaved} />);
   fireEvent.click(screen.getByRole('button', { name: 'Add SSH host' }));
   expect(screen.getByRole('button', { name: 'Save host profile' })).toBeDisabled();
-  for (const [name, value] of [['Host label', 'Host'], ['SSH config alias', 'fixture'], ['Verified server ID', id], ['Host workspace ID', id]] as const) fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  fillValid();
   fireEvent.click(screen.getByRole('button', { name: 'Choose private client credential' }));
   await waitFor(() => expect(screen.getByText('Private file selected')).toBeInTheDocument());
   expect(screen.queryByDisplayValue(selectionId)).toBeNull();
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByRole('button', { name: 'Save host profile' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
-  expect(save).toHaveBeenCalledWith({ label: 'Host', hostId: id, sshAlias: 'fixture', remotePort: 47119,
+  expect(save).toHaveBeenCalledWith({ label: 'Host', hostId: id, sshAlias: 'fixture', remotePort: 47120, tlsFingerprint,
     workspaceId: id, workspaceGeneration: 1, selectionId, trust: true });
 });
 it('resets trust when the pinned server identity changes', () => {
@@ -30,6 +31,7 @@ it('resets trust when the pinned server identity changes', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Add SSH host' }));
   const trust = screen.getByRole('checkbox'); fireEvent.click(trust); expect(trust).toBeChecked();
   fireEvent.change(screen.getByLabelText('Verified server ID'), { target: { value: id } }); expect(trust).not.toBeChecked();
+  fireEvent.click(trust); fireEvent.change(screen.getByLabelText('TLS certificate SHA-256 fingerprint'), { target: { value: tlsFingerprint } }); expect(trust).not.toBeChecked();
 });
 it('stays compact when closed, portals four meaningful cards, traps focus and returns it after Escape', async () => {
   const user = userEvent.setup();
@@ -152,7 +154,7 @@ it('reports a successful save separately from refresh failure and only retries t
   await user.click(screen.getByRole('button', { name: 'Choose private client credential' })); await user.click(screen.getByRole('checkbox'));
   await user.click(screen.getByRole('button', { name: 'Save host profile' }));
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Host profile was saved, but the host list could not be refreshed'));
-  expect(save).toHaveBeenCalledExactlyOnceWith({ label: 'Host', hostId: id, sshAlias: 'fixture', remotePort: 47119,
+  expect(save).toHaveBeenCalledExactlyOnceWith({ label: 'Host', hostId: id, sshAlias: 'fixture', remotePort: 47120, tlsFingerprint,
     workspaceId: id, workspaceGeneration: 1, selectionId, trust: true });
   expect(onSaved).toHaveBeenCalledTimes(1); expect(onSaved).toHaveBeenNthCalledWith(1);
   expect(screen.queryByRole('button', { name: 'Save host profile' })).toBeNull();

@@ -1,4 +1,5 @@
 import type { PiRuntimeService } from '../../main/pi/PiRuntimeService';
+import type { LocalChatIntent } from '../../main/agents/AgentRunTool';
 import { WorkspaceAdmissionError, type AdmissionAuthority, type SessionAdmission } from '../workspaces/WorkspaceAdmissionQueue';
 import type { WorkspaceHandle } from '../workspaces/WorkspaceHandle';
 import {
@@ -9,7 +10,7 @@ import {
 
 /** Existing Pi admission/queue and permission rules stay in this captured runtime. */
 export function createRuntimeHandlers(runtime: PiRuntimeService, resolveReferencePath?: (path: string) => Promise<string>,
-  localDesktop = false, localGoogleIntent?: () => boolean, localChatWatch?: () => boolean) {
+  localDesktop = false, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent) {
   return {
     async prompt(input: unknown, expectedSessionId = runtime.getState(false).sessionId, reauthorize?: () => void) {
       const parsed = promptInputSchema.parse(input);
@@ -56,7 +57,7 @@ export function createRuntimeHandlers(runtime: PiRuntimeService, resolveReferenc
 
 /** The host must first resolve this handle through registry membership and generation checks. */
 export function createScopedRuntimeHandlers(handle: WorkspaceHandle, authorize: () => AdmissionAuthority,
-  resolveReferencePath?: (path: string) => Promise<string>, localDesktop = false, localGoogleIntent?: () => boolean, localChatWatch?: () => boolean) {
+  resolveReferencePath?: (path: string) => Promise<string>, localDesktop = false, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent) {
   const handlers = createRuntimeHandlers(handle.runtime, resolveReferencePath, localDesktop, localGoogleIntent, localChatWatch);
   const admission = handle.admission;
   return {

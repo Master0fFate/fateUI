@@ -61,7 +61,7 @@ export class EventConnection {
       const origin = guardRequest(request, config, { browserMutation: cookiePresented });
       const { principal, sessionToken } = authenticate(request, this.options.auth, cookieName);
       if (principal.kind === 'browser' && (!origin || !sessionToken)) throw new ProtocolFault('FORBIDDEN');
-      if (this.connections.size >= 8) throw new ProtocolFault('BUSY');
+      if (this.wss.clients.size >= 8) throw new ProtocolFault('BUSY');
       this.wss.handleUpgrade(request, socket, head, (ws) => { this.attach(ws, request, principal, sessionToken, origin, cookieName); });
     } catch {
       socket.destroy();
@@ -75,22 +75,27 @@ export class EventConnection {
     let pendingFrames = 0;
     let subscription: EventSubscription | null = null;
     const queue = (value: unknown): void => {
-      if (ws.readyState !== WebSocket.OPEN) return;
+      if (!this.connections.has(connectionId) || ws.readyState !== WebSocket.OPEN) return;
       const text = JSON.stringify(value);
       const bytes = Buffer.byteLength(text, 'utf8');
       if (bytes > MAX_FRAME_BYTES || pendingFrames >= MAX_QUEUED_FRAMES || ws.bufferedAmount + bytes > MAX_BUFFERED_BYTES) {
-        ws.close(1013, 'RESYNC_REQUIRED'); return;
+        refuse(1013, 'RESYNC_REQUIRED'); return;
       }
       pendingFrames++;
       ws.send(text, { compress: false }, (error) => { pendingFrames--;
-        if (error) ws.terminate(); });
+        if (error) { dispose(); ws.terminate(); } });
     };
     const dispose = () => {
       if (!this.connections.has(connectionId)) return;
       this.connections.delete(connectionId);
+      clearTimeout(firstFrameTimer); clearInterval(timer);
       subscription?.close(); subscription = null;
       this.options.tickets.revokeConnection(connectionId);
       this.options.onDisconnect?.(connectionId);
+    };
+    const refuse = (code: number, reason: string): void => {
+      dispose();
+      ws.close(code, reason);
     };
     const live = (): boolean => {
       try {
@@ -101,24 +106,25 @@ export class EventConnection {
     this.connections.set(connectionId, { ws, principal, dispose });
     const timer = setInterval(() => {
       if (!ready) return;
-      if (!live()) { ws.close(1008, 'Authorization expired'); return; }
+      if (!live()) { refuse(1008, 'Authorization expired'); return; }
       try { for (const event of subscription?.drain() ?? []) queue({ type: 'event', event: projectNetworkEvent(event) }); }
-      catch { ws.close(1013, 'RESYNC_REQUIRED'); }
+      catch { refuse(1013, 'RESYNC_REQUIRED'); }
     }, 50);
     timer.unref?.();
-    const firstFrameTimer = setTimeout(() => { if (!ready) ws.close(1008, 'Authentication required'); }, 5_000);
+    const firstFrameTimer = setTimeout(() => { if (!ready) refuse(1008, 'Authentication required'); }, 5_000);
     firstFrameTimer.unref?.();
     ws.on('message', (payload, isBinary) => {
+      if (!this.connections.has(connectionId)) return;
       const bytes = Array.isArray(payload) ? Buffer.concat(payload)
         : Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
-      if (isBinary || bytes.byteLength > MAX_FRAME_BYTES || !live()) { ws.close(1008, 'Invalid frame'); return; }
+      if (isBinary || bytes.byteLength > MAX_FRAME_BYTES || !live()) { refuse(1008, 'Invalid frame'); return; }
       let decoded: unknown;
       try { decoded = JSON.parse(bytes.toString('utf8')) as unknown; }
-      catch { ws.close(1008, 'Invalid frame'); return; }
+      catch { refuse(1008, 'Invalid frame'); return; }
       if (!ready) {
         const parsed = firstFrame.safeParse(decoded);
         if (!parsed.success || sessionToken && !parsed.data.csrf || !sessionToken && parsed.data.csrf) {
-          ws.close(1008, 'Invalid first frame'); return;
+          refuse(1008, 'Invalid first frame'); return;
         }
         try {
           if (sessionToken) this.options.auth.assertBrowserCsrf(sessionToken, parsed.data.csrf ?? '');
@@ -126,44 +132,42 @@ export class EventConnection {
           terminalIdentity = this.options.tickets.verify(ticket, principal, this.options.serverEpoch, origin);
           ready = true; clearTimeout(firstFrameTimer);
           queue({ protocol: 1, type: 'ready', clientId: connectionId, serverEpoch: this.options.serverEpoch, ticket });
-        } catch { ws.close(1008, 'Authorization refused'); }
+        } catch { refuse(1008, 'Authorization refused'); }
         return;
       }
       // A manual shell has a separate host capability. Frames never fall through
       // to workspace event subscriptions or interpret a user-supplied owner ID.
       if (typeof decoded === 'object' && decoded !== null && 'type' in decoded
         && typeof decoded.type === 'string' && decoded.type.startsWith('terminal.')) {
-        if (!this.options.onTerminalFrame || !terminalIdentity) { ws.close(1008, 'Terminal disabled'); return; }
+        if (!this.options.onTerminalFrame || !terminalIdentity) { refuse(1008, 'Terminal disabled'); return; }
         try {
           void Promise.resolve(this.options.onTerminalFrame(terminalIdentity, decoded, queue))
-            .catch(() => { ws.close(1008, 'Terminal refused'); });
-        } catch { ws.close(1008, 'Terminal refused'); }
+            .catch(() => { refuse(1008, 'Terminal refused'); });
+        } catch { refuse(1008, 'Terminal refused'); }
         return;
       }
       const parsed = clientFrame.safeParse(decoded);
-      if (!parsed.success) { ws.close(1008, 'Invalid frame'); return; }
+      if (!parsed.success) { refuse(1008, 'Invalid frame'); return; }
       if (parsed.data.type === 'unsubscribe') { subscription?.close(); subscription = null; return; }
       const scope = this.options.resolveScope(principal, parsed.data.workspaceId, parsed.data.workspaceGeneration, connectionId);
       if (!scope || scope.serverEpoch !== this.options.serverEpoch || scope.principalId !== principal.principalId
         || scope.clientId !== connectionId || !scope.projectPath || !principal.workspaceRoots.includes(scope.projectPath)) {
-        ws.close(1008, 'Workspace unavailable'); return;
+        refuse(1008, 'Workspace unavailable'); return;
       }
       subscription?.close(); subscription = null;
       try {
         subscription = this.options.events.subscribe(scope, parsed.data.cursor);
         queue({ protocol: 1, type: 'subscribed', cursor: this.options.events.position(scope) });
-        for (const event of subscription.drain()) queue({ type: 'event', event: projectNetworkEvent(event) });
-      } catch { ws.close(1013, 'RESYNC_REQUIRED'); }
+        for (const event of subscription?.drain() ?? []) queue({ type: 'event', event: projectNetworkEvent(event) });
+      } catch { refuse(1013, 'RESYNC_REQUIRED'); }
     });
-    ws.on('error', () => { ws.terminate(); });
+    ws.on('error', () => { dispose(); ws.terminate(); });
     ws.on('close', () => { clearTimeout(firstFrameTimer); clearInterval(timer); dispose(); });
   }
   close(): void {
     this.disconnectRevocations();
-    for (const connection of [...this.connections.values()]) {
-      connection.dispose();
-      connection.ws.terminate();
-    }
+    for (const connection of [...this.connections.values()]) connection.dispose();
+    for (const ws of this.wss.clients) ws.terminate();
     this.wss.close();
   }
 }

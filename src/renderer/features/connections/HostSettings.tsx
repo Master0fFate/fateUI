@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { SelectControl } from '../../components/SelectControl';
 import { useExecutionHost } from '../../platform/executionHost';
 import { useUiStore } from '../../stores/uiStore';
@@ -6,6 +7,9 @@ import { ConnectionProfileEditor } from './ConnectionProfileEditor';
 
 /** Settings → Hosts. Every host choice and connection action is here; none is in the window chrome. */
 export function HostSettings() {
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deletePending, setDeletePending] = useState(false);
   const host = useExecutionHost();
   const compact = useUiStore((state) => state.compactMode);
   const openSettingsSection = useUiStore((state) => state.openSettingsSection);
@@ -19,6 +23,7 @@ export function HostSettings() {
     <div {...panel}>
       <div className="settings-title"><div><h3>Execution host</h3><p>The computer that runs Pi and holds the project. The default is this computer.</p></div></div>
       {error && <p className="settings-host-error" role="alert">{error}</p>}
+      {deleteError && <p className="settings-host-error" role="alert">{deleteError}</p>}
       <div className="settings-group">
         <div className="settings-select-row">
           <div><strong>Active host</strong><small>{state?.kind === 'remote' ? <ConnectionFeedback state={state} />
@@ -44,7 +49,20 @@ export function HostSettings() {
       <div className="settings-group">
         {profiles.map((profile) => <div className="settings-select-row" key={profile.id}>
           <div><strong>{profile.label}</strong><small className="settings-host-id">{profile.hostId}</small></div>
-          {state?.kind === 'remote' && state.profile?.id === profile.id && <span className="settings-host-value" data-active="true">Active</span>}
+          <div className="settings-host-actions">
+            {state?.kind === 'remote' && state.profile?.id === profile.id ? <span className="settings-host-value" data-active="true">Active — select another host to change</span> : <>
+              <ConnectionProfileEditor api={host.api} onSaved={host.reloadProfiles} replace={profile} />
+              {host.api.deleteSshConnectionProfile && (deleting === profile.id ? <>
+                <button type="button" className="settings-inline-action" disabled={busy || deletePending} onClick={() => {
+                  setDeleteError(null); setDeletePending(true);
+                  void host.api.deleteSshConnectionProfile!(profile.id).then(() => host.reloadProfiles()).then(() => setDeleting(null), () => {
+                    setDeleteError('Could not delete the profile or refresh the host list.'); setDeleting(null);
+                  }).finally(() => setDeletePending(false));
+                }}>Confirm delete</button>
+                <button type="button" className="settings-inline-action" disabled={deletePending} onClick={() => setDeleting(null)}>Cancel</button>
+              </> : <button type="button" className="settings-inline-action" disabled={busy || deleting !== null} onClick={() => setDeleting(profile.id)}>Delete</button>)}
+            </>}
+          </div>
         </div>)}
         <div className="settings-select-row">
           <div><strong>{profiles.length > 0 ? 'Add another host' : 'No saved hosts'}</strong><small>You need the SSH alias, the server ID and the client credential file from the host.</small></div>

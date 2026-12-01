@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, promises as fs, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fsSync, { mkdirSync, mkdtempSync, promises as fs, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -36,6 +36,7 @@ import { LearningRepository } from '../learning/LearningRepository';
 import { emptyActivation } from '../../shared/contracts/learning';
 import { InMemoryGoalMaxRepository } from './goalmaxxing/GoalMaxRepository';
 import { bindAgentSessionPreset } from '../agents/AgentSessionPreset';
+import type { AgentHomeContext } from '../agents/AgentRunTool';
 import type { SavedAgentSession } from '../../shared/contracts/agents';
 
 vi.mock('./ProviderLoginDeviceId', () => ({ providerLoginDeviceId: async () => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }));
@@ -191,7 +192,7 @@ function coldPermissionFixture(permissions: SessionPermissionPersistence, host?:
   const repository = { list: vi.fn(async () => [saved]), resolve: vi.fn(async () => saved), snapshot: vi.fn(async () => ({ summary: saved, entries: branch, branch })), branches: vi.fn(() => []) } as unknown as PiSessionRepository;
   vi.mocked(fake.adapter.createRuntime).mockResolvedValueOnce(fake.runtime as unknown as AgentSessionRuntime).mockResolvedValue(resumed.runtime as unknown as AgentSessionRuntime);
   const service = permissionRuntime(fake, permissions, host, repository);
-  return { fake, resumed, saved, service };
+  return { fake, resumed, saved, service, repository };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -261,7 +262,7 @@ describe('PiRuntimeService', () => {
     try {
       expect((await a.openProject({ path: '/project-a', name: 'A', trusted: true })).permissionLevel).toBe('full-access');
       await b.openProject({ path: '/project-b', name: 'B', trusted: true });
-      vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('disk unavailable'));
+      vi.spyOn(fsSync, 'renameSync').mockImplementationOnce(() => { throw new Error('disk unavailable'); });
       await expect(b.setPermissionLevel('full-access')).rejects.toThrow(/could not be changed safely/);
       await expect(permissions.get('/project-a', 'session-1')).rejects.toThrow(/storage failed/);
       expect(a.getState(false)).toMatchObject({ permissionLevel: 'read-only', error: { message: expect.stringMatching(/permission storage|permission store/) } });
@@ -294,7 +295,7 @@ describe('PiRuntimeService', () => {
       first.session.abort.mockImplementationOnce(async () => { entered(); await barrier.promise; throw new Error('abort failed'); });
       const stopping = a.dispose();
       await pending;
-      vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('disk unavailable'));
+      vi.spyOn(fsSync, 'renameSync').mockImplementationOnce(() => { throw new Error('disk unavailable'); });
       await expect(b.setPermissionLevel('full-access')).rejects.toThrow(/blocked/);
       expect(() => first.agent.streamFunction(model, { messages: [] })).toThrow();
       expect(providerStream).not.toHaveBeenCalled();
@@ -331,7 +332,7 @@ describe('PiRuntimeService', () => {
       const opening = a.openProject({ path: '/project-a', name: 'A', trusted: true });
       await pending;
       await b.openProject({ path: '/project-b', name: 'B', trusted: true });
-      vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('disk unavailable'));
+      vi.spyOn(fsSync, 'renameSync').mockImplementationOnce(() => { throw new Error('disk unavailable'); });
       await expect(b.setPermissionLevel('full-access')).rejects.toThrow(/blocked/);
       barrier.release();
       const state = await opening;
@@ -352,8 +353,8 @@ describe('PiRuntimeService', () => {
     const permissions = new InMemorySessionPermissionStore();
     if (saved) await permissions.set('/project', 'session-1', saved);
     const service = permissionRuntime(fake, permissions);
-    expect((await service.openProject({ path: '/project', name: 'project', trusted: true })).permissionLevel).toBe(saved ?? 'full-access');
-    expect(fake.session.getActiveToolNames().includes('bash')).toBe((saved ?? 'full-access') === 'full-access');
+    expect((await service.openProject({ path: '/project', name: 'project', trusted: true })).permissionLevel).toBe(saved ?? 'read-only');
+    expect(fake.session.getActiveToolNames().includes('bash')).toBe((saved ?? 'read-only') === 'full-access');
     await service.dispose();
   });
 
@@ -452,7 +453,7 @@ describe('PiRuntimeService', () => {
     finish.release();
     await rejected; await stopping;
     expect(disposed).toBe(true);
-    if (!fails) await expect(permissions.get('/project', 'session-1')).resolves.toBe('full-access');
+    await expect(permissions.get('/project', 'session-1')).resolves.toBeUndefined();
   });
 
   it('fences an active root and descendants immediately on reduction even when persistence fails', async () => {
@@ -490,12 +491,26 @@ describe('PiRuntimeService', () => {
     identityTempDirs.push(root);
     const fake = fixture();
     const permissions = new SessionPermissionStore(new AppLogService(), root);
+    await permissions.set('/project', 'session-1', 'edit');
     const service = permissionRuntime(fake, permissions);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     const entered = permissionBarrier();
     const finish = permissionBarrier();
-    const rename = fs.rename.bind(fs);
-    vi.spyOn(fs, 'rename').mockImplementationOnce(async (...args) => { entered.release(); await finish.promise; await rename(...args); });
+    const committed: string[] = [];
+    const rename = fsSync.renameSync.bind(fsSync);
+    vi.spyOn(fsSync, 'renameSync').mockImplementation((source, target) => {
+      committed.push(fsSync.readFileSync(source, 'utf8'));
+      rename(source, target);
+    });
+    const open = fs.open.bind(fs);
+    vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      const file = await open(...args);
+      if (String(args[0]).endsWith('.tmp')) {
+        const sync = file.sync.bind(file);
+        vi.spyOn(file, 'sync').mockImplementationOnce(async () => { entered.release(); await finish.promise; await sync(); });
+      }
+      return file;
+    });
     const increase = service.setPermissionLevel('full-access');
     const superseded = expect(increase).rejects.toThrow(/superseded/);
     await entered.promise;
@@ -505,15 +520,18 @@ describe('PiRuntimeService', () => {
     finish.release();
     await superseded;
     await decrease;
+    expect(committed).toHaveLength(1);
+    expect(committed[0]).toContain('read-only');
+    expect(committed[0]).not.toContain('full-access');
     await expect(new SessionPermissionStore(new AppLogService(), root).get('/project', 'session-1')).resolves.toBe('read-only');
     expect(fake.session.getActiveToolNames()).not.toContain('write');
     await service.dispose();
   });
 
-  it.each(['new', 'fork', 'clone', 'import'] as const)('%s session replacement does not inherit a previous read-only grant', async (operation) => {
+  it.each(['new', 'fork', 'clone', 'import'] as const)('%s session replacement does not inherit a previous edit grant', async (operation) => {
     const fake = fixture();
     const permissions = new InMemorySessionPermissionStore();
-    await permissions.set('/project', 'session-1', 'read-only');
+    await permissions.set('/project', 'session-1', 'edit');
     const service = permissionRuntime(fake, permissions);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     const rebind = fake.runtime.setRebindSession.mock.calls[0]?.[0] as (session: typeof fake.session) => Promise<void>;
@@ -529,8 +547,8 @@ describe('PiRuntimeService', () => {
     else if (operation === 'fork') await service.forkSession('entry-1');
     else if (operation === 'clone') await service.cloneSession();
     else await service.importSession('/sessions/import.jsonl');
-    expect(service.getState(false)).toMatchObject({ sessionId: `session-${operation}`, permissionLevel: 'full-access' });
-    expect(fake.session.getActiveToolNames()).toContain('bash');
+    expect(service.getState(false)).toMatchObject({ sessionId: `session-${operation}`, permissionLevel: 'read-only' });
+    expect(fake.session.getActiveToolNames()).not.toContain('write');
     await service.dispose();
   });
 
@@ -564,7 +582,7 @@ describe('PiRuntimeService', () => {
     const callsAfterReplacement = fake.session.setActiveToolsByName.mock.calls.length;
     finish.release();
     await rejected;
-    expect(service.getState(false)).toMatchObject({ project: { path: '/other' }, permissionLevel: 'full-access', error: { code: 'PROJECT_NOT_TRUSTED' } });
+    expect(service.getState(false)).toMatchObject({ project: { path: '/other' }, permissionLevel: 'read-only', error: { code: 'PROJECT_NOT_TRUSTED' } });
     expect(fake.session.setActiveToolsByName).toHaveBeenCalledTimes(callsAfterReplacement);
     await service.dispose();
   });
@@ -583,6 +601,7 @@ describe('PiRuntimeService', () => {
     const restoring = rebind(stale);
     await entered.promise;
     const fresh = { ...fake.session, sessionId: 'fresh' };
+    await permissions.set('/project', 'fresh', 'full-access');
     fake.runtime.session = fresh;
     await rebind(fresh);
     finish.release();
@@ -597,11 +616,11 @@ describe('PiRuntimeService', () => {
     const { service, fake, resumed, saved: summary } = coldPermissionFixture(permissions);
     if (saved) await permissions.set('/project', summary.id, saved);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    expect((await service.switchSession(summary.id)).permissionLevel).toBe(saved ?? 'full-access');
+    expect((await service.switchSession(summary.id)).permissionLevel).toBe(saved ?? 'read-only');
     expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(1);
     await service.prompt({ text: 'continue', behavior: 'prompt' });
-    expect(service.getState(false).permissionLevel).toBe(saved ?? 'full-access');
-    expect(resumed.session.getActiveToolNames().includes('bash')).toBe((saved ?? 'full-access') === 'full-access');
+    expect(service.getState(false).permissionLevel).toBe(saved ?? 'read-only');
+    expect(resumed.session.getActiveToolNames().includes('bash')).toBe((saved ?? 'read-only') === 'full-access');
     resumed.settle();
     await service.dispose();
   });
@@ -696,19 +715,79 @@ describe('PiRuntimeService', () => {
     await service.closeProject();
     finish.release();
     await rejected;
-    expect(service.getState(false)).toMatchObject({ project: null, permissionLevel: 'full-access', error: null });
+    expect(service.getState(false)).toMatchObject({ project: null, permissionLevel: 'read-only', error: null });
     await service.dispose();
   });
 
-  it('keeps a restored saved Agent ceiling through root tool/default activation', async () => {
+  it.each([
+    { saved: undefined, presetLevel: 'full-access', host: 'full-access', expected: 'read-only' },
+    { saved: 'read-only', presetLevel: 'full-access', host: 'full-access', expected: 'read-only' },
+    { saved: 'full-access', presetLevel: 'read-only', host: 'full-access', expected: 'read-only' },
+    { saved: 'full-access', presetLevel: 'full-access', host: 'edit', expected: 'edit' },
+    { saved: 'full-access', presetLevel: 'full-access', host: 'full-access', expected: 'full-access' },
+  ] as const)('intersects restored saved Agent home grants and ceilings: $saved, $presetLevel, $host', async ({ saved, presetLevel, host, expected }) => {
     const fake = fixture();
-    const preset: SavedAgentSession = { schemaVersion: 1, agentId: 'a392d8b9-76cc-4158-a381-1151ccf818fb', revision: 1, name: 'Saved', instructions: 'Persona', skillRefs: [], defaults: { model: { provider: 'test', id: 'model' }, thinkingLevel: 'high', permission: 'read-only', workspace: 'shared' }, background: false, runId: null, projectPath: '/project' };
-    bindAgentSessionPreset(fake.session as unknown as AgentSessionRuntime['session'], preset, ['read']);
-    const service = new PiRuntimeService(fake.adapter);
+    const permissions = new InMemorySessionPermissionStore();
+    if (saved) await permissions.set('/project', 'session-1', saved);
+    const preset: SavedAgentSession = { schemaVersion: 1, agentId: 'a392d8b9-76cc-4158-a381-1151ccf818fb', revision: 1, name: 'Saved', instructions: 'Persona', skillRefs: [], defaults: { model: { provider: 'test', id: 'model' }, thinkingLevel: 'high', permission: presetLevel, workspace: 'shared' }, background: false, runId: null, projectPath: '/project' };
+    bindAgentSessionPreset(fake.session as unknown as AgentSessionRuntime['session'], preset, ['read', 'write', 'bash']);
+    const service = permissionRuntime(fake, permissions, { maximumLevel: host });
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    expect(service.getState(false).permissionLevel).toBe('read-only');
-    expect(fake.session.getActiveToolNames()).toEqual(['read']);
-    await expect(service.setPermissionLevel('edit')).rejects.toThrow(/ceiling/);
+    expect(service.getState(false).permissionLevel).toBe(expected);
+    expect(fake.session.getActiveToolNames().includes('write')).toBe(expected !== 'read-only');
+    expect(fake.session.getActiveToolNames().includes('bash')).toBe(expected === 'full-access');
+    if (presetLevel === 'read-only') await expect(service.setPermissionLevel('edit')).rejects.toThrow(/ceiling/);
+    await service.dispose();
+
+    const coldPermissions = new InMemorySessionPermissionStore();
+    const cold = coldPermissionFixture(coldPermissions, { maximumLevel: host });
+    if (saved) await coldPermissions.set('/project', cold.saved.id, saved);
+    const entry = { type: 'custom', customType: 'fate-saved-agent-v1', data: preset };
+    vi.mocked(cold.repository.snapshot).mockResolvedValue({ summary: cold.saved, entries: [entry] as never, branch: [], hyp3rc0d3: false });
+    bindAgentSessionPreset(cold.resumed.session as unknown as AgentSessionRuntime['session'], preset, ['read', 'write', 'bash']);
+    await cold.service.openProject({ path: '/project', name: 'project', trusted: true });
+    expect((await cold.service.switchSession(cold.saved.id)).permissionLevel).toBe(expected);
+    await cold.service.refreshAgentSession(cold.saved.id);
+    expect(cold.service.getState(false).permissionLevel).toBe(expected);
+    await cold.service.prompt({ text: 'continue', behavior: 'prompt' });
+    expect(cold.service.getState(false).permissionLevel).toBe(expected);
+    cold.resumed.settle();
+    await cold.service.dispose();
+  });
+
+  it('binds project-run approval to the initiating direct Agent turn', async () => {
+    const fake = fixture();
+    const permissions = new InMemorySessionPermissionStore();
+    const preset: SavedAgentSession = { schemaVersion: 1, agentId: 'a392d8b9-76cc-4158-a381-1151ccf818fb', revision: 1, name: 'Saved', instructions: 'Persona', skillRefs: [], defaults: { model: { provider: 'test', id: 'model' }, thinkingLevel: 'high', permission: 'edit', workspace: 'shared' }, background: false, runId: null, projectPath: '/project' };
+    await permissions.set('/project', 'session-1', 'edit');
+    bindAgentSessionPreset(fake.session as unknown as AgentSessionRuntime['session'], preset, ['read', 'write']);
+    const service = permissionRuntime(fake, permissions);
+    const start = vi.fn(async (_home: AgentHomeContext) => 'started');
+    service.setAgentRunStarter(start);
+    await service.openProject({ path: '/project', name: 'project', trusted: true, agentId: preset.agentId });
+    const tools = (fake.adapter.createRuntime as ReturnType<typeof vi.fn>).mock.calls[0]?.[3] as ToolDefinition[];
+    const tool = tools.find((item) => item.name === 'run_in_project')!;
+    const execute = () => tool.execute('call', { project: 'project', request: 'work', mode: 'turn' }, undefined, undefined,
+      { sessionManager: { getSessionId: () => 'session-1' } } as never);
+    await execute();
+    expect(start.mock.calls[0]?.[0]).not.toHaveProperty('approveProjectRun');
+    let current = true;
+    const approve = vi.fn(async () => () => undefined);
+    const intent = Object.assign(() => current, { approveProjectRun: approve });
+    await service.prompt({ text: 'Start work', behavior: 'prompt' }, false, false, undefined, undefined, undefined, intent);
+    fake.emitSession({ type: 'agent_start' });
+    fake.emitSession({ type: 'message_start', message: { role: 'user', content: 'Start work' } });
+    await execute();
+    const home = start.mock.calls[1]?.[0] as unknown as { approveProjectRun: (target: never) => Promise<() => void> };
+    expect(home.approveProjectRun).toBeTypeOf('function');
+    const validate = await home.approveProjectRun({} as never);
+    expect(approve).toHaveBeenCalledOnce();
+    validate();
+    current = false;
+    expect(validate).toThrow(/no longer current/);
+    await execute();
+    expect(start.mock.calls[2]?.[0]).not.toHaveProperty('approveProjectRun');
+    fake.settle();
     await service.dispose();
   });
 
@@ -2816,13 +2895,13 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
-  it('switches between default full-access, read-only, and explicit edit tool sets', async () => {
+  it('switches between default read-only, full-access, and explicit edit tool sets', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     const initial = await service.openProject({ path: '/project', name: 'project', trusted: true });
 
-    expect(initial.permissionLevel).toBe('full-access');
-    expect(fake.session.setActiveToolsByName).toHaveBeenLastCalledWith(expect.arrayContaining(['read', 'edit', 'write', 'bash', 'generate_image']));
+    expect(initial.permissionLevel).toBe('read-only');
+    expect(fake.session.setActiveToolsByName).toHaveBeenLastCalledWith(['read', 'generate_image', 'imagegen', 'grep', 'find', 'ls', 'pdf_read']);
 
     const readOnly = await service.setPermissionLevel('read-only');
     expect(readOnly.permissionLevel).toBe('read-only');
@@ -2838,7 +2917,7 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
-  it('restores host-owned permissions per session and defaults unseen sessions to full access', async () => {
+  it('restores host-owned permissions per session and defaults unseen sessions to read-only', async () => {
     const fake = fixture();
     const permissions = new InMemorySessionPermissionStore();
     await permissions.set('/project', 'session-2', 'read-only');
@@ -2846,7 +2925,7 @@ describe('PiRuntimeService', () => {
     const service = new PiRuntimeService(fake.adapter, undefined, permissions);
 
     const initial = await service.openProject({ path: '/project', name: 'project', trusted: true });
-    expect(initial.permissionLevel).toBe('full-access');
+    expect(initial.permissionLevel).toBe('read-only');
     expect(fake.adapter.createRuntime).toHaveBeenCalledWith(
       '/project', fake.modelRuntime, true,
       expect.arrayContaining([
@@ -2871,11 +2950,11 @@ describe('PiRuntimeService', () => {
     const newSession = { ...fake.session, sessionId: 'session-new' };
     fake.runtime.session = newSession;
     await rebind?.(newSession);
-    expect(service.getState(false).permissionLevel).toBe('full-access');
+    expect(service.getState(false).permissionLevel).toBe('read-only');
 
     fake.runtime.session = fake.session;
     await rebind?.(fake.session);
-    expect(service.getState(false).permissionLevel).toBe('full-access');
+    expect(service.getState(false).permissionLevel).toBe('read-only');
     await service.setPermissionLevel('read-only');
     await expect(permissions.get('/project', 'session-1')).resolves.toBe('read-only');
     await service.dispose();

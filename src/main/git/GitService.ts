@@ -192,13 +192,13 @@ function trustedSshExecutable(): string | null {
   return resolvedSshExecutable;
 }
 
-function executeConfigScope(root: string, scope: '--system' | '--global'): Promise<Buffer> {
+function executeConfigScope(root: string, scope: '--system' | '--global', pattern = '^credential\\.'): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const environment = gitEnvironment();
     if (scope === '--system') delete environment.GIT_CONFIG_NOSYSTEM;
     execFile(
       trustedGitExecutable(),
-      ['config', scope, '-z', '--get-regexp', '^credential\\.'],
+      ['config', scope, '--includes', '--show-origin', '-z', '--get-regexp', pattern],
       { cwd: root, env: environment, encoding: 'buffer', maxBuffer: 64_000, timeout: MAX_GIT_RUNTIME_MS, windowsHide: true },
       (error, stdout) => {
         if (error) reject(error);
@@ -238,7 +238,7 @@ async function createHooksDirectory(temporaryRoot: string): Promise<string> {
   return fs.mkdtemp(path.join(temporaryRoot, 'fate-ui-git-hooks-'));
 }
 
-async function executeNetwork(root: string, args: string[], temporaryRoot = tmpdir(), binding?: { config: string[]; admit: () => void }): Promise<{ stdout: string; stderr: string }> {
+async function executeNetwork(root: string, args: string[], temporaryRoot = tmpdir()): Promise<{ stdout: string; stderr: string }> {
   const hooksDirectory = await createHooksDirectory(temporaryRoot);
   try {
     const credentialConfig = await trustedCredentialConfig(root);
@@ -260,34 +260,116 @@ async function executeNetwork(root: string, args: string[], temporaryRoot = tmpd
     ];
     const environment = gitEnvironment();
     environment.GIT_ALLOW_PROTOCOL = 'https:http:ssh:git';
+    environment.GIT_PROXY_COMMAND = 'none';
     if (ssh) environment.GIT_SSH = ssh;
-    binding?.admit();
-    return await executeWithStderr(root, args, [...networkConfig, ...(binding?.config ?? [])], environment, MAX_GIT_NETWORK_RUNTIME_MS);
+    return await executeWithStderr(root, args, networkConfig, environment, MAX_GIT_NETWORK_RUNTIME_MS);
   } finally {
     await fs.rm(hooksDirectory, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
-export function pushBranchToOrigin(root: string, branch: string, force = false): Promise<{ stdout: string; stderr: string }> {
-  const ref = `refs/heads/${branch}`;
-  return executeNetwork(root, [
-    'push', '--set-upstream', '--recurse-submodules=no', ...(force ? ['--force-with-lease'] : []), 'origin', `${ref}:${ref}`,
-  ]);
+export async function pushBranchToOrigin(root: string, branch: string, force: boolean | undefined, admit: () => void): Promise<{ stdout: string; stderr: string }> {
+  return pushToRemote(root, branch, 'origin', branch, true, force ?? false, tmpdir(), admit);
 }
 
-export async function originPushUrl(root: string): Promise<string> {
-  const urls = (await execute(root, ['remote', 'get-url', '--push', '--all', 'origin'], 8_192)).toString('utf8').split(/\r?\n/u);
-  if (urls.length !== 2 || !urls[0] || urls[1] !== '') throw new Error('Pull request creation requires exactly one origin push URL.');
+async function rawPushUrl(root: string, remote: string): Promise<string> {
+  const get = async (key: string): Promise<string[]> => {
+    try {
+      const output = (await execute(root, ['config', '--local', '-z', '--get-all', key], 16_384)).toString('utf8');
+      return output.split('\0').slice(0, -1);
+    } catch (error) {
+      if ((error as ExecFailure).code === 1) return [];
+      throw error;
+    }
+  };
+  const pushUrls = await get(`remote.${remote}.pushurl`);
+  const urls = pushUrls.length ? pushUrls : await get(`remote.${remote}.url`);
+  if (urls.length !== 1 || !urls[0]) throw new Error('Push requires exactly one remote push URL.');
+  assertNetworkPushUrl(urls[0]);
   return urls[0];
 }
 
-export function pushBranchToVerifiedUrl(root: string, branch: string, head: string, url: string, admit: () => void): Promise<{ stdout: string; stderr: string }> {
-  const destination = `fate-pr-${randomUUID()}`;
-  return executeNetwork(root, ['--no-replace-objects', 'push', '--recurse-submodules=no', '--no-follow-tags', '--', destination, `${head}:refs/heads/${branch}`], tmpdir(), {
-    config: ['-c', `url.${url}.insteadOf=${destination}`, '-c', `url.${url}.pushInsteadOf=${destination}`,
-      '-c', 'http.followRedirects=false', ...(/^https:\/\//iu.test(url) ? ['-c', `http.${url}.followRedirects=false`] : [])],
-    admit,
-  });
+export async function originPushUrl(root: string): Promise<string> {
+  return rawPushUrl(root, 'origin');
+}
+
+export async function pushBranchToVerifiedUrl(root: string, branch: string, head: string, url: string, admit: () => void): Promise<{ stdout: string; stderr: string }> {
+  await assertBranchName(root, branch);
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(head)) throw new Error('Invalid Git commit.');
+  const trackingRef = await pushTrackingRef(root, 'origin', branch);
+  const trackingHead = trackingRef ? await readDirectRef(root, trackingRef) : null;
+  const output = await isolatedPush(root, branch, head, url, tmpdir(), admit, undefined, true);
+  await updatePushMetadata(root, branch, 'origin', branch, head, trackingRef, trackingHead, true, tmpdir());
+  return output;
+}
+
+function assertNetworkPushUrl(url: string): void {
+  if (!url || /[\u0000-\u0020\u007f]/u.test(url) || /^[a-z0-9][a-z0-9+.-]*::/iu.test(url)) throw new Error('Unsupported Git push URL.');
+  if (/^(?:https?|ssh|git):\/\//iu.test(url)) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.hostname && !parsed.hostname.startsWith('-')) return;
+    } catch {
+      throw new Error('Unsupported Git push URL.');
+    }
+  } else if (/^(?:[^@/:]+@)?(?:[a-z0-9][a-z0-9.-]*|\[[0-9a-f:.]+\]):[^/].*$/iu.test(url)) {
+    return;
+  }
+  throw new Error('Unsupported Git push URL.');
+}
+
+async function isolatedPush(root: string, branch: string, head: string, url: string, temporaryRoot: string, admit: () => void, lease?: string, noRedirects = false): Promise<{ stdout: string; stderr: string }> {
+  assertNetworkPushUrl(url);
+  const objectDirectory = (await execute(root, ['rev-parse', '--path-format=absolute', '--git-path', 'objects'], 32_768)).toString('utf8').trim();
+  const objectFormat = (await execute(root, ['rev-parse', '--show-object-format'], 1_024)).toString('utf8').trim();
+  if (!path.isAbsolute(objectDirectory) || /[\r\n]/u.test(objectDirectory) || !['sha1', 'sha256'].includes(objectFormat)) throw new Error('Cannot isolate this Git object database.');
+  const [credentialConfig, httpConfig] = await Promise.all([trustedCredentialConfig(root), trustedHttpConfig(root)]);
+  await fs.mkdir(temporaryRoot, { recursive: true, mode: 0o700 });
+  const directory = await fs.mkdtemp(path.join(temporaryRoot, 'fate-ui-git-push-'));
+  const environment = gitEnvironment();
+  environment.GIT_CONFIG_GLOBAL = path.join(directory, 'empty-config');
+  environment.GIT_ALLOW_PROTOCOL = 'https:http:ssh:git';
+  environment.GIT_PROXY_COMMAND = 'none';
+  const ssh = trustedSshExecutable();
+  if (ssh) environment.GIT_SSH = ssh;
+  environment.GIT_SSH_VARIANT = 'ssh';
+  try {
+    if (!ssh && (/^ssh:\/\//iu.test(url) || !/^(?:https?|git):\/\//iu.test(url))) throw new Error('A trusted SSH executable could not be located.');
+    await fs.writeFile(environment.GIT_CONFIG_GLOBAL, '', { mode: 0o600 });
+    await executeWithoutWorkTree(directory, ['init', '--bare', '--template=', `--object-format=${objectFormat}`, '.'], MAX_GIT_OUTPUT, environment);
+    await fs.mkdir(path.join(directory, 'objects', 'info'), { recursive: true });
+    await fs.writeFile(path.join(directory, 'objects', 'info', 'alternates'), `${objectDirectory}\n`, { mode: 0o600 });
+    const hooksDirectory = path.join(directory, 'empty-hooks');
+    await fs.mkdir(hooksDirectory);
+    const config = [
+      '-c', `core.hooksPath=${hooksDirectory}`,
+      '-c', 'protocol.allow=never',
+      '-c', 'protocol.https.allow=always',
+      '-c', 'protocol.http.allow=always',
+      '-c', 'protocol.ssh.allow=always',
+      '-c', 'protocol.git.allow=always',
+      '-c', 'credential.helper=',
+      ...credentialConfig,
+      ...httpConfig,
+      ...(noRedirects ? ['-c', 'http.followRedirects=false'] : []),
+    ];
+    const args = ['--git-dir', directory, '--no-replace-objects', ...config, 'push', '--recurse-submodules=no', '--no-signed', '--no-follow-tags', '--no-mirror', '--receive-pack=git-receive-pack', ...(lease !== undefined ? [`--force-with-lease=refs/heads/${branch}:${lease}`] : []), '--', url, `${head}:refs/heads/${branch}`];
+    const executable = trustedGitExecutable();
+    return await new Promise((resolve, reject) => {
+      admit();
+      execFile(executable, args, { cwd: directory, env: environment, encoding: 'buffer', maxBuffer: MAX_GIT_OUTPUT, timeout: MAX_GIT_NETWORK_RUNTIME_MS, windowsHide: true }, (error, stdout, stderr) => {
+        const stdoutText = (Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout ?? '')).toString('utf8');
+        const stderrText = (Buffer.isBuffer(stderr) ? stderr : Buffer.from(stderr ?? '')).toString('utf8');
+        if (error) {
+          const detail = stderrText.trim() || error.message;
+          reject(Object.assign(new Error((error as ExecFailure).killed ? `Push timed out or was interrupted; the remote may already have accepted it. Check the remote before retrying. ${detail}` : detail), { code: (error as ExecFailure).code, killed: (error as ExecFailure).killed }));
+        }
+        else resolve({ stdout: stdoutText, stderr: stderrText });
+      });
+    });
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
 interface AttributeBudget { bytes: number }
@@ -668,13 +750,54 @@ export function parseCredentialConfig(output: string): string[] {
   });
 }
 
+async function trustedScopeEntries(root: string, output: string): Promise<string> {
+  const commonDirectory = realpathSync((await execute(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'], 32_768)).toString('utf8').trim());
+  const parts = output.split('\0');
+  const entries: string[] = [];
+  for (let index = 0; index + 1 < parts.length; index += 2) {
+    const origin = parts[index]!;
+    const entry = parts[index + 1]!;
+    if (!origin.startsWith('file:')) throw new Error('Unsupported trusted Git config origin.');
+    const originPath = path.resolve(root, origin.slice(5));
+    const file = realpathSync(originPath);
+    if ([root, commonDirectory].some((directory) => [originPath, file].some((candidate) => {
+      const relative = path.relative(directory, candidate);
+      return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+    }))) throw new Error('Trusted Git config includes a file inside the project or Git directory.');
+    entries.push(entry);
+  }
+  return entries.join('\0');
+}
+
 async function trustedCredentialConfig(root: string): Promise<string[]> {
   const readScope = async (scope: '--system' | '--global') => {
     try {
-      return parseCredentialConfig((await executeConfigScope(root, scope)).toString('utf8'));
+      return parseCredentialConfig(await trustedScopeEntries(root, (await executeConfigScope(root, scope)).toString('utf8')));
     } catch (error) {
       const code = (error as ExecFailure).code;
-      if (typeof code === 'number' && code !== 0) return [];
+      if (code === 1) return [];
+      throw error;
+    }
+  };
+  const [system, global] = await Promise.all([readScope('--system'), readScope('--global')]);
+  return [...system, ...global];
+}
+
+async function trustedHttpConfig(root: string): Promise<string[]> {
+  const readScope = async (scope: '--system' | '--global') => {
+    try {
+      const output = await trustedScopeEntries(root, (await executeConfigScope(root, scope, '^http\\.')).toString('utf8'));
+      return output.split('\0').filter(Boolean).slice(0, 64).flatMap((entry) => {
+        const separator = entry.indexOf('\n');
+        if (separator < 1) return [];
+        const key = entry.slice(0, separator);
+        const value = entry.slice(separator + 1);
+        return /^http\.(?:[^\u0000-\u0020=]{1,2048}\.)?(?:extraheader|proxy|proxyauthmethod|sslverify|sslcainfo|sslcapath|sslcert|sslkey|sslcertpasswordprotected|sslbackend|cookiefile|emptyauth|useragent)$/iu.test(key)
+          ? ['-c', `${key}=${value}`] : [];
+      });
+    } catch (error) {
+      const code = (error as ExecFailure).code;
+      if (code === 1) return [];
       throw error;
     }
   };
@@ -700,6 +823,100 @@ async function currentUpstream(root: string, branch: string): Promise<GitUpstrea
     return parseGitUpstream(output.toString('utf8'));
   } catch {
     return null;
+  }
+}
+
+async function assertPushDestination(root: string, remote: string, branch: string): Promise<void> {
+  await assertBranchName(root, branch);
+  if (!remote || remote.startsWith('-') || /[\u0000-\u0020\u007f]/u.test(remote)) throw new Error('Invalid Git remote name.');
+  try {
+    await execute(root, ['check-ref-format', `refs/remotes/${remote}/validation`], 16_384);
+  } catch {
+    throw new Error('Invalid Git remote name.');
+  }
+}
+
+async function pushTrackingRef(root: string, remote: string, branch: string): Promise<string | null> {
+  let specs: string[];
+  try {
+    specs = (await execute(root, ['config', '--get-all', `remote.${remote}.fetch`], 64_000)).toString('utf8').trimEnd().split('\n').map((value) => value.replace(/\r$/u, ''));
+  } catch (error) {
+    if ((error as ExecFailure).code === 1) return null;
+    throw error;
+  }
+  const source = `refs/heads/${branch}`;
+  const match = (pattern: string): string | null => {
+    const star = pattern.indexOf('*');
+    if (star < 0) return pattern === source ? '' : null;
+    const before = pattern.slice(0, star);
+    const after = pattern.slice(star + 1);
+    return source.startsWith(before) && source.endsWith(after) && source.length >= before.length + after.length ? source.slice(before.length, source.length - after.length) : null;
+  };
+  if (specs.some((spec) => spec.startsWith('^') && match(spec.slice(1)) !== null)) return null;
+  for (const raw of specs) {
+    const spec = raw.startsWith('+') ? raw.slice(1) : raw;
+    const separator = spec.indexOf(':');
+    if (separator < 0) continue;
+    const from = spec.slice(0, separator);
+    const to = spec.slice(separator + 1);
+    const matched = match(from);
+    if (matched === null || (from.includes('*') !== to.includes('*'))) continue;
+    const ref = to.replace('*', matched);
+    if (!ref.startsWith('refs/remotes/')) throw new Error('The remote fetch mapping uses an unsupported tracking ref.');
+    await execute(root, ['check-ref-format', ref], 16_384);
+    return ref;
+  }
+  return null;
+}
+
+async function readRef(root: string, ref: string): Promise<string | null> {
+  try {
+    const value = (await execute(root, ['--no-replace-objects', 'rev-parse', '--verify', '--quiet', ref], 1_024)).toString('utf8').trim();
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(value)) throw new Error('Invalid Git object ID.');
+    return value;
+  } catch (error) {
+    if ((error as ExecFailure).code === 1) return null;
+    throw error;
+  }
+}
+
+async function readDirectRef(root: string, ref: string): Promise<string | null> {
+  try {
+    await execute(root, ['symbolic-ref', '-q', ref], 16_384);
+  } catch (error) {
+    if ((error as ExecFailure).code === 1) return readRef(root, ref);
+    throw error;
+  }
+  throw new Error('The remote tracking ref is symbolic.');
+}
+
+async function pushToRemote(root: string, localBranch: string, remote: string, remoteBranch: string, setUpstream: boolean, force: boolean, temporaryRoot: string, admit: () => void): Promise<{ stdout: string; stderr: string }> {
+  await assertPushDestination(root, remote, remoteBranch);
+  await assertBranchName(root, localBranch);
+  const head = await readRef(root, `refs/heads/${localBranch}^{commit}`);
+  if (!head) throw new Error('Cannot push a branch without a commit.');
+  const url = await rawPushUrl(root, remote);
+  const trackingRef = await pushTrackingRef(root, remote, remoteBranch);
+  const trackingHead = trackingRef ? await readDirectRef(root, trackingRef) : null;
+  const output = await isolatedPush(root, remoteBranch, head, url, temporaryRoot, admit, force ? trackingHead ?? '' : undefined);
+  await updatePushMetadata(root, localBranch, remote, remoteBranch, head, trackingRef, trackingHead, setUpstream, temporaryRoot);
+  return output;
+}
+
+async function updatePushMetadata(root: string, localBranch: string, remote: string, remoteBranch: string, head: string, trackingRef: string | null, trackingHead: string | null, setUpstream: boolean, temporaryRoot: string): Promise<void> {
+  let hooksDirectory: string | undefined;
+  try {
+    hooksDirectory = await createHooksDirectory(temporaryRoot);
+    if (trackingRef) await execute(root, ['update-ref', '--no-deref', trackingRef, head, trackingHead ?? ''], 16_384, ['-c', `core.hooksPath=${hooksDirectory}`]);
+    if (setUpstream) {
+      if (await readRef(root, `refs/heads/${localBranch}^{commit}`) !== head) throw new Error('The local branch changed during the push.');
+      await execute(root, ['config', '--local', `branch.${localBranch}.remote`, remote], 16_384);
+      await execute(root, ['config', '--local', `branch.${localBranch}.merge`, `refs/heads/${remoteBranch}`], 16_384);
+    }
+  } catch (error) {
+    throw new Error(`Push succeeded, but local tracking or upstream metadata is incomplete: ${(error as Error).message}`);
+  } finally {
+    if (hooksDirectory) await fs.rm(hooksDirectory, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
@@ -1337,7 +1554,8 @@ export class GitService {
     const root = this.files.getRoot();
     const initial = await this.readStatus(root);
     if (!initial.repository) throw new Error('Git controls require a repository.');
-    let args: string[];
+    let args: string[] | undefined;
+    let output: { stdout: string; stderr: string } | undefined;
     if (operation === 'fetch') {
       const remotes = (await execute(root, ['remote'], 64_000)).toString('utf8').split(/\r?\n/u).map((remote) => remote.trim()).filter(Boolean);
       if (remotes.length === 0) throw new Error('Cannot fetch because no Git remote is configured. Add a remote, then try again.');
@@ -1352,10 +1570,17 @@ export class GitService {
       } else {
         const target = await resolvePushTarget(root, branch, upstream);
         if (!target) throw new Error('Cannot push because no Git remote is configured. Add a remote, then try again.');
-        args = ['push', ...(upstream ? [] : ['--set-upstream']), '--recurse-submodules=no', target.remote, `HEAD:refs/heads/${target.branch}`];
+        try {
+          output = await pushToRemote(root, branch, target.remote, target.branch, !upstream, false, this.temporaryRoot, () => undefined);
+        } finally {
+          this.files.invalidate(root);
+          this.statusRequest = null;
+          this.lastStatus = null;
+          this.historyRequest = null;
+        }
       }
     }
-    const output = await executeNetwork(root, args, this.temporaryRoot);
+    output ??= await executeNetwork(root, args!, this.temporaryRoot);
     if (this.files.getRoot() !== root) throw new Error('The active project changed before the Git operation completed.');
     this.files.invalidate(root);
     this.statusRequest = null;

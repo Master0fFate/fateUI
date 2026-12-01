@@ -459,6 +459,7 @@ function DesktopInitializer() {
         bufferedBytes = 0;
       }
       setHydrationError(null);
+      getDesktopApiOptional()?.reportRendererReady?.();
     }).catch((error: unknown) => {
       if (cancelled) return;
       hydrating = false;
