@@ -325,7 +325,7 @@ describe('UpdateService download and install', () => {
       trustedPublicKey, readVersionFile: async () => '0.0.1', downloadDir: tmp, platform: 'win32', arch: 'x64', downloadTimeoutMs: 5,
       fetchVersion, fetchAsset: async (_url, { signal }) => ({
         ok: true, status: 200, total: bytes.length, body: (async function* () {
-          await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+          if (!signal.aborted) await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
           yield bytes;
         })(),
       }), launchInstaller,

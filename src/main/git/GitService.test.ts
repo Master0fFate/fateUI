@@ -97,7 +97,7 @@ afterEach(async () => {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }));
-  await Promise.all(temporary.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true })));
+  await Promise.all(temporary.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })));
 }, 60_000);
 
 // These integration tests launch real Git processes. Loaded cross-platform CI
