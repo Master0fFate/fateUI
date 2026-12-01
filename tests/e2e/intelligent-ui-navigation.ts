@@ -38,7 +38,7 @@ export async function openSavedAgent(page: Page) {
   await expect(card).toBeHidden();
   await expect(settings.getByRole('region', { name: 'Agent Release reviewer' })).toBeVisible();
   await settings.getByRole('button', { name: 'Close settings', exact: true }).click();
-  await page.getByRole('button', { name: /^Release reviewer/ }).getByText('Release reviewer', { exact: true }).click();
+  await page.locator('.session-open').filter({ hasText: 'Release reviewer' }).press('Enter');
   await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).project?.agentId)).toBeTruthy();
 }
 

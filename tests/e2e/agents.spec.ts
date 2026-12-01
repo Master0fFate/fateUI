@@ -71,7 +71,7 @@ for (const skin of ['default', 'dreamcore', 'm3-expressive'] as const) {
       await expect(settings.getByRole('region', { name: 'Agent Reviewer' })).toBeVisible();
       await settings.getByRole('button', { name: 'Close settings', exact: true }).click();
 
-      await page.locator('.session-open').filter({ hasText: 'Reviewer' }).click();
+      await page.locator('.session-open').filter({ hasText: 'Reviewer' }).press('Enter');
       await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).project?.agentId)).toBeTruthy();
       await expect(page.getByRole('tab', { name: 'Agents', exact: true })).toHaveAttribute('data-state', 'active');
       await expect(page.locator('.session-row--current')).toContainText('Reviewer');
