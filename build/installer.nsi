@@ -293,13 +293,14 @@ Function un.onInit
   ${If} $1 == 0
   ${OrIf} $0 == 183
     MessageBox MB_OK|MB_ICONSTOP "Another Fate UI setup or uninstall is already running." /SD IDOK
-    SetErrorLevel 1
+    SetErrorLevel 4
     Quit
   ${EndIf}
   ReadRegStr $0 HKCU "${FATE_UNINSTALL_KEY}" "InstallLocation"
-  ${If} $0 != $INSTDIR
+  ${If} $0 == ""
+  ${OrIf} $0 != $INSTDIR
     MessageBox MB_OK|MB_ICONSTOP "This uninstaller is not registered for this folder and Windows account." /SD IDOK
-    SetErrorLevel 1
+    SetErrorLevel 5
     Quit
   ${EndIf}
 FunctionEnd
@@ -337,11 +338,7 @@ FunctionEnd
 
 Section "Uninstall"
   SetOutPath "$TEMP"
-  ${If} ${FileExists} "$INSTDIR\${FATE_EXE}"
-    System::Call 'kernel32::CreateFileW(w "$INSTDIR\${FATE_EXE}", i 0x40000000, i 0, p 0, i 3, i 0x80, p 0) p.r0'
-    StrCmp $0 -1 un_failed
-    System::Call 'kernel32::CloseHandle(p r0)'
-  ${EndIf}
+  SetErrorLevel 6
   StrCpy $0 "$INSTDIR"
   ${DoWhile} $0 != ""
     System::Call 'kernel32::GetFileAttributesW(w r0) i.r2'
@@ -356,9 +353,41 @@ Section "Uninstall"
       ${Break}
     ${EndIf}
   ${Loop}
-  ClearErrors
-  RMDir /r "$INSTDIR"
-  IfFileExists "$INSTDIR\*" un_failed
+  SetErrorLevel 7
+  StrCpy $R0 20
+  un_check_executable:
+    ${If} ${FileExists} "$INSTDIR\${FATE_EXE}"
+      System::Call 'kernel32::CreateFileW(w "$INSTDIR\${FATE_EXE}", i 0x40000000, i 0, p 0, i 3, i 0x80, p 0) p.r0 ?e'
+      Pop $1
+      ${If} $0 == -1
+        ${If} $1 != 32
+        ${AndIf} $1 != 33
+          Goto un_failed
+        ${EndIf}
+        IntOp $R0 $R0 - 1
+        StrCmp $R0 0 un_failed
+        Sleep 250
+        Goto un_check_executable
+      ${EndIf}
+      System::Call 'kernel32::CloseHandle(p r0)'
+    ${EndIf}
+
+  SetErrorLevel 8
+  StrCpy $R0 20
+  un_remove_files:
+    ClearErrors
+    RMDir /r "$INSTDIR"
+    System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i.r0 ?e'
+    Pop $1
+    StrCmp $0 -1 0 un_retry_remove
+    StrCmp $1 2 un_removed
+    StrCmp $1 3 un_removed
+  un_retry_remove:
+    IntOp $R0 $R0 - 1
+    StrCmp $R0 0 un_failed
+    Sleep 250
+    Goto un_remove_files
+  un_removed:
   ReadRegDWORD $0 HKCU "${FATE_UNINSTALL_KEY}" "FateCliPath"
   ${If} $0 == 1
     Call un.FateRemoveUserPath
@@ -373,7 +402,6 @@ Section "Uninstall"
 
   un_failed:
     MessageBox MB_OK|MB_ICONSTOP "Fate UI could not be fully removed. Close any running Fate UI windows and try again." /SD IDOK
-    SetErrorLevel 1
     Abort
   un_done:
 SectionEnd
