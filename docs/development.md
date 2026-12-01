@@ -62,6 +62,8 @@ The current source version is `2.5.1` (Poisoned).
 2. Manually run **Cross-platform installers** on `main` with the promotion inputs empty. Confirm the run used the intended commit, all four native jobs passed, and `verified-release-installers` contains seven installers and `SHA256SUMS`. This artifact is retained for 14 days. This run does not publish anything.
 3. Push the version tag pointing to that verified commit. Let the tag workflow build, verify, and publish the release with its notes. Do not create a GitHub draft or publish it separately: the tag workflow owns publication and refuses to overwrite an existing release for the tag.
 
+Both tag publication and verified-run promotion require exactly seven installers and `SHA256SUMS`. Before publishing either draft, the workflow confirms the uploaded asset names, downloads each asset, compares it byte for byte with the staged copy, and runs `sha256sum -c SHA256SUMS` against the downloaded set. Neither path signs an updater manifest. See the [release verification and migration guide](signed-updates.md) before publishing the first release on the new workflow.
+
 The Renderer performance profiles workflow compares normal, Performance, and Holy sh*t modes on all four native targets. It freezes the candidate's profiling harness for both revisions; manual runs accept `baseline_ref`, defaulting to the nearest version tag. CPU work is timed separately from post-GC retained-heap measurements and final-output checks.
 
 Cross-platform or native dependency changes must pass the GitHub Actions matrix. A local test pass or a cross-compiled installer is not a substitute for a passing installed smoke test on the target platform.

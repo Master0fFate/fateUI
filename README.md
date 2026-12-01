@@ -17,7 +17,7 @@ Keep conversations, agents, browser context, files, Git, and terminals in one pl
 [![License](https://img.shields.io/badge/License-Apache--2.0-6f63ff?style=flat-square)](LICENSE)
 [![Build and package](https://github.com/Master0fFate/pi-fategui/actions/workflows/cross-platform.yml/badge.svg)](https://github.com/Master0fFate/pi-fategui/actions/workflows/cross-platform.yml)
 
-[**Download**](https://github.com/Master0fFate/pi-fategui/releases) · [**Get started**](#get-started-in-60-seconds) · [**Skins**](#skins-and-themes) · [**Documentation**](docs/README.md) · [**Contribute**](CONTRIBUTING.md)
+[**Download**](https://github.com/Master0fFate/fateUI/releases) · [**Get started**](#get-started-in-60-seconds) · [**Skins**](#skins-and-themes) · [**Documentation**](docs/README.md) · [**Contribute**](CONTRIBUTING.md)
 
 </div>
 
@@ -152,16 +152,16 @@ Drop in a PNG, JPEG, or WebP. Fate converts it on this machine to a still, palet
 
 ## Download
 
-Get installers and `SHA256SUMS` from [GitHub Releases](https://github.com/Master0fFate/pi-fategui/releases).
+Get installers and `SHA256SUMS` from the official [Fate UI GitHub Releases](https://github.com/Master0fFate/fateUI/releases).
 
 | Platform | Architecture | Installer |
 | :-- | :-- | :-- |
-| Windows | x64 | `.exe` |
+| Windows | x64 | `-Setup.exe` |
 | macOS | Apple Silicon · Intel | `.dmg` or `.pkg` |
 | Linux | x64 | `.AppImage` or `.deb` |
 
 > [!IMPORTANT]
-> **Installers are currently unsigned; macOS builds are not notarized.** Windows SmartScreen and macOS Gatekeeper may warn or block launch. Automatic installation is disabled on all platforms; update manually. `SHA256SUMS` detects mismatched downloads but does not authenticate them. To authenticate a manual download, verify its exact filename and digest against a signed manifest using an independently trusted public key; see [signed updates](docs/signed-updates.md) for instructions, bootstrap, and key rotation.
+> **Installers are currently unsigned; macOS builds are not notarized.** Windows SmartScreen and macOS Gatekeeper may warn or block launch. `SHA256SUMS` detects mismatched downloads but is not an independent signature. See [release verification and updater migration](docs/signed-updates.md) for checksum commands and how to upgrade from an older client.
 
 ## Get started in 60 seconds
 

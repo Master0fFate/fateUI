@@ -1,11 +1,12 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppSettings, PiDesktopApi, SpeechDownloadProgress, SpeechStatus, UpdateCheckResult } from '../../../shared/contracts/ipc';
+import type { AppSettings, PiDesktopApi, SpeechDownloadProgress, SpeechStatus, UpdateCheckResult, UpdateState } from '../../../shared/contracts/ipc';
 import { builtInThemes, type ThemeDefinition } from '../../../shared/themes';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { SettingsDialog } from './SettingsDialog';
+import { useAppUpdate } from './useAppUpdate';
 import { installFateApi, resetFateApi, type RendererFateApi } from '../../platform/api';
 import { desktopHostCapabilities } from '../../../shared/protocol/capabilities';
 
@@ -76,8 +77,9 @@ function installBridge(
       productionVersion: '1.4.0',
     })),
     openUpdateDownload: vi.fn(async () => undefined),
-    downloadAndInstallUpdate: vi.fn(async () => undefined),
-    onUpdatesProgress: vi.fn(() => () => {}),
+    installUpdate: vi.fn(async (): Promise<UpdateState> => ({ revision: 1, status: 'idle' })),
+    cancelUpdate: vi.fn(async (): Promise<UpdateState> => ({ revision: 1, status: 'cancelled' })),
+    onUpdateState: vi.fn(() => () => {}),
   };
   Object.defineProperty(window, 'piDesktop', {
     configurable: true,
@@ -105,7 +107,7 @@ afterEach(() => {
   if (originalMediaDevices) Object.defineProperty(navigator, 'mediaDevices', originalMediaDevices);
   else Reflect.deleteProperty(navigator, 'mediaDevices');
   Reflect.deleteProperty(window, 'piDesktop');
-  useUiStore.setState({ settingsOpen: false });
+  useUiStore.setState({ settingsOpen: false, toast: null });
   document.documentElement.dataset.performanceMode = 'false';
   document.documentElement.dataset.reduceMotion = 'false';
   document.documentElement.dataset.holyShitMode = 'false';
@@ -171,7 +173,7 @@ describe('SettingsDialog feedback', () => {
     const button = await screen.findByRole('button', { name: 'Check for updates' });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute('title', 'Application updates are managed on the local desktop.');
-    expect(bridge.onUpdatesProgress).not.toHaveBeenCalled();
+    expect(bridge.onUpdateState).not.toHaveBeenCalled();
     expect(bridge.checkForUpdates).not.toHaveBeenCalled();
     dispose();
   });
@@ -471,7 +473,57 @@ describe('SettingsDialog feedback', () => {
     await user.click(download);
     expect(bridge.openUpdateDownload).toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Install update' })).not.toBeInTheDocument();
-    expect(bridge.downloadAndInstallUpdate).not.toHaveBeenCalled();
+    expect(bridge.installUpdate).not.toHaveBeenCalled();
+  });
+
+  it('keeps progress and AppImage handoff instructions in Settings without installing automatically', async () => {
+    const bridge = installBridge(vi.fn(async (value) => value));
+    let publish: (state: UpdateState) => void = () => {};
+    Object.assign(bridge, {
+      getUpdateState: vi.fn(async (): Promise<UpdateState> => ({ revision: 1, status: 'downloading', version: '2.6.0', progress: 0.42 })),
+      onUpdateState: vi.fn((listener: typeof publish) => { publish = listener; return () => {}; }),
+    });
+    bridge.installUpdate.mockResolvedValueOnce({ revision: 3, status: 'handed-off', version: '2.6.0', action: 'show-appimage', message: 'Move the AppImage to a folder you own.' });
+    function SettingsWithUpdates() {
+      const update = useAppUpdate();
+      return <SettingsDialog updateState={update.state} receiveUpdateState={update.receive} />;
+    }
+    const user = userEvent.setup();
+    render(<SettingsWithUpdates />);
+
+    expect(await screen.findByRole('progressbar', { name: 'Update download progress' })).toHaveAttribute('value', '42');
+    expect(screen.getByRole('button', { name: 'Cancel update' })).toBeEnabled();
+    act(() => publish({ revision: 2, status: 'ready', version: '2.6.0', action: 'show-appimage' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Fate UI 2.6.0 download is ready');
+    const show = screen.getByRole('button', { name: 'Show downloaded AppImage' });
+    expect(bridge.installUpdate).not.toHaveBeenCalled();
+    await user.click(show);
+    expect(bridge.installUpdate).toHaveBeenCalledOnce();
+    expect(await screen.findByText('Move the AppImage to a folder you own.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Update handed off');
+    expect(screen.queryByRole('button', { name: 'Show downloaded AppImage' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show AppImage again' })).toBeEnabled();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    act(() => useUiStore.getState().setSettingsOpen(true));
+    expect(await screen.findByText('Move the AppImage to a folder you own.')).toBeInTheDocument();
+  });
+
+  it('discards a staged update only on click and offers the releases page when unavailable', async () => {
+    const bridge = installBridge(vi.fn(async (value) => value));
+    bridge.cancelUpdate.mockResolvedValueOnce({ revision: 2, status: 'cancelled' });
+    const receive = vi.fn<(state: UpdateState) => void>();
+    const user = userEvent.setup();
+    const view = render(<SettingsDialog receiveUpdateState={receive} updateState={{ revision: 1, status: 'ready', version: '2.6.0', action: 'open-dmg' }} />);
+    expect(screen.getByRole('button', { name: 'Open disk image' })).toBeEnabled();
+    expect(bridge.cancelUpdate).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Discard download' }));
+    expect(bridge.cancelUpdate).toHaveBeenCalledOnce();
+    expect(receive).toHaveBeenCalledWith({ revision: 2, status: 'cancelled' });
+    view.rerender(<SettingsDialog updateState={{ revision: 3, status: 'unavailable' }} />);
+    await user.click(screen.getByRole('button', { name: 'View GitHub Releases' }));
+    expect(bridge.openUpdateDownload).toHaveBeenCalledOnce();
+    expect(bridge.installUpdate).not.toHaveBeenCalled();
   });
 
   it('defers diagnostics and logs until the System section is opened', async () => {

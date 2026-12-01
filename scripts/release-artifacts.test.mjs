@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,8 +11,9 @@ const root = path.resolve(import.meta.dirname, '..');
 const script = path.join(root, 'scripts', 'release-artifacts.mjs');
 const { version, releaseName } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const displayVersion = `V${version}${releaseName ? ` - ${releaseName}` : ''}`;
+const windowsInstaller = `Fate-UI-${version}-Windows-x64-Setup.exe`;
 const expected = [
-  `Fate-UI-${version}-Windows-x64.exe`,
+  windowsInstaller,
   `Fate-UI-${version}-macOS-arm64.dmg`,
   `Fate-UI-${version}-macOS-arm64.pkg`,
   `Fate-UI-${version}-macOS-x64.dmg`,
@@ -39,27 +40,19 @@ describe('release artifact verification', () => {
 
     await execFileAsync(process.execPath, [script, 'checksums', '--source', directory], { cwd: root });
 
-    const lines = (await readFile(path.join(directory, 'SHA256SUMS'), 'utf8')).trim().split('\n');
-    expect(lines).toHaveLength(7);
-    expect(lines.map((line) => line.replace(/^[0-9a-f]{64}  /u, ''))).toEqual(expected);
-    expect(lines.join('\n')).not.toContain('Modulo');
-
-    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-    const env = { ...process.env, FATE_UPDATE_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }), FATE_UPDATE_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
-    await execFileAsync(process.execPath, [script, 'manifest', '--source', directory], { cwd: root, env });
-    const manifest = JSON.parse(await readFile(path.join(directory, 'UPDATE-MANIFEST.json'), 'utf8'));
-    expect(manifest.artifacts.map((artifact) => artifact.asset).sort()).toEqual(expected);
-    await execFileAsync(process.execPath, [script, 'verify-manifest', '--source', directory], { cwd: root, env });
-    await writeFile(path.join(directory, `Fate-UI-${version}-Linux-x64.deb`), 'tampered');
-    await expect(execFileAsync(process.execPath, [script, 'verify-manifest', '--source', directory], { cwd: root, env }))
-      .rejects.toMatchObject({ stderr: expect.stringContaining('Update artifact verification failed') });
+    const expectedChecksums = expected.map((name) => {
+      const digest = createHash('sha256').update(`fresh artifact: ${name}\n`).digest('hex');
+      return `${digest}  ${name}\n`;
+    }).join('');
+    expect(await readFile(path.join(directory, 'SHA256SUMS'), 'utf8')).toBe(expectedChecksums);
+    expect((await readdir(directory)).sort()).toEqual([...expected, 'SHA256SUMS'].sort());
   });
 
   it('stages native builder output under canonical public names on every platform', async () => {
     const source = await mkdtemp(path.join(os.tmpdir(), 'fate-release-source-'));
     temporaryDirectories.push(source);
     const sourceNames = [
-      `Fate-UI-${version}-Windows-x64.exe`,
+      windowsInstaller,
       `Fate-UI-${version}-macOS-arm64.dmg`, `Fate-UI-${version}-macOS-arm64.pkg`,
       `Fate-UI-${version}-macOS-x64.dmg`, `Fate-UI-${version}-macOS-x64.pkg`,
       `Fate-UI-${version}-Linux-x86_64.AppImage`, `Fate-UI-${version}-Linux-amd64.deb`,
@@ -67,7 +60,7 @@ describe('release artifact verification', () => {
     for (const name of sourceNames) await writeFile(path.join(source, name), `builder artifact: ${name}\n`);
 
     for (const [platform, arch, names] of [
-      ['win32', 'x64', [`Fate-UI-${version}-Windows-x64.exe`]],
+      ['win32', 'x64', [windowsInstaller]],
       ['darwin', 'arm64', [`Fate-UI-${version}-macOS-arm64.dmg`, `Fate-UI-${version}-macOS-arm64.pkg`]],
       ['darwin', 'x64', [`Fate-UI-${version}-macOS-x64.dmg`, `Fate-UI-${version}-macOS-x64.pkg`]],
       ['linux', 'x64', [`Fate-UI-${version}-Linux-x64.AppImage`, `Fate-UI-${version}-Linux-x64.deb`]],
@@ -80,12 +73,16 @@ describe('release artifact verification', () => {
     }
   });
 
-  it('rejects any stale or unexpected installer before checksums are published', async () => {
+  it('rejects a stale installer or legacy updater metadata before writing checksums', async () => {
     const directory = await artifactDirectory();
-    await writeFile(path.join(directory, 'Fate-UI-0.4.9-Windows-x64.exe'), 'stale');
-
-    await expect(execFileAsync(process.execPath, [script, 'checksums', '--source', directory], { cwd: root }))
-      .rejects.toMatchObject({ stderr: expect.stringContaining('Release artifact set mismatch') });
+    for (const name of [`Fate-UI-${version}-Windows-x64.exe`, 'UPDATE-MANIFEST.json', 'UPDATE-MANIFEST.sig']) {
+      const unexpected = path.join(directory, name);
+      await writeFile(unexpected, 'stale');
+      await expect(execFileAsync(process.execPath, [script, 'checksums', '--source', directory], { cwd: root }))
+        .rejects.toMatchObject({ stderr: expect.stringContaining('Release artifact set mismatch') });
+      await rm(unexpected);
+    }
+    expect((await readdir(directory)).sort()).toEqual(expected);
   });
 
   it('reports a clean tag, exact titled release, and stable classification', async () => {

@@ -1,12 +1,10 @@
 import { expect, it, vi } from 'vitest';
 import { runUpdaterSmoke } from './updaterSmoke';
 
-it('refuses the unauthenticated installer smoke', async () => {
-  const error = vi.fn();
-  const exit = vi.fn();
-
-  await runUpdaterSmoke({ error, exit });
-
-  expect(error).toHaveBeenCalledWith('PI_DESKTOP_UPDATER_SMOKE_FAILED Installer smoke is disabled because its DMG is not authenticated.');
-  expect(exit).toHaveBeenCalledWith(1);
+it('requires the real updater bridge to refuse an unstaged install', async () => {
+  const idle = { status: 'idle' as const, revision: 0 };
+  const install = vi.fn(async () => idle);
+  await expect(runUpdaterSmoke(async () => idle, install)).resolves.toBeUndefined();
+  expect(install).toHaveBeenCalledOnce();
+  await expect(runUpdaterSmoke(async () => idle, async () => ({ status: 'ready', revision: 1 }))).rejects.toThrow();
 });

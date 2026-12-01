@@ -5,6 +5,7 @@ import { useRuntimeStore as useWebWorkspaceStore } from '../stores/runtimeStore'
 import { unavailableExplanation } from '../platform/capabilityPolicy';
 import { defaultSpeechSettings, type AppCommand, type PiEvent, type RuntimeState } from '../../shared/contracts/ipc';
 import { AppToast } from '../components/AppToast';
+import { useAppUpdate } from '../features/settings/useAppUpdate';
 import { applyNonThemeVisualSettings, applyVisualSettings } from '../appearance';
 import { setSkinDefinitions } from '../skin';
 import { builtInSkins } from '../../shared/skins';
@@ -200,6 +201,7 @@ export function App() {
 }
 
 function DesktopInitializer() {
+  const update = useAppUpdate();
   const setRuntime = useRuntimeStore((state) => state.setRuntime);
   const hydrateRuntime = useRuntimeStore((state) => state.hydrateRuntime);
   const applyEvents = useRuntimeStore((state) => state.applyEvents);
@@ -672,7 +674,7 @@ function DesktopInitializer() {
       <WorkspaceInitializer />
       {musicPlayerEnabled && hasCapability('ambientAudio') && getDesktopApiOptional() && <Suspense fallback={null}><MusicPlayerDock /></Suspense>}
       {(paletteOpen || paletteActivated) && <Suspense fallback={null}><CommandPalette /></Suspense>}
-      {(settingsOpen || settingsActivated) && <Suspense fallback={null}><SettingsDialog themeCatalog={themeCatalog} /></Suspense>}
+      {(settingsOpen || settingsActivated) && <Suspense fallback={null}><SettingsDialog themeCatalog={themeCatalog} updateState={update.state} receiveUpdateState={update.receive} /></Suspense>}
       {learningOpen && <Suspense fallback={null}><LearningPanel /></Suspense>}
     </>
   );

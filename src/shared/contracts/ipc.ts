@@ -244,8 +244,10 @@ export const ipcChannels = {
   piMigrationImport: 'pi-migration:import',
   updatesCheck: 'updates:check',
   updatesOpenDownload: 'updates:open-download',
-  updatesDownloadInstall: 'updates:download-and-install',
-  updatesProgress: 'updates:progress',
+  updatesGetState: 'updates:get-state',
+  updatesState: 'updates:state',
+  updatesCancel: 'updates:cancel',
+  updatesInstall: 'updates:install',
   themesGet: 'themes:get',
   skinsGet: 'skins:get',
   skinsImport: 'skins:import',
@@ -1449,20 +1451,21 @@ export const speechHotkeyStatusSchema = z.object({
 }).strict();
 
 export const updateCheckResultSchema = z.object({
-  status: z.enum(['local-unreadable', 'local-invalid', 'remote-unavailable', 'remote-invalid', 'release-not-ready', 'current', 'available', 'development', 'beta']),
+  status: z.enum(['local-unreadable', 'local-invalid', 'remote-unavailable', 'remote-invalid', 'release-not-ready', 'current', 'available', 'development', 'beta', 'unavailable', 'cancelled']),
   message: z.string().min(1).max(300),
   installedVersion: z.string().min(1).max(100).optional(),
   productionVersion: z.string().min(1).max(100).optional(),
 }).strict();
 export const openUpdateDownloadResultSchema = z.object({ opened: z.literal(true) }).strict();
-export const updateDownloadProgressSchema = z.object({
-  downloaded: z.number().nonnegative(),
-  total: z.number().nonnegative(),
-  percent: z.number().min(0).max(1),
-  version: z.string().min(1).max(100),
+export const updateActionSchema = z.enum(['open-installer', 'open-dmg', 'restart-appimage', 'show-appimage']);
+export const updateStateSchema = z.object({
+  revision: z.number().int().nonnegative(),
+  status: z.enum(['idle', 'checking', 'downloading', 'ready', 'installing', 'handed-off', 'error', 'cancelled', 'unavailable']),
+  version: z.string().min(1).max(100).optional(),
+  message: z.string().min(1).max(500).optional(),
+  action: updateActionSchema.optional(),
+  progress: z.number().min(0).max(1).optional(),
 }).strict();
-export const updateInstallStartedSchema = z.object({ installing: z.literal(true) }).strict();
-export const updateVersionInputSchema = z.object({ version: z.string().min(1).max(100) }).strict();
 export const updateCheckInputSchema = z.object({ beta: z.boolean().optional() }).strict();
 
 const mcpServerNameSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/);
@@ -1703,6 +1706,8 @@ export type ImageGenerationSettings = z.infer<typeof imageGenerationSettingsSche
 export type AppSettings = z.infer<typeof appSettingsSchema>;
 export type UpdateCheckResult = z.infer<typeof updateCheckResultSchema>;
 export type UpdateCheckInput = z.infer<typeof updateCheckInputSchema>;
+export type UpdateAction = z.infer<typeof updateActionSchema>;
+export type UpdateState = z.infer<typeof updateStateSchema>;
 export type MusicStatus = z.infer<typeof musicStatusSchema>;
 export type MusicTrack = z.infer<typeof musicTrackSchema>;
 export type MusicQueue = z.infer<typeof musicQueueSchema>;
@@ -1876,8 +1881,10 @@ export interface PiDesktopApi extends LearningApi, AgentsApi, DesktopConnectionA
   importPiMigration: () => Promise<z.infer<typeof piMigrationResultSchema>>;
   checkForUpdates: (input?: UpdateCheckInput) => Promise<UpdateCheckResult>;
   openUpdateDownload: () => Promise<void>;
-  downloadAndInstallUpdate: (version: string) => Promise<void>;
-  onUpdatesProgress: (listener: (progress: { downloaded: number; total: number; percent: number; version: string }) => void) => () => void;
+  getUpdateState: () => Promise<UpdateState>;
+  onUpdateState: (listener: (state: UpdateState) => void) => () => void;
+  cancelUpdate: () => Promise<UpdateState>;
+  installUpdate: () => Promise<UpdateState>;
   getThemes: () => Promise<ThemeDefinition[]>;
   getSkins: () => Promise<z.infer<typeof skinCatalogSchema>>;
   importSkinPack: () => Promise<z.infer<typeof skinImportResultSchema>>;

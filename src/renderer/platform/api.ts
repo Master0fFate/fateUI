@@ -18,7 +18,7 @@ const browserFeatureSupport: FeatureSupport = Object.freeze({
 });
 type EventChannel = 'onEvents' | 'onGoalMaxEvents' | 'onTaskEvents';
 type NativeEventChannel = 'onWindowState' | 'onBrowserLinkOpen' | 'onBrowserEvents'
-  | 'onUpdatesProgress' | 'onSpeechDownload' | 'onSpeechStreamUpdate'
+  | 'onUpdateState' | 'onSpeechDownload' | 'onSpeechStreamUpdate'
   | 'onVoiceHotkey' | 'onMusicDurations' | 'onTerminalEvent' | 'onComputerUseState'
   | 'onAppCommand' | 'onAgentLibraryChanged' | 'onLearningChanged';
 
@@ -102,7 +102,7 @@ function managed(api: RendererFateApi): { api: RendererFateApi; release: () => v
     ...(typeof desktop.onWindowState === 'function' ? { onWindowState: trackNative('onWindowState') } : {}),
     ...(typeof desktop.onBrowserLinkOpen === 'function' ? { onBrowserLinkOpen: trackNative('onBrowserLinkOpen') } : {}),
     ...(typeof desktop.onBrowserEvents === 'function' ? { onBrowserEvents: trackNative('onBrowserEvents') } : {}),
-    ...(typeof desktop.onUpdatesProgress === 'function' ? { onUpdatesProgress: trackNative('onUpdatesProgress') } : {}),
+    ...(typeof desktop.onUpdateState === 'function' ? { onUpdateState: trackNative('onUpdateState') } : {}),
     ...(typeof desktop.onSpeechDownload === 'function' ? { onSpeechDownload: trackNative('onSpeechDownload') } : {}),
     ...(typeof desktop.onSpeechStreamUpdate === 'function' ? { onSpeechStreamUpdate: trackNative('onSpeechStreamUpdate') } : {}),
     ...(typeof desktop.onVoiceHotkey === 'function' ? { onVoiceHotkey: trackNative('onVoiceHotkey') } : {}),

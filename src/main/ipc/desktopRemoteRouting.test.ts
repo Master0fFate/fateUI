@@ -40,8 +40,12 @@ function fixture(readCredential: (file: string) => Promise<string> = async () =>
   const files = { setRoot: vi.fn(), open: vi.fn(), revealLink: vi.fn(), list: vi.fn() };
   const browser = { ensure: vi.fn(), current: vi.fn(), reset: vi.fn() };
   const terminal = { create: vi.fn(), setEventSink: vi.fn() };
-  const updates = { check: vi.fn(async () => ({ status: 'current', message: 'Desktop is current.' })) };
-  const commands = registerIpc({ runtime, connections, projects, files, git: {}, settings: {}, terminal,
+  const updates = {
+    setChannel: vi.fn(async () => ({ status: 'current', message: 'Desktop is current.' })),
+    install: vi.fn(async () => ({ revision: 1, status: 'idle' })),
+  };
+  const settings = { load: vi.fn(async () => ({ betaUpdates: false })) };
+  const commands = registerIpc({ runtime, connections, projects, files, git: {}, settings, terminal,
     logs: { write: vi.fn() }, music: { setDurationSink: vi.fn() }, speech: { setEventSink: vi.fn(), setStreamSink: vi.fn() },
     hotkey: {}, updates, browser, attestations: {}, rendererPolicy: createTrustedRendererPolicy(renderer) } as never);
   const handlers = new Map(vi.mocked(ipcMain.handle).mock.calls.map(([channel, handler]) => [channel, handler]));
@@ -70,8 +74,13 @@ describe('production registerIpc desktop remote routing', () => {
     await expect(f.invoke(ipcChannels.connectionConnect, { generation: f.connections.state.generation })).resolves.toMatchObject({ kind: 'remote', status: 'error' });
     await expect(f.invoke(ipcChannels.windowControl, { action: 'minimize' })).resolves.toMatchObject({ minimized: false });
     expect(f.owner.minimize).toHaveBeenCalledOnce();
-    await expect(f.invoke(ipcChannels.updatesCheck)).resolves.toMatchObject({ status: 'current' });
-    expect(f.updates.check).toHaveBeenCalledOnce(); expect(f.eventConnect).not.toHaveBeenCalled();
+    await expect(f.invoke(ipcChannels.updatesCheck, { beta: true })).resolves.toMatchObject({ status: 'current' });
+    expect(f.updates.setChannel).toHaveBeenCalledExactlyOnceWith(false);
+    await expect(f.invoke(ipcChannels.updatesInstall, { path: '/unsupported.exe', url: 'https://example.test/unsupported.exe' })).rejects.toThrow();
+    expect(f.updates.install).not.toHaveBeenCalled();
+    await expect(f.invoke(ipcChannels.updatesInstall)).resolves.toMatchObject({ status: 'idle' });
+    expect(f.updates.install).toHaveBeenCalledExactlyOnceWith(expect.any(Function), expect.any(Function));
+    expect(f.eventConnect).not.toHaveBeenCalled();
     expect(f.runtime.openProject).not.toHaveBeenCalled(); expect(f.files.setRoot).not.toHaveBeenCalled();
     f.connections.close();
   });

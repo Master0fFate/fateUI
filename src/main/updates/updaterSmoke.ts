@@ -1,9 +1,8 @@
-export interface UpdaterSmokeDeps {
-  error: (line: string) => void;
-  exit: (code: number) => void;
-}
+import type { UpdateState } from '../../shared/contracts/ipc';
 
-export async function runUpdaterSmoke(deps: UpdaterSmokeDeps): Promise<void> {
-  deps.error('PI_DESKTOP_UPDATER_SMOKE_FAILED Installer smoke is disabled because its DMG is not authenticated.');
-  deps.exit(1);
+export async function runUpdaterSmoke(readState: () => Promise<UpdateState>, install: () => Promise<UpdateState>): Promise<void> {
+  const state = await readState();
+  if (state.status !== 'idle') throw new Error('Production updater did not start idle during smoke.');
+  const after = await install();
+  if (after.status !== 'idle' || after.revision !== state.revision) throw new Error('Production updater installed without a staged artifact.');
 }

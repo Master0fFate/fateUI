@@ -1,567 +1,177 @@
-import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  compareSemanticVersions,
-  digestForAsset,
-  parseSemanticVersion,
-  parseSha256Sums,
-  platformAssetName,
-  publishedReleaseHasAssets,
-  releaseApiUrl,
-  releaseChecksumsUrl,
-  releaseManifestUrl,
-  releaseDownloadUrl,
-  RELEASES_URL,
-  UpdateService,
-  resolveMacOSUpdateBundle,
-  updateMessages,
-  updateVerifyMessages,
+  compareSemanticVersions, digestForAsset, parseSemanticVersion, parseSha256Sums,
+  platformAssetName, publishedReleaseHasAssets, releaseApiUrl, releaseChecksumsUrl, releaseDownloadUrl,
+  RELEASE_LIST_URL, RELEASES_URL, REMOTE_VERSION_URL, UpdateService, updateMessages, updateVerifyMessages,
 } from './UpdateService';
 
-const temporaryDirectories: string[] = [];
-const keys = generateKeyPairSync('ed25519');
-const trustedPublicKey = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+type Options = ConstructorParameters<typeof UpdateService>[1];
+const roots: string[] = [];
+const bytes = Buffer.from('new release bytes');
+const digest = createHash('sha256').update(bytes).digest('hex');
+const stable = '1.2.0';
+const beta = '1.3.0-beta.2';
+const confirmed = async () => true;
+const currentDocument = () => true;
+const assetName = (version: string) => platformAssetName(version, 'win32', 'x64');
+const reply = (content: string, ok = true) => ({ ok, text: async () => content });
 
-function signedManifest(version: string, asset: string, digest: string) {
-  const platform = asset.includes('-Windows-') ? 'win32' : asset.includes('-macOS-') ? 'darwin' : 'linux';
-  const arch = asset.includes('-arm64.') ? 'arm64' : 'x64';
-  return JSON.stringify({ version, channel: parsed(version).prerelease === null ? 'stable' : 'beta', artifacts: [{ platform, arch, asset, sha256: digest }] });
+function metadata(version: string, overrides: Record<string, unknown> = {}) {
+  return JSON.stringify({ tag_name: `v${version}`, draft: false, prerelease: version === beta,
+    assets: [{ name: assetName(version), state: 'uploaded', size: bytes.length }, { name: 'SHA256SUMS', state: 'uploaded', size: 120 }], ...overrides });
 }
 
-function signature(manifest: string) {
-  return sign(null, Buffer.from(manifest), keys.privateKey).toString('base64');
+async function fixture(options: Options = {}) {
+  const root = await mkdtemp(path.join(tmpdir(), 'fate-update-test-'));
+  roots.push(root);
+  const fetchVersion = vi.fn(async (url: string) => {
+    if (url === REMOTE_VERSION_URL) return reply(`v${stable} - Release title`);
+    if (url === RELEASE_LIST_URL) return reply(JSON.stringify([{ tag_name: `v${beta}`, draft: false }, { tag_name: 'v9.0.0', draft: true }]));
+    const version = url.includes(beta) ? beta : stable;
+    if (url === releaseApiUrl(version)) return reply(metadata(version));
+    if (url === releaseChecksumsUrl(version)) return reply(`${digest}  ${assetName(version)}\n`);
+    throw new Error('Unexpected request');
+  });
+  const fetchAsset = vi.fn(async () => ({ ok: true, status: 200, body: (async function* () { yield bytes.subarray(0, 3); yield bytes.subarray(3); })() }));
+  const launchInstaller = vi.fn(async (_file: string, _version: string, _digest: string) => undefined);
+  const openExternal = vi.fn(async () => undefined);
+  const reportState = vi.fn();
+  const updates = new UpdateService('/installed/PRODVER', {
+    readVersionFile: async () => '1.0.0', fetchVersion, fetchAsset, launchInstaller, openExternal, reportState,
+    resolveAction: () => 'open-installer', platform: 'win32', arch: 'x64', downloadDir: root, ...options,
+  });
+  const waitFor = async (status: ReturnType<typeof updates.getState>['status']) => {
+    await vi.waitFor(() => expect(updates.getState().status).toBe(status));
+  };
+  return { updates, root, waitFor, fetchVersion, fetchAsset, launchInstaller, openExternal, reportState };
 }
 
 afterEach(async () => {
-  await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true, maxRetries: 3 })));
 });
 
-const parsed = (value: string) => {
-  const version = parseSemanticVersion(value);
-  if (!version) throw new Error(`Expected ${value} to be valid.`);
-  return version;
-};
-
-const response = (body: string, ok = true) => ({ ok, text: vi.fn(async () => body) });
-
-function publishedRelease(version: string, assetName: string, overrides: Record<string, unknown> = {}): string {
-  return JSON.stringify({
-    tag_name: `v${version}`,
-    draft: false,
-    prerelease: parseSemanticVersion(version)?.prerelease !== null,
-    assets: [
-      { name: assetName, state: 'uploaded', size: 10 },
-      { name: 'SHA256SUMS', state: 'uploaded', size: 10 },
-      { name: 'UPDATE-MANIFEST.json', state: 'uploaded', size: 10 },
-      { name: 'UPDATE-MANIFEST.sig', state: 'uploaded', size: 10 },
-    ],
-    ...overrides,
-  });
-}
-
-interface CheckServiceOptions {
-  timeoutMs?: number;
-  openExternal?: (url: string) => Promise<void>;
-  releaseMetadata?: string | Error;
-  checksumText?: string;
-}
-
-function service(local: string | Error, remote: string | Error, options: CheckServiceOptions = {}) {
-  const parsedRemote = typeof remote === 'string' ? parseSemanticVersion(remote) : null;
-  const version = parsedRemote?.normalized ?? '1.0.0';
-  const assetName = platformAssetName(version, 'win32', 'x64');
-  return new UpdateService('/installed/PRODVER', {
-    readVersionFile: vi.fn(async () => {
-      if (local instanceof Error) throw local;
-      return local;
-    }),
-    fetchVersion: async (url, init) => {
-      if (url === releaseApiUrl(version)) {
-        if (options.releaseMetadata instanceof Error) throw options.releaseMetadata;
-        return response(options.releaseMetadata ?? publishedRelease(version, assetName));
-      }
-      if (url === releaseManifestUrl(version) || url === releaseManifestUrl(version, true)) {
-        const checksum = options.checksumText ?? `${'a'.repeat(64)}  ${assetName}\n`;
-        const sums = parseSha256Sums(checksum);
-        const entry = [...sums.entries()][0];
-        const manifest = signedManifest(version, entry?.[0] ?? '', entry?.[1] ?? '');
-        return response(url.endsWith('.sig') ? signature(manifest) : manifest);
-      }
-      if (remote instanceof Error) throw remote;
-      if (remote === 'TIMEOUT') {
-        return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
-      }
-      return response(remote);
-    },
-    platform: 'win32',
-    arch: 'x64',
-    trustedPublicKey,
-    ...(options.openExternal ? { openExternal: options.openExternal } : {}),
-    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
-  });
-}
-
-describe('semantic version handling', () => {
-  it('normalizes optional V prefixes and display release names without confusing prereleases', () => {
-    expect(parseSemanticVersion('  1.4.0\r\n')?.normalized).toBe('1.4.0');
-    expect(parseSemanticVersion('V1.0.0 - Modulo')).toMatchObject({ normalized: '1.0.0', releaseName: 'Modulo', prerelease: null });
-    expect(parseSemanticVersion('v1.0.1')?.normalized).toBe('1.0.1');
-    expect(parseSemanticVersion('0.4.1-beta2')).toMatchObject({ normalized: '0.4.1-beta2', releaseName: null, prerelease: ['beta2'] });
-    expect(parseSemanticVersion('1.2.3-beta.10+build.7')?.normalized).toBe('1.2.3-beta.10+build.7');
-    expect(parseSemanticVersion('V1.0.0 - ../Modulo?! 🎉')?.normalized).toBe('1.0.0');
-    for (const invalid of ['', '1.4', '1.4.0.0', '01.4.0', '1.04.0', '1.4.0-beta.01', 'not-a-version', `1.0.0-${'x'.repeat(101)}`]) {
-      expect(parseSemanticVersion(invalid)).toBeNull();
-    }
+describe('version and release matching', () => {
+  it('normalizes display strings and respects SemVer precedence', () => {
+    expect(parseSemanticVersion('V1.0.0 - ../Modulo?!')?.normalized).toBe('1.0.0');
+    expect(parseSemanticVersion('1.4.0-beta.01')).toBeNull();
+    expect(parseSemanticVersion('1.4.0/../file')).toBeNull();
+    const compare = (a: string, b: string) => compareSemanticVersions(parseSemanticVersion(a)!, parseSemanticVersion(b)!);
+    expect(compare('1.10.0', '1.9.0')).toBe(1);
+    expect(compare('1.0.0-beta.10', '1.0.0-beta.9')).toBe(1);
+    expect(compare('1.0.0-beta', '1.0.0')).toBe(-1);
+    expect(compare('1.0.0+local', '1.0.0+remote')).toBe(0);
   });
 
-  it('compares numeric components and SemVer prerelease identifiers while ignoring release names', () => {
-    expect(compareSemanticVersions(parsed('1.10.0'), parsed('1.9.0'))).toBe(1);
-    expect(compareSemanticVersions(parsed('2.0.0'), parsed('10.0.0'))).toBe(-1);
-    expect(compareSemanticVersions(parsed('1.0.0-beta.10'), parsed('1.0.0-beta.9'))).toBe(1);
-    expect(compareSemanticVersions(parsed('1.0.0-beta4'), parsed('1.0.0'))).toBe(-1);
-    expect(compareSemanticVersions(parsed('V1.0.0 - Modulo'), parsed('v1.0.0 - Something Else'))).toBe(0);
-    expect(compareSemanticVersions(parsed('1.0.0+local'), parsed('1.0.0+remote'))).toBe(0);
+  it('builds exact update paths and rules out the older Windows installer', () => {
+    expect(releaseDownloadUrl('V1.2.0 - ../../name', 'win32', 'x64')).toBe(`https://github.com/Master0fFate/fateUI/releases/download/v${stable}/Fate-UI-${stable}-Windows-x64-Setup.exe`);
+    expect(platformAssetName(stable, 'darwin', 'arm64')).toBe(`Fate-UI-${stable}-macOS-arm64.dmg`);
+    expect(platformAssetName(stable, 'linux', 'x64')).toBe(`Fate-UI-${stable}-Linux-x64.AppImage`);
+    expect(publishedReleaseHasAssets(metadata(stable), stable, assetName(stable), false)).toBe(true);
+    expect(publishedReleaseHasAssets(metadata(stable, { draft: true }), stable, assetName(stable), false)).toBe(false);
+    expect(publishedReleaseHasAssets(metadata(stable, { assets: [{ name: `Fate-UI-${stable}-Windows-x64.exe`, state: 'uploaded', size: 10 }] }), stable, assetName(stable), false)).toBe(false);
   });
 
-  it('builds every update path from normalized SemVer only', () => {
-    expect(platformAssetName('V1.0.0 - Modulo', 'win32', 'x64')).toBe('Fate-UI-1.0.0-Windows-x64.exe');
-    expect(platformAssetName('V1.0.0 - Modulo', 'darwin', 'arm64')).toBe('Fate-UI-1.0.0-macOS-arm64.dmg');
-    expect(platformAssetName('V1.0.0 - Modulo', 'linux', 'x64')).toBe('Fate-UI-1.0.0-Linux-x64.AppImage');
-    expect(releaseDownloadUrl('V1.0.0 - Modulo', 'win32', 'x64')).toBe(
-      'https://github.com/Master0fFate/pi-fategui/releases/download/v1.0.0/Fate-UI-1.0.0-Windows-x64.exe',
-    );
-    expect(releaseChecksumsUrl('V1.0.0 - Modulo')).toBe(
-      'https://github.com/Master0fFate/pi-fategui/releases/download/v1.0.0/SHA256SUMS',
-    );
-    expect(releaseApiUrl('V1.0.0 - Modulo')).toBe(
-      'https://api.github.com/repos/Master0fFate/pi-fategui/releases/tags/v1.0.0',
-    );
-    expect(releaseDownloadUrl('V1.0.0 - ../../evil?!', 'win32', 'x64')).toBe(
-      'https://github.com/Master0fFate/pi-fategui/releases/download/v1.0.0/Fate-UI-1.0.0-Windows-x64.exe',
-    );
-    for (const maliciousVersion of ['1.0.0/../../evil', '1.0.0%2Fevil']) {
-      expect(() => releaseDownloadUrl(maliciousVersion, 'win32', 'x64')).toThrow(/invalid/u);
-      expect(() => releaseChecksumsUrl(maliciousVersion)).toThrow(/invalid/u);
-    }
-  });
-
-  it('requires a published release with uploaded installer and checksum assets', () => {
-    const assetName = 'Fate-UI-1.0.0-Windows-x64.exe';
-    expect(publishedReleaseHasAssets(publishedRelease('1.0.0', assetName), '1.0.0', assetName, false)).toBe(true);
-    expect(publishedReleaseHasAssets(publishedRelease('1.0.0', assetName, { draft: true }), '1.0.0', assetName, false)).toBe(false);
-    expect(publishedReleaseHasAssets(publishedRelease('1.0.0', assetName, { prerelease: true }), '1.0.0', assetName, false)).toBe(false);
-    expect(publishedReleaseHasAssets(publishedRelease('1.0.1', assetName), '1.0.0', assetName, false)).toBe(false);
-    expect(publishedReleaseHasAssets('{}', '1.0.0', assetName, false)).toBe(false);
+  it('accepts GNU checksum lines and refuses ambiguous checksums', () => {
+    const sums = parseSha256Sums(`# ignore\n${digest}  a.exe\n${digest} *b.dmg\ninvalid\n`);
+    expect(digestForAsset(sums, 'a.exe')).toBe(digest);
+    expect(digestForAsset(sums, 'b.dmg')).toBe(digest);
+    expect(digestForAsset(sums, 'missing')).toBeNull();
+    expect(() => parseSha256Sums(`${digest}  a.exe\n${digest}  a.exe`)).toThrow(updateVerifyMessages.checksumsInvalid);
   });
 });
 
-describe('UpdateService', () => {
-  it('distinguishes unreadable and malformed local version files', async () => {
-    await expect(service(new Error('missing'), '1.0.0').check()).resolves.toEqual({
-      status: 'local-unreadable', message: updateMessages.localUnreadable,
-    });
-    await expect(service('  \r\n', '1.0.0').check()).resolves.toEqual({
-      status: 'local-invalid', message: updateMessages.localInvalid,
-    });
-    await expect(service('version one', '1.0.0').check()).resolves.toEqual({
-      status: 'local-invalid', message: updateMessages.localInvalid,
-    });
+describe('main-owned update flow', () => {
+  it('streams once, verifies, and launches only after one explicit approval', async () => {
+    const f = await fixture();
+    expect(await f.updates.install(confirmed, currentDocument)).toMatchObject({ status: 'idle' });
+    await expect(Promise.all([f.updates.check(), f.updates.check()])).resolves.toEqual([
+      expect.objectContaining({ status: 'available', productionVersion: stable }), expect.objectContaining({ status: 'available' }),
+    ]);
+    await f.waitFor('ready');
+    expect(f.fetchAsset).toHaveBeenCalledOnce();
+    expect(f.launchInstaller).not.toHaveBeenCalled();
+    await expect(f.updates.install(async () => false, currentDocument)).resolves.toMatchObject({ status: 'ready' });
+    const consent = vi.fn(confirmed);
+    await expect(Promise.all([f.updates.install(consent, currentDocument), f.updates.install(consent, currentDocument)])).resolves.toEqual([
+      expect.objectContaining({ status: 'handed-off', action: 'open-installer' }), expect.objectContaining({ status: 'handed-off' }),
+    ]);
+    expect(consent).toHaveBeenCalledOnce();
+    expect(f.launchInstaller).toHaveBeenCalledOnce();
+    const [download, version, checksum] = f.launchInstaller.mock.calls[0]!;
+    expect(download).toMatch(/-Setup\.exe$/u);
+    expect(await readFile(download)).toEqual(bytes);
+    expect([version, checksum]).toEqual([stable, digest]);
+    await f.updates.openDownload();
+    expect(f.openExternal).toHaveBeenCalledExactlyOnceWith(RELEASES_URL);
   });
 
-  it('distinguishes unreachable and malformed remote version files', async () => {
-    await expect(service('1.0.0', new Error('offline')).check()).resolves.toEqual({
-      status: 'remote-unavailable', message: updateMessages.remoteUnavailable,
-    });
-    await expect(service('1.0.0', 'broken').check()).resolves.toEqual({
-      status: 'remote-invalid', message: updateMessages.remoteInvalid,
-    });
+  it('switches to the newest published beta and fences an approval from the previous channel', async () => {
+    const f = await fixture();
+    await f.updates.check();
+    await f.waitFor('ready');
+    const gate = Promise.withResolvers<boolean>();
+    const confirm = vi.fn(() => gate.promise);
+    const install = f.updates.install(confirm, currentDocument);
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    const switched = f.updates.setChannel(true);
+    gate.resolve(true);
+    await install;
+    await expect(switched).resolves.toMatchObject({ productionVersion: beta });
+    await f.waitFor('ready');
+    expect(f.updates.getState()).toMatchObject({ version: beta });
+    expect(f.launchInstaller).not.toHaveBeenCalled();
+    expect(await readdir(f.root)).toHaveLength(1);
+    await f.updates.cancel();
   });
 
-  it('times out a stalled remote request without throwing', async () => {
-    await expect(service('1.0.0', 'TIMEOUT', { timeoutMs: 5 }).check()).resolves.toEqual({
-      status: 'remote-unavailable', message: updateMessages.remoteUnavailable,
-    });
+  it('does not downgrade a beta to stable or download a current version', async () => {
+    const f = await fixture({ readVersionFile: async () => beta });
+    await expect(f.updates.check()).resolves.toMatchObject({ status: 'beta' });
+    await expect(f.updates.check({ beta: true })).resolves.toMatchObject({ status: 'current' });
+    expect(f.fetchAsset).not.toHaveBeenCalled();
   });
 
-  it('reports current, available, and development versions using normalized machine versions', async () => {
-    await expect(service('V1.0.0 - Local Name', 'v1.0.0 - Modulo').check()).resolves.toEqual({
-      status: 'current',
-      message: 'FateGUI is up to date. Installed version: 1.0.0',
-      installedVersion: '1.0.0',
-      productionVersion: '1.0.0',
-    });
-    await expect(service('1.0.0', 'V1.0.1').check()).resolves.toMatchObject({
-      status: 'available', message: updateMessages.available, installedVersion: '1.0.0', productionVersion: '1.0.1',
-    });
-    await expect(service('0.9.9-beta4', 'V1.0.0 - Modulo').check()).resolves.toMatchObject({
-      status: 'available', installedVersion: '0.9.9-beta4', productionVersion: '1.0.0',
-    });
-    await expect(service('2.0.0', 'V1.0.0 - Modulo').check()).resolves.toMatchObject({
-      status: 'development', message: updateMessages.development, installedVersion: '2.0.0', productionVersion: '1.0.0',
-    });
+  it.each([Buffer.from(bytes.map((byte) => byte ^ 1)), bytes.subarray(0, 2), Buffer.concat([bytes, bytes])])('rejects a corrupt, truncated or oversized payload', async (payload) => {
+    const f = await fixture({ fetchAsset: async () => ({ ok: true, status: 200, body: (async function* () { yield payload; })() }) });
+    await f.updates.check();
+    await f.waitFor('error');
+    expect(f.updates.getState().message).toBe(updateVerifyMessages.mismatch);
+    expect(await readdir(f.root)).toEqual([]);
+    await f.updates.install(confirmed, currentDocument);
+    expect(f.launchInstaller).not.toHaveBeenCalled();
   });
 
-  it('does not advertise a newer PRODVER until its published installer and checksum are ready', async () => {
-    const assetName = 'Fate-UI-1.0.1-Windows-x64.exe';
-    const expected = {
-      status: 'release-not-ready',
-      message: updateMessages.releaseNotReady,
-      installedVersion: '1.0.0',
-      productionVersion: '1.0.1',
-    } as const;
-    await expect(service('1.0.0', '1.0.1', { releaseMetadata: new Error('404') }).check()).resolves.toEqual(expected);
-    await expect(service('1.0.0', '1.0.1', {
-      releaseMetadata: publishedRelease('1.0.1', assetName, { draft: true }),
-    }).check()).resolves.toEqual(expected);
-    await expect(service('1.0.0', '1.0.1', {
-      releaseMetadata: publishedRelease('1.0.1', 'other.exe'),
-    }).check()).resolves.toEqual(expected);
-    await expect(service('1.0.0', '1.0.1', {
-      checksumText: `${'a'.repeat(64)}  other.exe\n`,
-    }).check()).resolves.toEqual(expected);
+  it('cancels the active download, removes the partial file, and retries', async () => {
+    let attempt = 0;
+    const f = await fixture({ fetchAsset: async (_url, { signal }) => ({ ok: true, status: 200, body: (async function* () {
+      if (++attempt === 1) {
+        yield bytes.subarray(0, 3);
+        if (!signal.aborted) await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+      } else yield bytes;
+    })() }) });
+    await f.updates.check();
+    await vi.waitFor(() => expect(attempt).toBe(1));
+    await expect(f.updates.cancel()).resolves.toMatchObject({ status: 'cancelled' });
+    expect(await readdir(f.root)).toEqual([]);
+    await f.updates.check();
+    await f.waitFor('ready');
+    await f.updates.cancel();
+    expect(f.launchInstaller).not.toHaveBeenCalled();
+    expect(await readdir(f.root)).toEqual([]);
   });
 
-  it('opens only the official releases page', async () => {
-    const openExternal = vi.fn(async () => undefined);
-    const updates = service('1.0.0', '1.0.0', { openExternal });
-    await updates.openDownload();
-    expect(openExternal).toHaveBeenCalledWith(RELEASES_URL);
-  });
-});
-
-function sha256Hex(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex');
-}
-
-function checksumsResponse(assetName: string, bytes: Uint8Array, extra = '') {
-  return {
-    ok: true,
-    text: async () => `${sha256Hex(bytes)}  ${assetName}\n${extra}`,
-  };
-}
-
-function fetchForPublishedRelease(
-  version: string,
-  assetName: string,
-  checksumResponse: { ok: boolean; text: () => Promise<string> },
-) {
-  return vi.fn(async (url: string) => {
-    if (url === releaseApiUrl(version)) return response(publishedRelease(version, assetName));
-    if (!checksumResponse.ok) return checksumResponse;
-    const entry = [...parseSha256Sums(await checksumResponse.text()).entries()][0];
-    const manifest = signedManifest(version, entry?.[0] ?? '', entry?.[1] ?? '');
-    return response(url.endsWith('.sig') ? signature(manifest) : manifest);
-  });
-}
-
-describe('SHA256SUMS parsing', () => {
-  it('reads GNU two-space and binary-star lines and ignores junk', () => {
-    const sums = parseSha256Sums([
-      '# comment',
-      `${'a'.repeat(64)}  Fate-UI-1.0.0-Windows-x64.exe`,
-      `${'b'.repeat(64)} *Fate-UI-1.0.0-Linux-x64.AppImage`,
-      'not-a-digest  skip.exe',
-      '',
-    ].join('\n'));
-    expect(digestForAsset(sums, 'Fate-UI-1.0.0-Windows-x64.exe')).toBe('a'.repeat(64));
-    expect(digestForAsset(sums, 'Fate-UI-1.0.0-Linux-x64.AppImage')).toBe('b'.repeat(64));
-    expect(digestForAsset(sums, 'skip.exe')).toBeNull();
-  });
-});
-
-describe('UpdateService download and install', () => {
-  it('downloads the platform installer, verifies the published checksum, then launches it', async () => {
-    const tmp = await mkdtemp(path.join(tmpdir(), 'fate-update-'));
-    const chunks = [Uint8Array.from([1, 2, 3]), Uint8Array.from([4, 5])];
-    const bytes = Uint8Array.from([1, 2, 3, 4, 5]);
-    const asset = 'Fate-UI-0.8.10-beta14-Windows-x64.exe';
-    const fetchVersion = fetchForPublishedRelease('0.8.10-beta14', asset, checksumsResponse(asset, bytes));
-    const fetchAsset = vi.fn(async () => ({ ok: true, status: 200, total: 5, body: (async function* () { for (const c of chunks) yield c; })() }));
-    const launchInstaller = vi.fn(async () => undefined);
-    const reportProgress = vi.fn();
-    const removeFile = vi.fn(async () => undefined);
-    const updates = new UpdateService('/installed/PRODVER', {
-      trustedPublicKey, readVersionFile: async () => '0.0.1',
-      fetchVersion, fetchAsset, launchInstaller, reportProgress, removeFile, downloadDir: tmp, platform: 'win32', arch: 'x64',
-    });
-
-    await updates.downloadAndInstall('0.8.10-beta14');
-
-    expect(fetchVersion).toHaveBeenCalledWith(
-      'https://api.github.com/repos/Master0fFate/pi-fategui/releases/tags/v0.8.10-beta14',
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
-    expect(fetchVersion).toHaveBeenCalledWith(
-      'https://github.com/Master0fFate/pi-fategui/releases/download/v0.8.10-beta14/UPDATE-MANIFEST.json',
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
-    expect(fetchAsset).toHaveBeenCalledWith(
-      'https://github.com/Master0fFate/pi-fategui/releases/download/v0.8.10-beta14/Fate-UI-0.8.10-beta14-Windows-x64.exe',
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
-    expect(reportProgress).toHaveBeenCalledWith(expect.objectContaining({ downloaded: 5, total: 5, percent: 1, version: '0.8.10-beta14' }));
-    expect(launchInstaller).toHaveBeenCalledTimes(1);
-    const launchCalls = launchInstaller.mock.calls as unknown as Array<[string, string]>;
-    expect(launchCalls[0]![0]).toMatch(/Fate-UI-0\.8\.10-beta14-Windows-x64\.exe$/);
-    expect(launchCalls[0]![1]).toBe('0.8.10-beta14');
-    let releaseDownload!: () => void;
-    const waiting = new Promise<void>((resolve) => { releaseDownload = resolve; });
-    const concurrent = new UpdateService('/p', {
-      trustedPublicKey, readVersionFile: async () => '0.0.1', downloadDir: tmp, platform: 'win32', arch: 'x64',
-      fetchVersion, fetchAsset: async () => {
-        await waiting;
-        return { ok: true, status: 200, total: bytes.length, body: (async function* () { yield bytes; })() };
-      }, launchInstaller,
-    });
-    const first = concurrent.downloadAndInstall('0.8.10-beta14');
-    await expect(concurrent.downloadAndInstall('0.8.10-beta14')).rejects.toThrow(/already in progress/u);
-    releaseDownload();
-    await first;
-    await expect(concurrent.downloadAndInstall('0.8.10-beta14')).rejects.toThrow(/already in progress/u);
-    const timedOut = new UpdateService('/p', {
-      trustedPublicKey, readVersionFile: async () => '0.0.1', downloadDir: tmp, platform: 'win32', arch: 'x64', downloadTimeoutMs: 5,
-      fetchVersion, fetchAsset: async (_url, { signal }) => ({
-        ok: true, status: 200, total: bytes.length, body: (async function* () {
-          if (!signal.aborted) await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
-          yield bytes;
-        })(),
-      }), launchInstaller,
-    });
-    await expect(timedOut.downloadAndInstall('0.8.10-beta14')).rejects.toThrow(/timed out/u);
-    expect(launchInstaller).toHaveBeenCalledTimes(2);
-  });
-
-  it('selects the macOS DMG and Linux AppImage for their platforms', async () => {
-    const tmp = await mkdtemp(path.join(tmpdir(), 'fate-update-'));
-    const empty = new Uint8Array();
-    const fetchAsset = vi.fn(async () => ({ ok: true, status: 200, total: 0, body: (async function* () { /* empty */ })() }));
-    const launchInstaller = vi.fn(async () => undefined);
-    const removeFile = vi.fn(async () => undefined);
-    const fetchCalls = fetchAsset.mock.calls as unknown as Array<[string, unknown]>;
-    const mac = new UpdateService('/p', {
-      trustedPublicKey, readVersionFile: async () => '0.0.1',
-      fetchVersion: fetchForPublishedRelease('1.0.0', 'Fate-UI-1.0.0-macOS-arm64.dmg', checksumsResponse('Fate-UI-1.0.0-macOS-arm64.dmg', empty)),
-      fetchAsset, launchInstaller, removeFile, downloadDir: tmp, platform: 'darwin', arch: 'arm64',
-    });
-    await mac.downloadAndInstall('V1.0.0 - Modulo');
-    expect(fetchCalls[fetchCalls.length - 1]![0]).toBe('https://github.com/Master0fFate/pi-fategui/releases/download/v1.0.0/Fate-UI-1.0.0-macOS-arm64.dmg');
-    const linux = new UpdateService('/p', {
-      trustedPublicKey, readVersionFile: async () => '0.0.1',
-      fetchVersion: fetchForPublishedRelease('1.0.0', 'Fate-UI-1.0.0-Linux-x64.AppImage', checksumsResponse('Fate-UI-1.0.0-Linux-x64.AppImage', empty)),
-      fetchAsset, launchInstaller, removeFile, downloadDir: tmp, platform: 'linux', arch: 'x64',
-    });
-    await linux.downloadAndInstall('1.0.0');
-    expect(fetchCalls[fetchCalls.length - 1]![0]).toBe('https://github.com/Master0fFate/pi-fategui/releases/download/v1.0.0/Fate-UI-1.0.0-Linux-x64.AppImage');
-    expect(launchInstaller).toHaveBeenCalledWith(expect.stringMatching(/Fate-UI-1\.0\.0-macOS-arm64\.dmg$/u), '1.0.0', expect.objectContaining({ manifest: expect.any(String), signature: expect.any(String) }));
-    expect(launchInstaller).toHaveBeenCalledWith(expect.stringMatching(/Fate-UI-1\.0\.0-Linux-x64\.AppImage$/u), '1.0.0', expect.objectContaining({ manifest: expect.any(String), signature: expect.any(String) }));
-  });
-
-  it('keeps arbitrary display suffixes out of every download URL and filesystem path', async () => {
-    const tmp = await mkdtemp(path.join(tmpdir(), 'fate-update-'));
-    temporaryDirectories.push(tmp);
-    const assetName = 'Fate-UI-1.0.0-Windows-x64.exe';
-    const expectedTarget = path.join(tmp, assetName);
-    const empty = new Uint8Array();
-    const fetchVersion = fetchForPublishedRelease('1.0.0', assetName, checksumsResponse(assetName, empty));
-    const fetchAsset = vi.fn(async () => ({ ok: true, status: 200, total: 0, body: (async function* () { /* empty */ })() }));
-    const launchInstaller = vi.fn(async () => undefined);
-    const removeFile = vi.fn(async () => undefined);
-    const updates = new UpdateService('/p', {
-      trustedPublicKey, readVersionFile: async () => '0.0.1',
-      fetchVersion, fetchAsset, launchInstaller, removeFile, downloadDir: tmp, platform: 'win32', arch: 'x64',
-    });
-
-    await updates.downloadAndInstall('V1.0.0 - ../../evil?! 🎉');
-    expect(fetchAsset).toHaveBeenCalledWith(
-      'https://github.com/Master0fFate/pi-fategui/releases/download/v1.0.0/Fate-UI-1.0.0-Windows-x64.exe',
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
-    expect(path.dirname(expectedTarget)).toBe(tmp);
-    expect(path.basename(expectedTarget)).toBe(assetName);
-    expect(launchInstaller).toHaveBeenCalledWith(expect.stringMatching(/Fate-UI-1\.0\.0-Windows-x64\.exe$/u), '1.0.0', expect.objectContaining({ manifest: expect.any(String), signature: expect.any(String) }));
-  });
-
-  it('refuses a direct download when the GitHub release is not publication-ready', async () => {
-    const fetchAsset = vi.fn();
-    const launchInstaller = vi.fn();
-    const removeFile = vi.fn();
-    const updates = new UpdateService('/p', {
-      trustedPublicKey, readVersionFile: async () => '0.0.1',
-      fetchVersion: vi.fn(async () => response('{}')),
-      fetchAsset, launchInstaller, removeFile, downloadDir: '/tmp', platform: 'win32', arch: 'x64',
-    });
-
-    await expect(updates.downloadAndInstall('1.0.0')).rejects.toThrow(updateMessages.releaseNotReady);
-    expect(fetchAsset).not.toHaveBeenCalled();
-    expect(removeFile).not.toHaveBeenCalled();
-    expect(launchInstaller).not.toHaveBeenCalled();
-    const fetchVersion = vi.fn();
-    const unavailable = new UpdateService('/p', {
-      fetchVersion, fetchAsset, launchInstaller,
-      assertInstallAvailable: () => { throw new Error('Secure installer handoff unavailable'); },
-    });
-    await expect(unavailable.downloadAndInstall('1.0.0')).rejects.toThrow(/secure installer handoff/i);
-    expect(fetchVersion).not.toHaveBeenCalled();
-    expect(fetchAsset).not.toHaveBeenCalled();
-  });
-
-  it('throws when the asset download fails to start', async () => {
-    const tmp = await mkdtemp(path.join(tmpdir(), 'fate-update-'));
-    const fetchAsset = vi.fn(async () => ({ ok: false, status: 404, total: 0, body: (async function* () { /* empty */ })() }));
-    const updates = new UpdateService('/p', {
-      trustedPublicKey, readVersionFile: async () => '0.0.1',
-      fetchVersion: fetchForPublishedRelease('1.0.0', 'Fate-UI-1.0.0-Windows-x64.exe', checksumsResponse('Fate-UI-1.0.0-Windows-x64.exe', new Uint8Array())),
-      fetchAsset, launchInstaller: vi.fn(async () => undefined), removeFile: vi.fn(async () => undefined), downloadDir: tmp, platform: 'win32', arch: 'x64',
-    });
-    await expect(updates.downloadAndInstall('1.0.0')).rejects.toThrow(/could not start/i);
-  });
-
-  it('refuses to install when the published checksum is missing', async () => {
-    const tmp = await mkdtemp(path.join(tmpdir(), 'fate-update-'));
-    const launchInstaller = vi.fn(async () => undefined);
-    const removeFile = vi.fn(async () => undefined);
-    const fetchAsset = vi.fn(async () => ({ ok: true, status: 200, total: 1, body: (async function* () { yield Uint8Array.from([1]); })() }));
-    const updates = new UpdateService('/p', {
-      trustedPublicKey, readVersionFile: async () => '0.0.1',
-      fetchVersion: fetchForPublishedRelease('1.0.0', 'Fate-UI-1.0.0-Windows-x64.exe', { ok: true, text: async () => `${'a'.repeat(64)}  other-file.exe\n` }),
-      fetchAsset, launchInstaller, removeFile, downloadDir: tmp, platform: 'win32', arch: 'x64',
-    });
-    await expect(updates.downloadAndInstall('1.0.0')).rejects.toThrow(updateVerifyMessages.signatureInvalid);
-    expect(fetchAsset).not.toHaveBeenCalled();
-    expect(launchInstaller).not.toHaveBeenCalled();
-    const asset = 'Fate-UI-1.0.0-Windows-x64.exe';
-    const valid = signedManifest('1.0.0', asset, 'a'.repeat(64));
-    for (const manifest of [
-      valid.replace('1.0.0', '1.0.1'),
-      valid.replace('stable', 'beta'),
-      valid.replace('win32', 'linux'),
-      valid.replace('x64', 'arm64'),
-      valid.replace(asset, 'other.exe'),
-    ]) {
-      const altered = new UpdateService('/p', {
-        trustedPublicKey, readVersionFile: async () => '0.0.1', downloadDir: tmp, platform: 'win32', arch: 'x64',
-        fetchVersion: async (url) => response(url === releaseApiUrl('1.0.0') ? publishedRelease('1.0.0', asset) : url.endsWith('.sig') ? signature(manifest) : manifest),
-        fetchAsset, launchInstaller,
-      });
-      await expect(altered.downloadAndInstall('1.0.0')).rejects.toThrow(updateVerifyMessages.signatureInvalid);
-    }
-    const unsigned = new UpdateService('/p', {
-      trustedPublicKey, readVersionFile: async () => '0.0.1', downloadDir: tmp, platform: 'win32', arch: 'x64',
-      fetchVersion: async (url) => response(url === releaseApiUrl('1.0.0') ? publishedRelease('1.0.0', asset) : url.endsWith('.sig') ? signature(valid) : valid.replace('stable', 'beta')),
-      fetchAsset, launchInstaller,
-    });
-    await expect(unsigned.downloadAndInstall('1.0.0')).rejects.toThrow(updateVerifyMessages.signatureInvalid);
-    expect(fetchAsset).not.toHaveBeenCalled();
-    expect(launchInstaller).not.toHaveBeenCalled();
-  });
-
-  it('refuses to install when the checksum list cannot be downloaded', async () => {
-    const tmp = await mkdtemp(path.join(tmpdir(), 'fate-update-'));
-    const launchInstaller = vi.fn(async () => undefined);
-    const fetchAsset = vi.fn(async () => ({ ok: true, status: 200, total: 0, body: (async function* () { /* empty */ })() }));
-    const updates = new UpdateService('/p', {
-      trustedPublicKey, readVersionFile: async () => '0.0.1',
-      fetchVersion: fetchForPublishedRelease('1.0.0', 'Fate-UI-1.0.0-Windows-x64.exe', { ok: false, text: async () => '' }),
-      fetchAsset, launchInstaller, removeFile: vi.fn(async () => undefined), downloadDir: tmp, platform: 'win32', arch: 'x64',
-    });
-    await expect(updates.downloadAndInstall('1.0.0')).rejects.toThrow(updateVerifyMessages.signatureInvalid);
-    expect(fetchAsset).not.toHaveBeenCalled();
-    expect(launchInstaller).not.toHaveBeenCalled();
-  });
-
-  it('deletes a mismatched download and never launches the installer', async () => {
-    const tmp = await mkdtemp(path.join(tmpdir(), 'fate-update-'));
-    const bytes = Uint8Array.from([9, 9, 9]);
-    const launchInstaller = vi.fn(async () => undefined);
-    const removeFile = vi.fn(async () => undefined);
-    const fetchAsset = vi.fn(async () => ({ ok: true, status: 200, total: 3, body: (async function* () { yield bytes; })() }));
-    const updates = new UpdateService('/p', {
-      trustedPublicKey, readVersionFile: async () => '0.0.1',
-      fetchVersion: fetchForPublishedRelease('1.0.0', 'Fate-UI-1.0.0-Windows-x64.exe', { ok: true, text: async () => `${'0'.repeat(64)}  Fate-UI-1.0.0-Windows-x64.exe\n` }),
-      fetchAsset, launchInstaller, removeFile, downloadDir: tmp, platform: 'win32', arch: 'x64',
-    });
-    await expect(updates.downloadAndInstall('1.0.0')).rejects.toThrow(updateVerifyMessages.mismatch);
-    expect(launchInstaller).not.toHaveBeenCalled();
-    expect(removeFile).not.toHaveBeenCalled();
-  });
-});
-
-describe('resolveMacOSUpdateBundle', () => {
-  const entry = (name: string, kind: 'file' | 'dir') => ({ name, isDirectory: kind === 'dir', isFile: kind === 'file' });
-
-  it('installs the shipped bundle under its own name with the canonical launcher', async () => {
-    const readDir = vi.fn(async (directoryPath: string) => {
-      if (directoryPath === '/mount') return [entry('fate-ui.app', 'dir'), entry('Applications', 'dir')];
-      return [entry('fate-ui', 'file')];
-    });
-    await expect(resolveMacOSUpdateBundle('/mount', readDir)).resolves.toEqual({
-      sourceApp: '/mount/fate-ui.app',
-      targetApp: '/Applications/fate-ui.app',
-      executableName: 'fate-ui',
-    });
-  });
-
-  it('selects the actual staged bundle when its name differs from the expected name', async () => {
-    // Models the reported failure: the DMG ships a differently-named bundle,
-    // so the target and relaunch paths must derive from the staged name too.
-    const readDir = vi.fn(async (directoryPath: string) => {
-      if (directoryPath === '/mount') return [entry('Fate GUI.app', 'dir')];
-      return [entry('fate-ui', 'file')];
-    });
-    const result = await resolveMacOSUpdateBundle('/mount', readDir);
-    expect(result.sourceApp).toBe('/mount/Fate GUI.app');
-    expect(result.targetApp).toBe('/Applications/Fate GUI.app');
-    expect(result.executableName).toBe('fate-ui');
-  });
-
-  it('accepts a single alternative launcher executable and honors install dir overrides', async () => {
-    const readDir = vi.fn(async (directoryPath: string) => {
-      if (directoryPath === '/mount') return [entry('fate-ui.app', 'dir')];
-      return [entry('Fate UI', 'file')];
-    });
-    await expect(resolveMacOSUpdateBundle('/mount', readDir, { installDir: '/smoke/apps' })).resolves.toEqual({
-      sourceApp: '/mount/fate-ui.app',
-      targetApp: '/smoke/apps/fate-ui.app',
-      executableName: 'Fate UI',
-    });
-  });
-
-  it('rejects a bundle whose launcher is ambiguous and not the canonical executable', async () => {
-    const readDir = vi.fn(async (directoryPath: string) => {
-      if (directoryPath === '/mount') return [entry('fate-ui.app', 'dir')];
-      return [entry('launcher-a', 'file'), entry('launcher-b', 'file')];
-    });
-    await expect(resolveMacOSUpdateBundle('/mount', readDir)).rejects.toThrow(/exactly one launcher executable/i);
-  });
-
-  it('rejects an ambiguous disk image that contains multiple unknown bundles', async () => {
-    const readDir = vi.fn(async () => [entry('Alpha.app', 'dir'), entry('Beta.app', 'dir')]);
-    await expect(resolveMacOSUpdateBundle('/mount', readDir)).rejects.toThrow(/no application bundle/i);
-    // Nothing past discovery runs, so no copy of an arbitrary bundle happens.
-    expect(readDir.mock.calls).toHaveLength(1);
-  });
-
-  it('refuses to copy a staged entry that is not a valid application bundle', async () => {
-    const readDir = vi.fn(async (directoryPath: string) => {
-      if (directoryPath === '/mount') return [entry('fate-ui.app', 'dir')];
-      return []; // Contents/MacOS is empty, so this is not a real bundle.
-    });
-    await expect(resolveMacOSUpdateBundle('/mount', readDir)).rejects.toThrow(/not a valid macOS application/i);
-  });
-
-  it('refuses a staged .app whose Contents/MacOS directory is missing', async () => {
-    const readDir = vi.fn(async (directoryPath: string) => {
-      if (directoryPath === '/mount') return [entry('fate-ui.app', 'dir')];
-      throw new Error('ENOENT');
-    });
-    await expect(resolveMacOSUpdateBundle('/mount', readDir)).rejects.toThrow(/not a valid macOS application/i);
-  });
-
-  it('rejects a disk image that has no bundle at all', async () => {
-    const readDir = vi.fn(async () => [entry('readme.txt', 'file')]);
-    await expect(resolveMacOSUpdateBundle('/mount', readDir)).rejects.toThrow(/no application bundle/i);
+  it('reports timeout and deletes a partial file', async () => {
+    const f = await fixture({ downloadTimeoutMs: 200, fetchAsset: async (_url, { signal }) => ({ ok: true, status: 200, body: (async function* () {
+      yield bytes.subarray(0, 3);
+      if (!signal.aborted) await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+    })() }) });
+    await f.updates.check();
+    await f.waitFor('error');
+    expect(f.updates.getState().message).toBe(updateMessages.downloadTimeout);
+    expect(await readdir(f.root)).toEqual([]);
   });
 });

@@ -164,9 +164,12 @@ const speech: Parameters<typeof registerIpc>[0]['speech'] = {
   },
 };
 const updates = {
-  check: async () => ({ status: 'current' as const, message: 'FateGUI is up to date.' }),
+  setChannel: async () => ({ status: 'current' as const, message: 'Fate UI is up to date.' }),
   openDownload: async () => undefined,
-  downloadAndInstall: async () => undefined,
+  refreshChannel: () => undefined,
+  getState: () => ({ revision: 0, status: 'idle' as const }),
+  cancel: async () => ({ revision: 0, status: 'idle' as const }),
+  install: async () => ({ revision: 0, status: 'idle' as const }),
 };
 let browser: BrowserHost;
 browser = new BrowserHost({

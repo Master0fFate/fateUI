@@ -10,6 +10,7 @@ export interface AppToastMessage {
   title: string;
   message: string;
   agentRun?: { runId: string };
+  updateKey?: string;
 }
 
 let nextToastId = 0;

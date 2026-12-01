@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppCommand, PiDesktopApi, PiEvent, RuntimeState } from '../../shared/contracts/ipc';
+import type { AppCommand, PiDesktopApi, PiEvent, RuntimeState, UpdateState } from '../../shared/contracts/ipc';
 import type { BrowserState } from '../../shared/contracts/browser';
 import { clearComposerSessionDrafts } from '../features/chat/Composer';
 import { AssistantMarkdown, ConversationImageViewerProvider } from '../features/chat/RichMessageContent';
@@ -121,7 +121,7 @@ describe('first-launch shell', () => {
     const native = {
       initializeBrowser: vi.fn(), onBrowserEvents: vi.fn(), onBrowserLinkOpen: vi.fn(),
       onVoiceHotkey: vi.fn(), onSpeechStreamUpdate: vi.fn(), getSpeechStatus: vi.fn(),
-      onSpeechDownload: vi.fn(), createTerminal: vi.fn(), onTerminalEvent: vi.fn(), checkForUpdates: vi.fn(), onUpdatesProgress: vi.fn(),
+      onSpeechDownload: vi.fn(), createTerminal: vi.fn(), onTerminalEvent: vi.fn(), checkForUpdates: vi.fn(), getUpdateState: vi.fn(), onUpdateState: vi.fn(),
     };
     const client: ClientCapabilities = { version: 1, supported: {
       monitor: false, nativeBrowser: false, microphone: false, hotkeys: false, updater: false, ambientAudio: false,
@@ -139,6 +139,37 @@ describe('first-launch shell', () => {
     expect(screen.queryByLabelText('Built-in browser')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Manual integrated terminal')).not.toBeInTheDocument();
     dispose();
+  });
+
+  it('shows a startup update toast once per ready version and action despite stale snapshots', async () => {
+    const runtime = useRuntimeStore.getState().runtime;
+    const started = Promise.withResolvers<UpdateState>();
+    const unsubscribe = vi.fn();
+    let publish: (state: UpdateState) => void = () => {};
+    const desktop = {
+      getUpdateState: vi.fn(() => started.promise),
+      onUpdateState: vi.fn((listener: typeof publish) => { publish = listener; return unsubscribe; }),
+      installUpdate: vi.fn(async () => ({ status: 'handed-off', revision: 6 })),
+      checkForUpdates: vi.fn(),
+    };
+    installFateApi({ getRuntimeState: vi.fn(async () => runtime), onEvents: vi.fn(() => () => {}), desktop } as unknown as RendererFateApi, desktopHostCapabilities);
+    const mounted = render(<App />);
+    const ready = { revision: 3, status: 'ready', version: '2.6.0', action: 'open-installer' } satisfies UpdateState;
+    act(() => publish(ready));
+    await act(async () => { started.resolve({ revision: 2, status: 'downloading', progress: 0.5 }); });
+    expect(screen.getByText('Fate UI 2.6.0 download is ready')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+    act(() => publish({ ...ready, revision: 4 }));
+    expect(screen.queryByRole('button', { name: 'Install update…' })).not.toBeInTheDocument();
+    act(() => publish({ ...ready, revision: 5, action: 'open-dmg' }));
+    expect(screen.getByText(/open the disk image, then copy/i)).toBeInTheDocument();
+    expect(desktop.installUpdate).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Install update…' }));
+    expect(useUiStore.getState().settingsOpen).toBe(true);
+    expect(desktop.installUpdate).toHaveBeenCalledOnce();
+    expect(desktop.checkForUpdates).not.toHaveBeenCalled();
+    mounted.unmount();
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
   it('does not start the built-in browser until the workspace is opened', async () => {

@@ -699,6 +699,7 @@ body.is-resizing-composer { cursor: ns-resize; user-select: none; }
 .app-toast button { display: grid; width: 24px; height: 24px; margin: -3px -2px 0 0; place-items: center; padding: 0; border-radius: 6px; color: var(--theme-muted); background: transparent; cursor: pointer; }
 .app-toast button:hover { color: var(--theme-text); background: var(--theme-border); }
 .app-toast .agent-notice-action { display: inline-flex; align-self: flex-start; width: auto; max-width: 100%; height: auto; margin: 0; padding: 0; border-radius: var(--surface-control-radius, 0); color: var(--theme-accent); font: inherit; font-size: var(--surface-font-size, .8em); line-height: 1.5; text-decoration: underline; }
+.app-toast .update-notice-action { display: inline-flex; align-self: flex-start; align-items: center; width: auto; height: auto; min-height: 24px; margin: 0; color: var(--theme-accent); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
 @keyframes app-toast-in { from { opacity: .35; transform: translateY(-5px) scale(.985); } }
 .settings-error { color: var(--theme-danger) !important; }
 
@@ -2536,10 +2537,15 @@ body.is-resizing-horizontal-pane { cursor: row-resize; user-select: none; }
 .settings-release-version { max-width: 100%; overflow: hidden; color: var(--theme-text-soft); font-family: var(--font-code); text-overflow: ellipsis; white-space: nowrap; }
 .settings-footer-actions { display: flex; flex: none; align-items: center; gap: 6px; }
 .update-check-link, .update-download-link { min-height: 32px; padding: 5px 7px; border-radius: 6px; color: var(--theme-muted); background: transparent; cursor: pointer; font-size: 10px; text-underline-offset: 3px; }
-.update-check-link:hover:not(:disabled), .update-download-link:hover { color: var(--theme-text); text-decoration: underline; }
+.update-check-link:hover:not(:disabled), .update-download-link:hover:not(:disabled) { color: var(--theme-text); text-decoration: underline; }
 .update-check-link:focus-visible, .update-download-link:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 1px; color: var(--theme-text); }
-.update-check-link:disabled { opacity: .6; cursor: progress; }
+.update-check-link:disabled, .update-download-link:disabled { opacity: .6; cursor: default; }
 .update-check-result { color: var(--theme-text-soft); overflow-wrap: anywhere; }
+.update-check-detail { display: block; color: var(--theme-muted); }
+.update-download-progress { display: flex; align-items: center; gap: 7px; }
+.update-download-progress progress { width: min(120px, 80%); height: 8px; accent-color: var(--theme-accent); }
+.update-download-actions { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+.update-download-actions .update-check-link { min-height: 24px; padding-inline: 0; }
 .update-download-link { width: fit-content; min-height: 24px; margin: -4px 0; padding-inline: 0; color: var(--theme-accent); text-align: left; }
 .settings-dialog > footer .primary-button { width: auto; min-width: 124px; height: 38px; padding: 0 15px; font-size: 13px; }
 .settings-dialog > footer .primary-button:hover, .settings-dialog > footer .primary-button:active { background: var(--theme-accent); box-shadow: 0 5px 18px color-mix(in srgb, var(--theme-accent) 20%, transparent); transform: none; }

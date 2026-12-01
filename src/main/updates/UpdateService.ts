@@ -1,81 +1,98 @@
-import { createHash, createPublicKey, verify } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { UpdateCheckInput, UpdateCheckResult } from '../../shared/contracts/ipc';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { UpdateAction, UpdateCheckInput, UpdateCheckResult, UpdateState } from '../../shared/contracts/ipc';
 
-declare const __FATE_UPDATE_PUBLIC_KEY__: string;
-
-export const REMOTE_VERSION_URL = 'https://raw.githubusercontent.com/Master0fFate/pi-fategui/main/PRODVER';
-export const RELEASES_URL = 'https://github.com/Master0fFate/pi-fategui/releases';
-export const RELEASE_DOWNLOAD_BASE = 'https://github.com/Master0fFate/pi-fategui/releases/download';
-export const RELEASE_API_BASE = 'https://api.github.com/repos/Master0fFate/pi-fategui/releases/tags';
-export const RELEASE_LIST_URL = 'https://api.github.com/repos/Master0fFate/pi-fategui/releases?per_page=30';
+export const REMOTE_VERSION_URL = 'https://raw.githubusercontent.com/Master0fFate/fateUI/main/PRODVER';
+export const RELEASES_URL = 'https://github.com/Master0fFate/fateUI/releases';
+export const RELEASE_DOWNLOAD_BASE = `${RELEASES_URL}/download`;
+export const RELEASE_API_BASE = 'https://api.github.com/repos/Master0fFate/fateUI/releases/tags';
+export const RELEASE_LIST_URL = 'https://api.github.com/repos/Master0fFate/fateUI/releases?per_page=30';
 export const UPDATE_CHECK_TIMEOUT_MS = 10_000;
 export const UPDATE_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
+const maxInstallerBytes = 2 ** 31;
+const maxMetadataBytes = 2 ** 20;
+const updateHeaders = { 'cache-control': 'no-cache', 'user-agent': 'Fate-UI-update-check' };
+const updateHosts = new Set(['raw.githubusercontent.com', 'api.github.com', 'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
+const cancelledResult = { status: 'cancelled', message: 'The update was cancelled.' } as const;
 
-export interface UpdateDownloadProgress {
-  downloaded: number;
-  total: number;
-  percent: number;
-  version: string;
-}
+export const updateVerifyMessages = {
+  checksumsUnavailable: 'The update checksum list could not be downloaded.',
+  checksumsInvalid: 'The update checksum list is invalid.',
+  digestMissing: 'The update checksum list does not include this installer.',
+  mismatch: 'The download failed checksum or size verification. It was not installed.',
+} as const;
+
+export const updateMessages = {
+  localUnreadable: 'Cannot read local version. Please reinstall Fate UI.',
+  localInvalid: 'The local version information is invalid. Please reinstall Fate UI.',
+  remoteUnavailable: 'Unable to check for updates. Please check your internet connection and try again.',
+  remoteInvalid: 'The update server returned invalid version information.',
+  releaseNotReady: 'A newer version is listed, but its installer and checksum are not published yet. Try again later.',
+  current: 'Fate UI is up to date.',
+  available: 'Update available. Downloading in the background.',
+  development: 'You are running a newer or development version of Fate UI.',
+  beta: 'You are running a beta version of Fate UI.',
+  currentBeta: 'This Fate UI beta is up to date.',
+  unavailable: 'Background updates are unavailable for this build. You can update from GitHub Releases.',
+  downloadFailed: 'The update could not be downloaded. Check your connection and free disk space, then try again.',
+  downloadTimeout: 'The update download timed out. Check your connection and try again.',
+  installFailed: 'Fate UI could not hand off the update. Check for updates again to retry, or use GitHub Releases.',
+} as const;
+
+const handoffMessages: Record<UpdateAction, string> = {
+  'open-installer': 'Windows was asked to open the setup wizard. Follow its prompts to install the new version separately; the existing installation is not removed.',
+  'open-dmg': 'macOS was asked to open the disk image. In Finder, copy Fate UI to a different folder or use Keep Both, then quit this version before opening the new one. Do not select Replace if you want to keep this installation.',
+  'restart-appimage': 'The update helper is ready. Fate UI will close so it can apply the update and try to reopen the app.',
+  'show-appimage': 'The downloaded AppImage was revealed. Move it to a folder you own without overwriting the old version, then quit Fate UI before launching it.',
+};
 
 export interface UpdateAssetDownload {
   ok: boolean;
   status: number;
-  total: number;
   body: AsyncIterable<Uint8Array>;
 }
 
-export type FetchUpdateAsset = (url: string, init: { signal: AbortSignal }) => Promise<UpdateAssetDownload>;
-export interface UpdateProof {
-  manifest: string;
-  signature: string;
-}
-export type LaunchUpdateInstaller = (filePath: string, version: string, proof: UpdateProof) => Promise<void>;
-export type ReportUpdateProgress = (progress: UpdateDownloadProgress) => void;
+type FetchUpdateAsset = (url: string, init: { signal: AbortSignal }) => Promise<UpdateAssetDownload>;
+type FetchVersion = (url: string, init: { signal: AbortSignal; headers: Record<string, string> }) => Promise<{ ok: boolean; text: () => Promise<string> }>;
+type LaunchUpdateInstaller = (filePath: string, version: string, digest: string, action: UpdateAction, stillAuthorized: () => boolean) => Promise<void>;
+type ConfirmInstall = (version: string, action: UpdateAction) => Promise<boolean>;
 
-/** Resolve the GitHub release asset filename for a platform/arch. */
-export function platformAssetName(version: string, platform: string = process.platform, arch: string = process.arch): string {
+export function platformAssetName(version: string, platform = process.platform, arch = process.arch): string {
   const normalized = requireNormalizedReleaseVersion(version);
-  if (platform === 'win32') return `Fate-UI-${normalized}-Windows-${arch}.exe`;
+  if (!['x64', 'arm64'].includes(arch)) throw new Error(updateMessages.unavailable);
+  if (platform === 'win32') return `Fate-UI-${normalized}-Windows-${arch}-Setup.exe`;
   if (platform === 'darwin') return `Fate-UI-${normalized}-macOS-${arch}.dmg`;
   if (platform === 'linux') return `Fate-UI-${normalized}-Linux-${arch}.AppImage`;
-  throw new Error(`Updates are unavailable for platform ${platform}.`);
+  throw new Error(updateMessages.unavailable);
 }
 
-export function releaseDownloadUrl(version: string, platform: string = process.platform, arch: string = process.arch): string {
-  const normalized = requireNormalizedReleaseVersion(version);
-  return `${RELEASE_DOWNLOAD_BASE}/v${normalized}/${platformAssetName(normalized, platform, arch)}`;
+export function releaseDownloadUrl(version: string, platform = process.platform, arch = process.arch): string {
+  return `${RELEASE_DOWNLOAD_BASE}/v${requireNormalizedReleaseVersion(version)}/${platformAssetName(version, platform, arch)}`;
 }
 
 export function releaseChecksumsUrl(version: string): string {
   return `${RELEASE_DOWNLOAD_BASE}/v${requireNormalizedReleaseVersion(version)}/SHA256SUMS`;
 }
 
-export function releaseManifestUrl(version: string, signature = false): string {
-  return `${RELEASE_DOWNLOAD_BASE}/v${requireNormalizedReleaseVersion(version)}/UPDATE-MANIFEST.${signature ? 'sig' : 'json'}`;
-}
-
 export function releaseApiUrl(version: string): string {
   return `${RELEASE_API_BASE}/v${requireNormalizedReleaseVersion(version)}`;
 }
 
-const sha256HexPattern = /^[0-9a-f]{64}$/iu;
-const sha256SumsLinePattern = /^([0-9a-f]{64})(?: {2}| \*)(.+)$/iu;
-
-/** Parse a published SHA256SUMS file (`<hex>  <name>` or `<hex> *<name>`). */
 export function parseSha256Sums(text: string): Map<string, string> {
   const sums = new Map<string, string>();
   for (const raw of text.split(/\r?\n/u)) {
     const line = raw.trim();
     if (!line || line.startsWith('#')) continue;
-    const match = sha256SumsLinePattern.exec(line);
+    const match = /^([0-9a-f]{64})(?: {2}| \*)(.+)$/iu.exec(line);
     if (!match) continue;
     const digest = match[1]!.toLowerCase();
     const name = match[2]!.trim();
-    if (!sha256HexPattern.test(digest) || name.length === 0) continue;
+    if (sums.has(name)) throw new UpdateFailure(updateVerifyMessages.checksumsInvalid);
     sums.set(name, digest);
   }
   return sums;
@@ -85,123 +102,12 @@ export function digestForAsset(sums: Map<string, string>, assetName: string): st
   return sums.get(assetName) ?? null;
 }
 
-export const updateVerifyMessages = {
-  checksumsUnavailable: 'The update checksum list could not be downloaded. Installation was refused.',
-  checksumsInvalid: 'The update checksum list is invalid. Installation was refused.',
-  digestMissing: 'The update checksum list does not include this installer. Installation was refused.',
-  mismatch: 'The update file failed checksum verification. The downloaded file was deleted and was not installed.',
-  signatureInvalid: 'The update signature or manifest is invalid. Installation was refused.',
-} as const;
-
-/** Canonical macOS application bundle name and install location. */
-export const MACOS_APP_BUNDLE_NAME = 'fate-ui.app';
-export const MACOS_INSTALL_DIR = '/Applications';
-/** Canonical macOS launcher executable inside a bundle's Contents/MacOS. */
-export const MACOS_EXECUTABLE_NAME = 'fate-ui';
-/** Bundles left behind by earlier updaters; removed best-effort after a successful install. */
-export const MACOS_LEGACY_APP_BUNDLE_NAMES = ['Fate UI.app'] as const;
-
-export interface MacOSBundleDirEntry {
-  readonly name: string;
-  readonly isDirectory: boolean;
-  readonly isFile: boolean;
-}
-
-/** Lists a directory's entries with their type, mirroring fs.Dirent. */
-export type ReadMacOSBundleDir = (directoryPath: string) => Promise<readonly MacOSBundleDirEntry[]>;
-
-export interface MacOSBundleResolution {
-  /** Absolute path of the staged .app bundle inside the mount point. */
-  readonly sourceApp: string;
-  /** Install destination derived from the staged bundle's own name. */
-  readonly targetApp: string;
-  /** Executable file name inside the bundle's Contents/MacOS directory. */
-  readonly executableName: string;
-}
-
-export interface ResolveMacOSBundleOptions {
-  /** Expected bundle basename; defaults to the canonical product name. */
-  readonly expectedName?: string;
-  /** Install directory; defaults to /Applications. */
-  readonly installDir?: string;
-}
-
-/**
- * Resolve the staged application bundle inside a mounted macOS disk image.
- *
- * The bundle name shipped inside an update DMG is not guaranteed to match the
- * canonical product name, so the staged .app directory is discovered instead
- * of assuming a fixed path. Anything that is not a genuine application bundle
- * (no Contents/MacOS executable) is rejected, so an update never copies an
- * arbitrary file or folder. The bundle is installed under its own staged name
- * and the launcher executable is resolved from Contents/MacOS, so the copy and
- * the relaunch always refer to the bundle that was actually shipped.
- */
-export async function resolveMacOSUpdateBundle(
-  mountPoint: string,
-  readDir: ReadMacOSBundleDir,
-  options: ResolveMacOSBundleOptions = {},
-): Promise<MacOSBundleResolution> {
-  const expectedName = options.expectedName ?? MACOS_APP_BUNDLE_NAME;
-  const installDir = options.installDir ?? MACOS_INSTALL_DIR;
-  const entries = await readDir(mountPoint);
-  const candidates = entries.filter((entry) => entry.isDirectory && entry.name.toLowerCase().endsWith('.app'));
-  const expected = candidates.find((entry) => entry.name === expectedName);
-  // If the canonical bundle is absent, accept exactly one alternative bundle.
-  // More than one unknown bundle is ambiguous and must be rejected by hand.
-  const chosen = expected ?? (candidates.length === 1 ? candidates[0] : undefined);
-  if (!chosen) {
-    const found = candidates.map((entry) => entry.name).join(', ') || 'none';
-    throw new Error(`The macOS update disk image has no application bundle to install (found: ${found}).`);
-  }
-  const sourceApp = path.posix.join(mountPoint, chosen.name);
-  let executables: readonly MacOSBundleDirEntry[];
-  try {
-    executables = await readDir(path.posix.join(sourceApp, 'Contents', 'MacOS'));
-  } catch {
-    throw new Error(`The staged bundle "${chosen.name}" is not a valid macOS application.`);
-  }
-  const executableFiles = executables.filter((entry) => entry.isFile);
-  if (executableFiles.length === 0) {
-    throw new Error(`The staged bundle "${chosen.name}" is not a valid macOS application.`);
-  }
-  const preferred = executableFiles.find((entry) => entry.name === MACOS_EXECUTABLE_NAME);
-  let executableName: string | undefined = preferred?.name;
-  if (!executableName && executableFiles.length === 1) executableName = executableFiles[0]!.name;
-  if (!executableName) {
-    throw new Error(`The staged bundle "${chosen.name}" does not expose exactly one launcher executable.`);
-  }
-  return { sourceApp, targetApp: path.posix.join(installDir, chosen.name), executableName };
-}
-
-export const updateMessages = {
-  localUnreadable: 'Cannot read local version. Please reinstall FateGUI.',
-  localInvalid: 'The local version information is invalid. Please reinstall FateGUI.',
-  remoteUnavailable: 'Unable to check for updates. Please check your internet connection and try again.',
-  remoteInvalid: 'The update server returned invalid version information.',
-  releaseNotReady: 'A newer version is listed, but its verified installer is not published yet. Try again later.',
-  current: 'FateGUI is up to date.',
-  available: 'Update available.',
-  development: 'You are running a newer or development version of FateGUI.',
-  beta: 'You are running a beta version of FateGUI.',
-  currentBeta: 'This FateGUI beta is up to date.',
-} as const;
-
 export interface SemanticVersion {
   core: readonly [bigint, bigint, bigint];
   prerelease: readonly string[] | null;
   normalized: string;
   releaseName: string | null;
 }
-
-interface VersionResponse {
-  ok: boolean;
-  text: () => Promise<string>;
-}
-
-type FetchVersion = (url: string, init: { signal: AbortSignal; headers: Record<string, string> }) => Promise<VersionResponse>;
-type ReadVersionFile = (filePath: string) => Promise<string>;
-type OpenExternal = (url: string) => Promise<void>;
 
 const semanticVersionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
 const numericIdentifierPattern = /^(?:0|[1-9]\d*)$/u;
@@ -235,37 +141,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-export function publishedReleaseHasAssets(
-  text: string,
-  version: string,
-  expectedAssetName: string,
-  expectedPrerelease: boolean,
-): boolean {
+function publishedAssetSize(text: string, version: string, expectedAssetName: string, expectedPrerelease: boolean): number | null {
   let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return false;
-  }
-  if (!isRecord(value)
-    || value.tag_name !== `v${version}`
-    || value.draft !== false
-    || value.prerelease !== expectedPrerelease
-    || !Array.isArray(value.assets)) return false;
-  const uploadedAssets = new Set(value.assets.flatMap((asset) => {
-    if (!isRecord(asset) || typeof asset.name !== 'string' || asset.state !== 'uploaded' || typeof asset.size !== 'number' || asset.size <= 0) return [];
-    return [asset.name];
-  }));
-  return uploadedAssets.has(expectedAssetName) && uploadedAssets.has('UPDATE-MANIFEST.json') && uploadedAssets.has('UPDATE-MANIFEST.sig');
+  try { value = JSON.parse(text); } catch { return null; }
+  if (!isRecord(value) || value.tag_name !== `v${version}` || value.draft !== false
+    || value.prerelease !== expectedPrerelease || !Array.isArray(value.assets)) return null;
+  const assets: unknown[] = value.assets;
+  const sizeOf = (name: string, limit: number) => {
+    const matches = assets.filter((asset): asset is Record<string, unknown> => isRecord(asset) && asset.name === name);
+    const asset = matches[0];
+    return matches.length === 1 && asset?.state === 'uploaded' && typeof asset.size === 'number'
+      && Number.isSafeInteger(asset.size) && asset.size > 0 && asset.size <= limit ? asset.size : null;
+  };
+  return sizeOf('SHA256SUMS', maxMetadataBytes) ? sizeOf(expectedAssetName, maxInstallerBytes) : null;
+}
+
+export function publishedReleaseHasAssets(text: string, version: string, expectedAssetName: string, expectedPrerelease: boolean): boolean {
+  return publishedAssetSize(text, version, expectedAssetName, expectedPrerelease) !== null;
 }
 
 export function newestPublishedVersion(text: string): SemanticVersion | null {
   let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return null;
-  }
+  try { value = JSON.parse(text); } catch { return null; }
   if (!Array.isArray(value)) return null;
   let newest: SemanticVersion | null = null;
   for (const release of value) {
@@ -303,292 +200,377 @@ export function compareSemanticVersions(left: SemanticVersion, right: SemanticVe
   return comparePrerelease(left.prerelease, right.prerelease);
 }
 
+class UpdateFailure extends Error {}
+
+interface ReleaseCandidate {
+  version: string;
+  asset: string;
+  digest: string;
+  size: number;
+}
+
+interface StagedUpdate extends ReleaseCandidate {
+  beta: boolean;
+  path: string;
+  action: UpdateAction;
+}
+
+interface UpdateRun {
+  beta: boolean;
+  controller: AbortController;
+  result: Promise<UpdateCheckResult>;
+  finished: Promise<void>;
+}
+
+type UpdateSnapshot = Omit<UpdateState, 'revision'>;
+
 export interface UpdateServiceOptions {
   fetchVersion?: FetchVersion;
-  openExternal?: OpenExternal;
-  readVersionFile?: ReadVersionFile;
-  remoteVersionUrl?: string;
+  openExternal?: (url: string) => Promise<void>;
+  readVersionFile?: (filePath: string) => Promise<string>;
   timeoutMs?: number;
   fetchAsset?: FetchUpdateAsset;
   launchInstaller?: LaunchUpdateInstaller;
-  assertInstallAvailable?: () => void;
-  reportProgress?: ReportUpdateProgress;
+  resolveAction?: () => UpdateAction;
+  reportState?: (state: UpdateState) => void;
   downloadDir?: string;
-  platform?: string;
-  arch?: string;
+  platform?: NodeJS.Platform;
+  arch?: NodeJS.Architecture;
   downloadTimeoutMs?: number;
-  removeFile?: (path: string) => Promise<void>;
-  trustedPublicKey?: string;
+  warn?: (error: unknown) => void;
 }
 
 export class UpdateService {
   private readonly fetchVersion: FetchVersion;
-  private readonly openExternal: OpenExternal;
-  private readonly readVersionFile: ReadVersionFile;
-  private readonly remoteVersionUrl: string;
-  private readonly timeoutMs: number;
   private readonly fetchAsset: FetchUpdateAsset;
-  private readonly launchInstaller: LaunchUpdateInstaller;
-  private readonly assertInstallAvailable: (() => void) | undefined;
-  private readonly reportProgress: ReportUpdateProgress | undefined;
-  private readonly downloadDir: string;
-  private readonly platform: string;
-  private readonly arch: string;
-  private readonly downloadTimeoutMs: number;
-  private readonly removeFile: (path: string) => Promise<void>;
-  private readonly trustedPublicKey: string;
-  private installing = false;
+  private readonly readVersionFile: NonNullable<UpdateServiceOptions['readVersionFile']>;
+  private readonly platform: NodeJS.Platform;
+  private readonly arch: NodeJS.Architecture;
+  private state: UpdateState = { revision: 0, status: 'idle' };
+  private run: UpdateRun | undefined;
+  private staged: StagedUpdate | undefined;
+  private disposal: Promise<void> | undefined;
+  private installing: Promise<UpdateState> | undefined;
+  private dispatching = false;
+  private lastCheck: UpdateCheckResult | undefined;
+  private beta = false;
+  private checkEpoch = 0;
+  private closed = false;
 
-  constructor(private readonly localVersionPath: string, options: UpdateServiceOptions = {}) {
-    this.fetchVersion = options.fetchVersion ?? ((url, init) => fetch(url, init));
-    this.openExternal = options.openExternal ?? (async () => { throw new Error('The releases page opener is unavailable.'); });
+  constructor(private readonly localVersionPath: string, private readonly options: UpdateServiceOptions = {}) {
+    this.fetchVersion = options.fetchVersion ?? fetchVersionText;
+    this.fetchAsset = options.fetchAsset ?? fetchInstaller;
     this.readVersionFile = options.readVersionFile ?? ((filePath) => fs.readFile(filePath, 'utf8'));
-    this.remoteVersionUrl = options.remoteVersionUrl ?? REMOTE_VERSION_URL;
-    this.timeoutMs = options.timeoutMs ?? UPDATE_CHECK_TIMEOUT_MS;
-    this.fetchAsset = options.fetchAsset ?? defaultFetchAsset;
-    this.launchInstaller = options.launchInstaller ?? defaultLaunchInstaller;
-    this.assertInstallAvailable = options.assertInstallAvailable;
-    this.reportProgress = options.reportProgress;
-    this.downloadDir = options.downloadDir ?? defaultDownloadDir();
     this.platform = options.platform ?? process.platform;
     this.arch = options.arch ?? process.arch;
-    this.downloadTimeoutMs = options.downloadTimeoutMs ?? UPDATE_DOWNLOAD_TIMEOUT_MS;
-    this.removeFile = options.removeFile ?? ((filePath) => fs.rm(filePath, { force: true }));
-    this.trustedPublicKey = options.trustedPublicKey ?? (typeof __FATE_UPDATE_PUBLIC_KEY__ === 'string' ? __FATE_UPDATE_PUBLIC_KEY__ : '');
   }
 
-  async check({ beta = false }: UpdateCheckInput = {}): Promise<UpdateCheckResult> {
-    let localText: string;
-    try {
-      localText = await this.readVersionFile(this.localVersionPath);
-    } catch {
-      return { status: 'local-unreadable', message: updateMessages.localUnreadable };
-    }
-    const localVersion = parseSemanticVersion(localText);
-    if (!localVersion) return { status: 'local-invalid', message: updateMessages.localInvalid };
+  getState(): UpdateState { return this.state; }
 
+  check({ beta = false }: UpdateCheckInput = {}): Promise<UpdateCheckResult> {
+    if (this.closed) return Promise.resolve(cancelledResult);
+    if (this.beta !== beta) {
+      this.beta = beta;
+      this.checkEpoch += 1;
+      this.run?.controller.abort();
+    }
+    if (this.installing) {
+      const epoch = this.checkEpoch;
+      return this.installing.then(() => this.checkEpoch === epoch ? this.check({ beta }) : cancelledResult);
+    }
+    if (this.staged && this.staged.beta !== beta) void this.discardStage(this.state.status === 'handed-off');
+    if (this.state.status === 'handed-off' && this.state.action === 'restart-appimage') return Promise.resolve(this.lastCheck ?? cancelledResult);
+    if (this.run) {
+      const running = this.run;
+      if (running.beta === beta && !running.controller.signal.aborted) return running.result;
+      const epoch = this.checkEpoch;
+      return running.finished.then(() => this.checkEpoch === epoch ? this.check({ beta }) : cancelledResult);
+    }
+    if (this.staged && this.lastCheck) return Promise.resolve(this.lastCheck);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
-    timeout.unref?.();
-    let remoteText: string;
-    try {
-      const response = await this.fetchVersion(beta ? RELEASE_LIST_URL : this.remoteVersionUrl, {
-        signal: controller.signal,
-        headers: { 'cache-control': 'no-cache', 'user-agent': 'Fate-UI-update-check' },
-      });
-      if (!response.ok) return { status: 'remote-unavailable', message: updateMessages.remoteUnavailable };
-      remoteText = await response.text();
-    } catch {
-      return { status: 'remote-unavailable', message: updateMessages.remoteUnavailable };
-    } finally {
-      clearTimeout(timeout);
-    }
+    const { promise: result, resolve } = Promise.withResolvers<UpdateCheckResult>();
+    const finished = Promise.resolve().then(() => this.runCheck(beta, controller, resolve)).finally(() => { this.run = undefined; });
+    this.run = { beta, controller, result, finished };
+    this.publish({ status: 'checking' });
+    return result;
+  }
 
-    const remoteVersion = beta ? newestPublishedVersion(remoteText) : parseSemanticVersion(remoteText);
-    if (!remoteVersion) return { status: 'remote-invalid', message: updateMessages.remoteInvalid };
-    const comparison = compareSemanticVersions(localVersion, remoteVersion);
-    if (comparison < 0) {
-      const assetName = platformAssetName(remoteVersion.normalized, this.platform, this.arch);
-      if (!await this.isPublishedReleaseReady(remoteVersion, assetName)) {
-        return {
-          status: 'release-not-ready',
-          message: updateMessages.releaseNotReady,
-          installedVersion: localVersion.normalized,
-          productionVersion: remoteVersion.normalized,
-        };
-      }
-      return {
-        status: 'available',
-        message: updateMessages.available,
-        installedVersion: localVersion.normalized,
-        productionVersion: remoteVersion.normalized,
-      };
-    }
-    const isBeta = localVersion.prerelease !== null;
-    if (comparison > 0) {
-      return {
-        status: isBeta ? 'beta' : 'development',
-        message: isBeta ? `${updateMessages.beta} Installed version: ${localVersion.normalized}` : updateMessages.development,
-        installedVersion: localVersion.normalized,
-        productionVersion: remoteVersion.normalized,
-      };
-    }
-    return {
-      status: 'current',
-      message: `${isBeta ? updateMessages.currentBeta : updateMessages.current} Installed version: ${localVersion.normalized}`,
-      installedVersion: localVersion.normalized,
-      productionVersion: remoteVersion.normalized,
-    };
+  setChannel(beta: boolean): Promise<UpdateCheckResult> { return this.check({ beta }); }
+
+  refreshChannel(beta: boolean): void {
+    if (this.beta !== beta) void this.setChannel(beta);
   }
 
   async openDownload(): Promise<void> {
-    await this.openExternal(RELEASES_URL);
+    if (!this.options.openExternal) throw new Error('The releases page opener is unavailable.');
+    await this.options.openExternal(RELEASES_URL);
   }
 
-  /**
-   * Download the installer for the given version that matches this platform,
-   * then hand it to the launcher hook (which installs and relaunches). Throws
-   * on any failure so the IPC layer can surface a toast. The download streams
-   * to disk and reports progress via the injected sink.
-   */
-  async downloadAndInstall(version: string): Promise<void> {
-    const parsed = parseSemanticVersion(version);
-    if (!parsed) throw new Error('The available update version is invalid.');
-    this.assertInstallAvailable?.();
-    const assetName = platformAssetName(parsed.normalized, this.platform, this.arch);
-    const url = releaseDownloadUrl(parsed.normalized, this.platform, this.arch);
-    if (this.installing) throw new Error('An update installation is already in progress.');
-    this.installing = true;
-    let stagingDir: string | undefined;
-    let launched = false;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), this.downloadTimeoutMs);
-    timeout.unref?.();
-    try {
-      const localVersion = parseSemanticVersion(await this.readVersionFile(this.localVersionPath));
-      if (!localVersion || compareSemanticVersions(parsed, localVersion) <= 0) throw new Error('The update version must be newer than the installed version.');
-      const proof = await this.readPublishedProof(parsed, assetName, controller.signal);
-      const expectedDigest = verifyUpdateProof(proof, parsed, assetName, this.platform, this.arch, this.trustedPublicKey);
-      stagingDir = await fs.mkdtemp(path.join(await fs.realpath(this.downloadDir), 'fate-ui-update-'));
-      const targetPath = path.join(stagingDir, assetName);
-      const download = await this.fetchAsset(url, { signal: controller.signal });
-      if (!download.ok || !download.body) throw new Error(`The update download could not start (HTTP ${download.status}).`);
-      const actualDigest = await this.streamDownload(download, targetPath, parsed.normalized, controller.signal);
-      if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      if (actualDigest !== expectedDigest) throw new Error(updateVerifyMessages.mismatch);
-      await this.launchInstaller(targetPath, parsed.normalized, proof);
-      launched = true;
-    } catch (error) {
-      if ((error as { name?: string })?.name === 'AbortError') throw new Error('The update download timed out. Check your connection and try again.');
-      throw error;
-    } finally {
-      clearTimeout(timeout);
-      if (stagingDir && (!launched || this.platform === 'linux' || this.platform === 'darwin')) await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
-      if (!launched) this.installing = false;
+  async cancel(): Promise<UpdateState> {
+    if (this.installing || this.state.status === 'handed-off') return this.state;
+    if (!this.run && !this.staged && !this.disposal) return this.state;
+    this.checkEpoch += 1;
+    const running = this.run;
+    running?.controller.abort();
+    this.publish(cancelledResult);
+    await this.discardStage();
+    await running?.finished;
+    return this.state;
+  }
+
+  close(): Promise<UpdateState> {
+    this.closed = true;
+    if (this.dispatching && this.installing) return this.installing;
+    if (this.installing && this.staged) {
+      return this.discardStage().then(() => { this.publish(cancelledResult); return this.state; });
     }
+    return this.cancel();
   }
 
-  private async isPublishedReleaseReady(version: SemanticVersion, assetName: string): Promise<boolean> {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
-    timeout.unref?.();
+  install(confirm: ConfirmInstall, documentIsCurrent: () => boolean): Promise<UpdateState> {
+    if (this.installing) return this.installing;
+    if (this.closed || !this.staged || this.staged.beta !== this.beta || !['ready', 'handed-off'].includes(this.state.status)) return Promise.resolve(this.state);
+    const staged = this.staged;
+    const epoch = this.checkEpoch;
+    const previous = this.state;
+    const authorized = () => !this.closed && this.checkEpoch === epoch && documentIsCurrent();
+    const installing = Promise.resolve().then(() => this.handoff(staged, previous, confirm, authorized)).finally(() => {
+      this.installing = undefined;
+      this.dispatching = false;
+    });
+    this.installing = installing;
+    this.publish({ status: 'installing', version: staged.version, action: staged.action });
+    return installing;
+  }
+
+  private async handoff(staged: StagedUpdate, previous: UpdateState, confirm: ConfirmInstall, authorized: () => boolean): Promise<UpdateState> {
     try {
-      await this.readPublishedProof(version, assetName, controller.signal);
-      return true;
-    } catch {
-      return false;
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
-  private async readPublishedProof(version: SemanticVersion, assetName: string, signal: AbortSignal): Promise<UpdateProof> {
-    let metadataText: string;
-    try {
-      const response = await this.fetchVersion(releaseApiUrl(version.normalized), {
-        signal,
-        headers: { 'cache-control': 'no-cache', 'user-agent': 'Fate-UI-update-check' },
-      });
-      if (!response.ok) throw new Error(updateMessages.releaseNotReady);
-      metadataText = await response.text();
-    } catch (error) {
-      if ((error as { name?: string })?.name === 'AbortError') throw error;
-      throw new Error(updateMessages.releaseNotReady);
-    }
-    if (!publishedReleaseHasAssets(metadataText, version.normalized, assetName, version.prerelease !== null)) {
-      throw new Error(updateMessages.releaseNotReady);
-    }
-    return this.readSignedProof(version, assetName, signal);
-  }
-
-  private async readSignedProof(version: SemanticVersion, assetName: string, signal: AbortSignal): Promise<UpdateProof> {
-    const fetchText = async (signature: boolean) => {
-      const response = await this.fetchVersion(releaseManifestUrl(version.normalized, signature), {
-        signal,
-        headers: { 'cache-control': 'no-cache', 'user-agent': 'Fate-UI-update-check' },
-      });
-      if (!response.ok) throw new Error(updateVerifyMessages.signatureInvalid);
-      return response.text();
-    };
-    const manifest = await fetchText(false);
-    const signature = await fetchText(true);
-    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-    const proof = { manifest, signature };
-    verifyUpdateProof(proof, version, assetName, this.platform, this.arch, this.trustedPublicKey);
-    return proof;
-  }
-
-  private async streamDownload(download: UpdateAssetDownload, targetPath: string, version: string, signal: AbortSignal): Promise<string> {
-    const file = createWriteStream(targetPath, { flags: 'wx', mode: 0o600 });
-    const hash = createHash('sha256');
-    const total = download.total;
-    let downloaded = 0;
-    const report = () => {
-      this.reportProgress?.({ downloaded, total, percent: total > 0 ? Math.min(1, downloaded / total) : 0, version });
-    };
-    try {
-      for await (const chunk of download.body) {
-        if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-        hash.update(chunk);
-        await new Promise<void>((resolve, reject) => {
-          file.write(chunk, (error) => (error ? reject(error) : resolve()));
-        });
-        downloaded += chunk.length;
-        report();
+      const current = parseSemanticVersion(await this.readVersionFile(this.localVersionPath));
+      if (!current || compareSemanticVersions(parseSemanticVersion(staged.version)!, current) <= 0) {
+        throw new UpdateFailure('The update is no longer newer than the installed version.');
       }
-      await new Promise<void>((resolve, reject) => {
-        file.end((error: Error | null | undefined) => (error ? reject(error) : resolve()));
-      });
+      if (!authorized() || !await confirm(staged.version, staged.action) || !authorized()) {
+        if (this.closed) return this.state;
+        if (staged.beta !== this.beta) {
+          await this.discardStage(previous.status === 'handed-off');
+          this.publish(cancelledResult);
+        } else {
+          const { revision: _, ...snapshot } = previous;
+          this.publish(snapshot);
+        }
+        return this.state;
+      }
+      this.dispatching = true;
+      await this.options.launchInstaller!(staged.path, staged.version, staged.digest, staged.action, authorized);
+      if (staged.action === 'restart-appimage') await this.discardStage();
+      this.publish({ status: 'handed-off', version: staged.version, action: staged.action, message: handoffMessages[staged.action] });
     } catch (error) {
-      const closed = file.closed ? Promise.resolve() : new Promise<void>((resolve) => file.once('close', resolve));
-      file.destroy();
-      await closed;
-      await this.removeFile(targetPath).catch(() => undefined);
+      this.options.warn?.(error);
+      await this.discardStage(previous.status === 'handed-off');
+      this.publish({ status: 'error', version: staged.version, message: error instanceof UpdateFailure ? error.message : updateMessages.installFailed });
+    }
+    return this.state;
+  }
+
+  private async discardStage(retainFile = false): Promise<void> {
+    if (this.staged) {
+      if (!retainFile) this.disposal = this.removeStage(path.dirname(this.staged.path));
+      this.staged = undefined;
+    }
+    const disposal = this.disposal;
+    await disposal;
+    if (this.disposal === disposal) this.disposal = undefined;
+  }
+
+  private async removeStage(directory: string): Promise<void> {
+    try { await fs.rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
+    catch (error) { this.options.warn?.(error); }
+  }
+
+  private publish(snapshot: UpdateSnapshot): void {
+    this.state = { ...snapshot, revision: this.state.revision + 1 };
+    try { this.options.reportState?.(this.state); } catch (error) { this.options.warn?.(error); }
+  }
+
+  private async runCheck(beta: boolean, controller: AbortController, resolve: (value: UpdateCheckResult) => void): Promise<void> {
+    const signal = controller.signal;
+    let candidate: ReleaseCandidate | undefined;
+    let directory: string | undefined;
+    let publishedResult: UpdateCheckResult | undefined;
+    let updateStatus: UpdateSnapshot | undefined;
+    try {
+      await this.disposal;
+      signal.throwIfAborted();
+      if (!this.options.resolveAction || !this.options.launchInstaller) throw new UpdateFailure(updateMessages.unavailable);
+      let action: UpdateAction;
+      try { action = this.options.resolveAction(); }
+      catch { throw new UpdateFailure(updateMessages.unavailable); }
+      const checkSignal = AbortSignal.any([signal, AbortSignal.timeout(this.options.timeoutMs ?? UPDATE_CHECK_TIMEOUT_MS)]);
+      const check = await this.inspect(beta, checkSignal);
+      signal.throwIfAborted();
+      const { result } = check;
+      this.lastCheck = publishedResult = result;
+      candidate = check.candidate;
+      if (!candidate) {
+        const status = ['current', 'development', 'beta'].includes(result.status) ? 'idle' : 'error';
+        updateStatus = { status, message: result.message };
+        return;
+      }
+      this.publish({ status: 'downloading', version: candidate.version, progress: 0 });
+      resolve(result);
+      const downloadSignal = AbortSignal.any([signal, AbortSignal.timeout(this.options.downloadTimeoutMs ?? UPDATE_DOWNLOAD_TIMEOUT_MS)]);
+      const root = this.options.downloadDir ?? tmpdir();
+      await fs.mkdir(root, { recursive: true, mode: 0o700 });
+      directory = await fs.mkdtemp(path.join(await fs.realpath(root), 'fate-ui-update-'));
+      const filePath = path.join(directory, candidate.asset);
+      await this.download(candidate, filePath, downloadSignal);
+      signal.throwIfAborted();
+      this.staged = { ...candidate, beta, path: filePath, action };
+      directory = undefined;
+      updateStatus = { status: 'ready', version: candidate.version, action };
+    } catch (error) {
+      if (!signal.aborted) {
+        const message = error instanceof UpdateFailure ? error.message : updateMessages.downloadFailed;
+        if (!(error instanceof UpdateFailure)) this.options.warn?.(error);
+        const status = message === updateMessages.unavailable ? 'unavailable' : 'error';
+        publishedResult ??= { status: status === 'unavailable' ? status : 'remote-unavailable', message };
+        updateStatus = { status, message, ...(candidate ? { version: candidate.version } : {}) };
+      }
+    } finally {
+      if (directory) await this.removeStage(directory);
+      if (signal.aborted) {
+        if (this.state.status !== 'cancelled') this.publish(cancelledResult);
+        resolve(cancelledResult);
+      } else {
+        if (updateStatus) this.publish(updateStatus);
+        resolve(publishedResult ?? cancelledResult);
+      }
+    }
+  }
+
+  private async inspect(beta: boolean, signal: AbortSignal): Promise<{ result: UpdateCheckResult; candidate?: ReleaseCandidate }> {
+    let localText: string;
+    try { localText = await this.readVersionFile(this.localVersionPath); }
+    catch { return { result: { status: 'local-unreadable', message: updateMessages.localUnreadable } }; }
+    const local = parseSemanticVersion(localText);
+    if (!local) return { result: { status: 'local-invalid', message: updateMessages.localInvalid } };
+    let remoteText: string;
+    try { remoteText = await this.readPublishedText(beta ? RELEASE_LIST_URL : REMOTE_VERSION_URL, signal); }
+    catch { return { result: { status: 'remote-unavailable', message: updateMessages.remoteUnavailable } }; }
+    const remote = beta ? newestPublishedVersion(remoteText) : parseSemanticVersion(remoteText);
+    if (!remote || (!beta && remote.prerelease !== null)) return { result: { status: 'remote-invalid', message: updateMessages.remoteInvalid } };
+    const versions = { installedVersion: local.normalized, productionVersion: remote.normalized };
+    const comparison = compareSemanticVersions(local, remote);
+    const isBeta = local.prerelease !== null;
+    if (comparison === 0) {
+      return { result: { status: 'current', message: `${isBeta ? updateMessages.currentBeta : updateMessages.current} Installed version: ${local.normalized}`, ...versions } };
+    }
+    if (comparison > 0) {
+      return { result: { status: isBeta ? 'beta' : 'development', message: isBeta ? `${updateMessages.beta} Installed version: ${local.normalized}` : updateMessages.development, ...versions } };
+    }
+    const version = remote.normalized;
+    const asset = platformAssetName(version, this.platform, this.arch);
+    let size: number | null;
+    try { size = publishedAssetSize(await this.readPublishedText(releaseApiUrl(version), signal), version, asset, remote.prerelease !== null); }
+    catch { size = null; }
+    if (!size) return { result: { status: 'release-not-ready', message: updateMessages.releaseNotReady, ...versions } };
+    let sums: string;
+    try { sums = await this.readPublishedText(releaseChecksumsUrl(version), signal); }
+    catch { return { result: { status: 'release-not-ready', message: updateVerifyMessages.checksumsUnavailable, ...versions } }; }
+    let digest: string | null;
+    try { digest = digestForAsset(parseSha256Sums(sums), asset); }
+    catch { return { result: { status: 'release-not-ready', message: updateVerifyMessages.checksumsInvalid, ...versions } }; }
+    if (!digest) return { result: { status: 'release-not-ready', message: updateVerifyMessages.digestMissing, ...versions } };
+    return { result: { status: 'available', message: updateMessages.available, ...versions }, candidate: { version, asset, size, digest } };
+  }
+
+  private async readPublishedText(url: string, signal: AbortSignal): Promise<string> {
+    signal.throwIfAborted();
+    const response = await this.fetchVersion(url, { signal, headers: updateHeaders });
+    if (!response.ok) throw new Error('Update metadata is not available.');
+    const content = await response.text();
+    signal.throwIfAborted();
+    return content;
+  }
+
+  private async download(candidate: ReleaseCandidate, target: string, signal: AbortSignal): Promise<void> {
+    const hash = createHash('sha256');
+    let downloaded = 0;
+    let lastProgress = 0;
+    try {
+      const response = await this.fetchAsset(releaseDownloadUrl(candidate.version, this.platform, this.arch), { signal });
+      if (!response.ok) throw new UpdateFailure(response.status ? `The update download failed (HTTP ${response.status}).` : updateMessages.downloadFailed);
+      const verify = new Transform({ transform: (chunk: Buffer, _encoding, done) => {
+        if (signal.aborted) return done(new Error('Update download stopped.'));
+        downloaded += chunk.length;
+        if (downloaded > candidate.size) return done(new UpdateFailure(updateVerifyMessages.mismatch));
+        hash.update(chunk);
+        const progress = Math.floor(downloaded * 100 / candidate.size);
+        if (progress !== lastProgress) {
+          lastProgress = progress;
+          this.publish({ status: 'downloading', version: candidate.version, progress: progress / 100 });
+        }
+        done(null, chunk);
+      } });
+      await pipeline(Readable.from(response.body), verify, createWriteStream(target, { flags: 'wx', mode: 0o600 }), { signal });
+    } catch (error) {
+      if (signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError') throw new UpdateFailure(updateMessages.downloadTimeout);
       throw error;
     }
-    return hash.digest('hex');
+    signal.throwIfAborted();
+    if (downloaded !== candidate.size || hash.digest('hex') !== candidate.digest) throw new UpdateFailure(updateVerifyMessages.mismatch);
   }
 }
 
-export function verifyUpdateProof(proof: UpdateProof, version: SemanticVersion, assetName: string, platform: string, arch: string, trustedPublicKey: string): string {
-  try {
-    const key = createPublicKey(trustedPublicKey);
-    const encoded = proof.signature.trim();
-    if (key.asymmetricKeyType !== 'ed25519' || !/^[A-Za-z0-9+/]{86}==$/u.test(encoded)
-      || !verify(null, Buffer.from(proof.manifest, 'utf8'), key, Buffer.from(encoded, 'base64'))) throw new Error();
-    const value: unknown = JSON.parse(proof.manifest);
-    if (!isRecord(value) || value.version !== version.normalized
-      || value.channel !== (version.prerelease === null ? 'stable' : 'beta') || !Array.isArray(value.artifacts)) throw new Error();
-    const matches = value.artifacts.filter((item: unknown) => isRecord(item)
-      && item.platform === platform && item.arch === arch && item.asset === assetName);
-    if (matches.length !== 1 || typeof matches[0].sha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(matches[0].sha256)) throw new Error();
-    return matches[0].sha256;
-  } catch {
-    throw new Error(updateVerifyMessages.signatureInvalid);
+async function updateFetch(url: string, init: RequestInit): Promise<Response> {
+  let target = new URL(url);
+  for (let redirects = 0; redirects <= 5; redirects += 1) {
+    if (target.protocol !== 'https:' || target.port || target.username || target.password || !updateHosts.has(target.hostname)) {
+      throw new Error('Unexpected update download host.');
+    }
+    const response = await fetch(target, { ...init, redirect: 'manual' });
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    const location = response.headers.get('location');
+    await response.body?.cancel();
+    if (!location) break;
+    target = new URL(location, target);
   }
+  throw new Error('Invalid update redirect.');
 }
 
-const emptyAsyncIterable: AsyncIterable<Uint8Array> = {
-  async *[Symbol.asyncIterator]() { /* no body */ },
-};
+async function fetchVersionText(url: string, init: Parameters<FetchVersion>[1]): ReturnType<FetchVersion> {
+  const response = await updateFetch(url, init);
+  if (!response.ok) await response.body?.cancel();
+  return { ok: response.ok, text: async () => {
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('Empty update metadata.');
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maxMetadataBytes) throw new Error('Update metadata exceeds the maximum size.');
+        chunks.push(value);
+      }
+      return Buffer.concat(chunks, size).toString('utf8');
+    } finally {
+      await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
+  } };
+}
 
-async function defaultFetchAsset(url: string, init: { signal: AbortSignal }): Promise<UpdateAssetDownload> {
-  const { Readable } = await import('node:stream');
-  let response: Response;
-  try {
-    response = await fetch(url, { signal: init.signal, redirect: 'follow', headers: { 'user-agent': 'Fate-UI-update-check' } });
-  } catch {
-    return { ok: false, status: 0, total: 0, body: emptyAsyncIterable };
+async function fetchInstaller(url: string, init: { signal: AbortSignal }): Promise<UpdateAssetDownload> {
+  const response = await updateFetch(url, { signal: init.signal, headers: updateHeaders });
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    return { ok: false, status: response.status, body: Readable.from([]) };
   }
-  if (!response.ok || !response.body) return { ok: false, status: response.status, total: 0, body: emptyAsyncIterable };
-  const total = Number(response.headers.get('content-length') ?? 0);
-  return { ok: true, status: response.status, total, body: Readable.fromWeb(response.body as unknown as Parameters<typeof Readable.fromWeb>[0]) as unknown as AsyncIterable<Uint8Array> };
-}
-
-function defaultDownloadDir(): string {
-  return require('node:os').tmpdir();
-}
-
-async function defaultLaunchInstaller(): Promise<void> {
-  throw new Error('The update installer launcher is unavailable.');
+  return {
+    ok: true,
+    status: response.status,
+    body: Readable.fromWeb(response.body as unknown as Parameters<typeof Readable.fromWeb>[0]),
+  };
 }

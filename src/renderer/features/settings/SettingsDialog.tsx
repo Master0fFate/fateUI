@@ -30,7 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
-import type { AppSettings, Diagnostics, LogEntry, ModelInfo, SpeechDownloadProgress, SpeechHotkeyStatus, SpeechModelId, SpeechStatus, SpeechTier, UpdateCheckResult, VoiceHotkeyMode } from '../../../shared/contracts/ipc';
+import type { AppSettings, Diagnostics, LogEntry, ModelInfo, SpeechDownloadProgress, SpeechHotkeyStatus, SpeechModelId, SpeechStatus, SpeechTier, UpdateCheckResult, UpdateState, VoiceHotkeyMode } from '../../../shared/contracts/ipc';
 import { defaultSpeechSettings } from '../../../shared/contracts/ipc';
 import { defaultAgentWorkspacePolicy } from '../../../shared/contracts/multiAgent';
 import { defaultMemoryLearning, type LearningStorage } from '../../../shared/contracts/learning';
@@ -72,6 +72,7 @@ import { ProviderConnectDialog } from '../../components/ProviderConnectDialog';
 import { ProviderModelsDialog } from './ProviderModelsDialog';
 import { enabledModelIdentity, modelIdentity, visibleModels } from '../../../shared/modelVisibility';
 import { formatReleaseDisplayVersion } from '../../../shared/releaseMetadata';
+import { presentUpdateState, updateActions } from './updatePresentation';
 
 const fallback: AppSettings = {
   appearance: 'dark', defaultModel: null, disabledModels: [], thinkingLevel: 'medium', agentTeamMode: 'v2', agentWorkspace: defaultAgentWorkspacePolicy, confirmRiskyCommands: true, piCodemode: false, dailyBudgetUsd: null,
@@ -153,7 +154,11 @@ function acceleratorFromEvent(event: KeyboardEvent): string | null {
   return tokens.join('+');
 }
 
-export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThemes }: { themeCatalog?: ThemeDefinition[] }) {
+export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThemes, updateState = null, receiveUpdateState }: {
+  themeCatalog?: ThemeDefinition[];
+  updateState?: UpdateState | null;
+  receiveUpdateState?: (state: UpdateState) => void;
+}) {
   const { ActionContent, Symbol } = useSkinComponents();
   const open = useUiStore((state) => state.settingsOpen);
   const desktopSettingsAvailable = typeof getDesktopApiOptional()?.getSettings === 'function';
@@ -245,6 +250,23 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   const [saving, setSaving] = useState(false);
   const [checkingForUpdates, setCheckingForUpdates] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [updateCommand, setUpdateCommand] = useState<'installUpdate' | 'cancelUpdate' | null>(null);
+  const updateCommandPending = useRef(false);
+  const desktop = getDesktopApiOptional();
+  const updaterAvailable = hasCapability('updater');
+  const canCheckForUpdates = updaterAvailable && typeof desktop?.checkForUpdates === 'function';
+  const updateStatus = updateState?.status;
+  const backgroundChecking = updateStatus === 'checking';
+  const downloadingUpdate = updateStatus === 'downloading';
+  const updateAction = updateState?.action && updateActions[updateState.action];
+  const installLabel = updateStatus === 'ready' ? updateAction?.label : updateStatus === 'handed-off' ? updateAction?.reopenLabel : null;
+  const canCancelUpdate = updaterAvailable && Boolean(receiveUpdateState) && typeof desktop?.cancelUpdate === 'function' && (backgroundChecking || downloadingUpdate || updateStatus === 'ready');
+  const canInstallUpdate = updaterAvailable && Boolean(installLabel && receiveUpdateState) && typeof desktop?.installUpdate === 'function';
+  const showCheckButton = !downloadingUpdate && updateStatus !== 'ready' && updateStatus !== 'installing' && updateStatus !== 'handed-off';
+  const updatePresentation = presentUpdateState(updateState);
+  const updateProgress = downloadingUpdate && updateState?.progress !== undefined ? Math.round(updateState.progress * 100) : null;
+  const showManualRelease = updaterAvailable && typeof desktop?.openUpdateDownload === 'function'
+    && (updateStatus === 'error' || updateStatus === 'unavailable' || (updateResult?.status === 'available' && (!updateStatus || updateStatus === 'idle')));
   const [speechStatus, setSpeechStatus] = useState<SpeechStatus | null>(null);
   const [speechBusy, setSpeechBusy] = useState<SpeechModelId | null>(null);
   const [speechProgress, setSpeechProgress] = useState<SpeechDownloadProgress | null>(null);
@@ -468,20 +490,40 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   };
 
   const checkForUpdates = async () => {
-    if (!hasCapability('updater') || updateCheckPending.current || typeof getDesktopApiOptional()?.checkForUpdates !== 'function') return;
+    const api = getDesktopApiOptional();
+    if (!canCheckForUpdates || backgroundChecking || updateCheckPending.current || updateCommandPending.current || !api) return;
     updateCheckPending.current = true;
     setCheckingForUpdates(true);
     setUpdateResult(null);
     try {
-      setUpdateResult(await getDesktopApi().checkForUpdates({ beta: settings.betaUpdates }));
+      setUpdateResult(typeof api.getUpdateState === 'function'
+        ? await api.checkForUpdates()
+        : await api.checkForUpdates({ beta: settings.betaUpdates }));
     } catch {
-      setUpdateResult({
-        status: 'remote-unavailable',
-        message: 'Unable to check for updates. Please check your internet connection and try again.',
-      });
+      setToast({ kind: 'error', title: 'Unable to check for updates', message: 'Check your internet connection and try again.' });
     } finally {
       updateCheckPending.current = false;
       setCheckingForUpdates(false);
+    }
+  };
+
+  const runUpdateCommand = async (command: 'installUpdate' | 'cancelUpdate') => {
+    const api = getDesktopApiOptional();
+    if (!(command === 'installUpdate' ? canInstallUpdate : canCancelUpdate) || updateCommandPending.current || !api || !receiveUpdateState) return;
+    updateCommandPending.current = true;
+    setUpdateCommand(command);
+    try {
+      receiveUpdateState(await api[command]());
+      setUpdateResult(null);
+    } catch (error) {
+      setToast({
+        kind: 'error',
+        title: command === 'installUpdate' ? 'Could not open the update' : 'Could not cancel the update',
+        message: ipcErrorMessage(error, 'Try again from Settings.'),
+      });
+    } finally {
+      updateCommandPending.current = false;
+      setUpdateCommand(null);
     }
   };
 
@@ -1023,12 +1065,26 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
             <div className="settings-footer-status" aria-live="polite">
               {releaseLabel ? <span className="settings-release-version" aria-label="Application version" title={releaseLabel}>{releaseLabel}</span> : null}
               {status || !settingsLoaded ? <span>{status ?? 'Loading settings…'}</span> : null}
-              {updateResult && (updateResult.status === 'available'
-                ? <button type="button" className="update-download-link" onClick={() => void openUpdateDownload()}>View {updateResult.productionVersion ?? 'update'} release</button>
-                : <span className="update-check-result" role="status">{updateResult.message}</span>)}
+              {(updatePresentation?.title || (updateResult && updateResult.status !== 'available')) && (
+                <div className="update-check-result" role="status">
+                  <span>{updatePresentation?.title ?? updateResult?.message}</span>
+                  {updatePresentation?.detail && <span className="update-check-detail">{updatePresentation.detail}</span>}
+                </div>
+              )}
+              {downloadingUpdate && <div className="update-download-progress">
+                <progress aria-label="Update download progress" max={100} value={updateProgress ?? undefined} />
+                {updateProgress !== null && <span aria-hidden="true">{updateProgress}%</span>}
+              </div>}
+              {showManualRelease && <button type="button" className="update-download-link" onClick={() => void openUpdateDownload()}>
+                {updateResult?.status === 'available' && updateResult.productionVersion ? `View ${updateResult.productionVersion} release` : 'View GitHub Releases'}
+              </button>}
+              {(canInstallUpdate || canCancelUpdate) && <div className="update-download-actions">
+                {canInstallUpdate && <button type="button" className="update-download-link" disabled={Boolean(updateCommand)} onClick={() => void runUpdateCommand('installUpdate')}>{installLabel}</button>}
+                {canCancelUpdate && <button type="button" className="update-check-link" disabled={Boolean(updateCommand)} onClick={() => void runUpdateCommand('cancelUpdate')}>{updateStatus === 'ready' ? 'Discard download' : 'Cancel update'}</button>}
+              </div>}
             </div>
             <div className="settings-footer-actions">
-              <button type="button" className="update-check-link" aria-busy={checkingForUpdates} disabled={checkingForUpdates || !hasCapability('updater')} title={!hasCapability('updater') ? unavailableExplanation.updater : undefined} onClick={() => void checkForUpdates()}>{checkingForUpdates ? 'Checking for updates…' : 'Check for updates'}</button>
+              {showCheckButton && <button type="button" className="update-check-link" aria-busy={checkingForUpdates || backgroundChecking} disabled={checkingForUpdates || backgroundChecking || Boolean(updateCommand) || !canCheckForUpdates} title={!updaterAvailable ? unavailableExplanation.updater : undefined} onClick={() => void checkForUpdates()}>{checkingForUpdates || backgroundChecking ? 'Checking for updates…' : 'Check for updates'}</button>}
               <button type="button" className="primary-button" aria-busy={saving} disabled={!settingsLoaded || saving} onClick={() => void save()}><Save size={14} /><span className="icon-label">Save changes</span></button>
             </div>
           </footer>

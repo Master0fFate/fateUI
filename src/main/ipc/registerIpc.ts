@@ -130,8 +130,7 @@ import {
   themeCatalogSchema,
   updateCheckResultSchema,
   updateCheckInputSchema,
-  updateInstallStartedSchema,
-  updateVersionInputSchema,
+  updateStateSchema,
   windowControlInputSchema,
   windowStateSchema,
   type AppInfo,
@@ -258,7 +257,7 @@ export interface IpcServices {
   computerUse?: Pick<ComputerUseService, 'getState' | 'setEnabled' | 'onState'>;
   speech: Pick<SpeechService, 'setEventSink' | 'setStreamSink' | 'getStatus' | 'download' | 'cancelDownload' | 'remove' | 'transcribe' | 'cancel' | 'streamStart' | 'streamFeed' | 'streamStop' | 'streamCancel'>;
   hotkey: GlobalHotkeyService;
-  updates: Pick<UpdateService, 'check' | 'openDownload' | 'downloadAndInstall'>;
+  updates: Pick<UpdateService, 'setChannel' | 'refreshChannel' | 'getState' | 'openDownload' | 'cancel' | 'install'>;
   recovery?: Pick<RecoverySnapshotService, 'remember' | 'peek' | 'markClean'>;
   browser: Pick<BrowserHost, 'ensure' | 'current' | 'setAppOverlay' | 'respondToConfirmation' | 'reset' | 'onRootChanged'>;
   /** Read-only per-project attestation ledger; resolves only the current trusted project. */
@@ -1747,6 +1746,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   handle(ipcChannels.settingsSet, async (_event, input) => {
     const previous = settings.get();
     let saved = appSettingsSchema.parse(await settings.set(appSettingsSchema.parse(input)));
+    updates.refreshChannel(settings.get().betaUpdates);
     if (JSON.stringify(previous.memoryLearning) !== JSON.stringify(saved.memoryLearning)) learning?.settingsChanged();
     if (!saved.musicPlayerEnabled) music.reset();
     await hotkey.applySpeechSettings(saved.speech);
@@ -1762,17 +1762,40 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     return saved;
   });
   handle(ipcChannels.updatesCheck, async (_event, input) => {
-    return updateCheckResultSchema.parse(await updates.check(updateCheckInputSchema.parse(input)));
+    updateCheckInputSchema.parse(input);
+    return updateCheckResultSchema.parse(await updates.setChannel((await settings.load()).betaUpdates));
   });
   handle(ipcChannels.updatesOpenDownload, async (_event, input) => {
     emptyInputSchema.parse(input);
     await updates.openDownload();
     return openUpdateDownloadResultSchema.parse({ opened: true });
   });
-  handle(ipcChannels.updatesDownloadInstall, async (_event, input) => {
-    const version = updateVersionInputSchema.parse(input).version;
-    await updates.downloadAndInstall(version);
-    return updateInstallStartedSchema.parse({ installing: true });
+  handle(ipcChannels.updatesGetState, (_event, input) => {
+    emptyInputSchema.parse(input);
+    return updateStateSchema.parse(updates.getState());
+  });
+  handle(ipcChannels.updatesCancel, async (_event, input) => {
+    emptyInputSchema.parse(input);
+    return updateStateSchema.parse(await updates.cancel());
+  });
+  handle(ipcChannels.updatesInstall, async (event, input) => {
+    emptyInputSchema.parse(input);
+    const owner = ownerWindow(event);
+    const authorized = invocationGuards.get(event) ?? (() => false);
+    return updateStateSchema.parse(await updates.install(async (version, action) => {
+      if (!owner || !authorized()) return false;
+      const label = { 'open-installer': 'Open setup', 'open-dmg': 'Open disk image', 'restart-appimage': 'Restart and update', 'show-appimage': 'Show AppImage' }[action];
+      const { response } = await dialog.showMessageBox(owner, {
+        type: 'question',
+        title: 'Fate UI update',
+        message: `Continue with Fate UI ${version}?`,
+        detail: 'The download matches the SHA-256 checksum published with it. This detects corruption but does not authenticate the publisher.',
+        buttons: ['Cancel', label],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      return response === 1;
+    }, authorized));
   });
   handle(ipcChannels.themesGet, async (_event, input) => {
     emptyInputSchema.parse(input);

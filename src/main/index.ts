@@ -53,7 +53,7 @@ import { configurePackagedSpeechLibrary } from './speech/packagedSpeechLibrary';
 import { GlobalHotkeyService } from './speech/GlobalHotkeyService';
 import { smokeTerminalRuntime, TerminalService } from './terminal/TerminalService';
 import { UpdateService } from './updates/UpdateService';
-import { createProductionUpdateInstallerAdapters, createUpdateInstaller } from './updates/installDownloadedUpdate';
+import { createProductionUpdateInstaller } from './updates/installDownloadedUpdate';
 import { acknowledgeLinuxUpdate, recoverLinuxAppImage } from './updates/linuxAppImageHandoff';
 import { runUpdaterSmoke } from './updates/updaterSmoke';
 import { WindowStateService } from './windowState';
@@ -175,7 +175,9 @@ let monitorShutdown: Promise<void> | null = null;
 const projects = new TargetProjectService(() => connections?.isLocal !== false);
 const files = new FilesystemService(undefined, new DesktopFileActions());
 const git = new GitService(files, undefined, undefined, hostCheckoutOwnership());
-const updateInstaller = createUpdateInstaller(createProductionUpdateInstallerAdapters({
+const updateInstaller = createProductionUpdateInstaller({
+  openPath: (filePath) => shell.openPath(filePath),
+  showItemInFolder: (filePath) => shell.showItemInFolder(filePath),
   isPackaged: app.isPackaged,
   resourcesPath: process.resourcesPath,
   launchArgs: process.argv.slice(1),
@@ -190,17 +192,20 @@ const updateInstaller = createUpdateInstaller(createProductionUpdateInstallerAda
   },
   quit: () => app.quit(),
   warn: (message) => logs.write('warn', 'updates', message),
-}));
+});
 const updates = new UpdateService(path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'PRODVER'), {
   openExternal: (url) => shell.openExternal(url),
-  downloadDir: app.getPath('temp'),
-  reportProgress: (progress) => {
+  downloadDir: path.join(app.getPath('userData'), 'updates'),
+  reportState: (state) => {
     for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) window.webContents.send(ipcChannels.updatesProgress, progress);
+      if (!window.isDestroyed() && !window.webContents.isDestroyed() && isTrustedRendererUrl(window.webContents.getURL(), rendererPolicy)) {
+        window.webContents.send(ipcChannels.updatesState, state);
+      }
     }
   },
-  assertInstallAvailable: () => updateInstaller.assertAvailable(),
-  launchInstaller: (filePath, version, proof) => updateInstaller.install(filePath, version, proof),
+  resolveAction: updateInstaller.resolveAction,
+  launchInstaller: updateInstaller.install,
+  warn: (error) => logs.write('warn', 'updates', error instanceof Error ? error.message : String(error)),
 });
 const windowState = new WindowStateService(logs);
 const music = new MusicService();
@@ -266,11 +271,13 @@ function reportLaunchError(error: unknown): void {
 }
 
 let shutdownExitReady = false;
+let updateShutdown: Promise<unknown> | undefined;
 const shutdown = new ShutdownCoordinator({
   onBeforeDispose: () => {
     // The desktop coordinator stays the sole exit owner. Fence the core now,
     // before terminal teardown or any asynchronous host cleanup.
     hostStopping = true;
+    updateShutdown = updates.close();
     monitorShutdown = monitorWatches?.dispose() ?? null;
     core?.shutdownCore();
     rememberWindowPlacement(dispatcher.activeHandle(), windowState);
@@ -281,6 +288,7 @@ const shutdown = new ShutdownCoordinator({
   disposeAsync: () => [
     connections?.close() ?? Promise.resolve(),
     monitorShutdown ?? Promise.resolve(),
+    updateShutdown ?? Promise.resolve(),
     core?.shutdownCore() ?? coreStartup?.then((created) => created.shutdownCore()) ?? Promise.resolve({ status: 'settled' as const }),
     speech.dispose(),
     hotkey.dispose(),
@@ -304,20 +312,17 @@ const shutdown = new ShutdownCoordinator({
 function wireSmoke(window: BrowserWindow): void {
   window.webContents.once('did-finish-load', () => {
     void (async () => {
-      const updaterSmokeDmg = process.env.FATE_UI_UPDATER_SMOKE;
-      if (updaterSmokeDmg) {
-        await runUpdaterSmoke({
-          error: (line) => console.error(line),
-          exit: (code) => app.exit(code),
-        });
-        return;
-      }
       await runProductionSmoke({
         speech,
         music,
         settings,
         smokeTerminalRuntime,
         smokeRenderer: async () => {
+          await runUpdaterSmoke(
+            () => window.webContents.executeJavaScript('window.piDesktop.getUpdateState()'),
+            () => window.webContents.executeJavaScript('window.piDesktop.installUpdate()'),
+          );
+          if (app.isPackaged && (process.platform !== 'linux' || process.getuid?.() !== 0)) updateInstaller.resolveAction();
           await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
             const deadline = Date.now() + 10000;
             let readySince = null;
@@ -600,6 +605,11 @@ app.whenReady().then(async () => {
   if (hostStopping) return;
   windows.installMenu();
   const initialWindow = windows.createWindow({ initial: true });
+  if (app.isPackaged && process.env.PI_DESKTOP_SMOKE !== '1') {
+    void settings.load().then((saved) => updates.setChannel(saved.betaUpdates)).catch((error: unknown) => {
+      logs.write('warn', 'updates', error instanceof Error ? error.message : String(error));
+    });
+  }
   let initialRendererReady = false;
   let initialWindowShown = false;
   const confirmUpdateStartup = () => {

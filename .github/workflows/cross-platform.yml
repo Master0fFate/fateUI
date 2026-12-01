@@ -56,7 +56,6 @@ jobs:
     timeout-minutes: 60
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      FATE_UPDATE_PUBLIC_KEY: ${{ vars.FATE_UPDATE_PUBLIC_KEY }}
       NODE_OPTIONS: --max-old-space-size=4096
       PI_DESKTOP_SPEECH_STREAM_SMOKE: ${{ github.event_name == 'workflow_dispatch' && inputs.parakeet_stream_smoke && '1' || '0' }}
       PACKAGED_SMOKE_TIMEOUT_MS: ${{ github.event_name == 'workflow_dispatch' && inputs.parakeet_stream_smoke && '600000' || '120000' }}
@@ -135,26 +134,55 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $version = node -p "require('./package.json').version"
           $executableName = node -p "require('./package.json').build.executableName"
-          $installer = (Resolve-Path "artifacts/Fate-UI-$version-Windows-${{ matrix.arch }}.exe").Path
-          $installDirectory = Join-Path $env:RUNNER_TEMP 'fate-ui-installed'
+          $installer = (Resolve-Path "artifacts/Fate-UI-$version-Windows-${{ matrix.arch }}-Setup.exe").Path
+          $scratch = Join-Path $env:RUNNER_TEMP "fate-installer-$([guid]::NewGuid().ToString('N'))"
+          $installDirectory = Join-Path $scratch 'fate-ui-installed'
+          $previousDirectory = Join-Path $scratch 'fate-ui-previous'
+          $rollbackDirectory = Join-Path $scratch 'fate-ui-rollback;test'
+          $previousExe = Join-Path $previousDirectory "$executableName.exe"
+          $previousMarker = 'previous Fate UI executable sentinel'
           $uninstaller = Join-Path $installDirectory "Uninstall $executableName.exe"
+          $installKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fate-UI-SideBySide-$version-${{ matrix.arch }}"
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "Fate UI $version (${{ matrix.arch }}).lnk"
           $environmentKey = 'HKCU:\Environment'
           $pathProperty = Get-ItemProperty -Path $environmentKey -Name Path -ErrorAction SilentlyContinue
           $hadUserPath = $null -ne $pathProperty
           $originalUserPath = if ($hadUserPath) { [string]$pathProperty.Path } else { $null }
           $sentinelPath = "$installDirectory-tools"
-          $seededUserPath = @($originalUserPath, $sentinelPath) | Where-Object { -not [string]::IsNullOrEmpty($_) }
-          Set-ItemProperty -Path $environmentKey -Name Path -Value ($seededUserPath -join ';')
+          $seededUserPath = @($originalUserPath, $previousDirectory, $sentinelPath) | Where-Object { -not [string]::IsNullOrEmpty($_) }
           function Assert-UserPathEntry([string]$entry, [bool]$present) {
             $current = [string](Get-ItemProperty -Path $environmentKey -Name Path -ErrorAction Stop).Path
             $found = ($current -split ';') -contains $entry
             if ($found -ne $present) { throw "Expected PATH entry '$entry' presence to be $present, received '$current'." }
           }
           try {
+            $null = New-Item -ItemType Directory -Path $scratch
+            $null = New-Item -ItemType Directory -Path $previousDirectory
+            [IO.File]::WriteAllText($previousExe, $previousMarker)
+            Set-ItemProperty -Path $environmentKey -Name Path -Value ($seededUserPath -join ';')
+            $userPathBeforeInstall = [string](Get-ItemProperty -Path $environmentKey -Name Path).Path
+            $failureCases = @(
+              @{ directory = $previousDirectory; exitCode = 1 }
+              @{ directory = $rollbackDirectory; exitCode = 3 }
+            )
+            foreach ($failureCase in $failureCases) {
+              $destination = $failureCase.directory
+              $failedInstall = Start-Process -FilePath $installer -ArgumentList '/S', "/D=$destination" -Wait -PassThru
+              if ($failedInstall.ExitCode -ne $failureCase.exitCode) { throw "NSIS at '$destination' exited with $($failedInstall.ExitCode), expected $($failureCase.exitCode)." }
+              if ([IO.File]::ReadAllText($previousExe) -cne $previousMarker) { throw 'NSIS changed the previous installation.' }
+              if ([string](Get-ItemProperty -Path $environmentKey -Name Path).Path -cne $userPathBeforeInstall) { throw 'Failed Setup changed the user PATH.' }
+              if ((Test-Path -LiteralPath $rollbackDirectory) -or (Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut)) {
+                throw 'Failed Setup left a new installation or registration behind.'
+              }
+            }
             $install = Start-Process -FilePath $installer -ArgumentList '/S', "/D=$installDirectory" -Wait -PassThru
             if ($install.ExitCode -ne 0) { throw "NSIS installer exited with code $($install.ExitCode)." }
+            Assert-UserPathEntry $previousDirectory $true
             Assert-UserPathEntry $sentinelPath $true
             Assert-UserPathEntry $installDirectory $true
+            if ((Get-ItemProperty -LiteralPath $installKey -Name InstallLocation).InstallLocation -ne $installDirectory) { throw 'Setup registered the wrong folder.' }
+            if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw 'The versioned Start menu shortcut was not created.' }
+            if ([IO.File]::ReadAllText($previousExe) -cne $previousMarker) { throw 'Successful Setup changed the previous installation.' }
             $executable = Join-Path $installDirectory "$executableName.exe"
             $launcher = Join-Path $installDirectory 'fate.cmd'
             if (-not (Test-Path -Path $executable -PathType Leaf)) { throw "Installed executable was not found at $executable." }
@@ -162,10 +190,6 @@ jobs:
             if (-not (Test-Path -Path $launcher -PathType Leaf)) { throw "Installed CLI launcher was not found at $launcher." }
             $bundledYtDlp = Join-Path $installDirectory 'resources\yt-dlp.exe'
             if (-not (Test-Path -Path $bundledYtDlp -PathType Leaf)) { throw "Installed bundled yt-dlp was not found at $bundledYtDlp." }
-            if ($env:FATE_UPDATE_PUBLIC_KEY) {
-              node scripts/release-artifacts.mjs verify-embedded-key --asar (Join-Path $installDirectory 'resources\app.asar')
-              if ($LASTEXITCODE -ne 0) { throw 'Installed update public key verification failed.' }
-            }
             $installedVersionFile = Join-Path $installDirectory 'resources\PRODVER'
             if (-not (Test-Path -Path $installedVersionFile -PathType Leaf)) { throw "Installed PRODVER was not found at $installedVersionFile." }
             $installedVersion = [System.IO.File]::ReadAllText($installedVersionFile)
@@ -186,19 +210,24 @@ jobs:
                 do {
                   $currentUserPath = [string](Get-ItemProperty -Path $environmentKey -Name Path -ErrorAction Stop).Path
                   $installStillOnPath = ($currentUserPath -split ';') -contains $installDirectory
-                  $installStillPresent = Test-Path -Path $installDirectory
-                  if (-not $installStillOnPath -and -not $installStillPresent) { break }
+                  $installStillPresent = Test-Path -LiteralPath $installDirectory
+                  $installStillRegistered = (Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut)
+                  if (-not $installStillOnPath -and -not $installStillPresent -and -not $installStillRegistered) { break }
                   if ([DateTime]::UtcNow -ge $uninstallDeadline) {
-                    throw "NSIS uninstall did not finish within 90 seconds. Directory present: $installStillPresent; PATH entry present: $installStillOnPath."
+                    throw "NSIS uninstall did not finish within 90 seconds. Directory present: $installStillPresent; PATH entry present: $installStillOnPath; registered: $installStillRegistered."
                   }
                   Start-Sleep -Milliseconds 500
                 } while ($true)
               }
+              Assert-UserPathEntry $previousDirectory $true
               Assert-UserPathEntry $sentinelPath $true
               Assert-UserPathEntry $installDirectory $false
+              if ((Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut)) { throw 'Uninstall left its version registered.' }
+              if ([IO.File]::ReadAllText($previousExe) -cne $previousMarker) { throw 'Uninstall changed the previous installation.' }
             } finally {
               if ($hadUserPath) { Set-ItemProperty -Path $environmentKey -Name Path -Value $originalUserPath }
               else { Remove-ItemProperty -Path $environmentKey -Name Path -ErrorAction SilentlyContinue }
+              if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
             }
           }
       - name: Mount and smoke macOS DMG
@@ -221,7 +250,6 @@ jobs:
           dmg_app=$(find "$mount_point" -maxdepth 1 -type d -name '*.app' -print -quit)
           test -n "$dmg_app"
           test -x "$dmg_app/Contents/MacOS/fate-ui"
-          if [ -n "$FATE_UPDATE_PUBLIC_KEY" ]; then node scripts/release-artifacts.mjs verify-embedded-key --asar "$dmg_app/Contents/Resources/app.asar"; fi
           for attempt in 1 2 3; do
             if node scripts/smoke-executable.mjs "$dmg_app/Contents/MacOS/fate-ui"; then break; fi
             if [ "$attempt" -eq 3 ]; then exit 1; fi
@@ -262,7 +290,6 @@ jobs:
           sudo installer -pkg "$pkg" -target /
           pkgutil --pkg-info dev.pi.desktop
           test -x "$installed_app/Contents/MacOS/fate-ui"
-          if [ -n "$FATE_UPDATE_PUBLIC_KEY" ]; then node scripts/release-artifacts.mjs verify-embedded-key --asar "$installed_app/Contents/Resources/app.asar"; fi
           test "$(cat "$installed_app/Contents/Resources/PRODVER")" = "$version"
           if [ ! -L "$installed_launcher" ]; then
             ls -ld "$installed_launcher" || true
@@ -305,27 +332,9 @@ jobs:
           trap 'sudo apt-get purge -y "$package_name" >/dev/null 2>&1 || true' EXIT
           sudo apt-get install -y "./$deb"
           test -x '/opt/Fate UI/fate-ui'
-          if [ -n "$FATE_UPDATE_PUBLIC_KEY" ]; then
-            node scripts/release-artifacts.mjs verify-embedded-key --asar '/opt/Fate UI/resources/app.asar'
-            appimage="artifacts/Fate-UI-$version-Linux-${{ matrix.arch }}.AppImage"
-            chmod +x "$appimage"
-            (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract 'resources/app.asar' >/dev/null)
-            node scripts/release-artifacts.mjs verify-embedded-key --asar "$RUNNER_TEMP/squashfs-root/resources/app.asar"
-          fi
           test "$(cat '/opt/Fate UI/resources/PRODVER')" = "$version"
           test -x /usr/bin/fate
           xvfb-run -a node scripts/smoke-executable.mjs /usr/bin/fate "$GITHUB_WORKSPACE"
-      - name: Record verified update public key fingerprint
-        if: env.FATE_UPDATE_PUBLIC_KEY != ''
-        shell: bash
-        run: node scripts/release-artifacts.mjs key-fingerprint > "update-key-${{ matrix.platform }}-${{ matrix.arch }}.txt"
-      - name: Upload verified update public key fingerprint
-        if: env.FATE_UPDATE_PUBLIC_KEY != ''
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: update-key-${{ matrix.platform }}-${{ matrix.arch }}
-          path: update-key-${{ matrix.platform }}-${{ matrix.arch }}.txt
-          if-no-files-found: error
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: fate-ui-${{ matrix.platform }}-${{ matrix.arch }}
@@ -421,28 +430,9 @@ jobs:
           (cd artifacts && sha256sum -c SHA256SUMS)
           test "$(find artifacts -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 8
           test "$(find artifacts -mindepth 1 -maxdepth 1 | wc -l)" -eq 8
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          pattern: update-key-*
-          path: update-keys
-          merge-multiple: true
-      - name: Sign update manifest
-        env:
-          FATE_UPDATE_PRIVATE_KEY: ${{ secrets.FATE_UPDATE_PRIVATE_KEY }}
-          FATE_UPDATE_PUBLIC_KEY: ${{ vars.FATE_UPDATE_PUBLIC_KEY }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          fingerprint="$(node scripts/release-artifacts.mjs key-fingerprint)"
-          for target in win32-x64 darwin-arm64 darwin-x64 linux-x64; do
-            test "$(< "update-keys/update-key-$target.txt")" = "$fingerprint"
-          done
-          node scripts/release-artifacts.mjs manifest --source artifacts
-          node scripts/release-artifacts.mjs verify-manifest --source artifacts
       - name: Publish verified artifacts
         env:
           GH_TOKEN: ${{ github.token }}
-          FATE_UPDATE_PUBLIC_KEY: ${{ vars.FATE_UPDATE_PUBLIC_KEY }}
         shell: bash
         run: |
           set -euo pipefail
@@ -486,7 +476,6 @@ jobs:
           mkdir "$RUNNER_TEMP/downloaded-assets"
           gh release download "$tag" --dir "$RUNNER_TEMP/downloaded-assets"
           while IFS= read -r asset; do cmp "artifacts/$asset" "$RUNNER_TEMP/downloaded-assets/$asset"; done < "$RUNNER_TEMP/local-assets"
-          node scripts/release-artifacts.mjs verify-manifest --source "$RUNNER_TEMP/downloaded-assets"
           (cd "$RUNNER_TEMP/downloaded-assets" && sha256sum -c SHA256SUMS)
 
           gh release edit "$tag" --draft=false --title "$release_title" --notes-file "$notes" "$latest_flag" "${release_type[@]}"
@@ -568,30 +557,9 @@ jobs:
           (cd artifacts && sha256sum -c SHA256SUMS)
           test "$(find artifacts -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 8
           test "$(find artifacts -mindepth 1 -maxdepth 1 | wc -l)" -eq 8
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          pattern: update-key-*
-          path: update-keys
-          merge-multiple: true
-          run-id: ${{ inputs.promote_run_id }}
-          github-token: ${{ github.token }}
-      - name: Sign update manifest
-        env:
-          FATE_UPDATE_PRIVATE_KEY: ${{ secrets.FATE_UPDATE_PRIVATE_KEY }}
-          FATE_UPDATE_PUBLIC_KEY: ${{ vars.FATE_UPDATE_PUBLIC_KEY }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          fingerprint="$(node scripts/release-artifacts.mjs key-fingerprint)"
-          for target in win32-x64 darwin-arm64 darwin-x64 linux-x64; do
-            test "$(< "update-keys/update-key-$target.txt")" = "$fingerprint"
-          done
-          node scripts/release-artifacts.mjs manifest --source artifacts
-          node scripts/release-artifacts.mjs verify-manifest --source artifacts
       - name: Publish promoted artifacts
         env:
           GH_TOKEN: ${{ github.token }}
-          FATE_UPDATE_PUBLIC_KEY: ${{ vars.FATE_UPDATE_PUBLIC_KEY }}
         shell: bash
         run: |
           set -euo pipefail
@@ -635,7 +603,6 @@ jobs:
           mkdir "$RUNNER_TEMP/downloaded-assets"
           gh release download "$tag" --dir "$RUNNER_TEMP/downloaded-assets"
           while IFS= read -r asset; do cmp "artifacts/$asset" "$RUNNER_TEMP/downloaded-assets/$asset"; done < "$RUNNER_TEMP/local-assets"
-          node scripts/release-artifacts.mjs verify-manifest --source "$RUNNER_TEMP/downloaded-assets"
           (cd "$RUNNER_TEMP/downloaded-assets" && sha256sum -c SHA256SUMS)
 
           gh release edit "$tag" --draft=false --title "$release_title" --notes-file "$notes" "$latest_flag" "${release_type[@]}"
