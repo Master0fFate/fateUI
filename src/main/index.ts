@@ -63,6 +63,9 @@ import { canParkOnDesktopTray, createDesktopTray } from './windows/desktopTray';
 import { appCommandSchema, ipcChannels } from '../shared/contracts/ipc';
 import { browserEventBatchSchema } from '../shared/contracts/browser';
 
+if (process.platform === 'win32' && (process.env.FATE_E2E_SOFTWARE_RENDERING === '1' || process.env.PI_DESKTOP_SMOKE === '1')) {
+  app.disableHardwareAcceleration();
+}
 
 protocol.registerSchemesAsPrivileged([{
   scheme: LOCAL_PAGE_SCHEME,

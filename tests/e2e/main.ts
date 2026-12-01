@@ -36,6 +36,8 @@ import { agentHostFixture } from './AgentExecutionFixture';
 import { AgentsService } from '../../src/main/agents/AgentsService';
 import { AgentRepository } from '../../src/main/agents/AgentRepository';
 
+if (process.platform === 'win32') app.disableHardwareAcceleration();
+
 protocol.registerSchemesAsPrivileged([{
   scheme: LOCAL_PAGE_SCHEME,
   privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },

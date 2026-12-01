@@ -8,6 +8,7 @@ if (process.platform === 'win32') {
   mkdirSync(privateTemp, { recursive: true });
   process.env.TEMP = privateTemp;
   process.env.TMP = privateTemp;
+  process.env.FATE_E2E_SOFTWARE_RENDERING = '1';
 }
 
 export default defineConfig({
