@@ -50,6 +50,11 @@ export interface SettingsHostOptions {
   readonly prepareImage?: SkinImagePreparer;
 }
 
+async function readSettingsFile(filePath: string): Promise<AppSettings> {
+  const value: unknown = JSON.parse(await fs.readFile(filePath, 'utf8'));
+  return appSettingsSchema.parse(value);
+}
+
 export class SettingsService {
   private settings: AppSettings = defaults;
   private loaded = false;
@@ -70,8 +75,7 @@ export class SettingsService {
     if (this.loaded) return this.get();
     this.loaded = true;
     try {
-      const value: unknown = JSON.parse(await fs.readFile(this.filePath(), 'utf8'));
-      this.settings = appSettingsSchema.parse(value);
+      this.settings = await readSettingsFile(this.filePath());
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         await this.migrateLegacy();
@@ -99,6 +103,16 @@ export class SettingsService {
 
   get(): AppSettings {
     return { ...this.settings };
+  }
+
+  async readStartupElevationPreference(): Promise<boolean> {
+    try {
+      return (await readSettingsFile(this.filePath())).computerUseElevated;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false;
+    }
+    const legacyPath = this.legacySettingsPath();
+    return legacyPath ? readSettingsFile(legacyPath).then((settings) => settings.computerUseElevated, () => false) : false;
   }
 
   async loadThemes(project: ProjectState | null = null): Promise<ThemeDefinition[]> {
@@ -220,13 +234,17 @@ export class SettingsService {
     }
   }
 
-  private async migrateLegacy(): Promise<void> {
+  private legacySettingsPath(): string | undefined {
     const legacyPath = this.host.legacySettingsPath?.();
+    if (legacyPath && path.normalize(legacyPath) !== path.normalize(this.filePath())) return legacyPath;
+    return undefined;
+  }
+
+  private async migrateLegacy(): Promise<void> {
+    const legacyPath = this.legacySettingsPath();
     if (!legacyPath) return;
-    if (path.normalize(legacyPath) === path.normalize(this.filePath())) return;
     try {
-      const value: unknown = JSON.parse(await fs.readFile(legacyPath, 'utf8'));
-      this.settings = appSettingsSchema.parse(value);
+      this.settings = await readSettingsFile(legacyPath);
       await this.persist(this.settings);
       this.logs.write('info', 'settings', 'Application settings migrated to ~/.pi/fateGUI.');
     } catch (error) {

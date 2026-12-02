@@ -365,7 +365,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
         return { projectPath: handle.root, principalId: identity.principalId };
       },
     });
-    const recovered = await recovery.recover();
+    const recovered = await recovery.recover({ verifySavedTeams: paths.profileKind !== 'desktop' || statePersistence !== 'legacy-json' });
     recoveryGate = recovery;
     if (!recovered.admissionsAllowed) logs.write('warn', 'recovery', recovered.notice ?? 'Uncertain lifecycle records need review before new admissions.');
     const stopRecovery = runtime.scopedEvents.subscribe((event) => {

@@ -32,7 +32,7 @@ import { GoogleAccount } from './google/GoogleAccount';
 import { MEDIA_SCHEME, MusicService, PublicHttpsProxy } from './music/MusicService';
 import { BrowserRuntimeBridge } from './pi/BrowserRuntimeBridge';
 import { ComputerUseService } from './computer/ComputerUseService';
-import { isElevated, relaunchElevated } from './computer/elevation';
+import { isElevated, relaunchElevated, takeWindowsElevationParentPid, waitForWindowsElevationParent } from './computer/elevation';
 import type { PiRuntimeService } from './pi/PiRuntimeService';
 import { DesktopMonitorWatches } from './pi/DesktopMonitorWatches';
 import { resolveGitHubWatch } from './pi/monitorSources';
@@ -84,6 +84,9 @@ const developmentUrl = process.env.VITE_DEV_SERVER_URL;
 // This selects one IPC route per command; it never creates a second Pi runtime.
 const useCoreIpcAdapter = process.env.FATE_DESKTOP_CORE_ADAPTER !== '0';
 
+const elevationParentPid = takeWindowsElevationParentPid();
+if (elevationParentPid !== null && isElevated()) await waitForWindowsElevationParent(elevationParentPid);
+
 let initialProjectPath: string | null = null;
 let initialLaunchError: unknown = null;
 try {
@@ -119,7 +122,7 @@ configurePackagedSpeechLibrary({
 });
 
 const logs = new AppLogService();
-const recovery = new RecoverySnapshotService(RecoverySnapshotService.defaultFilePath(instanceProfile.slot));
+let recovery: RecoverySnapshotService | undefined;
 const settings = createDesktopSettingsService(logs);
 const crashTelemetry = new CrashTelemetryService(
   path.join(process.env.FATE_GUI_DATA_DIR ? path.resolve(process.env.FATE_GUI_DATA_DIR) : path.join(os.homedir(), '.pi', 'fateGUI'), 'crash-reports'),
@@ -299,7 +302,7 @@ const shutdown = new ShutdownCoordinator({
     remoteOutcomes?.flush() ?? Promise.resolve(),
     browserHost ? browserHost.reset() : Promise.resolve(),
   ],
-  onClean: () => core ? recovery.markClean() : undefined,
+  onClean: () => recovery?.markClean(),
   onError: (error) => logs.write('warn', 'app', `Application shutdown failed: ${error instanceof Error ? error.message : String(error)}`),
   onExit: (status) => {
     if (status === 'incomplete') logs.write('error', 'app', 'Shutdown incomplete; recovery status is uncertain.');
@@ -389,6 +392,16 @@ if (instanceProfile.mode === 'single' && instancePrimaryApp) {
 
 app.whenReady().then(async () => {
   if (!instancePrimaryApp) return;
+  let cancelledWindowsElevation = false;
+  if (process.platform === 'win32' && elevationParentPid === null && await settings.readStartupElevationPreference() && !isElevated()) {
+    if (hostStopping || await relaunchElevated({
+      projectPath: dispatcher.getPendingProjectPath(),
+      connectionProfile: pendingConnectionProfile,
+      newInstance: newInstanceRequested,
+    })) return;
+    cancelledWindowsElevation = true;
+  }
+  if (hostStopping) return;
   let confirmUpdateRecovery: (() => void) | null = null;
   try {
     confirmUpdateRecovery = await recoverLinuxAppImage(process.env.APPIMAGE, process.execPath, process.resourcesPath, app.isPackaged, process.argv.slice(1));
@@ -473,8 +486,12 @@ app.whenReady().then(async () => {
     google,
     googleDesktopTargetGeneration: () => connections?.localTargetGeneration ?? null,
   });
-  const [started] = await Promise.all([coreStartup, windowState.load(), recovery.load()]);
+  const [started] = await Promise.all([coreStartup, windowState.load()]);
   core = started;
+  if (!hostStopping && started.statePersistence === 'native-durable') {
+    recovery = new RecoverySnapshotService(RecoverySnapshotService.defaultFilePath(instanceProfile.slot));
+    await recovery.load();
+  }
   if (hostStopping) { core.shutdownCore(); return; }
   runtime = core.runtime.asRouter();
   terminal = new TerminalService(files, runtime, settings, logs);
@@ -550,11 +567,13 @@ app.whenReady().then(async () => {
     })
   ));
   if (settings.get().computerUseElevated) {
-    if (!isElevated()) {
+    if (isElevated()) {
+      void computerUse.setEnabled(true);
+    } else if (process.platform !== 'win32') {
       if (await relaunchElevated()) return;
       await settings.set({ ...settings.get(), computerUseElevated: false });
-    } else {
-      void computerUse.setEnabled(true);
+    } else if (cancelledWindowsElevation) {
+      await settings.set({ ...settings.get(), computerUseElevated: false });
     }
   }
   if (hostStopping) return;
@@ -583,7 +602,7 @@ app.whenReady().then(async () => {
   }, current, signal));
   desktopRuntime.setMonitorWorkspacePins((root) => desktopWatches.hasActiveWork(root));
   desktopRuntime.subscribeMonitorTargetInvalidation((root, sessionId) => desktopWatches.clear(root, sessionId));
-  const mainCommands = registerIpc({ runtime, ...(useCoreIpcAdapter ? { core } : { monitorCore: core }), connections, ...(connectionEditor ? { connectionEditor } : {}), projects, files, git, settings, learning: core.learning, ...(core.savedAgents ? { agents: core.savedAgents } : {}), google, terminal, logs, music, computerUse, speech, hotkey, updates, recovery, browser: browserHost, attestations: core.attestations, checkpoints: new CheckpointRestoreService(core.attestations, core.checkpoints), newWindow: () => windows.createWindow(), rendererPolicy, monitorWatches: desktopWatches });
+  const mainCommands = registerIpc({ runtime, ...(useCoreIpcAdapter ? { core } : { monitorCore: core }), connections, ...(connectionEditor ? { connectionEditor } : {}), projects, files, git, settings, learning: core.learning, ...(core.savedAgents ? { agents: core.savedAgents } : {}), google, terminal, logs, music, computerUse, speech, hotkey, updates, ...(recovery ? { recovery } : {}), browser: browserHost, attestations: core.attestations, checkpoints: new CheckpointRestoreService(core.attestations, core.checkpoints), newWindow: () => windows.createWindow(), rendererPolicy, monitorWatches: desktopWatches });
   // Refresh every models.dev-managed provider's model list once per Fate GUI
   // start. Runs beside startup, never blocking it; offline keeps the cache.
   // A saved remote target never starts local scheduled work or an automatic provider refresh.

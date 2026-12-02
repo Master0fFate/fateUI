@@ -259,7 +259,7 @@ export class RecoveryCoordinator {
     if (this.unhealthy) throw new Error(`STORAGE_UNAVAILABLE: ${this.unhealthy}`);
   }
 
-  async recover(): Promise<RecoveryResult> {
+  async recover({ verifySavedTeams = true }: { verifySavedTeams?: boolean } = {}): Promise<RecoveryResult> {
     const saved = await this.repository.read();
     const records: RecoveredLifecycle[] = [];
     // Older transitions are kept for history; only the latest per execution
@@ -304,7 +304,10 @@ export class RecoveryCoordinator {
     await Promise.all(Array.from({ length: Math.min(8, latestRecords.length) }, async () => {
       while (next < latestRecords.length) {
         const index = next++;
-        reconciled[index] = await this.reconcile(latestRecords[index]!, sources, childHealthCache);
+        const record = latestRecords[index]!;
+        reconciled[index] = !verifySavedTeams && (record.reference.teamId || record.reference.worktree)
+          ? { record, status: 'unknown', reason: 'Saved Team work is retained as history and was not verified at startup.' }
+          : await this.reconcile(record, sources, childHealthCache);
       }
     }));
     for (const [index, record] of latestRecords.entries()) {
