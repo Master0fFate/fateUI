@@ -8,10 +8,14 @@ ${UnStrStr}
 
 !define /math FATE_PATH_LIMIT ${NSIS_MAX_STRLEN} - 3
 
-!macro FateReadUserPath
+!macro FateReadPath
   StrCpy $0 ""
   IntOp $2 ${NSIS_MAX_STRLEN} * 2
-  System::Call 'advapi32::RegGetValueW(p 0x80000001, w "Environment", w "Path", i 0x10000006, *i .r1, w .r0, *i r2) i.r3'
+  ${If} $FateMachineScope == 1
+    System::Call 'advapi32::RegGetValueW(p 0x80000002, w "SYSTEM\CurrentControlSet\Control\Session Manager\Environment", w "Path", i 0x10000006, *i .r1, w .r0, *i r2) i.r3'
+  ${Else}
+    System::Call 'advapi32::RegGetValueW(p 0x80000001, w "Environment", w "Path", i 0x10000006, *i .r1, w .r0, *i r2) i.r3'
+  ${EndIf}
   ${If} $3 == 2
     StrCpy $0 ""
     StrCpy $1 2
@@ -23,9 +27,15 @@ ${UnStrStr}
   ${EndIf}
 !macroend
 
-!macro FateWriteUserPath
+!macro FateWritePath
   ClearErrors
-  ${If} $1 == 1
+  ${If} $FateMachineScope == 1
+    ${If} $1 == 1
+      WriteRegStr HKLM "SYSTEM\CurrentControlSet\Control\Session Manager\Environment" "Path" "$0"
+    ${Else}
+      WriteRegExpandStr HKLM "SYSTEM\CurrentControlSet\Control\Session Manager\Environment" "Path" "$0"
+    ${EndIf}
+  ${ElseIf} $1 == 1
     WriteRegStr HKCU "Environment" "Path" "$0"
   ${Else}
     WriteRegExpandStr HKCU "Environment" "Path" "$0"

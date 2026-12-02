@@ -4,8 +4,8 @@ export const updateActions = {
   'open-installer': {
     label: 'Open installer',
     reopenLabel: 'Open installer again',
-    ready: 'Open the Windows setup wizard and follow its prompts to install the new version separately.',
-    handedOff: 'Windows was asked to open the setup wizard. Follow its prompts to install the new version.',
+    ready: 'Open Windows Setup, then quit Fate UI so Setup can upgrade your installation.',
+    handedOff: 'Windows was asked to open Setup. Quit Fate UI, then follow the prompts to upgrade your installation.',
   },
   'open-dmg': {
     label: 'Open disk image',

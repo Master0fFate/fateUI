@@ -120,23 +120,37 @@ jobs:
           retention-days: 7
       - name: Stage public artifacts only
         run: node scripts/release-artifacts.mjs stage --source release --output artifacts --platform ${{ matrix.platform }} --arch ${{ matrix.arch }}
-      - name: Install and smoke Windows installer
+      - name: Install, upgrade, and smoke Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $version = node -p "require('./package.json').version"
           $executableName = node -p "require('./package.json').build.executableName"
-          $installer = (Resolve-Path "artifacts/Fate-UI-$version-Windows-${{ matrix.arch }}-Setup.exe").Path
+          $arch = '${{ matrix.arch }}'
+          $installer = (Resolve-Path "artifacts/Fate-UI-$version-Windows-$arch.exe").Path
+          $compatibilityInstaller = (Resolve-Path "artifacts/Fate-UI-$version-Windows-$arch-Setup.exe").Path
+          if ((Get-FileHash -LiteralPath $installer).Hash -cne (Get-FileHash -LiteralPath $compatibilityInstaller).Hash) {
+            throw 'The Windows updater compatibility installer differs from the canonical installer.'
+          }
           $scratch = Join-Path $env:RUNNER_TEMP "fate-installer-$([guid]::NewGuid().ToString('N'))"
           $installDirectory = Join-Path $scratch 'fate-ui-installed'
           $previousDirectory = Join-Path $scratch 'fate-ui-previous'
           $rollbackDirectory = Join-Path $scratch 'fate-ui-rollback;test'
           $previousExe = Join-Path $previousDirectory "$executableName.exe"
-          $previousMarker = 'previous Fate UI executable sentinel'
+          $previousMarker = 'unregistered Fate UI executable sentinel'
+          $executable = Join-Path $installDirectory "$executableName.exe"
           $uninstaller = Join-Path $installDirectory "Uninstall $executableName.exe"
-          $installKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fate-UI-SideBySide-$version-${{ matrix.arch }}"
-          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "Fate UI $version (${{ matrix.arch }}).lnk"
+          $installedVersionFile = Join-Path $installDirectory 'resources\PRODVER'
+          $legacyVersion = '0.0.1'
+          $installKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fate-UI-$arch"
+          $legacyKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fate-UI-SideBySide-$legacyVersion-$arch"
+          $programs = [Environment]::GetFolderPath('Programs')
+          $shortcut = Join-Path $programs "Fate UI ($arch).lnk"
+          $legacyShortcut = Join-Path $programs "Fate UI $legacyVersion ($arch).lnk"
+          $profileSentinel = Join-Path $env:FATE_GUI_DATA_DIR "upgrade-smoke-$([guid]::NewGuid().ToString('N')).txt"
+          $profileMarker = 'existing Fate UI profile data'
+          $legacyExecutable = 'registered older Fate UI executable sentinel'
           $environmentKey = 'HKCU:\Environment'
           $pathProperty = Get-ItemProperty -Path $environmentKey -Name Path -ErrorAction SilentlyContinue
           $hadUserPath = $null -ne $pathProperty
@@ -148,9 +162,33 @@ jobs:
             $found = ($current -split ';') -contains $entry
             if ($found -ne $present) { throw "Expected PATH entry '$entry' presence to be $present, received '$current'." }
           }
+          function Assert-ProfileData {
+            if ([IO.File]::ReadAllText($profileSentinel) -cne $profileMarker) { throw 'Setup changed existing profile data.' }
+          }
+          function Assert-Registration([string]$key, [string]$registeredVersion, [string]$directory = $installDirectory) {
+            $registration = Get-ItemProperty -LiteralPath $key -ErrorAction Stop
+            if ($registration.InstallLocation -ne $directory -or $registration.DisplayVersion -cne $registeredVersion) {
+              throw "Setup registered the wrong folder or version under '$key'."
+            }
+          }
+          function Invoke-SmokeUninstall([string]$directory, [string]$workerDirectory) {
+            $uninstallWorker = Join-Path $workerDirectory 'fate-uninstall-worker.exe'
+            Copy-Item -LiteralPath (Join-Path $directory "Uninstall $executableName.exe") -Destination $uninstallWorker
+            $uninstall = Start-Process -FilePath $uninstallWorker -ArgumentList '/S', "_?=$directory" -Wait -PassThru
+            if ($uninstall.ExitCode -ne 0) {
+              $reasons = @{ 4 = 'setup or uninstall already running'; 5 = 'registration mismatch'; 6 = 'unsafe directory'; 7 = 'executable still in use or inaccessible'; 8 = 'installation directory could not be removed' }
+              throw "NSIS uninstall failed with code $($uninstall.ExitCode): $($reasons[$uninstall.ExitCode])."
+            }
+            if (Test-Path -LiteralPath $directory) { throw 'Uninstall left its installation directory.' }
+          }
+          if (@($installKey, $legacyKey, $shortcut, $legacyShortcut) | Where-Object { Test-Path -LiteralPath $_ }) {
+            throw 'A Fate UI smoke registration or shortcut already exists on the runner.'
+          }
           try {
             $null = New-Item -ItemType Directory -Path $scratch
             $null = New-Item -ItemType Directory -Path $previousDirectory
+            [IO.Directory]::CreateDirectory($env:FATE_GUI_DATA_DIR) | Out-Null
+            [IO.File]::WriteAllText($profileSentinel, $profileMarker)
             [IO.File]::WriteAllText($previousExe, $previousMarker)
             Set-ItemProperty -Path $environmentKey -Name Path -Value ($seededUserPath -join ';')
             $userPathBeforeInstall = [string](Get-ItemProperty -Path $environmentKey -Name Path).Path
@@ -173,17 +211,60 @@ jobs:
             Assert-UserPathEntry $previousDirectory $true
             Assert-UserPathEntry $sentinelPath $true
             Assert-UserPathEntry $installDirectory $true
-            if ((Get-ItemProperty -LiteralPath $installKey -Name InstallLocation).InstallLocation -ne $installDirectory) { throw 'Setup registered the wrong folder.' }
-            if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw 'The versioned Start menu shortcut was not created.' }
-            if ([IO.File]::ReadAllText($previousExe) -cne $previousMarker) { throw 'Successful Setup changed the previous installation.' }
-            $executable = Join-Path $installDirectory "$executableName.exe"
+            Assert-Registration $installKey $version
+            if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw 'The Start menu shortcut was not created.' }
+            if ([IO.File]::ReadAllText($installedVersionFile) -cne $version) { throw 'Clean Setup installed the wrong version.' }
+            Rename-Item -LiteralPath $installKey -NewName (Split-Path -Leaf $legacyKey)
+            Set-ItemProperty -LiteralPath $legacyKey -Name DisplayVersion -Value $legacyVersion
+            Set-ItemProperty -LiteralPath $legacyKey -Name DisplayName -Value "Fate UI $legacyVersion ($arch)"
+            Move-Item -LiteralPath $shortcut -Destination $legacyShortcut
+            [IO.File]::WriteAllText($installedVersionFile, $legacyVersion)
+            [IO.File]::WriteAllText($executable, $legacyExecutable)
+            $legacyUserPath = [string](Get-ItemProperty -Path $environmentKey -Name Path).Path
+            $beforeUpgrade = @(Get-ChildItem -LiteralPath $scratch -Force -Name)
+            $lock = [IO.File]::Open($legacyShortcut, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+            try {
+              $failedUpgrade = Start-Process -FilePath $compatibilityInstaller -ArgumentList '/S' -Wait -PassThru
+            } finally {
+              $lock.Dispose()
+            }
+            if ($failedUpgrade.ExitCode -ne 1) { throw "Upgrade with a locked previous shortcut exited with $($failedUpgrade.ExitCode), expected 1." }
+            Assert-Registration $legacyKey $legacyVersion
+            if ((Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut) -or -not (Test-Path -LiteralPath $legacyShortcut -PathType Leaf)) {
+              throw 'A failed upgrade changed the previous registration or shortcut.'
+            }
+            if ([IO.File]::ReadAllText($executable) -cne $legacyExecutable -or [IO.File]::ReadAllText($installedVersionFile) -cne $legacyVersion) {
+              throw 'A failed upgrade changed the previous application files.'
+            }
+            if ([string](Get-ItemProperty -Path $environmentKey -Name Path).Path -cne $legacyUserPath) { throw 'A failed upgrade changed the user PATH.' }
+            if (Compare-Object $beforeUpgrade @(Get-ChildItem -LiteralPath $scratch -Force -Name)) { throw 'A failed upgrade left staging files behind.' }
+            Assert-ProfileData
+            $lock = [IO.File]::Open($executable, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+            try {
+              $upgrade = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru
+              Start-Sleep -Milliseconds 800
+            } finally {
+              $lock.Dispose()
+            }
+            $upgrade.WaitForExit()
+            if ($upgrade.ExitCode -ne 0) { throw "NSIS upgrade exited with code $($upgrade.ExitCode)." }
+            Assert-Registration $installKey $version
+            if ((Test-Path -LiteralPath $legacyKey) -or (Test-Path -LiteralPath $legacyShortcut) -or -not (Test-Path -LiteralPath $shortcut -PathType Leaf)) {
+              throw 'Setup did not replace the previous registration and shortcut.'
+            }
+            if (Compare-Object $beforeUpgrade @(Get-ChildItem -LiteralPath $scratch -Force -Name)) { throw 'A successful upgrade left another installation folder behind.' }
+            Assert-UserPathEntry $previousDirectory $true
+            Assert-UserPathEntry $sentinelPath $true
+            Assert-UserPathEntry $installDirectory $true
+            if ([string](Get-ItemProperty -Path $environmentKey -Name Path).Path -cne $legacyUserPath) { throw 'An upgrade in the same folder changed the user PATH.' }
+            if ([IO.File]::ReadAllText($previousExe) -cne $previousMarker) { throw 'Setup changed the unregistered installation.' }
+            Assert-ProfileData
             $launcher = Join-Path $installDirectory 'fate.cmd'
             if (-not (Test-Path -Path $executable -PathType Leaf)) { throw "Installed executable was not found at $executable." }
             if (-not (Test-Path -Path $uninstaller -PathType Leaf)) { throw "Installed uninstaller was not found at $uninstaller." }
             if (-not (Test-Path -Path $launcher -PathType Leaf)) { throw "Installed CLI launcher was not found at $launcher." }
             $bundledYtDlp = Join-Path $installDirectory 'resources\yt-dlp.exe'
             if (-not (Test-Path -Path $bundledYtDlp -PathType Leaf)) { throw "Installed bundled yt-dlp was not found at $bundledYtDlp." }
-            $installedVersionFile = Join-Path $installDirectory 'resources\PRODVER'
             if (-not (Test-Path -Path $installedVersionFile -PathType Leaf)) { throw "Installed PRODVER was not found at $installedVersionFile." }
             $installedVersion = [System.IO.File]::ReadAllText($installedVersionFile)
             if ($installedVersion -cne $version) { throw "Installed PRODVER '$installedVersion' does not match '$version'." }
@@ -196,25 +277,105 @@ jobs:
             }
           } finally {
             try {
+              if ((Test-Path -LiteralPath $legacyKey) -and -not (Test-Path -LiteralPath $installKey)) {
+                Assert-Registration $legacyKey $legacyVersion
+                Rename-Item -LiteralPath $legacyKey -NewName (Split-Path -Leaf $installKey)
+                if (Test-Path -LiteralPath $legacyShortcut) { Move-Item -LiteralPath $legacyShortcut -Destination $shortcut }
+              }
               if (Test-Path -Path $uninstaller -PathType Leaf) {
-                $uninstallWorker = Join-Path $scratch 'fate-uninstall-worker.exe'
-                Copy-Item -LiteralPath $uninstaller -Destination $uninstallWorker
-                $uninstall = Start-Process -FilePath $uninstallWorker -ArgumentList '/S', "_?=$installDirectory" -Wait -PassThru
-                if ($uninstall.ExitCode -ne 0) {
-                  $reasons = @{ 4 = 'setup or uninstall already running'; 5 = 'registration mismatch'; 6 = 'unsafe directory'; 7 = 'executable still in use or inaccessible'; 8 = 'installation directory could not be removed' }
-                  throw "NSIS uninstall failed with code $($uninstall.ExitCode): $($reasons[$uninstall.ExitCode])."
-                }
-                if (Test-Path -LiteralPath $installDirectory) { throw 'Uninstall left its installation directory.' }
+                Invoke-SmokeUninstall $installDirectory $scratch
               }
               Assert-UserPathEntry $previousDirectory $true
               Assert-UserPathEntry $sentinelPath $true
               Assert-UserPathEntry $installDirectory $false
-              if ((Test-Path -LiteralPath $installKey) -or (Test-Path -LiteralPath $shortcut)) { throw 'Uninstall left its version registered.' }
-              if ([IO.File]::ReadAllText($previousExe) -cne $previousMarker) { throw 'Uninstall changed the previous installation.' }
+              if (@($installKey, $legacyKey, $shortcut, $legacyShortcut) | Where-Object { Test-Path -LiteralPath $_ }) { throw 'Uninstall left a registration or shortcut behind.' }
+              if ([IO.File]::ReadAllText($previousExe) -cne $previousMarker) { throw 'Uninstall changed the unregistered installation.' }
+              Assert-ProfileData
             } finally {
               if ($hadUserPath) { Set-ItemProperty -Path $environmentKey -Name Path -Value $originalUserPath }
               else { Remove-ItemProperty -Path $environmentKey -Name Path -ErrorAction SilentlyContinue }
+              if (Test-Path -LiteralPath $profileSentinel) { Remove-Item -LiteralPath $profileSentinel }
               if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
+            }
+          }
+
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { return }
+          $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+          $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+          if (-not [Environment]::Is64BitProcess -or -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            throw 'The hosted all-users upgrade smoke requires a 64-bit administrator process.'
+          }
+          $machinePrograms = [Environment]::GetFolderPath('CommonPrograms')
+          $programFiles = [Environment]::GetFolderPath('ProgramFiles')
+          foreach ($directory in @($machinePrograms, $programFiles, $env:RUNNER_TEMP)) {
+            if (-not [IO.Path]::IsPathFullyQualified($directory) -or ((Get-Item -LiteralPath $directory -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              throw 'The hosted all-users fixture requires ordinary, absolute parent folders.'
+            }
+          }
+          $machineDirectory = Join-Path $programFiles 'fate-ui'
+          $machineBackup = "$machineDirectory.fate-upgrade-backup"
+          $machineVersion = '2.5.1'
+          $machineGuid = '90b2658c-cc32-5aef-8f35-ab4744d6bde7'
+          $machineDataKey = "HKLM:\Software\$machineGuid"
+          $machineLegacyKey = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$machineGuid"
+          $machineInstallKey = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fate-UI-$arch"
+          $machineLegacyShortcut = Join-Path $machinePrograms 'Fate UI.lnk'
+          $machineShortcut = Join-Path $machinePrograms "Fate UI ($arch).lnk"
+          $machineExe = Join-Path $machineDirectory "$executableName.exe"
+          $machineUninstaller = Join-Path $machineDirectory "Uninstall $executableName.exe"
+          $machineVersionFile = Join-Path $machineDirectory 'resources\PRODVER'
+          $machineFixturePaths = @($machineDirectory, $machineBackup, $machineDataKey, $machineLegacyKey, $machineInstallKey, $machineLegacyShortcut, $machineShortcut)
+          if ($machineFixturePaths | Where-Object { Test-Path -LiteralPath $_ }) {
+            throw 'A Fate UI all-users fixture path already exists on the runner.'
+          }
+          $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          $null = New-Item -ItemType Directory -Path $scratch
+          try {
+            $null = New-Item -ItemType Directory -Path (Join-Path $machineDirectory 'resources')
+            foreach ($file in @($machineExe, $machineUninstaller, (Join-Path $machineDirectory 'fate.cmd'), (Join-Path $machineDirectory 'resources\app.asar'))) {
+              [IO.File]::WriteAllText($file, $legacyExecutable)
+            }
+            [IO.File]::WriteAllText($machineVersionFile, $machineVersion)
+            $null = New-Item -Path $machineDataKey
+            $null = New-ItemProperty -LiteralPath $machineDataKey -Name InstallLocation -Value $machineDirectory -PropertyType String
+            $null = New-ItemProperty -LiteralPath $machineDataKey -Name FateCliPath -Value '0' -PropertyType String
+            $null = New-Item -Path $machineLegacyKey
+            $null = New-ItemProperty -LiteralPath $machineLegacyKey -Name DisplayVersion -Value $machineVersion -PropertyType String
+            $null = New-ItemProperty -LiteralPath $machineLegacyKey -Name DisplayName -Value "Fate UI $machineVersion" -PropertyType String
+            $null = New-ItemProperty -LiteralPath $machineLegacyKey -Name UninstallString -Value ('"{0}" /allusers' -f $machineUninstaller) -PropertyType String
+            $shell = New-Object -ComObject WScript.Shell
+            $link = $shell.CreateShortcut($machineLegacyShortcut)
+            $link.TargetPath = $machineExe
+            $link.Save()
+            $upgrade = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+            if ($upgrade.ExitCode -ne 0) { throw "All-users upgrade exited with code $($upgrade.ExitCode)." }
+            Assert-Registration $machineInstallKey $version $machineDirectory
+            if (@($machineDataKey, $machineLegacyKey, $machineLegacyShortcut, $machineBackup, $installKey, $shortcut) | Where-Object { Test-Path -LiteralPath $_ }) {
+              throw 'The all-users upgrade left an old registration, copy, or shortcut behind.'
+            }
+            if ([IO.File]::ReadAllText($machineVersionFile) -cne $version -or -not (Test-Path -LiteralPath $machineShortcut -PathType Leaf)) {
+              throw 'The all-users upgrade did not replace the previous payload and shortcut.'
+            }
+            Invoke-SmokeUninstall $machineDirectory $scratch
+            if ($machineFixturePaths | Where-Object { Test-Path -LiteralPath $_ }) { throw 'All-users uninstall left a fixture artifact behind.' }
+          } finally {
+            foreach ($file in @($machineLegacyShortcut, $machineShortcut)) {
+              if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
+            }
+            foreach ($key in @($machineDataKey, $machineLegacyKey, $machineInstallKey)) {
+              if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Recurse -Force }
+            }
+            foreach ($directory in @($machineBackup, $machineDirectory, $scratch)) {
+              if (-not (Test-Path -LiteralPath $directory)) { continue }
+              $owned = Get-Item -LiteralPath $directory -Force
+              if ($owned.FullName -ne $directory -or ($owned.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Unexpected all-users fixture path '$directory'."
+              }
+              Remove-Item -LiteralPath $directory -Recurse -Force
+            }
+            if ([Environment]::GetEnvironmentVariable('Path', 'Machine') -cne $machinePath -or [Environment]::GetEnvironmentVariable('Path', 'User') -cne $userPath) {
+              throw 'All-users upgrade or uninstall changed PATH.'
             }
           }
       - name: Mount and smoke macOS DMG
@@ -415,8 +576,9 @@ jobs:
           set -euo pipefail
           node scripts/release-artifacts.mjs checksums --source artifacts
           (cd artifacts && sha256sum -c SHA256SUMS)
-          test "$(find artifacts -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 8
-          test "$(find artifacts -mindepth 1 -maxdepth 1 | wc -l)" -eq 8
+          asset_count="$(wc -l < artifacts/SHA256SUMS)"
+          test "$(find artifacts -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq "$((asset_count + 1))"
+          test "$(find artifacts -mindepth 1 -maxdepth 1 | wc -l)" -eq "$((asset_count + 1))"
       - name: Publish verified artifacts
         env:
           GH_TOKEN: ${{ github.token }}
@@ -542,8 +704,9 @@ jobs:
           set -euo pipefail
           node scripts/release-artifacts.mjs checksums --source artifacts
           (cd artifacts && sha256sum -c SHA256SUMS)
-          test "$(find artifacts -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 8
-          test "$(find artifacts -mindepth 1 -maxdepth 1 | wc -l)" -eq 8
+          asset_count="$(wc -l < artifacts/SHA256SUMS)"
+          test "$(find artifacts -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq "$((asset_count + 1))"
+          test "$(find artifacts -mindepth 1 -maxdepth 1 | wc -l)" -eq "$((asset_count + 1))"
       - name: Publish promoted artifacts
         env:
           GH_TOKEN: ${{ github.token }}

@@ -45,7 +45,7 @@ export const updateMessages = {
 } as const;
 
 const handoffMessages: Record<UpdateAction, string> = {
-  'open-installer': 'Windows was asked to open the setup wizard. Follow its prompts to install the new version separately; the existing installation is not removed.',
+  'open-installer': 'Windows was asked to open Setup. Quit Fate UI, then follow the prompts to upgrade your installation.',
   'open-dmg': 'macOS was asked to open the disk image. In Finder, copy Fate UI to a different folder or use Keep Both, then quit this version before opening the new one. Do not select Replace if you want to keep this installation.',
   'restart-appimage': 'The update helper is ready. Fate UI will close so it can apply the update and try to reopen the app.',
   'show-appimage': 'The downloaded AppImage was revealed. Move it to a folder you own without overwriting the old version, then quit Fate UI before launching it.',
@@ -65,7 +65,7 @@ type ConfirmInstall = (version: string, action: UpdateAction) => Promise<boolean
 export function platformAssetName(version: string, platform = process.platform, arch = process.arch): string {
   const normalized = requireNormalizedReleaseVersion(version);
   if (!['x64', 'arm64'].includes(arch)) throw new Error(updateMessages.unavailable);
-  if (platform === 'win32') return `Fate-UI-${normalized}-Windows-${arch}-Setup.exe`;
+  if (platform === 'win32') return `Fate-UI-${normalized}-Windows-${arch}.exe`;
   if (platform === 'darwin') return `Fate-UI-${normalized}-macOS-${arch}.dmg`;
   if (platform === 'linux') return `Fate-UI-${normalized}-Linux-${arch}.AppImage`;
   throw new Error(updateMessages.unavailable);

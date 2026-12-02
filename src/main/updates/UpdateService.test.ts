@@ -66,13 +66,17 @@ describe('version and release matching', () => {
     expect(compare('1.0.0+local', '1.0.0+remote')).toBe(0);
   });
 
-  it('builds exact update paths and rules out the older Windows installer', () => {
-    expect(releaseDownloadUrl('V1.2.0 - ../../name', 'win32', 'x64')).toBe(`https://github.com/Master0fFate/fateUI/releases/download/v${stable}/Fate-UI-${stable}-Windows-x64-Setup.exe`);
+  it('builds exact update paths and only offers the canonical Windows installer', () => {
+    expect(releaseDownloadUrl('V1.2.0 - ../../name', 'win32', 'x64')).toBe(`https://github.com/Master0fFate/fateUI/releases/download/v${stable}/Fate-UI-${stable}-Windows-x64.exe`);
     expect(platformAssetName(stable, 'darwin', 'arm64')).toBe(`Fate-UI-${stable}-macOS-arm64.dmg`);
+    expect(platformAssetName(stable, 'darwin', 'x64')).toBe(`Fate-UI-${stable}-macOS-x64.dmg`);
     expect(platformAssetName(stable, 'linux', 'x64')).toBe(`Fate-UI-${stable}-Linux-x64.AppImage`);
     expect(publishedReleaseHasAssets(metadata(stable), stable, assetName(stable), false)).toBe(true);
     expect(publishedReleaseHasAssets(metadata(stable, { draft: true }), stable, assetName(stable), false)).toBe(false);
-    expect(publishedReleaseHasAssets(metadata(stable, { assets: [{ name: `Fate-UI-${stable}-Windows-x64.exe`, state: 'uploaded', size: 10 }] }), stable, assetName(stable), false)).toBe(false);
+    expect(publishedReleaseHasAssets(metadata(stable, { assets: [
+      { name: `Fate-UI-${stable}-Windows-x64-Setup.exe`, state: 'uploaded', size: bytes.length },
+      { name: 'SHA256SUMS', state: 'uploaded', size: 120 },
+    ] }), stable, assetName(stable), false)).toBe(false);
   });
 
   it('accepts GNU checksum lines and refuses ambiguous checksums', () => {
@@ -102,7 +106,7 @@ describe('main-owned update flow', () => {
     expect(consent).toHaveBeenCalledOnce();
     expect(f.launchInstaller).toHaveBeenCalledOnce();
     const [download, version, checksum] = f.launchInstaller.mock.calls[0]!;
-    expect(download).toMatch(/-Setup\.exe$/u);
+    expect(path.basename(download)).toBe(assetName(stable));
     expect(await readFile(download)).toEqual(bytes);
     expect([version, checksum]).toEqual([stable, digest]);
     await f.updates.openDownload();

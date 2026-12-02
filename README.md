@@ -156,7 +156,7 @@ Get installers and `SHA256SUMS` from the [latest release](https://github.com/Mas
 
 | Platform | Architecture | Installer |
 | :-- | :-- | :-- |
-| Windows | x64 | `-Setup.exe` |
+| Windows | x64 | `.exe` |
 | macOS | Apple Silicon · Intel | `.dmg` or `.pkg` |
 | Linux | x64 | `.AppImage` or `.deb` |
 

@@ -208,7 +208,7 @@
     "win": {
       "target": "nsis",
       "icon": "build/icon.ico",
-      "artifactName": "Fate-UI-${version}-Windows-${arch}-Setup.${ext}",
+      "artifactName": "Fate-UI-${version}-Windows-${arch}.${ext}",
       "extraFiles": [
         {
           "from": "build/cli/fate.cmd",

@@ -1,9 +1,11 @@
 !include MUI2.nsh
 !include x64.nsh
 !include nsDialogs.nsh
+!include UAC.nsh
+!include WordFunc.nsh
 
 !ifndef ZIP_COMPRESSION
-  !error "The side-by-side installer requires one embedded ZIP payload."
+  !error "The installer requires one embedded ZIP payload."
 !endif
 !ifdef APP_64
   !define FATE_ARCH "x64"
@@ -24,12 +26,17 @@
 !define FATE_TITLE "${PRODUCT_NAME} ${VERSION} (${FATE_ARCH})"
 !define FATE_EXE "${PRODUCT_FILENAME}.exe"
 !define FATE_UNINSTALLER "Uninstall ${PRODUCT_FILENAME}.exe"
-!define FATE_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Fate-UI-SideBySide-${VERSION}-${FATE_ARCH}"
-!define FATE_SHORTCUT "$SMPROGRAMS\${FATE_TITLE}.lnk"
+!define FATE_UNINSTALL_ROOT "Software\Microsoft\Windows\CurrentVersion\Uninstall"
+!define FATE_INSTALL_PREFIX "Fate-UI-"
+!define FATE_UNINSTALL_KEY "${FATE_UNINSTALL_ROOT}\${FATE_INSTALL_PREFIX}${FATE_ARCH}"
+!define FATE_LEGACY_KEY "${FATE_UNINSTALL_ROOT}\${APP_GUID}"
+!define FATE_SIDE_BY_SIDE_PREFIX "Fate-UI-SideBySide-"
+!define FATE_SHORTCUT "$SMPROGRAMS\${PRODUCT_NAME} (${FATE_ARCH}).lnk"
+!define FATE_DEFAULT_DIR "$LocalAppData\Programs\${PRODUCT_NAME}"
 
 Name "${FATE_TITLE}"
 RequestExecutionLevel user
-InstallDir "$LocalAppData\Programs\Fate UI ${VERSION}-${FATE_ARCH}"
+InstallDir "${FATE_DEFAULT_DIR}"
 
 Var FateAddToPath
 Var FatePathCheckbox
@@ -39,14 +46,36 @@ Var FatePromoted
 Var FateRegistered
 Var FateShortcutCreated
 Var FateError
+Var FateMachineScope
+Var FatePreviousKey
+Var FatePreviousDirectory
+Var FatePreviousVersion
+Var FatePreviousSize
+Var FatePreviousCli
+Var FatePreviousShortcut
+Var FateBackup
+Var FateShortcutMoved
+Var FateRequestedDirectory
+Var FateMutexHeld
+Var FateLockScope
+
+!macro FateAcquireMutex
+  ${If} $FateMachineScope == 1
+    System::Call 'kernel32::CreateMutexW(p 0, i 1, w "Global\${APP_GUID}-SideBySide") p.r1 ?e'
+  ${Else}
+    System::Call 'kernel32::CreateMutexW(p 0, i 1, w "${APP_GUID}-SideBySide") p.r1 ?e'
+  ${EndIf}
+  Pop $0
+!macroend
 
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "This installs ${FATE_TITLE} for your Windows account. Existing Fate UI installations and shortcuts will not be removed.$\r$\n$\r$\nYou can keep your current version open while Setup runs."
+!define MUI_WELCOMEPAGE_TEXT "Setup installs ${FATE_TITLE}. If Fate UI is already installed, Setup upgrades it in the same folder.$\r$\n$\r$\nSave your work and quit Fate UI before continuing."
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_PRE FateSkipUpgradePage
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom FatePathPage FatePathPageLeave
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TEXT "Close any running Fate UI windows, then open ${FATE_TITLE} from the Start menu. Your previous version is still installed."
+!define MUI_FINISHPAGE_TEXT "Open Fate UI from the Start menu."
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -62,8 +91,14 @@ Section "Install" FateInstallSection
   ${EndIf}
   StrCpy $INSTDIR "$0"
   System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i.r0'
-  StrCmp $0 -1 +2
-    Goto failed
+  ${If} $FatePreviousDirectory == ""
+    StrCmp $0 -1 +2
+      Goto failed
+  ${Else}
+    StrCmp $INSTDIR $FatePreviousDirectory 0 failed
+    IntOp $0 $0 & 0x410
+    StrCmp $0 16 0 failed
+  ${EndIf}
   ${GetParent} "$INSTDIR" $FateParent
   StrCmp $FateParent "" failed
   StrCpy $0 "$FateParent"
@@ -83,12 +118,21 @@ Section "Install" FateInstallSection
     ${EndIf}
   ${Loop}
 
-  StrCpy $FateError "This version of Fate UI already has an Installed apps entry or Start menu shortcut. Uninstall that version before reinstalling it."
-  ClearErrors
-  EnumRegValue $0 HKCU "${FATE_UNINSTALL_KEY}" 0
-  IfErrors +2
-    Goto failed
-  IfFileExists "${FATE_SHORTCUT}" failed
+  StrCpy $FateError "Setup found a conflicting Fate UI registration or Start menu shortcut in this Windows account."
+  ${If} $FatePreviousKey != "${FATE_UNINSTALL_KEY}"
+    ClearErrors
+    EnumRegValue $0 SHCTX "${FATE_UNINSTALL_KEY}" 0
+    IfErrors +2
+      Goto failed
+    IfFileExists "${FATE_SHORTCUT}" failed
+  ${EndIf}
+
+  ${If} $FatePreviousDirectory != ""
+    StrCpy $FateError "Setup found a previous upgrade backup at $INSTDIR.fate-upgrade-backup. Close Fate UI and recover that backup before retrying Setup."
+    System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR.fate-upgrade-backup") i.r0'
+    StrCmp $0 -1 +2
+      Goto failed
+  ${EndIf}
 
   StrCpy $FateError "Setup could not write the new installation folder. Check its permissions and available disk space."
   ClearErrors
@@ -135,35 +179,87 @@ Section "Install" FateInstallSection
   WriteUninstaller "$FateStage\${FATE_UNINSTALLER}"
   IfErrors failed
 
-  StrCpy $FateError "Setup could not move the new files into the selected folder. Choose a new folder and try again."
+  ${If} $FatePreviousDirectory != ""
+    StrCpy $FateError "Close Fate UI, then run Setup again. Setup could not open the existing executable for upgrade."
+    Call FateWaitForPreviousExe
+    IfErrors failed
+    StrCpy $FateError "Setup could not verify the registered Fate UI installation at $INSTDIR."
+    Call FateVerifyPreviousFiles
+    IfErrors failed
+    StrCpy $FateError "Setup could not move the previous installation into its temporary backup. Close Fate UI and try again."
+    System::Call 'kernel32::MoveFileW(w "$INSTDIR", w "$INSTDIR.fate-upgrade-backup") i.r0'
+    StrCmp $0 0 failed
+    StrCpy $FateBackup "$INSTDIR.fate-upgrade-backup"
+  ${EndIf}
+
+  StrCpy $FateError "Setup could not move the new files into the installation folder."
   System::Call 'kernel32::MoveFileW(w "$FateStage", w "$INSTDIR") i.r0'
   StrCmp $0 0 failed
-  StrCpy $FateStage ""
   StrCpy $FatePromoted 1
 
-  StrCpy $FateError "Setup could not register the new version for your Windows account."
+  StrCpy $FateError "Setup could not register the new version."
   StrCpy $FateRegistered 1
   ClearErrors
-  WriteRegStr HKCU "${FATE_UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${FATE_UNINSTALL_KEY}" "DisplayName" "${FATE_TITLE}"
-  WriteRegStr HKCU "${FATE_UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${FATE_UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\${FATE_EXE},0"
-  WriteRegStr HKCU "${FATE_UNINSTALL_KEY}" "UninstallString" '$\"$INSTDIR\${FATE_UNINSTALLER}$\"'
-  WriteRegStr HKCU "${FATE_UNINSTALL_KEY}" "QuietUninstallString" '$\"$INSTDIR\${FATE_UNINSTALLER}$\" /S'
-  WriteRegDWORD HKCU "${FATE_UNINSTALL_KEY}" "NoModify" 1
-  WriteRegDWORD HKCU "${FATE_UNINSTALL_KEY}" "NoRepair" 1
-  WriteRegDWORD HKCU "${FATE_UNINSTALL_KEY}" "EstimatedSize" ${FATE_PACKAGE_SIZE}
+  ${If} $FatePreviousKey != "${FATE_UNINSTALL_KEY}"
+    WriteRegStr SHCTX "${FATE_UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
+    WriteRegStr SHCTX "${FATE_UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\${FATE_EXE},0"
+    WriteRegStr SHCTX "${FATE_UNINSTALL_KEY}" "UninstallString" '$\"$INSTDIR\${FATE_UNINSTALLER}$\"'
+    WriteRegStr SHCTX "${FATE_UNINSTALL_KEY}" "QuietUninstallString" '$\"$INSTDIR\${FATE_UNINSTALLER}$\" /S'
+    WriteRegDWORD SHCTX "${FATE_UNINSTALL_KEY}" "NoModify" 1
+    WriteRegDWORD SHCTX "${FATE_UNINSTALL_KEY}" "NoRepair" 1
+    ${If} $FatePreviousCli == 1
+      WriteRegDWORD SHCTX "${FATE_UNINSTALL_KEY}" "FateCliPath" 1
+    ${EndIf}
+  ${EndIf}
+  WriteRegStr SHCTX "${FATE_UNINSTALL_KEY}" "DisplayName" "${FATE_TITLE}"
+  WriteRegStr SHCTX "${FATE_UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegDWORD SHCTX "${FATE_UNINSTALL_KEY}" "EstimatedSize" ${FATE_PACKAGE_SIZE}
   IfErrors failed
-  SetOutPath "$INSTDIR"
-  CreateShortCut "${FATE_SHORTCUT}" "$INSTDIR\${FATE_EXE}"
-  IfErrors failed
-  StrCpy $FateShortcutCreated 1
+  ${IfNot} ${FileExists} "${FATE_SHORTCUT}"
+    SetOutPath "$INSTDIR"
+    CreateShortCut "${FATE_SHORTCUT}" "$INSTDIR\${FATE_EXE}"
+    IfErrors failed
+    StrCpy $FateShortcutCreated 1
+  ${EndIf}
 
-  ${If} $FateAddToPath == 1
+  ${If} $FatePreviousKey != ""
+  ${AndIf} $FatePreviousKey != "${FATE_UNINSTALL_KEY}"
+    StrCpy $FateError "Setup could not retire the previous Fate UI registration."
+    ${If} $FatePreviousShortcut != ""
+    ${AndIf} ${FileExists} "$FatePreviousShortcut"
+      System::Call 'kernel32::GetFileAttributesW(w "$FatePreviousShortcut") i.r0'
+      IntOp $0 $0 & 0x410
+      StrCmp $0 0 0 failed
+      System::Call 'kernel32::MoveFileW(w "$FatePreviousShortcut", w "$FatePreviousShortcut.fate-upgrade-backup") i.r0'
+      StrCmp $0 0 failed
+      StrCpy $FateShortcutMoved 1
+    ${EndIf}
+    ClearErrors
+    DeleteRegKey SHCTX "$FatePreviousKey"
+    IfErrors failed
+    ${If} $FatePreviousKey == "${FATE_LEGACY_KEY}"
+      DeleteRegKey SHCTX "Software\${APP_GUID}"
+    ${EndIf}
+  ${EndIf}
+
+  ${If} $FatePreviousDirectory == ""
+  ${AndIf} $FateAddToPath == 1
     StrCpy $FateError "Setup could not add the new folder to your PATH without changing existing entries. Retry with the PATH option unchecked."
     SetErrorLevel 3
     Call FateAddUserPath
     IfErrors failed
+  ${EndIf}
+  ${If} $FateShortcutMoved == 1
+    Delete "$FatePreviousShortcut.fate-upgrade-backup"
+  ${EndIf}
+  ${If} $FateBackup != ""
+    SetOutPath "$TEMP"
+    ClearErrors
+    RMDir /r "$FateBackup"
+    ${If} ${Errors}
+      DetailPrint "The upgrade is installed. Setup could not fully remove the previous files at $FateBackup."
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Fate UI was upgraded. Close any running Fate UI windows, then remove the remaining backup at $FateBackup." /SD IDOK
+    ${EndIf}
   ${EndIf}
   SetErrorLevel 0
   Goto done
@@ -174,10 +270,32 @@ Section "Install" FateInstallSection
       Delete "${FATE_SHORTCUT}"
     ${EndIf}
     ${If} $FateRegistered == 1
-      DeleteRegKey HKCU "${FATE_UNINSTALL_KEY}"
+      ${If} $FatePreviousKey == "${FATE_UNINSTALL_KEY}"
+        WriteRegStr SHCTX "${FATE_UNINSTALL_KEY}" "DisplayVersion" "$FatePreviousVersion"
+        WriteRegStr SHCTX "${FATE_UNINSTALL_KEY}" "DisplayName" "${PRODUCT_NAME} $FatePreviousVersion (${FATE_ARCH})"
+        WriteRegDWORD SHCTX "${FATE_UNINSTALL_KEY}" "EstimatedSize" $FatePreviousSize
+      ${Else}
+        DeleteRegKey SHCTX "${FATE_UNINSTALL_KEY}"
+      ${EndIf}
+    ${EndIf}
+    ${If} $FateShortcutMoved == 1
+      System::Call 'kernel32::MoveFileW(w "$FatePreviousShortcut.fate-upgrade-backup", w "$FatePreviousShortcut") i.r0'
+      ${If} $0 == 0
+        StrCpy $FateError "$FateError$\r$\nSetup could not restore the previous Start menu shortcut."
+      ${EndIf}
     ${EndIf}
     ${If} $FatePromoted == 1
-      RMDir /r "$INSTDIR"
+      System::Call 'kernel32::MoveFileW(w "$INSTDIR", w "$FateStage") i.r0'
+      ${If} $0 == 0
+      ${AndIf} $FateBackup == ""
+        RMDir /r "$INSTDIR"
+      ${EndIf}
+    ${EndIf}
+    ${If} $FateBackup != ""
+      System::Call 'kernel32::MoveFileW(w "$FateBackup", w "$INSTDIR") i.r0'
+      ${If} $0 == 0
+        StrCpy $FateError "$FateError$\r$\nThe previous files are at $FateBackup. Close Fate UI and restore that folder before retrying Setup."
+      ${EndIf}
     ${EndIf}
     ${If} $FateStage != ""
       RMDir /r "$FateStage"
@@ -204,6 +322,12 @@ Function .onInit
       Quit
     ${EndIf}
   !endif
+  ${If} ${RunningX64}
+    SetRegView 64
+  ${EndIf}
+  StrCpy $FateRequestedDirectory $INSTDIR
+  Call FateFindPreviousInstall
+
   StrCpy $FateAddToPath 1
   ${GetParameters} $R0
   ${GetOptions} $R0 "/NOCLI" $R1
@@ -211,26 +335,453 @@ Function .onInit
     StrCpy $FateAddToPath 0
   ${EndIf}
   SectionSetSize ${FateInstallSection} ${FATE_PACKAGE_SIZE}
-  System::Call 'kernel32::CreateMutexW(p 0, i 1, w "${APP_GUID}-SideBySide") p.r1 ?e'
-  Pop $0
+  !insertmacro FateAcquireMutex
   ${If} $1 == 0
   ${OrIf} $0 == 183
     MessageBox MB_OK|MB_ICONSTOP "Another Fate UI setup or uninstall is already running." /SD IDOK
     SetErrorLevel 1
     Quit
   ${EndIf}
+  StrCpy $FateMutexHeld 1
+  StrCpy $FateLockScope $FateMachineScope
+  Call FateFindPreviousInstall
+  ${If} $FateLockScope != $FateMachineScope
+    MessageBox MB_OK|MB_ICONSTOP "The existing Fate UI installation changed while Setup started. Run Setup again." /SD IDOK
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
 FunctionEnd
 
+Function FateSkipUpgradePage
+  ${If} $FatePreviousDirectory != ""
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function FateFindPreviousInstall
+  SetShellVarContext current
+  StrCpy $FatePreviousKey ""
+  StrCpy $FatePreviousDirectory ""
+  StrCpy $FatePreviousVersion ""
+  StrCpy $FatePreviousSize ""
+  StrCpy $FatePreviousCli ""
+  StrCpy $FatePreviousShortcut ""
+  StrCpy $FateMachineScope 0
+  StrCpy $R7 0
+  Call FateScanRegistrations
+
+  SetShellVarContext all
+  StrCpy $R7 1
+  Call FateScanRegistrations
+  ${If} $FatePreviousDirectory != ""
+    System::Call 'kernel32::GetFileAttributesW(w "$FatePreviousDirectory.fate-upgrade-backup") i.r0'
+    ${If} $0 != -1
+      MessageBox MB_OK|MB_ICONSTOP "Setup found a previous upgrade backup at $FatePreviousDirectory.fate-upgrade-backup. Close Fate UI and recover that backup before retrying Setup." /SD IDOK
+      SetErrorLevel 1
+      Quit
+    ${EndIf}
+  ${EndIf}
+  ${If} $FateMachineScope == 0
+    SetShellVarContext current
+  ${Else}
+    ${IfNot} ${FileExists} "$FatePreviousDirectory\${FATE_EXE}"
+    ${OrIf} $FatePreviousDirectory != "$PROGRAMFILES64\${PRODUCT_FILENAME}"
+      MessageBox MB_OK|MB_ICONSTOP "Setup cannot safely upgrade this all-users installation. Remove it through Installed Apps before installing Fate UI." /SD IDOK
+      SetErrorLevel 1
+      Quit
+    ${EndIf}
+    ${IfNot} ${UAC_IsAdmin}
+      ${If} $FateMutexHeld != 1
+        ${IfNot} ${UAC_IsInnerInstance}
+          !insertmacro UAC_RunElevated
+          ${If} $0 == 0
+          ${AndIf} $1 == 1
+            SetErrorLevel $2
+            Quit
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+      MessageBox MB_OK|MB_ICONSTOP "Administrator permission is required to upgrade the all-users installation of Fate UI." /SD IDOK
+      SetErrorLevel 1
+      Quit
+    ${EndIf}
+  ${EndIf}
+
+  StrCpy $INSTDIR $FateRequestedDirectory
+  ${If} $FatePreviousDirectory != ""
+    ${If} $INSTDIR != "${FATE_DEFAULT_DIR}"
+    ${AndIf} $INSTDIR != $FatePreviousDirectory
+      MessageBox MB_OK|MB_ICONSTOP "Setup upgrades Fate UI in its existing folder. Use $FatePreviousDirectory or omit /D." /SD IDOK
+      SetErrorLevel 1
+      Quit
+    ${EndIf}
+    StrCpy $INSTDIR $FatePreviousDirectory
+  ${EndIf}
+FunctionEnd
+
+Function FateScanRegistrations
+  StrCpy $R0 "${FATE_UNINSTALL_KEY}"
+  Call FateSelectRegistration
+  StrCpy $R0 "${FATE_LEGACY_KEY}"
+  Call FateSelectRegistration
+  StrCpy $R4 0
+  ${Do}
+    ClearErrors
+    EnumRegKey $R5 SHCTX "${FATE_UNINSTALL_ROOT}" $R4
+    ${If} ${Errors}
+    ${OrIf} $R5 == ""
+      ${Break}
+    ${EndIf}
+    IntOp $R4 $R4 + 1
+    ${If} $R5 != "${FATE_INSTALL_PREFIX}${FATE_ARCH}"
+      ${If} $R5 == "${FATE_INSTALL_PREFIX}x64"
+      ${OrIf} $R5 == "${FATE_INSTALL_PREFIX}arm64"
+      ${OrIf} $R5 == "${FATE_INSTALL_PREFIX}ia32"
+        MessageBox MB_OK|MB_ICONSTOP "Setup found a different architecture of Fate UI already installed. Use the installer matching that copy." /SD IDOK
+        SetErrorLevel 1
+        Quit
+      ${EndIf}
+    ${EndIf}
+    StrLen $0 "${FATE_SIDE_BY_SIDE_PREFIX}"
+    StrCpy $1 $R5 $0
+    ${If} $1 == "${FATE_SIDE_BY_SIDE_PREFIX}"
+      StrCpy $R0 "${FATE_UNINSTALL_ROOT}\$R5"
+      Call FateSelectRegistration
+    ${EndIf}
+  ${Loop}
+FunctionEnd
+
+Function FateSelectRegistration
+  ClearErrors
+  EnumRegValue $0 SHCTX "$R0" 0
+  IfErrors done
+  ${If} $FatePreviousKey != ""
+    MessageBox MB_OK|MB_ICONSTOP "Setup found more than one registered Fate UI installation. Remove the extra copies through Installed Apps, then run Setup again." /SD IDOK
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
+
+  StrCpy $FatePreviousKey $R0
+  StrCpy $FateMachineScope $R7
+  ReadRegStr $FatePreviousVersion SHCTX "$R0" "DisplayVersion"
+  ReadRegDWORD $FatePreviousSize SHCTX "$R0" "EstimatedSize"
+  ReadRegDWORD $FatePreviousCli SHCTX "$R0" "FateCliPath"
+  ${If} $R0 == "${FATE_LEGACY_KEY}"
+    ReadRegStr $FatePreviousDirectory SHCTX "Software\${APP_GUID}" "InstallLocation"
+    ${If} $FateMachineScope == 0
+    ${AndIf} $FatePreviousDirectory != "$LocalAppData\Programs\${PRODUCT_FILENAME}"
+      MessageBox MB_OK|MB_ICONSTOP "Setup cannot safely upgrade this older custom installation. Move any personal files out of its app folder, then remove Fate UI through Installed Apps before retrying Setup." /SD IDOK
+      SetErrorLevel 1
+      Quit
+    ${EndIf}
+    ReadRegStr $FatePreviousCli SHCTX "Software\${APP_GUID}" "FateCliPath"
+    StrCpy $FatePreviousShortcut "$SMPROGRAMS\${PRODUCT_NAME}.lnk"
+    ${If} $FateMachineScope == 1
+      StrCpy $1 ' /allusers'
+    ${Else}
+      StrCpy $1 ' /currentuser'
+    ${EndIf}
+  ${Else}
+    ReadRegStr $FatePreviousDirectory SHCTX "$R0" "InstallLocation"
+    StrCpy $1 ""
+  ${EndIf}
+  ReadRegStr $0 SHCTX "$R0" "UninstallString"
+  StrCmp $FatePreviousDirectory "" invalid
+  StrCmp $0 '$\"$FatePreviousDirectory\${FATE_UNINSTALLER}$\"$1' 0 invalid
+
+  ${If} $R0 != "${FATE_LEGACY_KEY}"
+  ${AndIf} $R0 != "${FATE_UNINSTALL_KEY}"
+    StrCmp $R0 "${FATE_UNINSTALL_ROOT}\${FATE_SIDE_BY_SIDE_PREFIX}$FatePreviousVersion-${FATE_ARCH}" 0 invalid
+    StrCpy $FatePreviousShortcut "$SMPROGRAMS\${PRODUCT_NAME} $FatePreviousVersion (${FATE_ARCH}).lnk"
+  ${EndIf}
+
+  StrCpy $0 "$FatePreviousVersion"
+  Call FateVersionCore
+  IfErrors invalid
+  StrCpy $R1 $1
+  StrCpy $R2 $0
+  StrCpy $0 "${VERSION}"
+  Call FateVersionCore
+  IfErrors invalid
+  StrCpy $R3 $1
+  ${VersionCompare} $R2 $0 $1
+  ${If} $1 == 1
+    Goto downgrade
+  ${EndIf}
+  ${If} $1 == 0
+    Call FateComparePrerelease
+    IfErrors downgrade
+  ${EndIf}
+
+  Goto done
+  invalid:
+    MessageBox MB_OK|MB_ICONSTOP "Setup could not verify the registered Fate UI installation. Open Installed Apps to check its version and installation scope." /SD IDOK
+    SetErrorLevel 1
+    Quit
+  downgrade:
+    MessageBox MB_OK|MB_ICONSTOP "Setup cannot replace Fate UI $FatePreviousVersion with ${VERSION}. Use the same version or a newer release." /SD IDOK
+    SetErrorLevel 1
+    Quit
+  done:
+FunctionEnd
+
+Function FateVersionCore
+  StrLen $1 $0
+  ${If} $1 < 5
+  ${OrIf} $1 > 128
+    SetErrors
+    Return
+  ${EndIf}
+  StrCpy $1 0
+  StrCpy $2 0
+  ${Do}
+    StrCpy $3 $0 1 $1
+    ${If} $3 == ""
+    ${OrIf} $3 == "-"
+    ${OrIf} $3 == "+"
+      ${Break}
+    ${EndIf}
+    ${If} $3 == "."
+      IntOp $2 $2 + 1
+    ${Else}
+      ${StrStr} $4 "0123456789" $3
+      ${If} $4 == ""
+        SetErrors
+        Return
+      ${EndIf}
+    ${EndIf}
+    IntOp $1 $1 + 1
+  ${Loop}
+  ${If} $2 != 2
+    SetErrors
+    Return
+  ${EndIf}
+  StrCpy $5 $1
+  ${Do}
+    StrCpy $3 $0 1 $5
+    ${If} $3 == ""
+      ${Break}
+    ${EndIf}
+    ${StrStr} $4 "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.+" $3
+    ${If} $4 == ""
+      SetErrors
+      Return
+    ${EndIf}
+    IntOp $5 $5 + 1
+  ${Loop}
+  StrCpy $5 $0 "" $1
+  StrCpy $0 $0 $1
+  ${StrStr} $4 $0 ".."
+  StrCpy $2 $0 1
+  StrCpy $3 $0 1 -1
+  ${If} $4 != ""
+  ${OrIf} $2 == "."
+  ${OrIf} $3 == "."
+    SetErrors
+    Return
+  ${EndIf}
+  StrCpy $1 ""
+  StrCpy $2 $5 1
+  ${If} $2 == "-"
+    StrCpy $5 $5 "" 1
+    ${StrStr} $3 $5 "+"
+    StrLen $2 $5
+    StrLen $3 $3
+    IntOp $2 $2 - $3
+    StrCpy $1 $5 $2
+    ${If} $1 == ""
+      SetErrors
+      Return
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+FunctionEnd
+
+Function FateComparePrerelease
+  ${If} $R3 == ""
+    Goto accepted
+  ${EndIf}
+  ${If} $R1 == ""
+    Goto rejected
+  ${EndIf}
+  ${Do}
+    ${If} $R1 == ""
+      Goto accepted
+    ${EndIf}
+    ${If} $R3 == ""
+      Goto rejected
+    ${EndIf}
+    StrCpy $6 $R1
+    Call FateShiftVersionIdentifier
+    StrCpy $R1 $6
+    StrCpy $R8 $7
+    StrCpy $R9 $8
+    StrCpy $6 $R3
+    Call FateShiftVersionIdentifier
+    StrCpy $R3 $6
+    ${If} $R9 != $8
+      ${If} $R9 == 1
+        Goto accepted
+      ${EndIf}
+      Goto rejected
+    ${EndIf}
+    ${If} $R9 == 1
+      StrLen $0 $R8
+      StrLen $1 $7
+      ${If} $0 < $1
+        Goto accepted
+      ${EndIf}
+      ${If} $0 > $1
+        Goto rejected
+      ${EndIf}
+    ${EndIf}
+    System::Call 'kernel32::CompareStringOrdinal(w "$R8", i -1, w r7, i -1, i 0) i.r0'
+    ${If} $0 == 1
+      Goto accepted
+    ${EndIf}
+    ${If} $0 != 2
+      Goto rejected
+    ${EndIf}
+  ${Loop}
+  accepted:
+    ClearErrors
+    Return
+  rejected:
+    SetErrors
+FunctionEnd
+
+Function FateShiftVersionIdentifier
+  StrCpy $8 1
+  StrCpy $9 0
+  ${Do}
+    StrCpy $2 $6 1 $9
+    ${If} $2 == ""
+    ${OrIf} $2 == "."
+      ${Break}
+    ${EndIf}
+    ${StrStr} $3 "0123456789" $2
+    ${If} $3 == ""
+      StrCpy $8 0
+    ${EndIf}
+    IntOp $9 $9 + 1
+  ${Loop}
+  StrCpy $7 $6 $9
+  IntOp $9 $9 + 1
+  StrCpy $6 $6 "" $9
+FunctionEnd
+
+Function FateVerifyPreviousFiles
+  Push "$INSTDIR"
+  Call FateCheckTree
+  IfErrors failed
+  IfFileExists "$INSTDIR\${FATE_EXE}" 0 failed
+  IfFileExists "$INSTDIR\${FATE_UNINSTALLER}" 0 failed
+  IfFileExists "$INSTDIR\fate.cmd" 0 failed
+  IfFileExists "$INSTDIR\resources\app.asar" 0 failed
+  ClearErrors
+  FileOpen $0 "$INSTDIR\resources\PRODVER" r
+  IfErrors failed
+  FileRead $0 $1
+  FileClose $0
+  StrCmpS $1 $FatePreviousVersion 0 failed
+  ClearErrors
+  Return
+  failed:
+    SetErrors
+FunctionEnd
+
+!macro FateWaitForExe scope attempts
+Function ${scope}FateWaitForPreviousExe
+  StrCpy $R0 ${attempts}
+  retry:
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\${FATE_EXE}", i 0x40000000, i 0, p 0, i 3, i 0x80, p 0) p.r0 ?e'
+    Pop $1
+    ${If} $0 == -1
+      ${If} $1 != 32
+      ${AndIf} $1 != 33
+        SetErrors
+        Return
+      ${EndIf}
+      IntOp $R0 $R0 - 1
+      ${If} $R0 == 0
+        SetErrors
+        Return
+      ${EndIf}
+      Sleep 250
+      Goto retry
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r0)'
+    ClearErrors
+FunctionEnd
+!macroend
+
+!insertmacro FateWaitForExe "" 40
+!insertmacro FateWaitForExe "un." 20
+
+!macro FateTreeCheck scope
+Function ${scope}FateCheckTree
+  Exch $R0
+  Push $R1
+  Push $R2
+  Push $R3
+  System::Call 'kernel32::GetFileAttributesW(w r10) i.r11'
+  StrCmp $R1 -1 failed
+  IntOp $R2 $R1 & 0x400
+  StrCmp $R2 0 0 failed
+  IntOp $R2 $R1 & 0x10
+  StrCmp $R2 0 passed
+  ClearErrors
+  FindFirst $R1 $R2 "$R0\*"
+  IfErrors failed
+  ${Do}
+    ${If} $R2 != "."
+    ${AndIf} $R2 != ".."
+      StrLen $R3 $R0
+      StrLen $R4 $R2
+      IntOp $R3 $R3 + $R4
+      IntOp $R3 $R3 + 1
+      ${If} $R3 >= ${NSIS_MAX_STRLEN}
+        Goto close_failed
+      ${EndIf}
+      Push "$R0\$R2"
+      Call ${scope}FateCheckTree
+      IfErrors close_failed
+    ${EndIf}
+    FindNext $R1 $R2
+    IfErrors +2
+      ${Continue}
+    ${Break}
+  ${Loop}
+  FindClose $R1
+  passed:
+    ClearErrors
+    Goto done
+  close_failed:
+    FindClose $R1
+  failed:
+    SetErrors
+  done:
+    Pop $R3
+    Pop $R2
+    Pop $R1
+    Pop $R0
+FunctionEnd
+!macroend
+
+!insertmacro FateTreeCheck ""
+!insertmacro FateTreeCheck "un."
+
 Function FatePathPage
+  Call FateSkipUpgradePage
   !insertmacro MUI_HEADER_TEXT "Command-line launcher" "Make the fate command available in new terminals."
   nsDialogs::Create 1018
   Pop $0
   StrCmp $0 error 0 +2
     Abort
-  ${NSD_CreateCheckbox} 0 0 100% 20u "Add this version of Fate UI to my PATH"
+  ${NSD_CreateCheckbox} 0 0 100% 20u "Add Fate UI to my PATH"
   Pop $FatePathCheckbox
   ${NSD_SetState} $FatePathCheckbox $FateAddToPath
-  ${NSD_CreateLabel} 0 30u 100% 48u "Existing PATH entries stay in place. If an all-users installation provides the command, it may still take precedence."
+  ${NSD_CreateLabel} 0 30u 100% 48u "This makes the fate command available in new terminals."
   Pop $0
   nsDialogs::Show
 FunctionEnd
@@ -240,7 +791,7 @@ Function FatePathPageLeave
 FunctionEnd
 
 Function FateAddUserPath
-  !insertmacro FateReadUserPath
+  !insertmacro FateReadPath
   ${If} $3 != 0
     SetErrors
     Return
@@ -270,7 +821,7 @@ Function FateAddUserPath
     Return
   ${EndIf}
   ClearErrors
-  WriteRegDWORD HKCU "${FATE_UNINSTALL_KEY}" "FateCliPath" 1
+  WriteRegDWORD SHCTX "${FATE_UNINSTALL_KEY}" "FateCliPath" 1
   ${If} ${Errors}
     Return
   ${EndIf}
@@ -279,7 +830,7 @@ Function FateAddUserPath
   ${Else}
     StrCpy $0 "$INSTDIR;$0"
   ${EndIf}
-  !insertmacro FateWriteUserPath
+  !insertmacro FateWritePath
   ${IfNot} ${Errors}
     !insertmacro FateNotifyEnvironment
     ClearErrors
@@ -288,15 +839,43 @@ FunctionEnd
 
 Function un.onInit
   SetShellVarContext current
-  System::Call 'kernel32::CreateMutexW(p 0, i 1, w "${APP_GUID}-SideBySide") p.r1 ?e'
-  Pop $0
+  StrCpy $FateMachineScope 0
+  ${If} ${RunningX64}
+    SetRegView 64
+  ${EndIf}
+  ReadRegStr $0 HKCU "${FATE_UNINSTALL_KEY}" "InstallLocation"
+  ${If} $0 != $INSTDIR
+    ReadRegStr $0 HKLM "${FATE_UNINSTALL_KEY}" "InstallLocation"
+    ${If} $0 != $INSTDIR
+    ${OrIf} $INSTDIR != "$PROGRAMFILES64\${PRODUCT_FILENAME}"
+      MessageBox MB_OK|MB_ICONSTOP "This uninstaller is not registered for this folder and Windows account." /SD IDOK
+      SetErrorLevel 5
+      Quit
+    ${EndIf}
+    ${IfNot} ${UAC_IsAdmin}
+      ${IfNot} ${UAC_IsInnerInstance}
+        !insertmacro UAC_RunElevated
+        ${If} $0 == 0
+        ${AndIf} $1 == 1
+          SetErrorLevel $2
+          Quit
+        ${EndIf}
+      ${EndIf}
+      MessageBox MB_OK|MB_ICONSTOP "Administrator permission is required to uninstall Fate UI for all users." /SD IDOK
+      SetErrorLevel 5
+      Quit
+    ${EndIf}
+    SetShellVarContext all
+    StrCpy $FateMachineScope 1
+  ${EndIf}
+  !insertmacro FateAcquireMutex
   ${If} $1 == 0
   ${OrIf} $0 == 183
     MessageBox MB_OK|MB_ICONSTOP "Another Fate UI setup or uninstall is already running." /SD IDOK
     SetErrorLevel 4
     Quit
   ${EndIf}
-  ReadRegStr $0 HKCU "${FATE_UNINSTALL_KEY}" "InstallLocation"
+  ReadRegStr $0 SHCTX "${FATE_UNINSTALL_KEY}" "InstallLocation"
   ${If} $0 == ""
   ${OrIf} $0 != $INSTDIR
     MessageBox MB_OK|MB_ICONSTOP "This uninstaller is not registered for this folder and Windows account." /SD IDOK
@@ -305,8 +884,8 @@ Function un.onInit
   ${EndIf}
 FunctionEnd
 
-Function un.FateRemoveUserPath
-  !insertmacro FateReadUserPath
+Function un.FateRemovePath
+  !insertmacro FateReadPath
   ${If} $3 != 0
     SetErrors
     Return
@@ -329,7 +908,7 @@ Function un.FateRemoveUserPath
   IntOp $7 $7 + 1
   StrCpy $5 "$5" "" $7
   StrCpy $0 "$4$5" -1 1
-  !insertmacro FateWriteUserPath
+  !insertmacro FateWritePath
   ${IfNot} ${Errors}
     !insertmacro FateNotifyEnvironment
     ClearErrors
@@ -353,24 +932,14 @@ Section "Uninstall"
       ${Break}
     ${EndIf}
   ${Loop}
+  Push "$INSTDIR"
+  Call un.FateCheckTree
+  IfErrors un_failed
   SetErrorLevel 7
-  StrCpy $R0 20
-  un_check_executable:
-    ${If} ${FileExists} "$INSTDIR\${FATE_EXE}"
-      System::Call 'kernel32::CreateFileW(w "$INSTDIR\${FATE_EXE}", i 0x40000000, i 0, p 0, i 3, i 0x80, p 0) p.r0 ?e'
-      Pop $1
-      ${If} $0 == -1
-        ${If} $1 != 32
-        ${AndIf} $1 != 33
-          Goto un_failed
-        ${EndIf}
-        IntOp $R0 $R0 - 1
-        StrCmp $R0 0 un_failed
-        Sleep 250
-        Goto un_check_executable
-      ${EndIf}
-      System::Call 'kernel32::CloseHandle(p r0)'
-    ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\${FATE_EXE}"
+    Call un.FateWaitForPreviousExe
+    IfErrors un_failed
+  ${EndIf}
 
   SetErrorLevel 8
   StrCpy $R0 20
@@ -388,15 +957,15 @@ Section "Uninstall"
     Sleep 250
     Goto un_remove_files
   un_removed:
-  ReadRegDWORD $0 HKCU "${FATE_UNINSTALL_KEY}" "FateCliPath"
+  ReadRegDWORD $0 SHCTX "${FATE_UNINSTALL_KEY}" "FateCliPath"
   ${If} $0 == 1
-    Call un.FateRemoveUserPath
+    Call un.FateRemovePath
     ${If} ${Errors}
       MessageBox MB_OK|MB_ICONEXCLAMATION "Could not remove $INSTDIR from your PATH. You can remove it in Environment Variables." /SD IDOK
     ${EndIf}
   ${EndIf}
   Delete "${FATE_SHORTCUT}"
-  DeleteRegKey HKCU "${FATE_UNINSTALL_KEY}"
+  DeleteRegKey SHCTX "${FATE_UNINSTALL_KEY}"
   SetErrorLevel 0
   Goto un_done
 

@@ -5,15 +5,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
+import { platformAssetName } from '../src/main/updates/UpdateService';
 
 const execFileAsync = promisify(execFile);
 const root = path.resolve(import.meta.dirname, '..');
 const script = path.join(root, 'scripts', 'release-artifacts.mjs');
-const { version, releaseName } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+const { version, releaseName, build } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const displayVersion = `V${version}${releaseName ? ` - ${releaseName}` : ''}`;
-const windowsInstaller = `Fate-UI-${version}-Windows-x64-Setup.exe`;
+const windowsInstaller = `Fate-UI-${version}-Windows-x64.exe`;
+const windowsAlias = `Fate-UI-${version}-Windows-x64-Setup.exe`;
 const expected = [
   windowsInstaller,
+  windowsAlias,
   `Fate-UI-${version}-macOS-arm64.dmg`,
   `Fate-UI-${version}-macOS-arm64.pkg`,
   `Fate-UI-${version}-macOS-x64.dmg`,
@@ -22,11 +25,14 @@ const expected = [
   `Fate-UI-${version}-Linux-x64.deb`,
 ].sort();
 const temporaryDirectories = [];
+const fixtureBytes = (name) => `fresh artifact: ${name === windowsAlias ? windowsInstaller : name}\n`;
+const builderName = (platform, arch, ext) => build[platform].artifactName
+  .replace('${version}', version).replace('${arch}', arch).replace('${ext}', ext);
 
 async function artifactDirectory() {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'fate-release-artifacts-'));
   temporaryDirectories.push(directory);
-  for (const name of expected) await writeFile(path.join(directory, name), `fresh artifact: ${name}\n`);
+  for (const name of expected) await writeFile(path.join(directory, name), fixtureBytes(name));
   return directory;
 }
 
@@ -35,13 +41,13 @@ afterEach(async () => {
 });
 
 describe('release artifact verification', () => {
-  it('requires the exact seven Windows, macOS, and Linux installers and writes streaming SHA-256 checksums', async () => {
+  it('requires all seven installers and the Windows alias, then writes streaming SHA-256 checksums', async () => {
     const directory = await artifactDirectory();
 
     await execFileAsync(process.execPath, [script, 'checksums', '--source', directory], { cwd: root });
 
     const expectedChecksums = expected.map((name) => {
-      const digest = createHash('sha256').update(`fresh artifact: ${name}\n`).digest('hex');
+      const digest = createHash('sha256').update(fixtureBytes(name)).digest('hex');
       return `${digest}  ${name}\n`;
     }).join('');
     expect(await readFile(path.join(directory, 'SHA256SUMS'), 'utf8')).toBe(expectedChecksums);
@@ -52,15 +58,15 @@ describe('release artifact verification', () => {
     const source = await mkdtemp(path.join(os.tmpdir(), 'fate-release-source-'));
     temporaryDirectories.push(source);
     const sourceNames = [
-      windowsInstaller,
-      `Fate-UI-${version}-macOS-arm64.dmg`, `Fate-UI-${version}-macOS-arm64.pkg`,
-      `Fate-UI-${version}-macOS-x64.dmg`, `Fate-UI-${version}-macOS-x64.pkg`,
-      `Fate-UI-${version}-Linux-x86_64.AppImage`, `Fate-UI-${version}-Linux-amd64.deb`,
+      builderName('win', 'x64', 'exe'),
+      builderName('mac', 'arm64', 'dmg'), builderName('mac', 'arm64', 'pkg'),
+      builderName('mac', 'x64', 'dmg'), builderName('mac', 'x64', 'pkg'),
+      builderName('linux', 'x86_64', 'AppImage'), builderName('linux', 'amd64', 'deb'),
     ];
     for (const name of sourceNames) await writeFile(path.join(source, name), `builder artifact: ${name}\n`);
 
     for (const [platform, arch, names] of [
-      ['win32', 'x64', [windowsInstaller]],
+      ['win32', 'x64', [windowsInstaller, windowsAlias]],
       ['darwin', 'arm64', [`Fate-UI-${version}-macOS-arm64.dmg`, `Fate-UI-${version}-macOS-arm64.pkg`]],
       ['darwin', 'x64', [`Fate-UI-${version}-macOS-x64.dmg`, `Fate-UI-${version}-macOS-x64.pkg`]],
       ['linux', 'x64', [`Fate-UI-${version}-Linux-x64.AppImage`, `Fate-UI-${version}-Linux-x64.deb`]],
@@ -69,19 +75,28 @@ describe('release artifact verification', () => {
       temporaryDirectories.push(output);
       await execFileAsync(process.execPath, [script, 'stage', '--source', source, '--output', output, '--platform', platform, '--arch', arch], { cwd: root });
       expect((await readdir(output)).sort()).toEqual(names.sort());
+      expect(names).toContain(platformAssetName(version, platform, arch));
+      if (platform === 'win32') {
+        const canonical = await readFile(path.join(output, windowsInstaller), 'utf8');
+        expect(canonical).toBe(`builder artifact: ${windowsInstaller}\n`);
+        expect(await readFile(path.join(output, windowsAlias), 'utf8')).toBe(canonical);
+      }
       expect((await readdir(output)).join('\n')).not.toContain('Modulo');
     }
   });
 
-  it('rejects a stale installer or legacy updater metadata before writing checksums', async () => {
+  it('rejects a stale installer, legacy updater metadata, or changed alias before writing checksums', async () => {
     const directory = await artifactDirectory();
-    for (const name of [`Fate-UI-${version}-Windows-x64.exe`, 'UPDATE-MANIFEST.json', 'UPDATE-MANIFEST.sig']) {
+    for (const name of [`Fate-UI-${version}-Windows-x64-legacy.exe`, 'UPDATE-MANIFEST.json', 'UPDATE-MANIFEST.sig']) {
       const unexpected = path.join(directory, name);
       await writeFile(unexpected, 'stale');
       await expect(execFileAsync(process.execPath, [script, 'checksums', '--source', directory], { cwd: root }))
         .rejects.toMatchObject({ stderr: expect.stringContaining('Release artifact set mismatch') });
       await rm(unexpected);
     }
+    await writeFile(path.join(directory, windowsAlias), 'different alias content');
+    await expect(execFileAsync(process.execPath, [script, 'checksums', '--source', directory], { cwd: root }))
+      .rejects.toMatchObject({ stderr: expect.stringContaining('The Windows compatibility alias differs from the installer') });
     expect((await readdir(directory)).sort()).toEqual(expected);
   });
 

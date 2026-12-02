@@ -15,8 +15,13 @@ function option(args, name, fallback) {
 }
 
 
+function windowsInstallers(version, arch) {
+  const stem = `Fate-UI-${version}-Windows-${arch}`;
+  return [`${stem}.exe`, `${stem}-Setup.exe`];
+}
+
 function platformArtifacts(version, platform, arch) {
-  if (platform === 'win32') return [`Fate-UI-${version}-Windows-${arch}-Setup.exe`];
+  if (platform === 'win32') return windowsInstallers(version, arch);
   if (platform === 'darwin') return [`Fate-UI-${version}-macOS-${arch}.dmg`, `Fate-UI-${version}-macOS-${arch}.pkg`];
   if (platform === 'linux') return [`Fate-UI-${version}-Linux-${arch}.AppImage`, `Fate-UI-${version}-Linux-${arch}.deb`];
   throw new Error(`Unsupported release platform: ${platform}`);
@@ -74,12 +79,13 @@ async function stage(args) {
   await rm(output, { recursive: true, force: true });
   await mkdir(output, { recursive: true });
   for (const fileName of expected) {
-    let sourceName = fileName;
+    const isWindowsAlias = platform === 'win32' && fileName !== expected[0];
+    let sourceName = isWindowsAlias ? expected[0] : fileName;
     if (platform === 'linux' && arch === 'x64') {
       if (fileName.endsWith('.AppImage')) sourceName = fileName.replace('-x64.AppImage', '-x86_64.AppImage');
       if (fileName.endsWith('.deb')) sourceName = fileName.replace('-x64.deb', '-amd64.deb');
     }
-    const from = path.join(source, sourceName);
+    const from = path.join(isWindowsAlias ? output : source, sourceName);
     if (!await regularNonemptyFile(from)) throw new Error(`Missing release artifact: ${from}`);
     await copyFile(from, path.join(output, fileName));
   }
@@ -90,10 +96,13 @@ async function checksums(args) {
   const source = path.resolve(root, option(args, '--source', 'artifacts'));
   const { version } = await readReleaseMetadata(root);
   const fileNames = await assertReleaseArtifactSet(source, version);
-  const lines = [];
+  const digests = new Map();
   for (const fileName of fileNames) {
-    lines.push(`${await sha256File(path.join(source, fileName))}  ${fileName}`);
+    digests.set(fileName, await sha256File(path.join(source, fileName)));
   }
+  const [installer, alias] = windowsInstallers(version, 'x64');
+  if (digests.get(installer) !== digests.get(alias)) throw new Error('The Windows compatibility alias differs from the installer.');
+  const lines = [...digests].map(([fileName, digest]) => `${digest}  ${fileName}`);
   await writeFile(path.join(source, 'SHA256SUMS'), `${lines.join('\n')}\n`, 'utf8');
   process.stdout.write(`Verified ${fileNames.length} release artifacts and wrote SHA256SUMS.\n`);
 }
