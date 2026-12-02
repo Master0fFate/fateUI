@@ -56,6 +56,7 @@ Var FatePreviousShortcut
 Var FateBackup
 Var FateShortcutMoved
 Var FateRequestedDirectory
+Var FateDefaultDirectory
 Var FateMutexHeld
 Var FateLockScope
 
@@ -326,6 +327,7 @@ Function .onInit
     SetRegView 64
   ${EndIf}
   StrCpy $FateRequestedDirectory $INSTDIR
+  StrCpy $FateDefaultDirectory "${FATE_DEFAULT_DIR}"
   Call FateFindPreviousInstall
 
   StrCpy $FateAddToPath 1
@@ -409,7 +411,7 @@ Function FateFindPreviousInstall
 
   StrCpy $INSTDIR $FateRequestedDirectory
   ${If} $FatePreviousDirectory != ""
-    ${If} $INSTDIR != "${FATE_DEFAULT_DIR}"
+    ${If} $INSTDIR != $FateDefaultDirectory
     ${AndIf} $INSTDIR != $FatePreviousDirectory
       MessageBox MB_OK|MB_ICONSTOP "Setup upgrades Fate UI in its existing folder. Use $FatePreviousDirectory or omit /D." /SD IDOK
       SetErrorLevel 1
