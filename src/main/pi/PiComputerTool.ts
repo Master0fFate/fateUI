@@ -1,11 +1,13 @@
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import type { PermissionLevel } from '../../shared/contracts/ipc';
-import type { ComputerUsePort } from '../../core/ports';
+import type { ComputerActionInput, ComputerUsePort } from '../../core/ports';
 
 export const COMPUTER_TOOL_NAME = 'computer';
 
-const point = Type.Tuple([Type.Number({ minimum: 0 }), Type.Number({ minimum: 0 })]);
+const pixel = Type.Number({ minimum: 0 });
+const point = Type.Unsafe<NonNullable<ComputerActionInput['coordinate']>>(Type.Array(pixel, { minItems: 2, maxItems: 2 }));
+const region = Type.Unsafe<NonNullable<ComputerActionInput['region']>>(Type.Array(pixel, { minItems: 4, maxItems: 4 }));
 
 export function createComputerTool(host: ComputerUsePort, permissionFor: (sessionId: string) => PermissionLevel | null, stopSession: (sessionId: string) => Promise<unknown>): ToolDefinition {
   return defineTool({
@@ -39,7 +41,7 @@ export function createComputerTool(host: ComputerUsePort, permissionFor: (sessio
       ]),
       coordinate: Type.Optional(point),
       start_coordinate: Type.Optional(point),
-      region: Type.Optional(Type.Tuple([Type.Number({ minimum: 0 }), Type.Number({ minimum: 0 }), Type.Number({ minimum: 0 }), Type.Number({ minimum: 0 })])),
+      region: Type.Optional(region),
       text: Type.Optional(Type.String({ maxLength: 10_000 })),
       scroll_direction: Type.Optional(Type.Union([Type.Literal('up'), Type.Literal('down'), Type.Literal('left'), Type.Literal('right')])),
       scroll_amount: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })),
