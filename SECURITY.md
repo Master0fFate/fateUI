@@ -16,7 +16,7 @@ Security fixes are applied to the latest release and the current `main` branch. 
 
 **Do not open a public issue for an unpatched vulnerability.**
 
-Use [GitHub private vulnerability reporting](https://github.com/Master0fFate/pi-fategui/security/advisories/new). Include:
+Use [GitHub private vulnerability reporting](https://github.com/Master0fFate/fateUI/security/advisories/new). Include:
 
 - the affected version or commit;
 - operating system and architecture;

@@ -12,8 +12,8 @@ Thank you for helping improve Fate UI. Contributions should preserve its local-f
 ## Development setup
 
 ```bash
-git clone https://github.com/Master0fFate/pi-fategui.git
-cd pi-fategui
+git clone https://github.com/Master0fFate/fateUI.git
+cd fateUI
 corepack enable
 pnpm install --frozen-lockfile
 pnpm dev

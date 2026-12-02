@@ -9,12 +9,12 @@
     "name": "Master0fFate",
     "email": "Master0fFate@users.noreply.github.com"
   },
-  "homepage": "https://github.com/Master0fFate/pi-fategui",
+  "homepage": "https://github.com/Master0fFate/fateUI",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Master0fFate/pi-fategui.git"
+    "url": "https://github.com/Master0fFate/fateUI.git"
   },
-  "bugs": "https://github.com/Master0fFate/pi-fategui/issues",
+  "bugs": "https://github.com/Master0fFate/fateUI/issues",
   "license": "Apache-2.0",
   "scripts": {
     "postinstall": "node scripts/ensure-node-pty-helper.mjs",
