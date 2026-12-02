@@ -101,30 +101,23 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
-      - name: Build and smoke unpacked package
+      - name: Verify native speech runtime
+        run: pnpm verify:speech-runtime
+      - name: Build installers and smoke their unpacked app
         if: runner.os != 'Linux'
         shell: bash
         run: bash scripts/ci-package.sh
+      - name: Build installers and smoke their unpacked app on Linux display
+        if: runner.os == 'Linux'
+        run: xvfb-run -a bash scripts/ci-package.sh
       - name: Upload package debug logs
-        if: failure() && runner.os != 'Linux'
+        if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: diagnostics-${{ matrix.platform }}-${{ matrix.arch }}-package-logs
           path: release-package-attempt-*.log
           if-no-files-found: ignore
           retention-days: 7
-      - name: Build and smoke unpacked package on Linux display
-        if: runner.os == 'Linux'
-        run: xvfb-run -a pnpm package
-      - name: Build installer artifacts
-        shell: bash
-        run: |
-          for attempt in 1 2 3; do
-            if pnpm dist:artifacts; then exit 0; fi
-            if [ "$attempt" -eq 3 ]; then exit 1; fi
-            echo "Installer build attempt $attempt failed; retrying transient tool downloads in 15 seconds."
-            sleep 15
-          done
       - name: Stage public artifacts only
         run: node scripts/release-artifacts.mjs stage --source release --output artifacts --platform ${{ matrix.platform }} --arch ${{ matrix.arch }}
       - name: Install and smoke Windows installer

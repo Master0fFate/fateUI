@@ -21,64 +21,68 @@ echo "Smoke timeout (ms): ${PACKAGED_SMOKE_TIMEOUT_MS}"
 echo "Electron Builder log level: ${ELECTRON_BUILDER_LOG_LEVEL}"
 echo "Debug patterns: ${CI_DEBUG_PATTERNS}"
 
-for attempt in 1 2 3; do
-  log_file="release-package-attempt-${attempt}.log"
-  echo "=== Package and smoke attempt ${attempt} ==="
-  rm -f "$log_file"
+run_package_step() {
+  local step="$1"
+  shift
+  local attempt log_file status debug_file
+  for attempt in 1 2 3; do
+    log_file="release-package-attempt-${step}-${attempt}.log"
+    echo "=== ${step} attempt ${attempt} ==="
 
-  set +e
-  pnpm package 2>&1 | tee "$log_file"
-  status=${PIPESTATUS[0]}
-  set -e
+    if "$@" 2>&1 | tee "$log_file"; then
+      echo "${step} attempt ${attempt} succeeded"
+      return 0
+    else
+      status=$?
+    fi
 
-  if [ "$status" -eq 0 ]; then
-    echo "Package and smoke attempt ${attempt} succeeded"
-    exit 0
-  fi
+    echo "::group::${step} attempt ${attempt} diagnostics"
+    echo "${step} failed with code ${status}"
 
-  echo "::group::Package attempt ${attempt} diagnostics"
-  echo "Package and smoke failed with code ${status}"
+    echo "Tail of attempt log:"
+    tail -n 120 "$log_file" || true
 
-  echo "Tail of attempt log:"
-  tail -n 120 "$log_file" || true
+    echo
+    echo "Release artifacts snapshot:"
+    if [ -d release ]; then
+      find release -maxdepth 3 -type f -print | head -n 120 || true
+    else
+      echo "release directory not found"
+    fi
 
-  echo
-  echo "Release artifacts snapshot:"
-  if [ -d release ]; then
-    find release -maxdepth 3 -type f -print | head -n 120 || true
-  else
-    echo "release directory not found"
-  fi
+    echo
+    echo "Recent npm logs:"
+    if [ -d "$HOME/.npm/_logs" ]; then
+      find "$HOME/.npm/_logs" -type f -name '*.log' -print | sort -r | head -n 5 | while IFS= read -r debug_file; do
+        echo "--- ${debug_file} ---"
+        tail -n 80 "$debug_file" || true
+      done
+    else
+      echo "No npm logs found at $HOME/.npm/_logs"
+    fi
 
-  echo
-  echo "Recent npm logs:"
-  if [ -d "$HOME/.npm/_logs" ]; then
-    find "$HOME/.npm/_logs" -type f -name '*.log' -print | sort -r | head -n 5 | while IFS= read -r debug_file; do
-      echo "--- ${debug_file} ---"
-      tail -n 80 "$debug_file" || true
-    done
-  else
-    echo "No npm logs found at $HOME/.npm/_logs"
-  fi
+    echo
+    echo "Recent pnpm logs:"
+    if [ -d "$HOME/.pnpm-store/_logs" ]; then
+      find "$HOME/.pnpm-store/_logs" -type f -name '*.log' -print | sort -r | head -n 5 | while IFS= read -r debug_file; do
+        echo "--- ${debug_file} ---"
+        tail -n 80 "$debug_file" || true
+      done
+    else
+      echo "No pnpm logs found at $HOME/.pnpm-store/_logs"
+    fi
 
-  echo
-  echo "Recent pnpm logs:"
-  if [ -d "$HOME/.pnpm-store/_logs" ]; then
-    find "$HOME/.pnpm-store/_logs" -type f -name '*.log' -print | sort -r | head -n 5 | while IFS= read -r debug_file; do
-      echo "--- ${debug_file} ---"
-      tail -n 80 "$debug_file" || true
-    done
-  else
-    echo "No pnpm logs found at $HOME/.pnpm-store/_logs"
-  fi
+    echo "::endgroup::"
 
-  echo "::endgroup::"
+    if [ "$attempt" -eq 3 ]; then
+      echo "${step} attempt ${attempt} failed; no retries remain."
+      return "$status"
+    fi
 
-  if [ "$attempt" -eq 3 ]; then
-    echo "Unpacked package attempt ${attempt} failed; no retries remain."
-    exit "$status"
-  fi
+    echo "${step} attempt ${attempt} failed; retrying in 15 seconds."
+    sleep 15
+  done
+}
 
-  echo "Unpacked package attempt ${attempt} failed; retrying in 15 seconds."
-  sleep 15
-done
+run_package_step installers pnpm dist:artifacts
+run_package_step unpacked-smoke pnpm smoke:packaged

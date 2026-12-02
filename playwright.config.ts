@@ -16,7 +16,7 @@ export default defineConfig({
   // native state backend's private-ACL gate rejects. A folder directly under the profile stays private.
   testDir: 'tests/e2e',
   testMatch: '*.spec.ts',
-  workers: 1,
+  workers: process.env.CI && process.platform === 'darwin' ? 2 : 1,
   fullyParallel: false,
   // The long first-launch journey exercises native Electron + worktree folder
   // switching; retry twice on hosted runners where timing can flake.
