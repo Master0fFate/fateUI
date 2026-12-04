@@ -7,13 +7,22 @@
 
 /* Monitor panel. It is built from the Activity panel parts (head, chips, rows),
    so every skin that styles Activity styles Monitor in the same way. */
-.monitor-panel { padding: 0; overflow: hidden; }
+.monitor-panel { container: monitor / inline-size; padding: 0; overflow: hidden; }
 .monitor-panel :is(.activity-refresh, .activity-chip):disabled { opacity: .4; cursor: default; }
-.monitor-panel .activity-chip { flex: none; gap: 5px; }
+.monitor-dashboard-sections { display: flex; flex: none; flex-wrap: wrap; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--theme-border); background: var(--theme-panel); }
+.monitor-dashboard-sections .activity-chip { min-width: 0; min-height: 28px; justify-content: center; gap: 5px; white-space: nowrap; }
+.monitor-dashboard-sections .activity-chip:focus-visible { outline-offset: -2px; }
+.monitor-dashboard-sections .activity-chip > svg { display: none; }
 .monitor-panel .activity-chip[aria-current="page"] { border-color: color-mix(in srgb, var(--theme-accent) 55%, var(--theme-border)); background: var(--theme-accent-soft); color: var(--theme-accent); font-weight: 650; }
-.monitor-dashboard-sections { min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .monitor-dashboard-count { color: var(--theme-subtle); font: 8px/1 var(--font-code); font-variant-numeric: tabular-nums; }
 .monitor-panel .activity-chip[aria-current="page"] .monitor-dashboard-count { color: inherit; }
+
+@container monitor (max-width: 419px) {
+  .monitor-dashboard-sections .activity-chip { flex: 1 1 24px; min-width: 24px; padding-inline: 1px; }
+  .monitor-dashboard-sections :is(.monitor-section-label, .monitor-dashboard-count, .terminal-tab-marker) { display: none; }
+  .monitor-dashboard-sections .activity-chip > svg { display: block; }
+  .monitor-dashboard-sections .terminal-tab-short { display: inline; }
+}
 
 .monitor-state, .monitor-dashboard-row-state { display: inline-flex; flex: none; height: 16px; align-items: center; justify-content: center; padding: 0 5px; border-radius: 4px; color: var(--theme-text-soft); background: var(--theme-raised); font: 8px/1 var(--font-interface); font-weight: 650; letter-spacing: .03em; text-transform: uppercase; }
 .monitor-dashboard-row-state { min-width: 50px; }

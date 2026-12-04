@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, ArrowUpRight, ChevronLeft, ChevronRight, LayoutDashboard, ListChecks, Loader2, Play, RefreshCw, TriangleAlert, Users } from 'lucide-react';
+import { Activity, ArrowUpRight, Bell, ChevronLeft, ChevronRight, LayoutDashboard, ListChecks, Loader2, Play, RefreshCw, TriangleAlert, Users } from 'lucide-react';
 import type { WireResultOf } from '../../../shared/protocol/methods';
 import { monitorItemSchema, type MonitorDashboard, type MonitorItem } from '../../../shared/contracts/monitorDashboard';
 import type { NetworkMonitor } from '../../../shared/protocol/diagnostics';
 import type { WebWorkspace } from '../../../client/WebFateApi';
 import { currentNetworkScope, useRuntimeStore, type ReadView } from '../../stores/runtimeStore';
 import { getFateApiOptional, getMonitorWatchesApiOptional, getWebApiOptional, hasCapability } from '../../platform/api';
+import { AppTooltip } from '../../components/AppTooltip';
+import { useSkinComponents } from '../../skins/SkinProvider';
 import { MonitorWatchesPanel } from './MonitorWatchesPanel';
 import { unavailableExplanation } from '../../platform/capabilityPolicy';
 import { useUiStore } from '../../stores/uiStore';
@@ -16,7 +18,14 @@ import './monitorDashboard.css';
 
 const SECTIONS = ['overview', 'runs', 'teams', 'tasks', 'activity'] as const;
 const PAGE_SIZE = 25;
-const SECTION_LABELS = { overview: 'Overview', runs: 'Runs', teams: 'Teams', tasks: 'Tasks', activity: 'Activity' } as const;
+const SECTION_PRESENTATION = {
+  overview: { label: 'Overview', shortLabel: 'Ovw', icon: LayoutDashboard },
+  runs: { label: 'Runs', shortLabel: 'Run', icon: Play },
+  teams: { label: 'Teams', shortLabel: 'Tms', icon: Users },
+  tasks: { label: 'Tasks', shortLabel: 'Tsk', icon: ListChecks },
+  activity: { label: 'Activity', shortLabel: 'Act', icon: Activity },
+  watches: { label: 'Watches', shortLabel: 'Wch', icon: Bell },
+} as const;
 const ROW_ICONS = { run: Play, 'team-node': Users, task: ListChecks, event: Activity } as const;
 const clock = (value: number) => new Date(value).toLocaleTimeString();
 
@@ -25,6 +34,18 @@ function DetailLink({ item }: { item: MonitorItem }) {
   if (item.ref.kind === 'run') return <button type="button" className="activity-refresh" onClick={() => void openAgentNotice(item.ref.id)}>Open run<ArrowUpRight size={10} aria-hidden="true" /></button>;
   if (item.ref.kind === 'team-node' && item.ref.teamId) return <button type="button" className="activity-refresh" onClick={() => openTeamNode(item.ref.teamId!, item.ref.id)}>Open agent<ArrowUpRight size={10} aria-hidden="true" /></button>;
   return null;
+}
+
+function MonitorSectionButton({ name, active, count, onClick }: { name: keyof typeof SECTION_PRESENTATION; active: boolean; count?: number | undefined; onClick: () => void }) {
+  const { TabContent } = useSkinComponents();
+  const { label, shortLabel, icon: Icon } = SECTION_PRESENTATION[name];
+  const accessibleName = count === undefined ? label : `${label} ${count}`;
+  return <AppTooltip content={accessibleName} side="bottom" sideOffset={6}>
+    <button type="button" className="activity-chip" aria-current={active ? 'page' : undefined} aria-label={accessibleName} onClick={onClick}>
+      <TabContent label={label} shortLabel={shortLabel} active={active} labelClassName="monitor-section-label" icon={<Icon size={13} aria-hidden="true" />} />
+      {count !== undefined ? <span className="monitor-dashboard-count" aria-hidden="true">{count}</span> : null}
+    </button>
+  </AppTooltip>;
 }
 
 export function MonitorDashboardPanel({ webScope }: { webScope?: WebWorkspace & { readonly sessionId: string; readonly selectionRevision: number } } = {}) {
@@ -187,11 +208,11 @@ export function MonitorDashboardPanel({ webScope }: { webScope?: WebWorkspace & 
         </span> : null}
         <button type="button" className="activity-refresh" onClick={() => { supersedeDetail(); setRefresh((value) => value + 1); }}><RefreshCw size={10} aria-hidden="true" />Refresh</button>
       </header>
-      <nav className="monitor-dashboard-sections activity-filters" aria-label="Dashboard sections">
-        {SECTIONS.map((name) => <button key={name} type="button" className="activity-chip" aria-current={!showWatches && section === name ? 'page' : undefined}
-          onClick={() => { supersedeDetail(); setWatchTab(false); setSection(name); setOffset(0); }}>{SECTION_LABELS[name]}{name !== 'overview' && shown ? <>{' '}<span className="monitor-dashboard-count">{shown.counts[name]}</span></> : null}</button>)}
-        {watches ? <button type="button" className="activity-chip" aria-current={showWatches ? 'page' : undefined}
-          onClick={() => { supersedeDetail(); setWatchTab(true); }}>Watches</button> : null}
+      <nav className="monitor-dashboard-sections" aria-label="Dashboard sections">
+        {SECTIONS.map((name) => <MonitorSectionButton key={name} name={name} active={!showWatches && section === name}
+          count={name === 'overview' ? undefined : shown?.counts[name]}
+          onClick={() => { supersedeDetail(); setWatchTab(false); setSection(name); setOffset(0); }} />)}
+        {watches ? <MonitorSectionButton name="watches" active={showWatches} onClick={() => { supersedeDetail(); setWatchTab(true); }} /> : null}
       </nav>
       {showWatches && watches && project ? <div className="monitor-dashboard-body">
         <MonitorWatchesPanel key={JSON.stringify([project.path, sessionId])} api={watches} workspaceRoot={project.path} sessionId={sessionId} refresh={refresh} />
