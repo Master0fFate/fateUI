@@ -106,7 +106,10 @@ describe('IPC contracts', () => {
       sendMessageWithModifier: true, compactMode: true, compactSessions: true, advancedPromptImprovement: true, crashTelemetryEnabled: true,
       themeId: 'midnight', interfaceFont: 'poppins', codeFont: 'noto-sans-mono', imageGeneration: { provider: 'auto', model: null, customProvider: null }, speech: defaultSpeechSettings,
     };
-    expect(appSettingsSchema.parse(base)).toMatchObject({ ...base, skinId: 'default', agentWorkspace: { preferredMode: 'worktree', strict: false } });
+    expect(appSettingsSchema.parse(base)).toMatchObject({ ...base, skinId: 'default', defaultSessionPermission: 'full-access', agentWorkspace: { preferredMode: 'worktree', strict: false } });
+    expect(appSettingsSchema.parse({ ...base, defaultSessionPermission: 'read-only' }).defaultSessionPermission).toBe('read-only');
+    expect(appSettingsSchema.parse({ ...base, defaultSessionPermission: 'edit' }).defaultSessionPermission).toBe('edit');
+    expect(() => appSettingsSchema.parse({ ...base, defaultSessionPermission: 'invalid' })).toThrow();
     expect(appSettingsSchema.parse({ ...base, agentWorkspace: { preferredMode: 'shared' } })).toMatchObject({ ...base, agentWorkspace: { preferredMode: 'shared', strict: false } });
     expect(() => appSettingsSchema.parse({ ...base, agentWorkspace: { preferredMode: 'shared', strict: 'no' } })).toThrow();
   });

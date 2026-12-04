@@ -15,6 +15,7 @@ const settings: AppSettings = {
   defaultModel: null,
   disabledModels: [],
   thinkingLevel: 'medium',
+  defaultSessionPermission: 'full-access',
   agentTeamMode: 'legacy',
   agentWorkspace: { preferredMode: 'worktree', strict: false },
   memoryLearning: { enabled: false, global: true, project: true },
@@ -540,18 +541,23 @@ describe('SettingsDialog feedback', () => {
     expect(window.piDesktop.getLogs).toHaveBeenCalledOnce();
   });
 
-  it('persists modifier-only sending from the workspace settings', async () => {
+  it('persists the future session permission and modifier-only sending from workspace settings', async () => {
     const setSettings = vi.fn(async (value: AppSettings) => value);
     installBridge(setSettings);
     const user = userEvent.setup();
     render(<SettingsDialog />);
 
     await user.click(await screen.findByRole('tab', { name: /Workspace/ }));
+    expect(screen.getByText('Full access is not sandboxed')).toBeVisible();
+    const permission = screen.getByRole('combobox', { name: 'Default permission for future sessions' });
+    expect(permission).toHaveTextContent('Full access');
+    await user.click(permission);
+    await user.click(await screen.findByRole('option', { name: 'Read only' }));
     const modifierSending = screen.getByRole('checkbox', { name: /Ctrl\/⌘ Enter to send/ });
     await user.click(modifierSending);
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
-    expect(setSettings).toHaveBeenCalledWith(expect.objectContaining({ sendMessageWithModifier: true }));
+    expect(setSettings).toHaveBeenCalledWith(expect.objectContaining({ defaultSessionPermission: 'read-only', sendMessageWithModifier: true }));
     await waitFor(() => expect(useUiStore.getState().sendMessageWithModifier).toBe(true));
   });
 

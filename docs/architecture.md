@@ -28,7 +28,7 @@ Every project — opened from the terminal or picked by hand — gets the same *
 
 ## Permission model
 
-Ordinary trusted local Pi sessions without a saved grant default to **Full access** within host and parent limits. Existing sessions restore valid host-owned grants within the current host limit. The active level controls Fate's governed tools:
+New ordinary trusted local Pi sessions use the default permission selected in **Settings → Workspace → Permissions**, initially **Full access**, within host and parent limits. Existing sessions restore valid host-owned grants within the current host limit; changing the default does not change them. The active level controls Fate's governed tools:
 
 - Every level can read, search and list the active project with `read`, `grep`, `find` and `ls`, and read PDFs with `pdf_read`.
 - Every level can also use `web_fetch` and `web_search`. `web_fetch` reads one public http or https URL on port 80 or 443 and refuses private, loopback, link-local and cloud-metadata addresses, including after DNS resolution and redirects. `web_search` sends its objective and queries to Parallel (search.parallel.ai); **Settings → AI settings → Web search** turns it off. Agent Teams children do not get these tools.
@@ -36,7 +36,7 @@ Ordinary trusted local Pi sessions without a saved grant default to **Full acces
 - **Edit files** adds `write`, `edit`, `pdf_fill` and `pdf_create`, and confines Pi file operations to the active project.
 - **Full access** is intentionally unsandboxed. Pi can run shell commands and access host paths with your user account's permissions. Raising a lower session level to Full access in the desktop composer requires confirmation. Full access is also the only level where the optional `computer` tool can see the screen and use the mouse and keyboard, after you turn computer use on.
 
-Permissions belong to the host's project/session record, not to permission claims in conversation text. A missing record in a healthy store defaults to Full access before host and parent limits. Corrupt or unreadable metadata blocks execution and automatic continuation. Permission writes retain `session-permissions.intent.json` until the grant transaction finishes. A pending, unreadable, or malformed intent blocks fresh stores too; failed storage does not become a Full-access grant.
+Permissions belong to the host's project/session record, not to permission claims in conversation text. The selected default is pinned for new ordinary sessions; a missing record for an existing session in a healthy store retains the previous Full access fallback before host and parent limits. Corrupt or unreadable metadata blocks execution and automatic continuation. Permission writes retain `session-permissions.intent.json` until the grant transaction finishes. A pending, unreadable, or malformed intent blocks fresh stores too; failed storage does not become a Full-access grant.
 
 To recover, stop Fate and inspect both the grant file and intent. Restore a known-good grant state or explicitly review the intended grant before removing the intent, then restart. **Do not delete the intent alone or start an older Fate binary over it:** the grant file can contain an uncommitted higher permission. There is no automatic replay or same-process retry after an incomplete transaction.
 

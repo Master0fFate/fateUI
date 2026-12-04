@@ -17,6 +17,7 @@ const defaults: AppSettings = {
   defaultModel: null,
   disabledModels: [],
   thinkingLevel: 'medium',
+  defaultSessionPermission: 'full-access',
   agentTeamMode: 'v2',
   agentWorkspace: defaultAgentWorkspacePolicy,
   memoryLearning: { enabled: false, global: true, project: true },

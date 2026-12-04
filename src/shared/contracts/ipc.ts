@@ -1513,6 +1513,7 @@ export const appSettingsSchema = z.object({
   /** Hidden `provider/id` keys. Disabled models stay loaded but leave the picker. */
   disabledModels: z.array(z.string().min(1).max(700)).max(5_000).default([]),
   thinkingLevel: thinkingLevelSchema,
+  defaultSessionPermission: permissionLevelSchema.default('full-access'),
   agentTeamMode: z.enum(['legacy', 'v2']).default('v2').transform((): 'legacy' | 'v2' => 'v2'),
   agentWorkspace: agentWorkspacePolicySchema,
   unlimitedProjectAgentRuns: z.boolean().optional(),

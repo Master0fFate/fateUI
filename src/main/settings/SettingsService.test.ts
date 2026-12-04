@@ -34,7 +34,7 @@ describe('SettingsService', () => {
     const original = JSON.stringify({ defaultProvider: 'openai', defaultModel: 'gpt-test', defaultThinkingLevel: 'high', steeringMode: 'all' });
     await writeFile(path.join(pi, 'settings.json'), original);
     const loaded = await createSettings().load();
-    expect(loaded).toMatchObject({ defaultModel: 'openai/gpt-test', thinkingLevel: 'high' });
+    expect(loaded).toMatchObject({ defaultModel: 'openai/gpt-test', thinkingLevel: 'high', defaultSessionPermission: 'full-access' });
     expect(await readFile(path.join(pi, 'settings.json'), 'utf8')).toBe(original);
     expect(await createSettings().load()).toMatchObject({ defaultModel: 'openai/gpt-test', thinkingLevel: 'high' });
     await createSettings().set({ ...loaded, defaultModel: null, thinkingLevel: 'off' });
@@ -71,7 +71,7 @@ describe('SettingsService', () => {
     const logs = new AppLogService();
     const service = createSettings(logs);
     const saved = await service.set({
-      appearance: 'system', defaultModel: 'provider/model', disabledModels: ['crof/glm-5'], thinkingLevel: 'high', agentTeamMode: 'v2', agentWorkspace: { preferredMode: 'shared', strict: true },
+      appearance: 'system', defaultModel: 'provider/model', disabledModels: ['crof/glm-5'], thinkingLevel: 'high', defaultSessionPermission: 'edit', agentTeamMode: 'v2', agentWorkspace: { preferredMode: 'shared', strict: true },
       confirmRiskyCommands: false, piCodemode: false, dailyBudgetUsd: null, terminalShell: 'pwsh.exe', reduceMotion: true, performanceMode: true, holyShitMode: true, musicPlayerEnabled: true, sendMessageWithModifier: true, compactMode: false, compactSessions: false, advancedPromptImprovement: true, crashTelemetryEnabled: false, betaUpdates: false, webSearchEnabled: false, skinId: 'dreamcore', themeId: 'graphite',
       interfaceFont: 'poppins', codeFont: 'noto-sans-mono',
       memoryLearning: { enabled: true, global: true, project: false },
@@ -81,6 +81,7 @@ describe('SettingsService', () => {
     });
 
     expect(saved.reduceMotion).toBe(true);
+    expect(saved.defaultSessionPermission).toBe('edit');
     expect(saved.agentWorkspace).toEqual({ preferredMode: 'shared', strict: true });
     expect(saved.holyShitMode).toBe(true);
     expect(saved.musicPlayerEnabled).toBe(true);
@@ -178,7 +179,7 @@ describe('SettingsService', () => {
   it('serializes concurrent writes and returns each persisted snapshot', async () => {
     const logs = new AppLogService();
     const service = createSettings(logs);
-    const first = { memoryLearning: { enabled: false, global: true, project: true }, appearance: 'dark', defaultModel: null, disabledModels: [] as string[], thinkingLevel: 'low', agentTeamMode: 'legacy', agentWorkspace: { preferredMode: 'worktree', strict: false }, confirmRiskyCommands: true, piCodemode: false, dailyBudgetUsd: null, terminalShell: null, reduceMotion: false, performanceMode: false, holyShitMode: false, musicPlayerEnabled: false, sendMessageWithModifier: false, compactMode: false, compactSessions: false, advancedPromptImprovement: false, crashTelemetryEnabled: false, betaUpdates: false, webSearchEnabled: true, skinId: 'default', themeId: 'midnight', interfaceFont: 'noto-sans', codeFont: 'jetbrains-mono', imageGeneration: { provider: 'auto', model: null, customProvider: null }, speech: { enabled: true, modelId: 'canary-flash', language: 'auto', inputDeviceId: null, liveTranscription: true, finalAccuracyPass: false, voiceHotkey: null, voiceHotkeyMode: 'toggle' }, computerUseElevated: false } as const;
+    const first = { memoryLearning: { enabled: false, global: true, project: true }, appearance: 'dark', defaultModel: null, disabledModels: [] as string[], thinkingLevel: 'low', defaultSessionPermission: 'full-access', agentTeamMode: 'legacy', agentWorkspace: { preferredMode: 'worktree', strict: false }, confirmRiskyCommands: true, piCodemode: false, dailyBudgetUsd: null, terminalShell: null, reduceMotion: false, performanceMode: false, holyShitMode: false, musicPlayerEnabled: false, sendMessageWithModifier: false, compactMode: false, compactSessions: false, advancedPromptImprovement: false, crashTelemetryEnabled: false, betaUpdates: false, webSearchEnabled: true, skinId: 'default', themeId: 'midnight', interfaceFont: 'noto-sans', codeFont: 'jetbrains-mono', imageGeneration: { provider: 'auto', model: null, customProvider: null }, speech: { enabled: true, modelId: 'canary-flash', language: 'auto', inputDeviceId: null, liveTranscription: true, finalAccuracyPass: false, voiceHotkey: null, voiceHotkeyMode: 'toggle' }, computerUseElevated: false } as const;
     const second = { ...first, thinkingLevel: 'high' as const, reduceMotion: true };
 
     const [firstSaved, secondSaved] = await Promise.all([service.set(first), service.set(second)]);

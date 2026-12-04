@@ -21,7 +21,7 @@ export class DesktopProjectAdapter {
           type: 'warning' as const,
           title: 'Trust this project?',
           message: `Do you trust “${name}”?`,
-          detail: `With healthy permission storage, ordinary local Pi sessions without a saved grant start with Full access unless a lower limit applies. Pi can run shell commands and access files outside the project with your account's permissions. Choose Read only or Edit files in the composer to restrict the session; saved permissions restore within the host limit. Trusted project settings, skills, prompts, and configured packages may be loaded. Fate UI blocks project-local Pi extensions, but enabled language servers can run project code. The manual terminal is separate and is not sandboxed.`,
+          detail: `With healthy permission storage, new ordinary local Pi sessions use the default permission in Settings, subject to host limits. Full access can run shell commands and access files outside the project with your account's permissions. Choose a permission in the composer for an individual session; saved permissions restore within the host limit. Trusted project settings, skills, prompts, and configured packages may be loaded. Fate UI blocks project-local Pi extensions, but enabled language servers can run project code. The manual terminal is separate and is not sandboxed.`,
           buttons: ['Trust and open', 'Open without Pi', 'Cancel'],
           defaultId: 2,
           cancelId: 2,

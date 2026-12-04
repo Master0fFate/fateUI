@@ -75,7 +75,7 @@ import { formatReleaseDisplayVersion } from '../../../shared/releaseMetadata';
 import { presentUpdateState, updateActions } from './updatePresentation';
 
 const fallback: AppSettings = {
-  appearance: 'dark', defaultModel: null, disabledModels: [], thinkingLevel: 'medium', agentTeamMode: 'v2', agentWorkspace: defaultAgentWorkspacePolicy, confirmRiskyCommands: true, piCodemode: false, dailyBudgetUsd: null,
+  appearance: 'dark', defaultModel: null, disabledModels: [], thinkingLevel: 'medium', defaultSessionPermission: 'full-access', agentTeamMode: 'v2', agentWorkspace: defaultAgentWorkspacePolicy, confirmRiskyCommands: true, piCodemode: false, dailyBudgetUsd: null,
   terminalShell: null, reduceMotion: false, performanceMode: false, holyShitMode: false, musicPlayerEnabled: false, sendMessageWithModifier: false, compactMode: false, compactSessions: false, advancedPromptImprovement: false, crashTelemetryEnabled: false, betaUpdates: false, webSearchEnabled: true, skinId: 'default', themeId: 'midnight',
   interfaceFont: 'noto-sans', codeFont: 'jetbrains-mono',
   imageGeneration: { provider: 'auto', model: null, customProvider: null },
@@ -993,8 +993,11 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
 
               {activeSection === 'workspace' && (
                 <div className="settings-panel" role="tabpanel" id="settings-panel-workspace" aria-labelledby="settings-tab-workspace">
-                  <div className="settings-title"><div><h3>Project trust</h3></div></div>
-                  <div className="settings-notice"><ShieldCheck size={14} /><div><strong>Ordinary trusted local sessions default to Full access</strong><p>With healthy permission storage, sessions without a saved grant can access host files and run shell commands without a sandbox. Use the composer to restrict the session to Read only or Edit files. Saved levels stay within the host limit.</p></div></div>
+                  <div className="settings-title"><div><h3>Permissions</h3></div></div>
+                  <div className="settings-group">
+                    <div className="settings-select-row"><div><strong>Default for future sessions</strong><small>New ordinary trusted local sessions only. Host limits and other policies still apply.</small></div><SelectControl compact={appearance.compactMode} label="Default permission for future sessions" value={settings.defaultSessionPermission} options={[{ value: 'read-only', label: 'Read only' }, { value: 'edit', label: 'Edit files' }, { value: 'full-access', label: 'Full access' }]} onValueChange={(value) => setSettings({ ...settings, defaultSessionPermission: value as AppSettings['defaultSessionPermission'] })} /></div>
+                  </div>
+                  <div className="settings-notice"><ShieldCheck size={14} /><div><strong>Full access is not sandboxed</strong><p>It can run shell commands and access host files. Change an individual session in the composer; existing sessions are not changed.</p></div></div>
                   {computerUse.supported && <div className="settings-group">
                     <label className="settings-toggle"><div><strong>Computer use</strong><small>{computerUse.issue ?? (sessionRunning ? 'Stop Pi to change this.' : 'Pi sees your screen and controls the mouse and keyboard. Launches elevated for full OS control.')}</small></div><input type="checkbox" checked={computerUse.on} disabled={computerUse.busy || sessionRunning} onChange={(event) => { void computerUse.toggle(event.target.checked); }} /><span aria-hidden="true" /></label>
                   </div>}
