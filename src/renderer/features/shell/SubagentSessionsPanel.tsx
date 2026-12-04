@@ -85,8 +85,11 @@ function useBottomAnchoredTranscript(selectionKey: string, itemCount: number) {
   return { listRef, bindScroller, followOutput };
 }
 
-function statusLabel(status: SubagentStatus): string {
+type AgentDisplayStatus = SubagentStatus | 'standby';
+
+function statusLabel(status: AgentDisplayStatus): string {
   switch (status) {
+    case 'standby': return 'Standby';
     case 'blocked': return 'Blocked';
     case 'queued': return 'Queued';
     case 'running': return 'Running';
@@ -104,8 +107,9 @@ function thinkingLabel(level: string): string {
   return level === 'xhigh' ? 'Extra high' : level.charAt(0).toUpperCase() + level.slice(1);
 }
 
-function StatusIcon({ status, size = 13 }: { status: SubagentStatus; size?: number }) {
+function StatusIcon({ status, size = 13 }: { status: AgentDisplayStatus; size?: number }) {
   const { Symbol } = useSkinComponents();
+  if (status === 'standby') return <Symbol text="[=]"><Pause size={size} aria-hidden="true" /></Symbol>;
   if (status === 'blocked' || status === 'queued') return <Symbol text="[ ]"><Clock3 size={size} aria-hidden="true" /></Symbol>;
   if (status === 'running') return <Symbol text="[>]"><LoaderCircle size={size} className="tool-spinner" aria-hidden="true" /></Symbol>;
   if (status === 'completed') return <Symbol text="[x]"><Check size={size} aria-hidden="true" /></Symbol>;
@@ -396,7 +400,7 @@ function SubagentChatPreview({ runId, teamSelection, goalLink, height }: { runId
 
 type AgentSessionRowView = SubagentControlTarget & Pick<SubagentRun, 'model' | 'thinkingLevel'>;
 
-function AgentRowLabel({ handle, status, goalLink }: { handle: string; status: SubagentStatus; goalLink?: GoalMaxAgentLink | undefined }) {
+function AgentRowLabel({ handle, status, goalLink }: { handle: string; status: AgentDisplayStatus; goalLink?: GoalMaxAgentLink | undefined }) {
   return (
     <>
       <span className="subagent-status-mark" aria-hidden="true"><StatusIcon status={status} /></span>
@@ -533,7 +537,8 @@ function teamJumpNodeId(team: AgentTeam, target: FlightDeckTarget): string | nul
   return target.nodeId ?? team.tasks.find((task) => task.id === target.taskId)?.assigneeNodeId ?? null;
 }
 
-function teamNodeStatus(node: AgentTeamNode): SubagentStatus {
+function teamNodeStatus(node: AgentTeamNode): AgentDisplayStatus {
+  if (node.status === 'standby') return 'standby';
   if (node.status === 'creating') return 'queued';
   if (node.status === 'active') return 'running';
   if (node.status === 'ready') return 'completed';
@@ -856,6 +861,7 @@ function DesktopSubagentSessionsPanel() {
   const workflowRunIds = new Set<string>();
   const workflowEntries = [...(runtime.subagentWorkflows ?? [])].reverse().map((workflow) => {
     const workflowRows = workflow.nodes.flatMap((node): WorkflowAgentRow[] => {
+      if (node.released) return [];
       const id = node.runId;
       if (!id) return [{ node }];
       if (workflowRunIds.has(id)) return [];
