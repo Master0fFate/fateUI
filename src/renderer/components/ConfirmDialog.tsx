@@ -9,11 +9,12 @@ interface ConfirmDialogProps {
   onConfirm: () => void;
   onCancel: () => void;
   busy?: boolean;
+  confirmDisabled?: boolean;
   error?: string | null;
   returnFocusTo?: HTMLElement | null;
 }
 
-export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel, busy = false, error, returnFocusTo }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel, busy = false, confirmDisabled = false, error, returnFocusTo }: ConfirmDialogProps) {
   const { ActionContent } = useSkinComponents();
   const cancelButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -48,7 +49,7 @@ export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCance
             <button ref={cancelButton} type="button" aria-label="Cancel" disabled={busy} onClick={onCancel}>
               <ActionContent text="cancel">Cancel</ActionContent>
             </button>
-            <button className="confirm-dialog-danger" type="button" aria-label={confirmLabel} aria-busy={busy} disabled={busy} onClick={onConfirm}>
+            <button className="confirm-dialog-danger" type="button" aria-label={confirmLabel} aria-busy={busy} disabled={busy || confirmDisabled} onClick={onConfirm}>
               <ActionContent text={busy ? 'working...' : confirmLabel.toLowerCase()}>{busy ? 'Working…' : confirmLabel}</ActionContent>
             </button>
           </div>

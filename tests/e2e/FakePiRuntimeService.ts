@@ -422,18 +422,25 @@ export class FakePiRuntimeService {
     }
     const followUp = input.action === 'followUp' || input.action === 'resume';
     if (followUp && node.parentNodeId !== team.rootNodeId) throw new Error('Follow-up work may target only a direct child.');
+    const inSubtree = (candidate: typeof node) => candidate.id === node.id || candidate.path.startsWith(`${node.path}/`);
+    const removed = new Set(input.action === 'release' ? team.nodes.filter(inSubtree).map((candidate) => candidate.id) : []);
+    const tasks = team.tasks.filter((task) => !removed.has(task.assigneeNodeId));
     const next = input.action === 'message'
       ? { ...node, unreadMessages: node.unreadMessages + 1, updatedAt: now }
       : followUp
         ? { ...node, status: 'active' as const, writer: node.permissionLevel !== 'read-only', updatedAt: now }
-        : input.action === 'interrupt'
-          ? { ...node, status: 'interrupted' as const, writer: false, currentTaskId: undefined, updatedAt: now }
-          : { ...node, status: input.action === 'release' ? 'released' as const : 'closed' as const, writer: false, currentTaskId: undefined, updatedAt: now };
-    const nodes = team.nodes.map((candidate, candidateIndex) => (input.action === 'close' || input.action === 'release') && (candidate.id === node.id || candidate.path.startsWith(`${node.path}/`))
-      ? { ...candidate, status: input.action === 'release' ? 'released' as const : 'closed' as const, writer: false, currentTaskId: undefined, updatedAt: now }
-      : candidateIndex === index ? next : candidate);
-    const envelopes = input.action === 'message' ? [...team.envelopes, { id: `e2e-team-message-${team.envelopes.length + 1}`, teamId: team.id, sequence: Math.max(0, ...team.envelopes.map((envelope) => envelope.sequence)) + 1, kind: 'MESSAGE' as const, authorNodeId: team.rootNodeId, recipientNodeId: node.id, content: input.message, triggerTurn: false, delivery: input.delivery ?? 'queue', state: 'delivered' as const, createdAt: now, deliveredAt: now }] : team.envelopes;
-    const updated = { ...team, nodes, envelopes, activeTurns: nodes.filter((candidate) => candidate.id !== team.rootNodeId && candidate.status === 'active').length, writerNodeId: nodes.find((candidate) => candidate.writer && candidate.status === 'active')?.id ?? null, updatedAt: now };
+        : input.action === 'standby'
+          ? { ...node, status: 'standby' as const, writer: false, updatedAt: now }
+          : { ...node, status: input.action === 'interrupt' ? 'interrupted' as const : 'closed' as const, writer: false, currentTaskId: undefined, updatedAt: now };
+    const nodes = team.nodes.flatMap((candidate) => {
+      if (removed.has(candidate.id)) return [];
+      if (input.action === 'close' && inSubtree(candidate)) return [{ ...candidate, status: 'closed' as const, writer: false, currentTaskId: undefined, updatedAt: now }];
+      if (candidate.id === node.id) return [next];
+      return [removed.size ? { ...candidate, childIds: candidate.childIds.filter((id) => !removed.has(id)) } : candidate];
+    });
+    const envelopes = input.action === 'message' ? [...team.envelopes, { id: `e2e-team-message-${team.envelopes.length + 1}`, teamId: team.id, sequence: Math.max(0, ...team.envelopes.map((envelope) => envelope.sequence)) + 1, kind: 'MESSAGE' as const, authorNodeId: team.rootNodeId, recipientNodeId: node.id, content: input.message, triggerTurn: false, delivery: input.delivery ?? 'queue', state: 'delivered' as const, createdAt: now, deliveredAt: now }]
+      : team.envelopes.filter((envelope) => !removed.has(envelope.authorNodeId) && !removed.has(envelope.recipientNodeId));
+    const updated = { ...team, nodes, tasks, envelopes, activeTurns: nodes.filter((candidate) => candidate.id !== team.rootNodeId && candidate.status === 'active').length, writerNodeId: nodes.find((candidate) => candidate.writer && candidate.status === 'active')?.id ?? null, updatedAt: now };
     this.agentTeams = this.agentTeams.map((candidate, index) => index === teamIndex ? updated : candidate);
     this.emitState();
     return this.getState();
