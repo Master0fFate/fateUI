@@ -552,6 +552,7 @@ test('production workflow descendants join for synthesis and omitted node permis
     application = launched.application;
     const page = launched.page;
     await readySynthetic(page);
+    await page.evaluate(() => window.piDesktop.setPermissionLevel('read-only'));
     await approveFixtureEdits(application, page, fixture.project);
     const workflow = await startWorkflow(page, 'nested', [workflowNode('parent', 'e2e:child:delegate:parent'),
       workflowNode('writer', 'e2e:child:write:writer', 'inherit', ['write']), workflowNode('reader', 'e2e:child:hold:reader')], 3);
