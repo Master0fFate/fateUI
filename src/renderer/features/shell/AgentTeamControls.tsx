@@ -16,7 +16,7 @@ type NodeControlInput = Extract<InputOf<'team.control'>, { action: 'message' | '
 export function AgentTeamControls({ teamId, node }: { teamId: string; node: AgentTeamNode | NetworkTeamNode }) {
   const web = getWebApiOptional();
   const networkBusy = useRuntimeStore((state) => state.networkBusy);
-  const label = 'displayName' in node ? node.displayName : node.handle || node.path;
+  const label = node.handle ? `@${node.handle}` : node.path;
   const originScope = draftScopeKey(web);
   const { ActionContent } = useSkinComponents();
   const [mode, setMode] = useState<Mode>(null);
@@ -30,23 +30,26 @@ export function AgentTeamControls({ teamId, node }: { teamId: string; node: Agen
 
   const unavailable = busy || networkBusy || Boolean(web && !canMutateNetwork(web, 'agent.control'));
   const control = async (input: NodeControlInput) => {
-    if (busyRef.current) return false;
-    if (web) {
-      if (originScope !== draftScopeKey(web)) return false;
-      const { operationId, ...named } = input; void operationId; // Wire operation identity is host-owned.
-      const ok = await useRuntimeStore.getState().runNetworkMutation(web, 'agent.control', (scope) => web.controlTeam(scope, named));
-      if (ok) { setMode(null); setValue(''); }
-      return ok;
-    }
-    if (typeof getFateApiOptional()?.controlAgentTeam !== 'function') return false;
+    if (busyRef.current || originScope !== draftScopeKey(web)) return false;
+    if (!web && typeof getFateApiOptional()?.controlAgentTeam !== 'function') return false;
     const origin = useRuntimeStore.getState().runtime;
     busyRef.current = true;
     setBusy(true);
     setControlError(null);
     try {
-      const state = await getFateApi().controlAgentTeam(input);
-      const current = useRuntimeStore.getState().runtime;
-      if (current.sessionId === origin.sessionId && current.project?.path === origin.project?.path) useRuntimeStore.getState().setRuntime(state);
+      if (web) {
+        const { operationId, ...named } = input; void operationId; // Wire operation identity is host-owned.
+        const ok = await useRuntimeStore.getState().runNetworkMutation(web, 'agent.control', (scope) => web.controlTeam(scope, named));
+        if (!ok) {
+          if (input.action === 'release') setControlError(useRuntimeStore.getState().networkError ?? 'Release was not confirmed. Check the current agent state before trying again.');
+          return false;
+        }
+      } else {
+        const state = await getFateApi().controlAgentTeam(input);
+        const current = useRuntimeStore.getState().runtime;
+        if (current.sessionId !== origin.sessionId || current.project?.path !== origin.project?.path) return false;
+        useRuntimeStore.getState().setRuntime(state);
+      }
       setMode(null);
       setValue('');
       return true;
@@ -74,19 +77,15 @@ export function AgentTeamControls({ teamId, node }: { teamId: string; node: Agen
         <button type="button" title="Queue a message. This does not start a task." disabled={unavailable || node.status === 'released'} aria-label={`Queue message to ${node.path}`} data-active={mode === 'message'} onClick={() => setMode(mode === 'message' ? null : 'message')}><ActionContent text="msg"><MessageSquarePlus size={13} /></ActionContent></button>
         {reusable ? <button type="button" title="Create an executable follow-up task" disabled={unavailable} aria-label={`Create follow-up task for ${node.path}`} data-active={mode === 'followUp'} onClick={() => setMode(mode === 'followUp' ? null : 'followUp')}><ActionContent text="task"><Send size={13} /></ActionContent></button> : null}
         {!active && node.status !== 'closed' && node.status !== 'released' ? <button type="button" title="Close future work and keep history" disabled={unavailable} aria-label={`Close ${node.path} and preserve history`} onClick={() => void control({ action: 'close', teamId, target: node.id, operationId: crypto.randomUUID() })}><ActionContent text="close"><Trash2 size={13} /></ActionContent></button> : null}
-        {node.status !== 'released' ? <button type="button" title="Release runtime resources and free node capacity" className="subagent-control-danger" disabled={unavailable} aria-label={`Release ${node.path} and free capacity`} onClick={() => {
-          if (active) {
-            setControlError(null);
-            setConfirmingRelease(true);
-            return;
-          }
-          void control({ action: 'release', teamId, target: node.id, force: false, operationId: crypto.randomUUID() });
-        }}><ActionContent text="free"><Unplug size={13} /></ActionContent></button> : null}
+        {node.status !== 'released' ? <button type="button" title="Release and delete saved agent context" className="subagent-control-danger" disabled={unavailable} aria-label={`Release ${node.path} and delete its saved context`} onClick={() => {
+          setControlError(null);
+          setConfirmingRelease(true);
+        }}><ActionContent text="release"><Unplug size={13} /></ActionContent></button> : null}
       </div>
       {confirmingRelease ? <ConfirmDialog
         title={`Release ${label}?`}
-        message="Its active task will be cancelled and runtime capacity will be freed."
-        confirmLabel="Release node"
+        message="This stops any active work and permanently deletes the saved agent context and output. Git worktrees are kept."
+        confirmLabel="Release and delete"
         busy={busy}
         error={controlError}
         onCancel={() => setConfirmingRelease(false)}
