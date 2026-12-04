@@ -144,7 +144,7 @@ import { buildMonitorDashboard, type MonitorRunsSource } from './monitor/Monitor
 import { createMonitorDashboardTool, MONITOR_DASHBOARD_TOOL_NAME } from './monitor/MonitorDashboardTool';
 import { createChatWatchTool, type ChatWatchInput, type ChatWatchStarter } from './monitor/ChatWatchTool';
 import type { MonitorDashboard, MonitorReadInput } from '../../shared/contracts/monitorDashboard';
-import { agentSessionPermission, bindAgentSessionPreset, filterAgentSessionTools, getAgentSessionPreset, presetPermission, readAgentSessionPreset, validateAgentSkills } from '../agents/AgentSessionPreset';
+import { SAVED_AGENT_SESSION_TYPE, agentSessionPermission, bindAgentSessionPreset, filterAgentSessionTools, getAgentSessionPreset, presetPermission, readAgentSessionPreset, validateAgentSkills } from '../agents/AgentSessionPreset';
 import { AGENT_HOME_TOOL_NAMES, createRunInProjectTool, type AgentMessage, type AgentRunHandle, type AgentRunOutcome, type AgentRunPermissionCommit, type AgentRunStarter, type AgentRunTarget, type LocalChatIntent } from '../agents/AgentRunTool';
 import { createCapabilitiesTool, type CapabilityState } from '../agents/AgentCapabilities';
 import type { AgentGooglePolicy } from '../agents/AgentsService';
@@ -1406,6 +1406,9 @@ export class PiRuntimeService {
   private coldSession: ColdSessionState | null = null;
   private readonly liveSlots = new Set<RuntimeSlot>();
   private readonly hyp3rc0d3Forks = new WeakMap<AgentSessionRuntime, { source: AgentSession; apply(session: AgentSession): void }>();
+  private readonly freshSessions = new WeakSet<AgentSession>();
+  private readonly freshReplacements = new WeakMap<AgentSessionRuntime, AgentSession>();
+  private defaultSessionPermissionSource: (() => PermissionLevel) | null = null;
   private resourceCache: { projectPath: string; commands: NonNullable<RuntimeState['commands']>; skills: NonNullable<RuntimeState['skills']> } | null = null;
   private readonly pendingDisposals = new Set<Promise<void>>();
   private readonly sessionWriterTransitions = new Map<string, number>();
@@ -1496,6 +1499,7 @@ export class PiRuntimeService {
     if (this.selectedSlot?.runtime.session.sessionId === sessionId) this.emitState();
   });
 
+  setDefaultSessionPermissionSource(source: () => PermissionLevel): void { this.defaultSessionPermissionSource = source; }
   setLearningService(service: LearningService): void { this.learningService = service; }
   setMonitorRunsSource(source: ((projectPath: string) => Promise<MonitorRunsSource>) | null): void { this.monitorRunsSource = source; }
   setChatWatchStarter(starter: ChatWatchStarter | null): void {
@@ -2264,6 +2268,7 @@ export class PiRuntimeService {
       this.liveSlots.add(slot);
       this.selectedSlot = slot;
       this.configureRuntimeSlot(slot);
+      this.freshSessions.add(runtime.session);
       await this.replaceSession(slot, runtime.session);
       if (generation !== this.initialization || this.selectedSlot !== slot) return this.getState();
       await this.refreshSessions();
@@ -4093,7 +4098,7 @@ export class PiRuntimeService {
       const hasManagedChildren = this.hasOwnedAgentWork(slot.runtime.session.sessionId) || this.goalMax.hasRunnableGoal(slot.runtime.session.sessionId);
       if (!slot.runtime.session.isStreaming && this.sessionHasNonStreamingWork(slot.runtime.session)) throw this.activeOperationError('creating a session');
       if (slot.runtime.session.isStreaming || hasManagedChildren) {
-        const created = await this.createAdditionalSlot();
+        const created = await this.createAdditionalSlot(!getAgentSessionPreset(slot.runtime.session));
         try {
           await this.applySessionDefaults(created.runtime.session, nextDefaults, created);
           await this.selectRuntimeSlot(created);
@@ -4104,7 +4109,7 @@ export class PiRuntimeService {
         consumeStagedSettings(slot);
         return;
       }
-      if ((await runtime.newSession())?.cancelled) throw this.replacementCancelled('New session');
+      if ((await (getAgentSessionPreset(runtime.session) ? runtime.newSession() : this.newFreshRuntimeSession(runtime)))?.cancelled) throw this.replacementCancelled('New session');
       await this.applySessionDefaults(runtime.session, nextDefaults, slot);
       consumeStagedSettings(slot);
     }, false);
@@ -4121,7 +4126,7 @@ export class PiRuntimeService {
     };
     return this.runColdSessionOperation(async () => {
       if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath || this.coldSession !== source) throw this.replacementSuperseded();
-      const created = await this.createAdditionalSlot();
+      const created = await this.createAdditionalSlot(!source.snapshot.entries.some((entry) => entry.type === 'custom' && entry.customType === SAVED_AGENT_SESSION_TYPE));
       if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath || this.coldSession !== source) {
         await this.disposeSlot(created, true).catch(() => undefined);
         throw this.replacementSuperseded();
@@ -5354,6 +5359,11 @@ export class PiRuntimeService {
     });
     runtime.setRebindSession(async (session) => {
       if (this.initialization !== projectGeneration || slot.disposed || runtime.session !== session) return;
+      const previous = this.freshReplacements.get(runtime);
+      if (previous && previous !== session) {
+        this.freshReplacements.delete(runtime);
+        this.freshSessions.add(session);
+      }
       await this.replaceSession(slot, session);
       if (this.initialization !== projectGeneration || slot.disposed || runtime.session !== session) return;
       if (!this.replacementActive) {
@@ -5499,6 +5509,7 @@ export class PiRuntimeService {
     }
     let permission: PermissionLevel;
     try {
+      if (this.freshSessions.delete(session)) await this.pinFreshSessionPermission(session, ownsSession);
       permission = agentSessionPermission(session, await this.permissionForSession(session, ownsSession));
     } catch (error) {
       if (!ownsSession()) return;
@@ -5539,7 +5550,8 @@ export class PiRuntimeService {
       mode: 'rpc',
       commandContextActions: {
         waitForIdle: () => ownsSession() ? session.waitForIdle() : Promise.resolve(),
-        newSession: async (options) => replaceFromExtension('New session', async () => runtime.newSession(options)),
+        newSession: async (options) => replaceFromExtension('New session', async () => getAgentSessionPreset(session) || options?.parentSession || options?.setup
+          ? runtime.newSession(options) : this.newFreshRuntimeSession(runtime, options)),
         fork: async (entryId, options) => replaceFromExtension('Session fork', async () => this.forkWithHyp3rc0d3(runtime, entryId, options)),
         navigateTree: async (targetId, options) => replaceFromExtension('Branch navigation', () => session.navigateTree(targetId, options)),
         switchSession: async (sessionPath, options) => replaceFromExtension('Session switch', async () => {
@@ -6494,8 +6506,9 @@ export class PiRuntimeService {
     if (captureDequeued && removed.length > 0) slot.recentlyDequeued = [...slot.recentlyDequeued, ...removed].slice(-MAX_QUEUED_MESSAGES);
   }
 
-  private async createAdditionalSlot(...target: [] | [sessionPath: string, sessionId: string, beforePublish?: () => void]): Promise<RuntimeSlot> {
-    if (target.length === 0 || !this.project?.trusted || !this.modelRuntime) return this.openAdditionalSlot();
+  private async createAdditionalSlot(...target: [fresh: boolean] | [sessionPath: string, sessionId: string, beforePublish?: () => void]): Promise<RuntimeSlot> {
+    if (typeof target[0] === 'boolean') return this.openAdditionalSlot(undefined, undefined, undefined, undefined, target[0]);
+    if (!this.project?.trusted || !this.modelRuntime) return this.openAdditionalSlot();
     const [sessionPath, sessionId, beforePublish] = target;
     beforePublish?.();
     const writerKey = this.sessionClaimKey(this.project.path, sessionId);
@@ -6508,7 +6521,7 @@ export class PiRuntimeService {
     }
   }
 
-  private async openAdditionalSlot(sessionPath?: string, expectedSessionId?: string, writerKey?: string, beforePublish?: () => void): Promise<RuntimeSlot> {
+  private async openAdditionalSlot(sessionPath?: string, expectedSessionId?: string, writerKey?: string, beforePublish?: () => void, fresh = false): Promise<RuntimeSlot> {
     if (!this.project?.trusted || !this.modelRuntime) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Open and trust a project before using Pi.', retryable: true });
     const project = this.project;
     const modelRuntime = this.modelRuntime;
@@ -6582,7 +6595,10 @@ export class PiRuntimeService {
           retryable: true,
         });
       }
-      if (slot.boundSession !== runtime.session) await this.replaceSession(slot, runtime.session);
+      if (slot.boundSession !== runtime.session) {
+        if (fresh) this.freshSessions.add(runtime.session);
+        await this.replaceSession(slot, runtime.session);
+      }
       if (generation !== this.initialization || slot.disposed) throw this.replacementSuperseded();
       beforePublish?.();
       return slot;
@@ -7552,6 +7568,49 @@ export class PiRuntimeService {
 
   private mergeLiveSessionSummaries(): void {
     this.sessions = this.mergeSessionSummaries(this.sessions);
+  }
+
+  private async newFreshRuntimeSession(runtime: AgentSessionRuntime, options?: Parameters<AgentSessionRuntime['newSession']>[0]): Promise<{ cancelled: boolean }> {
+    this.freshReplacements.set(runtime, runtime.session);
+    try { return await runtime.newSession(options); }
+    finally { this.freshReplacements.delete(runtime); }
+  }
+
+  private async pinFreshSessionPermission(session: AgentSession, isCurrent: () => boolean): Promise<void> {
+    const project = this.project;
+    if (!project?.trusted || !this.defaultSessionPermissionSource || this.permissionHost.mode === 'network'
+      || this.paths?.profileKind === 'server' || getAgentSessionPreset(session)) return;
+    const level = this.resolveHealthyPermission(undefined, this.defaultSessionPermissionSource());
+    const saved = await this.permissionForFreshSession(project.path, session.sessionId, isCurrent);
+    if (saved !== undefined || level === 'read-only') return;
+    const alreadySaved = Symbol('already saved');
+    try {
+      await this.sessionPermissions.set(project.path, session.sessionId, level, (current) => {
+        if (!isCurrent() || this.project !== project || !project.trusted || this.hostStopping) throw this.replacementSuperseded();
+        this.sessionPermissions.assertHealthy();
+        if (this.resolveHealthyPermission(undefined, level) !== level) throw new Error('The requested permission exceeds the host permission ceiling.');
+        if (current !== undefined) throw alreadySaved;
+      });
+    } catch (error) {
+      if (error === alreadySaved) return;
+      if (!isCurrent() || this.project !== project || this.hostStopping) throw this.replacementSuperseded();
+      const failure = new SessionPermissionStorageError('New session permission could not be saved. Execution is blocked.', { cause: error });
+      this.fencePermissionStoreFailure(failure);
+      throw failure;
+    }
+  }
+
+  private async permissionForFreshSession(projectPath: string, sessionId: string, isCurrent: () => boolean): Promise<PermissionLevel | undefined> {
+    try {
+      const saved = await this.sessionPermissions.get(projectPath, sessionId);
+      if (!isCurrent() || this.project?.path !== projectPath || this.hostStopping) throw this.replacementSuperseded();
+      return saved;
+    } catch (error) {
+      if (!isCurrent() || this.project?.path !== projectPath || this.hostStopping) throw this.replacementSuperseded();
+      const failure = new SessionPermissionStorageError('New session permission storage could not be read. Execution is blocked.', { cause: error });
+      this.fencePermissionStoreFailure(failure);
+      throw failure;
+    }
   }
 
   private async permissionForSession(session: AgentSession, isCurrent: () => boolean): Promise<PermissionLevel> {

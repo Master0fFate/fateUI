@@ -296,6 +296,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
       ...(options.permissionHost ? { permissionHost: options.permissionHost } : {}),
       getImageGenerationSettings: () => settings.get().imageGeneration,
       getDisabledModels: () => settings.get().disabledModels ?? [],
+      ...(paths.profileKind === 'desktop' && options.permissionHost?.mode !== 'network' ? { getDefaultSessionPermission: () => settings.get().defaultSessionPermission } : {}),
       getAgentWorkspacePolicy: () => settings.get().agentWorkspace,
       createGoalPersistence: createGoals,
       createQueuePersistence: createQueue,

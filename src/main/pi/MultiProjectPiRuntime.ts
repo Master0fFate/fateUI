@@ -2,7 +2,7 @@ import type { PermissionHostPolicy } from '../../core/security/PermissionPolicy'
 import type { NativeWorkflowSchedulerFactory } from './durable/NativeWorkflowScheduler';
 import type { LearningService } from '../learning/LearningService';
 import type { GoalMaxEvent } from '../../shared/contracts/goalmaxxing';
-import type { PiEvent, ProjectState, RuntimeState, SessionSummary } from '../../shared/contracts/ipc';
+import type { PermissionLevel, PiEvent, ProjectState, RuntimeState, SessionSummary } from '../../shared/contracts/ipc';
 import type { AgentWorkspacePolicy } from '../../shared/contracts/multiAgent';
 import type { TaskEvent } from '../../shared/contracts/tasks';
 import type { MonitorRunsSource } from './monitor/MonitorDashboard';
@@ -121,6 +121,7 @@ export interface MultiProjectPiRuntimeDeps {
   sessionPermissions: SessionPermissionPersistence;
   /** Immutable host-owned maximum, shared by focused and background runtimes. */
   permissionHost?: PermissionHostPolicy;
+  getDefaultSessionPermission?: () => PermissionLevel;
   getImageGenerationSettings: ImageGenerationSettingsResolver;
   createGoalPersistence: () => GoalMaxPersistence;
   createQueuePersistence?: () => SessionQueuePersistence;
@@ -633,6 +634,7 @@ export class MultiProjectPiRuntime {
     }, (id) => this.googlePolicies.get(id));
     service.setSessionSettledListener(() => this.deps.notifySessionSettled?.());
     if (this.deps.getDisabledModels) service.setDisabledModelsSource(this.deps.getDisabledModels);
+    if (this.deps.getDefaultSessionPermission) service.setDefaultSessionPermissionSource(this.deps.getDefaultSessionPermission);
     if (this.deps.getAgentWorkspacePolicy) service.setAgentWorkspacePolicySource(this.deps.getAgentWorkspacePolicy);
     return service;
   }
