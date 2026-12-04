@@ -126,7 +126,7 @@ async function agentIconGeometry(page: Page) {
       balanced: cards.length >= 2 && cards.every((card) => {
         const box = card.getBoundingClientRect();
         const icon = card.querySelector('.subagent-status-mark')!.getBoundingClientRect();
-        const identity = card.querySelector('.subagent-session-identity')!.getBoundingClientRect();
+        const identity = card.querySelector('.subagent-session-name')!.getBoundingClientRect();
         return icon.left >= box.left && identity.left >= icon.right && identity.right <= box.right
           && Math.abs(icon.top + icon.height / 2 - box.top - box.height / 2) < 1;
       }),

@@ -144,9 +144,9 @@
 :root[data-skin="m3-expressive"] .music-dock { left: var(--m3-music-left, auto); right: calc(24px + var(--music-dock-inset, 0px)); bottom: var(--m3-music-bottom, 24px); width: var(--m3-music-width, min(320px, calc(100vw - 48px - var(--music-dock-inset, 0px)))); transition: none; }
 /* Layout wrappers must not paint a rectangular backing or clip the left-hand playlist. */
 :root[data-skin="m3-expressive"] :is(.music-dock, .music-dock-stage) { background: transparent; border: 0; box-shadow: none; backdrop-filter: none; overflow: visible; }
-:root[data-skin="m3-expressive"] .subagent-chat-preview--empty { display: none; }
-:root[data-skin="m3-expressive"] .subagent-sessions:has(.subagent-chat-preview--empty) > .horizontal-resize-handle { display: none; }
-:root[data-skin="m3-expressive"] .subagent-chat-preview:not(.subagent-chat-preview--empty) { flex-shrink: 1; max-height: 55%; }
+:root[data-skin="m3-expressive"] .subagent-sessions { --agent-selected-fill: var(--theme-current-session); }
+:root[data-skin="m3-expressive"] .subagent-session-row { border-radius: var(--m3-control-radius); }
+:root[data-skin="m3-expressive"] .subagent-chat-preview { flex-shrink: 1; max-height: 55%; }
 :root[data-skin="m3-expressive"] :is(.music-player-panel, .music-queue-panel) { border: 1px solid var(--theme-border); border-radius: 24px; background: var(--theme-raised); box-shadow: 0 8px 24px color-mix(in srgb, var(--theme-shadow) 22%, transparent); }
 :root[data-skin="m3-expressive"] .music-player-panel { padding: 14px; container-name: m3-music; container-type: inline-size; }
 :root[data-skin="m3-expressive"] .music-source { height: 40px; margin-right: 40px; padding: 0 10px; border: 1px solid var(--theme-border); border-radius: 24px; background: var(--theme-panel); }

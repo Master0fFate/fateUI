@@ -87,6 +87,10 @@ describe.each([
 ])('$name splitter bounds', ({ name, Panel, label, selector, minimum, reserve, initial, direction }) => {
   function setup(height: number) {
     panelHeight = height;
+    if (name === 'Subagent') {
+      fixture.runtime.subagentsById = { child: { id: 'child', status: 'completed', messages: [], tools: [], omittedActivity: 0 } };
+      fixture.ui.selectedAgent = { kind: 'subagent', runId: 'child' };
+    }
     const view = render(<Panel />);
     const handle = screen.getByRole('separator', { name: label });
     const pane = view.container.querySelector(selector)!;

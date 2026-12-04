@@ -65,12 +65,25 @@ test('Settings owns workspace policy while Run Agents reviews and retains work',
     await page.mouse.up();
     await expect.poll(async () => (await card.boundingBox())!.width).toBeGreaterThan(narrow + 60);
     await expect.poll(() => card.evaluate((element) => {
-      const area = element.closest('.agent-tree-scroll')!;
-      const styles = getComputedStyle(area);
-      const contentWidth = area.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight);
+      const branch = element.closest('.agent-tree-children')!;
+      const styles = getComputedStyle(branch);
+      const contentWidth = branch.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight);
       return Math.abs(element.getBoundingClientRect().width - contentWidth);
     })).toBeLessThan(2);
-    await page.screenshot({ path: await evidenceOutputPath('agent-workspace-run-panel.png') });
+    const inspector = page.getByRole('complementary', { name: 'Project inspector' });
+    const preview = agents.getByRole('region', { name: 'Reviewer chat preview' });
+    const previewResize = agents.getByRole('separator', { name: 'Resize sub-agent chat preview' });
+    await expect(previewResize).toHaveCount(0);
+    await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1500, 620));
+    await inspector.screenshot({ path: await evidenceOutputPath('agent-workspace-run-panel.png'), animations: 'disabled' });
+    await reviewer.click();
+    await expect(preview).toContainText('Review the Agent Teams V2 flow');
+    await inspector.screenshot({ path: await evidenceOutputPath('agent-workspace-run-transcript.png'), animations: 'disabled' });
+    await preview.getByRole('button', { name: 'Close sub-agent chat preview' }).click();
+    await expect(preview).toHaveCount(0);
+    await expect(previewResize).toHaveCount(0);
+    await expect(reviewer).toBeFocused();
+    await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1500, 800));
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await settings.getByRole('tab', { name: 'AI settings' }).click();
     await expect(preferred).toBeChecked();
@@ -127,6 +140,8 @@ test('Settings owns workspace policy while Run Agents reviews and retains work',
     await cleanup.getByRole('button', { name: 'Remove worktree' }).click();
     await expect(workspace.getByRole('status')).toContainText('Branch kept');
     await page.getByRole('button', { name: 'Close workspace' }).click();
+    await expect(workspace).toBeHidden();
+    await agents.getByRole('heading', { name: 'Subagents' }).hover();
     await trigger.hover();
     await expect(page.getByRole('tooltip')).toHaveText('Removed worktree · /e2e/worktrees/reviewer');
   } finally {

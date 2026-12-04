@@ -242,20 +242,24 @@ describe('subagent session inspector', () => {
     render(<Inspector onCollapse={vi.fn()} />);
 
     await openAgentsInspector(user);
-    expect(screen.getByRole('button', { name: 'Run, 10 active' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Run$/u })).toHaveTextContent(/^Run$/u);
+    expect(screen.getByRole('tab', { name: 'Subagent sessions, 10 active' })).toBeInTheDocument();
     // Inspector loads this panel lazily; wait for the actual rows, not only its tab.
     expect(await screen.findAllByRole('button', { name: /Open Worker \d+ \(@worker-\d+\) child session: Running/u }, { timeout: 10_000 })).toHaveLength(10);
   });
 
   it('resizes the read-only preview between the child list and chat area', async () => {
     const user = userEvent.setup();
-    useRuntimeStore.getState().hydrateRuntime({ ...state, subagents: [] });
     render(<SubagentSessionsPanel />);
 
-    const emptySessions = screen.getByText('No child sessions');
+    const agents = screen.getByRole('list', { name: 'Subagents' });
+    expect(screen.queryByRole('separator', { name: 'Resize sub-agent chat preview' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /chat preview/u })).not.toBeInTheDocument();
+
+    await user.click(within(agents).getByRole('button', { name: /Open Architecture Scout/u }));
     const handle = screen.getByRole('separator', { name: 'Resize sub-agent chat preview' });
-    const preview = screen.getByRole('region', { name: 'Sub-agent chat preview' });
-    expect(emptySessions.compareDocumentPosition(handle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const preview = screen.getByRole('region', { name: 'Architecture Scout chat preview' });
+    expect(agents.compareDocumentPosition(handle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(handle.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(handle).toHaveAttribute('aria-valuenow', '260');
 
@@ -602,7 +606,8 @@ describe('subagent session inspector', () => {
 
     await user.click(within(preview).getByRole('button', { name: 'Close sub-agent chat preview' }));
     expect(useUiStore.getState().selectedAgent).toBeNull();
-    expect(screen.getByRole('region', { name: 'Sub-agent chat preview' })).toBeInTheDocument();
+    expect(preview).not.toBeInTheDocument();
+    expect(reviewer).toHaveFocus();
   });
 
   it.each([
@@ -611,7 +616,7 @@ describe('subagent session inspector', () => {
   ])('consumes a retained %s jump after focusing its rendered node', async (_label, target) => {
     useRuntimeStore.getState().hydrateRuntime({ ...state, agentTeams: [team] });
     render(<SubagentSessionsPanel />);
-    expect(screen.getByRole('region', { name: 'Sub-agent chat preview' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /chat preview/u })).not.toBeInTheDocument();
     act(() => useUiStore.getState().requestFlightDeckJump('/project', 'parent-1', target));
     const node = screen.getByLabelText('Reviewer Agent Team node ready (@reviewer)').closest('article');
     expect(node).not.toBeNull();
@@ -624,7 +629,7 @@ describe('subagent session inspector', () => {
     render(<SubagentSessionsPanel />);
 
     const meta = document.querySelector('.agent-tree-root-meta');
-    expect(meta).toHaveTextContent('root session · Model · Medium');
+    expect(meta).toHaveTextContent('Model · Medium');
     expect(meta).toHaveAttribute('title', 'test/model');
   });
 
@@ -636,7 +641,7 @@ describe('subagent session inspector', () => {
     }));
     render(<SubagentSessionsPanel />);
 
-    expect(document.querySelector('.agent-tree-root-meta')).toHaveTextContent('root session · Grok 4.6 · High');
+    expect(document.querySelector('.agent-tree-root-meta')).toHaveTextContent('Grok 4.6 · High');
   });
 
   it('discovers nested children, opens a controlled transcript, and deep-links from the parent tool', async () => {
@@ -667,7 +672,8 @@ describe('subagent session inspector', () => {
     expect(within(preview).queryByRole('textbox')).not.toBeInTheDocument();
 
     await user.click(within(preview).getByRole('button', { name: 'Close sub-agent chat preview' }));
-    expect(screen.getByRole('region', { name: 'Sub-agent chat preview' })).toBeInTheDocument();
+    expect(preview).not.toBeInTheDocument();
+    expect(screen.queryByRole('separator', { name: 'Resize sub-agent chat preview' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'View subagent session' }));
     expect(useUiStore.getState()).toMatchObject({ inspectorTab: 'sessions', selectedAgent: { kind: 'subagent', runId: run.id }, inspectorCollapsed: false });

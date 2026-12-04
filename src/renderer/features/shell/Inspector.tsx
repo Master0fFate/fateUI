@@ -108,13 +108,10 @@ export function Inspector(_props: InspectorProps = {}) {
   return <aside className="inspector" aria-label="Project inspector">
     <nav className="inspector-primary-nav" aria-label="Inspector destinations">{availableDestinations.map(({ value, label, shortLabel, icon: Icon }) => {
       const isActive = value === activeDestination.value;
-      const hasActivity = value === 'run' && activeChildren > 0;
-      const accessibleLabel = hasActivity ? `${label}, ${activeChildren} active` : label;
-      return <AppTooltip key={value} content={accessibleLabel} side="bottom" sideOffset={6}>
-        <button type="button" className="inspector-primary-trigger" aria-current={isActive ? 'page' : undefined} aria-label={accessibleLabel}
+      return <AppTooltip key={value} content={label} side="bottom" sideOffset={6}>
+        <button type="button" className="inspector-primary-trigger" aria-current={isActive ? 'page' : undefined} aria-label={label}
           onClick={() => { if (!isActive) openDestination(value); }}>
           <TabContent label={label} shortLabel={shortLabel} active={isActive} labelClassName="inspector-primary-label" icon={<Icon size={16} aria-hidden="true" />} />
-          {hasActivity ? <span className="inspector-run-count" aria-hidden="true">{activeChildren > 99 ? '99+' : activeChildren}</span> : null}
         </button>
       </AppTooltip>;
     })}</nav>

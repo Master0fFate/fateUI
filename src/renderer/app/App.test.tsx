@@ -732,6 +732,7 @@ describe('first-launch shell', () => {
   });
 
   it('keeps pointer and keyboard resizing within pane limits while preserving the center minimum', async () => {
+    vi.stubGlobal('innerWidth', 2_000);
     const user = userEvent.setup();
     render(<App />);
     const shell = document.querySelector<HTMLElement>('.app-shell');
@@ -772,6 +773,7 @@ describe('first-launch shell', () => {
     expect(inspectorHandle).toHaveAttribute('aria-valuenow', String(RIGHT_MAX));
 
     expect(shell?.style.gridTemplateColumns).toContain(`min(${LEFT_MAX}px, 27vw) 6px minmax(min(340px, 40vw), 1fr) 6px min(${RIGHT_MAX}px, 31vw)`);
+    vi.unstubAllGlobals();
   });
 
   it('buffers live events until startup state hydration completes', async () => {

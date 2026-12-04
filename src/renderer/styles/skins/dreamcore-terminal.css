@@ -56,6 +56,13 @@
 :root[data-skin="dreamcore"] .inspector-secondary-tooltip { flex: 0 1 auto; }
 :root[data-skin="dreamcore"] .inspector-secondary-trigger { justify-content: flex-start; padding-inline: 4px; }
 :root[data-skin="dreamcore"] .inspector-secondary-trigger[data-state="active"]::after { content: none; }
+:root[data-skin="dreamcore"] .subagent-sessions {
+  --agent-dot-radius: 0px;
+  --agent-selected-fill: color-mix(in srgb, var(--theme-text) 10%, transparent);
+  --agent-running-ink: var(--theme-text);
+  --agent-completed-ink: var(--theme-text-soft);
+}
+:root[data-skin="dreamcore"] .subagent-session-row { border-radius: 0; }
 
 @container (max-width: 319px) {
   :root[data-skin="dreamcore"] .inspector-primary-trigger,

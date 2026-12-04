@@ -981,6 +981,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await expect(page.getByText(/Child session .* settled/iu)).toHaveCount(0);
     await openInspectorView(page, 'Run', 'Subagent sessions, 1 active');
     const agents = page.getByRole('region', { name: 'Agent sessions' });
+    await expect(agents.getByRole('separator', { name: 'Resize sub-agent chat preview' })).toHaveCount(0);
     const authAgent = agents.getByRole('button', { name: 'Open Auth Reviewer (@auth-reviewer-1) child session: Running' });
     await expect(authAgent).toBeVisible();
     await expect(agents.getByRole('button', { name: 'Open Test Runner (@test-runner-1) child session: Completed' })).toBeVisible();
@@ -993,7 +994,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     expect(hoveredAgentRowBox).not.toBeNull();
     expect(hoveredAgentRowBox!.height).toBeCloseTo(agentRowBox!.height, 2);
     await expect(agents.getByRole('list', { name: 'Subagents', exact: true }).locator(':scope > li')).toHaveCount(2);
-    expect(await authAgent.locator('..').evaluate((card) => parseFloat(getComputedStyle(card).borderRadius))).toBeGreaterThanOrEqual(10);
+    expect(agentRowBox!.height).toBeLessThanOrEqual(32);
     await page.waitForTimeout(180);
     await page.screenshot({ path: await evidenceOutputPath('pi-desktop-agents.png') });
 
@@ -1071,9 +1072,9 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
       expect(decoration.backgroundImage).toBe('none');
     }
     const previewResize = agents.getByRole('separator', { name: 'Resize sub-agent chat preview' });
+    await agents.getByLabel('Reviewer Agent Team node active').click();
     await previewResize.focus();
     for (let index = 0; index < 8; index += 1) await previewResize.press('ArrowDown');
-    await agents.getByLabel('Reviewer Agent Team node active').click();
     const reviewerPreview = agents.getByRole('region', { name: 'Reviewer chat preview' });
     await expect(reviewerPreview).toContainText('Review the Agent Teams V2 flow');
     await expect(reviewerPreview).toContainText('edit');
@@ -1090,6 +1091,8 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await agents.getByLabel('Reviewer Agent Team node active').click();
     await assertReviewerTranscriptAtBottom();
     await reviewerPreview.getByRole('button', { name: 'Close sub-agent chat preview' }).click();
+    await expect(reviewerPreview).toHaveCount(0);
+    await expect(previewResize).toHaveCount(0);
     await agents.getByLabel('Reviewer Agent Team node active').click();
     await assertReviewerTranscriptAtBottom();
     await reviewerTranscript.evaluate((element) => {

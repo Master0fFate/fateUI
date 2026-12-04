@@ -162,12 +162,13 @@ test('Angelcore styles populated surfaces and never wraps the composer toolbar w
     await squareSurface(page, '.subagent-sessions');
     await expect(page.locator('.subagent-session-row').first()).toBeVisible();
     await page.screenshot({ path: await evidenceOutputPath('angelcore-agents.png'), animations: 'disabled' });
-    await expect.poll(() => page.getByRole('button', { name: /^Reviewer Agent Team node/ }).evaluate((button) => {
-      const controls = button.parentElement!.querySelector('.subagent-controls')!;
+    const reviewer = page.getByRole('button', { name: /^Reviewer Agent Team node/ });
+    await reviewer.click();
+    await squareSurface(page, '.subagent-chat-preview');
+    await expect.poll(() => reviewer.evaluate((button) => {
+      const controls = button.closest('.subagent-sessions')!.querySelector('.subagent-chat-preview .subagent-controls')!;
       return button.getBoundingClientRect().bottom <= controls.getBoundingClientRect().top;
     })).toBe(true);
-    await page.getByRole('button', { name: /^Reviewer Agent Team node/ }).click();
-    await squareSurface(page, '.subagent-chat-preview');
     await page.screenshot({ path: await evidenceOutputPath('angelcore-agent-preview.png'), animations: 'disabled' });
     await page.getByRole('button', { name: 'Close sub-agent chat preview', exact: true }).click();
     await squareSurface(page, '.tool-card');
