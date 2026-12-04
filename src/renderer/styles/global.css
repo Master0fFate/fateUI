@@ -3379,7 +3379,7 @@ margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color
 :root[data-skin-id="default"] .change-origin-conflict { flex-basis: 100%; line-height: 1.4; }
 
 :root[data-skin-id="default"] .settings-nav strong { font-size: 12px; }
-:root[data-skin-id="default"] .settings-nav button[aria-selected="true"] { background: var(--theme-accent-soft); box-shadow: inset 2px 0 var(--theme-accent); }
+:root[data-skin-id="default"] .settings-nav button[aria-selected="true"] { background: var(--theme-accent-soft); }
 :root[data-skin-id="default"] .settings-title h3 { font-size: 13px; }
 :root[data-skin-id="default"] :is(.settings-title p, .settings-field small, .settings-toggle small, .settings-select-row small, .settings-model-heading small, .settings-theme-row small, .settings-providers-head small) { color: var(--theme-muted); font-size: 11px; line-height: 1.5; }
 :root[data-skin-id="default"] :is(.settings-field strong, .settings-toggle strong, .settings-select-row strong, .settings-model-heading strong, .settings-theme-row strong, .settings-providers-head strong) { font-size: 12px; }
