@@ -248,6 +248,7 @@ export class AgentTeamCoordinator {
       agentName: prepared.agentName,
       permissionLevel: prepared.permission,
       enabledTools: prepared.tools,
+      ...(options.allowDelegation === false ? { allowDelegation: false as const } : {}),
       model: prepared.modelInfo,
       thinkingLevel: prepared.thinkingLevel,
       status: 'creating',
@@ -2070,7 +2071,7 @@ export class AgentTeamCoordinator {
     }
     const workspacePath = await this.validateNodeWorkspace(runtime, node);
     const parent = this.requireNode(runtime, node.parentNodeId!);
-    const allowDelegation = existing?.allowDelegation !== false;
+    const allowDelegation = node.allowDelegation !== false && existing?.allowDelegation !== false;
     const collaborationTools = allowDelegation ? createAgentCollaborationTools(this, node.id, modelRuntime) : [];
     const assertExecutionAdmission = this.host.assertExecutionAdmission
       ? () => this.host.assertExecutionAdmission!(runtime.state.rootSessionId) : undefined;
@@ -2905,6 +2906,7 @@ export class AgentTeamCoordinator {
 
   private async deleteNodes(runtime: AgentTeamRuntime, nodes: AgentTeamNode[], force: boolean, all = false): Promise<void> {
     const { rootSessionId, id: teamId } = runtime.state;
+    if (nodes.some((node) => this.hasOutstandingTurn(runtime, node))) throw new Error('Wait for the outstanding SDK work to settle before deleting agent history.');
     const liveIds = new Set(nodes.map((node) => node.id));
     const ids = this.host.prepareNodeDeletion?.(rootSessionId, teamId, liveIds, all) ?? liveIds;
     if (!ids.size) return;

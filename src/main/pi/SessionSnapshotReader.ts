@@ -1,5 +1,6 @@
 import { open, type FileHandle } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
+import { TEAM_CHECKPOINT_PRUNED } from '../../shared/contracts/multiAgent';
 import { sessionProjectMatches } from './SessionProjectIdentity';
 import { hyp3rc0d3EntryEnabled } from './context/Hyp3rc0d3';
 
@@ -322,6 +323,7 @@ function childStateKey(entry: SnapshotRecord): { key: string; version: number } 
   if (entry.type !== 'custom' || !record(entry.data)) return undefined;
   const data = entry.data;
   if (entry.customType === 'fate-agent-team-event') {
+    if (data.type === 'node.delete-pending' || data.type === 'node.delete-applied' || data.type === TEAM_CHECKPOINT_PRUNED) return undefined;
     const team = record(data.payload) && record(data.payload.team) ? data.payload.team : null;
     const id = typeof data.teamId === 'string' ? data.teamId : team?.id;
     if (typeof id === 'string' && id.length > 0 && id.length <= MAX_ID_LENGTH) {

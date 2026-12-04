@@ -110,6 +110,7 @@ export const agentTeamNodeSchema = z.object({
   agentName: z.string().min(1).max(100),
   permissionLevel: permission,
   enabledTools: z.array(toolName).max(11),
+  allowDelegation: z.literal(false).optional(),
   model,
   thinkingLevel: thinking,
   status: agentTeamNodeStatusSchema,
