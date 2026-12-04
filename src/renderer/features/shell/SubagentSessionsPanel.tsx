@@ -394,15 +394,32 @@ function SubagentChatPreview({ runId, teamSelection, goalLink, height }: { runId
   );
 }
 
-type AgentSessionRowView = SubagentControlTarget & Pick<SubagentRun, 'agentSource' | 'agentName' | 'model' | 'thinkingLevel'>;
+type AgentSessionRowView = SubagentControlTarget & Pick<SubagentRun, 'model' | 'thinkingLevel'>;
+
+function AgentRowLabel({ handle, status, goalLink }: { handle: string; status: SubagentStatus; goalLink?: GoalMaxAgentLink | undefined }) {
+  return (
+    <>
+      <span className="subagent-status-mark" aria-hidden="true"><StatusIcon status={status} /></span>
+      <code>@{handle}</code>
+      {goalLink ? <GoalMaxAgentMarker link={goalLink} /> : null}
+    </>
+  );
+}
+
+function AgentModelLine({ model, thinkingLevel }: Pick<SubagentRun, 'model' | 'thinkingLevel'>) {
+  const effort = thinkingLabel(thinkingLevel);
+  return <small className="subagent-session-meta" title={`${model.name} · ${effort}`}>
+    <span>{model.name}</span><span className="subagent-session-effort"> · {effort}</span>
+  </small>;
+}
 
 function AgentSessionRowById({ runId, goalLink }: { runId: string; goalLink?: GoalMaxAgentLink | undefined }) {
   const selected = useUiStore((state) => state.selectedAgent?.kind === 'subagent' && state.selectedAgent.runId === runId);
   const run = useRuntimeStore(useShallow((state): AgentSessionRowView | null => {
     const current = state.subagentsById[runId];
     if (!current) return null;
-    const { id, role, task, handle, displayName, status, mailbox, agentSource, agentName, model, thinkingLevel } = current;
-    return { id, role, task, handle, displayName, status, mailbox, agentSource, agentName, model, thinkingLevel };
+    const { id, role, task, handle, displayName, status, mailbox, model, thinkingLevel } = current;
+    return { id, role, task, handle, displayName, status, mailbox, model, thinkingLevel };
   }));
   return run ? <AgentSessionRow run={run} goalLink={goalLink} selected={selected} /> : null;
 }
@@ -417,20 +434,15 @@ function AgentSessionRow({ run, goalLink, selected }: { run: AgentSessionRowView
         type="button"
         aria-current={selected || undefined}
         onClick={() => useUiStore.getState().openSubagent(run.id)}
-        aria-label={`Open ${displayName} (${`@${handle}`}) child session: ${statusLabel(run.status)}`}
+        aria-label={`Open ${displayName} (@${handle}) child session: ${statusLabel(run.status)}`}
+        title={`@${handle} · ${statusLabel(run.status)}`}
       >
-        <span className="subagent-status-mark"><StatusIcon status={run.status} /></span>
-        <span className="subagent-session-copy">
-          <span><strong>{displayName}</strong><code>@{handle}</code>{goalLink ? <GoalMaxAgentMarker link={goalLink} /> : null}</span>
-          <small>{run.task}</small>
-          <span className="subagent-session-meta">
-            <em>{statusLabel(run.status)}{run.mailbox.state === 'available' ? ' · mailbox' : ''}</em>
-            <small title={`${run.agentSource}/${run.agentName}`}>{run.agentName} profile · {run.model.name} · {thinkingLabel(run.thinkingLevel)}</small>
-          </span>
-        </span>
-        <ChevronRight className="subagent-open-chevron" size={13} aria-hidden="true" />
+        <AgentRowLabel handle={handle} status={run.status} goalLink={goalLink} />
       </button>
-      <SubagentControls run={run} compact />
+      <div className="subagent-session-detail">
+        <AgentModelLine model={run.model} thinkingLevel={run.thinkingLevel} />
+        <SubagentControls run={run} compact />
+      </div>
     </article>
   );
 }
@@ -447,40 +459,13 @@ function workflowNodeStatus(node: SubagentWorkflowNode): SubagentStatus {
   }
 }
 
-function WorkflowNodeRow({ node, teamSelection, goalLink }: { node: SubagentWorkflowNode; teamSelection?: AgentTeamSelection | undefined; goalLink?: GoalMaxAgentLink | undefined }) {
+function WorkflowNodeRow({ node, goalLink }: { node: SubagentWorkflowNode; goalLink?: GoalMaxAgentLink | undefined }) {
   const status = workflowNodeStatus(node);
   const handle = node.handle ?? node.id;
-  const displayName = node.displayName ?? node.id;
-  const teamNode = teamSelection?.node;
-  const dependency = node.dependsOn.length ? `After ${node.dependsOn.join(', ')}` : 'Workflow root';
-  const metadata = teamNode ? `${teamNode.model.name} · ${thinkingLabel(teamNode.thinkingLevel)} · ${dependency}` : dependency;
-  const selected = useUiStore((state) => Boolean(teamSelection && state.selectedAgent?.kind === 'team-node' && state.selectedAgent.teamId === teamSelection.team.id && state.selectedAgent.nodeId === teamSelection.node.id));
-  const openNode = useUiStore((state) => state.openAgentTeamNode);
-  const content = <>
-    <span className="subagent-status-mark"><StatusIcon status={status} /></span>
-    <span className="subagent-session-copy">
-      <span><strong>{displayName}</strong><code data-status={node.status}>@{handle}</code>{goalLink ? <GoalMaxAgentMarker link={goalLink} /> : null}</span>
-      <small>{node.task}</small>
-      <span className="subagent-session-meta">
-        <em>{node.status}</em>
-        <small title={metadata}>{metadata}</small>
-      </span>
-    </span>
-  </>;
+  const label = `@${handle} · ${statusLabel(status)}`;
   return (
-    <article className={`subagent-session-row subagent-session-row--workflow subagent-session-row--${status}${teamSelection ? '' : ' subagent-session-row--placeholder'}`} data-selected={selected || undefined}>
-      {teamSelection ? (
-        <button
-          className="subagent-session-open"
-          type="button"
-          aria-current={selected || undefined}
-          aria-label={`Open ${displayName} workflow agent: ${statusLabel(status)}`}
-          onClick={() => openNode(teamSelection.team.id, teamSelection.node.id)}
-        >
-          {content}
-          <ChevronRight className="subagent-open-chevron" size={13} aria-hidden="true" />
-        </button>
-      ) : <div className="subagent-session-open">{content}</div>}
+    <article className={`subagent-session-row subagent-session-row--placeholder subagent-session-row--${status}`} aria-label={label} title={label}>
+      <div className="subagent-session-open"><AgentRowLabel handle={handle} status={status} goalLink={goalLink} /></div>
     </article>
   );
 }
@@ -491,29 +476,22 @@ function DelegationBranch({
   parentError,
   ordinal,
   goalLinks,
-  teamNodesById,
+  workflowRows = [],
 }: {
   runs: SubagentRun[];
   workflow?: SubagentWorkflow;
   parentError: boolean;
   ordinal: number;
   goalLinks: ReadonlyMap<string, GoalMaxAgentLink>;
-  teamNodesById: ReadonlyMap<string, AgentTeamSelection>;
+  workflowRows?: WorkflowAgentRow[];
 }) {
-  const runById = new Map(runs.map((run) => [run.id, run]));
-  const renderedRunIds = new Set<string>();
-  const workflowChildren = workflow?.nodes.map((node) => {
-    const run = node.runId ? runById.get(node.runId) : undefined;
-    const teamSelection = node.runId ? teamNodesById.get(node.runId) : undefined;
-    if (run) renderedRunIds.add(run.id);
-    return run
-      ? <AgentSessionRowById key={run.id} runId={run.id} goalLink={goalLinks.get(run.id)} />
-      : <WorkflowNodeRow key={`node:${node.id}`} node={node} teamSelection={teamSelection} goalLink={node.runId ? goalLinks.get(node.runId) : undefined} />;
-  }) ?? [];
-  const extraRuns = runs.filter((run) => !renderedRunIds.has(run.id));
-  const children = [...workflowChildren, ...extraRuns.map((run) => <AgentSessionRowById key={run.id} runId={run.id} goalLink={goalLinks.get(run.id)} />)];
-  const active = runs.filter((run) => activeStatuses.has(run.status)).length
-    + (workflow?.nodes.filter((node) => (!node.runId || !runById.has(node.runId)) && (node.status === 'running' || node.status === 'pending')).length ?? 0);
+  const children = [
+    ...workflowRows.map(({ node, run }) => run
+      ? <div className="agent-tree-node" key={run.id}><AgentSessionRowById runId={run.id} goalLink={goalLinks.get(run.id)} /></div>
+      : <div className="agent-tree-node" key={`node:${node.id}`}><WorkflowNodeRow node={node} goalLink={node.runId ? goalLinks.get(node.runId) : undefined} /></div>),
+    ...runs.map((run) => <div className="agent-tree-node" key={run.id}><AgentSessionRowById runId={run.id} goalLink={goalLinks.get(run.id)} /></div>),
+  ];
+  const active = runs.filter((run) => activeStatuses.has(run.status)).length;
   const completed = workflow?.nodes.filter((node) => node.status === 'completed').length
     ?? runs.filter((run) => run.status === 'completed').length;
   const label = workflow
@@ -528,20 +506,22 @@ function DelegationBranch({
 
   return (
     <section className="agent-tree-branch" data-status={branchStatus} aria-label={workflow ? `Workflow ${workflow.id}` : `Delegation ${ordinal}`}>
-      <header className="agent-tree-branch-heading agent-tree-branch-heading--delegation">
-        <span className="agent-tree-branch-mark"><Icon size={12} aria-hidden="true" /></span>
-        <span className="agent-tree-branch-copy"><strong>{label}</strong><small>{summary}</small></span>
-        <span className="agent-tree-branch-state">{branchStatus}</span>
-      </header>
-      {latestWorkflowLiveness ? (
-        <details className="subagent-boundary" open={workflow?.status === 'running'}>
-          <summary>Workflow liveness checkpoint · {latestWorkflowLiveness.trigger}</summary>
-          <p>{latestWorkflowLiveness.reason}</p>
-          <pre>{latestWorkflowLiveness.checkpointSummary}</pre>
-          <small>Workflow continued automatically · Parent options: {latestWorkflowLiveness.recommendedOptions.join(', ')}</small>
-        </details>
-      ) : null}
-      <div className="agent-tree-children">{children}</div>
+      <div className="agent-tree-branch-head">
+        <header className="agent-tree-branch-heading agent-tree-branch-heading--delegation">
+          <span className="agent-tree-branch-mark"><Icon size={12} aria-hidden="true" /></span>
+          <span className="agent-tree-branch-copy"><strong>{label}</strong><small>{summary}</small></span>
+          <span className="agent-tree-branch-state">{branchStatus}</span>
+        </header>
+        {latestWorkflowLiveness ? (
+          <details className="subagent-boundary" open={workflow?.status === 'running'}>
+            <summary>Workflow liveness checkpoint · {latestWorkflowLiveness.trigger}</summary>
+            <p>{latestWorkflowLiveness.reason}</p>
+            <pre>{latestWorkflowLiveness.checkpointSummary}</pre>
+            <small>Workflow continued automatically · Parent options: {latestWorkflowLiveness.recommendedOptions.join(', ')}</small>
+          </details>
+        ) : null}
+      </div>
+      {children.length ? <div className="agent-tree-children">{children}</div> : null}
       {parentError ? <span className="subagent-parent-error">Parent delegation reported an error</span> : null}
     </section>
   );
@@ -562,7 +542,26 @@ function teamNodeStatus(node: AgentTeamNode): SubagentStatus {
   return 'cancelled';
 }
 
-function AgentTeamNodeRow({ team, node, goalLinks }: { team: AgentTeam; node: AgentTeamNode; goalLinks: ReadonlyMap<string, GoalMaxAgentLink> }) {
+type VisibleTeamNode = { node: AgentTeamNode; children: VisibleTeamNode[] };
+type WorkflowAgentRow = { node: SubagentWorkflowNode; run?: SubagentRun };
+
+function visibleTeamTree(team: AgentTeam) {
+  const nodesById = new Map(team.nodes.map((node) => [node.id, node]));
+  const visibleIds = new Set<string>();
+  const childrenFor = (parent: AgentTeamNode): VisibleTeamNode[] => parent.childIds.flatMap((id) => {
+    const child = nodesById.get(id);
+    return child && child.status !== 'released' ? [child] : [];
+  }).sort((left, right) => left.path.localeCompare(right.path)).flatMap((node) => {
+    if (visibleIds.has(node.id) || node.id === team.rootNodeId) return [];
+    visibleIds.add(node.id);
+    return [{ node, children: childrenFor(node) }];
+  });
+  const root = nodesById.get(team.rootNodeId);
+  const children = root ? childrenFor(root) : [];
+  return { team, root, children, visibleIds };
+}
+
+function AgentTeamNodeRow({ team, entry: { node, children }, goalLinks }: { team: AgentTeam; entry: VisibleTeamNode; goalLinks: ReadonlyMap<string, GoalMaxAgentLink> }) {
   const jump = useUiStore((state) => state.flightDeckJump);
   const selected = useUiStore((state) => state.selectedAgent?.kind === 'team-node' && state.selectedAgent.teamId === team.id && state.selectedAgent.nodeId === node.id);
   const openNode = useUiStore((state) => state.openAgentTeamNode);
@@ -578,32 +577,28 @@ function AgentTeamNodeRow({ team, node, goalLinks }: { team: AgentTeam; node: Ag
     row.focus({ preventScroll: true });
     if (document.activeElement === row) useUiStore.getState().clearFlightDeckJump(jump.nonce);
   }, [focused, jump, node.id, openNode, team.id]);
-  const children = node.childIds.flatMap((id) => {
-    const child = team.nodes.find((candidate) => candidate.id === id);
-    return child ? [child] : [];
-  }).sort((left, right) => left.path.localeCompare(right.path));
-  const task = node.currentTaskId ? team.tasks.find((candidate) => candidate.id === node.currentTaskId) : undefined;
+  const status = teamNodeStatus(node);
   return (
-    <div className="agent-tree-node" data-depth={node.depth} role="treeitem" aria-level={node.depth + 1} aria-expanded={children.length ? true : undefined}>
-      <article ref={rowRef} className={`subagent-session-row subagent-session-row--${teamNodeStatus(node)}`} data-flight-focus={focused || undefined} data-selected={selected || undefined} tabIndex={-1}>
+    <div className="agent-tree-node" data-depth={node.depth} role="treeitem" aria-expanded={children.length ? true : undefined}>
+      <article ref={rowRef} className={`subagent-session-row subagent-session-row--${status}`} data-flight-focus={focused || undefined} data-selected={selected || undefined} tabIndex={-1}>
         <button
           className="subagent-session-open"
           type="button"
           aria-current={selected || undefined}
-          aria-label={`${node.displayName} Agent Team node ${node.status}`}
+          aria-label={`${node.displayName} Agent Team node ${node.status} (@${node.handle})`}
+          aria-description={node.unreadMessages ? `${node.unreadMessages} unread` : undefined}
+          title={`@${node.handle} · ${node.status}`}
           onClick={() => openNode(team.id, node.id)}
         >
-          <span className="subagent-status-mark"><StatusIcon status={teamNodeStatus(node)} /></span>
-          <span className="subagent-session-copy">
-            <span><strong>{node.displayName}</strong><code>@{node.handle}</code>{goalLinks.get(node.id) ? <GoalMaxAgentMarker link={goalLinks.get(node.id)!} /> : null}</span>
-            <small>{task?.summary ?? node.path}</small>
-            <span className="subagent-session-meta"><em>{node.status}{node.writer ? ' · writer' : ''}{node.unreadMessages ? ` · ${node.unreadMessages} unread` : ''}</em><small>{node.agentName} profile · {node.model.name} · {thinkingLabel(node.thinkingLevel)}</small></span>
-          </span>
+          <AgentRowLabel handle={node.handle} status={status} goalLink={goalLinks.get(node.id)} />
         </button>
-        <AgentTeamControls teamId={team.id} node={node} />
+        <AgentWorkspaceDetails team={team} node={node} iconOnly />
+        <div className="subagent-session-detail">
+          <AgentModelLine model={node.model} thinkingLevel={node.thinkingLevel} />
+          <AgentTeamControls teamId={team.id} node={node} />
+        </div>
       </article>
-      <AgentWorkspaceDetails team={team} node={node} />
-      {children.length ? <div className="agent-tree-children" role="group">{children.map((child) => <AgentTeamNodeRow key={child.id} team={team} node={child} goalLinks={goalLinks} />)}</div> : null}
+      {children.length ? <div className="agent-tree-children" role="group">{children.map((child) => <AgentTeamNodeRow key={child.node.id} team={team} entry={child} goalLinks={goalLinks} />)}</div> : null}
     </div>
   );
 }
@@ -711,8 +706,7 @@ function AgentTeamLifecycleControls({ team }: { team: AgentTeam | NetworkTeam })
   );
 }
 
-function AgentTeamBranch({ team, goalLinks }: { team: AgentTeam; goalLinks: ReadonlyMap<string, GoalMaxAgentLink> }) {
-  const root = team.nodes.find((node) => node.id === team.rootNodeId);
+function AgentTeamBranch({ projection: { team, root, children, visibleIds }, goalLinks }: { projection: ReturnType<typeof visibleTeamTree>; goalLinks: ReadonlyMap<string, GoalMaxAgentLink> }) {
   const jump = useUiStore((state) => state.flightDeckJump);
   const projectPath = useRuntimeStore((state) => state.runtime.project?.path);
   const sessionId = useRuntimeStore((state) => state.runtime.sessionId);
@@ -730,24 +724,20 @@ function AgentTeamBranch({ team, goalLinks }: { team: AgentTeam; goalLinks: Read
     branch.focus({ preventScroll: true });
     if (document.activeElement === branch) useUiStore.getState().clearFlightDeckJump(jump.nonce);
   }, [focused, jump]);
-  const children = root?.childIds.flatMap((id) => {
-    const child = team.nodes.find((candidate) => candidate.id === id);
-    return child ? [child] : [];
-  }).sort((left, right) => left.path.localeCompare(right.path)) ?? [];
   const childrenId = `agent-team-children-${team.id}`;
-  const activeWriters = team.nodes.filter((node) => node.depth > 0 && node.status === 'active' && node.writer).length;
+  const activeWriters = team.nodes.filter((node) => visibleIds.has(node.id) && node.status === 'active' && node.writer).length;
   return (
     <section ref={branchRef} className="agent-tree-branch" data-status={team.status} data-expanded={expanded} aria-label={`${team.name} Agent Team ${team.id}`} tabIndex={-1} data-flight-focus={focused || undefined}>
       <div className="agent-tree-branch-heading">
-        <button className="agent-tree-branch-toggle" type="button" aria-expanded={expanded} aria-controls={childrenId} onClick={() => setExpanded((current) => !current)}>
-          <span className="agent-tree-branch-mark"><GitBranch size={12} /></span>
-          <span className="agent-tree-branch-copy"><strong>{team.name}{team.selected ? ' · Current' : ''}</strong><small>{team.nodes.filter((node) => node.depth > 0 && node.status !== 'released').length} agents · {team.activeTurns} active{activeWriters > 1 ? ` · ${activeWriters} workspace writers` : team.writerNodeId ? ' · writer leased' : ''}</small></span>
-          <ChevronRight className="agent-tree-branch-chevron" size={13} aria-hidden="true" />
+        <button className="agent-tree-branch-toggle" type="button" disabled={!children.length} aria-expanded={children.length ? expanded : undefined} aria-controls={expanded && children.length ? childrenId : undefined} onClick={() => setExpanded((current) => !current)}>
+          <span className="agent-tree-branch-mark"><GitBranch size={12} aria-hidden="true" /></span>
+          <span className="agent-tree-branch-copy"><strong>{team.name}{team.selected ? ' · Current' : ''}</strong><small>{visibleIds.size} {visibleIds.size === 1 ? 'agent' : 'agents'} · {team.activeTurns} active{activeWriters > 1 ? ` · ${activeWriters} workspace writers` : team.writerNodeId ? ' · writer leased' : ''}</small></span>
+          {children.length ? <ChevronRight className="agent-tree-branch-chevron" size={13} aria-hidden="true" /> : null}
         </button>
         <span className="agent-tree-branch-state">{team.status}</span>
         <AgentTeamLifecycleControls team={team} />
       </div>
-      {expanded ? <div id={childrenId} className="agent-tree-children" role="tree">{children.map((node) => <AgentTeamNodeRow key={node.id} team={team} node={node} goalLinks={goalLinks} />)}</div> : null}
+      {expanded && children.length ? <div id={childrenId} className="agent-tree-children" role="tree" aria-label={`${team.name} agents`}>{children.map((entry) => <AgentTeamNodeRow key={entry.node.id} team={team} entry={entry} goalLinks={goalLinks} />)}</div> : null}
     </section>
   );
 }
@@ -777,7 +767,7 @@ function NetworkAgentProjection() {
     {views.teams.status === 'ready' ? <>{views.teams.value.truncated && <p>Team list is partial.</p>}{views.teams.value.teams.map((team) => <section key={team.id} className="agent-tree-branch" aria-label={`Team ${team.id}`}>
       <h3>{team.id} · {team.status}{team.selected ? ' · Current' : ''} · {team.activeTurns} active turns</h3><AgentTeamLifecycleControls team={team} />
       {team.nodesTruncated && <p>Node list is partial. Missing rows do not prove work is stopped.</p>}
-      <ol aria-label={`Team tree ${team.id}`}>{team.nodes.map((node) => <li key={node.id} className="agent-tree-node" tabIndex={-1}
+      <ol aria-label={`Team tree ${team.id}`}>{team.nodes.filter((node) => node.status !== 'released').map((node) => <li key={node.id} className="agent-tree-node" tabIndex={-1}
         ref={(element) => { const key = `${team.id}:${node.id}`; if (element) nodeRefs.current.set(key, element); else nodeRefs.current.delete(key); }}
         data-team-id={team.id} data-node-id={node.id} data-network-focus={target?.kind === 'team-node' && target.teamId === team.id && target.nodeId === node.id || undefined}>
         <strong>{node.path}</strong> · @{node.handle} · {node.status} · {node.permissionLevel}{node.writer && ' · writer'}
@@ -825,26 +815,21 @@ function DesktopSubagentSessionsPanel() {
   const showToast = useUiStore((state) => state.showToast);
   void runStructure;
   void workflowParentStatus;
-  const agentTeams = runtime.agentTeams ?? [];
-  const teamNodesById = useMemo(() => {
-    const indexed = new Map<string, AgentTeamSelection>();
-    const ambiguous = new Set<string>();
-    for (const team of agentTeams) {
-      for (const node of team.nodes) {
-        if (indexed.has(node.id)) {
-          indexed.delete(node.id);
-          ambiguous.add(node.id);
-        } else if (!ambiguous.has(node.id)) indexed.set(node.id, { team, node });
-      }
+  const agentTeams = useMemo(() => (runtime.agentTeams ?? []).map(visibleTeamTree), [runtime.agentTeams]);
+  const teamNodeIds = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { team } of agentTeams) {
+      for (const node of team.nodes) counts.set(node.id, (counts.get(node.id) ?? 0) + 1);
     }
-    return indexed;
+    return counts;
   }, [agentTeams]);
   const selectedRunId = selectedAgent?.kind === 'subagent' ? selectedAgent.runId : null;
   const selectedTeamNode = useMemo<AgentTeamSelection | null>(() => {
     if (selectedAgent?.kind !== 'team-node') return null;
-    const team = agentTeams.find((candidate) => candidate.id === selectedAgent.teamId);
-    const node = team?.nodes.find((candidate) => candidate.id === selectedAgent.nodeId);
-    return team && node ? { team, node } : null;
+    const projection = agentTeams.find(({ team }) => team.id === selectedAgent.teamId);
+    const node = projection?.visibleIds.has(selectedAgent.nodeId)
+      ? projection.team.nodes.find((candidate) => candidate.id === selectedAgent.nodeId) : undefined;
+    return projection && node ? { team: projection.team, node } : null;
   }, [agentTeams, selectedAgent]);
   const goalLinks = useMemo(() => {
     if (!goalProjection.hasGoal) return new Map<string, GoalMaxAgentLink>();
@@ -860,84 +845,91 @@ function DesktopSubagentSessionsPanel() {
     if (jump.target.kind === 'agent') retained = order.includes(jump.target.runId);
     else if (jump.target.kind === 'team-node' || jump.target.kind === 'task') {
       const target = jump.target;
-      const team = agentTeams.find((candidate) => candidate.id === target.teamId);
-      const nodeId = team ? teamJumpNodeId(team, target) : null;
-      retained = Boolean(team && nodeId && team.nodes.some((node) => node.id === nodeId));
+      const projection = agentTeams.find(({ team }) => team.id === target.teamId);
+      const nodeId = projection ? teamJumpNodeId(projection.team, target) : null;
+      retained = Boolean(projection && nodeId && (projection.root?.id === nodeId || projection.visibleIds.has(nodeId)));
     } else return;
     if (retained) return;
     showToast({ kind: 'info', title: 'Activity not retained', message: 'That agent activity is no longer kept.' });
     clearFlightDeckJump(jump.nonce);
   }, [agentTeams, clearFlightDeckJump, jump, order, runtime.project?.path, runtime.sessionId, showToast]);
-  const runs = order.flatMap((id) => runsById[id] ? [runsById[id]!] : []).reverse();
-  const workflows = [...(runtime.subagentWorkflows ?? [])].reverse();
+  const workflowRunIds = new Set<string>();
+  const workflowEntries = [...(runtime.subagentWorkflows ?? [])].reverse().map((workflow) => {
+    const workflowRows = workflow.nodes.flatMap((node): WorkflowAgentRow[] => {
+      const id = node.runId;
+      if (!id) return [{ node }];
+      if (workflowRunIds.has(id)) return [];
+      workflowRunIds.add(id);
+      const run = Object.hasOwn(runsById, id) ? runsById[id] : undefined;
+      if (run) return [{ node, run }];
+      return teamNodeIds.get(id) === 1 ? [] : [{ node }];
+    });
+    return { workflow, workflowRows };
+  });
+  const standaloneRuns = order.flatMap((id) => runsById[id] && !workflowRunIds.has(id) ? [runsById[id]!] : []).reverse();
   const groups = new Map<string, SubagentRun[]>();
-  for (const run of runs) groups.set(run.parentToolCallId, [...(groups.get(run.parentToolCallId) ?? []), run]);
-  const workflowToolIds = new Set(workflows.map((workflow) => workflow.parentToolCallId));
+  for (const run of standaloneRuns) groups.set(run.parentToolCallId, [...(groups.get(run.parentToolCallId) ?? []), run]);
+  const workflowToolIds = new Set(workflowEntries.map(({ workflow }) => workflow.parentToolCallId));
+  const workflows = workflowEntries.filter(({ workflow, workflowRows }) => workflowRows.length || groups.has(workflow.parentToolCallId)
+    || workflow.livenessReports?.length || toolsById[workflow.parentToolCallId]?.status === 'error');
   const delegations = [...groups.entries()].filter(([toolCallId]) => !workflowToolIds.has(toolCallId));
   const activeSession = runtime.sessions?.find((session) => session.id === runtime.sessionId);
-  const workflowRunIds = new Set(workflows.flatMap((workflow) => workflow.nodes.flatMap((node) => node.runId ? [node.runId] : [])));
-  const standaloneRuns = runs.filter((run) => !workflowRunIds.has(run.id));
-  const workflowNodes = workflows.flatMap((workflow) => workflow.nodes);
-  const workflowTeamNodeIds = new Set(workflowNodes.flatMap((node) => node.runId && teamNodesById.has(node.runId) ? [node.runId] : []));
-  const standaloneTeamAgents = agentTeams.flatMap((team) => team.nodes.filter((node) => node.depth > 0 && !workflowTeamNodeIds.has(node.id)));
-  const totalAgents = standaloneRuns.length + workflowNodes.length + standaloneTeamAgents.length;
-  const teamActive = agentTeams.reduce((total, team) => total + team.activeTurns, 0);
-  const activeAgents = teamActive
+  const workflowRows = workflows.flatMap((entry) => entry.workflowRows);
+  const totalAgents = standaloneRuns.length + workflowRows.length + agentTeams.reduce((total, entry) => total + entry.visibleIds.size, 0);
+  const activeAgents = agentTeams.reduce((total, { team }) => total + team.activeTurns, 0)
     + standaloneRuns.filter((run) => activeStatuses.has(run.status)).length
-    + workflowNodes.filter((node) => {
-      const run = node.runId ? runsById[node.runId] : undefined;
-      if (run) return activeStatuses.has(run.status);
-      if (node.runId && teamNodesById.has(node.runId)) return false;
-      return node.status === 'running' || node.status === 'pending';
-    }).length;
-  const hasChildren = runs.length > 0 || workflows.length > 0 || agentTeams.length > 0;
+    + workflowRows.filter(({ node, run }) => run ? activeStatuses.has(run.status) : node.status === 'running' || node.status === 'pending').length;
+  const hasChildren = totalAgents > 0;
+  const hasBranches = agentTeams.length > 0 || workflows.length > 0 || delegations.length > 0;
 
   return (
     <section ref={panelRef} className={`subagent-sessions${hasChildren ? ' subagent-sessions--has-children' : ''}`} aria-label="Agent sessions" tabIndex={-1} data-dialog-return-focus>
-      <div className="agent-tree-root">
-        <span className="agent-tree-root-mark"><Symbol text="@"><Bot size={15} aria-hidden="true" /></Symbol></span>
-        <span className="agent-tree-root-copy">
-          <span className="agent-tree-root-title">
-            <strong>Main agent</strong>
-            {goalProjection.hasGoal ? <span className="goalmax-root-marker" title="Main agent is linked to the current goal" aria-label="Main agent linked to GoalMax"><Target size={11} /></span> : null}
+      <div className="agent-tree-scroll">
+        <div className="agent-tree-root">
+          <span className="agent-tree-root-mark"><Symbol text="@"><Bot size={15} aria-hidden="true" /></Symbol></span>
+          <span className="agent-tree-root-copy">
+            <span className="agent-tree-root-title">
+              <strong>Main agent</strong>
+              {goalProjection.hasGoal ? <span className="goalmax-root-marker" title="Main agent is linked to the current goal" aria-label="Main agent linked to GoalMax"><Target size={11} /></span> : null}
+            </span>
+            <small>{activeSession?.title ?? runtime.objective ?? 'Current Pi session'}</small>
+            {runtime.model ? (
+              <small className="agent-tree-root-meta" title={`${runtime.model.provider}/${runtime.model.id}`}>
+                root session · {runtime.model.name} · {thinkingLabel(runtime.thinkingLevel)}
+              </small>
+            ) : null}
           </span>
-          <small>{activeSession?.title ?? runtime.objective ?? 'Current Pi session'}</small>
-          {runtime.model ? (
-            <small className="agent-tree-root-meta" title={`${runtime.model.provider}/${runtime.model.id}`}>
-              root session · {runtime.model.name} · {thinkingLabel(runtime.thinkingLevel)}
-            </small>
-          ) : null}
-        </span>
-        {hasChildren ? <span className="agent-tree-overview">{totalAgents} {totalAgents === 1 ? 'agent' : 'agents'}{activeAgents ? ` · ${activeAgents} active` : ''}</span> : null}
-      </div>
-      {!hasChildren ? (
-        <div className="inspector-empty subagent-empty"><MessagesSquare size={24} /><strong>No child sessions</strong><p>The AI creates teams and delegates work as needed. Set workspace preferences in Settings → AI settings.</p></div>
-      ) : (
-        <div className="agent-tree-forest" aria-label={workflows.length ? 'Subagent workflows' : undefined}>
-          {agentTeams.map((team) => <AgentTeamBranch key={team.id} team={team} goalLinks={goalLinks} />)}
-          {workflows.map((workflow, index) => (
-            <DelegationBranch
-              key={workflow.id}
-              runs={groups.get(workflow.parentToolCallId) ?? []}
-              workflow={workflow}
-              parentError={toolsById[workflow.parentToolCallId]?.status === 'error'}
-              ordinal={workflows.length + delegations.length - index}
-              goalLinks={goalLinks}
-              teamNodesById={teamNodesById}
-            />
-          ))}
-          {delegations.map(([toolCallId, group], index) => (
-            <DelegationBranch
-              key={toolCallId}
-              runs={group}
-              parentError={toolsById[toolCallId]?.status === 'error'}
-              ordinal={delegations.length - index}
-              goalLinks={goalLinks}
-              teamNodesById={teamNodesById}
-            />
-          ))}
+          {hasChildren ? <span className="agent-tree-overview">{totalAgents} {totalAgents === 1 ? 'agent' : 'agents'}{activeAgents ? ` · ${activeAgents} active` : ''}</span> : null}
         </div>
-      )}
+        {hasBranches ? (
+          <div className="agent-tree-forest agent-tree-children" aria-label={workflows.length ? 'Subagent workflows' : undefined}>
+            {agentTeams.map((projection) => <AgentTeamBranch key={projection.team.id} projection={projection} goalLinks={goalLinks} />)}
+            {workflows.map(({ workflow, workflowRows }, index) => (
+              <DelegationBranch
+                key={workflow.id}
+                runs={groups.get(workflow.parentToolCallId) ?? []}
+                workflow={workflow}
+                workflowRows={workflowRows}
+                parentError={toolsById[workflow.parentToolCallId]?.status === 'error'}
+                ordinal={workflows.length + delegations.length - index}
+                goalLinks={goalLinks}
+              />
+            ))}
+            {delegations.map(([toolCallId, group], index) => (
+              <DelegationBranch
+                key={toolCallId}
+                runs={group}
+                parentError={toolsById[toolCallId]?.status === 'error'}
+                ordinal={delegations.length - index}
+                goalLinks={goalLinks}
+              />
+            ))}
+          </div>
+        ) : null}
+        {!hasChildren ? (
+          <div className="inspector-empty subagent-empty"><MessagesSquare size={24} /><strong>No child sessions</strong><p>The AI creates teams and delegates work as needed. Set workspace preferences in Settings → AI settings.</p></div>
+        ) : null}
+      </div>
       <HorizontalResizeHandle label="Resize sub-agent chat preview" value={previewHeight} minimum={minimum} maximum={maximum} direction={-1} onChange={resizePreview} onReset={() => resizePreview(260)} />
       <SubagentChatPreview
         runId={selectedRunId}

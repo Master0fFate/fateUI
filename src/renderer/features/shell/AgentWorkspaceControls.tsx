@@ -44,7 +44,7 @@ function useWorkspaceControl() {
 
 type Confirmation = 'checkpoint' | 'integrate' | 'cleanup' | null;
 
-export function AgentWorkspaceDetails({ team, node }: { team: AgentTeam | NetworkTeam; node: AgentTeamNode | NetworkTeamNode }) {
+export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: AgentTeam | NetworkTeam; node: AgentTeamNode | NetworkTeamNode; iconOnly?: boolean }) {
   const { ActionContent } = useSkinComponents();
   const compactMode = useUiStore((state) => state.compactMode);
   const web = getWebApiOptional();
@@ -94,15 +94,22 @@ export function AgentWorkspaceDetails({ team, node }: { team: AgentTeam | Networ
       if (operation === 'cleanup') setNotice('Worktree removed. Branch kept.');
     }
   };
-  return (
-    <Dialog.Root>
-      <Dialog.Trigger asChild>
-        <button type="button" className="agent-workspace-trigger" aria-label={`Workspace for ${displayName}`}>
-          <GitBranch size={12} /><span>{owned ? removed ? 'Removed worktree' : 'Isolated worktree' : 'Shared workspace'}</span>
+  const trigger = (
+    <Dialog.Trigger asChild>
+      <button type="button" className={`agent-workspace-trigger${iconOnly ? ' agent-workspace-trigger--icon' : ''}`} aria-label={`Workspace for ${displayName}`}>
+        <GitBranch size={13} aria-hidden="true" />
+        {!iconOnly ? <>
+          <span>{owned ? removed ? 'Removed worktree' : 'Isolated worktree' : 'Shared workspace'}</span>
           {owned && workspace.branch ? <small title={workspace.branch}>{workspace.branch}</small> : null}
           <ArrowUpRight size={11} aria-hidden="true" />
-        </button>
-      </Dialog.Trigger>
+        </> : null}
+      </button>
+    </Dialog.Trigger>
+  );
+  const workspaceTooltip = owned ? `${removed ? 'Removed worktree' : 'Worktree'} · ${checkoutLabel}` : 'Shared workspace';
+  return (
+    <Dialog.Root>
+      {iconOnly ? <AppTooltip content={workspaceTooltip} align="end">{trigger}</AppTooltip> : trigger}
       <Dialog.Portal>
         <Dialog.Overlay className="agent-workspace-overlay" />
         <Dialog.Content className="agent-workspace-dialog" aria-describedby={undefined}>

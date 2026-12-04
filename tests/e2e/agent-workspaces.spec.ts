@@ -64,12 +64,20 @@ test('Settings owns workspace policy while Run Agents reviews and retains work',
     await expect.poll(() => page.evaluate(() => window.piDesktop.getSettings())).toMatchObject({ agentWorkspace: { preferredMode: 'shared', strict: true } });
     await page.getByRole('button', { name: 'Close settings' }).click();
     await expect(agents.getByLabel('Reviewer Agent Team node active')).toBeVisible();
-    await agents.getByLabel('Workspace for Reviewer', { exact: true }).click();
+    const trigger = agents.getByRole('button', { name: 'Workspace for Reviewer', exact: true });
+    await agents.getByLabel('Reviewer Agent Team node active').focus();
+    await page.keyboard.press('Tab');
+    await expect(trigger).toBeFocused();
+    await expect(page.getByRole('tooltip')).toHaveText('Worktree · /e2e/worktrees/reviewer');
+    await trigger.press('Enter');
     const workspace = page.getByRole('region', { name: 'Reviewer workspace', exact: true });
     await expect(workspace).toContainText('/e2e/worktrees/reviewer');
     await expect(workspace).toContainText('not a security sandbox');
     await expect(workspace.getByRole('button', { name: 'Review changes' })).toBeDisabled();
-    await page.getByRole('button', { name: 'Close workspace' }).click();
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await agents.getByRole('button', { name: 'Workspace for Verifier', exact: true }).hover();
+    await expect(page.getByRole('tooltip', { name: 'Shared workspace' })).toBeVisible();
     await agents.getByRole('button', { name: 'Interrupt /root/reviewer and preserve its session', exact: true }).click();
     await agents.getByLabel('Workspace for Reviewer', { exact: true }).click();
     await workspace.getByRole('button', { name: 'Review changes' }).click();
@@ -100,7 +108,8 @@ test('Settings owns workspace policy while Run Agents reviews and retains work',
     await cleanup.getByRole('button', { name: 'Remove worktree' }).click();
     await expect(workspace.getByRole('status')).toContainText('Branch kept');
     await page.getByRole('button', { name: 'Close workspace' }).click();
-    await expect(agents.getByLabel('Workspace for Reviewer', { exact: true })).toContainText('Removed worktree');
+    await trigger.hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Removed worktree · /e2e/worktrees/reviewer');
   } finally {
     await application.close();
     await rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });

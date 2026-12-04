@@ -4,8 +4,6 @@
 :root[data-skin="m3-expressive"] {
   --m3-control-radius: 12px;
   --m3-action-size: 34px;
-  --m3-agent-icon-size: 28px;
-  --m3-agent-header-half: 20px;
 }
 :root[data-skin="m3-expressive"] :is(.app-shell, .app-shell > .resize-handle) { background: var(--theme-panel); }
 :root[data-skin="m3-expressive"] :is(.sidebar, .workspace, .inspector) {
@@ -122,20 +120,7 @@
 :root[data-skin="m3-expressive"] .composer-toolbar :is(.composer-project-button, .composer-branch) { min-height: 34px; padding-inline: 12px; border-radius: 24px; background: var(--theme-raised); }
 :root[data-skin="m3-expressive"] .composer-toolbar button:is(.composer-icon-action, .composer-tools-toggle, .permission-toggle, .voice-button, .learning-indicator) { display: grid; box-sizing: border-box; flex: 0 0 var(--m3-action-size); width: var(--m3-action-size); min-width: var(--m3-action-size); height: var(--m3-action-size); min-height: var(--m3-action-size); place-items: center; border-radius: 50%; background: var(--theme-raised); padding: 0; }
 :root[data-skin="m3-expressive"] .composer-toolbar .tooltip-trigger:has(> :is(.composer-icon-action, .composer-tools-toggle, .permission-toggle, .voice-button, .learning-indicator)) { flex: 0 0 var(--m3-action-size); min-width: var(--m3-action-size); }
-:root[data-skin="m3-expressive"] :is(.tool-card, .queued-message, .goalmax-task-strip, .goalmax-rail, .subagent-chat-preview, .subagent-session-row, .browser-annotation-editor) { border-radius: 16px; box-shadow: none; }
-:root[data-skin="m3-expressive"] .agent-tree-root { min-height: 88px; margin: 4px 10px 10px; padding: 18px; border-radius: 24px; border-color: var(--theme-border); background: var(--theme-raised); }
-:root[data-skin="m3-expressive"] .agent-tree-root { grid-template-columns: var(--m3-agent-icon-size) minmax(0, 1fr) auto; }
-:root[data-skin="m3-expressive"] :is(.agent-tree-root-mark, .agent-tree-branch-mark, .subagent-status-mark) { display: grid; width: var(--m3-agent-icon-size); height: var(--m3-agent-icon-size); place-items: center; padding: 0; }
-:root[data-skin="m3-expressive"] :is(.agent-tree-root-mark, .agent-tree-branch-mark, .subagent-status-mark) > svg { display: block; margin: 0; }
-:root[data-skin="m3-expressive"] .agent-tree-branch-heading { min-height: calc(var(--m3-agent-header-half) * 2); }
-:root[data-skin="m3-expressive"] .agent-tree-branch-toggle { grid-template-columns: var(--m3-agent-icon-size) minmax(0, 1fr) 15px; gap: 6px; padding: 6px; }
-:root[data-skin="m3-expressive"] .agent-tree-branch-heading--delegation { grid-template-columns: var(--m3-agent-icon-size) minmax(0, 1fr) auto; gap: 6px; padding: 6px; }
-:root[data-skin="m3-expressive"] .agent-tree-branch::before { width: 26px; height: calc(13px + var(--m3-agent-header-half)); }
-:root[data-skin="m3-expressive"] .agent-tree-branch:not(:last-child)::after { top: var(--m3-agent-header-half); }
-:root[data-skin="m3-expressive"] .subagent-session-open { grid-template-columns: var(--m3-agent-icon-size) minmax(0, 1fr) 13px; }
-:root[data-skin="m3-expressive"] .subagent-session-row--placeholder .subagent-session-open { grid-template-columns: var(--m3-agent-icon-size) minmax(0, 1fr); }
-:root[data-skin="m3-expressive"] .agent-tree-root-copy strong { font-size: 13px; }
-:root[data-skin="m3-expressive"] .agent-tree-root-copy small { font-size: 11px; }
+:root[data-skin="m3-expressive"] :is(.tool-card, .queued-message, .goalmax-task-strip, .goalmax-rail, .subagent-chat-preview, .browser-annotation-editor) { border-radius: 16px; box-shadow: none; }
 :root[data-skin="m3-expressive"] .subagent-empty { margin: 0 10px 12px; border-radius: 24px; background: var(--theme-raised); }
 :root[data-skin="m3-expressive"] .subagent-empty strong { font-size: 14px; }
 :root[data-skin="m3-expressive"] .subagent-empty p { font-size: 12px; line-height: 1.6; }
@@ -204,7 +189,7 @@
   :root[data-skin="m3-expressive"] .browser-address { min-width: 72px; }
 }
 /* Compact keeps the same silhouette, without sacrificing its operational fit. */
-:root[data-skin="m3-expressive"][data-compact-mode="true"] { --m3-control-radius: 10px; --m3-action-size: 30px; --m3-agent-icon-size: 24px; --m3-agent-header-half: 18px; }
+:root[data-skin="m3-expressive"][data-compact-mode="true"] { --m3-control-radius: 10px; --m3-action-size: 30px; }
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .sidebar { padding: 8px; }
 /* Compact expanded branding prioritizes the product name, not an orphan glyph
    or a second project row. Genuine collapsed sidebars keep their icon-only UI. */
@@ -228,7 +213,6 @@
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .inspector-primary-nav { height: 36px; margin-inline: 6px; }
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .inspector-secondary-tabs { flex-basis: 32px; margin-bottom: 4px; }
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .sidebar-primary-nav { flex-basis: 52px; }
-:root[data-skin="m3-expressive"][data-compact-mode="true"] .agent-tree-root { min-height: 64px; padding: 10px; }
 /* Retain platform safe areas even when the shell's own inset is reduced. */
 :root[data-skin="m3-expressive"][data-platform="darwin"] .sidebar { padding-top: 40px; }
 @container workspace (max-width: 600px) {

@@ -334,7 +334,7 @@ describe('subagent session inspector', () => {
     const workflows = screen.getByLabelText('Subagent workflows');
     expect(within(workflows).getByText('paused')).toBeInTheDocument();
     expect(within(workflows).getByText('@foundation')).toBeInTheDocument();
-    expect(within(workflows).getByText('@resume-me')).toHaveAttribute('data-status', 'interrupted');
+    expect(within(workflows).getByRole('article', { name: '@resume-me · Interrupted' })).toBeVisible();
     expect(within(workflows).getByText('Workflow liveness checkpoint · adaptive-limit')).toBeInTheDocument();
   });
 
@@ -363,7 +363,10 @@ describe('subagent session inspector', () => {
     expect(within(workflow).getByText('@pending-step').closest('article')).toHaveClass('subagent-session-row--placeholder');
     expect(within(workflow).getByRole('button', { name: 'Open Architecture Scout (@architecture-scout-1) child session: Completed' })).toBeInTheDocument();
 
-    const workflowAgent = within(workflow).getByRole('button', { name: 'Open Workflow Reviewer workflow agent: Completed' });
+    expect(within(workflow).queryByText('@workflow-reviewer')).not.toBeInTheDocument();
+    const workflowAgent = screen.getByRole('button', { name: 'Reviewer Agent Team node ready (@reviewer)' });
+    expect(screen.getAllByText('@reviewer')).toHaveLength(1);
+    expect(workflowAgent.closest('article')).toHaveTextContent('Model · Medium');
     await user.click(workflowAgent);
 
     expect(useUiStore.getState().selectedAgent).toEqual({ kind: 'team-node', teamId: team.id, nodeId: 'team-reviewer' });
@@ -399,6 +402,17 @@ describe('subagent session inspector', () => {
     render(<SubagentSessionsPanel />);
 
     expect(document.querySelector('.agent-tree-overview')).toHaveTextContent('1 agent · 1 active');
+    expect(screen.queryByRole('region', { name: 'Workflow workflow-followup' })).not.toBeInTheDocument();
+
+    act(() => useRuntimeStore.getState().hydrateRuntime({
+      ...useRuntimeStore.getState().runtime,
+      agentTeams: [{ ...followupTeam, activeTurns: 0, nodes: followupTeam.nodes.map((node) => node.depth > 0 ? { ...node, status: 'released' } : node) }],
+    }));
+    expect(screen.getByText('No child sessions')).toBeVisible();
+    expect(screen.queryByRole('treeitem')).not.toBeInTheDocument();
+    expect(screen.queryByText('@workflow-reviewer')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Review team · Current 0 agents/u })).toBeDisabled();
+    expect(document.querySelector('.agent-tree-overview')).toBeNull();
   });
 
   it('consumes a retained tool jump after focus without clearing a newer nonce', async () => {
@@ -451,15 +465,15 @@ describe('subagent session inspector', () => {
 
     const toggle = screen.getByRole('button', { name: /^Review team · Current/u });
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByLabelText('Reviewer Agent Team node ready')).toBeInTheDocument();
+    expect(screen.getByLabelText('Reviewer Agent Team node ready (@reviewer)')).toBeInTheDocument();
 
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByLabelText('Reviewer Agent Team node ready')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Reviewer Agent Team node ready (@reviewer)')).not.toBeInTheDocument();
 
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByLabelText('Reviewer Agent Team node ready')).toBeInTheDocument();
+    expect(screen.getByLabelText('Reviewer Agent Team node ready (@reviewer)')).toBeInTheDocument();
   });
 
   it('portals team-history confirmation out of the lifecycle toolbar', async () => {
@@ -560,7 +574,7 @@ describe('subagent session inspector', () => {
     });
     render(<SubagentSessionsPanel />);
 
-    await user.click(screen.getByRole('button', { name: 'Reviewer Agent Team node ready' }));
+    await user.click(screen.getByRole('button', { name: 'Reviewer Agent Team node ready (@reviewer)' }));
 
     const preview = screen.getByRole('region', { name: 'Reviewer chat preview' });
     expect(within(preview).getByRole('alert')).toHaveTextContent(resultTransportError);
@@ -572,7 +586,7 @@ describe('subagent session inspector', () => {
     useRuntimeStore.getState().hydrateRuntime({ ...state, subagents: [], agentTeams: [team] });
     render(<SubagentSessionsPanel />);
 
-    const reviewer = screen.getByRole('button', { name: 'Reviewer Agent Team node ready' });
+    const reviewer = screen.getByRole('button', { name: 'Reviewer Agent Team node ready (@reviewer)' });
     await user.click(reviewer);
 
     expect(useUiStore.getState().selectedAgent).toEqual({ kind: 'team-node', teamId: team.id, nodeId: 'team-reviewer' });
@@ -595,7 +609,7 @@ describe('subagent session inspector', () => {
     render(<SubagentSessionsPanel />);
     expect(screen.getByRole('region', { name: 'Sub-agent chat preview' })).toBeInTheDocument();
     act(() => useUiStore.getState().requestFlightDeckJump('/project', 'parent-1', target));
-    const node = screen.getByLabelText('Reviewer Agent Team node ready').closest('article');
+    const node = screen.getByLabelText('Reviewer Agent Team node ready (@reviewer)').closest('article');
     expect(node).not.toBeNull();
     await waitFor(() => expect(useUiStore.getState().flightDeckJump).toBeNull());
     expect(node).toHaveFocus();
@@ -634,7 +648,9 @@ describe('subagent session inspector', () => {
     expect(within(sessions).queryByText('Ready')).not.toBeInTheDocument();
     expect(within(sessions).queryByText('1 child session')).not.toBeInTheDocument();
     const child = screen.getByRole('button', { name: 'Open Architecture Scout (@architecture-scout-1) child session: Completed' });
-    expect(child).toHaveTextContent('Inspect the runtime');
+    expect(child).toHaveTextContent(/^@architecture-scout-1$/u);
+    expect(child.closest('article')).toHaveTextContent('Model · High');
+    expect(child.closest('article')).not.toHaveTextContent('Inspect the runtime');
 
     await user.click(child);
     const preview = screen.getByRole('region', { name: 'Architecture Scout chat preview' });

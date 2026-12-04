@@ -994,10 +994,11 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     expect(hoveredAgentRowBox).not.toBeNull();
     expect(hoveredAgentRowBox!.height).toBeCloseTo(agentRowBox!.height, 2);
     const treeDecoration = await agents.evaluate((region) => {
-      const lastRow = region.querySelector<HTMLElement>('.subagent-session-row:last-child');
+      const lastRow = region.querySelector<HTMLElement>('.agent-tree-node:last-child');
       const marks = [...region.querySelectorAll<HTMLElement>('.agent-tree-root-mark, .agent-tree-branch-mark, .subagent-status-mark')];
       return {
-        lastConnector: lastRow ? getComputedStyle(lastRow, '::after').content : '',
+        lastConnectorHeight: lastRow ? getComputedStyle(lastRow, '::before').blockSize : '',
+        lastConnectorWidth: lastRow ? getComputedStyle(lastRow, '::before').inlineSize : '',
         marks: marks.map((mark) => ({
           background: getComputedStyle(mark).backgroundColor,
           backgroundImage: getComputedStyle(mark).backgroundImage,
@@ -1005,7 +1006,8 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
         })),
       };
     });
-    expect(['none', 'normal']).toContain(treeDecoration.lastConnector);
+    expect(treeDecoration.lastConnectorHeight).toBe('13px');
+    expect(treeDecoration.lastConnectorWidth).toBe('1px');
     expect(treeDecoration.marks.every((mark) => ['rgba(0, 0, 0, 0)', 'transparent'].includes(mark.background)
       && mark.backgroundImage === 'none' && mark.borderWidth === '0px')).toBe(true);
     await page.waitForTimeout(180);
@@ -1057,7 +1059,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await teamToggle.click();
     await expect(teamToggle).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByLabel(/Activity: Reviewer is writing/u)).toBeVisible();
-    await expect(agents.getByLabel('Reviewer Agent Team node active')).toContainText('Review the Agent Teams V2 flow');
+    await expect(agents.getByLabel('Reviewer Agent Team node active')).toHaveText('@reviewer');
     await expect(agents.getByLabel('Verifier Agent Team node ready')).toBeVisible();
     const nestedTreeDecoration = await v2Team.evaluate((branch) => {
       const parentCard = branch.querySelector<HTMLElement>('.agent-tree-node[data-depth="1"] > .subagent-session-row');
@@ -1079,7 +1081,8 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
       };
     });
     expect(nestedTreeDecoration).not.toBeNull();
-    expect(nestedTreeDecoration!.indentation).toBeGreaterThan(20);
+    expect(nestedTreeDecoration!.indentation).toBeGreaterThan(0);
+    expect(nestedTreeDecoration!.indentation).toBeLessThanOrEqual(12);
     for (const decoration of [nestedTreeDecoration!.before, nestedTreeDecoration!.after]) {
       expect(['none', 'normal']).toContain(decoration.content);
       expect(decoration.borderBottomWidth).toBe('0px');
@@ -1116,7 +1119,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await agents.getByRole('button', { name: 'Queue message to /root/reviewer', exact: true }).click();
     await agents.getByPlaceholder('Queue information without waking the agent…').fill('Check the integration boundary.');
     await agents.getByRole('button', { name: 'Send' }).click();
-    await expect(agents.getByLabel('Reviewer Agent Team node active')).toContainText('1 unread');
+    await expect(agents.getByLabel('Reviewer Agent Team node active')).toHaveAccessibleDescription('1 unread');
     await expect.poll(() => reviewerTranscript.evaluate((element) => element.scrollHeight)).toBeGreaterThan(transcriptHeightBeforeAppend);
     await expect.poll(() => reviewerTranscript.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(1);
     await agents.getByRole('button', { name: 'Interrupt /root/reviewer and preserve its session', exact: true }).click();
@@ -1217,18 +1220,27 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await expect(page.getByRole('button', { name: 'Create Agent Team' })).toHaveCount(0);
     for (const compact of [false, true]) {
       await page.evaluate((value) => { document.documentElement.dataset.compactMode = String(value); }, compact);
-      for (const width of [280, 420]) {
-        const layout = await page.locator('.agent-tree-root').evaluate((root, targetWidth) => {
-          const node = root as HTMLElement;
-          const previous = node.style.width;
-          node.style.width = `${targetWidth}px`;
-          const mark = node.querySelector('.agent-tree-root-mark')!.getBoundingClientRect();
-          const copy = node.querySelector('.agent-tree-root-copy')!.getBoundingClientRect();
-          const bounds = node.getBoundingClientRect();
-          const result = { overflow: node.scrollWidth - node.clientWidth, centerDelta: Math.abs(mark.top + mark.height / 2 - copy.top - copy.height / 2), contained: copy.right <= bounds.right && copy.bottom <= bounds.bottom };
-          node.style.width = previous;
+      for (const width of [196, 280, 614]) {
+        const layout = await page.locator('.agent-tree-scroll').evaluate((element, targetWidth) => {
+          const node = element as HTMLElement;
+          const inspector = node.closest<HTMLElement>('.inspector')!;
+          const previous = inspector.style.width;
+          inspector.style.width = `${targetWidth}px`;
+          const root = node.querySelector('.agent-tree-root')!;
+          const mark = root.querySelector('.agent-tree-root-mark')!.getBoundingClientRect();
+          const copy = root.querySelector('.agent-tree-root-copy')!.getBoundingClientRect();
+          const bounds = root.getBoundingClientRect();
+          const joint = parseFloat(getComputedStyle(root, '::before').top);
+          const result = {
+            width: node.getBoundingClientRect().width,
+            overflow: node.scrollWidth - node.clientWidth,
+            centerDelta: Math.abs(mark.top + mark.height / 2 - bounds.top - joint),
+            contained: copy.right <= bounds.right && copy.bottom <= bounds.bottom,
+          };
+          inspector.style.width = previous;
           return result;
         }, width);
+        expect(layout.width).toBeLessThanOrEqual(Math.min(width, 342));
         expect(layout.overflow).toBeLessThanOrEqual(0);
         expect(layout.centerDelta).toBeLessThan(1);
         expect(layout.contained).toBe(true);
