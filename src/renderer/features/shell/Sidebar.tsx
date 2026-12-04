@@ -752,7 +752,9 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     setPreviewRefreshTick((tick) => tick + 1);
   };
 
-  const visibleProjects = query.trim() ? projects.filter((project) => isActiveProject(project.path)) : projects;
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const folderMatchesQuery = (project: KnownProject) => Boolean(normalizedQuery) && project.name.toLocaleLowerCase().includes(normalizedQuery);
+  const visibleProjects = normalizedQuery ? projects.filter((project) => isActiveProject(project.path) || folderMatchesQuery(project)) : projects;
   const storedFolderExpansion = (path: string): boolean | undefined => {
     const key = projectPathKey(path);
     return Object.entries(expandedByPath).find(([storedPath]) => projectPathKey(storedPath) === key)?.[1];
@@ -782,10 +784,10 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   const activeSessionsCacheRef = useRef<Map<string, SessionSummary[]>>(new Map());
   useEffect(() => {
     const path = runtime.project?.path;
-    if (path && sortedSessions.length > 0) {
-      activeSessionsCacheRef.current.set(path, sortedSessions);
+    if (path && runtime.sessions && runtime.sessions.length > 0) {
+      activeSessionsCacheRef.current.set(path, runtime.sessions);
     }
-  }, [runtime.project?.path, sortedSessions]);
+  }, [runtime.project?.path, runtime.sessions]);
   const prevActivePathRef = useRef<string | null>(null);
   useEffect(() => {
     const prev = prevActivePathRef.current;
@@ -804,14 +806,13 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   }, [activeProjectPath]);
 
   useEffect(() => {
-    if (query.trim()) return;
-    if (previewRefreshTick > 0) {
+    if (!normalizedQuery && previewRefreshTick > 0) {
       for (const project of projects) {
         if (!isActiveProject(project.path) && (expandedByPath[project.path] ?? false)) loadedPaths.current.delete(projectPathKey(project.path));
       }
     }
     for (const project of projects) {
-      if (isActiveProject(project.path)) continue;
+      if (isActiveProject(project.path) || (normalizedQuery && !folderMatchesQuery(project))) continue;
       // Background project summaries are also loaded while their folder is
       // collapsed so an active run or unread result can remain visible.
       // Dedupe via refs only: resolved previews must not live in this effect's
@@ -1225,7 +1226,8 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   const renderFolderHeader = (project: KnownProject) => {
     const isActive = isActiveProject(project.path);
     const expanded = folderExpanded(project.path);
-    const count = folderSessionCount(project.path);
+    const count = isActive && folderMatchesQuery(project) ? (runtime.sessions?.length ?? folderSessionCount(project.path)) : folderSessionCount(project.path);
+    const matchIndex = normalizedQuery ? project.name.toLocaleLowerCase().indexOf(normalizedQuery) : -1;
     return (
       <div
         className={`folder-header${isActive ? ' folder-header--active' : ''}${draggingFolderPath === project.path ? ' dragging' : ''}${dragOverFolderPath === project.path ? ' drag-over' : ''}`}
@@ -1254,7 +1256,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
         </AppTooltip>
         <button className="folder-open" type="button" disabled={replacementBusy} onClick={() => openFolder(project)} title={project.path} aria-current={isActive ? 'true' : undefined}>
           <Symbol text="/"><Folder size={14} aria-hidden="true" /></Symbol>
-          <span className="folder-name">{project.name}</span>
+          <span className="folder-name">{matchIndex < 0 ? project.name : <>{project.name.slice(0, matchIndex)}<mark>{project.name.slice(matchIndex, matchIndex + normalizedQuery.length)}</mark>{project.name.slice(matchIndex + normalizedQuery.length)}</>}</span>
           {count !== undefined && <span className="folder-count">{count}</span>}
         </button>
         <div className="folder-header-actions">
@@ -1296,15 +1298,17 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     // folder's agent re-spawns after being idle-evicted.
     const previewOnly = isActive && (runtime.status === 'disconnected' || runtime.status === 'initializing');
     const cachedPreview = previewsByPath[project.path];
-    const activePreviewItems = (!sessions || sessions.length === 0) && cachedPreview && cachedPreview.length > 0
-      ? cachedPreview
-      : sessions;
+    const matchingFolder = folderMatchesQuery(project);
+    const displayedSessions = isActive && matchingFolder ? [...(runtime.sessions ?? sessions)].sort(compareSessions) : sortedSessions;
+    const activePreviewItems = matchingFolder || !normalizedQuery
+      ? displayedSessions.length === 0 && cachedPreview && cachedPreview.length > 0 ? cachedPreview : displayedSessions
+      : displayedSessions;
     const expanded = folderExpanded(project.path);
-    const sessionList = sortedSessions.length > 100
+    const sessionList = displayedSessions.length > 100
       ? folderScrollParent
-        ? <Virtuoso customScrollParent={folderScrollParent} data={sortedSessions} defaultItemHeight={compactSessions ? 33 : 69} itemContent={(_index, session) => renderSessionListItem(session)} />
+        ? <Virtuoso customScrollParent={folderScrollParent} data={displayedSessions} defaultItemHeight={compactSessions ? 33 : 69} itemContent={(_index, session) => renderSessionListItem(session)} />
         : <div className="folder-preview-state">Preparing session list…</div>
-      : sortedSessions.map(renderSessionListItem);
+      : displayedSessions.map(renderSessionListItem);
     // Compact active folder uses the SAME unified preview-style rows as inactive
     // folders, so the design does not visibly change when a folder gains focus.
     // Conversation paths still render beneath the active session's row.
@@ -1328,12 +1332,12 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
         </div>
       );
     };
-    const compactActiveList = sortedSessions.length > 100
+    const compactActiveList = displayedSessions.length > 100
       ? folderScrollParent
-        ? <Virtuoso customScrollParent={folderScrollParent} data={sortedSessions} defaultItemHeight={27} itemContent={(_index, session) => renderCompactActiveItem(session)} />
+        ? <Virtuoso customScrollParent={folderScrollParent} data={displayedSessions} defaultItemHeight={27} itemContent={(_index, session) => renderCompactActiveItem(session)} />
         : <div className="folder-preview-state">Preparing session list…</div>
-      : sortedSessions.map((session) => renderCompactActiveItem(session));
-    const emptyTitle = runtime.status === 'initializing' ? 'Loading sessions…' : query ? 'No matching sessions' : 'No sessions yet';
+      : displayedSessions.map((session) => renderCompactActiveItem(session));
+    const emptyTitle = runtime.status === 'initializing' ? 'Loading sessions…' : normalizedQuery && !matchingFolder ? 'No matching sessions' : 'No sessions yet';
     const emptyDetail = runtime.status === 'initializing' ? 'Reading this folder’s saved Pi sessions.' : runtime.status === 'auth-required' ? 'Saved sessions remain available; authenticate to prompt Pi.' : 'Create a session to start working with Pi.';
     // Compact sessions keep the density of a session row: one line, no icon block.
     const emptySessions = compactSessions
@@ -1351,12 +1355,12 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
         {expanded && isActive && !previewOnly && !compactSessions && (
           <div className="session-list folder-children" aria-label="Sessions">
             {sessionList}
-            {sessions.length === 0 && emptySessions}
+            {displayedSessions.length === 0 && emptySessions}
           </div>
         )}
         {expanded && isActive && !previewOnly && compactSessions && (
           <div className="folder-children folder-preview-list">
-            {sessions.length === 0 ? emptySessions : compactActiveList}
+            {displayedSessions.length === 0 ? emptySessions : compactActiveList}
           </div>
         )}
         {expanded && (!isActive || previewOnly) && (
