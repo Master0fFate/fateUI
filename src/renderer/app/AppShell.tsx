@@ -57,6 +57,7 @@ export function AppShell() {
           minimum={RIGHT_MIN}
           maximum={RIGHT_MAX}
           direction={-1}
+          startFromPaneWidth
           onChange={state.setRightWidth}
           onReset={() => state.setRightWidth(332)}
         />

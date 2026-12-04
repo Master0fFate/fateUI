@@ -26,7 +26,8 @@ test('deletes idle team history without first closing the team', async () => {
     await page.locator('.inspector-primary-nav').getByRole('button', { name: /^Run(?:,|$)/u }).click();
     await page.getByRole('tab', { name: /^Subagent sessions/u }).click();
     const agents = page.getByRole('region', { name: 'Agent sessions', exact: true });
-    await expect(agents.locator('.agent-tree-branch-state')).toHaveText('active');
+    await agents.getByText('Manage teams', { exact: true }).click();
+    await expect(agents.locator('.agent-team-manager-state')).toHaveText('active');
     const trigger = agents.getByRole('button', { name: /^Delete team history for/u });
     await expect(trigger).toBeEnabled();
     await trigger.click();
@@ -34,7 +35,7 @@ test('deletes idle team history without first closing the team', async () => {
     await expect(confirmation).toContainText('Repository and worktree files and Git branches are kept.');
     await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(trigger).toBeFocused();
-    await expect(agents.locator('.agent-tree-branch-state')).toHaveText('active');
+    await expect(agents.locator('.agent-team-manager-state')).toHaveText('active');
     await trigger.click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete history', exact: true }).click();
     await expect(trigger).toHaveCount(0);

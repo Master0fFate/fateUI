@@ -930,6 +930,8 @@ export const subagentWorkflowNodeSchema = z.object({
   displayName: subagentDisplayNameSchema.optional(),
   task: z.string().min(1),
   released: z.literal(true).optional(),
+  requestedModel: z.object({ provider: z.string().min(1).max(200), id: z.string().min(1).max(500) }).strict().optional(),
+  requestedThinkingLevel: thinkingLevelSchema.optional(),
   status: subagentWorkflowNodeStatusSchema,
   dependsOn: z.array(z.string().min(1).max(80)),
   runId: z.string().min(1).max(100).optional(),

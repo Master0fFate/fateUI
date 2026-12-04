@@ -129,7 +129,7 @@
 :root[data-skin="m3-expressive"] .cinematic-image-viewer { border-radius: 0; background: transparent; }
 :root[data-skin="m3-expressive"] .cinematic-image-viewer .cinematic-image-close { z-index: 1; border-radius: 50%; }
 :root[data-skin="m3-expressive"] :is([role="menu"], .custom-select-content, .popover-content) { border-radius: 18px; background: var(--theme-raised); }
-:root[data-skin="m3-expressive"] :is(.settings-group, .context-dashboard > section, .goalmax-overview-facts, .agent-tree-branch) { box-shadow: none; }
+:root[data-skin="m3-expressive"] :is(.settings-group, .context-dashboard > section, .goalmax-overview-facts) { box-shadow: none; }
 :root[data-skin="m3-expressive"] :is(.settings-card, .usage-table, .usage-days) { border-radius: 16px; box-shadow: none; background: var(--theme-raised); }
 /* 16px corners clip 10px cell padding; keep edge cells inside the curve. */
 :root[data-skin="m3-expressive"] .usage-table :is(th, td):first-child { padding-left: 16px; }

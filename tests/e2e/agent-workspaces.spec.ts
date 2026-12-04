@@ -52,7 +52,24 @@ test('Settings owns workspace policy while Run Agents reviews and retains work',
     const agents = page.getByRole('region', { name: 'Agent sessions' });
     await expect(agents.getByRole('button', { name: 'Create Agent Team' })).toHaveCount(0);
     await expect(agents.getByText('Workspace defaults', { exact: true })).toHaveCount(0);
-    await expect(agents.getByLabel('Reviewer Agent Team node active')).toBeVisible();
+    const reviewer = agents.getByLabel('Reviewer Agent Team node active');
+    await expect(reviewer).toBeVisible();
+    const card = reviewer.locator('..');
+    const resize = page.getByRole('separator', { name: 'Resize inspector' });
+    await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1500, 800));
+    const narrow = (await card.boundingBox())!.width;
+    const grip = (await resize.boundingBox())!;
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x - 100, grip.y + grip.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => (await card.boundingBox())!.width).toBeGreaterThan(narrow + 60);
+    await expect.poll(() => card.evaluate((element) => {
+      const area = element.closest('.agent-tree-scroll')!;
+      const styles = getComputedStyle(area);
+      const contentWidth = area.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight);
+      return Math.abs(element.getBoundingClientRect().width - contentWidth);
+    })).toBeLessThan(2);
     await page.screenshot({ path: await evidenceOutputPath('agent-workspace-run-panel.png') });
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await settings.getByRole('tab', { name: 'AI settings' }).click();
@@ -65,8 +82,9 @@ test('Settings owns workspace policy while Run Agents reviews and retains work',
     await page.getByRole('button', { name: 'Close settings' }).click();
     await expect(agents.getByLabel('Reviewer Agent Team node active')).toBeVisible();
     const trigger = agents.getByRole('button', { name: 'Workspace for Reviewer', exact: true });
-    await agents.getByLabel('Reviewer Agent Team node active').focus();
-    await page.keyboard.press('Tab');
+    await expect(settings).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
+    await reviewer.press('Tab');
     await expect(trigger).toBeFocused();
     await expect(page.getByRole('tooltip')).toHaveText('Worktree · /e2e/worktrees/reviewer');
     await trigger.press('Enter');
@@ -78,6 +96,7 @@ test('Settings owns workspace policy while Run Agents reviews and retains work',
     await expect(trigger).toBeFocused();
     await agents.getByRole('button', { name: 'Workspace for Verifier', exact: true }).hover();
     await expect(page.getByRole('tooltip', { name: 'Shared workspace' })).toBeVisible();
+    await reviewer.click();
     await agents.getByRole('button', { name: 'Interrupt /root/reviewer and preserve its session', exact: true }).click();
     await agents.getByLabel('Workspace for Reviewer', { exact: true }).click();
     await workspace.getByRole('button', { name: 'Review changes' }).click();

@@ -48,7 +48,8 @@ export type InspectorDestination = 'work' | 'run' | 'system';
 export type InspectorLastViews = Record<InspectorDestination, InspectorTab>;
 export type SelectedAgent =
   | { kind: 'subagent'; runId: string }
-  | { kind: 'team-node'; teamId: string; nodeId: string };
+  | { kind: 'team-node'; teamId: string; nodeId: string }
+  | { kind: 'scheduled-agent'; batchId: string; nodeId: string };
 
 export const INSPECTOR_DEFAULT_VIEWS: Record<InspectorDestination, InspectorTab> = {
   work: 'changes',
@@ -136,6 +137,7 @@ interface UiState {
   openGoalMax: () => void;
   setGoalEditorOpen: (open: boolean) => void;
   openSubagent: (runId: string) => void;
+  openScheduledAgent: (batchId: string, nodeId: string) => void;
   openAgentTeamNode: (teamId: string, nodeId: string) => void;
   openSubagentList: () => void;
   closeSubagent: () => void;
@@ -257,6 +259,7 @@ export const useUiStore = create<UiState>()(
       openGoalMax: () => set((state) => ({ ...selectInspectorTab(state, 'goal'), inspectorCollapsed: false })),
       setGoalEditorOpen: (goalEditorOpen) => set({ goalEditorOpen }),
       openSubagent: (runId) => set((state) => ({ ...selectInspectorTab(state, 'sessions'), selectedAgent: { kind: 'subagent', runId }, inspectorCollapsed: false })),
+      openScheduledAgent: (batchId, nodeId) => set((state) => ({ ...selectInspectorTab(state, 'sessions'), selectedAgent: { kind: 'scheduled-agent', batchId, nodeId }, inspectorCollapsed: false })),
       openAgentTeamNode: (teamId, nodeId) => set((state) => ({ ...selectInspectorTab(state, 'sessions'), selectedAgent: { kind: 'team-node', teamId, nodeId }, inspectorCollapsed: false })),
       openSubagentList: () => set((state) => ({ ...selectInspectorTab(state, 'sessions'), selectedAgent: null, inspectorCollapsed: false })),
       closeSubagent: () => set({ selectedAgent: null }),

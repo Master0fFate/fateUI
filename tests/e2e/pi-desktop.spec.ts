@@ -989,34 +989,20 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     const agentRowBox = await authAgent.boundingBox();
     expect(agentRowBox).not.toBeNull();
     await authAgent.hover();
-    await expect(agents.getByRole('button', { name: 'Stop @auth-reviewer-1' })).toBeVisible();
     const hoveredAgentRowBox = await authAgent.boundingBox();
     expect(hoveredAgentRowBox).not.toBeNull();
     expect(hoveredAgentRowBox!.height).toBeCloseTo(agentRowBox!.height, 2);
-    const treeDecoration = await agents.evaluate((region) => {
-      const lastRow = region.querySelector<HTMLElement>('.agent-tree-node:last-child');
-      const marks = [...region.querySelectorAll<HTMLElement>('.agent-tree-root-mark, .agent-tree-branch-mark, .subagent-status-mark')];
-      return {
-        lastConnectorHeight: lastRow ? getComputedStyle(lastRow, '::before').blockSize : '',
-        lastConnectorWidth: lastRow ? getComputedStyle(lastRow, '::before').inlineSize : '',
-        marks: marks.map((mark) => ({
-          background: getComputedStyle(mark).backgroundColor,
-          backgroundImage: getComputedStyle(mark).backgroundImage,
-          borderWidth: getComputedStyle(mark).borderTopWidth,
-        })),
-      };
-    });
-    expect(treeDecoration.lastConnectorHeight).toBe('13px');
-    expect(treeDecoration.lastConnectorWidth).toBe('1px');
-    expect(treeDecoration.marks.every((mark) => ['rgba(0, 0, 0, 0)', 'transparent'].includes(mark.background)
-      && mark.backgroundImage === 'none' && mark.borderWidth === '0px')).toBe(true);
+    await expect(agents.getByRole('list', { name: 'Subagents', exact: true }).locator(':scope > li')).toHaveCount(2);
+    expect(await authAgent.locator('..').evaluate((card) => parseFloat(getComputedStyle(card).borderRadius))).toBeGreaterThanOrEqual(10);
     await page.waitForTimeout(180);
     await page.screenshot({ path: await evidenceOutputPath('pi-desktop-agents.png') });
 
+    await agents.getByRole('button', { name: 'Open Test Runner (@test-runner-1) child session: Completed' }).click();
     await agents.getByRole('button', { name: 'Rename @test-runner-1' }).click();
     await agents.getByRole('textbox', { name: 'Display name for @test-runner-1' }).fill('Regression Verifier');
     await agents.getByRole('button', { name: 'Save display name' }).click();
     await expect(agents.getByRole('button', { name: 'Open Regression Verifier (@test-runner-1) child session: Completed' })).toBeVisible();
+    await authAgent.click();
     await agents.getByRole('button', { name: 'Stop @auth-reviewer-1' }).click();
     await expect(agents.getByRole('button', { name: 'Open Auth Reviewer (@auth-reviewer-1) child session: Cancelled' })).toBeVisible();
     await expect(page.getByRole('article', { name: 'subagent_start tool stopped' })).toBeAttached();
@@ -1048,20 +1034,15 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await expect(conversationPaths).not.toContainText('Explore the alternate implementation');
     await expect(composerInput).toHaveValue('Continue from the alternate implementation prompt');
     await composerInput.fill('');
-    const v2Team = agents.getByLabel('E2E team Agent Team e2e-agent-team');
-    await expect(v2Team).toBeVisible();
-    await expect(v2Team.locator('.agent-tree-branch-copy small')).toHaveText('2 agents · 1 active · writer leased');
-    const teamToggle = v2Team.getByRole('button', { name: /^E2E team · Current/u });
-    await expect(teamToggle).toHaveAttribute('aria-expanded', 'true');
-    await teamToggle.click();
-    await expect(teamToggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(agents.getByLabel('Reviewer Agent Team node active')).toHaveCount(0);
-    await teamToggle.click();
-    await expect(teamToggle).toHaveAttribute('aria-expanded', 'true');
+    const subagents = agents.getByRole('list', { name: 'Subagents', exact: true });
+    const teamManager = agents.getByText('Manage teams', { exact: true });
+    await teamManager.click();
+    await expect(agents.locator('.agent-team-manager-copy small')).toHaveText('2 agents · 1 active');
+    await teamManager.click();
     await expect(page.getByLabel(/Activity: Reviewer is writing/u)).toBeVisible();
-    await expect(agents.getByLabel('Reviewer Agent Team node active')).toHaveText('@reviewer');
+    await expect(agents.getByLabel('Reviewer Agent Team node active')).toContainText('@reviewer');
     await expect(agents.getByLabel('Verifier Agent Team node ready')).toBeVisible();
-    const nestedTreeDecoration = await v2Team.evaluate((branch) => {
+    const nestedTreeDecoration = await subagents.evaluate((branch) => {
       const parentCard = branch.querySelector<HTMLElement>('.agent-tree-node[data-depth="1"] > .subagent-session-row');
       const nestedCard = branch.querySelector<HTMLElement>('.agent-tree-node[data-depth="2"] > .subagent-session-row');
       if (!parentCard || !nestedCard) return null;
@@ -1082,7 +1063,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     });
     expect(nestedTreeDecoration).not.toBeNull();
     expect(nestedTreeDecoration!.indentation).toBeGreaterThan(0);
-    expect(nestedTreeDecoration!.indentation).toBeLessThanOrEqual(12);
+    expect(nestedTreeDecoration!.indentation).toBeLessThanOrEqual(16);
     for (const decoration of [nestedTreeDecoration!.before, nestedTreeDecoration!.after]) {
       expect(['none', 'normal']).toContain(decoration.content);
       expect(decoration.borderBottomWidth).toBe('0px');
@@ -1227,22 +1208,18 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
           const previous = inspector.style.width;
           inspector.style.width = `${targetWidth}px`;
           const root = node.querySelector('.agent-tree-root')!;
-          const mark = root.querySelector('.agent-tree-root-mark')!.getBoundingClientRect();
           const copy = root.querySelector('.agent-tree-root-copy')!.getBoundingClientRect();
           const bounds = root.getBoundingClientRect();
-          const joint = parseFloat(getComputedStyle(root, '::before').top);
           const result = {
-            width: node.getBoundingClientRect().width,
+            widthDelta: Math.abs(node.getBoundingClientRect().width - inspector.clientWidth),
             overflow: node.scrollWidth - node.clientWidth,
-            centerDelta: Math.abs(mark.top + mark.height / 2 - bounds.top - joint),
             contained: copy.right <= bounds.right && copy.bottom <= bounds.bottom,
           };
           inspector.style.width = previous;
           return result;
         }, width);
-        expect(layout.width).toBeLessThanOrEqual(Math.min(width, 342));
+        expect(layout.widthDelta).toBeLessThanOrEqual(2);
         expect(layout.overflow).toBeLessThanOrEqual(0);
-        expect(layout.centerDelta).toBeLessThan(1);
         expect(layout.contained).toBe(true);
       }
       const strip = page.getByRole('region', { name: 'GoalMax task strip' });

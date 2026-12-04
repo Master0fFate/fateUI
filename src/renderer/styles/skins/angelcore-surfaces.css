@@ -90,9 +90,9 @@
 
 /* Agents and Context keep their information, but lose ornamental cards. */
 :root[data-skin][data-skin-styled] :is(.subagent-chat-preview, .subagent-message, .subagent-tool, .subagent-final-result, .agent-workspace-dialog) { background: var(--surface-background); border-radius: var(--surface-surface-radius); box-shadow: none; border-color: var(--surface-border); }
-:root[data-skin][data-skin-styled] .agent-tree-scroll :is(.agent-tree-branch-toggle, .subagent-session-row, .subagent-session-open, .agent-workspace-trigger) { border-radius: var(--surface-control-radius); }
+:root[data-skin][data-skin-styled] .agent-tree-scroll :is(.subagent-session-row, .subagent-session-open) { border-radius: var(--surface-control-radius); }
 :root[data-skin][data-skin-styled] .subagent-status-mark { font-size: 10px; }
-:root[data-skin][data-skin-styled] :is(.agent-tree-branch-copy strong, .subagent-chat-preview-copy strong) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-skin][data-skin-styled] .subagent-chat-preview-copy strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-skin][data-skin-styled] :is(.subagent-controls, .agent-team-lifecycle-actions) { overflow: visible; }
 :root[data-skin][data-skin-styled] .subagent-control-actions { flex-wrap: wrap; }
 :root[data-skin][data-skin-styled] .subagent-controls button { width: auto; min-width: 24px; padding-inline: 3px; }

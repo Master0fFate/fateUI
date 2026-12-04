@@ -275,6 +275,7 @@ describe('subagent session inspector', () => {
     render(<Inspector onCollapse={vi.fn()} />);
 
     await openAgentsInspector(user);
+    await user.click(await screen.findByRole('button', { name: 'Open Architecture Scout (@architecture-scout-1) child session: Completed' }));
     await user.click(screen.getByRole('button', { name: 'Rename @architecture-scout-1' }));
     const input = screen.getByRole('textbox', { name: 'Display name for @architecture-scout-1' });
     await user.clear(input);
@@ -331,11 +332,12 @@ describe('subagent session inspector', () => {
     render(<Inspector onCollapse={vi.fn()} />);
 
     await openAgentsInspector(user);
-    const workflows = screen.getByLabelText('Subagent workflows');
-    expect(within(workflows).getByText('paused')).toBeInTheDocument();
-    expect(within(workflows).getByText('@foundation')).toBeInTheDocument();
-    expect(within(workflows).getByRole('article', { name: '@resume-me · Interrupted' })).toBeVisible();
-    expect(within(workflows).getByText('Workflow liveness checkpoint · adaptive-limit')).toBeInTheDocument();
+    const agents = screen.getByRole('list', { name: /^Subagents$/u });
+    expect(within(agents).getByText('@foundation')).toBeVisible();
+    await user.click(within(agents).getByRole('button', { name: 'Open @resume-me: Interrupted' }));
+    expect(screen.getByRole('region', { name: '@resume-me chat preview' })).toHaveTextContent('Restarted');
+    await user.click(screen.getByText('Run notices', { exact: true }));
+    expect(screen.getByText('Progress checkpoint')).toBeVisible();
   });
 
   it('counts Team-backed workflow nodes once and opens their retained Team preview', async () => {
@@ -359,11 +361,10 @@ describe('subagent session inspector', () => {
     render(<SubagentSessionsPanel />);
 
     expect(document.querySelector('.agent-tree-overview')).toHaveTextContent('3 agents · 1 active');
-    const workflow = screen.getByRole('region', { name: 'Workflow workflow-mixed' });
-    expect(within(workflow).getByText('@pending-step').closest('article')).toHaveClass('subagent-session-row--placeholder');
-    expect(within(workflow).getByRole('button', { name: 'Open Architecture Scout (@architecture-scout-1) child session: Completed' })).toBeInTheDocument();
-
-    expect(within(workflow).queryByText('@workflow-reviewer')).not.toBeInTheDocument();
+    const agents = screen.getByRole('list', { name: /^Subagents$/u });
+    expect(within(agents).getByRole('button', { name: 'Open @pending-step: Queued' })).toBeVisible();
+    expect(within(agents).getByRole('button', { name: 'Open Architecture Scout (@architecture-scout-1) child session: Completed' })).toBeVisible();
+    expect(within(agents).queryByText('@workflow-reviewer')).not.toBeInTheDocument();
     const workflowAgent = screen.getByRole('button', { name: 'Reviewer Agent Team node ready (@reviewer)' });
     expect(screen.getAllByText('@reviewer')).toHaveLength(1);
     expect(workflowAgent.closest('article')).toHaveTextContent('Model · Medium');
@@ -411,7 +412,7 @@ describe('subagent session inspector', () => {
     expect(screen.getByText('No child sessions')).toBeVisible();
     expect(screen.queryByRole('treeitem')).not.toBeInTheDocument();
     expect(screen.queryByText('@workflow-reviewer')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Review team · Current 0 agents/u })).toBeDisabled();
+    expect(screen.getByText('Manage teams')).toBeVisible();
     expect(document.querySelector('.agent-tree-overview')).toBeNull();
   });
 
@@ -458,22 +459,21 @@ describe('subagent session inspector', () => {
     expect(useUiStore.getState().toast).toMatchObject({ title: 'Activity not retained' });
   });
 
-  it('collapses and restores an Agent Team branch directly below the main agent', async () => {
+  it('keeps agent cards visible while team controls are disclosed separately', async () => {
     const user = userEvent.setup();
     useRuntimeStore.getState().hydrateRuntime({ ...state, subagents: [], agentTeams: [team] });
     render(<SubagentSessionsPanel />);
 
-    const toggle = screen.getByRole('button', { name: /^Review team · Current/u });
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByLabelText('Reviewer Agent Team node ready (@reviewer)')).toBeInTheDocument();
-
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByLabelText('Reviewer Agent Team node ready (@reviewer)')).not.toBeInTheDocument();
-
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByLabelText('Reviewer Agent Team node ready (@reviewer)')).toBeInTheDocument();
+    const manager = screen.getByText('Manage teams');
+    const reviewer = screen.getByLabelText('Reviewer Agent Team node ready (@reviewer)');
+    expect(reviewer).toBeVisible();
+    expect(manager.closest('details')).not.toHaveAttribute('open');
+    await user.click(manager);
+    expect(manager.closest('details')).toHaveAttribute('open');
+    expect(screen.getByRole('button', { name: 'Delete team history for Review team' })).toBeVisible();
+    expect(reviewer).toBeVisible();
+    await user.click(manager);
+    expect(manager.closest('details')).not.toHaveAttribute('open');
   });
 
   it('portals team-history confirmation out of the lifecycle toolbar', async () => {
@@ -481,6 +481,7 @@ describe('subagent session inspector', () => {
     useRuntimeStore.getState().hydrateRuntime({ ...state, subagents: [], agentTeams: [{ ...team, status: 'closed' }] });
     render(<SubagentSessionsPanel />);
 
+    await user.click(screen.getByText('Manage teams'));
     const trigger = screen.getByRole('button', { name: 'Delete team history for Review team' });
     await user.click(trigger);
 
@@ -506,6 +507,7 @@ describe('subagent session inspector', () => {
     });
     render(<SubagentSessionsPanel />);
 
+    await user.click(screen.getByText('Manage teams'));
     await user.click(screen.getByRole('button', { name: 'Delete team history for Review team' }));
     const confirmation = screen.getByRole('alertdialog', { name: 'Delete Review team history?' });
     expect(within(confirmation).getByText(/worktree files and Git branches are kept/u)).toBeVisible();
@@ -536,6 +538,7 @@ describe('subagent session inspector', () => {
     });
     render(<SubagentSessionsPanel />);
 
+    await user.click(screen.getByText('Manage teams'));
     const trigger = screen.getByRole('button', { name: 'Delete team history for Review team' });
     expect(trigger).toBeDisabled();
     await user.click(trigger);
@@ -549,6 +552,7 @@ describe('subagent session inspector', () => {
     Object.defineProperty(window, 'piDesktop', { configurable: true, value: { ...window.piDesktop, controlAgentTeam } });
     useRuntimeStore.getState().hydrateRuntime({ ...state, subagents: [], agentTeams: [{ ...team, status: 'closed' }] });
     render(<SubagentSessionsPanel />);
+    await user.click(screen.getByText('Manage teams'));
     await user.click(screen.getByRole('button', { name: 'Delete team history for Review team' }));
     const confirmation = screen.getByRole('alertdialog');
     const confirm = within(confirmation).getByRole('button', { name: 'Delete history' });
@@ -648,7 +652,7 @@ describe('subagent session inspector', () => {
     expect(within(sessions).queryByText('Ready')).not.toBeInTheDocument();
     expect(within(sessions).queryByText('1 child session')).not.toBeInTheDocument();
     const child = screen.getByRole('button', { name: 'Open Architecture Scout (@architecture-scout-1) child session: Completed' });
-    expect(child).toHaveTextContent(/^@architecture-scout-1$/u);
+    expect(within(child).getByText('@architecture-scout-1', { exact: true })).toBeVisible();
     expect(child.closest('article')).toHaveTextContent('Model · High');
     expect(child.closest('article')).not.toHaveTextContent('Inspect the runtime');
 

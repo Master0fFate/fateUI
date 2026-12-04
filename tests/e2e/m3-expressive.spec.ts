@@ -113,21 +113,22 @@ async function geometry(page: Page, chromeRadius: string) {
 
 async function agentIconGeometry(page: Page) {
   await expect.poll(() => page.evaluate(() => {
-    const slots = [...document.querySelectorAll<HTMLElement>('.agent-tree-root-mark, .agent-tree-branch-mark, .subagent-status-mark')];
-    const headings = [...document.querySelectorAll<HTMLElement>('.agent-tree-branch-toggle, .agent-tree-branch-heading--delegation')];
+    const slots = [...document.querySelectorAll<HTMLElement>('.agent-tree-root-mark, .subagent-status-mark')];
+    const cards = [...document.querySelectorAll<HTMLElement>('.subagent-session-open')];
     return {
-      centered: slots.length >= 5 && slots.every((slot) => {
+      centered: slots.length >= 3 && slots.every((slot) => {
         const box = slot.getBoundingClientRect();
         const icon = slot.querySelector('svg')?.getBoundingClientRect();
         return icon && Math.abs(box.width - box.height) < 0.5
           && Math.abs(box.left + box.width / 2 - icon.left - icon.width / 2) < 0.5
           && Math.abs(box.top + box.height / 2 - icon.top - icon.height / 2) < 0.5;
       }),
-      balanced: headings.length >= 2 && headings.every((heading) => {
-        const box = heading.getBoundingClientRect();
-        const icon = heading.querySelector('.agent-tree-branch-mark svg')!.getBoundingClientRect();
-        const label = heading.querySelector('.agent-tree-branch-copy')!.getBoundingClientRect();
-        return Math.abs((icon.left - box.left) - (label.left - icon.right)) < 0.5;
+      balanced: cards.length >= 2 && cards.every((card) => {
+        const box = card.getBoundingClientRect();
+        const icon = card.querySelector('.subagent-status-mark')!.getBoundingClientRect();
+        const identity = card.querySelector('.subagent-session-identity')!.getBoundingClientRect();
+        return icon.left >= box.left && identity.left >= icon.right && identity.right <= box.right
+          && Math.abs(icon.top + icon.height / 2 - box.top - box.height / 2) < 1;
       }),
     };
   })).toEqual({ centered: true, balanced: true });

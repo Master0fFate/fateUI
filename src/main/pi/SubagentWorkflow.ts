@@ -183,7 +183,10 @@ export function workflowView(workflow: SubagentWorkflow): SubagentWorkflowView {
       status: node.status,
       dependsOn: [...node.dependsOn],
       ...(node.runId ? { runId: node.runId } : {}),
-      ...(node.released ? { released: true as const } : {}),
+      ...(node.released ? { released: true as const } : {
+        ...(node.request.model ? { requestedModel: node.request.model } : {}),
+        ...(node.request.thinkingLevel ? { requestedThinkingLevel: node.request.thinkingLevel } : {}),
+      }),
       ...(node.error ? { error: safeText(node.error, 4_000) } : {}),
       ...(node.startedAt === undefined ? {} : { startedAt: node.startedAt }),
       ...(node.endedAt === undefined ? {} : { endedAt: node.endedAt }),

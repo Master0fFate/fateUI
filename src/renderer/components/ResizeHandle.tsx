@@ -6,6 +6,7 @@ interface ResizeHandleProps {
   minimum: number;
   maximum: number;
   direction: 1 | -1;
+  startFromPaneWidth?: boolean;
   onChange: (value: number) => void;
   onReset: () => void;
 }
@@ -16,6 +17,7 @@ export function ResizeHandle({
   minimum,
   maximum,
   direction,
+  startFromPaneWidth = false,
   onChange,
   onReset,
 }: ResizeHandleProps) {
@@ -29,16 +31,20 @@ export function ResizeHandle({
 
   useEffect(() => finishResize, [finishResize]);
 
-  const onPointerDown = useCallback(
-    (event: React.PointerEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      start.current = { x: event.clientX, value };
-      activePointer.current = event.pointerId;
-      event.currentTarget.setPointerCapture(event.pointerId);
-      document.body.classList.add('is-resizing');
-    },
-    [value],
-  );
+  const startValue = (handle: HTMLDivElement) => {
+    if (!startFromPaneWidth) return value;
+    const pane = direction > 0 ? handle.previousElementSibling : handle.nextElementSibling;
+    const width = pane?.getBoundingClientRect().width;
+    return width ? Math.max(minimum, Math.min(value, width)) : value;
+  };
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    start.current = { x: event.clientX, value: startValue(event.currentTarget) };
+    activePointer.current = event.pointerId;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    document.body.classList.add('is-resizing');
+  };
 
   return (
     <div
@@ -67,7 +73,7 @@ export function ResizeHandle({
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();
         const delta = event.key === 'ArrowRight' ? 12 : -12;
-        onChange(value + delta * direction);
+        onChange(startValue(event.currentTarget) + delta * direction);
       }}
     />
   );
