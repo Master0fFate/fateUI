@@ -172,7 +172,7 @@ import { COMPUTER_TOOL_NAME, createComputerTool } from './PiComputerTool';
 import type { SnapshotView } from '../../core/views/WorkspaceSnapshotService';
 import type { FatePaths } from '../../core/FatePaths';
 import { projectSessionDirectory } from './PiSessionRepository';
-import { assertSessionFitsInMemory, persistTeamCheckpoint } from './multi-agent/TeamCheckpoints';
+import { agentCheckpointNodeIds, assertSessionFitsInMemory, persistTeamCheckpoint, purgeTeamNodeCheckpoints } from './multi-agent/TeamCheckpoints';
 
 export interface SessionDefaults {
   thinkingLevel: ThinkingLevel;
@@ -557,7 +557,7 @@ interface RuntimeSlot {
 export { activeToolsForPermission } from './PiToolPolicy';
 
 const LEGACY_ORCHESTRATION_TOOLS = ['subagent', 'subagent_start', 'subagent_manage', 'subagent_workflow'] as const;
-const AGENT_ORCHESTRATION_TOOLS = ['spawn_agent', 'agent_workspace', 'get_agent_workspace_policy', 'send_message', 'followup_task', 'wait_agent', 'interrupt_agent', 'inspect_agent', 'close_agent', 'release_agent', 'list_agents', 'create_team', 'list_teams', 'inspect_team', 'select_team', 'pause_team', 'resume_team', 'close_team', 'reset_team', 'agent_workflow', 'subagent_catalog'] as const;
+const AGENT_ORCHESTRATION_TOOLS = ['spawn_agent', 'agent_workspace', 'get_agent_workspace_policy', 'send_message', 'followup_task', 'wait_agent', 'interrupt_agent', 'inspect_agent', 'close_agent', 'standby_agent', 'release_agent', 'list_agents', 'create_team', 'list_teams', 'inspect_team', 'select_team', 'pause_team', 'resume_team', 'close_team', 'reset_team', 'agent_workflow', 'subagent_catalog'] as const;
 const ALL_ORCHESTRATION_TOOLS = new Set<string>([...LEGACY_ORCHESTRATION_TOOLS, ...AGENT_ORCHESTRATION_TOOLS]);
 const DEFERRED_TOOLS = new Set<string>([
   ...ALL_ORCHESTRATION_TOOLS, ...TASK_TOOL_NAMES, MONITOR_DASHBOARD_TOOL_NAME,
@@ -1789,6 +1789,22 @@ export class PiRuntimeService {
         const slot = this.findLiveSlot(rootSessionId);
         if (!slot || slot.disposed) return;
         persistTeamCheckpoint(slot.runtime.session.sessionManager, event);
+      },
+      prepareNodeDeletion: (rootSessionId, teamId, liveIds, all) => {
+        const slot = this.findLiveSlot(rootSessionId);
+        if (!slot || slot.disposed) throw new Error('The parent session is unavailable for Agent Team history cleanup.');
+        const manager = slot.runtime.session.sessionManager;
+        const ids = agentCheckpointNodeIds(manager, rootSessionId, teamId, liveIds, all);
+        const released = purgeTeamNodeCheckpoints(manager, rootSessionId, teamId, ids, true);
+        this.agentWorkflows.assertAgentDeletion(rootSessionId, teamId, ids, released);
+        return ids;
+      },
+      purgeNodeHistory: (rootSessionId, teamId, ids) => {
+        const slot = this.findLiveSlot(rootSessionId);
+        if (!slot || slot.disposed) throw new Error('The parent session is unavailable for Agent Team history cleanup.');
+        const released = purgeTeamNodeCheckpoints(slot.runtime.session.sessionManager, rootSessionId, teamId, ids);
+        this.agentWorkflows.scrubReleasedAgents(rootSessionId, released);
+        if (this.project) this.sessionRepository.invalidate(this.project.path);
       },
       settled: (rootSessionId) => {
         const slot = this.findLiveSlot(rootSessionId);
@@ -3273,7 +3289,14 @@ export class PiRuntimeService {
   }
 
   async controlAgentTeam(input: AgentTeamControlInput): Promise<RuntimeState> {
-    const stopping = ['interrupt', 'close', 'release', 'pauseTeam', 'closeTeam'].includes(input.action);
+    if (this.coldSession) {
+      const sessionId = this.selectedSessionId;
+      const initialization = this.initialization;
+      const generation = this.coldSelectionGeneration;
+      await this.materializeColdSession();
+      if (initialization !== this.initialization || generation !== this.coldSelectionGeneration || sessionId !== this.selectedSessionId) throw this.replacementSuperseded();
+    }
+    const stopping = ['interrupt', 'close', 'standby', 'release', 'pauseTeam', 'closeTeam'].includes(input.action);
     const session = stopping ? this.requireRuntimeSession() : this.requireSession();
     if (!this.modelRuntime) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'The model runtime is unavailable for Agent Team controls.', retryable: true });
     await this.agentTeams.control(session.sessionId, input, this.modelRuntime);
@@ -4558,7 +4581,7 @@ export class PiRuntimeService {
       const snapshot = await this.loadColdSession(projectPath, summary);
       if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath) throw this.replacementSuperseded();
       const settings = coldSessionSettings(snapshot.branch);
-      const children = await persistedChildUsage(snapshot.branch, summary.id, this.paths?.dataRoot);
+      const children = await persistedChildUsage(snapshot.branch, summary.id, this.paths ? path.join(this.paths.dataRoot, 'agent-teams') : undefined);
       const pendingModel = this.coldPendingModels.get(summary.id) ?? null;
       const pendingThinkingLevel = this.coldPendingThinkingLevels.get(summary.id) ?? null;
       const savedPermission = await this.permissionForColdSession(projectPath, summary.id, () => selectionGeneration === this.coldSelectionGeneration);

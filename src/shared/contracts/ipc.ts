@@ -929,6 +929,7 @@ export const subagentWorkflowNodeSchema = z.object({
   handle: subagentHandleSchema.optional(),
   displayName: subagentDisplayNameSchema.optional(),
   task: z.string().min(1),
+  released: z.literal(true).optional(),
   status: subagentWorkflowNodeStatusSchema,
   dependsOn: z.array(z.string().min(1).max(80)),
   runId: z.string().min(1).max(100).optional(),

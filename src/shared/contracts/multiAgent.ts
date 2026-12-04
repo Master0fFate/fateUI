@@ -92,7 +92,7 @@ export const agentTeamLimitsSchema = z.object({
   maxMessageBytes: z.number().int().min(1).max(AGENT_TEAM_MAX_MESSAGE_BYTES),
 }).strict();
 
-export const agentTeamNodeStatusSchema = z.enum(['creating', 'ready', 'active', 'interrupted', 'closing', 'closed', 'released', 'failed']);
+export const agentTeamNodeStatusSchema = z.enum(['creating', 'ready', 'active', 'interrupted', 'standby', 'closing', 'closed', 'released', 'failed']);
 export const agentTeamTaskStatusSchema = z.enum(['queued', 'running', 'waiting-for-children', 'completed', 'interrupted', 'cancelled', 'failed']);
 export const agentTeamEnvelopeKindSchema = z.enum(['NEW_TASK', 'MESSAGE', 'FINAL_ANSWER', 'CONTROL']);
 export const agentTeamEnvelopeStateSchema = z.enum(['queued', 'dispatching', 'delivered', 'consumed', 'failed', 'expired']);
@@ -114,7 +114,6 @@ export const agentTeamNodeSchema = z.object({
   thinkingLevel: thinking,
   status: agentTeamNodeStatusSchema,
   currentTaskId: id.optional(),
-  // Historical topology retains released children. Agent count is not capped.
   childIds: z.array(id).max(AGENT_TEAM_MAX_HISTORY_NODES),
   unreadMessages: z.number().int().nonnegative().max(AGENT_TEAM_MAX_MESSAGES),
   writer: z.boolean(),
@@ -177,7 +176,7 @@ export const agentTeamOperationReceiptSchema = z.object({
 export const agentTeamTimelineEventSchema = z.object({
   id,
   sequence: z.number().int().nonnegative(),
-  type: z.enum(['team.created', 'team.selected', 'team.paused', 'team.resumed', 'team.reset', 'team.restored', 'team.closed', 'team.released', 'node.created', 'node.updated', 'node.interrupted', 'node.closed', 'node.released', 'task.created', 'task.updated', 'task.cancelled', 'envelope.created', 'envelope.updated', 'envelope.flushed', 'envelope.expired', 'tool.started', 'tool.completed', 'message.completed', 'error']),
+  type: z.enum(['team.created', 'team.selected', 'team.paused', 'team.resumed', 'team.reset', 'team.restored', 'team.closed', 'team.released', 'node.created', 'node.updated', 'node.interrupted', 'node.closed', 'node.released', 'node.standby', 'task.created', 'task.updated', 'task.cancelled', 'envelope.created', 'envelope.updated', 'envelope.flushed', 'envelope.expired', 'tool.started', 'tool.completed', 'message.completed', 'error']),
   nodeId: id.optional(),
   taskId: id.optional(),
   envelopeId: id.optional(),
@@ -230,6 +229,7 @@ export const agentTeamControlInputSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('close'), teamId: id.optional(), target: id, force: z.boolean().optional(), operationId: id.optional() }).strict(),
   z.object({ action: z.literal('release'), teamId: id.optional(), target: id, force: z.boolean().optional(), operationId: id.optional() }).strict(),
   z.object({ action: z.literal('resume'), teamId: id.optional(), target: id, message: boundedText, operationId: id.optional() }).strict(),
+  z.object({ action: z.literal('standby'), teamId: id.optional(), target: id, operationId: id.optional() }).strict(),
 ]);
 
 export type AgentTeam = z.infer<typeof agentTeamSchema>;

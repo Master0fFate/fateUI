@@ -142,7 +142,7 @@ export class AgentWorkflowCoordinator {
           const subtree = target ? team!.nodes.filter((node) => node.id === target.id || node.path.startsWith(`${target.path}/`)).map((node) => node.id) : [activeNodeId];
           const failures: unknown[] = [];
           try { await this.teams.interrupt(root, activeNodeId, reason); } catch (error) { failures.push(error); }
-          try { await this.teams.release(root, activeNodeId, true); } catch (error) { failures.push(error); }
+          try { await this.teams.close(root, activeNodeId, true); } catch (error) { failures.push(error); }
           const settlement = await Promise.allSettled(subtree.map((nodeId) => this.awaitNativePhysicalSettlement(root, nodeId)));
           failures.push(...settlement.flatMap((result) => result.status === 'rejected' ? [result.reason] : []));
           if (settlement.every((result) => result.status === 'fulfilled')) this.activeTeamNodeByRun.delete(runId);
@@ -216,7 +216,7 @@ export class AgentWorkflowCoordinator {
           const active = schedulerActive || teams.some((team) => team.active.length > 0) || workflows.some((workflow) => workflow.status === 'running' || workflow.nodes.some((node) => node.status === 'running' || node.status === 'pending'));
           const status = attention ? 'needs_attention' : teams.some((team) => team.blockedByCaller.length > 0) ? 'yield' : active ? 'wait' : 'ready';
           const instructions = status === 'needs_attention'
-            ? 'Review unresolved work. For interrupted agents, explicitly use followup_task or close_agent/release_agent after review; for paused workflows, explicitly resume or cancel as appropriate. Do not replay automatically.'
+            ? 'Review unresolved work. For interrupted agents, explicitly use followup_task or close_agent/release_agent after review (release permanently deletes their history); for paused workflows, explicitly resume or cancel as appropriate. Do not replay automatically.'
             : status === 'yield'
               ? 'Yield a brief progress-only turn, not a final report, to release the shared writer lease; continue on automatic join.'
               : status === 'wait'
@@ -250,6 +250,18 @@ export class AgentWorkflowCoordinator {
 
   getWorkflowViews(parentSessionId: string): import('../../shared/contracts/ipc').SubagentWorkflow[] {
     return this.workflows.getWorkflowViews(parentSessionId);
+  }
+
+  assertAgentDeletion(parentSessionId: string, teamId: string, nodeIds: ReadonlySet<string>, released: import('./multi-agent/TeamCheckpoints').ReleasedWorkflowNodes): void {
+    if (!this.workflows.hasActive(parentSessionId)) return;
+    if ([...this.activeTeamNodeByRun].some(([runId, nodeId]) => nodeIds.has(runId) || nodeIds.has(nodeId))
+      || this.workflows.hasActiveTeamRuns(parentSessionId, teamId, nodeIds, released)) {
+      throw new Error('Cancel the active workflow or wait for it to settle before deleting its agents.');
+    }
+  }
+
+  scrubReleasedAgents(parentSessionId: string, released: import('./multi-agent/TeamCheckpoints').ReleasedWorkflowNodes): void {
+    this.workflows.scrubReleasedAgents(parentSessionId, released);
   }
 
   hasActive(parentSessionId: string): boolean { return this.workflows.hasActive(parentSessionId); }
@@ -363,9 +375,7 @@ export class AgentWorkflowCoordinator {
         }
         attempts.push(settled);
         if (settled.status !== 'completed' || request.mailboxTtlMs === 0) {
-          // Team settlement is authoritative. Cleanup races with an accepted follow-up
-          // must not downgrade successful work or manufacture a model retry.
-          await this.teams.release(root, current.nodeId).catch(() => undefined);
+          await this.teams.close(root, current.nodeId).catch(() => undefined);
         }
         const mayRoute = settled.status === 'error' && !settled.resultTransportFailed && !settled.executionUnknown;
         if (!mayRoute || signal.aborted || attempt >= request.routing.maxAttempts) break;

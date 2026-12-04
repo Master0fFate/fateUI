@@ -1,5 +1,5 @@
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent';
-import { subagentWorkflowSchema, subagentRunSchema } from '../../shared/contracts/ipc';
+import { subagentWorkflowSchema } from '../../shared/contracts/ipc';
 import type {
   SubagentBudget,
   SubagentNotification,
@@ -9,7 +9,8 @@ import type {
   SubagentWorkflow as SubagentWorkflowView,
 } from '../../shared/contracts/ipc';
 import { allocateSubagentIdentity, ensureSubagentIdentity } from '../../shared/subagentIdentity';
-import { nativeWorkflowValue, type NativeWorkflowScheduler, type NativeWorkflowNodeResult } from './durable/NativeWorkflowScheduler';
+import type { NativeWorkflowScheduler, NativeWorkflowNodeResult } from './durable/NativeWorkflowScheduler';
+import { scrubReleasedWorkflow, type ReleasedWorkflowNodes } from './multi-agent/TeamCheckpoints';
 import { safeText } from './PiEventNormalizer';
 import { emptyUsage, addUsage } from './SubagentSessionFactory';
 import type { AgentTaskOutcome } from './multi-agent/AgentTeamTypes';
@@ -30,6 +31,7 @@ export interface SubagentWorkflowNode {
   status: SubagentWorkflowNodeStatus;
   dependsOn: string[];
   request: WorkflowNodeRequest;
+  released?: true;
   runId?: string;
   result?: string;
   error?: string;
@@ -181,6 +183,7 @@ export function workflowView(workflow: SubagentWorkflow): SubagentWorkflowView {
       status: node.status,
       dependsOn: [...node.dependsOn],
       ...(node.runId ? { runId: node.runId } : {}),
+      ...(node.released ? { released: true as const } : {}),
       ...(node.error ? { error: safeText(node.error, 4_000) } : {}),
       ...(node.startedAt === undefined ? {} : { startedAt: node.startedAt }),
       ...(node.endedAt === undefined ? {} : { endedAt: node.endedAt }),
@@ -230,23 +233,6 @@ function textSlice(text: string | undefined, offset: number, length?: number): {
   const returnedLength = length === undefined ? text.length - start : Math.min(length, text.length - start);
   const end = start + returnedLength;
   return { text: text.slice(start, end), length: text.length, range: { offset: start, length: returnedLength, nextOffset: end < text.length ? end : null } };
-}
-
-function nativeRun(result: NativeWorkflowNodeResult): SubagentWorkflowRun | undefined {
-  if (result.value?.run === undefined) return undefined;
-  const run: SubagentWorkflowRun = subagentRunSchema.parse(result.value.run);
-  const outcome = result.value.retainedOutcome;
-  if (outcome !== undefined) {
-    if (!outcome || typeof outcome !== 'object' || Array.isArray(outcome)
-      || (outcome.result !== undefined && typeof outcome.result !== 'string')
-      || (outcome.error !== undefined && typeof outcome.error !== 'string')) throw new Error('Native workflow retained outcome is invalid.');
-    run.retainedOutcome = {
-      ...(typeof outcome.result === 'string' ? { result: outcome.result } : {}),
-      ...(typeof outcome.error === 'string' ? { error: outcome.error } : {}),
-    };
-  }
-  if (Array.isArray(result.value.notificationDeliveryErrors)) run.notificationDeliveryErrors = result.value.notificationDeliveryErrors as unknown as WorkflowNotificationDeliveryError[];
-  return run;
 }
 
 function applyRunOutcome(node: SubagentWorkflowNode, run: SubagentWorkflowRun): void {
@@ -317,6 +303,24 @@ export class SubagentWorkflowEngine {
 
   hasActive(parentSessionId: string): boolean {
     return [...this.active.keys()].some((key) => key.startsWith(`${parentSessionId}\0`));
+  }
+
+  hasActiveTeamRuns(parentSessionId: string, teamId: string, nodeIds: ReadonlySet<string>, released: ReleasedWorkflowNodes): boolean {
+    return [...(this.workflowsByParent.get(parentSessionId)?.values() ?? [])].some((workflow) => workflow.execution?.teamId === teamId
+      && this.active.has(this.key(parentSessionId, workflow.id))
+      && (released.has(workflow.id) || workflow.nodes.some((node) => node.runId && nodeIds.has(node.runId))));
+  }
+
+  scrubReleasedAgents(parentSessionId: string, released: ReleasedWorkflowNodes): void {
+    const workflows = this.workflowsByParent.get(parentSessionId);
+    if (!workflows) return;
+    for (const id of released.keys()) {
+      const workflow = workflows.get(id);
+      if (!workflow) continue;
+      const retained = scrubReleasedWorkflow(workflow, released);
+      workflows.set(id, retained);
+      try { this.host.changed(workflowView(retained)); } catch {}
+    }
   }
 
   hasAnyActive(): boolean {
@@ -411,7 +415,10 @@ export class SubagentWorkflowEngine {
     delete workflow.error;
     delete workflow.endedAt;
     workflow.updatedAt = Date.now();
-    for (const node of workflow.nodes) if (node.status === 'interrupted') node.status = 'pending';
+    for (const node of workflow.nodes) {
+      if (node.released && !terminalNode(node.status)) node.status = 'cancelled';
+      else if (node.status === 'interrupted') node.status = 'pending';
+    }
     this.store(workflow);
     const controller = new AbortController();
     const promise = this.execute(workflow, modelRuntime, controller.signal)
@@ -684,11 +691,18 @@ export class SubagentWorkflowEngine {
         if (!this.host.createScheduler) throw new Error('Native workflow scheduler is unavailable; legacy execution fallback is prohibited.');
         const scheduler = await this.host.createScheduler(workflow, modelRuntime);
         const projected = new Set<string>();
+        const liveOutcomes = new Map<string, SubagentWorkflowRun>();
+        const sdkOutcome = (result: NativeWorkflowNodeResult): SubagentWorkflowRun | undefined => {
+          if (result.value?.sdkRun !== true) return undefined;
+          const run = liveOutcomes.get(result.id);
+          if (!run || result.value.runId !== run.id) throw new Error('Native workflow receipt does not match a live SDK outcome.');
+          return run;
+        };
         const projectResult = (result: NativeWorkflowNodeResult): void => {
           if (projected.has(result.id)) return;
           const node = nodesById.get(result.id);
           if (!node) throw new Error('Native workflow projected an unknown node.');
-          const run = nativeRun(result);
+          const run = sdkOutcome(result);
           if (run) {
             node.runId = run.id;
             applyRunOutcome(node, run);
@@ -716,27 +730,20 @@ export class SubagentWorkflowEngine {
           },
           execute: async (id, dependencies, nativeSignal) => {
             const node = nodesById.get(id)!;
-            // Dependency inputs come from native receipts, never timing-sensitive UI projections.
             const dependencyView = cloneWorkflow(workflow);
             for (const [dependencyId, result] of Object.entries(dependencies)) {
               const dependency = dependencyView.nodes.find((candidate) => candidate.id === dependencyId)!;
               dependency.status = result.status;
-              const run = nativeRun(result);
+              const run = sdkOutcome(result);
               if (run) applyRunOutcome(dependency, run);
               else if (result.error !== undefined) dependency.error = result.error;
             }
             const request = { ...node.request, task: dependencyContext(dependencyView, node) };
             const child = await this.host.launchNode(workflow, node, request, modelRuntime, nativeSignal);
             node.runId = child.runId; workflow.updatedAt = Date.now(); this.store(workflow);
-            const { retainedOutcome, notificationDeliveryErrors, ...run } = await child.completion;
-            return {
-              id, status: run.status === 'completed' ? 'completed' : run.status === 'cancelled' ? 'cancelled' : 'error',
-              value: {
-                run: nativeWorkflowValue(run),
-                ...(retainedOutcome === undefined ? {} : { retainedOutcome: nativeWorkflowValue(retainedOutcome) }),
-                ...(notificationDeliveryErrors === undefined ? {} : { notificationDeliveryErrors: notificationDeliveryErrors.map((error) => nativeWorkflowValue(error)) }),
-              },
-            };
+            const run = await child.completion;
+            liveOutcomes.set(id, run);
+            return { id, status: run.status === 'completed' ? 'completed' : run.status === 'cancelled' ? 'cancelled' : 'error', value: { sdkRun: true, runId: run.id } };
           },
           settled: projectResult,
         }, signal);

@@ -161,7 +161,7 @@ export function createAgentCollaborationTools(
     }),
     defineTool({
       name: 'wait_agent', label: 'Wait for agents', promptSnippet: 'Wait for bounded team activity',
-      description: 'Wait for mailbox activity or direct-child state changes. Set stateOnly to ignore mailbox-only activity while children are busy. It returns changed paths together with the latest final answer of each settled child, so results survive release and a notifyParent of never.',
+      description: 'Wait for mailbox activity or direct-child state changes. Set stateOnly to ignore mailbox-only activity while children are busy. It returns changed paths and the latest retained final answers, including for standby or closed children and when requester notification was disabled. Deleted agents have no retained results.',
       parameters: Type.Object({
         teamId,
         targets: Type.Array(target, { minItems: 1, maxItems: 16 }),
@@ -172,6 +172,7 @@ export function createAgentCollaborationTools(
         const result = await coordinator.wait(caller(ctx.sessionManager.getSessionId(), params.teamId), params.targets, (params.timeoutSeconds ?? 30) * 1_000, signal, params.stateOnly === true);
         const ownerId = caller(ctx.sessionManager.getSessionId(), params.teamId);
         const results = result.changed.flatMap((item) => {
+          if (item.reason === 'deleted') return [];
           const latest = coordinator.latestResult(ownerId, item.path);
           return latest ? [{ path: item.path, ...latest }] : [];
         });
@@ -191,7 +192,7 @@ export function createAgentCollaborationTools(
     }),
     defineTool({
       name: 'inspect_agent', label: 'Inspect agent', promptSnippet: 'Inspect node lifecycle and runtime resources',
-      description: 'Inspect a same-team node lifecycle, its latest final answer when it has settled (also after release), plus its loaded session, streaming turn, lease, timer, listener, wait-edge, and index resource state.',
+      description: 'Inspect a same-team node lifecycle, its latest final answer when it has settled (including on standby or after close), plus its loaded session, streaming turn, lease, timer, listener, wait-edge, and index resource state.',
       parameters: Type.Object({ teamId, target }, { additionalProperties: false }), executionMode: 'parallel',
       execute: async (_id, params, _signal, _update, ctx) => {
         const result = coordinator.inspectNode(caller(ctx.sessionManager.getSessionId(), params.teamId), params.target);
@@ -200,7 +201,7 @@ export function createAgentCollaborationTools(
     }),
     defineTool({
       name: 'close_agent', label: 'Close agent', promptSnippet: 'Close an agent node while retaining history',
-      description: 'Close a node so it cannot accept future work. Active work is refused unless force is explicit. Close preserves logical history but does not declare capacity released.',
+      description: 'Close a node so it cannot accept future work. Active work is refused unless force is explicit. Close unloads the child but preserves saved history.',
       parameters: Type.Object({ teamId, target, force: Type.Optional(Type.Boolean()) }, { additionalProperties: false }), executionMode: 'sequential',
       execute: async (_id, params, _signal, _update, ctx) => {
         const result = await coordinator.close(caller(ctx.sessionManager.getSessionId(), params.teamId), params.target, params.force === true);
@@ -208,12 +209,21 @@ export function createAgentCollaborationTools(
       },
     }),
     defineTool({
-      name: 'release_agent', label: 'Release agent', promptSnippet: 'Release an agent node and free capacity',
-      description: 'Release a node after work stops. Release frees sessions, leases, timers, indexes, wait edges, and node capacity. Active work is refused unless force aborts it. Repeated release is safe.',
+      name: 'standby_agent', label: 'Put agent on standby', promptSnippet: 'Unload an idle agent and keep its context',
+      description: 'Unload a settled owned descendant without deleting its history. Use followup_task to resume an owned direct child. Does not stop active or queued work.',
+      parameters: Type.Object({ teamId, target }, { additionalProperties: false }), executionMode: 'sequential',
+      execute: async (_id, params, _signal, _update, ctx) => {
+        const result = await coordinator.standby(caller(ctx.sessionManager.getSessionId(), params.teamId), params.target);
+        return text(`${result.path} is on standby; saved context is retained.`, result);
+      },
+    }),
+    defineTool({
+      name: 'release_agent', label: 'Release agent (delete)', promptSnippet: 'Permanently delete an owned agent subtree and its saved history',
+      description: 'Permanently delete an owned descendant, its descendants, saved child sessions, and retained Team results. Active or queued work requires force and must settle before deletion. Git worktrees and copies already delivered into other chats are kept. Use standby_agent to unload without deleting.',
       parameters: Type.Object({ teamId, target, force: Type.Optional(Type.Boolean()) }, { additionalProperties: false }), executionMode: 'sequential',
       execute: async (_id, params, _signal, _update, ctx) => {
         const result = await coordinator.release(caller(ctx.sessionManager.getSessionId(), params.teamId), params.target, params.force === true);
-        return text(`Released ${result.path}; capacity is available.`, result);
+        return text(`Deleted ${result.path}, its descendants, and their retained Team history.`, result);
       },
     }),
     defineTool({

@@ -45,7 +45,7 @@ const model: Pick<NonNullable<AgentSessionRuntime['session']['model']>, 'provide
   provider: 'test', id: 'model', name: 'Test Model', reasoning: true, contextWindow: 1000, input: ['text', 'image'],
 };
 
-const AGENT_ORCHESTRATION_TOOL_NAMES = ['spawn_agent', 'agent_workspace', 'get_agent_workspace_policy', 'send_message', 'followup_task', 'wait_agent', 'interrupt_agent', 'inspect_agent', 'close_agent', 'release_agent', 'list_agents', 'create_team', 'list_teams', 'inspect_team', 'select_team', 'pause_team', 'resume_team', 'close_team', 'reset_team', 'agent_workflow', 'subagent_catalog'] as const;
+const AGENT_ORCHESTRATION_TOOL_NAMES = ['spawn_agent', 'agent_workspace', 'get_agent_workspace_policy', 'send_message', 'followup_task', 'wait_agent', 'interrupt_agent', 'inspect_agent', 'close_agent', 'standby_agent', 'release_agent', 'list_agents', 'create_team', 'list_teams', 'inspect_team', 'select_team', 'pause_team', 'resume_team', 'close_team', 'reset_team', 'agent_workflow', 'subagent_catalog'] as const;
 const LEGACY_LAUNCH_TOOL_NAMES = ['subagent', 'subagent_start', 'subagent_manage', 'subagent_workflow'] as const;
 
 function fixture(availableModels: typeof model[] = [model]) {

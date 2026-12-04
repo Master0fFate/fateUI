@@ -24,8 +24,7 @@ permission and worktree policy, approved skills, original ToolDefinitions and
 ApprovalGate behavior, model/routing choices, result envelopes, budget advice,
 notifications, transcript/session identity, and checkout leases. No Harness model
 generation is used in this slice: there is no second conversation transcript or
-model loop. Native task receipts contain the confirmed SDK SubagentRun record;
-original SDK JSONL remains the conversation source.
+model loop. New native task receipts contain outcome status and the confirmed SDK run identity, not its prompt or output. The live graph uses in-memory results for dependency transfers and writes retained results to the parent workflow snapshot. Older native receipts can contain payload copies; Release does not rewrite those durable ledgers.
 
 Known no-effect Team rejections carry an explicit trusted sentinel only from the
 normalization/policy/model-availability/resource-read phase before node insertion,

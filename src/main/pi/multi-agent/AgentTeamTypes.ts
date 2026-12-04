@@ -67,7 +67,7 @@ export interface SpawnAgentOptions {
   bypassGoalPolicy?: boolean;
   /** Persist the result without notifying the requester when false. Defaults to true. */
   deliverFinalAnswer?: boolean;
-  /** Release this reusable node after this much successful idle time. Internal workflow use only. */
+  /** Close this reusable node after this much successful idle time. Internal workflow use only. */
   idleReleaseMs?: number;
 }
 
@@ -121,6 +121,8 @@ export interface AgentTeamCoordinatorHost {
   ): Promise<void>;
   emit(rootSessionId: string, team: AgentTeam): void;
   persist(rootSessionId: string, event: AgentTeamLedgerEvent): void;
+  prepareNodeDeletion?(rootSessionId: string, teamId: string, nodeIds: ReadonlySet<string>, all: boolean): ReadonlySet<string>;
+  purgeNodeHistory?(rootSessionId: string, teamId: string, nodeIds: ReadonlySet<string>): void;
   settled?(rootSessionId: string): void;
 }
 

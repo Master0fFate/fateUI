@@ -31,7 +31,7 @@ function harness(plans: PlannedResult[]) {
   const tasks: any[] = [];
   const envelopes: any[] = [];
   const operationReceipts: any[] = [];
-  const release = vi.fn(async (_root: string, nodeId: string) => { nodes.get(nodeId).status = 'released'; });
+  const close = vi.fn(async (_root: string, nodeId: string) => { nodes.get(nodeId).status = 'closed'; });
   const interrupt = vi.fn(async (_root: string, nodeId: string, reason?: string) => {
     const node = nodes.get(nodeId);
     if (node) node.status = 'interrupted';
@@ -131,7 +131,7 @@ function harness(plans: PlannedResult[]) {
         if (listeners!.size === 0) activityListeners.delete(nodeId);
       });
     }),
-    release,
+    close,
     interrupt,
   };
   const events: PiEvent[] = [];
@@ -148,7 +148,7 @@ function harness(plans: PlannedResult[]) {
     notifyParent: async (_parent, mode, text, runIds, workflowId) => { notifications.push({ mode, text, runIds, ...(workflowId ? { workflowId } : {}) }); },
   });
   const tool = coordinator.createTool(modelRuntime);
-  return { coordinator, tool, teams, session, spawnInputs, spawnOptions, events, snapshots, notifications, interrupt, release, nodes, tasks, envelopes, operationReceipts, settlements, activityListeners };
+  return { coordinator, tool, teams, session, spawnInputs, spawnOptions, events, snapshots, notifications, interrupt, close, nodes, tasks, envelopes, operationReceipts, settlements, activityListeners };
 }
 
 function execute(tool: ToolDefinition, id: string, params: unknown) {
@@ -262,7 +262,7 @@ describe('AgentWorkflowCoordinator', () => {
       nodes: [expect.objectContaining({ runId: 'node-1' }), expect.objectContaining({ runId: 'node-2' }), expect.objectContaining({ runId: 'node-3' })],
       livenessReports: expect.arrayContaining([expect.objectContaining({ trigger: 'adaptive-limit', reason: expect.stringContaining('foundation') })]),
     });
-    expect(run.release).toHaveBeenCalledTimes(3);
+    expect(run.close).toHaveBeenCalledTimes(3);
   });
 
   it('treats positive runtime and observable-Team-idle thresholds as advisory checkpoints', async () => {
@@ -371,7 +371,7 @@ describe('AgentWorkflowCoordinator', () => {
     });
     await vi.waitFor(() => expect(run.coordinator.getWorkflowViews('parent-1')[0]?.status).toBe('completed'));
     expect(run.teams.spawn).toHaveBeenCalledTimes(17);
-    expect(run.release).toHaveBeenCalledTimes(17);
+    expect(run.close).toHaveBeenCalledTimes(17);
   });
 
   it('retains a successful workflow Team node for the requested mailbox lifetime', async () => {
@@ -380,7 +380,7 @@ describe('AgentWorkflowCoordinator', () => {
       action: 'start', nodes: [{ id: 'retained', task: 'Retained task', mailboxTtlSeconds: 60 }],
     });
     await vi.waitFor(() => expect(run.coordinator.getWorkflowViews('parent-1')[0]?.status).toBe('completed'));
-    expect(run.release).not.toHaveBeenCalled();
+    expect(run.close).not.toHaveBeenCalled();
     expect(run.spawnOptions[0]).toEqual({ onInitialTaskOutcome: expect.any(Function), deliverFinalAnswer: false, idleReleaseMs: 60_000 });
     expect(run.coordinator.getWorkflowViews('parent-1')[0]?.nodes[0]).toMatchObject({ status: 'completed', runId: 'node-1' });
     run.coordinator.reset();
@@ -412,7 +412,7 @@ describe('AgentWorkflowCoordinator', () => {
 
   it('does not downgrade or retry completed Team work when zero-TTL cleanup loses a follow-up race', async () => {
     const run = harness([{ status: 'completed', text: 'authoritative success' }]);
-    run.release.mockRejectedValueOnce(new Error('Cannot release while work is active.'));
+    run.close.mockRejectedValueOnce(new Error('Cannot close while work is active.'));
     await execute(run.tool, 'cleanup-race', {
       action: 'start', nodes: [{ id: 'success', task: 'Complete once', routing: { fallbackModels: [{ provider: 'test', id: 'fallback' }], maxAttempts: 2 } }],
     });
@@ -530,7 +530,7 @@ describe('AgentWorkflowCoordinator', () => {
     await vi.waitFor(() => expect(active.coordinator.getWorkflowViews('parent-1')[0]?.nodes[0]?.runId).toBe('node-1'));
     await execute(active.tool, 'cancel', { action: 'cancel', workflowId, reason: 'Stop graph' });
     expect(active.interrupt).toHaveBeenCalledWith('root-node', 'node-1', 'Stop graph');
-    expect(active.release).toHaveBeenCalledWith('root-node', 'node-1', true);
+    expect(active.close).toHaveBeenCalledWith('root-node', 'node-1', true);
     expect(active.teams.spawn).toHaveBeenCalledOnce();
     expect(active.coordinator.getWorkflowViews('parent-1')[0]).toMatchObject({ status: 'cancelled' });
 
@@ -609,7 +609,7 @@ describe('AgentWorkflowCoordinator', () => {
       // Wait for completion, not a one-second wall-clock race on shared CI hosts.
       await vi.waitFor(() => expect(run.coordinator.getWorkflowViews('parent-1')[0]?.status).toBe('completed'), { timeout: 20_000 });
       expect(run.children).toHaveLength(20);
-      expect(run.teams.getTeams('parent-1')[0]?.nodes.filter((node) => node.depth > 0 && node.status !== 'released')).toHaveLength(0);
+      expect(run.teams.getTeams('parent-1')[0]?.nodes.filter((node) => node.depth > 0 && node.status === 'closed')).toHaveLength(20);
     } finally {
       await run.cleanup();
     }
@@ -675,7 +675,7 @@ describe('AgentWorkflowCoordinator', () => {
         expect(team.nodes.find((node) => node.id === workflowNode.runId)?.idleReleaseAt).toBeGreaterThan(firstDeadline);
       });
       expect(run.children).toHaveLength(1);
-      await vi.waitFor(() => expect(run.teams.getTeams('parent-1')[0]!.nodes.find((node) => node.id === workflowNode.runId)?.status).toBe('released'), { timeout: 2_500 });
+      await vi.waitFor(() => expect(run.teams.getTeams('parent-1')[0]!.nodes.find((node) => node.id === workflowNode.runId)?.status).toBe('closed'), { timeout: 2_500 });
     } finally {
       await run.cleanup();
     }
@@ -748,7 +748,7 @@ describe('AgentWorkflowCoordinator', () => {
       expect(teams.getTeams('parent-1').find((team) => team.id === original.id)?.nodes.filter((node) => node.depth > 0)).toHaveLength(2);
       expect(teams.getTeams('parent-1').find((team) => team.id === selected.id)?.nodes.filter((node) => node.depth > 0)).toHaveLength(0);
       expect(children[1]!.abort).toHaveBeenCalled();
-      expect(teams.getTeams('parent-1').find((team) => team.id === original.id)?.nodes.filter((node) => node.depth > 0 && node.status !== 'released')).toHaveLength(0);
+      expect(teams.getTeams('parent-1').find((team) => team.id === original.id)?.nodes.filter((node) => node.depth > 0 && node.status === 'closed')).toHaveLength(2);
       await new Promise((resolve) => setTimeout(resolve, 25));
       expect(children).toHaveLength(2);
       coordinator.reset();

@@ -331,7 +331,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
     coordinator.lowerRootPermission('root-session', 'read-only');
     await expect(coordinator.spawn(rootId, { task: 'no ref mutation', workspace: { mode: 'worktree' } }, 'readonly-workspace', runtime())).rejects.toThrow('requires edit or full-access');
     coordinator.lowerRootPermission('root-session', 'full-access');
-    await coordinator.release(rootId, child.nodeId);
+    await coordinator.close(rootId, child.nodeId);
     await coordinator.workspace(rootId, child.nodeId, 'cleanup');
   }, 30_000);
 
@@ -348,10 +348,10 @@ describe('AgentTeamCoordinator vertical slice', () => {
     git('checkout', 'main');
     await coordinator.workspace(rootId, child.nodeId, 'integrate', { expectedSourceHead: review.sourceHead, expectedTargetHead: review.targetHead });
     expect(coordinator.getTeams('root-session')[0]!.nodes.find((node) => node.id === child.nodeId)!.workspace!.review).toBeUndefined();
+    await expect(coordinator.resetTeam('root-session', coordinator.getTeams('root-session')[0]!.id)).rejects.toThrow('retained');
     await coordinator.release(rootId, child.nodeId);
     await expect(fs.stat(child.workspace!.path)).resolves.toBeDefined();
-    await expect(coordinator.resetTeam('root-session', coordinator.getTeams('root-session')[0]!.id)).rejects.toThrow('retained');
-    await coordinator.workspace(rootId, child.nodeId, 'cleanup');
+    await expect(coordinator.workspace(rootId, child.nodeId, 'cleanup')).rejects.toThrow('Unknown');
   }, 30_000);
 
   it('returns model-visible workspace review heads and diff instead of hiding them in details', async () => {
@@ -416,7 +416,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
       await coordinator.release(other.rootNodeId, readerNode.nodeId);
       await coordinator.release(other.rootNodeId, isolatedNode.nodeId);
     } finally { unblock(); await integration.catch(() => undefined); integrate.mockRestore(); }
-    await coordinator.release(rootId, child.nodeId);
+    await coordinator.close(rootId, child.nodeId);
     await coordinator.workspace(rootId, child.nodeId, 'cleanup');
   }, 30_000);
 
@@ -432,10 +432,10 @@ describe('AgentTeamCoordinator vertical slice', () => {
     const shared = await coordinator.spawn(child.nodeId, { task: 'inherit', workspace: { mode: 'shared' } }, 'inherited', runtime());
     await vi.waitFor(() => expect(coordinator.getTeams('root-session')[0]!.activeTurns).toBe(0));
     expect(shared.workspace!.path).toBe(child.workspace!.path);
-    await coordinator.release(rootId, child.nodeId);
+    await coordinator.close(rootId, child.nodeId);
     await coordinator.workspace(rootId, child.nodeId, 'cleanup');
     expect(coordinator.getTeams('root-session')[0]!.nodes.find((node) => node.id === shared.nodeId)!.workspace!.state).toBe('removed');
-    expect(() => coordinator.followUp(child.nodeId, shared.nodeId, 'must not touch root', 'removed-followup', runtime())).toThrow();
+    await expect(coordinator.followUp(child.nodeId, shared.nodeId, 'must not touch root', 'removed-followup', runtime())).rejects.toThrow('cannot be accepted');
     expect(createdInputs.at(-1)!.projectPath).toBe(child.workspace!.path);
   }, 30_000);
 
@@ -506,7 +506,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
     expect(coordinator.getTeams('root-session')[0]!.nodes.find((node) => node.id === secondIsolated.nodeId)?.status).toBe('active');
     await coordinator.interrupt(rootId, secondIsolated.nodeId);
     await vi.waitFor(() => expect(coordinator.inspectNode(rootId, secondIsolated.nodeId).resources.turnActive).toBe(false));
-    await coordinator.release(rootId, secondIsolated.nodeId);
+    await coordinator.close(rootId, secondIsolated.nodeId);
     await coordinator.workspace(rootId, secondIsolated.nodeId, 'cleanup');
     const sharedWriter = await coordinator.spawn(rootId, { task: 'shared write', name: 'shared-writer', permission: 'full-access', workspace: { mode: 'shared' } }, 'workspace-shared-writer', runtime());
     const blocked = await coordinator.spawn(rootId, { task: 'blocked shared write', name: 'blocked-shared-writer', permission: 'full-access', workspace: { mode: 'shared' } }, 'workspace-shared-blocked', runtime());
@@ -523,7 +523,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
     expect(blockedTask?.status).toBe('completed');
     await coordinator.release(rootId, sharedWriter.nodeId);
     await coordinator.release(rootId, blocked.nodeId);
-    await coordinator.release(rootId, child.nodeId);
+    await coordinator.close(rootId, child.nodeId);
     await coordinator.workspace(rootId, child.nodeId, 'cleanup');
     expect(coordinator.getTeams('root-session')[0]!.nodes.find((node) => node.id === grandchild.nodeId)?.workspace?.state).toBe('removed');
   }, 20_000);
@@ -813,7 +813,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
     ]));
     expect(sendRootMessage).toHaveBeenCalledWith('root-session', expect.objectContaining({ customType: 'fate-agent-team-envelope' }), 'steer', false);
     expect(root.sendCustomMessage).not.toHaveBeenCalled();
-    expect(createdInputs[0]?.collaborationTools?.map((tool) => tool.name)).toEqual(['spawn_agent', 'agent_workspace', 'send_message', 'followup_task', 'wait_agent', 'interrupt_agent', 'inspect_agent', 'close_agent', 'release_agent', 'list_agents', 'get_agent_workspace_policy']);
+    expect(createdInputs[0]?.collaborationTools?.map((tool) => tool.name)).toEqual(['spawn_agent', 'agent_workspace', 'send_message', 'followup_task', 'wait_agent', 'interrupt_agent', 'inspect_agent', 'close_agent', 'standby_agent', 'release_agent', 'list_agents', 'get_agent_workspace_policy']);
 
     const followUp = await coordinator.followUp(rootId, child.nodeId, 'continue with retained context', 'follow-1', modelRuntime);
     await settle();
@@ -931,7 +931,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
     await vi.advanceTimersByTimeAsync(24);
     expect(restored.getTeams('root-session')[0]!.nodes.find((node) => node.id === child.nodeId)?.status).toBe('ready');
     await vi.advanceTimersByTimeAsync(1);
-    await vi.waitFor(() => expect(restored.getTeams('root-session')[0]!.nodes.find((node) => node.id === child.nodeId)?.status).toBe('released'));
+    await vi.waitFor(() => expect(restored.getTeams('root-session')[0]!.nodes.find((node) => node.id === child.nodeId)?.status).toBe('closed'));
     expect(restored.getTeams('root-session')[0]).toMatchObject({ activeTurns: 0, writerNodeId: null });
     expect(restored.getTeams('root-session')[0]!.tasks).toHaveLength(2);
     await expect(fs.stat(childSessions[0]!.sessionFile!)).resolves.toBeDefined();
@@ -970,8 +970,8 @@ describe('AgentTeamCoordinator vertical slice', () => {
     await coordinator.release(parent.nodeId, descendant.nodeId);
     // Retry is armed for retryDelay = min(idleReleaseMs, 60s); idleReleaseMs here is 10s.
     await vi.advanceTimersByTimeAsync(Math.max(0, deadline + 10_000 - Date.now()));
-    await vi.waitFor(() => expect(coordinator.getTeams('root-session')[0]?.nodes.find((node) => node.id === parent.nodeId)?.status).toBe('released'));
-    expect(coordinator.getTeams('root-session')[0]!.nodes.find((node) => node.id === descendant.nodeId)?.status).toBe('released');
+    await vi.waitFor(() => expect(coordinator.getTeams('root-session')[0]?.nodes.find((node) => node.id === parent.nodeId)?.status).toBe('closed'));
+    expect(coordinator.getTeams('root-session')[0]!.nodes.find((node) => node.id === descendant.nodeId)).toBeUndefined();
   });
 
   it('keeps an idle-release failure observable, retries without spinning, then releases capacity', async () => {
@@ -995,12 +995,12 @@ describe('AgentTeamCoordinator vertical slice', () => {
     const releaseDeadlineOf = (nodeId: string) => coordinator.getTeams('root-session')[0]!.nodes.find((node) => node.id === nodeId)!.idleReleaseAt;
     await vi.waitFor(() => expect(releaseDeadlineOf(child.nodeId)).toBeDefined());
     const deadline = releaseDeadlineOf(child.nodeId)!;
-    const internals = coordinator as unknown as { releaseNode: (...args: unknown[]) => Promise<void> };
-    const releaseNode = vi.spyOn(internals, 'releaseNode');
-    releaseNode.mockRejectedValueOnce(new Error('transient release failure'));
+    const internals = coordinator as unknown as { closeNode: (...args: unknown[]) => Promise<void> };
+    const closeNode = vi.spyOn(internals, 'closeNode');
+    closeNode.mockRejectedValueOnce(new Error('transient release failure'));
 
     await vi.advanceTimersByTimeAsync(deadline - Date.now());
-    await vi.waitFor(() => expect(releaseNode).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(closeNode).toHaveBeenCalledTimes(1));
     const failed = coordinator.getTeams('root-session')[0]!;
     expect(failed.nodes.find((node) => node.id === child.nodeId)).toMatchObject({
       status: 'ready',
@@ -1012,10 +1012,10 @@ describe('AgentTeamCoordinator vertical slice', () => {
 
     const retryAt = deadline + 10_000;
     await vi.advanceTimersByTimeAsync(Math.max(0, retryAt - Date.now() - 1));
-    expect(releaseNode).toHaveBeenCalledTimes(1);
+    expect(closeNode).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
-    await vi.waitFor(() => expect(coordinator.getTeams('root-session')[0]?.nodes.find((node) => node.id === child.nodeId)?.status).toBe('released'));
-    expect(releaseNode).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(coordinator.getTeams('root-session')[0]?.nodes.find((node) => node.id === child.nodeId)?.status).toBe('closed'));
+    expect(closeNode).toHaveBeenCalledTimes(2);
     expect(coordinator.getTeams('root-session')[0]).toMatchObject({ activeTurns: 0, writerNodeId: null });
   });
 
@@ -2032,7 +2032,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
 
     await expect(coordinator.deleteTeam('root-session', teamId)).rejects.toThrow('marker unavailable');
     expect(coordinator.getTeams('root-session')[0]!.id).toBe(teamId);
-    expect(coordinator.getTeams('root-session')[0]!.nodes.find((node) => node.id === child.nodeId)?.status).toBe('released');
+    expect(coordinator.getTeams('root-session')[0]!.nodes.find((node) => node.id === child.nodeId)).toBeUndefined();
     await coordinator.deleteTeam('root-session', teamId);
     expect(coordinator.getTeams('root-session')).toEqual([]);
     await expect(fs.stat(childDirectory)).rejects.toMatchObject({ code: 'ENOENT' });
@@ -2153,7 +2153,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
     try {
       await expect(coordinator.deleteTeam('root-session', teamId)).rejects.toThrow('storage unavailable');
       expect(coordinator.getTeams('root-session')[0]!.id).toBe(teamId);
-      expect(coordinator.getTeams('root-session')[0]!.nodes.find((node) => node.id === child.nodeId)?.status).toBe('released');
+      expect(coordinator.getTeams('root-session')[0]!.nodes.find((node) => node.id === child.nodeId)?.status).toBe('closed');
       await expect(fs.stat(workspacePath)).resolves.toBeDefined();
       await coordinator.deleteTeam('root-session', teamId);
       expect(coordinator.getTeams('root-session')).toEqual([]);
@@ -2310,8 +2310,8 @@ describe('AgentTeamCoordinator vertical slice', () => {
     for (let index = 0; index < spawned; index += 1) {
       const child = await coordinator.spawn(rootId, { task: `sequential task ${index}`, name: `historical-${index}` }, `historical-spawn-${index}`, runtime());
       await vi.waitFor(() => expect(coordinator.getTeams('root-session')[0]?.nodes.find((node) => node.id === child.nodeId)?.status).toBe('ready'));
-      await coordinator.release(rootId, child.nodeId);
-      const liveChildren = coordinator.getTeams('root-session')[0]!.nodes.filter((node) => node.depth > 0 && node.status !== 'released');
+      await coordinator.close(rootId, child.nodeId);
+      const liveChildren = coordinator.getTeams('root-session')[0]!.nodes.filter((node) => node.depth > 0 && node.status !== 'closed');
       expect(liveChildren).toHaveLength(0);
     }
 
@@ -2323,7 +2323,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
     expect(() => agentTeamSchema.parse(team)).not.toThrow();
   });
 
-  it('releases ready and active nodes idempotently and makes team capacity reusable', async () => {
+  it('deletes ready and active nodes and makes team capacity reusable', async () => {
     const coordinator = new AgentTeamCoordinator({
       resolveRoot: () => ({ projectPath: dataRoot, session: rootSession(), permissionLevel: 'read-only' }),
       getAgentWorkspacePolicy: () => ({ preferredMode: 'shared' as const, strict: false }), emit: () => undefined,
@@ -2332,16 +2332,17 @@ describe('AgentTeamCoordinator vertical slice', () => {
     const rootId = coordinator.rootNodeId('root-session');
     const ready = await coordinator.spawn(rootId, { task: 'ready', name: 'ready-node' }, 'ready-spawn', runtime());
     await settle();
-    await coordinator.control('root-session', { action: 'release', target: ready.nodeId }, runtime());
-    await coordinator.control('root-session', { action: 'release', target: ready.nodeId }, runtime());
-    expect(coordinator.getTeams('root-session')[0]?.nodes.find((node) => node.id === ready.nodeId)?.status).toBe('released');
+    const deletion = { action: 'release' as const, target: ready.nodeId, operationId: 'delete-ready' };
+    await coordinator.control('root-session', deletion, runtime());
+    await coordinator.control('root-session', deletion, runtime());
+    expect(coordinator.getTeams('root-session')[0]?.nodes.find((node) => node.id === ready.nodeId)).toBeUndefined();
 
     let releasePrompt: () => void = () => undefined;
     promptBarrier = new Promise<void>((resolve) => { releasePrompt = resolve; });
     const active = await coordinator.spawn(rootId, { task: 'active', name: 'active-node' }, 'active-spawn', runtime());
     await expect(coordinator.control('root-session', { action: 'release', target: active.nodeId }, runtime())).rejects.toThrow(/Use force/u);
     await coordinator.control('root-session', { action: 'release', target: active.nodeId, force: true }, runtime());
-    expect(coordinator.getTeams('root-session')[0]?.nodes.find((node) => node.id === active.nodeId)?.status).toBe('released');
+    expect(coordinator.getTeams('root-session')[0]?.nodes.find((node) => node.id === active.nodeId)).toBeUndefined();
     const replacement = await coordinator.spawn(rootId, { task: 'replacement', name: 'replacement' }, 'replacement-spawn', runtime());
     expect(replacement.status).toBe('active');
     releasePrompt();

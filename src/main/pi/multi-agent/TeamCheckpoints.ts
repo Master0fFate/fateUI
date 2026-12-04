@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, fsyncSync, lstatSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, fsyncSync, lstatSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { SessionEntry, SessionManager } from '@earendil-works/pi-coding-agent';
 import type { AgentTeamLedgerEvent } from './AgentTeamTypes';
-import { TEAM_CHECKPOINT_PRUNED } from '../../../shared/contracts/multiAgent';
+import { agentTeamSchema, TEAM_CHECKPOINT_PRUNED } from '../../../shared/contracts/multiAgent';
+import type { SubagentWorkflow, SubagentWorkflowSnapshot } from '../SubagentWorkflow';
+import { omitAgentSubtrees } from './AgentTeamHistory';
 
 const TEAM_EVENT = 'fate-agent-team-event';
 const REWRITE_INTERVAL_BYTES = 24 * 1024 * 1024;
@@ -44,6 +46,123 @@ function checkpointReplacements(entries: SessionEntry[]) {
   return replacements;
 }
 
+export function agentCheckpointNodeIds(manager: SessionManager, rootSessionId: string, teamId: string, liveIds: ReadonlySet<string>, all: boolean): ReadonlySet<string> {
+  const childrenByParent = new Map<string, Set<string>>();
+  const ids = new Set(liveIds);
+  for (const entry of manager.getEntries?.() ?? []) {
+    if (entry.type !== 'custom' || entry.customType !== TEAM_EVENT) continue;
+    const event = entry.data as AgentTeamLedgerEvent | undefined;
+    if (event?.kind !== TEAM_EVENT || event.version !== 1 || event.teamId !== teamId || !event.payload?.team) continue;
+    const parsed = agentTeamSchema.safeParse(event.payload.team);
+    if (!parsed.success) throw new Error('Cannot safely clean an unreadable saved Agent Team checkpoint.');
+    const team = parsed.data;
+    if (team.rootSessionId !== rootSessionId || team.id !== teamId) continue;
+    for (const node of team.nodes) {
+      if (!node.depth || !node.parentNodeId) continue;
+      if (all) ids.add(node.id);
+      else {
+        const children = childrenByParent.get(node.parentNodeId) ?? new Set<string>();
+        children.add(node.id);
+        childrenByParent.set(node.parentNodeId, children);
+      }
+    }
+  }
+  for (const id of ids) for (const child of childrenByParent.get(id) ?? []) ids.add(child);
+  return ids;
+}
+
+export type ReleasedWorkflowNodes = ReadonlyMap<string, ReadonlySet<string>>;
+
+export function scrubReleasedWorkflow(workflow: SubagentWorkflow, released: ReleasedWorkflowNodes): SubagentWorkflow {
+  const ids = released.get(workflow.id);
+  if (!ids?.size) return workflow;
+  return {
+    ...workflow,
+    nodes: workflow.nodes.map((node) => {
+      if (!ids.has(node.id)) return node;
+      const { runId: _runId, result: _result, error: _error, displayName: _displayName, ...retained } = node;
+      const { instructions: _instructions, ...request } = node.request;
+      return { ...retained, released: true, displayName: node.id, request: { ...request, task: '[Agent history deleted.]' } };
+    }),
+    ...(workflow.notificationDeliveryErrors ? { notificationDeliveryErrors: workflow.notificationDeliveryErrors.filter((item) => item.nodeId && !ids.has(item.nodeId)) } : {}),
+    ...(workflow.livenessReports ? { livenessReports: workflow.livenessReports.filter((item) => item.node && !ids.has(item.node.id)) } : {}),
+    ...(workflow.error ? { error: 'Workflow ended with an error; released agent details are no longer available.' } : {}),
+  };
+}
+
+export function purgeTeamNodeCheckpoints(manager: SessionManager, rootSessionId: string, teamId: string, nodeIds: ReadonlySet<string>, checkOnly = false): ReleasedWorkflowNodes {
+  const entries = manager.getEntries?.() ?? [];
+  type Custom = Extract<SessionEntry, { type: 'custom' }>;
+  const replacements = new Map<string, { entry: Custom; data: unknown }>();
+  const released = new Map<string, Set<string>>();
+  const workflowEntries: { entry: Custom; snapshot: SubagentWorkflowSnapshot }[] = [];
+  const record = (workflowId: string, workflowNodeId: string) => {
+    const nodes = released.get(workflowId) ?? new Set<string>();
+    nodes.add(workflowNodeId);
+    released.set(workflowId, nodes);
+  };
+  for (const entry of entries) {
+    if (entry.type !== 'custom') continue;
+    if (entry.customType === 'fate-subagent-workflow') {
+      const snapshot = entry.data as SubagentWorkflowSnapshot | undefined;
+      const workflow = snapshot?.workflow;
+      if (snapshot?.kind !== 'fate-subagent-workflow-snapshot' || snapshot.version !== 1 || workflow?.parentSessionId !== rootSessionId || workflow.execution?.teamId !== teamId || !Array.isArray(workflow.nodes)) continue;
+      for (const node of workflow.nodes) if (node.runId && nodeIds.has(node.runId)) record(workflow.id, node.id);
+      workflowEntries.push({ entry, snapshot });
+    } else if (entry.customType === TEAM_EVENT) {
+      const event = entry.data as AgentTeamLedgerEvent | undefined;
+      if (event?.kind !== TEAM_EVENT || event.version !== 1 || event.teamId !== teamId) continue;
+      if (event.type === 'node.delete-pending' && event.payload?.rootSessionId === rootSessionId && Array.isArray(event.payload.nodeIds)
+        && event.payload.nodeIds.every((id) => typeof id === 'string' && nodeIds.has(id))) {
+        replacements.set(entry.id, { entry, data: { ...event, type: 'node.delete-applied', payload: {} } });
+        continue;
+      }
+      if (!event.payload?.team) continue;
+      const parsed = agentTeamSchema.safeParse(event.payload.team);
+      if (!parsed.success) throw new Error('Cannot safely clean an unreadable saved Agent Team checkpoint.');
+      const team = parsed.data;
+      if (team.rootSessionId !== rootSessionId || team.id !== teamId) continue;
+      for (const receipt of team.operationReceipts) {
+        if (receipt.operation !== 'spawn' || !nodeIds.has(receipt.entityId)) continue;
+        const match = receipt.key.match(/\0agent-workflow:(workflow-[^:]+):([^:]+):\d+:[^:]+$/u);
+        if (match) record(match[1]!, match[2]!);
+      }
+      const retained = omitAgentSubtrees(team, nodeIds);
+      if (retained.nodes.length !== team.nodes.length || retained.tasks.length !== team.tasks.length || retained.envelopes.length !== team.envelopes.length) {
+        replacements.set(entry.id, { entry, data: { ...event, type: 'team.checkpoint', payload: { team: retained } } });
+      }
+    }
+  }
+  for (const { entry, snapshot } of workflowEntries) {
+    const workflow = scrubReleasedWorkflow(snapshot.workflow, released);
+    if (workflow !== snapshot.workflow) replacements.set(entry.id, { entry, data: { ...snapshot, workflow } });
+  }
+  if (!replacements.size) return released;
+  const file = manager.getSessionFile?.();
+  if (file && manager.isPersisted?.()) {
+    const before = lstatSync(file, { throwIfNoEntry: false });
+    if (before) {
+      if (!before.isFile() || before.nlink !== 1) throw new Error('Cannot safely clean Agent Team history in a linked session file.');
+      const matched = new Set<string>();
+      const raw = readFileSync(file, 'utf8');
+      const rewritten = raw.split(/(?<=\n)/u).map((line) => {
+        if (!line.includes(TEAM_EVENT) && !line.includes('fate-subagent-workflow')) return line;
+        const entry = JSON.parse(line) as Partial<Custom>;
+        if (entry.type !== 'custom' || typeof entry.id !== 'string') return line;
+        const replacement = replacements.get(entry.id);
+        if (!replacement || entry.customType !== replacement.entry.customType) return line;
+        matched.add(entry.id);
+        return `${JSON.stringify({ ...entry, data: replacement.data })}${line.endsWith('\r\n') ? '\r\n' : line.endsWith('\n') ? '\n' : ''}`;
+      });
+      if (matched.size !== replacements.size || (!checkOnly && rewriteSessionFile(file, before, (fd) => {
+        for (const line of rewritten) writeFileSync(fd, line);
+      }) === undefined)) throw new Error('Saved session changed during Agent Team history cleanup; retry deletion.');
+    }
+  }
+  if (!checkOnly) for (const { entry, data } of replacements.values()) entry.data = data;
+  return released;
+}
+
 export function persistTeamCheckpoint(manager: SessionManager, event: AgentTeamLedgerEvent): void {
   manager.appendCustomEntry(TEAM_EVENT, event);
   if (!manager.isPersisted?.()) return;
@@ -73,22 +192,29 @@ function compactTeamCheckpoints(manager: SessionManager, file: string, before: R
   const entries = manager.getEntries();
   const replacements = checkpointReplacements(entries);
   if (replacements.size < CHECKPOINT_INTERVAL) return;
+  const compactedSize = rewriteSessionFile(file, before, (fd) => {
+    writeFileSync(fd, `${JSON.stringify(header)}\n`);
+    for (const entry of entries) {
+      const replacement = replacements.get(entry.id);
+      writeFileSync(fd, `${JSON.stringify(replacement ? { ...entry, data: replacement.data } : entry)}\n`);
+    }
+  });
+  if (compactedSize !== undefined) for (const { entry, data } of replacements.values()) entry.data = data;
+  return compactedSize;
+}
+
+function rewriteSessionFile(file: string, before: NonNullable<ReturnType<typeof lstatSync>>, write: (fd: number) => void): number | undefined {
   const temporary = `${file}.${randomUUID()}.tmp`;
   const fd = openSync(temporary, 'wx', 0o600);
   try {
     try {
-      writeFileSync(fd, `${JSON.stringify(header)}\n`);
-      for (const entry of entries) {
-        const replacement = replacements.get(entry.id);
-        writeFileSync(fd, `${JSON.stringify(replacement ? { ...entry, data: replacement.data } : entry)}\n`);
-      }
+      write(fd);
       fsyncSync(fd);
     } finally { closeSync(fd); }
     const now = lstatSync(file);
-    if (now.ino !== before.ino || now.dev !== before.dev || now.size !== before.size || now.mtimeMs !== before.mtimeMs || now.ctimeMs !== before.ctimeMs) return;
-    const compactedSize = lstatSync(temporary).size;
+    if (now.ino !== before.ino || now.dev !== before.dev || now.size !== before.size || now.mtimeMs !== before.mtimeMs || now.ctimeMs !== before.ctimeMs || now.nlink !== before.nlink) return;
+    const size = lstatSync(temporary).size;
     renameSync(temporary, file);
-    for (const { entry, data } of replacements.values()) entry.data = data;
-    return compactedSize;
+    return size;
   } finally { rmSync(temporary, { force: true }); }
 }

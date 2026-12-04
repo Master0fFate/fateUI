@@ -62,7 +62,7 @@ export const monitorDetailSchema = z.object({ ...selection, id: z.string().regex
 const teamOptions = agentTeamControlInputSchema.options;
 const teamControl = z.discriminatedUnion('action', [teamOptions[0], teamOptions[1], teamOptions[2], teamOptions[3],
   teamOptions[4], teamOptions[5], teamOptions[6], teamOptions[7], teamOptions[9], teamOptions[10], teamOptions[11],
-  teamOptions[12], teamOptions[13], teamOptions[14]]);
+  teamOptions[12], teamOptions[13], teamOptions[14], teamOptions[15]]);
 // Transport operation identity is host-derived; callers may not override executor idempotency keys.
 export const networkTeamControlSchema = teamControl.superRefine((input, context) => {
   if (input.operationId !== undefined) context.addIssue({ code: z.ZodIssueCode.custom, path: ['operationId'], message: 'Operation identity is host-owned.' });

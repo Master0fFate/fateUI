@@ -10,7 +10,7 @@ export type ColdChildHealth = 'ok' | 'missing' | 'unknown';
 /** Strict recovery-only health check. Unlike display reconciliation, an unreadable
  * directory or transcript cannot certify a saved Team task. No mutation/replay. */
 export async function inspectAgentTeamChildStorage(team: AgentTeam, roots: readonly string[]): Promise<ColdChildHealth> {
-  for (const node of team.nodes.filter((entry) => entry.depth > 0)) {
+  for (const node of hideLegacyReleasedAgents(team).nodes.filter((entry) => entry.depth > 0)) {
     const relative = path.join(safeDirectoryKey(team.rootSessionId), safeDirectoryKey(team.id), safeDirectoryKey(node.id));
     let found = false;
     for (const root of roots) {
@@ -89,6 +89,7 @@ export function agentTeamStorageRoots(dataRoot?: string): string[] {
  * Only use this for inactive/cold sessions: live child sessions can own open files.
  */
 export async function reconcileAgentTeamHistory(team: AgentTeam, roots: readonly string[]): Promise<AgentTeam | null> {
+  team = hideLegacyReleasedAgents(team);
   const children = team.nodes.filter((node) => node.depth > 0);
   if (!children.length) return team;
   const missing = new Set<string>();
@@ -106,24 +107,77 @@ export async function reconcileAgentTeamHistory(team: AgentTeam, roots: readonly
     if (!found && !unknown) missing.add(node.id);
   }
   if (!missing.size) return team;
-  // A descendant without its parent is not an actionable agent either.
-  for (const node of children.sort((a, b) => a.depth - b.depth)) {
-    if (node.parentNodeId && missing.has(node.parentNodeId)) missing.add(node.id);
+  const retained = omitAgentSubtrees(team, missing);
+  return retained.nodes.length === 1 ? null : retained;
+}
+
+export function hideLegacyReleasedAgents(team: AgentTeam): AgentTeam {
+  const hidden = new Set(team.nodes.filter((node) => node.depth > 0 && node.status === 'released').map((node) => node.id));
+  return omitAgentSubtrees(team, hidden);
+}
+
+export function omitAgentSubtrees(team: AgentTeam, ids: ReadonlySet<string>): AgentTeam {
+  if (!ids.size) return team;
+  const removed = new Set(ids);
+  for (const node of team.nodes.filter((item) => item.depth > 0).sort((a, b) => a.depth - b.depth)) {
+    if (node.parentNodeId && removed.has(node.parentNodeId)) removed.add(node.id);
   }
-  const tasks = team.tasks.filter((task) => !missing.has(task.assigneeNodeId) && !missing.has(task.requesterNodeId));
-  const taskIds = new Set(tasks.map((task) => task.id));
-  const nodes = team.nodes.filter((node) => !missing.has(node.id)).map((node) => ({
-    ...node, childIds: node.childIds.filter((id) => !missing.has(id)),
-    ...(node.currentTaskId && !taskIds.has(node.currentTaskId) ? { currentTaskId: undefined } : {}),
+  const removedTasks = new Set(team.tasks.filter((task) => removed.has(task.assigneeNodeId) || removed.has(task.requesterNodeId)).map((task) => task.id));
+  const droppedEnvelopes = team.envelopes.filter((envelope) => removed.has(envelope.authorNodeId) || removed.has(envelope.recipientNodeId) || (envelope.taskId && removedTasks.has(envelope.taskId)));
+  const removedEnvelopes = new Set(droppedEnvelopes.map((envelope) => envelope.id));
+  const removedUnread = new Map<string, number>();
+  for (const envelope of droppedEnvelopes) {
+    if (envelope.state === 'queued' || envelope.state === 'delivered') removedUnread.set(envelope.recipientNodeId, (removedUnread.get(envelope.recipientNodeId) ?? 0) + 1);
+  }
+  const nodes = team.nodes.filter((node) => !removed.has(node.id)).map((node) => ({
+    ...node, childIds: node.childIds.filter((id) => !removed.has(id)),
+    unreadMessages: Math.max(0, node.unreadMessages - (removedUnread.get(node.id) ?? 0)),
+    ...(node.currentTaskId && removedTasks.has(node.currentTaskId) ? { currentTaskId: undefined } : {}),
   }));
-  if (nodes.length === 1) return null;
-  const envelopes = team.envelopes.filter((envelope) => !missing.has(envelope.authorNodeId) && !missing.has(envelope.recipientNodeId) && (!envelope.taskId || taskIds.has(envelope.taskId)));
-  const envelopeIds = new Set(envelopes.map((envelope) => envelope.id));
-  const retainedIds = new Set([...nodes.map((node) => node.id), ...taskIds, ...envelopeIds, team.id]);
+  const keepId = (id: string) => !removed.has(id) && !removedTasks.has(id) && !removedEnvelopes.has(id);
   return {
-    ...team, nodes, tasks, envelopes,
-    operationReceipts: team.operationReceipts.filter((receipt) => retainedIds.has(receipt.entityId)),
-    timeline: team.timeline.filter((event) => (!event.nodeId || !missing.has(event.nodeId)) && (!event.taskId || taskIds.has(event.taskId)) && (!event.envelopeId || envelopeIds.has(event.envelopeId))),
+    ...team, nodes,
+    tasks: team.tasks.filter((task) => !removedTasks.has(task.id)),
+    envelopes: team.envelopes.filter((envelope) => !removedEnvelopes.has(envelope.id)),
+    writerNodeId: team.writerNodeId && removed.has(team.writerNodeId) ? null : team.writerNodeId,
+    operationReceipts: team.operationReceipts.filter((receipt) => keepId(receipt.entityId) && !removed.has(receipt.key.split('\0', 1)[0]!)),
+    timeline: team.timeline.filter((event) => [event.nodeId, event.taskId, event.envelopeId].every((id) => !id || keepId(id))
+      && (event.provenance?.actor.kind !== 'team' || !removed.has(event.provenance.actor.nodeId))),
     usage: nodes.reduce((usage, node) => addUsage(usage, node.usage), emptyUsage()),
+  };
+}
+
+export async function prepareAgentNodeSessionDeletion(roots: readonly string[], rootSessionId: string, teamId: string, nodeIds: ReadonlySet<string>): Promise<() => Promise<void>> {
+  const directories: { directory: string; files: string[] }[] = [];
+  for (const root of roots) {
+    for (const nodeId of nodeIds) {
+      let directory = root;
+      try {
+        for (const key of ['', rootSessionId, teamId, nodeId]) {
+          if (key) directory = path.join(directory, safeDirectoryKey(key));
+          const info = await fs.lstat(directory);
+          if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Agent Team history directory is not an owned directory.');
+        }
+        const files = (await fs.readdir(directory, { withFileTypes: true })).filter((entry) => entry.name.endsWith('.jsonl'));
+        const ownedFiles: string[] = [];
+        for (const entry of files) {
+          const file = path.join(directory, entry.name);
+          const info = await fs.lstat(file);
+          if (!info.isFile() || info.nlink !== 1) throw new Error('Agent Team history contains a linked or unsafe transcript.');
+          ownedFiles.push(file);
+        }
+        directories.push({ directory, files: ownedFiles });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+    }
+  }
+  return async () => {
+    for (const { directory, files } of directories) {
+      for (const file of files) await fs.rm(file, { force: true, maxRetries: 2, retryDelay: 50 });
+      await fs.rmdir(directory).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT' && error.code !== 'ENOTEMPTY') throw error;
+      });
+    }
   };
 }
