@@ -19,6 +19,7 @@ const groups = [
   ['Agents / Tasks', 'Goal', 'Monitor'],
 ];
 const runLabels = groups[1]!;
+const compactNames: Record<string, string> = { Changes: 'Diff', Files: 'Files', Agents: 'Agt', Goal: 'Goal', Monitor: 'Mon', Activity: 'Act', Context: 'Ctx', Resources: 'Res', 'Agents / Tasks': 'Tasks' };
 const accessibleName = (label: string) => label === 'Agents' ? 'Subagent sessions, 2 active' : label;
 
 // Presentation-only fixture: no Inspector feature, stores, bridge, or runtime.
@@ -29,7 +30,7 @@ function Fixture({ components, labels = runLabels }: { components: SkinComponent
     <Tabs.List aria-label="Run views" className="inspector-secondary-tabs">
       {labels.map((label) => <AppTooltip key={label} content={label} delayDuration={0} wrapTrigger triggerClassName="inspector-secondary-tooltip">
         <Tabs.Trigger value={label} className="inspector-secondary-trigger" aria-label={accessibleName(label)}>
-          <TabContent label={label} active={active === label} labelClassName="inspector-secondary-label" icon={<svg aria-hidden="true" data-testid={`icon-${label}`} />} />
+          <TabContent label={label} shortLabel={compactNames[label]!} active={active === label} labelClassName="inspector-secondary-label" icon={<svg aria-hidden="true" data-testid={`icon-${label}`} />} />
         </Tabs.Trigger>
       </AppTooltip>)}
     </Tabs.List>
@@ -44,7 +45,7 @@ describe('narrow inspector tab presentation', () => {
     expect(shortLabels).toHaveLength(labels.length);
     expect(new Set(shortLabels.map((label) => label.textContent)).size).toBe(labels.length);
     shortLabels.forEach((short, index) => {
-      expect(short.textContent).toHaveLength(2);
+      expect(short.textContent).toBe(compactNames[labels[index]!]);
       expect(short).toHaveAttribute('aria-hidden', 'true');
       const tab = screen.getByRole('tab', { name: accessibleName(labels[index]!) });
       expect(tab.querySelector('.inspector-secondary-label')).toHaveTextContent(labels[index]!);
@@ -85,17 +86,17 @@ function declarations(root: Container, selector: string): Record<string, string>
 }
 function narrowContainer(root: Container): Container {
   let result: Container | undefined;
-  root.walkAtRules('container', (rule) => { if (rule.params === '(max-width: 259px)') result = rule; });
+  root.walkAtRules('container', (rule) => { if (rule.params === '(max-width: 279px)') result = rule; });
   expect(result).toBeDefined();
   return result!;
 }
 
 describe('narrow inspector CSS contract (not browser geometry)', () => {
-  it('lets compact targets shrink without changing their 38px maximum or wide layout', () => {
+  it('lets compact targets share the available width', () => {
     const narrow = narrowContainer(globalCss);
-    expect(declarations(narrow, '.inspector-secondary-tooltip').flex).toBe('0 1 38px');
-    expect(declarations(narrow, '.inspector-secondary-trigger').width).toBe('100%');
-    expect(declarations(narrow, '.inspector-secondary-tabs').gap).toBe('8px');
+    expect(declarations(narrow, '.inspector-secondary-tooltip').flex).toBe('1 1 0');
+    expect(declarations(narrow, '.inspector-secondary-trigger').padding).toBe('0 2px');
+    expect(declarations(narrow, '.inspector-secondary-tabs').gap).toBe('4px');
     expect(declarations(narrow, '.inspector-secondary-label').display).toBe('none');
     expect(declarations(narrow, '.inspector-secondary-trigger > svg').display).toBe('block');
   });
@@ -104,6 +105,6 @@ describe('narrow inspector CSS contract (not browser geometry)', () => {
     expect(declarations(terminalCss, '.terminal-tab-short').display).toBe('none');
     const narrow = narrowContainer(terminalCss);
     expect(declarations(narrow, ':root[data-skin="dreamcore"] .inspector-secondary-trigger .terminal-tab-short').display).toBe('inline');
-    expect(declarations(narrow, ':root[data-skin="dreamcore"] .inspector-secondary-trigger .terminal-tab').gap).toBe('2px');
+    expect(declarations(narrow, ':root[data-skin="dreamcore"] .inspector-secondary-trigger .terminal-tab').gap).toBe('1px');
   });
 });

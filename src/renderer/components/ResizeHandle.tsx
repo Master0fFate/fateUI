@@ -6,7 +6,7 @@ interface ResizeHandleProps {
   minimum: number;
   maximum: number;
   direction: 1 | -1;
-  startFromPaneWidth?: boolean;
+  viewportCapPercent?: number;
   onChange: (value: number) => void;
   onReset: () => void;
 }
@@ -17,7 +17,7 @@ export function ResizeHandle({
   minimum,
   maximum,
   direction,
-  startFromPaneWidth = false,
+  viewportCapPercent,
   onChange,
   onReset,
 }: ResizeHandleProps) {
@@ -31,16 +31,12 @@ export function ResizeHandle({
 
   useEffect(() => finishResize, [finishResize]);
 
-  const startValue = (handle: HTMLDivElement) => {
-    if (!startFromPaneWidth) return value;
-    const pane = direction > 0 ? handle.previousElementSibling : handle.nextElementSibling;
-    const width = pane?.getBoundingClientRect().width;
-    return width ? Math.max(minimum, Math.min(value, width)) : value;
-  };
+  const startValue = () => viewportCapPercent === undefined ? value
+    : Math.max(minimum, Math.min(value, Math.round(window.innerWidth * viewportCapPercent / 100)));
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
-    start.current = { x: event.clientX, value: startValue(event.currentTarget) };
+    start.current = { x: event.clientX, value: startValue() };
     activePointer.current = event.pointerId;
     event.currentTarget.setPointerCapture(event.pointerId);
     document.body.classList.add('is-resizing');
@@ -73,7 +69,7 @@ export function ResizeHandle({
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();
         const delta = event.key === 'ArrowRight' ? 12 : -12;
-        onChange(startValue(event.currentTarget) + delta * direction);
+        onChange(startValue() + delta * direction);
       }}
     />
   );

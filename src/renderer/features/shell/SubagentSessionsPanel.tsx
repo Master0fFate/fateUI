@@ -12,6 +12,7 @@ import {
   Clock3,
   GitBranch,
   LoaderCircle,
+  LockKeyhole,
   MessagesSquare,
   OctagonX,
   Pause,
@@ -275,6 +276,14 @@ function AgentTeamActivityRow({ team, node, activity }: { team: AgentTeam; node:
   );
 }
 
+function ReadOnlyIndicator() {
+  const { Symbol } = useSkinComponents();
+  return <span className="subagent-chat-readonly" title="Read only">
+    <span className="subagent-chat-readonly-label">Read only</span>
+    <span className="subagent-chat-readonly-mark" role="img" aria-label="Read only"><Symbol text="[ro]"><LockKeyhole size={13} aria-hidden="true" /></Symbol></span>
+  </span>;
+}
+
 function AgentTeamChatPreview({ team, node, goalLink, height }: AgentTeamSelection & { goalLink?: GoalMaxAgentLink | undefined; height: number }) {
   const close = useUiStore((state) => state.closeSubagent);
   const activities = useMemo(() => agentTeamActivities(team, node), [node, team]);
@@ -291,7 +300,7 @@ function AgentTeamChatPreview({ team, node, goalLink, height }: AgentTeamSelecti
           <strong>{node.displayName}</strong>
           <small>@{node.handle} · {statusLabel(status)}</small>
         </span>
-        <span className="subagent-chat-readonly">Read only</span>
+        <ReadOnlyIndicator />
         <button type="button" onClick={close} aria-label="Close sub-agent chat preview"><X size={14} /></button>
       </header>
       <AgentTeamControls key={node.id} teamId={team.id} node={node} compact={false} />
@@ -362,7 +371,7 @@ function SubagentChatPreview({ runId, teamSelection, scheduled, goalLink, height
           <strong>{displayName}</strong>
           <small>@{handle} · {statusLabel(run.status)}</small>
         </span>
-        <span className="subagent-chat-readonly">Read only</span>
+        <ReadOnlyIndicator />
         <button type="button" onClick={close} aria-label="Close sub-agent chat preview"><X size={14} /></button>
       </header>
       <SubagentControls key={run.id} run={run} />
@@ -484,7 +493,7 @@ function ScheduledAgentPreview({ batch, node, height }: ScheduledAgent & { heigh
       <header className="subagent-chat-preview-header">
         <span className="subagent-chat-preview-status"><StatusIcon status={status} /></span>
         <span className="subagent-chat-preview-copy"><strong>@{handle}</strong><small>{statusLabel(status)}</small></span>
-        <span className="subagent-chat-readonly">Read only</span>
+        <ReadOnlyIndicator />
         <button type="button" onClick={close} aria-label="Close sub-agent chat preview"><X size={14} /></button>
       </header>
       <div className="subagent-scheduled-preview">

@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
 
-export interface SymbolProps { text: string; children: ReactNode }
-export interface TabProps { label: string; active: boolean; icon?: ReactNode; labelClassName?: string }
+export interface SymbolProps { text: string; shortText?: string; children: ReactNode }
+export interface TabProps { label: string; shortLabel?: string; active: boolean; icon?: ReactNode; labelClassName?: string }
 export interface PromptProps { target: string; hint: string }
 export interface MessageHeadingProps { label: string; role: string }
 export interface GaugeProps { percent: number | null; estimated: boolean; children: ReactNode }

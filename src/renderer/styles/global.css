@@ -1581,13 +1581,14 @@ body.is-resizing-horizontal-pane { cursor: row-resize; user-select: none; }
 .subagent-chat-preview-copy strong, .subagent-chat-preview-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .subagent-chat-preview-copy strong { color: var(--theme-text-soft); font-size: 11px; font-weight: 620; }
 .subagent-chat-preview-copy small { color: var(--theme-subtle); font-size: 11px; }
-.subagent-chat-readonly { color: var(--theme-muted); font-size: 11px; white-space: nowrap; }
+.subagent-chat-readonly { display: inline-flex; align-items: center; justify-content: center; color: var(--theme-muted); font-size: 11px; white-space: nowrap; }
+.subagent-chat-readonly-mark { display: none; }
 .subagent-chat-preview-header > button { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 7px; color: var(--theme-muted); background: transparent; cursor: pointer; }
 .subagent-chat-preview-header > button:hover { color: var(--theme-text); background: var(--theme-raised-hover); }
 .subagent-activity-label { display: block; margin-bottom: 4px; color: var(--theme-subtle); font-size: 9px; font-weight: 650; }
-@container (max-width: 300px) {
-  .subagent-chat-readonly { display: none; }
-  .subagent-chat-preview-header { grid-template-columns: 24px minmax(0, 1fr) 28px; }
+@container (max-width: 319px) {
+  .subagent-chat-readonly-label, .subagent-chat-preview .subagent-control-actions .icon-label { display: none; }
+  .subagent-chat-readonly-mark { display: inline-flex; }
 }
 .subagent-controls { flex: none; padding: 7px 10px; border-bottom: 1px solid var(--theme-border); background: color-mix(in srgb, var(--theme-raised) 30%, transparent); }
 .subagent-control-actions { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 3px; }
@@ -1663,7 +1664,8 @@ body.is-resizing-horizontal-pane { cursor: row-resize; user-select: none; }
 .inspector-primary-trigger:focus-visible, .inspector-secondary-trigger:focus-visible { z-index: 1; outline: 2px solid var(--theme-accent); outline-offset: -2px; color: var(--theme-text); }
 .inspector-primary-trigger[aria-current="page"] { color: var(--theme-text); }
 .inspector-primary-trigger[aria-current="page"]::after { transform: scaleX(1); }
-.inspector-primary-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inspector-primary-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inspector-primary-trigger > svg { display: none; flex: none; }
 .inspector-run-count { flex: none; padding-left: 1px; color: var(--theme-accent); font: 9px var(--font-code); }
 .inspector-tabs { display: flex; min-height: 0; flex: 1; flex-direction: column; }
 .inspector-secondary-tabs { display: flex; flex: 0 0 32px; align-items: center; justify-content: center; gap: 4px; padding: 0 8px; border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 36%, transparent); overflow: hidden; }
@@ -1679,14 +1681,18 @@ body.is-resizing-horizontal-pane { cursor: row-resize; user-select: none; }
 .inspector-secondary-trigger[data-state="active"] { color: var(--theme-accent); }
 .inspector-secondary-trigger[data-state="active"] > svg { opacity: 1; }
 @container (max-width: 319px) {
-  .inspector-primary-trigger { gap: 4px; padding-inline: 3px; font-size: 10px; }
+  .inspector-primary-trigger { gap: 4px; padding-inline: 3px; }
   .inspector-primary-trigger::after { right: 5px; left: 5px; }
-  .inspector-run-count { font-size: 8px; }
+  .inspector-primary-trigger > svg { display: block; }
+  .inspector-primary-label { display: none; }
+  .inspector-run-count { font-size: 9px; }
+  .inspector-secondary-tabs[data-host-tabs] .inspector-secondary-trigger > svg { display: block; }
+  .inspector-secondary-tabs[data-host-tabs] .inspector-secondary-label { display: none; }
 }
-@container (max-width: 259px) {
-  .inspector-secondary-tabs { gap: 8px; }
-  .inspector-secondary-tooltip { flex: 0 1 38px; }
-  .inspector-secondary-trigger { width: 100%; padding: 0; }
+@container (max-width: 279px) {
+  .inspector-secondary-tabs { gap: 4px; }
+  .inspector-secondary-tooltip { flex: 1 1 0; }
+  .inspector-secondary-trigger { padding: 0 2px; }
   .inspector-secondary-trigger > svg { display: block; }
   .inspector-secondary-label { display: none; }
 }

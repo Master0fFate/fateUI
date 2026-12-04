@@ -143,7 +143,7 @@ export function SubagentControls({ run, compact = false }: { run: SubagentContro
               disabled={unavailable}
               onClick={() => void control({ action: 'close', target: mention })}
             >
-              <ActionContent text={busy === 'close' ? '~' : 'close'}>{busy === 'close' ? <LoaderCircle className="tool-spinner" size={13} /> : <Mailbox size={13} />}
+              <ActionContent text={busy === 'close' ? '~' : 'close'} shortText={busy === 'close' ? '~' : 'cls'}>{busy === 'close' ? <LoaderCircle className="tool-spinner" size={13} /> : <Mailbox size={13} />}
               {!compact && <span className="icon-label">Close mailbox</span>}</ActionContent>
             </button>
           </AppTooltip>

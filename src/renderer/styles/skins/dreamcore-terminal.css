@@ -25,11 +25,6 @@
 .terminal-tab-short { display: none; }
 .terminal-tab[data-active="true"] { color: var(--theme-text); }
 :root[data-skin="dreamcore"] .inspector-secondary-trigger .terminal-tab { gap: 4px; }
-/* Preserve a text counterpart when the global inspector hides full labels. */
-@container (max-width: 259px) {
-  :root[data-skin="dreamcore"] .inspector-secondary-trigger .terminal-tab { gap: 2px; }
-  :root[data-skin="dreamcore"] .inspector-secondary-trigger .terminal-tab-short { display: inline; }
-}
 :root[data-skin="dreamcore"] .icon-button {
   width: auto; min-width: 28px; height: 28px; flex-basis: auto; padding: 0 3px;
   border-radius: 0; font: 11px var(--font-code); transform: none;
@@ -61,6 +56,23 @@
 :root[data-skin="dreamcore"] .inspector-secondary-tooltip { flex: 0 1 auto; }
 :root[data-skin="dreamcore"] .inspector-secondary-trigger { justify-content: flex-start; padding-inline: 4px; }
 :root[data-skin="dreamcore"] .inspector-secondary-trigger[data-state="active"]::after { content: none; }
+
+@container (max-width: 319px) {
+  :root[data-skin="dreamcore"] .inspector-primary-trigger,
+  :root[data-skin="dreamcore"] .inspector-secondary-tabs[data-host-tabs] .inspector-secondary-trigger { justify-content: center; padding-inline: 2px; }
+  :root[data-skin="dreamcore"] :is(.inspector-primary-trigger, .inspector-secondary-tabs[data-host-tabs] .inspector-secondary-trigger) .terminal-tab { gap: 2px; }
+  :root[data-skin="dreamcore"] :is(.inspector-primary-trigger, .inspector-secondary-tabs[data-host-tabs] .inspector-secondary-trigger) .terminal-tab-short { display: inline; }
+  :root[data-skin="dreamcore"] .inspector-primary-trigger::after { left: 4px; right: 4px; }
+  :root[data-skin="dreamcore"] .subagent-chat-preview .terminal-action-long:has(+ .terminal-action-short) { display: none; }
+  :root[data-skin="dreamcore"] .subagent-chat-preview .terminal-action-short { display: inline; color: inherit; }
+}
+@container (max-width: 279px) {
+  :root[data-skin="dreamcore"] .inspector-secondary-tabs { gap: 2px; }
+  :root[data-skin="dreamcore"] .inspector-secondary-tooltip { flex: 1 1 0; }
+  :root[data-skin="dreamcore"] .inspector-secondary-trigger { justify-content: center; padding-inline: 2px; }
+  :root[data-skin="dreamcore"] .inspector-secondary-trigger .terminal-tab { gap: 1px; }
+  :root[data-skin="dreamcore"] .inspector-secondary-trigger .terminal-tab-short { display: inline; }
+}
 
 :root[data-skin="dreamcore"] .welcome--conversation { padding-top: 8px; }
 :root[data-skin="dreamcore"] .chat-message-row { width: 100%; max-width: 100%; }

@@ -1,15 +1,15 @@
 import type { GaugeProps, MessageHeadingProps, PromptProps, SkinComponents, SymbolProps, TabProps } from './types';
 
 const shortActions: Record<string, string> = { tools: '+', 'full!': '!', read: 'ro', edit: 'rw', tag: '#', image: 'img', session: '~', improve: 'fix', send: '>', queue: '+', 'stop mic': 'stop', 'mic...': '...' };
-function ActionContent({ text }: SymbolProps) {
-  const short = shortActions[text];
+function ActionContent({ text, shortText }: SymbolProps) {
+  const short = shortText ?? shortActions[text];
   return <span className="terminal-action"><span aria-hidden="true">[</span>{short ? <><span className="terminal-action-long">{text}</span><span className="terminal-action-short" aria-hidden="true">{short}</span></> : text}<span aria-hidden="true">]</span></span>;
 }
 function Symbol({ text }: SymbolProps) {
   return <span className="terminal-symbol" aria-hidden="true">{text}</span>;
 }
-function TabContent({ label, active, labelClassName }: TabProps) {
-  return <span className="terminal-tab" data-active={active}><span className="terminal-tab-marker" aria-hidden="true">{active ? '>' : ' '}</span><span className={labelClassName}>{label}</span><span className="terminal-tab-short" aria-hidden="true">{label.slice(0, 2)}</span></span>;
+function TabContent({ label, shortLabel, active, labelClassName }: TabProps) {
+  return <span className="terminal-tab" data-active={active}><span className="terminal-tab-marker" aria-hidden="true">{active ? '>' : ' '}</span><span className={labelClassName}>{label}</span>{shortLabel ? <span className="terminal-tab-short" aria-hidden="true">{shortLabel}</span> : null}</span>;
 }
 function PromptHeading({ target, hint }: PromptProps) {
   return <div className="terminal-prompt-heading"><span>message <span aria-hidden="true">/</span> <strong>{target}</strong></span><small>{hint}</small></div>;

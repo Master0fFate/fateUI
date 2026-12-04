@@ -1,5 +1,5 @@
 import * as Tabs from '@radix-ui/react-tabs';
-import { Activity, Files, GitCompareArrows, Info, MessagesSquare, LayoutDashboard, Sparkles, Target } from 'lucide-react';
+import { Activity, BriefcaseBusiness, Files, GitCompareArrows, Info, LayoutDashboard, MessagesSquare, Play, Settings2, Sparkles, Target } from 'lucide-react';
 import { lazy, useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AppTooltip } from '../../components/AppTooltip';
@@ -21,15 +21,24 @@ import { useSkinComponents } from '../../skins/SkinProvider';
 const SubagentSessionsPanel = lazy(() => import('./SubagentSessionsPanel').then((module) => ({ default: module.SubagentSessionsPanel })));
 
 interface InspectorProps { onCollapse?: () => void }
+const changes = { value: 'changes', label: 'Changes', shortLabel: 'Diff', icon: GitCompareArrows } as const;
+const files = { value: 'files', label: 'Files', shortLabel: 'Files', icon: Files } as const;
+const agents = { value: 'sessions', label: 'Agents', shortLabel: 'Agt', icon: MessagesSquare } as const;
+const goal = { value: 'goal', label: 'Goal', shortLabel: 'Goal', icon: Target } as const;
+const monitor = { value: 'monitor', label: 'Monitor', shortLabel: 'Mon', icon: LayoutDashboard } as const;
+const work = { value: 'work', label: 'Work', shortLabel: 'Work', icon: BriefcaseBusiness } as const;
+const run = { value: 'run', label: 'Run', shortLabel: 'Run', icon: Play } as const;
 const destinations = [
-  { value: 'work', label: 'Work', tabs: [{ value: 'changes', label: 'Changes', icon: GitCompareArrows }, { value: 'files', label: 'Files', icon: Files }] },
-  { value: 'run', label: 'Run', tabs: [{ value: 'sessions', label: 'Agents', icon: MessagesSquare }, { value: 'goal', label: 'Goal', icon: Target },
-    { value: 'monitor', label: 'Monitor', icon: LayoutDashboard }, { value: 'activity', label: 'Activity', icon: Activity }] },
-  { value: 'system', label: 'System', tabs: [{ value: 'context', label: 'Context', icon: Info }, { value: 'resources', label: 'Resources', icon: Sparkles }] },
+  { ...work, tabs: [changes, files] },
+  { ...run, tabs: [agents, goal, monitor, { value: 'activity', label: 'Activity', shortLabel: 'Act', icon: Activity }] },
+  { value: 'system', label: 'System', shortLabel: 'Sys', icon: Settings2, tabs: [
+    { value: 'context', label: 'Context', shortLabel: 'Ctx', icon: Info },
+    { value: 'resources', label: 'Resources', shortLabel: 'Res', icon: Sparkles },
+  ] },
 ] as const;
 const webDestinations = [
-  { value: 'work', label: 'Work', tabs: [{ value: 'files', label: 'Files', icon: Files }, { value: 'changes', label: 'Changes', icon: GitCompareArrows }] },
-  { value: 'run', label: 'Run', tabs: [{ value: 'sessions', label: 'Agents / Tasks', icon: MessagesSquare }, { value: 'goal', label: 'Goal', icon: Target }, { value: 'monitor', label: 'Monitor', icon: LayoutDashboard }] },
+  { ...work, tabs: [files, changes] },
+  { ...run, tabs: [{ ...agents, label: 'Agents / Tasks', shortLabel: 'Tasks' }, goal, monitor] },
 ] as const;
 function RichRead<T>({ state, children }: { state: ReadView<T>; children: (value: T) => React.ReactNode }) {
   if (state.status !== 'ready') return <p role={state.status === 'error' ? 'alert' : 'status'}>Host read {state.status}. Refresh to retry. Unknown is not empty.</p>;
@@ -97,17 +106,22 @@ export function Inspector(_props: InspectorProps = {}) {
   const activeDestination = availableDestinations.find(({ value }) => value === inspectorDestinationForTab(selectedTab)) ?? availableDestinations[0];
   const activeTab = activeDestination.tabs.find(({ value }) => value === selectedTab)?.value ?? activeDestination.tabs[0].value;
   return <aside className="inspector" aria-label="Project inspector">
-    <nav className="inspector-primary-nav" aria-label="Inspector destinations">{availableDestinations.map(({ value, label }) => {
+    <nav className="inspector-primary-nav" aria-label="Inspector destinations">{availableDestinations.map(({ value, label, shortLabel, icon: Icon }) => {
       const isActive = value === activeDestination.value;
-      const accessibleLabel = value === 'run' && activeChildren > 0 ? `${label}, ${activeChildren} active` : label;
-      return <button type="button" key={value} className="inspector-primary-trigger" aria-current={isActive ? 'page' : undefined} aria-label={accessibleLabel}
-        onClick={() => { if (!isActive) openDestination(value); }}><TabContent label={label} active={isActive} labelClassName="inspector-primary-label" />
-        {value === 'run' && activeChildren > 0 ? <span className="inspector-run-count" aria-hidden="true">{activeChildren}</span> : null}</button>;
+      const hasActivity = value === 'run' && activeChildren > 0;
+      const accessibleLabel = hasActivity ? `${label}, ${activeChildren} active` : label;
+      return <AppTooltip key={value} content={accessibleLabel} side="bottom" sideOffset={6}>
+        <button type="button" className="inspector-primary-trigger" aria-current={isActive ? 'page' : undefined} aria-label={accessibleLabel}
+          onClick={() => { if (!isActive) openDestination(value); }}>
+          <TabContent label={label} shortLabel={shortLabel} active={isActive} labelClassName="inspector-primary-label" icon={<Icon size={16} aria-hidden="true" />} />
+          {hasActivity ? <span className="inspector-run-count" aria-hidden="true">{activeChildren > 99 ? '99+' : activeChildren}</span> : null}
+        </button>
+      </AppTooltip>;
     })}</nav>
     <Tabs.Root value={activeTab} onValueChange={(value) => setActiveTab(value as typeof activeTab)} className="inspector-tabs">
-      <Tabs.List aria-label={`${activeDestination.label} views`} className="inspector-secondary-tabs">{activeDestination.tabs.map(({ value, label, icon: Icon }) => <AppTooltip content={label} side="bottom" sideOffset={6} wrapTrigger triggerClassName="inspector-secondary-tooltip" key={value}>
+      <Tabs.List aria-label={`${activeDestination.label} views`} className="inspector-secondary-tabs" data-host-tabs={web ? true : undefined}>{activeDestination.tabs.map(({ value, label, shortLabel, icon: Icon }) => <AppTooltip content={label} side="bottom" sideOffset={6} wrapTrigger triggerClassName="inspector-secondary-tooltip" key={value}>
         <Tabs.Trigger value={value} className="inspector-secondary-trigger" aria-label={value === 'sessions' ? web ? 'Agents / Tasks' : `Subagent sessions${activeChildren > 0 ? `, ${activeChildren} active` : ''}` : label}>
-          <TabContent label={label} active={activeTab === value} labelClassName="inspector-secondary-label" icon={<Icon size={13} strokeWidth={1.75} aria-hidden="true" />} /></Tabs.Trigger></AppTooltip>)}</Tabs.List>
+          <TabContent label={label} shortLabel={shortLabel} active={activeTab === value} labelClassName="inspector-secondary-label" icon={<Icon size={13} strokeWidth={1.75} aria-hidden="true" />} /></Tabs.Trigger></AppTooltip>)}</Tabs.List>
       <Tabs.Content value="changes" className="tab-content">{web ? <HostGitDetails /> : <ChangesPanel />}</Tabs.Content>
       <Tabs.Content value="files" className="tab-content"><FilesPanel /></Tabs.Content>
       <Tabs.Content value="sessions" className="tab-content"><DeferredPanel label="agent sessions" className="inspector-empty"><SubagentSessionsPanel key={web ? confirmed?.header.snapshotId : undefined} /></DeferredPanel></Tabs.Content>

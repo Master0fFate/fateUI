@@ -13,6 +13,8 @@ import {
   useUiStore,
 } from '../stores/uiStore';
 
+const INSPECTOR_VIEWPORT_CAP = 31;
+
 export function AppShell() {
   const state = useUiStore(useShallow((ui) => ({
     sidebarCollapsed: ui.sidebarCollapsed,
@@ -27,7 +29,7 @@ export function AppShell() {
   const desktop = getDesktopApiOptional();
   const pureBrowser = !desktop && Boolean(getWebApiOptional());
   const leftTrack = state.sidebarCollapsed ? '64px' : `min(${state.leftWidth}px, 27vw)`;
-  const rightTrack = state.inspectorCollapsed ? '0px' : `min(${state.rightWidth}px, 31vw)`;
+  const rightTrack = state.inspectorCollapsed ? '0px' : `min(${state.rightWidth}px, ${INSPECTOR_VIEWPORT_CAP}vw)`;
 
   return (
     <div
@@ -57,7 +59,7 @@ export function AppShell() {
           minimum={RIGHT_MIN}
           maximum={RIGHT_MAX}
           direction={-1}
-          startFromPaneWidth
+          viewportCapPercent={INSPECTOR_VIEWPORT_CAP}
           onChange={state.setRightWidth}
           onReset={() => state.setRightWidth(332)}
         />
