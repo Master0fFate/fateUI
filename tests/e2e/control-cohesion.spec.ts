@@ -97,6 +97,7 @@ for (const skin of ['default', 'dreamcore'] as const) {
 
       await page.getByRole('button', { name: /^Run/ }).click();
       await page.getByRole('tab', { name: /^Subagent sessions/ }).click();
+      await page.getByText('Manage teams').click();
       const deleteTrigger = page.getByRole('button', { name: /^Delete team history for/ });
       const toolbar = page.locator('.agent-team-lifecycle-actions');
       const before = await toolbar.boundingBox();
