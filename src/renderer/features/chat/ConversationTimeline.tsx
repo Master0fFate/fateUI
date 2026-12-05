@@ -1,7 +1,7 @@
 import { getDesktopApiOptional, getDesktopConnectionState, getFateApi, getFateApiOptional, getWebApiOptional } from '../../platform/api';
 import { Brain, Check, CircleAlert, Copy, GitFork, PackageCheck, PackageOpen, Plug, RotateCcw } from 'lucide-react';
 import { useLearningStore } from '../learning/learningStore';
-import { memo, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type Ref, type SetStateAction, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useShallow } from 'zustand/react/shallow';
 import { AppTooltip } from '../../components/AppTooltip';
@@ -222,6 +222,7 @@ const ReasoningRow = memo(function ReasoningRow({ messageId, expansionCommand }:
 
 const BOTTOM_THRESHOLD_PX = 4;
 const MIN_SCROLLBAR_THUMB_HEIGHT = 24;
+const ISOLATE_CONVERSATION_SCROLLBAR = import.meta.env.VITE_ISOLATE_CONVERSATION_SCROLLBAR === '1';
 
 interface ScrollbarMetrics {
   maxScroll: number;
@@ -250,6 +251,51 @@ export function getConversationScrollbarMetrics(
     thumbOffset: maxThumbOffset * boundedScrollTop / maxScroll,
   };
 }
+
+type ScrollbarMetricsSetter = Dispatch<SetStateAction<ScrollbarMetrics | null>>;
+
+interface ConversationScrollbarProps {
+  trackRef: Ref<HTMLDivElement>;
+  thumbRef: Ref<HTMLDivElement>;
+  onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onDragEnd: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
+}
+
+function renderConversationScrollbar({ trackRef, thumbRef, onPointerDown, onPointerMove, onDragEnd, onKeyDown }: ConversationScrollbarProps, metrics: ScrollbarMetrics | null) {
+  return (
+    <div
+      ref={trackRef}
+      className="conversation-scrollbar"
+      role="scrollbar"
+      aria-label="Conversation scroll position"
+      aria-orientation="vertical"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(metrics?.maxScroll ?? 0)}
+      aria-valuenow={Math.round(metrics?.scrollTop ?? 0)}
+      tabIndex={metrics ? 0 : -1}
+      data-visible={Boolean(metrics)}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onDragEnd}
+      onPointerCancel={onDragEnd}
+      onKeyDown={onKeyDown}
+    >
+      <div
+        ref={thumbRef}
+        className="conversation-scrollbar-thumb"
+        style={metrics ? { height: `${metrics.thumbHeight}px`, transform: `translateY(${metrics.thumbOffset}px)` } : undefined}
+      />
+    </div>
+  );
+}
+
+const IsolatedConversationScrollbar = memo(function IsolatedConversationScrollbar({ metricsSetterRef, ...props }: ConversationScrollbarProps & { metricsSetterRef: Ref<ScrollbarMetricsSetter> }) {
+  const [metrics, setMetrics] = useState<ScrollbarMetrics | null>(null);
+  useImperativeHandle(metricsSetterRef, () => setMetrics, []);
+  return renderConversationScrollbar(props, metrics);
+});
 
 const ConversationFooter = () => <div className="conversation-composer-spacer" aria-hidden="true" />;
 
@@ -423,6 +469,7 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
   const scrollbarFrameRef = useRef<number | null>(null);
   const [scrollerElement, setScrollerElement] = useState<HTMLElement | null>(null);
   const [scrollbarMetrics, setScrollbarMetrics] = useState<ScrollbarMetrics | null>(null);
+  const isolatedMetricsSetterRef = useRef<ScrollbarMetricsSetter>(null);
 
   const cancelScheduledFollow = useCallback(() => {
     if (followFrameRef.current !== null) {
@@ -477,7 +524,8 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
 
   const refreshScrollbar = useCallback(() => {
     const next = readScrollbarMetrics();
-    setScrollbarMetrics((current) => (
+    const setMetrics = ISOLATE_CONVERSATION_SCROLLBAR ? isolatedMetricsSetterRef.current : setScrollbarMetrics;
+    setMetrics?.((current) => (
       current?.maxScroll === next?.maxScroll
       && current?.scrollTop === next?.scrollTop
       && current?.thumbHeight === next?.thumbHeight
@@ -640,7 +688,7 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     refreshScrollbar();
   }, [readScrollbarMetrics, refreshScrollbar]);
 
-  const handleScrollbarPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const handleScrollbarPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     markUserScrollIntent();
     const metrics = readScrollbarMetrics();
@@ -655,22 +703,22 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     draggedPointerIdRef.current = event.pointerId;
     track.setPointerCapture(event.pointerId);
     scrollToThumbOffset(event.clientY - track.getBoundingClientRect().top - dragOffsetRef.current);
-  };
+  }, [markUserScrollIntent, readScrollbarMetrics, scrollToThumbOffset]);
 
-  const handleScrollbarPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const handleScrollbarPointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (draggedPointerIdRef.current !== event.pointerId) return;
     event.preventDefault();
     const track = scrollbarTrackRef.current;
     if (track) scrollToThumbOffset(event.clientY - track.getBoundingClientRect().top - dragOffsetRef.current);
-  };
+  }, [scrollToThumbOffset]);
 
-  const finishScrollbarDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const finishScrollbarDrag = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (draggedPointerIdRef.current !== event.pointerId) return;
     draggedPointerIdRef.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-  };
+  }, []);
 
-  const handleScrollbarKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+  const handleScrollbarKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
     const lineStep = Math.max(40, Math.round(scroller.clientHeight / 10));
@@ -693,13 +741,22 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
       pinnedToBottomRef.current = scrollerIsAtBottom(scroller);
     }
     refreshScrollbar();
-  };
+  }, [markUserScrollIntent, refreshScrollbar]);
 
   const renderTimelineItem = useCallback((index: number, id: string) => {
     const position = index - firstItemIndex;
     const previousEntry = position > 0 ? timelineById[displayOrder[position - 1] ?? ''] : undefined;
     return <div className="timeline-row" data-entry-kind={timelineById[id]?.kind} data-follows-message={followsMessage(previousEntry) || undefined}><TimelineRow id={id} waitPollCount={waitPollCountById[id]} expansionCommand={expansionCommand} /></div>;
   }, [displayOrder, expansionCommand, firstItemIndex, timelineById, waitPollCountById]);
+
+  const scrollbarProps: ConversationScrollbarProps = {
+    trackRef: scrollbarTrackRef,
+    thumbRef: scrollbarThumbRef,
+    onPointerDown: handleScrollbarPointerDown,
+    onPointerMove: handleScrollbarPointerMove,
+    onDragEnd: finishScrollbarDrag,
+    onKeyDown: handleScrollbarKeyDown,
+  };
 
   return (
     <ConversationImageViewerProvider>
@@ -723,29 +780,9 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
         increaseViewportBy={{ top: 1200, bottom: 1200 }}
         defaultItemHeight={120}
       />
-      <div
-        ref={scrollbarTrackRef}
-        className="conversation-scrollbar"
-        role="scrollbar"
-        aria-label="Conversation scroll position"
-        aria-orientation="vertical"
-        aria-valuemin={0}
-        aria-valuemax={Math.round(scrollbarMetrics?.maxScroll ?? 0)}
-        aria-valuenow={Math.round(scrollbarMetrics?.scrollTop ?? 0)}
-        tabIndex={scrollbarMetrics ? 0 : -1}
-        data-visible={Boolean(scrollbarMetrics)}
-        onPointerDown={handleScrollbarPointerDown}
-        onPointerMove={handleScrollbarPointerMove}
-        onPointerUp={finishScrollbarDrag}
-        onPointerCancel={finishScrollbarDrag}
-        onKeyDown={handleScrollbarKeyDown}
-      >
-        <div
-          ref={scrollbarThumbRef}
-          className="conversation-scrollbar-thumb"
-          style={scrollbarMetrics ? { height: `${scrollbarMetrics.thumbHeight}px`, transform: `translateY(${scrollbarMetrics.thumbOffset}px)` } : undefined}
-        />
-        </div>
+      {ISOLATE_CONVERSATION_SCROLLBAR
+        ? <IsolatedConversationScrollbar {...scrollbarProps} metricsSetterRef={isolatedMetricsSetterRef} />
+        : renderConversationScrollbar(scrollbarProps, scrollbarMetrics)}
       </div>
     </ConversationImageViewerProvider>
   );
