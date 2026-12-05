@@ -9,7 +9,7 @@ import { intelligentAnswer, invalidIntelligentAnswer } from './intelligent-ui-fi
 const releaseShowcase = process.env.FATE_UI_SHOWCASE === '1';
 const model = { provider: 'test', id: 'deterministic', name: releaseShowcase ? 'Example model' : 'Deterministic Test Model', reasoning: true, contextWindow: 100_000, supportsImages: true };
 const e2eSessionCount = Math.max(2, Math.min(500, Number.parseInt(process.env.PI_DESKTOP_E2E_SESSION_COUNT ?? '2', 10) || 2));
-const profileHistoryCount = Math.max(0, Math.min(20_000, Number.parseInt(process.env.FATE_PROFILE_HISTORY_COUNT ?? '0', 10) || 0));
+const profileHistoryCount = process.env.FATE_PROFILE_OFFLINE === '1' ? Math.max(0, Math.min(3_998, Number.parseInt(process.env.FATE_PROFILE_HISTORY_COUNT ?? '0', 10) || 0)) : 0;
 const profileHistoryMessages: RuntimeState['messages'] = Array.from({ length: profileHistoryCount }, (_value, index) => ({
   id: `profile-history-${index}`,
   role: index % 4 === 0 ? 'user' : 'assistant',
@@ -19,6 +19,7 @@ const profileHistoryMessages: RuntimeState['messages'] = Array.from({ length: pr
   timestamp: index * 10 + 1,
   timelinePosition: index * 2,
 }));
+const profileForkPoints = profileHistoryMessages.filter((message) => message.role === 'user').map((message) => ({ entryId: message.id, text: message.text }));
 const profileHistoryTools: NonNullable<RuntimeState['tools']> = Array.from({ length: Math.floor(profileHistoryCount / 4) }, (_value, index) => ({
   id: `profile-history-tool-${index}`, name: index % 2 ? 'bash' : 'read', input: JSON.stringify({ path: `src/module-${index % 80}.ts` }),
   output: `Inspection ${index}: ${'completed successfully; reviewed output and context. '.repeat(5)}`,
@@ -211,7 +212,7 @@ export class FakePiRuntimeService {
         { id: 'e2e-path-current', parentId: 'e2e-path-root', depth: 8, label: 'current', preview: 'Keep the verified implementation', kind: 'message', active: this.activeConversationBranchId === 'e2e-path-current' },
         { id: 'e2e-path-alternate', parentId: 'e2e-path-root', depth: 11, label: process.env.PI_DESKTOP_E2E_NAMED_FORK ? 'Explore a deliberately long alternate implementation label' : 'custom', preview: 'Explore the alternate implementation', kind: 'custom', active: this.activeConversationBranchId === 'e2e-path-alternate' },
       ] : [],
-      forkPoints: historical && profileHistoryCount ? profileHistoryMessages.filter((message) => message.role === 'user').map((message) => ({ entryId: message.id, text: message.text })) : [], sessionCapabilities: { fork: true, navigate: true, clone: true, import: true, compact: true }, sessionOperation: false, error: null,
+      forkPoints: historical ? profileForkPoints : [], sessionCapabilities: { fork: true, navigate: true, clone: true, import: true, compact: true }, sessionOperation: false, error: null,
     };
   }
   async openProject(project: ProjectState): Promise<RuntimeState> { this.project = project; this.permissionLevel = this.sessionPermissions.get(this.permissionKey(this.activeSession)) ?? 'edit'; this.emitState(); return this.getState(); }

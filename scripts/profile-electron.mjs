@@ -30,8 +30,9 @@ const trace = options.get('--trace') ?? 'off';
 const scenario = options.get('--scenario') ?? 'live';
 const rounds = numberOption('--rounds', 1, 1, 10);
 if (!['live', 'history'].includes(scenario)) throw new Error('Invalid --scenario');
-if (scenario === 'history' && history < 2) throw new Error('--scenario history requires --history >= 2');
+if (scenario === 'history' && (history < 100 || history > 3_998)) throw new Error('--scenario history requires --history from 100 to 3998');
 if (scenario === 'history' && trace === 'on') throw new Error('--trace on is not supported with --scenario history');
+if (scenario === 'live' && options.has('--rounds')) throw new Error('--rounds is only supported with --scenario history');
 if (!['normal', 'performance', 'holy'].includes(mode)) throw new Error('Invalid --mode');
 if (!['on', 'off'].includes(trace)) throw new Error('Invalid --trace');
 const fixture = path.resolve('.test-dist/main/index.js');
@@ -176,6 +177,7 @@ try {
   const entryScripts = await page.locator('script[type=module][src]').evaluateAll((nodes) => nodes.map((node) => node.src));
   if (!entryScripts.length) throw new Error('No built renderer entry scripts loaded.');
   result.build = {
+    runner: { sha256: await sha256(fileURLToPath(import.meta.url)) },
     fixture: { path: fixture, sha256: await sha256(fixture) },
     renderer: { path: renderer, sha256: await sha256(renderer) },
     entryScripts: await Promise.all(entryScripts.map(async (url) => {
@@ -375,7 +377,7 @@ try {
     const engines = new Map();
     for (const sample of validGpu) for (const engine of sample.gpu.engines) {
       const timestamp = Date.parse(engine.timestamp);
-      if (![0, 1].includes(engine.status) || !Number.isFinite(timestamp) || timestamp < Date.parse(phase.start) || timestamp > Date.parse(phase.end)) continue;
+      if (![0, 1].includes(engine.status) || !Number.isFinite(engine.percent) || !Number.isFinite(timestamp) || timestamp < Date.parse(phase.start) || timestamp > Date.parse(phase.end)) continue;
       const key = `${engine.instance}\0${engine.timestamp}`;
       engines.set(key, engine);
     }
