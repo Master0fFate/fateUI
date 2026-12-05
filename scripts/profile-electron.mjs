@@ -67,6 +67,15 @@ try {
   result.environment.trackedChanges = status.stdout.trim().split('\n').filter(Boolean);
 } catch (error) { result.environment.gitError = String(error.message); }
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function within(label, timeoutMs, operation) {
+  let timeout;
+  try {
+    return await Promise.race([
+      operation(),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error(`${label} did not finish in ${timeoutMs} ms`)), timeoutMs); }),
+    ]);
+  } finally { clearTimeout(timeout); }
+}
 let application;
 let owned;
 let cdp;
@@ -93,7 +102,7 @@ async function sampleLoop() {
     const phase = phaseName;
     const cpuAt = new Date().toISOString();
     try {
-      const metrics = await application.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, cpuPercent: m.cpu.percentCPUUsage, workingSetKiB: m.memory.workingSetSize, peakWorkingSetKiB: m.memory.peakWorkingSetSize })));
+      const metrics = await within('Electron process sample', 5000, () => application.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ pid: m.pid, creationTime: m.creationTime, type: m.type, cpuPercent: m.cpu.percentCPUUsage, workingSetKiB: m.memory.workingSetSize, peakWorkingSetKiB: m.memory.peakWorkingSetSize }))));
       const metricsAt = new Date().toISOString();
       const cpuFrom = cpuPreviousAt;
       cpuPreviousAt = cpuAt;
@@ -162,8 +171,13 @@ try {
     })),
   };
   result.environment.electron = await application.evaluate(() => process.versions.electron);
-  result.environment.windowBounds = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
-  result.environment.display = await page.evaluate(() => ({ width: screen.width, height: screen.height, devicePixelRatio, innerWidth, innerHeight, refreshRate: null }));
+  const native = await application.evaluate(({ BrowserWindow, screen }) => {
+    const bounds = BrowserWindow.getAllWindows()[0].getBounds();
+    const display = screen.getDisplayMatching(bounds);
+    return { bounds, refreshRateHz: display.displayFrequency || null };
+  });
+  result.environment.windowBounds = native.bounds;
+  result.environment.display = { ...await page.evaluate(() => ({ width: screen.width, height: screen.height, devicePixelRatio, innerWidth, innerHeight })), refreshRateHz: native.refreshRateHz };
   page.on('pageerror', (error) => result.errors.push(`pageerror: ${error.message}`));
   page.on('console', (message) => { if (message.type() === 'error') result.errors.push(`console: ${message.text().slice(0, 500)}`); });
   await page.getByRole('heading', { name: 'Start with your AI connection' }).waitFor({ timeout: 60000 });
@@ -172,7 +186,7 @@ try {
   await composer.waitFor({ state: 'visible' });
   await page.waitForFunction(() => !document.querySelector('#pi-composer')?.hasAttribute('disabled'));
   await page.waitForTimeout(2000);
-  result.environment.gpuInfo = await application.evaluate(async ({ app }) => app.getGPUInfo('complete'));
+  result.environment.gpuInfo = await within('Electron GPU information', 15000, () => application.evaluate(({ app }) => app.getGPUInfo('complete')));
   result.environment.gpuFeatureStatus = await application.evaluate(({ app }) => app.getGPUFeatureStatus());
   cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
@@ -186,7 +200,7 @@ try {
     await marker.waitFor({ timeout: 5000 });
     return { completionMarker: 'FATE_PROFILE_COMPLETE_1' };
   };
-  const scroll = () => page.locator('.conversation-virtuoso').evaluate((element, duration) => new Promise((resolve) => {
+  const scroll = () => within('Transcript scroll', seconds * 1000 + 5000, () => page.locator('.conversation-virtuoso').evaluate((element, duration) => new Promise((resolve) => {
     const start = performance.now();
     let frames = 0;
     let previous = start;
@@ -204,7 +218,7 @@ try {
       else resolve({ frames, maxScroll, elapsedMs: elapsed, frameGapsMs });
     }
     requestAnimationFrame(step);
-  }), seconds * 1000);
+  }), seconds * 1000));
   running = true;
   phaseName = 'idle-visible';
   sampler = sampleLoop();
@@ -234,7 +248,7 @@ try {
   if (trace === 'on') {
     result.metricsBeforeTrace = await cdp.send('Performance.getMetrics');
     const traceStart = performance.now();
-    result.trace = await collectTrace('scroll', scroll);
+    result.trace = await within('Trace collection', seconds * 1000 + 30000, () => collectTrace('scroll', scroll));
     result.trace.collectionMs = performance.now() - traceStart;
     result.metricsAfterTrace = await cdp.send('Performance.getMetrics');
   }

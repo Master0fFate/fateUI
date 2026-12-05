@@ -39,6 +39,8 @@ The `test` and `test:watch` scripts resolve Electron before starting Vitest work
 
 `node-pty`, transcription libraries, and other native dependencies are built or selected on the target operating system. Do not treat cross-compilation as equivalent to a native build.
 
+For an opt-in local capture of accelerated Electron rendering, see [Electron profiling](../scripts/profile-electron.md). It uses the built renderer and a fresh deterministic fixture, not the live application or its profile.
+
 ## Independent Node server package
 
 Build the Linux x64 server-only preparation with `pnpm package:server --without-web --with-terminal --store-dir /absolute/pnpm-store`. Packaging builds the CLI and server entries, then installs a minimal runtime closure into a clean stage from the existing frozen lock. It prefers the approved store and preserves the existing supply-chain policies. Use `--offline` only when the locked package data and policy metadata are cached. Supply supported Node headers through `npm_config_nodedir` when the terminal package needs a source build. Omit `--with-terminal` to exclude that optional native dependency, or use `--without-web` to omit browser assets.
