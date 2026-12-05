@@ -66,11 +66,13 @@ describe('agent workspace review', () => {
     expect(window.piDesktop.controlAgentTeam).toHaveBeenCalledWith(expect.objectContaining({ strategy: 'cherry-pick', commits: [sourceHead] }));
   });
 
-  it.each(['dirty', 'targetDirty', 'truncated'] as const)('blocks integration when review is %s', async (flag) => {
+  it.each(['dirty', 'targetDirty', 'truncated'] as const)('blocks dirty checkouts but accepts a partial preview (%s)', async (flag) => {
     const user = userEvent.setup();
     render(<AgentWorkspaceDetails team={team} node={{ ...child, workspace: { ...child.workspace!, review: { ...child.workspace!.review!, [flag]: true } } }} />);
     await user.click(screen.getByLabelText('Workspace for Worker'));
-    expect(screen.getByRole('button', { name: 'Integrate changes' })).toBeDisabled();
+    const integrate = screen.getByRole('button', { name: 'Integrate changes' });
+    if (flag === 'truncated') expect(integrate).toBeEnabled();
+    else expect(integrate).toBeDisabled();
   });
 
   it('allows an explicit checkpoint for uncommitted work without changing the parent', async () => {

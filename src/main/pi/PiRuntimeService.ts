@@ -1782,6 +1782,7 @@ export class PiRuntimeService {
         if (!slot || !this.project?.trusted) throw new Error('The owning trusted parent session is unavailable.');
         this.assertPermissionAdmission(slot);
       },
+      delegationFence: (sessionId) => this.project && !this.permissionStoreFailure ? this.sessionPermissions.delegationFence(this.project.path, sessionId) : undefined,
       resolveRoot: (sessionId) => {
         const slot = this.findLiveSlot(sessionId);
         if (!slot || !this.project?.trusted || slot.permissionError || slot.permissionChange || slot.sessionInvalidated) return null;
@@ -2131,7 +2132,8 @@ export class PiRuntimeService {
       sessions: this.sessions,
       subagents: session ? liveSubagents : cold?.subagents ?? [],
       subagentWorkflows: session ? this.agentWorkflows.getWorkflowViews(session.sessionId) : [],
-      agentTeams: session ? liveAgentTeams : cold?.agentTeams ?? [],
+      agentTeams: session ? liveAgentTeams : (cold?.agentTeams ?? []).map((team) => AgentTeamCoordinator.projectSavedPermissions(team, this.permissionLevel,
+        this.project && selectedSessionId && !this.permissionStoreFailure ? this.sessionPermissions.delegationFence(this.project.path, selectedSessionId) : undefined)),
       ...(includeMessages && session ? { branches: this.sessionRepository.branches(session) } : {}),
       ...(session && typeof session.getUserMessagesForForking === 'function'
         ? { forkPoints: session.getUserMessagesForForking().slice(-2_000).filter((point) => point.entryId.length <= 500).map((point) => ({ ...point, text: point.text.slice(0, 2_000) })) }
@@ -3285,6 +3287,7 @@ export class PiRuntimeService {
     slot.heldCompactionMessages = [];
     slot.freshIntentQueueIds.clear();
     slot.deferredChildMessages = slot.deferredChildMessages.filter((item) => this.pendingDirectIntent(slot, item.message) === null);
+    for (const item of slot.deferredChildMessages) item.triggerWhenIdle = false;
     slot.pendingDirectIntentIds.clear();
     const savedQueue = this.persistQueue(slot);
     // Observe persistence failure immediately while cancellation still takes priority.
@@ -3330,7 +3333,7 @@ export class PiRuntimeService {
     return this.getState(false);
   }
 
-  async controlAgentTeam(input: AgentTeamControlInput): Promise<RuntimeState> {
+  async controlAgentTeam(input: AgentTeamControlInput, beforeWorkspaceMutation?: () => void): Promise<RuntimeState> {
     if (this.coldSession) {
       const sessionId = this.selectedSessionId;
       const initialization = this.initialization;
@@ -3341,7 +3344,7 @@ export class PiRuntimeService {
     const stopping = ['interrupt', 'close', 'standby', 'release', 'pauseTeam', 'closeTeam'].includes(input.action);
     const session = stopping ? this.requireRuntimeSession() : this.requireSession();
     if (!this.modelRuntime) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'The model runtime is unavailable for Agent Team controls.', retryable: true });
-    await this.agentTeams.control(session.sessionId, input, this.modelRuntime);
+    await this.agentTeams.control(session.sessionId, input, this.modelRuntime, beforeWorkspaceMutation);
     return this.getState(false);
   }
 
@@ -5657,7 +5660,7 @@ export class PiRuntimeService {
     this.assertPermissionPublication();
     slot.recoveredMessages = recoveredMessages;
     this.subagents.restoreParent(session);
-    await this.agentTeams.restoreRoot(session, ownsSession);
+    await this.agentTeams.restoreRoot(session, ownsSession, permission);
     if (!ownsSession()) return;
     this.agentWorkflows.restoreParent(session);
     if (access) {
@@ -5835,7 +5838,7 @@ export class PiRuntimeService {
     if (slot.disposed || slot.runtime.session !== session) return Promise.resolve();
     this.assertPermissionAdmission(slot);
     if (!this.isGoogleGoalReport(slot, message.details)) this.invalidateGoogleGoalWorkflow(slot);
-    if (session.isStreaming && slot.sessionTurnPhase === 'ending') {
+    if (slot.sessionTurnPhase === 'ending') {
       // Pi's loop has emitted agent_end but AgentSession still reports streaming
       // until agent_settled. Queueing a steer/follow-up in this window makes the
       // SDK call continue() with an assistant as the final context message.
@@ -5843,6 +5846,28 @@ export class PiRuntimeService {
       return Promise.resolve();
     }
     triggerWhenIdle = triggerWhenIdle && (this.allowsRecoveredContinuation(session.sessionId) || this.pendingDirectIntent(slot, message) !== null);
+    if (message.customType === 'fate-subagent-notification' && !session.isStreaming && triggerWhenIdle) {
+      const epoch = slot.promptEpoch;
+      return new Promise<void>((resolve, reject) => {
+        let accepted = false;
+        void session.sendGuardedCustomMessage(message, {
+          triggerTurn: true,
+          beforeAccept: () => {
+            if (slot.disposed || slot.runtime.session !== session || slot.promptEpoch !== epoch) throw new Error('Workflow notification interrupted before delivery.');
+            this.assertPermissionAdmission(slot);
+          },
+          onAccepted: () => { accepted = true; resolve(); },
+        }).then(() => {
+          if (!accepted) reject(new Error('Pi did not acknowledge the workflow notification.'));
+        }, (error: unknown) => {
+          if (!accepted) { reject(error); return; }
+          if (slot.disposed || slot.runtime.session !== session || slot.promptEpoch !== epoch) return;
+          slot.runFailed = true;
+          slot.stateError = normalizeError(error);
+          if (this.selectedSlot === slot) this.emitError(slot.stateError);
+        });
+      });
+    }
     return session.sendCustomMessage(
       message,
       session.isStreaming
@@ -5861,13 +5886,16 @@ export class PiRuntimeService {
   private flushDeferredChildMessages(slot: RuntimeSlot, session: AgentSession, generation: number): void {
     if (slot.deferredChildMessages.length === 0) return;
     const pending = slot.deferredChildMessages.splice(0);
+    const epoch = slot.promptEpoch;
     const ownsSession = () => this.initialization === slot.projectGeneration
       && !slot.disposed
       && generation === slot.sessionGeneration
       && slot.runtime.session === session;
     void (async () => {
+      await Promise.resolve();
       let submitted = 0;
       try {
+        if (!ownsSession()) return;
         this.assertPermissionAdmission(slot);
         if (session.isStreaming) {
           for (const item of pending) {
@@ -5875,7 +5903,7 @@ export class PiRuntimeService {
             this.assertPermissionAdmission(slot);
             await session.sendCustomMessage(item.message, item.message.customType === 'fate-subagent-notification'
               ? { triggerTurn: false }
-              : { triggerTurn: item.triggerWhenIdle && (this.allowsRecoveredContinuation(session.sessionId) || this.pendingDirectIntent(slot, item.message) !== null), deliverAs: item.activeDelivery });
+              : { triggerTurn: slot.promptEpoch === epoch && item.triggerWhenIdle && (this.allowsRecoveredContinuation(session.sessionId) || this.pendingDirectIntent(slot, item.message) !== null), deliverAs: item.activeDelivery });
             submitted += 1;
           }
           return;
@@ -5885,9 +5913,20 @@ export class PiRuntimeService {
           this.assertPermissionAdmission(slot);
           // Append every deferred report before waking the model once. This
           // preserves all child results without racing multiple parent turns.
-          await session.sendCustomMessage(pending[index]!.message, { triggerTurn: index === pending.length - 1
-            && pending.some((item) => item.triggerWhenIdle) && (this.allowsRecoveredContinuation(session.sessionId)
-              || pending.some((item) => this.pendingDirectIntent(slot, item.message) !== null)) });
+          const message = pending[index]!.message;
+          const canWake = () => slot.promptEpoch === epoch && pending.some((item) => item.triggerWhenIdle)
+            && (this.allowsRecoveredContinuation(session.sessionId) || pending.some((item) => this.pendingDirectIntent(slot, item.message) !== null));
+          if (index === pending.length - 1 && canWake()) {
+            await session.sendGuardedCustomMessage(message, {
+              triggerTurn: true,
+              requireIdle: true,
+              beforeAccept: () => {
+                if (!ownsSession() || !canWake()) throw new Error('Child report interrupted before delivery.');
+                this.assertPermissionAdmission(slot);
+              },
+              onAccepted: () => { submitted = index + 1; },
+            });
+          } else await session.sendCustomMessage(message, { triggerTurn: false });
           submitted = index + 1;
         }
       } catch (error) {
@@ -6970,6 +7009,8 @@ export class PiRuntimeService {
     const slot = this.findLiveSlot(sessionId);
     if (!slot || slot.disposed) return;
     this.revokeGoogleWriteAuthorization(slot);
+    slot.promptEpoch += 1;
+    for (const item of slot.deferredChildMessages) item.triggerWhenIdle = false;
     const session = slot.runtime.session;
     const results = await Promise.allSettled([
       session.isStreaming ? session.abort() : Promise.resolve(),

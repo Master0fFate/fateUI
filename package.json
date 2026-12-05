@@ -1,7 +1,6 @@
 {
   "name": "pi-fategui",
-  "version": "2.5.3",
-  "releaseName": "Poisoned",
+  "version": "2.5.4",
   "description": "A local-first desktop interface for the Pi coding agent",
   "type": "module",
   "main": "dist/main/index.js",

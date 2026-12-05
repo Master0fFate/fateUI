@@ -16,8 +16,10 @@ export function assertScopedRead(handle: WorkspaceHandle, authorize: () => Admis
 /** Existing Team/subagent runtime owns authorization, stop settlement and worktree review. */
 export function createAgentHandlers(runtime: PiRuntimeService) {
   return {
-    async controlTeam(input: unknown) {
-      return runtimeStateSchema.parse(await runtime.controlAgentTeam(agentTeamControlInputSchema.parse(input)));
+    async controlTeam(input: unknown, beforeWorkspaceMutation?: () => void) {
+      const command = agentTeamControlInputSchema.parse(input);
+      return runtimeStateSchema.parse(await (beforeWorkspaceMutation && command.action === 'workspace' && command.operation !== 'review'
+        ? runtime.controlAgentTeam(command, beforeWorkspaceMutation) : runtime.controlAgentTeam(command)));
     },
     async controlSubagent(input: unknown) {
       return runtimeStateSchema.parse(await runtime.controlSubagent(subagentControlInputSchema.parse(input)));
@@ -49,7 +51,10 @@ export function createScopedAgentHandlers(handle: WorkspaceHandle, authorize: ()
       return result;
     },
     controlTeam(command: SessionAdmission, input: unknown) {
-      return handle.admission.run(command, authorize, () => { assertRoot(); return handlers.controlTeam(input); });
+      return handle.admission.run(command, authorize, () => {
+        assertRoot();
+        return handlers.controlTeam(input, () => { handle.admission.assertCurrent(command, authorize); });
+      });
     },
     controlSubagent(command: SessionAdmission, input: unknown) {
       return handle.admission.run(command, authorize, () => { assertRoot(); return handlers.controlSubagent(input); });

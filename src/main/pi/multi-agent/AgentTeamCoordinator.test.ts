@@ -377,7 +377,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
     expect(oversizedContent.text).toContain('"truncated":true');
     const retained = coordinator.getTeams('root-session')[0]!.nodes.find((node) => node.id === child.nodeId)!.workspace!.review!;
     expect(retained.truncated).toBe(true);
-    await expect(coordinator.workspace(rootId, child.nodeId, 'integrate', { expectedSourceHead: retained.sourceHead, expectedTargetHead: retained.targetHead })).rejects.toThrow('clean, complete review');
+    await expect(coordinator.workspace(rootId, child.nodeId, 'integrate', { expectedSourceHead: retained.sourceHead, expectedTargetHead: retained.targetHead })).resolves.toEqual({ head: retained.sourceHead });
   }, 30_000);
 
   it('holds checkout operation locks across teams until Git integration settles', async () => {

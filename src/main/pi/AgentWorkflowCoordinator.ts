@@ -115,6 +115,17 @@ function retryableAdmissionFailure(error: unknown, signal: AbortSignal): boolean
   return error instanceof NativeEffectNotStartedError && retryableRoutingFailure(error.cause ?? error, signal);
 }
 
+async function waitForCancellation(cleanup: Promise<unknown>, signal?: AbortSignal): Promise<void> {
+  if (!signal) { await cleanup; return; }
+  let onAbort!: () => void;
+  const interrupted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(signal.reason);
+    if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try { await Promise.race([cleanup, interrupted]); }
+  finally { signal.removeEventListener('abort', onAbort); }
+}
+
 function assertRepresentableWorkflowDurations(rawNodes: unknown): void {
   if (!Array.isArray(rawNodes)) return;
   const durationKeys = ['timeoutSeconds', 'idleTimeoutSeconds', 'mailboxTtlSeconds'] as const;
@@ -268,7 +279,8 @@ export class AgentWorkflowCoordinator {
           return result;
         }
         if (input.action === 'cancel') {
-          await this.workflows.cancel(root, input.workflowId, input.reason);
+          signal?.throwIfAborted();
+          await waitForCancellation(this.workflows.cancel(root, input.workflowId, input.reason), owner ? signal : undefined);
           return deliver([this.workflows.getWorkflowSummary(root, input.workflowId)]);
         }
         if (input.action === 'resume') {
@@ -497,7 +509,7 @@ export class AgentWorkflowCoordinator {
         usage,
       };
       if (request.notification !== 'never' && !this.workflows.notificationsSuppressed(workflow.parentSessionId, workflow.id)) {
-        const output = final.result ?? error ?? '(no text output)';
+        const output = (final.status === 'completed' ? final.result || error : error || final.result) || '(no text output)';
         const preview = output.length > 6_000 ? `${output.slice(0, 6_000)}\n[preview; ${output.length - 6_000} more characters]` : output;
         await Promise.resolve().then(() => this.notifyOwner(
           workflow,
@@ -829,6 +841,7 @@ export class AgentWorkflowCoordinator {
   }
 
   private async notifyOwner(workflow: SubagentWorkflow, mode: SubagentNotification, text: string, runIds: string[]): Promise<void> {
+    if (this.workflows.notificationsSuppressed(workflow.parentSessionId, workflow.id)) return;
     const owner = childOwner(workflow);
     if (owner) {
       if (!this.host.notifyChild) throw new Error('Direct caller notification delivery is unavailable.');

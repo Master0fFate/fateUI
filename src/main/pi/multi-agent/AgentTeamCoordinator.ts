@@ -10,6 +10,7 @@ import { AGENT_TEAM_MAX_WAIT_MS, defaultAgentWorkspacePolicy, type AgentTeam, ty
 import type { ToolActor } from '../../../shared/contracts/provenance';
 import { addUsage, createSdkChildSession, installChildExecutionAdmission, emptyUsage, finalAssistant, usageFromMessages, type SubagentChildSessionFactory } from '../SubagentSessionFactory';
 import { assertContextTransfer } from '../SubagentContext';
+import type { DelegationFence } from '../SessionPermissionStore';
 import { childToolsForPermission, requiredPermissionForTool } from '../PiToolPolicy';
 import { effectivePermission, permissionRank } from '../../../core/security/PermissionPolicy';
 import { subagentDisplayName } from '../../../shared/subagentIdentity';
@@ -57,6 +58,8 @@ class WorkspacePolicyError extends Error {}
 function modelKey(model: Pick<ParentModel, 'provider' | 'id'>): string { return `${model.provider}\0${model.id}`; }
 
 function operationKey(callerNodeId: string, operationId: string): string { return `${callerNodeId}\0${operationId}`; }
+
+function delegationRevision(fence?: DelegationFence): number { return Math.max(fence?.['read-only'] ?? 0, fence?.edit ?? 0); }
 
 function taskSummary(content: string): string { return content.trim().replace(/\s+/gu, ' ').slice(0, 2_000); }
 
@@ -197,6 +200,7 @@ export class AgentTeamCoordinator {
     let receiptKey: string;
     let caller: AgentTeamNode;
     let prepared: PreparedAgentRequest;
+    let revision: number;
     try {
       request = this.normalizeSpawn(raw);
       if (options.idleReleaseMs !== undefined && (!Number.isSafeInteger(options.idleReleaseMs) || options.idleReleaseMs <= 0 || options.idleReleaseMs > Number.MAX_SAFE_INTEGER - Date.now())) {
@@ -217,7 +221,9 @@ export class AgentTeamCoordinator {
       if (caller.allowDelegation === false || this.explicitlyInterrupted.has(caller) || caller.status === 'closed' || caller.status === 'released' || caller.status === 'failed') throw new Error(`Caller ${caller.path} is not reusable.`);
       if (caller.depth >= runtime.state.limits.maxDepth) throw new Error(`Agent team ${runtime.state.id} maximum descendant depth is ${runtime.state.limits.maxDepth}.`);
       if (Buffer.byteLength(request.task, 'utf8') > runtime.state.limits.maxMessageBytes) throw new Error(`Agent team messages are limited to ${runtime.state.limits.maxMessageBytes} UTF-8 bytes.`);
+      revision = delegationRevision(this.host.delegationFence?.(runtime.state.rootSessionId));
       prepared = await this.prepareRequest(runtime, caller, request, modelRuntime, options.bypassGoalPolicy === true);
+      if (delegationRevision(this.host.delegationFence?.(runtime.state.rootSessionId)) !== revision) throw new Error('Parent authority changed during spawn preparation. Retry the spawn.');
       if (signal?.aborted) throw Object.assign(new Error('Spawn cancelled.'), { name: 'AbortError' });
       const currentCaller = this.requireNode(runtime, callerNodeId);
       if (!this.teamAdmitsExecution(runtime) || !this.nodeAllowsExecution(runtime, currentCaller) || this.explicitlyInterrupted.has(currentCaller)) throw new Error(`Agent team ${runtime.state.id} or caller ${caller.path} stopped accepting work during spawn preparation.`);
@@ -244,6 +250,7 @@ export class AgentTeamCoordinator {
       depth: caller.depth + 1,
       agentName: prepared.agentName,
       permissionLevel: prepared.permission,
+      ...(revision === 0 ? {} : { delegationRevision: revision }),
       enabledTools: prepared.tools,
       ...(options.allowDelegation === false ? { allowDelegation: false as const } : {}),
       model: prepared.modelInfo,
@@ -1092,23 +1099,43 @@ export class AgentTeamCoordinator {
     for (const runtime of this.runtimesForRoot(rootSessionId)) {
       const root = this.requireNode(runtime, runtime.state.rootNodeId);
       const lowering = permissionRank[level] < permissionRank[root.permissionLevel];
-      root.permissionLevel = level;
-      root.updatedAt = Date.now();
-      if (lowering) {
-        for (const node of [...runtime.nodes.values()].sort((left, right) => left.depth - right.depth)) {
-          if (node.depth === 0 || node.status === 'released') continue;
-          const parent = this.requireNode(runtime, node.parentNodeId!);
-          const nextPermission = effectivePermission(node.permissionLevel, parent.permissionLevel);
-          node.permissionLevel = nextPermission;
-          const permitted = new Set(childToolsForPermission(nextPermission));
-          node.enabledTools = node.enabledTools.filter((tool) => permitted.has(tool));
-          node.writer = nextPermission !== 'read-only';
-          node.updatedAt = Date.now();
-          const session = runtime.nodeRuntime.get(node.id)?.session;
-          if (session) session.setActiveToolsByName(session.getActiveToolNames().filter((tool) => !((childToolNames as readonly string[]).includes(tool)) || node.enabledTools.includes(tool as ChildToolName)));
-        }
-      }
+      this.reconcileRootPermission(runtime, level);
       this.changed(runtime, lowering ? `Root authority lowered to ${level}.` : `Root authority changed to ${level}.`);
+    }
+  }
+
+  static projectSavedPermissions(team: AgentTeam, level: PermissionLevel, fence?: DelegationFence): AgentTeam {
+    const nodes = AgentTeamCoordinator.projectNodePermissions(team.nodes, team.rootNodeId, level, fence);
+    return { ...team, nodes: team.nodes.map((node) => nodes.get(node.id) ?? node) };
+  }
+
+  private static projectNodePermissions(nodes: Iterable<AgentTeamNode>, rootId: string, level: PermissionLevel, fence?: DelegationFence): Map<string, AgentTeamNode> {
+    const projected = new Map<string, AgentTeamNode>();
+    for (const node of [...nodes].sort((a, b) => a.depth - b.depth)) {
+      if (node.status === 'released') continue;
+      if (node.id === rootId) {
+        projected.set(node.id, { ...node, permissionLevel: level });
+        continue;
+      }
+      const parent = node.parentNodeId ? projected.get(node.parentNodeId) : undefined;
+      const revision = node.delegationRevision ?? 0;
+      const retainedCeiling = revision > delegationRevision(fence) || revision < (fence?.['read-only'] ?? 0) ? 'read-only'
+        : revision < (fence?.edit ?? 0) ? 'edit' : 'full-access';
+      const permissionLevel = effectivePermission(node.permissionLevel, parent?.permissionLevel ?? 'read-only', level, retainedCeiling);
+      const tools = childToolsForPermission(permissionLevel);
+      projected.set(node.id, { ...node, permissionLevel, enabledTools: node.enabledTools.filter((tool) => tools.includes(tool)), writer: permissionLevel !== 'read-only' });
+    }
+    return projected;
+  }
+
+  private reconcileRootPermission(runtime: AgentTeamRuntime, level: PermissionLevel): void {
+    const fence = this.host.delegationFence?.(runtime.state.rootSessionId);
+    for (const [id, projected] of AgentTeamCoordinator.projectNodePermissions(runtime.nodes.values(), runtime.state.rootNodeId, level, fence)) {
+      const node = this.requireNode(runtime, id);
+      if (node.permissionLevel === projected.permissionLevel && node.enabledTools.length === projected.enabledTools.length && node.writer === projected.writer) continue;
+      Object.assign(node, projected, { updatedAt: Date.now() });
+      const session = runtime.nodeRuntime.get(id)?.session;
+      if (session) session.setActiveToolsByName(session.getActiveToolNames().filter((tool) => !((childToolNames as readonly string[]).includes(tool)) || node.enabledTools.includes(tool as ChildToolName)));
     }
   }
 
@@ -1302,7 +1329,7 @@ export class AgentTeamCoordinator {
     }
   }
 
-  async workspace(callerNodeId: string, target: string, operation: 'review' | 'checkpoint' | 'integrate' | 'cleanup', options: { message?: string; strategy?: 'ff-only' | 'cherry-pick'; commits?: string[]; expectedSourceHead?: string; expectedTargetHead?: string; human?: boolean; modelVisibleReviewBytes?: number } = {}) {
+  async workspace(callerNodeId: string, target: string, operation: 'review' | 'checkpoint' | 'integrate' | 'cleanup', options: { message?: string; strategy?: 'ff-only' | 'cherry-pick'; commits?: string[]; expectedSourceHead?: string; expectedTargetHead?: string; expectedTargetBranch?: string; human?: boolean; modelVisibleReviewBytes?: number; beforeMutation?: () => void } = {}) {
     const runtime = this.runtimeForCaller(callerNodeId);
     return this.serializeMutation(runtime, async () => {
       const caller = this.requireNode(runtime, callerNodeId);
@@ -1311,10 +1338,16 @@ export class AgentTeamCoordinator {
       const isAncestor = node.path.startsWith(`${caller.path}/`);
       const canMutate = isDirect || (options.human === true && operation === 'cleanup' && isAncestor);
       if ((operation === 'review' ? !isAncestor : !canMutate) || node.depth === 0) throw new Error(`${operation} may target only ${operation === 'review' ? 'an owned descendant' : 'an owned direct child'} workspace.`);
-      const root = this.host.resolveRoot(runtime.state.rootSessionId);
-      if (!root) throw new Error('The root session is unavailable.');
-      if (operation !== 'review' && (caller.permissionLevel === 'read-only' || root.permissionLevel === 'read-only')) throw new Error('Workspace mutation requires edit or full-access authority.');
-      if ((operation === 'checkpoint' || operation === 'integrate') && node.permissionLevel === 'read-only') throw new Error(`${operation} requires a write-capable child workspace.`);
+      if (!this.host.resolveRoot(runtime.state.rootSessionId)) throw new Error('The root session is unavailable.');
+      const assertWriteAuthority = () => {
+        options.beforeMutation?.();
+        this.host.assertExecutionAdmission?.(runtime.state.rootSessionId);
+        const root = this.host.resolveRoot(runtime.state.rootSessionId);
+        const callerPermission = caller.depth > 0 ? this.childPermission(runtime, caller) : effectivePermission(caller.permissionLevel, root?.permissionLevel ?? 'read-only');
+        if (!root || callerPermission === 'read-only' || (caller.depth > 0 && (!this.nodeAllowsExecution(runtime, caller) || this.explicitlyInterrupted.has(caller)))) throw new Error('Workspace mutation requires edit or full-access authority at execution.');
+        if ((operation === 'checkpoint' || operation === 'integrate') && this.childPermission(runtime, node) === 'read-only') throw new Error(`${operation} requires a write-capable child workspace.`);
+      };
+      if (operation !== 'review') assertWriteAuthority();
       if (!node.workspace || node.workspace.mode !== 'worktree') throw new Error(`${node.path} does not own an isolated worktree.`);
       const workspace = node.workspace;
       return this.withWorkspaceLocks(caller, node, operation, async () => {
@@ -1325,9 +1358,8 @@ export class AgentTeamCoordinator {
         if (operation === 'review') {
           const rawReview = await this.workspaceGit.review(workspace.path, targetPath, workspace.baseCommit);
           const review = options.modelVisibleReviewBytes && Buffer.byteLength(JSON.stringify(rawReview), 'utf8') > options.modelVisibleReviewBytes
-            ? { ...rawReview, commits: [], diff: '[Review exceeds the model tool limit. Open this workspace in Run → Agents for the full review and integration. This incomplete review cannot be integrated.]', truncated: true }
+            ? { ...rawReview, commits: rawReview.commits.map(({ hash }) => ({ hash, subject: '' })), diff: '[Patch omitted from the chat preview. Source and target identities are still available.]', truncated: true }
             : rawReview;
-          // A model-visible oversized review must remain non-integrable; never imply it saw an omitted patch.
           workspace.review = { ...review, reviewedAt: Date.now() };
           node.updatedAt = Date.now();
           this.changed(runtime, `${caller.path} reviewed ${node.path} workspace.`);
@@ -1335,27 +1367,25 @@ export class AgentTeamCoordinator {
         }
         if (operation === 'checkpoint') {
           if (!options.message?.trim()) throw new Error('Checkpoint requires an explicit commit message.');
-          const head = await this.workspaceGit.checkpoint(workspace.path, options.message);
+          const head = await this.workspaceGit.checkpoint(workspace.path, options.message, assertWriteAuthority);
           delete workspace.review;
           node.updatedAt = Date.now();
           this.changed(runtime, `${caller.path} checkpointed ${node.path} workspace.`);
           return { head };
         }
         if (operation === 'integrate') {
+          if (!options.expectedSourceHead || !options.expectedTargetHead) throw new Error('Integration requires exact source and target heads.');
           const review = workspace.review;
-          if (!review) throw new Error('Review the workspace immediately before integration.');
-          if (!options.expectedSourceHead || !options.expectedTargetHead) throw new Error('Integration requires exact source and target heads from the retained review.');
+          const targetBranch = options.expectedTargetBranch ?? review?.targetBranch;
+          if (!targetBranch || !workspace.branch) throw new Error('Integration requires the expected parent branch or a retained workspace summary.');
+          if (!options.expectedTargetBranch && (options.expectedSourceHead !== review?.sourceHead || options.expectedTargetHead !== review?.targetHead)) throw new Error('Expected heads must exactly match the retained workspace summary when no parent branch is supplied.');
           const held = this.projectWriter.get(this.checkoutKey(targetPath));
           const sourceHeld = this.projectWriter.get(this.checkoutKey(workspace.path));
           if (held && (held.teamId !== runtime.state.id || held.nodeId !== caller.id)) throw new Error(`Target checkout has an active writer lease held by ${held.nodeId}; wait before integrating.`);
           if (sourceHeld && (sourceHeld.teamId !== runtime.state.id || sourceHeld.nodeId !== caller.id)) throw new Error(`Source checkout has an active writer lease held by ${sourceHeld.nodeId}; wait before integrating.`);
-          if (review.dirty || review.targetDirty || review.truncated) throw new Error('Integration requires a clean, complete review.');
-          if (options.expectedSourceHead !== review.sourceHead || options.expectedTargetHead !== review.targetHead) throw new Error('Expected heads must exactly match the retained review.');
           if (options.strategy !== 'cherry-pick' && options.commits?.length) throw new Error('Commit selection requires the cherry-pick strategy.');
-          if (options.strategy === 'cherry-pick' && (!options.commits?.length || options.commits.some((hash) => !review.commits.some((commit) => commit.hash === hash)))) throw new Error('Select commits from the retained workspace review before cherry-picking.');
-          const targetStatus = await this.workspaceGit.status(targetPath);
-          if (!review.targetBranch || targetStatus.branch !== review.targetBranch) throw new Error('Parent branch changed since review. Review again before integration.');
-          const head = await this.workspaceGit.integrate(workspace.path, targetPath, options.expectedSourceHead, options.expectedTargetHead, options.strategy ?? 'ff-only', options.commits, workspace.baseCommit);
+          const head = await this.workspaceGit.integrate(workspace.path, targetPath, options.expectedSourceHead, options.expectedTargetHead, options.strategy ?? 'ff-only', options.commits, workspace.baseCommit,
+            { sourceBranch: workspace.branch, targetBranch, beforeMutation: assertWriteAuthority });
           workspace.integratedHead = head;
           delete workspace.review;
           node.updatedAt = Date.now();
@@ -1369,7 +1399,7 @@ export class AgentTeamCoordinator {
         });
         if (sharingDescendant) throw new Error('Cannot clean up a workspace while descendants retain reusable/active sessions or nested worktrees.');
         if (node.status !== 'closed' && node.status !== 'released') throw new Error('Close the child before explicitly cleaning up its worktree.');
-        await this.workspaceGit.cleanup(targetPath, workspace.path);
+        await this.workspaceGit.cleanup(targetPath, workspace.path, assertWriteAuthority);
         await this.releaseWorktreeOwnership(workspace.path);
         for (const candidate of runtime.nodes.values()) {
           if (candidate.workspace?.path === workspace.path) {
@@ -1384,7 +1414,7 @@ export class AgentTeamCoordinator {
     });
   }
 
-  async control(rootSessionId: string, input: AgentTeamControlInput, modelRuntime: ModelRuntime): Promise<void> {
+  async control(rootSessionId: string, input: AgentTeamControlInput, modelRuntime: ModelRuntime, beforeWorkspaceMutation?: () => void): Promise<void> {
     const operationId = 'operationId' in input && input.operationId ? input.operationId : `human-${randomUUID()}`;
     const receiptKey = `${rootSessionId}\0${operationId}`;
     if (this.lifecycleReceipts.has(receiptKey)) return;
@@ -1403,7 +1433,7 @@ export class AgentTeamCoordinator {
       if (input.action === 'workspace') {
         const root = this.host.resolveRoot(rootSessionId);
         if (input.operation !== 'review' && root?.session.isStreaming) throw new Error('Workspace mutations from the UI require the root session to be idle.');
-        await this.workspace(runtime.state.rootNodeId, input.target, input.operation, { ...(input.message ? { message: input.message } : {}), ...(input.strategy ? { strategy: input.strategy } : {}), ...(input.commits ? { commits: input.commits } : {}), ...(input.expectedSourceHead ? { expectedSourceHead: input.expectedSourceHead } : {}), ...(input.expectedTargetHead ? { expectedTargetHead: input.expectedTargetHead } : {}), human: true });
+        await this.workspace(runtime.state.rootNodeId, input.target, input.operation, { ...(input.message ? { message: input.message } : {}), ...(input.strategy ? { strategy: input.strategy } : {}), ...(input.commits ? { commits: input.commits } : {}), ...(input.expectedSourceHead ? { expectedSourceHead: input.expectedSourceHead } : {}), ...(input.expectedTargetHead ? { expectedTargetHead: input.expectedTargetHead } : {}), ...(input.expectedTargetBranch !== undefined ? { expectedTargetBranch: input.expectedTargetBranch } : {}), ...(beforeWorkspaceMutation ? { beforeMutation: beforeWorkspaceMutation } : {}), human: true });
         this.lifecycleReceipts.set(receiptKey, input.action);
         return;
       }
@@ -1421,7 +1451,7 @@ export class AgentTeamCoordinator {
     while (this.lifecycleReceipts.size > 2_048) this.lifecycleReceipts.delete(this.lifecycleReceipts.keys().next().value!);
   }
 
-  async restoreRoot(session: AgentSession, isCurrent: () => boolean = () => true): Promise<void> {
+  async restoreRoot(session: AgentSession, isCurrent: () => boolean = () => true, permission?: PermissionLevel): Promise<void> {
     if (this.teamIdsByRoot.has(session.sessionId)) return;
     const latest = new Map<string, AgentTeamLedgerEvent>();
     if (this.host.purgeNodeHistory) {
@@ -1488,6 +1518,8 @@ export class AgentTeamCoordinator {
         runtime.state = history;
         runtime.pathToNode = new Map(history.nodes.filter((node) => node.status !== 'released').map((node) => [node.path, node.id]));
       }
+      const authority = this.host.resolveRoot(session.sessionId);
+      this.reconcileRootPermission(runtime, permission ?? (authority?.session === session ? authority.permissionLevel : 'read-only'));
       this.installRuntime(runtime);
       for (const node of runtime.nodes.values()) {
         if ((node.status === 'ready' || node.status === 'standby') && node.idleReleaseMs) this.armIdleRelease(runtime, node, !node.idleReleaseAt);

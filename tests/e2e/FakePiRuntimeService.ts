@@ -9,22 +9,6 @@ import { intelligentAnswer, invalidIntelligentAnswer } from './intelligent-ui-fi
 const releaseShowcase = process.env.FATE_UI_SHOWCASE === '1';
 const model = { provider: 'test', id: 'deterministic', name: releaseShowcase ? 'Example model' : 'Deterministic Test Model', reasoning: true, contextWindow: 100_000, supportsImages: true };
 const e2eSessionCount = Math.max(2, Math.min(500, Number.parseInt(process.env.PI_DESKTOP_E2E_SESSION_COUNT ?? '2', 10) || 2));
-const profileHistoryCount = process.env.FATE_PROFILE_OFFLINE === '1' ? Math.max(0, Math.min(3_998, Number.parseInt(process.env.FATE_PROFILE_HISTORY_COUNT ?? '0', 10) || 0)) : 0;
-const profileHistoryMessages: RuntimeState['messages'] = Array.from({ length: profileHistoryCount }, (_value, index) => ({
-  id: `profile-history-${index}`,
-  role: index % 4 === 0 ? 'user' : 'assistant',
-  text: index === 0 ? 'FATE_HISTORY_OLDEST' : index === profileHistoryCount - 1 ? 'FATE_HISTORY_RECENT' : index % 4 === 0
-    ? `Please investigate change ${index} and summarize the result.`
-    : `## Investigation ${index}\n\nReviewed **the implementation** and its tests.\n\n- Checked the relevant paths.\n- Recorded the outcome for the next step.\n\n\`result-${index}\` is ready.`,
-  timestamp: index * 10 + 1,
-  timelinePosition: index * 2,
-}));
-const profileForkPoints = profileHistoryMessages.filter((message) => message.role === 'user').map((message) => ({ entryId: message.id, text: message.text }));
-const profileHistoryTools: NonNullable<RuntimeState['tools']> = Array.from({ length: Math.floor(profileHistoryCount / 4) }, (_value, index) => ({
-  id: `profile-history-tool-${index}`, name: index % 2 ? 'bash' : 'read', input: JSON.stringify({ path: `src/module-${index % 80}.ts` }),
-  output: `Inspection ${index}: ${'completed successfully; reviewed output and context. '.repeat(5)}`,
-  outputTruncated: false, status: 'succeeded', startedAt: index * 40 + 2, updatedAt: index * 40 + 3, endedAt: index * 40 + 3, timelinePosition: index * 8 + 1,
-}));
 const emptyUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 };
 const tokenHistory = Array.from({ length: 24 }, (_value, index) => {
   const input = 720 + index * 91;
@@ -133,7 +117,7 @@ export class FakePiRuntimeService {
   private readonly goals = new Map<string, GoalMaxState>();
   private readonly sessions: SessionSummary[] = [
     { id: 'e2e-session-1', title: 'First session', firstMessage: '', path: 'test://session-1', createdAt: '2025-01-01T00:00:00.000Z', modifiedAt: '2025-01-02T00:00:00.000Z', messageCount: 0, active: true },
-    { id: 'e2e-session-2', title: 'Second session', firstMessage: 'Second', path: 'test://session-2', createdAt: '2025-01-01T00:00:00.000Z', modifiedAt: '2025-01-03T00:00:00.000Z', messageCount: profileHistoryCount || 1, active: false },
+    { id: 'e2e-session-2', title: 'Second session', firstMessage: 'Second', path: 'test://session-2', createdAt: '2025-01-01T00:00:00.000Z', modifiedAt: '2025-01-03T00:00:00.000Z', messageCount: 1, active: false },
     ...Array.from({ length: e2eSessionCount - 2 }, (_value, index): SessionSummary => {
       const number = index + 3;
       return {
@@ -177,9 +161,9 @@ export class FakePiRuntimeService {
           : [{ label: 'Overview' }, { label: 'Recent work' }, { label: 'Last view' }],
       } } : {}),
       thinkingLevel: 'medium', permissionLevel: this.permissionLevel, hyp3rc0d3: this.hyp3rc0d3,
-      messages: this.intelligentMessages.get(this.permissionKey(this.activeSession)) ?? (historical ? profileHistoryCount ? profileHistoryMessages : [{ id: 'history-assistant', role: 'assistant', text: '**Second session** history', timestamp: 1, timelinePosition: 0 }]
+      messages: this.intelligentMessages.get(this.permissionKey(this.activeSession)) ?? (historical ? [{ id: 'history-assistant', role: 'assistant', text: '**Second session** history', timestamp: 1, timelinePosition: 0 }]
         : showQuestionnaire ? [{ id: 'questionnaire-assistant', role: 'assistant', text: 'Let’s set up your dashboard.', timestamp: 1, timelinePosition: 0 }] : []),
-      tools: historical ? profileHistoryCount ? profileHistoryTools : [{ id: 'history-tool', name: 'read', input: '{"path":"README.md"}', output: 'historical output', outputTruncated: false, status: 'succeeded', startedAt: 2, updatedAt: 3, endedAt: 3, timelinePosition: 0.5 }] : [],
+      tools: historical ? [{ id: 'history-tool', name: 'read', input: '{"path":"README.md"}', output: 'historical output', outputTruncated: false, status: 'succeeded', startedAt: 2, updatedAt: 3, endedAt: 3, timelinePosition: 0.5 }] : [],
       commands: [
         { name: 'goalmax', description: 'Start a persistent, visible, evidence-verified engineering goal', source: 'builtin' },
         { name: 'parallax', description: 'Control the Parallax engineering protocol', source: 'extension' },
@@ -212,7 +196,7 @@ export class FakePiRuntimeService {
         { id: 'e2e-path-current', parentId: 'e2e-path-root', depth: 8, label: 'current', preview: 'Keep the verified implementation', kind: 'message', active: this.activeConversationBranchId === 'e2e-path-current' },
         { id: 'e2e-path-alternate', parentId: 'e2e-path-root', depth: 11, label: process.env.PI_DESKTOP_E2E_NAMED_FORK ? 'Explore a deliberately long alternate implementation label' : 'custom', preview: 'Explore the alternate implementation', kind: 'custom', active: this.activeConversationBranchId === 'e2e-path-alternate' },
       ] : [],
-      forkPoints: historical ? profileForkPoints : [], sessionCapabilities: { fork: true, navigate: true, clone: true, import: true, compact: true }, sessionOperation: false, error: null,
+      forkPoints: [], sessionCapabilities: { fork: true, navigate: true, clone: true, import: true, compact: true }, sessionOperation: false, error: null,
     };
   }
   async openProject(project: ProjectState): Promise<RuntimeState> { this.project = project; this.permissionLevel = this.sessionPermissions.get(this.permissionKey(this.activeSession)) ?? 'edit'; this.emitState(); return this.getState(); }

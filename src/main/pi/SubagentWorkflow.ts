@@ -445,11 +445,8 @@ export class SubagentWorkflowEngine {
   async cancel(parentSessionId: string, workflowId: string, reason = 'Workflow cancelled by the parent orchestrator.', suppressNotification = false): Promise<SubagentWorkflow> {
     const workflow = this.requireWorkflow(parentSessionId, workflowId);
     const active = this.active.get(this.key(parentSessionId, workflowId));
-    if (workflow.status !== 'running' && workflow.status !== 'paused') {
-      if (active) await active.promise;
-      return cloneWorkflow(workflow);
-    }
     if (active && suppressNotification) active.suppressNotification = true;
+    if (workflow.status !== 'running' && workflow.status !== 'paused') return cloneWorkflow(workflow);
     active?.controller.abort(reason);
     const cancelledAt = Date.now();
     for (const node of workflow.nodes) {
@@ -477,9 +474,9 @@ export class SubagentWorkflowEngine {
   }
 
   async cancelParent(parentSessionId: string, matches?: (workflow: SubagentWorkflow) => boolean): Promise<void> {
-    const active = [...(this.workflowsByParent.get(parentSessionId)?.values() ?? [])].filter((workflow) =>
-      this.active.has(this.key(parentSessionId, workflow.id)) && (!matches || matches(workflow)));
-    const outcomes = await Promise.allSettled(active.map((workflow) => this.cancel(parentSessionId, workflow.id, 'Workflow cancelled with its owner.', true)));
+    const workflows = [...(this.workflowsByParent.get(parentSessionId)?.values() ?? [])].filter((workflow) =>
+      (workflow.status === 'running' || this.active.has(this.key(parentSessionId, workflow.id))) && (!matches || matches(workflow)));
+    const outcomes = await Promise.allSettled(workflows.map((workflow) => this.cancel(parentSessionId, workflow.id, 'Workflow cancelled with its owner.', true)));
     const failures = outcomes.flatMap((outcome) => outcome.status === 'rejected' ? [outcome.reason] : []);
     if (failures.length) throw new AggregateError(failures, 'Workflow cancellation cleanup failed.');
   }
@@ -873,16 +870,18 @@ export class SubagentWorkflowEngine {
   private async notify(workflow: SubagentWorkflow): Promise<void> {
     if (workflow.notification === 'never' || this.notificationsSuppressed(workflow.parentSessionId, workflow.id)) return;
     const runIds = workflow.nodes.flatMap((node) => node.runId ? [node.runId] : []);
-    await Promise.resolve().then(() => this.host.notify(
-      workflow,
-      workflow.notification,
-      `Subagent workflow ${workflow.id} settled as ${workflow.status}. ${workflow.nodes.filter((node) => node.status === 'completed').length}/${workflow.nodes.length} nodes completed. Retrieve retained output with agent_workflow action=results workflowId=${workflow.id}; notification text is only a preview.${workflowResultsText(workflow)}`,
-      runIds,
-    )).catch((error: unknown) => {
+    try {
+      await this.host.notify(
+        workflow,
+        workflow.notification,
+        `Subagent workflow ${workflow.id} settled as ${workflow.status}. ${workflow.nodes.filter((node) => node.status === 'completed').length}/${workflow.nodes.length} nodes completed. Retrieve retained output with agent_workflow action=results workflowId=${workflow.id}; notification text is only a preview.${workflowResultsText(workflow)}`,
+        runIds,
+      );
+    } catch (error) {
       (workflow.notificationDeliveryErrors ??= []).push({ phase: 'workflow-notification', error: error instanceof Error ? error.message : String(error), timestamp: Date.now() });
       workflow.updatedAt = Date.now();
       this.store(workflow);
-    });
+    }
   }
 
   private summary(workflow: SubagentWorkflow) {

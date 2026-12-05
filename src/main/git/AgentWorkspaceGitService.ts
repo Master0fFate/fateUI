@@ -234,74 +234,90 @@ export class AgentWorkspaceGitService {
     const [sourceStatus, targetStatus] = await Promise.all([this.status(source), this.status(target)]);
     const base = await this.baseFor(source, targetStatus.head, sourceStatus.head, baseCommit);
     return this.withConfig(source, async (config) => {
-      const log = await this.run(source, ['log', '--reverse', '--topo-order', '--format=%H%x00%s', '-z', '--max-count=129', `${base}..${sourceStatus.head}`, '--not', targetStatus.head, '--'], config);
-      const fields = log.split('\0');
+      let truncated = false;
       const commits: WorkspaceReview['commits'] = [];
-      for (let index = 0; index + 1 < fields.length && commits.length < 128; index += 2) {
-        if (!HASH.test(fields[index]!)) throw new Error('Git returned an invalid workspace commit.');
-        commits.push({ hash: fields[index]!, subject: fields[index + 1]!.slice(0, 2_000) });
-      }
-      let truncated = fields.length > 257;
+      try {
+        const log = await this.run(source, ['log', '--reverse', '--topo-order', '--format=%H%x00%s', '-z', '--max-count=129', `${base}..${sourceStatus.head}`, '--not', targetStatus.head, '--'], config);
+        const fields = log.split('\0');
+        truncated = fields.length > 257;
+        for (let index = 0; index + 1 < fields.length && commits.length < 128; index += 2) {
+          if (!HASH.test(fields[index]!)) { truncated = true; break; }
+          commits.push({ hash: fields[index]!, subject: fields[index + 1]!.slice(0, 2_000) });
+        }
+      } catch { truncated = true; }
       const diff = async (args: string[]) => {
         try { return await this.run(source, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', ...args, '--'], config, MAX_DIFF_BYTES); }
         catch (error) {
-          if (!tooLarge(error)) throw error;
           truncated = true;
-          return '[Diff exceeds the review limit. Inspect it in the local checkout.]\n';
+          return tooLarge(error) ? '[Diff exceeds the preview limit.]\n' : '[Git could not produce the diff preview.]\n';
         }
       };
       const parts = [await diff([base, sourceStatus.head])];
       if (sourceStatus.dirty) {
         parts.push(await diff(['HEAD']));
-        const untracked = await this.run(source, ['ls-files', '--others', '--exclude-standard', '-z'], config);
-        if (untracked) {
-          truncated = true;
-          parts.push(`Untracked files (contents not shown; checkpoint then refresh review):\n${untracked.split('\0').filter(Boolean).map((file) => JSON.stringify(file)).join('\n')}\n`);
-        }
+        try {
+          const untracked = await this.run(source, ['ls-files', '--others', '--exclude-standard', '-z'], config);
+          if (untracked) {
+            truncated = true;
+            parts.push(`Untracked files (contents not shown):\n${untracked.split('\0').filter(Boolean).map((file) => JSON.stringify(file)).join('\n')}\n`);
+          }
+        } catch { truncated = true; }
       }
       const result = bounded(parts.filter(Boolean).join('\n'));
       const [latestSource, latestTarget] = await Promise.all([this.status(source), this.status(target)]);
-      if (latestSource.head !== sourceStatus.head || latestTarget.head !== targetStatus.head) throw new Error('Workspace changed during review. Refresh the review.');
+      if (latestSource.head !== sourceStatus.head || latestTarget.head !== targetStatus.head || latestSource.branch !== sourceStatus.branch || latestTarget.branch !== targetStatus.branch) throw new Error('Workspace identity changed during inspection. Refresh the workspace details.');
       return { sourceHead: sourceStatus.head, targetHead: targetStatus.head, targetBranch: targetStatus.branch, dirty: latestSource.dirty, targetDirty: latestTarget.dirty, commits, diff: result.value, truncated: truncated || result.truncated, };
     });
   }
 
-  async checkpoint(root: string, message: string): Promise<string> {
-    return this.ownership ? this.ownership.mutation(root, () => this.checkpointUnlocked(root, message)) : this.checkpointUnlocked(root, message);
+  async checkpoint(root: string, message: string, beforeMutation?: () => void): Promise<string> {
+    const run = () => this.checkpointUnlocked(root, message, beforeMutation);
+    return this.ownership ? this.ownership.mutation(root, run) : run();
   }
 
-  private async checkpointUnlocked(root: string, message: string): Promise<string> {
+  private async checkpointUnlocked(root: string, message: string, beforeMutation?: () => void): Promise<string> {
     if (!message.trim() || message.length > 2_000 || message.includes('\0')) throw new Error('Checkpoint message is invalid.');
     const initial = await this.status(root);
     if (!initial.branch) throw new Error('Checkpoint requires a checked-out branch.');
     if (!initial.dirty) throw new Error('Workspace has no changes to checkpoint.');
     return this.withConfig(root, async (config) => {
+      beforeMutation?.();
       await this.run(root, ['add', '-A', '--'], config);
       await this.run(root, ['commit', '--no-verify', '--no-gpg-sign', '-m', message.trim()], config);
       return (await this.status(root)).head;
     });
   }
 
-  async integrate(source: string, target: string, expectedSourceHead: string, expectedTargetHead: string, strategy: 'ff-only' | 'cherry-pick', commits?: string[], baseCommit?: string): Promise<string> {
-    return this.ownership ? this.ownership.mutation(target, () => this.integrateUnlocked(source, target, expectedSourceHead, expectedTargetHead, strategy, commits, baseCommit)) : this.integrateUnlocked(source, target, expectedSourceHead, expectedTargetHead, strategy, commits, baseCommit);
+  async integrate(source: string, target: string, expectedSourceHead: string, expectedTargetHead: string, strategy: 'ff-only' | 'cherry-pick', commits?: string[], baseCommit?: string, binding?: { sourceBranch: string; targetBranch: string; beforeMutation: () => void }): Promise<string> {
+    const run = () => this.integrateUnlocked(source, target, expectedSourceHead, expectedTargetHead, strategy, commits, baseCommit, binding);
+    return this.ownership ? this.ownership.mutation(target, run) : run();
   }
 
-  private async integrateUnlocked(source: string, target: string, expectedSourceHead: string, expectedTargetHead: string, strategy: 'ff-only' | 'cherry-pick', commits?: string[], baseCommit?: string): Promise<string> {
-    if (!HASH.test(expectedSourceHead) || !HASH.test(expectedTargetHead)) throw new Error('Integration requires full reviewed source and target heads.');
-    await this.assertSameRepository(source, target);
-    const [sourceStatus, targetStatus] = await Promise.all([this.status(source), this.status(target)]);
-    if (!sourceStatus.branch || !targetStatus.branch) throw new Error('Integration requires checked-out source and target branches.');
-    if (sourceStatus.dirty || targetStatus.dirty) throw new Error('Integration requires clean source and target worktrees.');
-    if (sourceStatus.head !== expectedSourceHead || targetStatus.head !== expectedTargetHead) throw new Error('Workspace heads changed since review; review again before integrating.');
+  private async integrateUnlocked(source: string, target: string, expectedSourceHead: string, expectedTargetHead: string, strategy: 'ff-only' | 'cherry-pick', commits?: string[], baseCommit?: string, binding?: { sourceBranch: string; targetBranch: string; beforeMutation: () => void }): Promise<string> {
+    if (!HASH.test(expectedSourceHead) || !HASH.test(expectedTargetHead)) throw new Error('Integration requires full source and target heads.');
     return this.withConfig(target, async (config) => {
+      const assertCurrent = async () => {
+        await this.assertSameRepository(source, target);
+        const [sourceStatus, targetStatus] = await Promise.all([this.status(source), this.status(target)]);
+        if (!sourceStatus.branch || !targetStatus.branch) throw new Error('Integration requires checked-out source and target branches.');
+        if (binding && sourceStatus.branch !== binding.sourceBranch) throw new Error('Source branch changed since the expected checkout identity.');
+        if (binding && targetStatus.branch !== binding.targetBranch) throw new Error('Parent branch changed since the expected checkout identity.');
+        if (sourceStatus.dirty || targetStatus.dirty) throw new Error('Integration requires clean source and target worktrees.');
+        if (sourceStatus.head !== expectedSourceHead || targetStatus.head !== expectedTargetHead) throw new Error('Workspace heads changed; refresh the source and target identities before integrating.');
+      };
       if (strategy === 'ff-only') {
-        await this.run(target, ['merge', '--ff-only', '--no-verify', '--no-gpg-sign', sourceStatus.head], config);
+        await assertCurrent();
+        binding?.beforeMutation();
+        await this.run(target, ['merge', '--ff-only', '--no-verify', '--no-gpg-sign', expectedSourceHead], config);
       } else if (strategy === 'cherry-pick') {
         if (!commits?.length || commits.length > 128 || commits.some((hash) => !HASH.test(hash)) || new Set(commits).size !== commits.length) throw new Error('Cherry-pick requires unique selected full commit hashes.');
-        const base = await this.baseFor(source, targetStatus.head, sourceStatus.head, baseCommit);
-        const ordered = (await this.run(source, ['rev-list', '--reverse', '--topo-order', `${base}..${sourceStatus.head}`, '--not', targetStatus.head, '--'], config)).trim().split(/\r?\n/u).filter(Boolean);
+        await assertCurrent();
+        const base = await this.baseFor(source, expectedTargetHead, expectedSourceHead, baseCommit);
+        const ordered = (await this.run(source, ['rev-list', '--reverse', '--topo-order', `${base}..${expectedSourceHead}`, '--not', expectedTargetHead, '--'], config)).trim().split(/\r?\n/u).filter(Boolean);
         const selected = new Set(commits);
-        if (commits.some((hash) => !ordered.includes(hash))) throw new Error('Selected commits must belong to the reviewed child branch.');
+        if (commits.some((hash) => !ordered.includes(hash))) throw new Error('Selected commits must belong to the source-only child history.');
+        await assertCurrent();
+        binding?.beforeMutation();
         try {
           await this.run(target, ['cherry-pick', '--no-gpg-sign', ...ordered.filter((hash) => selected.has(hash))], config);
         } catch (error) {
@@ -328,11 +344,12 @@ export class AgentWorkspaceGitService {
     else await deleteRef();
   }
 
-  async cleanup(parentRoot: string, workspace: string): Promise<void> {
-    return this.ownership ? this.ownership.mutation(parentRoot, () => this.cleanupUnlocked(parentRoot, workspace)) : this.cleanupUnlocked(parentRoot, workspace);
+  async cleanup(parentRoot: string, workspace: string, beforeMutation?: () => void): Promise<void> {
+    const run = () => this.cleanupUnlocked(parentRoot, workspace, beforeMutation);
+    return this.ownership ? this.ownership.mutation(parentRoot, run) : run();
   }
 
-  private async cleanupUnlocked(parentRoot: string, workspace: string): Promise<void> {
+  private async cleanupUnlocked(parentRoot: string, workspace: string, beforeMutation?: () => void): Promise<void> {
     parentRoot = await this.canonicalRoot(parentRoot);
     const canonical = await this.assertManagedWorkspace(workspace, parentRoot);
     await this.assertSameRepository(canonical, parentRoot);
@@ -343,6 +360,7 @@ export class AgentWorkspaceGitService {
     await this.withConfig(canonical, async (config) => {
       const ignored = await this.run(canonical, ['ls-files', '--others', '--ignored', '--exclude-standard', '-z'], config);
       if (ignored) throw new Error('Workspace contains ignored files. Remove or preserve them explicitly before cleanup.');
+      beforeMutation?.();
       await this.run(parentRoot, ['worktree', 'remove', '--', canonical], config);
     });
   }

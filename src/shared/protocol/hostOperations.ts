@@ -71,9 +71,9 @@ export const workspaceControlSchema = z.object({ teamId: domainId, target: domai
   operation: z.enum(['review', 'checkpoint', 'integrate', 'cleanup']), message: z.string().trim().min(1).max(2000).optional(),
   strategy: z.enum(['ff-only', 'cherry-pick']).optional(), commits: z.array(z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u)).min(1).max(128).optional(),
   expectedSourceHead: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u).optional(),
-  expectedTargetHead: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u).optional() }).strict().superRefine((value, context) => {
+  expectedTargetHead: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u).optional(), expectedTargetBranch: z.string().min(1).max(240).optional() }).strict().superRefine((value, context) => {
   if (value.operation === 'integrate' && (!value.expectedSourceHead || !value.expectedTargetHead || !value.strategy)) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Integration requires reviewed source/target heads and strategy.' });
+    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Integration requires exact source/target heads and strategy.' });
   }
 });
 const read = <N extends string, S extends z.ZodType<unknown>, R extends z.ZodType<unknown>, C extends string>(name: N, inputSchema: S, result: R, capability: C, bytes = 512 * 1024) => ({

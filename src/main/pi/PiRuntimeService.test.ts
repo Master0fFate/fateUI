@@ -3382,14 +3382,21 @@ describe('PiRuntimeService', () => {
       agentWorkflows: { host: { notifyParent: (sessionId: string, mode: 'immediate', text: string, runIds: string[], workflowId?: string) => Promise<void> } };
     }).agentWorkflows;
 
+    const turn = Promise.withResolvers<void>();
+    fake.session.sendGuardedCustomMessage.mockImplementationOnce(async (_message, options) => {
+      options.beforeAccept();
+      options.onAccepted();
+      await turn.promise;
+    });
     await coordinator.host.notifyParent('session-1', 'immediate', 'Child settled.', ['run-1'], 'workflow-1');
+    turn.resolve();
 
-    expect(fake.session.sendCustomMessage).toHaveBeenCalledWith({
+    expect(fake.session.sendGuardedCustomMessage).toHaveBeenCalledWith({
       customType: 'fate-subagent-notification',
       content: [{ type: 'text', text: 'Child settled.' }],
       display: false,
       details: { runIds: ['run-1'], workflowId: 'workflow-1' },
-    }, { triggerTurn: true });
+    }, { triggerTurn: true, beforeAccept: expect.any(Function), onAccepted: expect.any(Function) });
     await service.dispose();
   });
 
@@ -3447,9 +3454,9 @@ describe('PiRuntimeService', () => {
 
     fake.setStreaming(false);
     fake.emitSession({ type: 'agent_settled' });
-    await vi.waitFor(() => expect(fake.session.sendCustomMessage).toHaveBeenCalledWith(expect.objectContaining({
+    await vi.waitFor(() => expect(fake.session.sendGuardedCustomMessage).toHaveBeenCalledWith(expect.objectContaining({
       customType: 'fate-subagent-notification', details: { runIds: ['failed-child'] },
-    }), { triggerTurn: true }));
+    }), expect.objectContaining({ triggerTurn: true, requireIdle: true })));
     expect(service.getState(false).error).toBeNull();
     await service.dispose();
   });
@@ -3470,9 +3477,9 @@ describe('PiRuntimeService', () => {
     fake.setStreaming(false);
     fake.emitSession({ type: 'agent_settled' });
 
-    await vi.waitFor(() => expect(fake.session.sendCustomMessage).toHaveBeenCalledTimes(2));
-    expect(fake.session.sendCustomMessage).toHaveBeenNthCalledWith(1, expect.objectContaining({ details: { runIds: ['child-1'] } }), { triggerTurn: false });
-    expect(fake.session.sendCustomMessage).toHaveBeenNthCalledWith(2, expect.objectContaining({ details: { runIds: ['child-2'] } }), { triggerTurn: true });
+    await vi.waitFor(() => expect(fake.session.sendGuardedCustomMessage).toHaveBeenCalledTimes(1));
+    expect(fake.session.sendCustomMessage).toHaveBeenCalledWith(expect.objectContaining({ details: { runIds: ['child-1'] } }), { triggerTurn: false });
+    expect(fake.session.sendGuardedCustomMessage).toHaveBeenCalledWith(expect.objectContaining({ details: { runIds: ['child-2'] } }), expect.objectContaining({ triggerTurn: true, requireIdle: true }));
     await service.dispose();
   });
 
@@ -3488,17 +3495,15 @@ describe('PiRuntimeService', () => {
     fake.emitSession({ type: 'agent_end', messages: [{ role: 'assistant', content: [], stopReason: 'stop' }] });
     await coordinator.host.notifyParent('session-1', 'immediate', 'Child report survives delivery failure.', ['failed-child']);
 
-    fake.session.sendCustomMessage
-      .mockRejectedValueOnce(new Error('Cannot continue from message role: assistant'))
-      .mockResolvedValueOnce(undefined);
+    fake.session.sendGuardedCustomMessage.mockRejectedValueOnce(new Error('Cannot continue from message role: assistant'));
     fake.setStreaming(false);
     fake.emitSession({ type: 'agent_settled' });
 
-    await vi.waitFor(() => expect(fake.session.sendCustomMessage).toHaveBeenCalledTimes(2));
-    expect(fake.session.sendCustomMessage).toHaveBeenNthCalledWith(1, expect.objectContaining({
+    await vi.waitFor(() => expect(fake.session.sendCustomMessage).toHaveBeenCalledTimes(1));
+    expect(fake.session.sendGuardedCustomMessage).toHaveBeenCalledWith(expect.objectContaining({
       customType: 'fate-subagent-notification', details: { runIds: ['failed-child'] },
-    }), { triggerTurn: true });
-    expect(fake.session.sendCustomMessage).toHaveBeenNthCalledWith(2, expect.objectContaining({
+    }), expect.objectContaining({ triggerTurn: true, requireIdle: true }));
+    expect(fake.session.sendCustomMessage).toHaveBeenCalledWith(expect.objectContaining({
       customType: 'fate-subagent-notification', details: { runIds: ['failed-child'] },
     }), { triggerTurn: false, deliverAs: 'nextTurn' });
     expect(service.getState(false).error).toBeNull();

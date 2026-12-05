@@ -5,6 +5,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { permissionLevelSchema, type PermissionLevel } from '../../shared/contracts/ipc';
 import type { AppLogService } from '../logging/AppLogService';
+import { permissionRank } from '../../core/security/PermissionPolicy';
 
 const MAX_ENTRIES = 5_000;
 const MAX_STATE_BYTES = 2 * 1024 * 1024;
@@ -22,9 +23,16 @@ class PermissionValidationError extends Error {
   constructor(readonly original: unknown) { super('Permission validation failed.'); }
 }
 
+const delegationFenceSchema = z.object({
+  'read-only': z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  edit: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+});
+export type DelegationFence = Readonly<z.infer<typeof delegationFenceSchema>>;
+
 const entrySchema = z.object({
   level: permissionLevelSchema,
   updatedAt: z.number().int().nonnegative(),
+  delegationFence: delegationFenceSchema.optional(),
 });
 
 const stateSchema = z.object({
@@ -45,6 +53,7 @@ export interface SessionPermissionPersistence {
   /** Undefined means a genuinely missing grant. Unhealthy storage MUST reject. */
   get(projectPath: string, sessionId: string): Promise<PermissionLevel | undefined>;
   readonly generation: number;
+  delegationFence(projectPath: string, sessionId: string): DelegationFence | undefined;
   set(projectPath: string, sessionId: string, level: PermissionLevel, beforeSave?: (current: PermissionLevel | undefined) => void): Promise<void>;
   delete(projectPath: string, sessionId: string): Promise<void>;
   /** Load all durable grant state before declaring a server profile ready. */
@@ -64,8 +73,18 @@ function permissionKey(projectPath: string, sessionId: string): string {
   return `${createHash('sha256').update(platformProject).digest('hex')}:${normalizedSessionId}`;
 }
 
+function permissionEntry(level: PermissionLevel, previous?: PermissionEntry): PermissionEntry {
+  const fence = previous?.delegationFence;
+  const revision = Math.max(fence?.['read-only'] ?? 0, fence?.edit ?? 0);
+  const cap = previous ? (permissionRank[level] < permissionRank[previous.level] ? level : !fence ? previous.level : 'full-access') : 'read-only';
+  const next = { level, updatedAt: Date.now() };
+  if (cap === 'full-access') return { ...next, ...(fence ? { delegationFence: fence } : {}) };
+  if (!Number.isSafeInteger(revision + 1)) throw new Error('Delegation permission revision exhausted.');
+  return { ...next, delegationFence: { 'read-only': fence?.['read-only'] ?? 0, edit: fence?.edit ?? 0, [cap]: revision + 1 } };
+}
+
 export class InMemorySessionPermissionStore implements SessionPermissionPersistence {
-  private readonly entries = new Map<string, PermissionLevel>();
+  private readonly entries = new Map<string, PermissionEntry>();
   private revision = 0;
   get generation(): number { return this.revision; }
 
@@ -75,14 +94,20 @@ export class InMemorySessionPermissionStore implements SessionPermissionPersiste
   }
 
   async get(projectPath: string, sessionId: string): Promise<PermissionLevel | undefined> {
-    return this.entries.get(permissionKey(projectPath, sessionId));
+    return this.entries.get(permissionKey(projectPath, sessionId))?.level;
+  }
+
+  delegationFence(projectPath: string, sessionId: string): DelegationFence | undefined {
+    return this.entries.get(permissionKey(projectPath, sessionId))?.delegationFence;
   }
 
   async set(projectPath: string, sessionId: string, level: PermissionLevel, beforeSave?: (current: PermissionLevel | undefined) => void): Promise<void> {
     const key = permissionKey(projectPath, sessionId);
-    beforeSave?.(this.entries.get(key));
+    const previous = this.entries.get(key);
+    const next = permissionEntry(level, previous);
+    beforeSave?.(previous?.level);
     this.advance();
-    this.entries.set(key, level);
+    this.entries.set(key, next);
   }
 
   async delete(projectPath: string, sessionId: string): Promise<void> {
@@ -131,30 +156,24 @@ export class SessionPermissionStore implements SessionPermissionPersistence {
 
   /** Startup preflight: load the entire store and reject an unfinished write intent
    * without inventing a session grant or mutating permission state. */
-  async checkHealth(): Promise<void> {
-    await this.writeQueue;
-    try {
-      this.assertHealthy();
-      await this.load();
-      await this.assertNoIntent();
-    } catch (error) { throw this.failStorage(error); }
+  checkHealth(): Promise<void> {
+    return this.enqueue(async () => {});
   }
 
-  async get(projectPath: string, sessionId: string): Promise<PermissionLevel | undefined> {
-    await this.writeQueue;
-    try {
-      this.assertHealthy();
-      await this.load();
-      await this.assertNoIntent();
-      return this.entries.get(permissionKey(projectPath, sessionId))?.level;
-    } catch (error) { throw this.failStorage(error); }
+  get(projectPath: string, sessionId: string): Promise<PermissionLevel | undefined> {
+    return this.enqueue(async () => this.entries.get(permissionKey(projectPath, sessionId))?.level);
+  }
+
+  delegationFence(projectPath: string, sessionId: string): DelegationFence | undefined {
+    this.assertHealthy();
+    return this.entries.get(permissionKey(projectPath, sessionId))?.delegationFence;
   }
 
   set(projectPath: string, sessionId: string, level: PermissionLevel, beforeSave?: (current: PermissionLevel | undefined) => void): Promise<void> {
     const key = permissionKey(projectPath, sessionId);
     return this.enqueue(async () => {
       const next = new Map(this.entries);
-      next.set(key, { level, updatedAt: Date.now() });
+      next.set(key, permissionEntry(level, this.entries.get(key)));
       this.assertCapacity(next);
       await this.persist(next, () => beforeSave?.(this.entries.get(key)?.level));
       this.entries = next;
@@ -172,7 +191,7 @@ export class SessionPermissionStore implements SessionPermissionPersistence {
     });
   }
 
-  private enqueue(operation: () => Promise<void>): Promise<void> {
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const queued = this.writeQueue.then(async () => {
       try {
         // A failed transaction is never silently retried, even by this instance.
@@ -181,12 +200,12 @@ export class SessionPermissionStore implements SessionPermissionPersistence {
         await this.load();
         await this.assertNoIntent();
       } catch (error) { throw this.failStorage(error); }
-      try { await operation(); } catch (error) {
+      try { return await operation(); } catch (error) {
         if (error instanceof PermissionValidationError) throw error.original;
         throw this.failStorage(error);
       }
     });
-    this.writeQueue = queued.catch(() => undefined);
+    this.writeQueue = queued.then(() => undefined, () => undefined);
     return queued;
   }
 

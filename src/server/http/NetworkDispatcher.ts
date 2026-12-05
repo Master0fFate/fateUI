@@ -609,8 +609,6 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
       if (!node || node.depth === 0) throw new ProtocolFault('FORBIDDEN');
       // The existing executor decides descendant review versus direct-child mutation
       // and the explicit human cleanup exception; never replace its authority checks.
-      if (input.operation === 'integrate' && (!node.workspace?.review
-        || node.workspace.review.sourceHead !== input.expectedSourceHead || node.workspace.review.targetHead !== input.expectedTargetHead)) throw new ProtocolFault('INVALID_REQUEST');
       return createScopedAgentHandlers(handle, authorize, context.session.sessionId).controlTeam(command,
         { ...input, action: 'workspace', operationId: context.requestId });
     }),

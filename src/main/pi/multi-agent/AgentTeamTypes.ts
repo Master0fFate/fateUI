@@ -100,6 +100,7 @@ export interface PreparedAgentRequest extends SpawnAgentRequest {
 }
 
 export interface AgentTeamCoordinatorHost {
+  delegationFence?(rootSessionId: string): import('../SessionPermissionStore').DelegationFence | undefined;
   rootToolAvailable?(session: AgentSession, name: string): boolean;
   createChildOrchestrationTools?(owner: { rootSessionId: string; teamId: string; ownerNodeId: string; cwd: string }, modelRuntime: ModelRuntime, resolveCaller: () => AgentSession | null): ToolDefinition[];
   hasActiveChildWorkflow?(owner: { rootSessionId: string; teamId: string; ownerNodeId: string }): boolean;

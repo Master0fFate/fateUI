@@ -109,7 +109,7 @@ describe('AgentWorkspaceGitService', { timeout: 30_000 }, () => {
     const review = await service.review(source.path, root, source.baseCommit);
     await fs.writeFile(path.join(source.path, 'new.txt'), 'new');
     await service.checkpoint(source.path, 'new');
-    await expect(service.integrate(source.path, root, review.sourceHead, review.targetHead, 'ff-only')).rejects.toThrow('changed since review');
+    await expect(service.integrate(source.path, root, review.sourceHead, review.targetHead, 'ff-only')).rejects.toThrow('Workspace heads changed');
     await git(root, 'checkout', '--detach');
     const current = await service.review(source.path, root, source.baseCommit);
     await expect(service.integrate(source.path, root, current.sourceHead, current.targetHead, 'ff-only')).rejects.toThrow('checked-out');
@@ -195,6 +195,6 @@ describe('AgentWorkspaceGitService', { timeout: 30_000 }, () => {
     await service.checkpoint(source.path, 'large change');
     const review = await service.review(source.path, root, source.baseCommit);
     expect(review.truncated).toBe(true);
-    expect(review.diff).toContain('exceeds the review limit');
+    expect(review.diff).toContain('exceeds the preview limit');
   });
 });
