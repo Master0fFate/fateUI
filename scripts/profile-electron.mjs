@@ -68,6 +68,7 @@ try {
 } catch (error) { result.environment.gitError = String(error.message); }
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let application;
+let owned;
 let cdp;
 let sampler;
 let running = false;
@@ -147,6 +148,7 @@ try {
   await Promise.all([mkdir(user), mkdir(project), mkdir(home)]);
   await writeFile(path.join(project, 'profile.txt'), 'Disposable profiling project.\n');
   application = await electron.launch({ executablePath: electronExecutable, args: [fixture], env, timeout: 60000 });
+  owned = application.process();
   const page = await application.firstWindow();
   const renderer = fileURLToPath(page.url());
   const entryScripts = await page.locator('script[type=module][src]').evaluateAll((nodes) => nodes.map((node) => node.src));
@@ -244,8 +246,7 @@ try {
   running = false;
   if (sampler) await sampler.catch(() => {});
   if (application) await application.close().catch((error) => result.errors.push(`close: ${error.message}`));
-  const owned = application?.process();
-  if (owned && owned.exitCode === null && owned.signalCode === null) {
+  if (application && (!owned || (owned.exitCode === null && owned.signalCode === null))) {
     result.errors.push(`Owned Electron exit was not confirmed; profile retained at ${temp}`);
   } else {
     await rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
