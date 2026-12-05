@@ -74,7 +74,6 @@ export interface SpawnAgentOptions {
 export interface SpawnAgentRequest {
   task: string;
   name?: string;
-  role?: string;
   agent?: string;
   permission?: PermissionLevel;
   model?: { provider: string; id: string };
@@ -89,7 +88,6 @@ export interface SpawnAgentRequest {
 }
 
 export interface PreparedAgentRequest extends SpawnAgentRequest {
-  role: string;
   agentName: string;
   permission: PermissionLevel;
   modelInfo: ModelInfo;
@@ -102,6 +100,10 @@ export interface PreparedAgentRequest extends SpawnAgentRequest {
 }
 
 export interface AgentTeamCoordinatorHost {
+  rootToolAvailable?(session: AgentSession, name: string): boolean;
+  createChildOrchestrationTools?(owner: { rootSessionId: string; teamId: string; ownerNodeId: string; cwd: string }, modelRuntime: ModelRuntime, resolveCaller: () => AgentSession | null): ToolDefinition[];
+  hasActiveChildWorkflow?(owner: { rootSessionId: string; teamId: string; ownerNodeId: string }): boolean;
+  cancelChildWorkflows?(owner: { rootSessionId: string; teamId: string; ownerNodeId: string }): Promise<void>;
   /** Checked at actual SDK child turn/provider admission, including already queued work. */
   assertExecutionAdmission?: (rootSessionId: string) => void;
   resolveRoot(sessionId: string): { projectPath: string; session: AgentSession; permissionLevel: PermissionLevel; agentStrategy?: 'auto' | 'off' | 'read-only' } | null;

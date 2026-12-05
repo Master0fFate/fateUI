@@ -16,21 +16,21 @@ import {
 } from '@earendil-works/pi-coding-agent';
 import type {
   PermissionLevel,
-  SubagentRole,
   SubagentSkillMode,
   SubagentUsage,
   ThinkingLevel,
 } from '../../shared/contracts/ipc';
 import { INTELLIGENT_UI_PROMPT } from '../../shared/intelligentUiPrompt';
 import { assertSessionFitsInMemory } from './multi-agent/TeamCheckpoints';
-import { createProjectConfinedTools, type ProjectToolAccess } from './PiToolPolicy';
+import { createProjectConfinedTools, requiredPermissionForTool, type ProjectToolAccess } from './PiToolPolicy';
+import { effectivePermission, permissionRank } from '../../core/security/PermissionPolicy';
 import type { ImageGenerationSettingsResolver } from './PiImageTool';
 import { filterSkillsForChild, type SelectedSubagentSkill } from './SubagentSkills';
 import type { ChildToolName, ParentModel } from './SubagentProtocol';
 import type { AttestationSink } from './provenance/attestationRecord';
 import type { ChildAttestationHandle } from './provenance/mutationRecorder';
 
-const SUBAGENT_TOOL_NAMES = ['subagent', 'subagent_start', 'subagent_manage', 'subagent_catalog', 'subagent_workflow'] as const;
+const LEGACY_SUBAGENT_TOOLS = ['subagent', 'subagent_start', 'subagent_manage', 'subagent_workflow'] as const;
 
 export interface ChildSessionInput {
   projectPath: string;
@@ -50,7 +50,9 @@ export interface ChildSessionInput {
   permissionLevel: PermissionLevel;
   /** Evaluated at tool effects so lowering a live owner also revokes captured tools. */
   getPermissionLevel?: () => PermissionLevel;
-  role: SubagentRole;
+  createScopedTools?: (access: ProjectToolAccess) => Promise<ToolDefinition[]>;
+  canUseTool?: (name: string) => boolean;
+  captureToolAdmission?: (name: string) => () => void;
   agentName: string;
   profileSystemPrompt: string;
   instructions?: string;
@@ -90,7 +92,6 @@ function isolatedSettingsManager(projectPath: string, agentDir = getAgentDir()):
 }
 
 export function subagentChildBoundary(
-  role: SubagentRole,
   agentName: string,
   permissionLevel: PermissionLevel,
   toolNames: readonly ChildToolName[],
@@ -98,7 +99,7 @@ export function subagentChildBoundary(
 ): string {
   return [
     'This is an isolated Fate UI child Pi session owned by its parent session.',
-    `Delegated role label: ${role}. Agent profile: ${agentName}.`,
+    `Agent profile: ${agentName}.`,
     `Enforced authority: ${permissionLevel}. Enabled ordinary tools: ${toolNames.join(', ') || 'none'}.`,
     ...(teamIdentity ? [
       `Agent Team V2 identity: ${teamIdentity.path}. Direct parent: ${teamIdentity.parentPath}. Depth: ${teamIdentity.depth}/${teamIdentity.maxDepth}.`,
@@ -111,9 +112,9 @@ export function subagentChildBoundary(
   ].join('\n');
 }
 
-const toolAdmissionGuards = new WeakMap<ToolDefinition, Set<() => void>>();
+const toolAdmissionGuards = new WeakMap<object, Set<() => void>>();
 /** Mutate the actual definition in place so SDK and retained handles keep identity. */
-export function installToolExecutionAdmission(tool: ToolDefinition, assertAdmission: () => void): void {
+export function installToolExecutionAdmission<T extends { execute: (...args: never[]) => unknown }>(tool: T, assertAdmission: () => void): void {
   const existing = toolAdmissionGuards.get(tool);
   if (existing) { existing.add(assertAdmission); return; }
   const guards = new Set([assertAdmission]);
@@ -179,7 +180,7 @@ export async function createSdkChildSession(input: ChildSessionInput): Promise<A
     ...(input.profileSystemPrompt ? [input.profileSystemPrompt] : []),
     ...(input.instructions ? [input.instructions] : []),
     ...input.selectedSkills.flatMap((skill) => skill.content ? [`<pi-skill name="${skill.name}">\n${skill.content}\n</pi-skill>`] : []),
-    subagentChildBoundary(input.role, input.agentName, input.permissionLevel, input.toolNames, input.teamIdentity),
+    subagentChildBoundary(input.agentName, input.permissionLevel, input.toolNames, input.teamIdentity),
     `Your assigned checkout is ${input.projectPath}.`,
     ...(separateCheckout ? ['This checkout is separate from the root project. Report your changes to the parent for explicit checkpointing and integration; do not modify the original checkout. Full-access shell commands are not sandboxed by a worktree.'] : []),
   ];
@@ -212,14 +213,10 @@ export async function createSdkChildSession(input: ChildSessionInput): Promise<A
     throw new Error(`Selected Pi skills are unavailable in the isolated child resource set: ${unavailable.join(', ')}.`);
   }
 
-  const currentPermission = (): PermissionLevel => {
-    const live = input.getPermissionLevel?.() ?? input.permissionLevel;
-    if (live === 'read-only' || input.permissionLevel === 'read-only') return 'read-only';
-    if (live === 'edit' || input.permissionLevel === 'edit') return 'edit';
-    return 'full-access';
-  };
+  const currentPermission = (): PermissionLevel => effectivePermission(input.permissionLevel, input.getPermissionLevel?.() ?? input.permissionLevel);
   const access: ProjectToolAccess = {
     ...(input.assertExecutionAdmission ? { assertExecutionAdmission: input.assertExecutionAdmission } : {}),
+    ...(input.captureToolAdmission ? { captureToolAdmission: input.captureToolAdmission } : {}),
     ...(input.observeGoalWorkspace ? { observeGoalWorkspace: input.observeGoalWorkspace } : {}),
     get fullAccess() { return currentPermission() === 'full-access'; },
     get permissionLevel() { return currentPermission(); },
@@ -252,18 +249,30 @@ export async function createSdkChildSession(input: ChildSessionInput): Promise<A
       ? SessionManager.create(input.projectPath, input.sessionDirectory)
       : SessionManager.inMemory(input.projectPath);
   const collaborationTools = input.collaborationTools ?? [];
+  const selected = new Set<string>(input.toolNames);
+  const ordinaryTools = [...confinedTools, ...await input.createScopedTools?.(access) ?? []].filter((tool) => selected.has(tool.name));
+  const tools = [...ordinaryTools, ...collaborationTools];
+  for (const tool of tools) {
+    const minimum = requiredPermissionForTool(tool.name);
+    installToolExecutionAdmission(tool, () => {
+      if (input.canUseTool?.(tool.name) === false || (minimum && permissionRank[currentPermission()] < permissionRank[minimum])) {
+        throw new Error(`${tool.name} is no longer granted to this child.`);
+      }
+    });
+  }
+  const active = tools.map((tool) => tool.name);
   const created = await createAgentSessionFromServices({
     services,
     sessionManager,
     model: input.model,
     thinkingLevel: input.thinkingLevel,
-    tools: [...input.toolNames, ...collaborationTools.map((tool) => tool.name)],
-    excludeTools: [...SUBAGENT_TOOL_NAMES],
-    customTools: [...confinedTools, ...collaborationTools] as unknown as NonNullable<Parameters<typeof createAgentSessionFromServices>[0]['customTools']>,
+    tools: active,
+    excludeTools: [...LEGACY_SUBAGENT_TOOLS, 'powershell'],
+    customTools: tools as unknown as NonNullable<Parameters<typeof createAgentSessionFromServices>[0]['customTools']>,
   });
-  created.session.setActiveToolsByName([...input.toolNames, ...collaborationTools.map((tool) => tool.name)]);
+  created.session.setActiveToolsByName(active);
   if (input.attestationSessionHandle) input.attestationSessionHandle.sessionId = created.session.sessionId;
-  for (const tool of collaborationTools) {
+  for (const tool of tools) {
     if (created.session.getToolDefinition(tool.name) === tool) continue;
     try { created.session.dispose(); } catch { /* Fail closed even if cleanup is partial. */ }
     throw new Error(`Pi refused to start the Agent Team child because another tool replaced Fate UI's owned ${tool.name} capability.`);

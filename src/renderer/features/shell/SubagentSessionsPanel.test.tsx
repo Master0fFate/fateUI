@@ -599,7 +599,9 @@ describe('subagent session inspector', () => {
 
     expect(useUiStore.getState().selectedAgent).toEqual({ kind: 'team-node', teamId: team.id, nodeId: 'team-reviewer' });
     expect(reviewer).toHaveAttribute('aria-current', 'true');
+    expect(reviewer).toHaveAttribute('aria-description', 'Read-only');
     const preview = screen.getByRole('region', { name: 'Reviewer chat preview' });
+    expect(within(preview).getByText('Read-only · @reviewer · Completed')).toBeInTheDocument();
     expect(within(preview).getByText('Review the change and report concrete risks.')).toBeInTheDocument();
     expect(within(preview).getByText('Review complete.')).toBeInTheDocument();
     expect(within(preview).getByText('read')).toBeInTheDocument();
@@ -658,14 +660,14 @@ describe('subagent session inspector', () => {
     expect(within(sessions).queryByText('1 child session')).not.toBeInTheDocument();
     const child = screen.getByRole('button', { name: 'Open Architecture Scout (@architecture-scout-1) child session: Completed' });
     expect(within(child).getByText('@architecture-scout-1', { exact: true })).toBeVisible();
-    expect(child.closest('article')).toHaveTextContent('Model · High');
+    expect(child.closest('article')).toHaveTextContent('Read-only · Model · High');
     expect(child.closest('article')).not.toHaveTextContent('Inspect the runtime');
 
     await user.click(child);
     const preview = screen.getByRole('region', { name: 'Architecture Scout chat preview' });
     expect(screen.getByText('Main agent')).toBeInTheDocument();
     expect(preview.querySelector('.subagent-chat-preview-copy small')).toHaveTextContent('@architecture-scout-1');
-    expect(within(preview).getByText('Read only')).toBeInTheDocument();
+    expect(within(preview).getByText('Read-only preview')).toBeInTheDocument();
     expect(within(preview).getByText('Boundary confirmed.').tagName).toBe('STRONG');
     expect(within(preview).getByText('Reasoning')).toBeInTheDocument();
     expect(within(preview).getByText('read')).toBeInTheDocument();
@@ -713,10 +715,10 @@ describe('network agent navigation', () => {
 
   it('focuses only an explicit team node target from the current network scope', async () => {
     const f = networkFixture();
-    f.host.teams = [{ id: 'network-team', rootNodeId: 'node-root', status: 'active', selected: true, activeTurns: 0, writerNodeId: null,
+    f.host.teams = [{ id: 'network-team', rootNodeId: 'node-root', status: 'active', selected: true, activeTurns: 1, writerNodeId: 'node-target',
       nodesTruncated: false, nodes: [{ id: 'node-root', parentNodeId: null, path: '/root', handle: 'root', status: 'ready',
-        permissionLevel: 'edit', writer: false, unreadMessages: 0 }, { id: 'node-target', parentNodeId: 'node-root', path: '/root/child', handle: 'child',
-        status: 'ready', permissionLevel: 'edit', writer: false, unreadMessages: 0 }] }];
+        permissionLevel: 'full-access', writer: true, unreadMessages: 0 }, { id: 'node-target', parentNodeId: 'node-root', path: '/root/child', handle: 'child',
+        status: 'active', permissionLevel: 'edit', writer: true, unreadMessages: 0 }] }];
     installFateApi({ ...f.api.shared, web: f.api });
     await act(async () => {
       await useRuntimeStore.getState().initialize(f.api);
@@ -725,7 +727,9 @@ describe('network agent navigation', () => {
     const scope = currentNetworkScope();
     if (!scope) throw new Error('Fixture did not establish a current network scope.');
     const { container } = render(<SubagentSessionsPanel />);
-    expect(await screen.findByText('/root/child')).toBeInTheDocument();
+    expect((await screen.findByText('/root/child')).closest('li')).toHaveTextContent('Edit files · Write lease active');
+    expect(screen.getByText('/root', { exact: true }).closest('li')).toHaveTextContent('Full access');
+    expect(screen.getByText('/root', { exact: true }).closest('li')).not.toHaveTextContent('Write lease active');
     expect(useRuntimeStore.getState().networkNavigation).toBeNull();
     expect(container.querySelectorAll('[data-network-focus="true"]')).toHaveLength(0);
 

@@ -9,7 +9,7 @@ function text(content: string) {
   return { content: [{ type: 'text' as const, text: content }], details: {} };
 }
 
-export function createBranchTools(git: BranchGitService, permissionLevel: () => PermissionLevel): ToolDefinition[] {
+export function createBranchTools(git: BranchGitService, permissionLevel: () => PermissionLevel, captureAdmission?: () => (() => void) | undefined): ToolDefinition[] {
   return [
     defineTool({
       name: 'git_branch',
@@ -33,17 +33,22 @@ export function createBranchTools(git: BranchGitService, permissionLevel: () => 
           const branches = await git.listBranches();
           return text(branches.map((branch) => `${branch.current ? '* ' : '  '}${branch.name}${branch.kind === 'remote' ? ' (remote)' : ''}${branch.worktreePath ? ` (worktree: ${branch.worktreePath})` : ''}`).join('\n') || 'No branches.');
         }
-        if (permissionLevel() === 'read-only') throw new Error('Switching branches requires Edit files or Full access.');
+        const assertCurrent = captureAdmission?.();
+        const assertMutation = () => {
+          assertCurrent?.();
+          if (permissionLevel() === 'read-only') throw new Error('Switching branches requires Edit files or Full access.');
+        };
+        assertMutation();
         if (!params.name) throw new Error(`git_branch ${params.action} requires a branch name.`);
         if (params.action === 'rename') {
-          await git.renameBranch({ to: params.name, ...(params.from ? { from: params.from } : {}) });
+          await git.renameBranch({ to: params.name, ...(params.from ? { from: params.from } : {}) }, assertMutation);
           return text(`Renamed ${params.from ?? 'the current branch'} to ${params.name}.`);
         }
         if (params.action === 'create') {
-          const status = await git.switchBranch({ name: params.name, create: true, ...(params.base ? { base: params.base } : {}) });
+          const status = await git.switchBranch({ name: params.name, create: true, ...(params.base ? { base: params.base } : {}) }, assertMutation);
           return text(`Created and switched to ${status.branch} from ${params.base ?? 'HEAD'}.`);
         }
-        const status = await git.switchBranch({ name: params.name });
+        const status = await git.switchBranch({ name: params.name }, assertMutation);
         return text(`Switched to ${status.branch}.`);
       },
     }),

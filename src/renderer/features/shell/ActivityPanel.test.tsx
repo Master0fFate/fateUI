@@ -205,7 +205,7 @@ function referenceMergeActivity(retained: readonly RetainedRow[], attestations: 
     return record.actor.taskId ? `${base} · task ${record.actor.taskId.slice(0, 8)}` : base;
   };
   const permissionText = (record: MutationAttestation): string => {
-    if (record.permissionLevel === 'read-only') return 'Read only';
+    if (record.permissionLevel === 'read-only') return 'Read-only';
     if (record.permissionLevel === 'edit') return 'Edit files';
     if (record.permissionLevel === 'full-access') return 'Full access';
     return 'Unknown permission';

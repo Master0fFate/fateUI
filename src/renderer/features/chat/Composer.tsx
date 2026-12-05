@@ -13,7 +13,7 @@ import { type ChangeEvent, type ClipboardEvent, type CSSProperties, type Keyboar
 import { useShallow } from 'zustand/react/shallow';
 import { sessionMessagingCommand, type BrowserAnnotation, type FileEntry, type PromptInput, type QueueMutationInput, type SpeechStreamUpdate } from '../../../shared/contracts/ipc';
 import { readSessionReference, type SessionReferenceAttachment } from '../../../shared/sessionReferences';
-import { subagentDisplayName, subagentHandle } from '../../../shared/subagentIdentity';
+import { permissionLabels } from '../../lib/permissionLabels';
 import { AppTooltip } from '../../components/AppTooltip';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { SelectControl } from '../../components/SelectControl';
@@ -785,7 +785,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const reasoningCapable = connected && nextModel?.reasoning === true;
   const hyp3rc0d3Reason = !hyp3rc0d3Available ? 'Hyp3rc0d3 needs the desktop app' : 'Adaptive agent workflows · hypercode: or hyp3rc0d3:';
   const permissionLevel = runtime.permissionLevel ?? 'edit';
-  const permissionLabel = permissionLevel === 'read-only' ? 'Read only' : permissionLevel === 'full-access' ? 'Full access' : 'Edit files';
+  const permissionLabel = permissionLabels[permissionLevel];
   const PermissionIcon = permissionLevel === 'read-only' ? Shield : permissionLevel === 'full-access' ? Zap : ShieldCheck;
   const forkPoint = runtime.forkPoints?.at(-1);
   const activeSessionRunning = runtime.activeSessionRunning ?? runtime.streaming;
@@ -2609,7 +2609,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                 {run.kind === 'session' ? <History size={14} aria-hidden="true" /> : <AtSign size={14} aria-hidden="true" />}
                 <span className="slash-suggestion-copy agent-suggestion-copy icon-label">
                   <strong>{run.kind === 'session' ? '~' : '@'}{run.handle}</strong>
-                  <small>{run.displayName} · {run.status} · {run.task}</small>
+                  <small>{[run.displayName, run.status, run.kind !== 'session' && permissionLabels[run.permissionLevel], run.task].filter(Boolean).join(' · ')}</small>
                 </span>
                 <em>{run.active ? 'live' : 'ready'}</em>
               </button>
@@ -2969,14 +2969,14 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                   ) : (
                     <>
                       <div className="permission-options">
-                        <button type="button" data-active={permissionLevel === 'read-only'} aria-label="Read only" disabled={permissionBusy} onClick={() => void changePermissionLevel('read-only')}>
-                          <Shield size={15} aria-hidden="true" /><strong>Read only</strong>
+                        <button type="button" data-active={permissionLevel === 'read-only'} disabled={permissionBusy} onClick={() => void changePermissionLevel('read-only')}>
+                          <Shield size={15} aria-hidden="true" /><strong>{permissionLabels['read-only']}</strong>
                         </button>
-                        <button type="button" data-active={permissionLevel === 'edit'} aria-label="Edit files" disabled={permissionBusy} onClick={() => void changePermissionLevel('edit')}>
-                          <ShieldCheck size={15} aria-hidden="true" /><strong>Edit files</strong>
+                        <button type="button" data-active={permissionLevel === 'edit'} disabled={permissionBusy} onClick={() => void changePermissionLevel('edit')}>
+                          <ShieldCheck size={15} aria-hidden="true" /><strong>{permissionLabels.edit}</strong>
                         </button>
-                        <button type="button" className="permission-option--danger" data-active={permissionLevel === 'full-access'} aria-label="Full access" disabled={permissionBusy} onClick={() => runtime.project?.agentId && permissionLevel !== 'full-access' ? setConfirmFullAccess(true) : void changePermissionLevel('full-access')}>
-                          <Zap size={15} aria-hidden="true" /><strong>Full access</strong>
+                        <button type="button" className="permission-option--danger" data-active={permissionLevel === 'full-access'} disabled={permissionBusy} onClick={() => runtime.project?.agentId && permissionLevel !== 'full-access' ? setConfirmFullAccess(true) : void changePermissionLevel('full-access')}>
+                          <Zap size={15} aria-hidden="true" /><strong>{permissionLabels['full-access']}</strong>
                         </button>
                       </div>
                       {computerUse.supported && (

@@ -63,7 +63,7 @@ describe('SubagentHistory', () => {
     expect(contract).toMatch(/isolated worktree files never transfer or integrate automatically[\s\S]*result-unavailable[\s\S]*never replayed/u);
     expect(contract).not.toMatch(/Agent Teams V2|legacy subagents|retarget|uncapped|subagent_start|subagent_manage|subagent_workflow/iu);
     const spawnFields = (contract.split('\n').find((line) => line.startsWith('spawn_agent fields:')) ?? '').split('It creates')[0]!;
-    expect(spawnFields).not.toMatch(/timeoutSeconds|idleTimeoutSeconds|mailboxTtlSeconds|routing|budget|notifyParent/u);
+    expect(spawnFields).not.toMatch(/\brole\b|timeoutSeconds|idleTimeoutSeconds|mailboxTtlSeconds|routing|budget|notifyParent/u);
     expect(result.details).toMatchObject({ kind: 'fate-subagent-catalog', version: 2 });
     expect(JSON.stringify(result.details)).not.toContain('Complete only the delegated task');
     expect(JSON.stringify(result.details)).not.toContain('example.test');
@@ -87,7 +87,7 @@ describe('SubagentHistory', () => {
 
   it('restores archived children as terminal history and allows only rename by handle', () => {
     const managed = completedRun({
-      id: 'managed-before-restart', parentToolCallId: 'managed-start', task: 'Persist through restart', executionMode: 'managed',
+      id: 'managed-before-restart', parentToolCallId: 'managed-start', task: 'Persist through restart', executionMode: 'managed', displayName: 'Saved label',
       status: 'running', mailbox: { state: 'available', ttlMs: 120_000, expiresAt: 1, followUpCount: 2 }, updatedAt: 20,
       endedAt: undefined, result: undefined, error: 'stale provider metadata',
     });
@@ -95,7 +95,7 @@ describe('SubagentHistory', () => {
       {
         role: 'assistant', timestamp: 10, content: [
           { type: 'toolCall', id: 'delegate-1', name: 'subagent', arguments: { task: 'Inspect the project', role: 'scout', permission: 'read-only' } },
-          { type: 'toolCall', id: 'unfinished', name: 'subagent', arguments: { task: 'Finish later', role: 'worker', permission: 'edit' } },
+          { type: 'toolCall', id: 'unfinished', name: 'subagent', arguments: { task: 'Finish later', role: 'worker', permission: 'full-access' } },
           { type: 'toolCall', id: 'managed-start', name: 'subagent_start', arguments: { task: 'Persist through restart', mailboxTtlSeconds: 120 } },
         ],
       },
@@ -110,10 +110,14 @@ describe('SubagentHistory', () => {
 
     expect(subject.getRuns('parent-1').map((run) => run.status).sort()).toEqual(['completed', 'interrupted', 'interrupted']);
     const interrupted = subject.getRuns('parent-1').find((run) => run.task === 'Finish later');
-    expect(interrupted).toMatchObject({ role: 'worker', status: 'interrupted', mailbox: { state: 'disabled' }, result: 'Fate UI restarted before this child run settled.' });
+    expect(interrupted).toMatchObject({
+      role: 'worker', displayName: 'Finish later', permissionLevel: 'full-access',
+      enabledTools: ['read', 'grep', 'find', 'ls', 'pdf_read', 'write', 'edit', 'pdf_fill', 'pdf_create', 'bash', 'generate_image'],
+      status: 'interrupted', mailbox: { state: 'disabled' }, result: 'Fate UI restarted before this child run settled.',
+    });
     expect(interrupted?.error).toBeUndefined();
     const restoredManaged = subject.getRuns('parent-1').find((run) => run.id === managed.id);
-    expect(restoredManaged).toMatchObject({ status: 'interrupted', result: 'Fate UI restarted before this child run settled.', mailbox: { state: 'expired', ttlMs: 120_000, followUpCount: 2 } });
+    expect(restoredManaged).toMatchObject({ displayName: 'Saved label', status: 'interrupted', result: 'Fate UI restarted before this child run settled.', mailbox: { state: 'expired', ttlMs: 120_000, followUpCount: 2 } });
     expect(restoredManaged?.error).toBeUndefined();
     expect(restoredManaged?.timeoutAt).toBeUndefined();
 

@@ -30,9 +30,9 @@ describe('git_branch tool', () => {
   it('delegates switch and create to the git service at edit access', async () => {
     const { git, run } = setup('edit');
     expect((await run({ action: 'switch', name: 'second' })).content[0]).toMatchObject({ text: 'Switched to second.' });
-    expect(git.switchBranch).toHaveBeenLastCalledWith({ name: 'second' });
+    expect(git.switchBranch).toHaveBeenLastCalledWith({ name: 'second' }, expect.any(Function));
     expect((await run({ action: 'create', name: 'topic', base: 'main' })).content[0]).toMatchObject({ text: 'Created and switched to topic from main.' });
-    expect(git.switchBranch).toHaveBeenLastCalledWith({ name: 'topic', create: true, base: 'main' });
+    expect(git.switchBranch).toHaveBeenLastCalledWith({ name: 'topic', create: true, base: 'main' }, expect.any(Function));
     await expect(run({ action: 'switch' })).rejects.toThrow('requires a branch name');
   });
 });

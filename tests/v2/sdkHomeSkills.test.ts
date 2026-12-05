@@ -147,7 +147,7 @@ describe('real Pi SDK global HOME resource policy', () => {
     await auditedAccess(async (accesses) => {
       const child = await createSdkChildSession({
         projectPath: project, agentDir, serverProfile: true, modelRuntime, model,
-        thinkingLevel: 'off', permissionLevel: 'read-only', role: 'test-child', agentName: 'direct',
+        thinkingLevel: 'off', permissionLevel: 'read-only', agentName: 'direct',
         profileSystemPrompt: '', toolNames: ['read'], skillMode: 'all', selectedSkills: [],
       });
       try {

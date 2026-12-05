@@ -33,7 +33,7 @@ describe('Agents sidebar', () => {
     expect(row).not.toBeNull();
     expect(container.querySelector('.sidebar-tab-toolbar .sidebar-search')).toContainElement(screen.getByRole('searchbox', { name: 'Search agents' }));
     expect(container.querySelector('.sidebar-toolbar-action--primary')).toContainElement(screen.getByRole('button', { name: 'New agent' }));
-    expect(row).toHaveTextContent('Read only');
+    expect(row).toHaveTextContent('Read-only');
     expect(container.querySelector('[class*="agent-library"]')).toBeNull();
   });
 

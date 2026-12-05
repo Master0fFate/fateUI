@@ -10,18 +10,17 @@ import type {
   SubagentRun,
 } from '../../shared/contracts/ipc';
 import { subagentSnapshotSchema, subagentToolDetailsSchema } from '../../shared/contracts/ipc';
+import { legacyChildToolNames } from '../../shared/contracts/multiAgent';
 import { boundSubagentRun, boundSubagentRuns } from '../../shared/subagents';
 import { ensureSubagentIdentity, normalizeSubagentHandle, sanitizeSubagentDisplayName, subagentHandle } from '../../shared/subagentIdentity';
 import { toolNamesForPermission } from './PiToolPolicy';
 import {
   catalogParameters,
   childTerminalStatuses,
-  childToolNames,
   deterministicRunId,
   modelInfo,
-  normalizeLaunchRequests,
-  type ChildToolName,
-  type RequestedTask,
+  normalizeArchivedLaunchRequests,
+  type ArchivedTaskRequest,
 } from './SubagentProtocol';
 import { emptyUsage } from './SubagentSessionFactory';
 import { buildSubagentCatalog, type CatalogDetails } from './SubagentCatalog';
@@ -50,8 +49,9 @@ function delegationPermission(parent: SubagentParentContext): PermissionLevel {
   return parent.agentStrategy === 'read-only' ? 'read-only' : parent.permissionLevel;
 }
 
-function childToolNamesForPermission(permissionLevel: PermissionLevel): ChildToolName[] {
-  return toolNamesForPermission(permissionLevel).filter((name): name is ChildToolName => (childToolNames as readonly string[]).includes(name));
+function legacyChildToolsForPermission(permissionLevel: PermissionLevel): SubagentRun['enabledTools'] {
+  const allowed = new Set(toolNamesForPermission(permissionLevel));
+  return legacyChildToolNames.filter((name) => allowed.has(name));
 }
 
 function sourceForAgent(agent: string | undefined): SubagentAgentSource {
@@ -74,7 +74,7 @@ export class SubagentHistory {
 
   constructor(private readonly host: SubagentHistoryHost, private readonly agentDir?: string) {}
 
-  createCatalogTool(modelRuntime: ModelRuntime): ToolDefinition {
+  createCatalogTool(modelRuntime: ModelRuntime, owner?: { rootSessionId: string; cwd: string; resolveCaller: () => AgentSession | null }): ToolDefinition {
     return defineTool<typeof catalogParameters, CatalogDetails>({
       name: 'subagent_catalog',
       label: 'Subagent catalog',
@@ -87,11 +87,13 @@ export class SubagentHistory {
       parameters: catalogParameters,
       executionMode: 'parallel',
       execute: async (_toolCallId, params, _signal, _onUpdate, ctx) => {
-        const parent = this.host.resolveParent(ctx.sessionManager.getSessionId());
-        if (!parent || !ctx.cwd || path.resolve(parent.projectPath) !== path.resolve(ctx.cwd)) throw new Error('The parent Pi session is no longer active in this Fate project.');
-        if (!parent.session.model) throw new Error('The parent session has no authenticated model for child agents.');
-        const result = await buildSubagentCatalog(parent.projectPath, parent.session, modelRuntime, params, this.host.getDisabledModels?.(parent.session.sessionId) ?? [], this.agentDir);
-        return this.deliverToParent(parent.session, result);
+        const root = this.host.resolveParent(owner?.rootSessionId ?? ctx.sessionManager.getSessionId());
+        const caller = owner ? owner.resolveCaller() : root?.session;
+        if (!root || !caller?.model || !ctx.cwd || path.resolve(owner?.cwd ?? root.projectPath) !== path.resolve(ctx.cwd)
+          || (owner && caller.sessionId !== ctx.sessionManager.getSessionId())) throw new Error('The calling Pi session is no longer active in this Fate project.');
+        const result = await buildSubagentCatalog(root.projectPath, caller, modelRuntime, params, this.host.getDisabledModels?.(root.session.sessionId) ?? [], this.agentDir);
+        if (owner && caller !== owner.resolveCaller()) throw new Error('The child session changed while loading the catalog.');
+        return this.deliverToParent(caller, result);
       },
     });
   }
@@ -121,7 +123,7 @@ export class SubagentHistory {
   restoreParent(session: AgentSession): void {
     const parent = this.host.resolveParent(session.sessionId);
     if (!parent?.session.model) return;
-    const pending = new Map<string, { requests: RequestedTask[]; timestamp: number; executionMode: SubagentRun['executionMode'] }>();
+    const pending = new Map<string, { requests: ArchivedTaskRequest[]; timestamp: number; executionMode: SubagentRun['executionMode'] }>();
     const finished = new Set<string>();
     const restored = new Map<string, SubagentRun>();
     const remember = (candidate: SubagentRun) => {
@@ -138,7 +140,7 @@ export class SubagentHistory {
           const call = part as { type?: unknown; id?: unknown; name?: unknown; arguments?: unknown };
           if (call.type !== 'toolCall' || !['subagent', 'subagent_start'].includes(String(call.name)) || typeof call.id !== 'string') continue;
           const executionMode = call.name === 'subagent_start' ? 'managed' : 'blocking';
-          const requests = normalizeLaunchRequests(call.arguments, executionMode === 'managed');
+          const requests = normalizeArchivedLaunchRequests(call.arguments, executionMode === 'managed');
           if (requests) pending.set(call.id, { requests, timestamp: typeof value.timestamp === 'number' ? value.timestamp : 0, executionMode });
         }
       }
@@ -173,11 +175,11 @@ export class SubagentHistory {
           parentSessionId: session.sessionId,
           parentToolCallId: toolCallId,
           task: request.task,
-          role: request.role ?? 'agent',
+          ...(request.role ? { role: request.role } : {}),
           agentName: request.agent ?? 'direct',
           agentSource: sourceForAgent(request.agent),
           permissionLevel,
-          enabledTools: request.tools ?? childToolNamesForPermission(permissionLevel),
+          enabledTools: request.tools ?? legacyChildToolsForPermission(permissionLevel),
           skills: request.skills,
           skillMode: request.skillMode,
           preloadedSkills: request.preloadSkills ? request.skills : [],

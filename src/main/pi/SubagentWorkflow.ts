@@ -1,5 +1,6 @@
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent';
-import { subagentWorkflowSchema } from '../../shared/contracts/ipc';
+import { subagentWorkflowExecutionBindingSchema, subagentWorkflowSchema } from '../../shared/contracts/ipc';
+import type { z } from 'zod';
 import type {
   SubagentBudget,
   SubagentNotification,
@@ -39,11 +40,7 @@ export interface SubagentWorkflowNode {
   endedAt?: number;
 }
 
-export interface SubagentWorkflowExecutionBinding {
-  kind: 'agent-team';
-  teamId: string;
-  rootNodeId: string;
-}
+export type SubagentWorkflowExecutionBinding = z.infer<typeof subagentWorkflowExecutionBindingSchema>;
 
 export interface WorkflowNotificationDeliveryError {
   nodeId?: string;
@@ -120,21 +117,20 @@ interface WorkflowHost {
     modelRuntime: ModelRuntime,
     signal: AbortSignal,
   ) => Promise<{ runId: string; completion: Promise<SubagentWorkflowRun> }>;
-  cancelRuns: (parentSessionId: string, runIds: string[], reason: string) => Promise<void>;
+  cancelRuns: (workflow: SubagentWorkflow, runIds: string[], reason: string) => Promise<void>;
   executionConcurrency?: (workflow: SubagentWorkflow) => number;
   usedHandles: (parentSessionId: string) => string[];
   runIdentity: (parentSessionId: string, runId: string) => { handle: string; displayName: string } | undefined;
   persist: (workflow: SubagentWorkflow) => void;
   changed: (workflow: SubagentWorkflowView) => void;
-  notify: (parentSessionId: string, mode: SubagentNotification, text: string, runIds: string[], workflowId: string) => Promise<void>;
+  notify: (workflow: SubagentWorkflow, mode: SubagentNotification, text: string, runIds: string[]) => Promise<void>;
   liveness: (parentSessionId: string, workflowId: string, report: SubagentWorkflowLivenessReport) => void;
-  settled: (parentSessionId: string) => void;
+  settled: (workflow: SubagentWorkflow) => void;
 }
 
 interface ActiveWorkflow {
   controller: AbortController;
   promise: Promise<SubagentWorkflow>;
-  removeParentAbort?: () => void;
   suppressNotification?: boolean;
 }
 
@@ -170,6 +166,7 @@ export function workflowView(workflow: SubagentWorkflow): SubagentWorkflowView {
     id: workflow.id,
     parentSessionId: workflow.parentSessionId,
     parentToolCallId: workflow.parentToolCallId,
+    ...(workflow.execution?.ownerNodeId === undefined ? {} : { execution: { ...workflow.execution } }),
     status: workflow.status,
     maxConcurrency: workflow.maxConcurrency,
     notification: workflow.notification,
@@ -261,14 +258,20 @@ export class SubagentWorkflowEngine {
     return workflow ? cloneWorkflow(workflow) : undefined;
   }
 
+  hasWorkflow(parentSessionId: string, workflowId: string, matches?: (workflow: SubagentWorkflow) => boolean): boolean {
+    const workflow = this.workflowsByParent.get(parentSessionId)?.get(workflowId);
+    return !!workflow && (!matches || matches(workflow));
+  }
+
   getWorkflowViews(parentSessionId: string): SubagentWorkflowView[] {
     return [...(this.workflowsByParent.get(parentSessionId)?.values() ?? [])]
       .sort((left, right) => left.createdAt - right.createdAt)
       .map(workflowView);
   }
 
-  getWorkflowSummaries(parentSessionId: string) {
+  getWorkflowSummaries(parentSessionId: string, matches?: (workflow: SubagentWorkflow) => boolean) {
     return [...(this.workflowsByParent.get(parentSessionId)?.values() ?? [])]
+      .filter((workflow) => !matches || matches(workflow))
       .sort((left, right) => left.createdAt - right.createdAt)
       .map((workflow) => this.summary(workflow));
   }
@@ -304,14 +307,16 @@ export class SubagentWorkflowEngine {
     };
   }
 
-  hasActive(parentSessionId: string): boolean {
-    return [...this.active.keys()].some((key) => key.startsWith(`${parentSessionId}\0`));
+  hasActive(parentSessionId: string, matches?: (workflow: SubagentWorkflow) => boolean): boolean {
+    return [...(this.workflowsByParent.get(parentSessionId)?.values() ?? [])].some((workflow) =>
+      this.active.has(this.key(parentSessionId, workflow.id)) && (!matches || matches(workflow)));
   }
 
   hasActiveTeamRuns(parentSessionId: string, teamId: string, nodeIds: ReadonlySet<string>, released: ReleasedWorkflowNodes): boolean {
     return [...(this.workflowsByParent.get(parentSessionId)?.values() ?? [])].some((workflow) => workflow.execution?.teamId === teamId
       && this.active.has(this.key(parentSessionId, workflow.id))
-      && (released.has(workflow.id) || workflow.nodes.some((node) => node.runId && nodeIds.has(node.runId))));
+      && ((workflow.execution.ownerNodeId && nodeIds.has(workflow.execution.ownerNodeId))
+        || released.has(workflow.id) || workflow.nodes.some((node) => node.runId && nodeIds.has(node.runId))));
   }
 
   scrubReleasedAgents(parentSessionId: string, released: ReleasedWorkflowNodes): void {
@@ -352,12 +357,17 @@ export class SubagentWorkflowEngine {
     execution?: SubagentWorkflowExecutionBinding,
     onWorkflowAdmitted?: (workflowId: string) => void,
   ): SubagentWorkflow {
-    const id = deterministicWorkflowId(parentSessionId, parentToolCallId);
+    const id = deterministicWorkflowId(execution?.ownerNodeId ? `${parentSessionId}\0${execution.teamId}\0${execution.ownerNodeId}` : parentSessionId, parentToolCallId);
     if (this.active.has(this.key(parentSessionId, id))) throw new Error(`Subagent workflow ${id} is already running.`);
     const retained = this.workflowsByParent.get(parentSessionId)?.get(id);
     // A repeated tool-call identity is inspection, never permission to downgrade
     // a native graph to legacy execution or replace its historical outcome.
-    if (retained?.scheduler?.kind === 'native-pi-durable') return cloneWorkflow(retained);
+    if (retained && (retained.scheduler?.kind === 'native-pi-durable' || retained.execution?.ownerNodeId !== undefined || execution?.ownerNodeId !== undefined)) {
+      if (retained.execution?.ownerNodeId !== execution?.ownerNodeId || (execution?.ownerNodeId && retained.execution?.teamId !== execution.teamId)) {
+        throw new Error('Workflow ID is already bound to another owner.');
+      }
+      return cloneWorkflow(retained);
+    }
     const now = Date.now();
     const usedHandles = new Set([
       ...this.host.usedHandles(parentSessionId),
@@ -365,7 +375,7 @@ export class SubagentWorkflowEngine {
     ]);
     const nodes = request.nodes.map((node): SubagentWorkflowNode => {
       const identity = allocateSubagentIdentity(
-        { role: node.role ?? node.id, task: node.task },
+        { displayName: node.id, task: node.task },
         usedHandles,
         { preferredHandle: node.id, numbered: false },
       );
@@ -387,32 +397,19 @@ export class SubagentWorkflowEngine {
       createdAt: now,
       updatedAt: now,
     };
-    this.store(workflow);
+    this.store(workflow, execution?.ownerNodeId !== undefined);
     onWorkflowAdmitted?.(id);
-    const controller = new AbortController();
-    let removeParentAbort: (() => void) | undefined;
-    if (parentSignal) {
-      const abort = () => controller.abort('Parent Pi run cancelled.');
-      if (parentSignal.aborted) abort();
-      else {
-        parentSignal.addEventListener('abort', abort, { once: true });
-        removeParentAbort = () => parentSignal.removeEventListener('abort', abort);
-      }
-    }
-    const promise = this.execute(workflow, modelRuntime, controller.signal)
-      .finally(() => {
-        removeParentAbort?.();
-        this.active.delete(this.key(parentSessionId, id));
-        this.host.settled(parentSessionId);
-      });
-    this.active.set(this.key(parentSessionId, id), { controller, promise, ...(removeParentAbort ? { removeParentAbort } : {}) });
+    this.activate(workflow, modelRuntime, parentSignal);
     return cloneWorkflow(workflow);
   }
 
-  async resume(parentSessionId: string, workflowId: string, modelRuntime: ModelRuntime, execution?: SubagentWorkflowExecutionBinding): Promise<SubagentWorkflow> {
-    const workflow = this.requireWorkflow(parentSessionId, workflowId);
+  async resume(parentSessionId: string, workflowId: string, modelRuntime: ModelRuntime, execution?: SubagentWorkflowExecutionBinding, parentSignal?: AbortSignal): Promise<SubagentWorkflow> {
+    const workflow = cloneWorkflow(this.requireWorkflow(parentSessionId, workflowId));
     if (workflow.scheduler?.kind === 'native-pi-durable') throw new Error('Native workflow history cannot be replayed. Review the retained SDK child sessions and start an explicitly reviewed new workflow.');
     if (workflow.status !== 'paused') throw new Error(`Subagent workflow ${workflowId} is not paused.`);
+    if (execution && workflow.execution && (execution.teamId !== workflow.execution.teamId || execution.rootNodeId !== workflow.execution.rootNodeId || execution.ownerNodeId !== workflow.execution.ownerNodeId)) {
+      throw new Error('A retained workflow cannot change its Team or owner.');
+    }
     if (execution) workflow.execution = { ...execution };
     workflow.status = 'running';
     delete workflow.error;
@@ -422,15 +419,27 @@ export class SubagentWorkflowEngine {
       if (node.released && !terminalNode(node.status)) node.status = 'cancelled';
       else if (node.status === 'interrupted') node.status = 'pending';
     }
-    this.store(workflow);
-    const controller = new AbortController();
-    const promise = this.execute(workflow, modelRuntime, controller.signal)
-      .finally(() => {
-        this.active.delete(this.key(parentSessionId, workflowId));
-        this.host.settled(parentSessionId);
-      });
-    this.active.set(this.key(parentSessionId, workflowId), { controller, promise });
+    this.store(workflow, workflow.execution?.ownerNodeId !== undefined);
+    this.activate(workflow, modelRuntime, parentSignal);
     return cloneWorkflow(workflow);
+  }
+
+  private activate(workflow: SubagentWorkflow, modelRuntime: ModelRuntime, parentSignal?: AbortSignal): void {
+    const { parentSessionId, id } = workflow;
+    const key = this.key(parentSessionId, id);
+    const controller = new AbortController();
+    const abort = () => {
+      void this.cancel(parentSessionId, id, 'Workflow cancelled with its caller Pi run.', true).catch(() => undefined);
+    };
+    const promise = Promise.resolve().then(() => this.execute(workflow, modelRuntime, controller.signal))
+      .finally(() => {
+        parentSignal?.removeEventListener('abort', abort);
+        this.active.delete(key);
+        this.host.settled(workflow);
+      });
+    this.active.set(key, { controller, promise });
+    if (parentSignal?.aborted) abort();
+    else parentSignal?.addEventListener('abort', abort, { once: true });
   }
 
   async cancel(parentSessionId: string, workflowId: string, reason = 'Workflow cancelled by the parent orchestrator.', suppressNotification = false): Promise<SubagentWorkflow> {
@@ -458,7 +467,7 @@ export class SubagentWorkflowEngine {
     this.store(workflow);
     const runningIds = workflow.nodes.flatMap((node) => node.status === 'running' && node.runId ? [node.runId] : []);
     const settlement = await Promise.allSettled([
-      Promise.resolve().then(() => this.host.cancelRuns(parentSessionId, runningIds, reason)),
+      Promise.resolve().then(() => this.host.cancelRuns(workflow, runningIds, reason)),
       ...(active ? [active.promise] : []),
     ]);
     const failures = settlement.flatMap((result) => result.status === 'rejected' ? [result.reason] : []);
@@ -467,9 +476,10 @@ export class SubagentWorkflowEngine {
     return cloneWorkflow(this.requireWorkflow(parentSessionId, workflowId));
   }
 
-  async cancelParent(parentSessionId: string): Promise<void> {
-    const workflows = this.getWorkflows(parentSessionId).filter((workflow) => workflow.status === 'running');
-    const outcomes = await Promise.allSettled(workflows.map((workflow) => this.cancel(parentSessionId, workflow.id, 'Workflow cancelled with its parent Pi session.', true)));
+  async cancelParent(parentSessionId: string, matches?: (workflow: SubagentWorkflow) => boolean): Promise<void> {
+    const active = [...(this.workflowsByParent.get(parentSessionId)?.values() ?? [])].filter((workflow) =>
+      this.active.has(this.key(parentSessionId, workflow.id)) && (!matches || matches(workflow)));
+    const outcomes = await Promise.allSettled(active.map((workflow) => this.cancel(parentSessionId, workflow.id, 'Workflow cancelled with its owner.', true)));
     const failures = outcomes.flatMap((outcome) => outcome.status === 'rejected' ? [outcome.reason] : []);
     if (failures.length) throw new AggregateError(failures, 'Workflow cancellation cleanup failed.');
   }
@@ -484,7 +494,14 @@ export class SubagentWorkflowEngine {
     const persistedLatest = new Map<string, SubagentWorkflow>();
     for (const candidate of candidates) {
       if (!candidate || candidate.parentSessionId !== parentSessionId || !candidate.id || !Array.isArray(candidate.nodes) || candidate.nodes.length === 0) continue;
+      if (candidate.execution !== undefined && !subagentWorkflowExecutionBindingSchema.safeParse(candidate.execution).success) continue;
+      if (candidate.execution?.ownerNodeId !== undefined && candidate.id !== deterministicWorkflowId(
+        `${parentSessionId}\0${candidate.execution.teamId}\0${candidate.execution.ownerNodeId}`, candidate.parentToolCallId,
+      )) continue;
       const previous = persistedLatest.get(candidate.id);
+      if (previous && (previous.execution?.ownerNodeId !== undefined || candidate.execution?.ownerNodeId !== undefined)
+        && (previous.execution?.teamId !== candidate.execution?.teamId || previous.execution?.rootNodeId !== candidate.execution?.rootNodeId
+          || previous.execution?.ownerNodeId !== candidate.execution?.ownerNodeId)) continue;
       if (!previous || candidate.updatedAt >= previous.updatedAt) persistedLatest.set(candidate.id, candidate);
     }
     const latest = new Map<string, SubagentWorkflow>();
@@ -495,7 +512,6 @@ export class SubagentWorkflowEngine {
           id: node.request.id,
           task: node.request.task,
           ...(node.request.agent ? { agent: node.request.agent } : {}),
-          ...(node.request.role ? { role: node.request.role } : {}),
           ...(node.request.permissionLevel === undefined ? {} : { permission: node.request.permissionLevel }),
           ...(node.request.model ? { model: node.request.model } : {}),
           ...(node.request.thinkingLevel ? { thinkingLevel: node.request.thinkingLevel } : {}),
@@ -538,7 +554,6 @@ export class SubagentWorkflowEngine {
         const runIdentity = node.runId ? this.host.runIdentity(parentSessionId, node.runId) : undefined;
         const identity = runIdentity ?? ensureSubagentIdentity({
           id: node.id,
-          role: node.request.role ?? node.id,
           task: node.request.task,
           handle: node.handle,
           displayName: node.displayName,
@@ -859,11 +874,10 @@ export class SubagentWorkflowEngine {
     if (workflow.notification === 'never' || this.notificationsSuppressed(workflow.parentSessionId, workflow.id)) return;
     const runIds = workflow.nodes.flatMap((node) => node.runId ? [node.runId] : []);
     await Promise.resolve().then(() => this.host.notify(
-      workflow.parentSessionId,
+      workflow,
       workflow.notification,
       `Subagent workflow ${workflow.id} settled as ${workflow.status}. ${workflow.nodes.filter((node) => node.status === 'completed').length}/${workflow.nodes.length} nodes completed. Retrieve retained output with agent_workflow action=results workflowId=${workflow.id}; notification text is only a preview.${workflowResultsText(workflow)}`,
       runIds,
-      workflow.id,
     )).catch((error: unknown) => {
       (workflow.notificationDeliveryErrors ??= []).push({ phase: 'workflow-notification', error: error instanceof Error ? error.message : String(error), timestamp: Date.now() });
       workflow.updatedAt = Date.now();
@@ -878,14 +892,15 @@ export class SubagentWorkflowEngine {
     };
   }
 
-  private store(workflow: SubagentWorkflow): void {
+  private store(workflow: SubagentWorkflow, persistRequired = false): void {
+    if (persistRequired) this.host.persist(cloneWorkflow(workflow));
     let workflows = this.workflowsByParent.get(workflow.parentSessionId);
     if (!workflows) {
       workflows = new Map();
       this.workflowsByParent.set(workflow.parentSessionId, workflows);
     }
     workflows.set(workflow.id, workflow);
-    try { this.host.persist(cloneWorkflow(workflow)); } catch { /* Parent disposal may win the persistence race. */ }
+    if (!persistRequired) try { this.host.persist(cloneWorkflow(workflow)); } catch { /* Parent disposal may win the persistence race. */ }
     try { this.host.changed(workflowView(workflow)); } catch { /* A later state hydration remains authoritative. */ }
   }
 

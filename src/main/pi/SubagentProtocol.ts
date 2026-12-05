@@ -11,7 +11,9 @@ import type {
   SubagentSkillMode,
   ThinkingLevel,
 } from '../../shared/contracts/ipc';
-import type { AgentWorkspaceRequest } from '../../shared/contracts/multiAgent';
+import { childToolNames, legacyChildToolNames, type AgentWorkspaceRequest, type ChildToolName } from '../../shared/contracts/multiAgent';
+
+export { childToolNames, type ChildToolName };
 
 export const DEFAULT_RUNNING_CONCURRENCY = 256;
 export const DEFAULT_TIMEOUT_SECONDS = 0;
@@ -19,13 +21,11 @@ export const DEFAULT_MAILBOX_TTL_SECONDS = 5 * 60;
 
 export const permissions = ['read-only', 'edit', 'full-access'] as const;
 export const thinkingLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
-export const childToolNames = ['read', 'grep', 'find', 'ls', 'pdf_read', 'write', 'edit', 'pdf_fill', 'pdf_create', 'bash', 'generate_image'] as const;
 export const skillModes = ['all', 'selected', 'none'] as const;
 export const notificationModes = ['never', 'next-turn', 'immediate'] as const;
 export const childTerminalStatuses = new Set(['completed', 'error', 'cancelled', 'timed-out', 'budget-exceeded', 'skipped', 'interrupted'] as const);
 
 export type ParentModel = NonNullable<AgentSession['model']>;
-export type ChildToolName = typeof childToolNames[number];
 export type ModelSelection = { provider: string; id: string };
 
 export interface RoutingPolicy {
@@ -33,10 +33,9 @@ export interface RoutingPolicy {
   maxAttempts: number;
 }
 
-export interface RequestedTask {
+interface RequestedTask {
   task: string;
   agent?: string;
-  role?: SubagentRole;
   permissionLevel: PermissionLevel;
   model?: ModelSelection;
   thinkingLevel?: ThinkingLevel;
@@ -52,6 +51,10 @@ export interface RequestedTask {
   budget?: SubagentBudget;
   routing: RoutingPolicy;
   workspace?: AgentWorkspaceRequest;
+}
+
+export interface ArchivedTaskRequest extends RequestedTask {
+  role?: SubagentRole;
 }
 
 interface InheritedTaskRequest extends Omit<RequestedTask, 'permissionLevel'> {
@@ -103,7 +106,6 @@ const routingSchema = Type.Object({
 
 export const taskOptions = {
   agent: Type.Optional(Type.String({ minLength: 1, maxLength: 100, description: 'Exact reusable agent selector from subagent_catalog. Omit for an unopinionated direct child.' })),
-  role: Type.Optional(Type.String({ minLength: 1, maxLength: 80, pattern: '^[^\\u0000-\\u001F\\u007F]+$', description: 'Arbitrary delegated role label. Fate applies no built-in role policy or scenario behavior.' })),
   permission: Type.Optional(stringEnum(permissions, 'Child authority. Omission inherits the caller; explicit authority can only narrow it.')),
   model: Type.Optional(modelSelectionSchema),
   thinkingLevel: Type.Optional(stringEnum(thinkingLevels, 'Independent reasoning effort. Non-reasoning models use off.')),
@@ -206,7 +208,7 @@ function normalizeBudget(value: unknown): SubagentBudget | undefined | null {
   return Object.keys(budget).length ? budget : undefined;
 }
 
-function normalizeTask(candidate: Record<string, unknown>, managed: boolean): InheritedTaskRequest | null {
+function normalizeTask(candidate: Record<string, unknown>, managed: boolean, toolNames: readonly ChildToolName[]): InheritedTaskRequest | null {
   const task = candidate.task;
   if (typeof task !== 'string' || !task.trim()) return null;
   const timeoutMs = normalizeDurationMs(candidate.timeoutSeconds, DEFAULT_TIMEOUT_SECONDS);
@@ -216,8 +218,6 @@ function normalizeTask(candidate: Record<string, unknown>, managed: boolean): In
 
   const agent = typeof candidate.agent === 'string' && candidate.agent.trim() && candidate.agent.length <= 100 ? candidate.agent.trim() : undefined;
   if (candidate.agent !== undefined && !agent) return null;
-  const role = typeof candidate.role === 'string' && candidate.role.trim() && candidate.role.length <= 80 && !/[\u0000-\u001f\u007f]/u.test(candidate.role) ? candidate.role.trim() : undefined;
-  if (candidate.role !== undefined && !role) return null;
   const instructions = typeof candidate.instructions === 'string' && candidate.instructions.trim() ? candidate.instructions.trim() : undefined;
   if (candidate.instructions !== undefined && !instructions) return null;
   const permissionLevel = normalizePermission(candidate.permission);
@@ -230,7 +230,8 @@ function normalizeTask(candidate: Record<string, unknown>, managed: boolean): In
   let tools: ChildToolName[] | undefined;
   if (candidate.tools !== undefined) {
     if (!Array.isArray(candidate.tools)) return null;
-    tools = [...new Set(candidate.tools.flatMap((tool): ChildToolName[] => typeof tool === 'string' && (childToolNames as readonly string[]).includes(tool) ? [tool as ChildToolName] : []))];
+    const available = new Set<string>(toolNames);
+    tools = [...new Set(candidate.tools.filter((tool): tool is ChildToolName => typeof tool === 'string' && available.has(tool)))];
     if (tools.length !== candidate.tools.length) return null;
   }
 
@@ -290,7 +291,6 @@ function normalizeTask(candidate: Record<string, unknown>, managed: boolean): In
   return {
     task: task.trim(),
     ...(agent ? { agent } : {}),
-    ...(role ? { role } : {}),
     ...(permissionLevel === undefined ? {} : { permissionLevel }),
     ...(model ? { model } : {}),
     ...(thinkingLevel ? { thinkingLevel } : {}),
@@ -309,17 +309,23 @@ function normalizeTask(candidate: Record<string, unknown>, managed: boolean): In
   };
 }
 
-export function normalizeLaunchRequests(value: unknown, managed: boolean): RequestedTask[] | null {
+function normalizeArchivedTask(candidate: Record<string, unknown>, managed: boolean): ArchivedTaskRequest | null {
+  const request = normalizeTask(candidate, managed, legacyChildToolNames);
+  if (!request) return null;
+  const role = typeof candidate.role === 'string' && candidate.role.trim() && candidate.role.length <= 80 && !/[\u0000-\u001f\u007f]/u.test(candidate.role) ? candidate.role.trim() : undefined;
+  if (candidate.role !== undefined && !role) return null;
+  return { ...request, permissionLevel: request.permissionLevel ?? 'read-only', ...(role ? { role } : {}) };
+}
+
+export function normalizeArchivedLaunchRequests(value: unknown, managed: boolean): ArchivedTaskRequest[] | null {
   if (!value || typeof value !== 'object') return null;
   const input = value as Record<string, unknown>;
   const hasSingle = typeof input.task === 'string' && input.task.trim().length > 0;
   const hasParallel = Array.isArray(input.tasks) && input.tasks.length > 0;
   if (hasSingle === hasParallel) return null;
   const raw = hasSingle ? [{ ...input, task: input.task }] : input.tasks as unknown[];
-  const requests = raw.flatMap((item) => item && typeof item === 'object' && !Array.isArray(item) ? [normalizeTask(item as Record<string, unknown>, managed)] : [null]);
-  return requests.length && requests.every((item): item is InheritedTaskRequest => item !== null)
-    ? requests.map((request) => ({ ...request, permissionLevel: request.permissionLevel ?? 'read-only' }))
-    : null;
+  const requests = raw.map((item) => item && typeof item === 'object' && !Array.isArray(item) ? normalizeArchivedTask(item as Record<string, unknown>, managed) : null);
+  return requests.length && requests.every((item): item is ArchivedTaskRequest => item !== null) ? requests : null;
 }
 
 export function normalizeWorkflowStart(value: unknown): WorkflowStartRequest | null {
@@ -330,7 +336,8 @@ export function normalizeWorkflowStart(value: unknown): WorkflowStartRequest | n
   for (const raw of input.nodes) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const candidate = raw as Record<string, unknown>;
-    const request = normalizeTask(candidate, false);
+    if ('role' in candidate) return null;
+    const request = normalizeTask(candidate, false, childToolNames);
     const id = typeof candidate.id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(candidate.id) && candidate.id.length <= 80 ? candidate.id : undefined;
     const dependsOn = candidate.dependsOn === undefined
       ? []

@@ -8,6 +8,8 @@ import type {
 } from '../../../shared/contracts/ipc';
 import type { AgentTeam, AgentTeamTimelineEvent } from '../../../shared/contracts/multiAgent';
 import type { AffectedPath, ToolProvenance } from '../../../shared/contracts/provenance';
+import { childAgentDisplayName } from '../../lib/childAgentIdentity';
+import { permissionLabels } from '../../lib/permissionLabels';
 
 export const FLIGHT_RECORDER_LIMIT = 256;
 const ROOT_SOURCE_LIMIT = 256;
@@ -52,7 +54,7 @@ export function selectActivityPulse(input: PulseInput): ActivityPulseState {
   const runningWorkflowNodes = input.workflows.reduce((count, workflow) => count + workflow.nodes.filter((node) => node.status === 'running').length, 0);
   const queuedWorkflowNodes = input.workflows.reduce((count, workflow) => count + workflow.nodes.filter((node) => node.status === 'pending').length, 0);
   const teamTurns = input.teams.reduce((count, team) => count + team.activeTurns, 0);
-  const teamWriter = input.teams.some((team) => team.activeTurns > 0 && team.writerNodeId);
+  const leaseTeam = input.teams.find((team) => team.activeTurns > 0 && team.writerNodeId);
   const waitingTeamTasks = input.teams.reduce((count, team) => count + team.tasks.filter((task) => task.status === 'waiting-for-children').length, 0);
   const queuedTeamTasks = input.teams.reduce((count, team) => count + team.tasks.filter((task) => task.status === 'queued').length, 0);
   const queueCount = (runtime.queue?.steering ?? 0) + (runtime.queue?.followUp ?? 0);
@@ -77,12 +79,14 @@ export function selectActivityPulse(input: PulseInput): ActivityPulseState {
   const editingTool = runningTools.find((tool) => tool.name === 'edit' || tool.name === 'write');
   const editedPath = editingTool?.provenance?.affectedPaths.find((reference) => reference.operation === 'edit' || reference.operation === 'write')?.path;
   if (editingTool) return { label: editedPath ? `Editing ${editedPath}` : 'Editing', tone: 'active', evidence, context };
-  const writerNode = input.teams.flatMap((team) => team.nodes).find((node) => input.teams.some((team) => team.writerNodeId === node.id));
-  if (teamWriter) return { label: writerNode ? `${writerNode.displayName} is writing` : 'Writer active', tone: 'active', evidence, context };
+  if (leaseTeam) {
+    const holder = leaseTeam.nodes.find((node) => node.id === leaseTeam.writerNodeId);
+    return { label: holder ? `Write lease held by ${holder.displayName}` : 'Write lease active', tone: 'active', evidence, context };
+  }
   if (runtime.streaming || runtime.activeSessionRunning || runningTools.length > 0) return { label: 'Thinking', tone: 'active', evidence, context };
   if (activeAgents > 0) return { label: 'Agents running', tone: 'active', evidence, context };
   if (blockedAgents.length > 0 || waitingTeamTasks > 0) {
-    const blockedActor = blockedAgents[0]?.displayName ?? blockedAgents[0]?.handle ?? blockedAgents[0]?.role;
+    const blockedActor = blockedAgents[0] ? childAgentDisplayName(blockedAgents[0]) : undefined;
     const waitingTask = input.teams.flatMap((team) => team.tasks.map((task) => ({ team, task }))).find(({ task }) => task.status === 'waiting-for-children');
     const waitingNode = waitingTask?.team.nodes.find((node) => node.id === waitingTask.task.assigneeNodeId);
     const actor = blockedActor ?? waitingNode?.displayName;
@@ -186,14 +190,15 @@ function legacyRecorderRows(sources: RecorderSources): { rows: FlightRecorderRow
   const rows: FlightRecorderRow[] = [];
   let sourceIndex = 0;
   for (const run of runs) {
+    const name = childAgentDisplayName(run);
     rows.push({
       id: `legacy:run:${run.id}`, source: 'legacy', sourceRank: 1, sourceIndex: sourceIndex++, timestamp: run.createdAt,
-      kind: 'run', title: run.displayName ?? run.handle ?? run.role, detail: `Historical agent ${run.status}`, target: { kind: 'agent', runId: run.id },
+      kind: 'run', title: name, detail: `Historical agent ${run.status} · ${permissionLabels[run.permissionLevel]}`, target: { kind: 'agent', runId: run.id },
     });
     for (const message of run.messages) {
       rows.push({
         id: `legacy:${run.id}:message:${message.id}`, source: 'legacy', sourceRank: 1, sourceIndex: sourceIndex++, timestamp: message.timestamp,
-        kind: message.error ? 'error' : 'message', title: message.error ? 'Agent message failed' : 'Agent message', detail: run.displayName ?? run.handle ?? run.role,
+        kind: message.error ? 'error' : 'message', title: message.error ? 'Agent message failed' : 'Agent message', detail: name,
         target: { kind: 'agent', runId: run.id },
       });
     }

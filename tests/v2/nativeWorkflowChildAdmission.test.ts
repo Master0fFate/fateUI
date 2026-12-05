@@ -31,7 +31,7 @@ describe('actual SDK child and retained capability host admission', () => {
     const tool: ToolDefinition = { name: 'held_effect', label: 'Held effect', description: 'Synthetic existing in-flight work', parameters: Type.Object({}), execute: async () => { entered = true; await gate.promise; return { content: [{ type: 'text', text: 'Original operation settled' }], details: {} }; } };
     let session: AgentSession | undefined;
     try {
-      session = await createSdkChildSession({ projectPath: root, agentDir: path.join(root, 'agent'), serverProfile: true, approvedSkills: [], modelRuntime: models, model: models.getModel('faux', 'faux-1')!, thinkingLevel: 'off', permissionLevel: 'read-only', role: 'test', agentName: 'direct', profileSystemPrompt: '', toolNames: ['read', 'generate_image'], skillMode: 'none', selectedSkills: [], collaborationTools: [tool], assertExecutionAdmission: assertAdmission });
+      session = await createSdkChildSession({ projectPath: root, agentDir: path.join(root, 'agent'), serverProfile: true, approvedSkills: [], modelRuntime: models, model: models.getModel('faux', 'faux-1')!, thinkingLevel: 'off', permissionLevel: 'read-only', agentName: 'direct', profileSystemPrompt: '', toolNames: ['read', 'generate_image'], skillMode: 'none', selectedSkills: [], collaborationTools: [tool], assertExecutionAdmission: assertAdmission });
       const retainedRead = session.getToolDefinition('read')!;
       const retainedImage = session.getToolDefinition('generate_image')!;
       const prompt = session.prompt('Run the held effect').catch(() => {});

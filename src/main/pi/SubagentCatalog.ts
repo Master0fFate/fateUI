@@ -1,5 +1,5 @@
 import type { AgentSession, ModelRuntime } from '@earendil-works/pi-coding-agent';
-import type { ModelInfo, SubagentAgentSource, SubagentRole } from '../../shared/contracts/ipc';
+import type { ModelInfo, SubagentAgentSource } from '../../shared/contracts/ipc';
 import { discoverSubagentProfiles } from './SubagentProfiles';
 import { catalogSubagentSkills } from './SubagentSkills';
 import {
@@ -21,7 +21,6 @@ export interface CatalogDetails {
     name: string;
     description: string;
     source: SubagentAgentSource;
-    role?: SubagentRole;
     tools?: string[];
     modelReference?: string;
   }>;
@@ -45,12 +44,12 @@ export async function buildSubagentCatalog(
   disabledModels: readonly string[] = [],
   agentDir?: string,
 ) {
-  const [available, profiles, skillCatalog] = await Promise.all([
-    modelRuntime.getAvailable(),
-    discoverSubagentProfiles(projectPath, agentDir),
-    catalogSubagentSkills(session),
-  ]);
   const section = params.section ?? 'all';
+  const [available, profiles, skillCatalog] = await Promise.all([
+    section === 'all' || section === 'models' ? modelRuntime.getAvailable() : [],
+    section === 'all' || section === 'agents' ? discoverSubagentProfiles(projectPath, agentDir) : [],
+    section === 'all' || section === 'skills' ? catalogSubagentSkills(session) : [],
+  ]);
   const query = params.query?.trim().toLocaleLowerCase() ?? '';
   const limit = Math.max(1, Math.round(params.limit ?? 200));
   const provider = params.provider?.trim();
@@ -71,7 +70,6 @@ export async function buildSubagentCatalog(
     name: profile.name,
     description: profile.description,
     source: profile.source,
-    ...(profile.role ? { role: profile.role } : {}),
     ...(profile.tools ? { tools: profile.tools } : {}),
     ...(profile.modelReference ? { modelReference: profile.modelReference } : {}),
   })) : [];
@@ -83,11 +81,11 @@ export async function buildSubagentCatalog(
     const pricing = selected.cost.input || selected.cost.output ? ` · $/1M in:${selected.cost.input} out:${selected.cost.output}` : '';
     return `- ${model.provider}/${model.id} · ${model.name} · thinking:${modelThinkingLevels(selected as ParentModel).join(',')} · context:${model.contextWindow}${pricing}${current}`;
   });
-  const agentLines = agents.map((agent) => `- ${agent.selector} · ${agent.description}${agent.role ? ` · role:${agent.role}` : ''}${agent.modelReference ? ` · model:${agent.modelReference}` : ''}${agent.tools ? ` · tools:${agent.tools.join(',')}` : ''}`);
+  const agentLines = agents.map((agent) => `- ${agent.selector} · ${agent.description}${agent.modelReference ? ` · model:${agent.modelReference}` : ''}${agent.tools ? ` · tools:${agent.tools.join(',')}` : ''}`);
   const skillLines = skills.map((skill) => `- ${skill.name} · ${skill.description} · ${skill.scope}/${skill.source}${skill.disableModelInvocation ? ' · explicit-only' : ''}${skill.requiredTools.length ? ` · requires:${skill.requiredTools.join(',')}` : ''}`);
   const capabilities = [
     'One canonical agent system: spawn_agent and the Team lifecycle/workspace/message tools execute direct or recursive delegation; agent_workflow schedules an acyclic graph through the same Team executor. No separate executor or alternate tool contract is selected.',
-    'spawn_agent fields: task, optional teamId, name, role, agent, permission, exact model, thinkingLevel, exact tools, instructions, skills, skillMode, preloadSkills, contextTurns (1-5), and workspace {mode: shared|worktree, baseRef?, branch?}. It creates one direct child; it does not accept workflow routing, advisory clocks, budgets, notifications, or mailbox TTL fields.',
+    'spawn_agent fields: task, optional teamId, name, agent, permission, exact model, thinkingLevel, exact tools, instructions, skills, skillMode, preloadSkills, contextTurns (1-5), and workspace {mode: shared|worktree, baseRef?, branch?}. It creates one direct child; it does not accept workflow routing, advisory clocks, budgets, notifications, or mailbox TTL fields.',
     `agent_workflow-only controls: nodes add id, dependsOn, includeDependencyResults, dependencyFailure, routing.fallbackModels/routing.maxAttempts, advisory timeoutSeconds/idleTimeoutSeconds, advisory budget thresholds, opt-in mailboxTtlSeconds, and notifyParent; the graph adds maxConcurrency and an advisory budget. maxConcurrency defaults to ${DEFAULT_RUNNING_CONCURRENCY} when omitted and remains an upper bound subject to Team admission.`,
     'Routing and liveness: an omitted node model inherits the primary selection before exact opt-in fallbacks. Runtime, observable-Team-idle, turn, token, and cost thresholds only record inspector checkpoints; they never abort, retry, skip, or pause work. Cancellation stops routing retries.',
     `Capacity and transport: agents nest up to depth ${AGENT_TEAM_MAX_DEPTH}. There is no cap on agent count, parallel turns or messages per team, so spawn as many agents in parallel as the work needs. Each Team envelope is limited to 32 KiB UTF-8 and a workflow graph holds up to 256 nodes.`,
@@ -97,7 +95,7 @@ export async function buildSubagentCatalog(
     'Workspace policy: omitted workspace uses the live global preference; soft policy permits an explicit override and strict policy rejects incompatible admission. Shared inherits the direct caller checkout. Worktree starts from committed history and requires explicit agent_workspace review/checkpoint/integration/cleanup; uncommitted parent changes stay behind. Worktrees are not security sandboxes and cleanup retains the branch.',
     'Completion notifications: never sends nothing; next-turn queues model-visible parent context; immediate triggers a parent turn or queues it behind streaming. Liveness reports remain inspector telemetry and do not trigger turns.',
     'Skills and authority: all exposes discovered skills, selected exposes only named skills, and none disables them; preloadSkills controls selected body preloading. Descendant permission and tools can only narrow the caller, writer leases are per checkout, and explicit requested capabilities are refused rather than silently dropped.',
-    'Selection precedence: explicit model > agent profile model > inherited parent model. Explicit model constraints are binding; Fate does not infer replacements.',
+    'Selection precedence: explicit model > agent profile model > inherited parent model. Explicit model constraints are binding; Fate does not infer replacements. Child display names use the explicit name, selected profile name, or a short task summary.',
   ];
   const blocks = [
     ...(section === 'all' || section === 'models' ? [`Authenticated Pi models (${models.length}${matchingModels.length > models.length ? ` of ${matchingModels.length}` : ''})`, ...(modelLines.length ? modelLines : ['- none']), ''] : []),

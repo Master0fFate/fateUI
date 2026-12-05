@@ -36,8 +36,10 @@ describe('agent mentions', () => {
         { id: 'node-review', teamId: 'team-1', parentNodeId: 'root-node', path: '/root/reviewer', handle: 'team-reviewer', displayName: 'Team Reviewer', depth: 1, role: 'reviewer', agentName: 'direct', permissionLevel: 'read-only', enabledTools: [], model: run('x', 'x', 'completed').model, thinkingLevel: 'medium', status: 'active', childIds: [], unreadMessages: 0, writer: false, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 }, createdAt: 1, updatedAt: 2 },
       ], tasks: [{ id: 'task-1', teamId: 'team-1', assigneeNodeId: 'node-review', requesterNodeId: 'root-node', inputEnvelopeId: 'envelope-1', summary: 'Review authentication', status: 'running', createdAt: 1, startedAt: 1 }], envelopes: [], operationReceipts: [], timeline: [], createdAt: 1, updatedAt: 2,
     } satisfies AgentTeam;
-    const mentions = findLiveAgentMentions([run('archived', 'Archived', 'completed')], [team], [], null, 'review');
-    expect(mentions).toEqual([expect.objectContaining({ kind: 'team-node', handle: 'team-reviewer', active: true })]);
+    const legacy = { ...run('unnamed', '', 'running'), handle: undefined, displayName: undefined, role: 'legacy-specialist' };
+    const mentions = findLiveAgentMentions([run('archived', 'Archived', 'completed'), legacy], [team], [], null, 'review');
+    expect(mentions).toEqual([expect.objectContaining({ kind: 'team-node', handle: 'team-reviewer', active: true, permissionLevel: 'read-only' })]);
+    expect(findAgentMentions([legacy], 'legacy-specialist')).toEqual([]);
   });
 
   it('includes saved main sessions and excludes the active session', () => {

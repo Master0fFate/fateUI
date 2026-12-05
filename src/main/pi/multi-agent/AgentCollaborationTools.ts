@@ -19,8 +19,7 @@ const workspace = Type.Object({
 const spawnParameters = Type.Object({
   teamId,
   task: Type.String({ minLength: 1, maxLength: 200_000 }),
-  name: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
-  role: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+  name: Type.Optional(Type.String({ minLength: 1, maxLength: 64, description: 'Explicit child display name. Omit to use the selected agent profile name or a short task summary.' })),
   agent: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
   permission: Type.Optional(enumString(permissions, 'Omission inherits the caller authority; an explicit permission can only narrow it.')),
   model: Type.Optional(modelSelectionSchema),
@@ -169,11 +168,13 @@ export function createAgentCollaborationTools(
         stateOnly: Type.Optional(Type.Boolean({ default: false, description: 'Ignore mailbox-only activity while watched children remain busy.' })),
       }, { additionalProperties: false }), executionMode: 'sequential',
       execute: async (_toolCallId, params, signal, _onUpdate, ctx) => {
-        const result = await coordinator.wait(caller(ctx.sessionManager.getSessionId(), params.teamId), params.targets, (params.timeoutSeconds ?? 30) * 1_000, signal, params.stateOnly === true);
         const ownerId = caller(ctx.sessionManager.getSessionId(), params.teamId);
+        const targets = coordinator.resolveWaitTargets(ownerId, params.targets);
+        const result = await coordinator.wait(ownerId, [...targets.values()], (params.timeoutSeconds ?? 30) * 1_000, signal, params.stateOnly === true);
         const results = result.changed.flatMap((item) => {
-          if (item.reason === 'deleted') return [];
-          const latest = coordinator.latestResult(ownerId, item.path);
+          const nodeId = targets.get(item.path);
+          if (!nodeId || item.reason === 'deleted') return [];
+          const latest = coordinator.retainedWaitResult(ownerId, nodeId);
           return latest ? [{ path: item.path, ...latest }] : [];
         });
         const changed = result.changed.map((item) => `- ${item.path}: ${item.reason}`).join('\n');

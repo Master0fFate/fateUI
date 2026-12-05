@@ -18,6 +18,20 @@ const WORKFLOW_SNAPSHOT_CUSTOM_TYPE = 'fate-subagent-workflow';
 const TASK_SETTLEMENT_POLL_MS = 5 * 60_000;
 
 type ParentContext = { projectPath: string; session: AgentSession; agentStrategy?: 'auto' | 'off' | 'read-only'; hyp3rc0d3?: boolean };
+export type AgentWorkflowChildIdentity = { rootSessionId: string; teamId: string; ownerNodeId: string };
+export type AgentWorkflowChildOwner = AgentWorkflowChildIdentity & { cwd: string };
+
+type ChildToolScope = { owner: AgentWorkflowChildOwner; resolveCaller: () => AgentSession | null };
+
+function childOwner(workflow: SubagentWorkflow): AgentWorkflowChildIdentity | undefined {
+  const execution = workflow.execution;
+  if (execution?.ownerNodeId === undefined) return undefined;
+  return { rootSessionId: workflow.parentSessionId, teamId: execution.teamId, ownerNodeId: execution.ownerNodeId };
+}
+
+function ownedBy(workflow: SubagentWorkflow, owner: AgentWorkflowChildIdentity): boolean {
+  return workflow.parentSessionId === owner.rootSessionId && workflow.execution?.teamId === owner.teamId && workflow.execution.ownerNodeId === owner.ownerNodeId;
+}
 
 type WorkflowToolDetails = {
   kind: 'fate-subagent-workflow';
@@ -38,6 +52,7 @@ interface WorkflowInput {
 
 export interface AgentWorkflowCoordinatorHost {
   resolveParent(parentSessionId: string): ParentContext | null;
+  assertExecutionAdmission?(parentSessionId: string): void;
   emit(parentSessionId: string, event: PiEvent): void;
   persist(parentSessionId: string, workflow: SubagentWorkflow): void;
   notifyParent?(
@@ -48,6 +63,8 @@ export interface AgentWorkflowCoordinatorHost {
     workflowId?: string,
     livenessReport?: SubagentParentLivenessReport,
   ): Promise<void>;
+  notifyChild?(owner: AgentWorkflowChildIdentity, mode: SubagentNotification, text: string, runIds: string[], workflowId: string): Promise<void>;
+  childSettled?(owner: AgentWorkflowChildIdentity): void;
   settled?(parentSessionId: string): void;
 }
 
@@ -119,6 +136,7 @@ export class AgentWorkflowCoordinator {
   /** Logical workflow run id -> currently executing Team node id. */
   private readonly activeTeamNodeByRun = new Map<string, string>();
   private readonly livenessTimers = new Map<string, CancelableTimer[]>();
+  private readonly attemptCancellations = new WeakMap<SubagentWorkflow, Map<string, Promise<void>>>();
 
   constructor(
     private readonly teams: AgentTeamCoordinator,
@@ -129,24 +147,16 @@ export class AgentWorkflowCoordinator {
       ...(nativeWorkflowSchedulerFactory ? { createScheduler: async (workflow: SubagentWorkflow, models: ModelRuntime) => {
         const parent = this.host.resolveParent(workflow.parentSessionId);
         if (!parent) throw new Error('Native workflow owner is unavailable. No legacy fallback was used.');
+        this.host.assertExecutionAdmission?.(workflow.parentSessionId);
         return nativeWorkflowSchedulerFactory({ id: workflow.id, parentSessionId: workflow.parentSessionId, cwd: parent.projectPath, models });
       } } : {}),
       launchNode: (workflow, node, request, modelRuntime, signal) => this.launchNode(workflow, node, request, modelRuntime, signal),
-      cancelRuns: async (parentSessionId, runIds, reason) => {
-        const teams = this.teams.getTeams(parentSessionId);
+      cancelRuns: async (workflow, runIds, reason) => {
         const outcomes = await Promise.allSettled(runIds.map(async (runId) => {
-          const activeNodeId = this.activeTeamNodeByRun.get(runId) ?? runId;
-          const team = teams.find((candidate) => candidate.nodes.some((node) => node.id === activeNodeId));
-          const root = team?.rootNodeId ?? this.teams.rootNodeId(parentSessionId);
-          const target = team?.nodes.find((node) => node.id === activeNodeId);
-          const subtree = target ? team!.nodes.filter((node) => node.id === target.id || node.path.startsWith(`${target.path}/`)).map((node) => node.id) : [activeNodeId];
-          const failures: unknown[] = [];
-          try { await this.teams.interrupt(root, activeNodeId, reason); } catch (error) { failures.push(error); }
-          try { await this.teams.close(root, activeNodeId, true); } catch (error) { failures.push(error); }
-          const settlement = await Promise.allSettled(subtree.map((nodeId) => this.awaitNativePhysicalSettlement(root, nodeId)));
-          failures.push(...settlement.flatMap((result) => result.status === 'rejected' ? [result.reason] : []));
-          if (settlement.every((result) => result.status === 'fulfilled')) this.activeTeamNodeByRun.delete(runId);
-          if (failures.length) throw new AggregateError(failures, `Agent workflow child ${activeNodeId} cancellation cleanup failed.`);
+          const activeNodeId = this.activeTeamNodeByRun.get(runId);
+          if (!activeNodeId) return;
+          try { await this.cancelAttempt(workflow, activeNodeId, reason); }
+          finally { this.activeTeamNodeByRun.delete(runId); }
         }));
         const failures = outcomes.flatMap((outcome) => outcome.status === 'rejected' ? [outcome.reason] : []);
         if (failures.length) throw new AggregateError(failures, 'Agent workflow cancellation cleanup failed.');
@@ -159,59 +169,81 @@ export class AgentWorkflowCoordinator {
       },
       persist: (workflow) => this.host.persist(workflow.parentSessionId, workflow),
       changed: (workflow) => this.host.emit(workflow.parentSessionId, { type: 'subagent.workflow.updated', workflow, timestamp: workflow.updatedAt }),
-      notify: (parentSessionId, mode, text, runIds, workflowId) => this.host.notifyParent?.(parentSessionId, mode, text, runIds, workflowId) ?? Promise.resolve(),
+      notify: (workflow, mode, text, runIds) => this.notifyOwner(workflow, mode, text, runIds),
       liveness: (parentSessionId, workflowId, report) => this.host.emit(parentSessionId, { type: 'subagent.workflow.liveness', workflowId, report, timestamp: report.timing.detectedAt }),
-      settled: (parentSessionId) => this.host.settled?.(parentSessionId),
+      settled: (workflow) => {
+        for (const node of workflow.nodes) if (node.runId) this.activeTeamNodeByRun.delete(node.runId);
+        const owner = childOwner(workflow);
+        if (owner && !this.hasActiveChildWorkflow(owner)) this.host.childSettled?.(owner);
+        this.host.settled?.(workflow.parentSessionId);
+      },
     });
   }
 
   createTool(modelRuntime: ModelRuntime, captureWorkflowAdmission?: (sessionId: string) => ((workflowId: string) => void) | undefined): ToolDefinition {
+    return this.workflowTool(modelRuntime, undefined, captureWorkflowAdmission);
+  }
+
+  createChildTool(modelRuntime: ModelRuntime, owner: AgentWorkflowChildOwner, resolveCaller: () => AgentSession | null): ToolDefinition {
+    return this.workflowTool(modelRuntime, { owner: { ...owner }, resolveCaller });
+  }
+
+  private workflowTool(modelRuntime: ModelRuntime, child?: ChildToolScope, captureWorkflowAdmission?: (sessionId: string) => ((workflowId: string) => void) | undefined): ToolDefinition {
     return defineTool<typeof workflowParameters, WorkflowToolDetails>({
       name: 'agent_workflow',
       label: 'Agent workflow',
-      description: 'Run or manage a persisted dependency graph through Agent Teams. finalize checks root-wide readiness without a workflowId. list/status return summaries; results retrieves retained node output and errors as JSON, optionally selected by nodeIds and sliced with textOffset/textLength. Omitted textLength returns the full remainder.',
+      description: `Run or manage a persisted dependency graph through Agent Teams. finalize checks ${child ? 'your owned subtree' : 'root-wide readiness'} without a workflowId. list/status return summaries; results retrieves retained node output and errors as JSON, optionally selected by nodeIds and sliced with textOffset/textLength. Omitted textLength returns the full remainder.`,
       promptSnippet: 'Run and manage an Agent Team dependency graph',
       promptGuidelines: [
         'Node IDs and dependencies define the graph. includeDependencyResults is the only automatic result transfer and is opt-in per node.',
         'Requested permissions, models, thinking, tools, skills, instructions, routing attempts, and workspace are passed to Agent Team admission. Workspace and permission safety policies remain enforced; no arbitrary team-size ceiling is imposed.',
         'dependencyFailure controls whether a node skips or runs after a failed dependency. Fallback models are used only when explicitly configured. maxAttempts defaults to 1; explicitly requesting more attempts permits whole-task retries after confirmed failures, so edits and other effects may repeat.',
         'Use results with workflowId for full retained output; notifications are previews. result/error null means absent, while an empty string means present but empty. Offsets count UTF-16 characters. If context transfer is too large, request nodeIds and textLength slices.',
-        'agent_workflow defaults an omitted graph-level notifyParent to immediate in Hyp3rc0d3 mode; explicit never and next-turn are preserved.',
+        child
+          ? 'Your workflow runs use your direct child authority and checkout. Notifications return to you, never to the root session; finalize does not inspect siblings or the root.'
+          : 'agent_workflow defaults an omitted graph-level notifyParent to immediate in Hyp3rc0d3 mode; explicit never and next-turn are preserved.',
         'Budget thresholds are advisory telemetry. Native workflow tasks never replay after interruption; review retained child sessions and start a reviewed new graph. Legacy graphs require explicit resume.',
-        'After delegation, call finalize immediately before the root final report. Collect and synthesize all required results, wait for ready, and recheck after further work. Use bounded wait_agent with stateOnly:true, not tight status polling; yield progress only for a blocked writer. Delayed notifications warrant user updates only for material changes.',
+        'After delegation, call finalize immediately before your final report. Collect and synthesize all required results, wait for ready, and recheck after further work. Use bounded wait_agent with stateOnly:true, not tight status polling; yield progress only for a blocked writer. Delayed notifications warrant user updates only for material changes.',
       ],
       parameters: workflowParameters,
       executionMode: 'sequential',
       execute: async (toolCallId, params, signal, _onUpdate, ctx) => {
-        const parent = this.requireParent(ctx.sessionManager.getSessionId(), ctx.cwd);
+        const owner = child?.owner;
+        const parent = owner ? this.host.resolveParent(owner.rootSessionId) : this.requireParent(ctx.sessionManager.getSessionId(), ctx.cwd);
+        if (!parent || (owner && parent.session.sessionId !== owner.rootSessionId)) throw new Error('The owning Pi session is no longer active.');
+        const caller = child ? this.requireChildCaller(child, ctx.sessionManager, ctx.cwd) : parent.session;
+        const root = parent.session.sessionId;
         const input = params as WorkflowInput;
-        const deliver = (workflows: Parameters<SubagentWorkflowEngine['format']>[0]) => this.deliver(parent, workflows);
+        const matchOwner = owner ? (workflow: SubagentWorkflow) => ownedBy(workflow, owner) : undefined;
+        const deliver = (workflows: Parameters<SubagentWorkflowEngine['format']>[0]) => this.deliver(caller, workflows);
         if (input.action === 'start') {
           if (parent.agentStrategy === 'off') throw new Error('Goal agent strategy is off; complete this turn with the root agent.');
+          signal?.throwIfAborted();
+          this.host.assertExecutionAdmission?.(root);
           assertRepresentableWorkflowDurations((params as { nodes?: unknown }).nodes);
           const request = normalizeWorkflowStart(params);
           if (!request) throw new Error('Invalid workflow graph. Node IDs must be unique, dependencies must exist, and cycles are not allowed.');
           const start = {
             ...request,
-            notification: parent.hyp3rc0d3 === true && input.notifyParent === undefined ? 'immediate' as const : request.notification,
+            notification: !owner && parent.hyp3rc0d3 === true && input.notifyParent === undefined ? 'immediate' as const : request.notification,
           };
-          const execution = this.preflight(parent.session.sessionId, start.nodes, start.maxConcurrency);
-          const onWorkflowAdmitted = captureWorkflowAdmission?.(parent.session.sessionId);
-          const workflow = this.workflows.start(parent.session.sessionId, toolCallId, start, modelRuntime, signal, execution, onWorkflowAdmitted);
-          return deliver([this.workflows.getWorkflowSummary(parent.session.sessionId, workflow.id)]);
+          const execution = this.preflight(root, start.nodes, owner);
+          const onWorkflowAdmitted = owner ? undefined : captureWorkflowAdmission?.(root);
+          const workflow = this.workflows.start(root, toolCallId, start, modelRuntime, signal, execution, onWorkflowAdmitted);
+          return deliver([this.workflows.getWorkflowSummary(root, workflow.id)]);
         }
-        if (input.action === 'list') return deliver(this.workflows.getWorkflowSummaries(parent.session.sessionId));
+        if (input.action === 'list') return deliver(this.workflows.getWorkflowSummaries(root, matchOwner));
         if (input.action === 'finalize') {
-          const root = parent.session.sessionId;
-          const teams = this.teams.finalizationSnapshot(root);
-          const workflows = this.workflows.getWorkflowSummaries(root).map((workflow) => ({
+          const teams = owner ? this.teams.finalizationSnapshot(root, owner.ownerNodeId) : this.teams.finalizationSnapshot(root);
+          const workflows = this.workflows.getWorkflowSummaries(root, matchOwner).map((workflow) => ({
             workflowId: workflow.id,
+            ...(workflow.execution?.ownerNodeId === undefined ? {} : { ownerNodeId: workflow.execution.ownerNodeId }),
             status: workflow.status,
             error: workflow.error,
             notificationDeliveryErrors: workflow.notificationDeliveryErrors,
             nodes: workflow.nodes.map((node) => ({ nodeId: node.id, status: node.status, runId: node.runId, error: node.error, results: `agent_workflow action=results workflowId=${workflow.id} nodeIds=["${node.id}"]` })),
           }));
-          const schedulerActive = this.workflows.hasActive(root);
+          const schedulerActive = this.workflows.hasActive(root, matchOwner);
           const attention = teams.some((team) => team.needsAttention) || workflows.some((workflow) => workflow.status === 'paused' || workflow.nodes.some((node) => node.status === 'interrupted' || (node.status === 'pending' && workflow.status !== 'running')));
           const active = schedulerActive || teams.some((team) => team.active.length > 0) || workflows.some((workflow) => workflow.status === 'running' || workflow.nodes.some((node) => node.status === 'running' || node.status === 'pending'));
           const status = attention ? 'needs_attention' : teams.some((team) => team.blockedByCaller.length > 0) ? 'yield' : active ? 'wait' : 'ready';
@@ -226,22 +258,28 @@ export class AgentWorkflowCoordinator {
           return { content: [{ type: 'text' as const, text: JSON.stringify(snapshot) }], details: { kind: 'fate-subagent-workflow' as const, version: 1 as const, workflowIds: workflows.map((workflow) => workflow.workflowId), runIds: workflows.flatMap((workflow) => workflow.nodes.flatMap((node) => node.runId ? [node.runId] : [])) } };
         }
         if (!input.workflowId) throw new Error(`${input.action} requires workflowId.`);
-        if (input.action === 'status') return deliver([this.workflows.getWorkflowSummary(parent.session.sessionId, input.workflowId)]);
+        const mutating = input.action === 'cancel' || input.action === 'resume';
+        if (!this.workflows.hasWorkflow(root, input.workflowId, matchOwner ?? (mutating ? (candidate) => !childOwner(candidate) : undefined))) {
+          throw new Error(`Unknown agent workflow ${input.workflowId} for this caller.`);
+        }
+        if (input.action === 'status') return deliver([this.workflows.getWorkflowSummary(root, input.workflowId)]);
         if (input.action === 'results') {
-          const result = workflowResultsToolResult(this.workflows.results(parent.session.sessionId, input.workflowId, input.nodeIds, input.textOffset, input.textLength));
+          const result = workflowResultsToolResult(this.workflows.results(root, input.workflowId, input.nodeIds, input.textOffset, input.textLength));
           return result;
         }
         if (input.action === 'cancel') {
-          await this.workflows.cancel(parent.session.sessionId, input.workflowId, input.reason);
-          return deliver([this.workflows.getWorkflowSummary(parent.session.sessionId, input.workflowId)]);
+          await this.workflows.cancel(root, input.workflowId, input.reason);
+          return deliver([this.workflows.getWorkflowSummary(root, input.workflowId)]);
         }
         if (input.action === 'resume') {
           if (parent.agentStrategy === 'off') throw new Error('Goal agent strategy is off; recovered workflows cannot resume.');
-          const workflow = this.workflows.getWorkflow(parent.session.sessionId, input.workflowId);
-          if (!workflow) throw new Error(`Unknown agent workflow ${input.workflowId}.`);
-          const execution = this.preflight(parent.session.sessionId, workflow.nodes.map((node) => node.request), workflow.maxConcurrency, workflow.execution);
-          await this.workflows.resume(parent.session.sessionId, input.workflowId, modelRuntime, execution);
-          return deliver([this.workflows.getWorkflowSummary(parent.session.sessionId, input.workflowId)]);
+          signal?.throwIfAborted();
+          this.host.assertExecutionAdmission?.(root);
+          const workflow = this.workflows.getWorkflow(root, input.workflowId)!;
+          if (!workflow.execution) throw new Error('This saved workflow has no Team binding. History is still available; start a new graph after review.');
+          const execution = this.preflight(root, workflow.nodes.map((node) => node.request), owner, workflow.execution);
+          await this.workflows.resume(root, input.workflowId, modelRuntime, execution, owner ? signal : undefined);
+          return deliver([this.workflows.getWorkflowSummary(root, input.workflowId)]);
         }
         throw new Error('Unknown agent_workflow action.');
       },
@@ -266,6 +304,14 @@ export class AgentWorkflowCoordinator {
 
   hasActive(parentSessionId: string): boolean { return this.workflows.hasActive(parentSessionId); }
   hasAnyActive(): boolean { return this.workflows.hasAnyActive(); }
+
+  hasActiveChildWorkflow(owner: AgentWorkflowChildIdentity): boolean {
+    return this.workflows.hasActive(owner.rootSessionId, (workflow) => ownedBy(workflow, owner));
+  }
+
+  async cancelChildWorkflows(owner: AgentWorkflowChildIdentity): Promise<void> {
+    await this.workflows.cancelParent(owner.rootSessionId, (workflow) => ownedBy(workflow, owner));
+  }
 
   async cancelParent(parentSessionId: string): Promise<void> { await this.workflows.cancelParent(parentSessionId); }
 
@@ -299,20 +345,23 @@ export class AgentWorkflowCoordinator {
     this.workflows.restore(session.sessionId, candidates);
   }
 
-  private preflight(parentSessionId: string, nodes: readonly WorkflowNodeRequest[], _maxConcurrency: number, persisted?: SubagentWorkflowExecutionBinding): SubagentWorkflowExecutionBinding {
-    const availableTeams = this.teams.getTeams(parentSessionId);
-    const persistedTeam = persisted
-      ? availableTeams.find((candidate) => candidate.id === persisted.teamId && candidate.rootNodeId === persisted.rootNodeId)
-      : undefined;
-    if (persisted && !persistedTeam) throw new Error(`Agent workflow is bound to unavailable Team ${persisted.teamId}; select another workflow or restore that Team. It will not migrate to the currently selected Team.`);
-    const root = persisted?.rootNodeId ?? this.teams.rootNodeId(parentSessionId);
-    const inspected = this.teams.inspectNode(root, root);
-    const team = persistedTeam ?? this.teams.getTeams(parentSessionId).find((candidate) => candidate.id === inspected.teamId)!;
+  private preflight(parentSessionId: string, nodes: readonly WorkflowNodeRequest[], owner?: AgentWorkflowChildIdentity, persisted?: SubagentWorkflowExecutionBinding): SubagentWorkflowExecutionBinding {
+    const teamId = persisted?.teamId ?? owner?.teamId;
+    const boundTeam = teamId ? this.teams.getTeams(parentSessionId).find((candidate) => candidate.id === teamId) : undefined;
+    if (teamId && (!boundTeam || (persisted && boundTeam.rootNodeId !== persisted.rootNodeId))) {
+      throw new Error(`Agent workflow is bound to unavailable Team ${teamId}; select another workflow or restore that Team. It will not migrate to the currently selected Team.`);
+    }
+    const root = boundTeam?.rootNodeId ?? this.teams.rootNodeId(parentSessionId);
+    const caller = owner?.ownerNodeId ?? root;
+    const inspected = this.teams.inspectNode(caller, caller);
+    const team = boundTeam ?? this.teams.getTeams(parentSessionId).find((candidate) => candidate.id === inspected.teamId);
+    if (!team || inspected.teamId !== team.id || (persisted && persisted.ownerNodeId !== owner?.ownerNodeId)) throw new Error('The caller is not the bound Agent workflow owner.');
+    if (owner && inspected.node.depth >= team.limits.maxDepth) throw new Error(`Agent team ${team.id} maximum descendant depth is ${team.limits.maxDepth}.`);
     const oversizedTask = nodes.find((node) => Buffer.byteLength(node.task, 'utf8') > team.limits.maxMessageBytes);
     if (oversizedTask) {
       throw new Error(`Agent workflow node ${oversizedTask.id} requires a ${Buffer.byteLength(oversizedTask.task, 'utf8')}-byte input envelope, above the Team ${team.limits.maxMessageBytes}-byte limit. Nothing was started.`);
     }
-    return { kind: 'agent-team', teamId: team.id, rootNodeId: root };
+    return { kind: 'agent-team', teamId: team.id, rootNodeId: root, ...(owner ? { ownerNodeId: owner.ownerNodeId } : {}) };
   }
 
   private async launchNode(
@@ -324,14 +373,14 @@ export class AgentWorkflowCoordinator {
   ): Promise<{ runId: string; completion: Promise<SubagentWorkflowRun> }> {
     const execution = workflow.execution;
     if (!execution) throw new Error(`Agent workflow ${workflow.id} has no immutable Team binding.`);
-    const root = execution.rootNodeId;
+    const caller = execution.ownerNodeId ?? execution.rootNodeId;
     let first: TeamAttempt | undefined;
     let firstAttempt = 0;
     let lastAdmissionError: unknown;
     for (let attempt = 1; attempt <= request.routing.maxAttempts; attempt += 1) {
       if (signal.aborted) throw Object.assign(new Error(String(signal.reason || 'Workflow cancelled.')), { name: 'AbortError' });
       try {
-        first = await this.spawnAttempt(root, workflow, node, request, modelRuntime, signal, attempt);
+        first = await this.spawnAttempt(caller, workflow, node, request, modelRuntime, signal, attempt);
         firstAttempt = attempt;
         break;
       } catch (error) {
@@ -344,12 +393,12 @@ export class AgentWorkflowCoordinator {
     this.activeTeamNodeByRun.set(logicalRunId, first.nodeId);
     return {
       runId: logicalRunId,
-      completion: this.completeAttempts(root, logicalRunId, first, firstAttempt, workflow, node, request, modelRuntime, signal),
+      completion: this.completeAttempts(caller, logicalRunId, first, firstAttempt, workflow, node, request, modelRuntime, signal),
     };
   }
 
   private async completeAttempts(
-    root: string,
+    caller: string,
     logicalRunId: string,
     initial: TeamAttempt,
     initialAttempt: number,
@@ -367,22 +416,23 @@ export class AgentWorkflowCoordinator {
         this.activeTeamNodeByRun.set(logicalRunId, current.nodeId);
         const previousUsage = attempts.reduce((sum, previous) => addUsage(sum, previous.usage), emptyUsage());
         let settled: Attempt;
-        try { settled = await this.awaitAttempt(root, current, workflow, node, request, signal, attempt, previousUsage); }
+        try { settled = await this.awaitAttempt(caller, current, workflow, node, request, signal, attempt, previousUsage); }
         finally {
           // A logical Team 'interrupted' receipt or cancelled wait does not prove
           // its SDK prompt stopped. Native task evidence must retain the actual lease.
-          if (workflow.scheduler?.kind === 'native-pi-durable') await this.awaitNativePhysicalSettlement(root, current.nodeId);
+          if (signal.aborted) await this.cancelAttempt(workflow, current.nodeId, String(signal.reason || 'Workflow cancelled.'));
+          else if (workflow.scheduler?.kind === 'native-pi-durable') await this.awaitNativePhysicalSettlement(caller, current.nodeId);
         }
         attempts.push(settled);
-        if (settled.status !== 'completed' || request.mailboxTtlMs === 0) {
-          await this.teams.close(root, current.nodeId).catch(() => undefined);
+        if (!signal.aborted && (settled.status !== 'completed' || request.mailboxTtlMs === 0)) {
+          await this.teams.close(caller, current.nodeId).catch(() => undefined);
         }
         const mayRoute = settled.status === 'error' && !settled.resultTransportFailed && !settled.executionUnknown;
         if (!mayRoute || signal.aborted || attempt >= request.routing.maxAttempts) break;
         let next: TeamAttempt | undefined;
         for (let nextAttempt = attempt + 1; nextAttempt <= request.routing.maxAttempts; nextAttempt += 1) {
           try {
-            next = await this.spawnAttempt(root, workflow, node, request, modelRuntime, signal, nextAttempt);
+            next = await this.spawnAttempt(caller, workflow, node, request, modelRuntime, signal, nextAttempt);
             attempt = nextAttempt - 1;
             break;
           } catch (error) {
@@ -408,7 +458,6 @@ export class AgentWorkflowCoordinator {
         parentSessionId: workflow.parentSessionId,
         parentToolCallId: workflow.parentToolCallId,
         task: node.request.task,
-        role: request.role ?? 'agent',
         ...(node.handle ? { handle: node.handle } : {}),
         ...(node.displayName ? { displayName: node.displayName } : {}),
         agentName: request.agent ?? 'direct',
@@ -450,12 +499,11 @@ export class AgentWorkflowCoordinator {
       if (request.notification !== 'never' && !this.workflows.notificationsSuppressed(workflow.parentSessionId, workflow.id)) {
         const output = final.result ?? error ?? '(no text output)';
         const preview = output.length > 6_000 ? `${output.slice(0, 6_000)}\n[preview; ${output.length - 6_000} more characters]` : output;
-        await Promise.resolve().then(() => this.host.notifyParent?.(
-          workflow.parentSessionId,
+        await Promise.resolve().then(() => this.notifyOwner(
+          workflow,
           request.notification,
           `Agent workflow node ${node.displayName ?? node.id} settled as ${run.status}. Retrieve retained output with agent_workflow action=results workflowId=${workflow.id} nodeIds=["${node.id}"]; notification text is only a preview.\n${preview}`,
           [run.id],
-          workflow.id,
         )).catch((error: unknown) => {
           notificationDeliveryErrors.push({ nodeId: node.id, phase: 'node-notification', error: error instanceof Error ? error.message : String(error), timestamp: Date.now() });
         });
@@ -468,9 +516,32 @@ export class AgentWorkflowCoordinator {
     }
   }
 
-  private async awaitNativePhysicalSettlement(root: string, nodeId: string): Promise<void> {
+  private cancelAttempt(workflow: SubagentWorkflow, nodeId: string, reason: string): Promise<void> {
+    let attempts = this.attemptCancellations.get(workflow);
+    if (!attempts) this.attemptCancellations.set(workflow, attempts = new Map());
+    const existing = attempts.get(nodeId);
+    if (existing) return existing;
+    const execution = workflow.execution;
+    if (!execution) return Promise.reject(new Error(`Agent workflow ${workflow.id} has no immutable Team binding.`));
+    const caller = execution.ownerNodeId ?? execution.rootNodeId;
+    const cleanup = Promise.resolve().then(async () => {
+      const team = this.teams.getTeams(workflow.parentSessionId).find((candidate) => candidate.id === execution.teamId);
+      const target = team?.nodes.find((node) => node.id === nodeId);
+      const subtree = target && team ? team.nodes.filter((node) => node.id === target.id || node.path.startsWith(`${target.path}/`)).map((node) => node.id) : [nodeId];
+      const failures: unknown[] = [];
+      try { await this.teams.interrupt(caller, nodeId, reason); } catch (error) { failures.push(error); }
+      try { await this.teams.close(caller, nodeId, true); } catch (error) { failures.push(error); }
+      const settled = await Promise.allSettled(subtree.map((id) => this.awaitNativePhysicalSettlement(caller, id)));
+      failures.push(...settled.flatMap((result) => result.status === 'rejected' ? [result.reason] : []));
+      if (failures.length) throw new AggregateError(failures, `Agent workflow child ${nodeId} cancellation cleanup failed.`);
+    });
+    attempts.set(nodeId, cleanup);
+    return cleanup;
+  }
+
+  private async awaitNativePhysicalSettlement(caller: string, nodeId: string): Promise<void> {
     const stillOwned = (): boolean => {
-      const resources = this.teams.inspectNode(root, nodeId).resources;
+      const resources = this.teams.inspectNode(caller, nodeId).resources;
       if (!resources) throw new Error('Actual SDK child settlement cannot be verified.');
       return resources.turnActive || resources.leaseHeld || resources.streaming;
     };
@@ -481,13 +552,13 @@ export class AgentWorkflowCoordinator {
         try { if (stillOwned()) return; unsubscribe(); resolve(); }
         catch (error) { unsubscribe(); reject(error); }
       };
-      unsubscribe = this.teams.subscribeNodeActivity(root, nodeId, check);
+      unsubscribe = this.teams.subscribeNodeActivity(caller, nodeId, check);
       check();
     });
   }
 
   private async spawnAttempt(
-    root: string,
+    caller: string,
     workflow: SubagentWorkflow,
     node: SubagentWorkflowNode,
     request: WorkflowNodeRequest,
@@ -497,10 +568,9 @@ export class AgentWorkflowCoordinator {
   ): Promise<TeamAttempt> {
     const retained: TeamAttempt = { nodeId: '' };
     const model = modelForAttempt(request, attempt);
-    const receipt = await this.teams.spawn(root, {
+    const receipt = await this.teams.spawn(caller, {
       task: request.task,
       name: `${node.handle ?? node.id}-a${attempt}`.slice(0, 64),
-      ...(request.role ? { role: request.role } : {}),
       ...(request.agent ? { agent: request.agent } : {}),
       ...(request.permissionLevel === undefined ? {} : { permission: request.permissionLevel }),
       ...(model ? { model } : {}),
@@ -522,7 +592,7 @@ export class AgentWorkflowCoordinator {
   }
 
   private async awaitAttempt(
-    root: string,
+    caller: string,
     attempt: TeamAttempt,
     workflow: SubagentWorkflow,
     workflowNode: SubagentWorkflowNode,
@@ -534,22 +604,22 @@ export class AgentWorkflowCoordinator {
     const nodeId = attempt.nodeId;
     let unsubscribeUsage: (() => void) | undefined;
     try {
-      this.armLivenessTimers(root, nodeId, workflow, workflowNode, request, signal);
+      this.armLivenessTimers(caller, nodeId, workflow, workflowNode, request, signal);
       if (request.budget) {
         const observeUsage = () => {
           if (signal.aborted || workflow.status !== 'running' || workflowNode.status !== 'running') return;
           try {
-            const current = this.teams.inspectNode(root, nodeId).node;
+            const current = this.teams.inspectNode(caller, nodeId).node;
             this.reportNodeBudget(workflow, workflowNode, nodeId, addUsage(previousUsage, current.usage));
           } catch { /* Settlement or disposal may remove the node between activity and inspection. */ }
         };
-        unsubscribeUsage = this.teams.subscribeNodeActivity(root, nodeId, observeUsage);
+        unsubscribeUsage = this.teams.subscribeNodeActivity(caller, nodeId, observeUsage);
         observeUsage();
       }
       while (true) {
-        const settled = await this.teams.waitForTaskSettlement(root, nodeId, TASK_SETTLEMENT_POLL_MS, signal, attempt.taskId);
+        const settled = await this.teams.waitForTaskSettlement(caller, nodeId, TASK_SETTLEMENT_POLL_MS, signal, attempt.taskId);
         if (!settled) continue;
-        const inspected = this.teams.inspectNode(root, nodeId);
+        const inspected = this.teams.inspectNode(caller, nodeId);
         const task = settled.task as typeof settled.task & { resultTransportError?: string };
         const resultTransportError = task.status === 'completed'
           ? task.resultTransportError ?? (!settled.envelope ? 'The completed task has no persisted result envelope.' : undefined)
@@ -590,7 +660,7 @@ export class AgentWorkflowCoordinator {
   }
 
   private armLivenessTimers(
-    root: string,
+    caller: string,
     nodeId: string,
     workflow: SubagentWorkflow,
     workflowNode: SubagentWorkflowNode,
@@ -600,12 +670,12 @@ export class AgentWorkflowCoordinator {
     this.cancelLivenessTimers(nodeId);
     const timers: CancelableTimer[] = [];
     this.livenessTimers.set(nodeId, timers);
-    const inspected = this.teams.inspectNode(root, nodeId);
+    const inspected = this.teams.inspectNode(caller, nodeId);
     const startedAt = workflowNode.startedAt ?? inspected.node.createdAt;
     const active = () => !signal.aborted && this.livenessTimers.get(nodeId) === timers;
     const inspectActiveNode = () => {
       try {
-        const current = this.teams.inspectNode(root, nodeId).node;
+        const current = this.teams.inspectNode(caller, nodeId).node;
         return current.status === 'active' || current.status === 'creating' ? current : undefined;
       } catch {
         return undefined;
@@ -744,11 +814,33 @@ export class AgentWorkflowCoordinator {
     return parent;
   }
 
-  private deliver(parent: ParentContext, workflows: Parameters<SubagentWorkflowEngine['format']>[0]) {
+  private requireChildCaller(scope: ChildToolScope, manager: Pick<AgentSession['sessionManager'], 'getSessionId'>, cwd: string): AgentSession {
+    const { owner, resolveCaller } = scope;
+    const caller = resolveCaller();
+    if (!caller?.model || caller.sessionManager !== manager || caller.sessionId !== manager.getSessionId()
+      || !cwd || path.resolve(cwd) !== path.resolve(owner.cwd)) throw new Error('The direct caller Pi session is no longer active in this Agent Team checkout.');
+    const inspected = this.teams.inspectNode(owner.ownerNodeId, owner.ownerNodeId);
+    if (inspected.teamId !== owner.teamId || inspected.node.id !== owner.ownerNodeId || inspected.node.depth === 0
+      || inspected.node.allowDelegation === false || inspected.node.status !== 'active'
+      || !this.teams.getTeams(owner.rootSessionId).some((team) => team.id === owner.teamId)) {
+      throw new Error('The direct caller does not have a live Agent Team delegation scope.');
+    }
+    return caller;
+  }
+
+  private async notifyOwner(workflow: SubagentWorkflow, mode: SubagentNotification, text: string, runIds: string[]): Promise<void> {
+    const owner = childOwner(workflow);
+    if (owner) {
+      if (!this.host.notifyChild) throw new Error('Direct caller notification delivery is unavailable.');
+      await this.host.notifyChild(owner, mode, text, runIds, workflow.id);
+    } else await this.host.notifyParent?.(workflow.parentSessionId, mode, text, runIds, workflow.id);
+  }
+
+  private deliver(caller: AgentSession, workflows: Parameters<SubagentWorkflowEngine['format']>[0]) {
     const result = workflowToolResult(workflows, this.workflows.format(workflows));
     const text = result.content.map((part) => part.text).join('\n');
     try {
-      assertContextTransfer('orchestrator-to-parent workflow result', parent.session.model!, text, parent.session);
+      assertContextTransfer('orchestrator-to-parent workflow result', caller.model!, text, caller);
       return result;
     } catch (error) {
       if (!isContextWindowError(error)) throw error;

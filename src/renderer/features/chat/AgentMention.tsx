@@ -4,7 +4,8 @@ import { Fragment, type AnchorHTMLAttributes, type ClassAttributes, type MouseEv
 import { isLocalMarkdownLink } from '../../../shared/markdownLinks';
 import { normalizeBrowserWebUrl } from '../../../shared/contracts/browser';
 import { browserActionMessage } from '../../../shared/browserActionError';
-import { subagentDisplayName, subagentHandle } from '../../../shared/subagentIdentity';
+import { childAgentDisplayName, childAgentHandle } from '../../lib/childAgentIdentity';
+import { permissionLabels } from '../../lib/permissionLabels';
 import { openBrowserLink } from '../browser/browserLink';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -55,7 +56,7 @@ export function AgentMentionChip({ handle, children }: { handle: string; childre
   const runId = useRuntimeStore((state) => {
     for (const id of state.subagentOrder) {
       const run = state.subagentsById[id];
-      if (run && subagentHandle(run) === handle) return id;
+      if (run && childAgentHandle(run) === handle) return id;
     }
     for (const workflow of state.runtime.subagentWorkflows ?? []) {
       const node = workflow.nodes.find((candidate) => candidate.handle === handle && candidate.runId);
@@ -65,15 +66,14 @@ export function AgentMentionChip({ handle, children }: { handle: string; childre
   });
   const identity = useRuntimeStore((state) => {
     const run = runId ? state.subagentsById[runId] : undefined;
-    return run ? `${subagentDisplayName(run)}\0${run.status}` : '';
+    return run ? `${childAgentDisplayName(run)} · ${run.status} · ${permissionLabels[run.permissionLevel]}` : '';
   });
   if (!runId || !identity) return <span>{children ?? `@${handle}`}</span>;
-  const [displayName, status] = identity.split('\0');
   return (
     <button
       className="agent-mention"
       type="button"
-      title={`Open ${displayName} · ${status}`}
+      title={`Open ${identity}`}
       onClick={() => useUiStore.getState().openSubagent(runId)}
     >
       {children ?? `@${handle}`}

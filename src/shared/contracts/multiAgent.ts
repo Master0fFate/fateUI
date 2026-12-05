@@ -65,7 +65,15 @@ export const workspaceMetadataSchema = z.object({
 }).strict().superRefine((value, context) => {
   if (value.mode === 'worktree' && (!value.branch || !value.baseCommit || !value.commonDirectory)) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Worktree metadata requires branch, baseCommit, and commonDirectory.' });
 });
-const toolName = z.enum(['read', 'grep', 'find', 'ls', 'pdf_read', 'write', 'edit', 'pdf_fill', 'pdf_create', 'bash', 'generate_image']);
+export const legacyChildToolNames = ['read', 'grep', 'find', 'ls', 'pdf_read', 'write', 'edit', 'pdf_fill', 'pdf_create', 'bash', 'generate_image'] as const;
+export const childToolNames = [
+  ...legacyChildToolNames,
+  'fate_mcp', 'git_branch', 'git_push', 'pr_create', 'pr_status', 'web_search', 'web_fetch',
+  'lsp_diagnostics', 'lsp_definition', 'lsp_references', 'lsp_symbols',
+] as const;
+export const childToolNameSchema = z.enum(childToolNames);
+const legacyAgentRoleSchema = z.string().min(1).max(80);
+export type ChildToolName = typeof childToolNames[number];
 const model = z.object({
   provider: z.string().min(1).max(200),
   id: z.string().min(1).max(500),
@@ -106,10 +114,10 @@ export const agentTeamNodeSchema = z.object({
   handle: z.string().min(1).max(64),
   displayName: z.string().min(1).max(100),
   depth: z.number().int().min(0).max(AGENT_TEAM_MAX_DEPTH),
-  role: z.string().min(1).max(80),
+  role: legacyAgentRoleSchema.optional(),
   agentName: z.string().min(1).max(100),
   permissionLevel: permission,
-  enabledTools: z.array(toolName).max(11),
+  enabledTools: z.array(childToolNameSchema).max(childToolNames.length),
   allowDelegation: z.literal(false).optional(),
   model,
   thinkingLevel: thinking,

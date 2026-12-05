@@ -1,14 +1,14 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { CONFIG_DIR_NAME, getAgentDir, parseFrontmatter } from '@earendil-works/pi-coding-agent';
-import type { SubagentRole } from '../../shared/contracts/ipc';
+import { childToolNames } from '../../shared/contracts/multiAgent';
 
 const MAX_PROFILE_FILES = 200;
 const MAX_PROFILE_BYTES = 64 * 1024;
 const MAX_PROFILE_NAME = 80;
 const MAX_PROFILE_DESCRIPTION = 500;
 const MAX_PROFILE_MODEL = 500;
-const MAX_PROFILE_TOOLS = 20;
+const MAX_PROFILE_TOOLS = childToolNames.length;
 
 export type SubagentAgentSource = 'direct' | 'user' | 'project';
 
@@ -20,7 +20,6 @@ export interface SubagentProfile {
   systemPrompt: string;
   tools?: string[];
   modelReference?: string;
-  role?: SubagentRole;
   filePath?: string;
 }
 
@@ -41,10 +40,6 @@ function cleanString(value: unknown, maximum: number): string | undefined {
   if (typeof value !== 'string') return undefined;
   const cleaned = value.trim();
   return cleaned && cleaned.length <= maximum && !/[\u0000-\u001f\u007f]/u.test(cleaned) ? cleaned : undefined;
-}
-
-function profileRole(value: unknown): SubagentRole | undefined {
-  return cleanString(value, MAX_PROFILE_NAME);
 }
 
 function profileTools(value: unknown): string[] | undefined {
@@ -89,7 +84,6 @@ async function loadProfiles(directory: string, source: 'user' | 'project', proje
       if (!name || !description || /[\\/]/u.test(name)) continue;
       const modelReference = cleanString(frontmatter.model, MAX_PROFILE_MODEL);
       const tools = profileTools(frontmatter.tools);
-      const role = profileRole(frontmatter.role);
       profiles.push({
         selector: `${source}/${name}`,
         name,
@@ -98,7 +92,6 @@ async function loadProfiles(directory: string, source: 'user' | 'project', proje
         systemPrompt: body.trim().slice(0, MAX_PROFILE_BYTES),
         ...(tools ? { tools } : {}),
         ...(modelReference ? { modelReference } : {}),
-        ...(role ? { role } : {}),
         filePath: canonical,
       });
     } catch {
@@ -119,7 +112,6 @@ export async function discoverSubagentProfiles(projectPath: string, agentDir = g
 export function resolveSubagentProfile(
   profiles: readonly SubagentProfile[],
   selector: string | undefined,
-  _fallbackRole?: SubagentRole,
 ): SubagentProfile | undefined {
   if (!selector) return profiles.find((profile) => profile.source === 'direct') ?? directSubagentProfile;
   const normalized = selector.trim();

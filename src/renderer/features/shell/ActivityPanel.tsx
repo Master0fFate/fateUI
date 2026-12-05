@@ -1,5 +1,6 @@
 import { getDesktopApiOptional, getFateApi } from '../../platform/api';
 import { ipcErrorMessage } from '../../lib/ipcError';
+import { permissionLabels } from '../../lib/permissionLabels';
 import {
   Bot,
   CircleAlert,
@@ -67,14 +68,8 @@ const KIND_LABEL: Record<FlightRecorderRow['kind'], string> = {
   lifecycle: 'lifecycle event',
 };
 
-const PERMISSION_LABEL: Record<PermissionLevel, string> = {
-  'read-only': 'Read only',
-  edit: 'Edit files',
-  'full-access': 'Full access',
-};
-
 function permissionLabel(level: PermissionLevel | null): string {
-  return level ? PERMISSION_LABEL[level] : 'Unknown permission';
+  return level ? permissionLabels[level] : 'Unknown permission';
 }
 
 function shortHash(hash: string): string {

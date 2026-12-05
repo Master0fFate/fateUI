@@ -7,10 +7,10 @@ import { type AgentSession, ModelRuntime, defineTool } from '@earendil-works/pi-
 import { createSdkChildSession, subagentChildBoundary, usageFromMessages } from './SubagentSessionFactory';
 
 describe('SubagentSessionFactory boundaries', () => {
-  it('passes arbitrary role and profile labels without inventing scenario instructions', () => {
-    const boundary = subagentChildBoundary('database-migration-specialist', 'project/db-expert', 'edit', ['read', 'grep', 'write']);
+  it('presents the profile and permissions without role instructions', () => {
+    const boundary = subagentChildBoundary('project/db-expert', 'edit', ['read', 'grep', 'write']);
 
-    expect(boundary).toContain('Delegated role label: database-migration-specialist');
+    expect(boundary).not.toContain('Delegated role');
     expect(boundary).toContain('Agent profile: project/db-expert');
     expect(boundary).toContain('Enforced authority: edit');
     expect(boundary).toContain('perform the edits, commands, and verification directly');
@@ -43,7 +43,7 @@ describe('SubagentSessionFactory boundaries', () => {
       const model = modelRuntime.getModels()[0]!;
       session = await createSdkChildSession({
         projectPath: checkout, settingsProjectPath: approved, approvedSkills: [], modelRuntime, model,
-        thinkingLevel: 'off', permissionLevel: 'edit', role: 'worker', agentName: 'direct', profileSystemPrompt: '',
+        thinkingLevel: 'off', permissionLevel: 'edit', agentName: 'direct', profileSystemPrompt: '',
         toolNames: ['read', 'edit'], skillMode: 'all', selectedSkills: [],
       });
       expect(session.resourceLoader.getSkills().skills).toEqual([]);
@@ -64,14 +64,14 @@ describe('SubagentSessionFactory boundaries', () => {
       session = await createSdkChildSession({
         projectPath, modelRuntime, model: modelRuntime.getModels()[0]!, thinkingLevel: 'off',
         permissionLevel: 'full-access', getPermissionLevel: () => permission,
-        role: 'worker', agentName: 'direct', profileSystemPrompt: '',
+        agentName: 'direct', profileSystemPrompt: '',
         toolNames: ['read', 'write', 'edit', 'bash'], skillMode: 'none', selectedSkills: [],
       });
       const write = session.getToolDefinition('write')!;
       const shell = session.getToolDefinition('bash')!;
       permission = 'read-only';
-      await expect(write.execute('captured-write', { path: 'denied.txt', content: 'denied' }, undefined, undefined, {} as never)).rejects.toThrow(/authority/);
-      expect(() => shell.execute('captured-shell', { command: 'echo should-not-run' }, undefined, undefined, {} as never)).toThrow(/authority/);
+      await expect(write.execute('captured-write', { path: 'denied.txt', content: 'denied' }, undefined, undefined, {} as never)).rejects.toThrow(/no longer granted/);
+      await expect(shell.execute('captured-shell', { command: 'echo should-not-run' }, undefined, undefined, {} as never)).rejects.toThrow(/no longer granted/);
       await expect(fs.stat(path.join(projectPath, 'denied.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
       session?.dispose();
@@ -106,7 +106,6 @@ describe('SubagentSessionFactory boundaries', () => {
         model,
         thinkingLevel: 'off',
         permissionLevel: 'read-only',
-        role: 'test-agent',
         agentName: 'test-agent',
         profileSystemPrompt: '',
         toolNames: ['read'],

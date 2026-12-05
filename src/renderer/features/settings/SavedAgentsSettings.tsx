@@ -6,14 +6,12 @@ import {
 } from '../../../shared/contracts/agents';
 import type { ModelInfo } from '../../../shared/contracts/ipc';
 import { SelectControl } from '../../components/SelectControl';
+import { permissionLabels, permissionOptions } from '../../lib/permissionLabels';
 import { formatRelativeTime } from '../../lib/relativeTime';
 import { getDesktopApi } from '../../platform/api';
 import { agentDraft, agentError, agentLabel, routineDraft, useAgentsStore, watchDraft } from '../../stores/agentsStore';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 
-const permissionOptions: { value: AgentPermission; label: string }[] = [
-  { value: 'read-only', label: 'Read only' }, { value: 'edit', label: 'Edit files' }, { value: 'full-access', label: 'Full access' },
-];
 const thinkingOptions = agentDraftSchema.shape.defaults.shape.thinkingLevel.options.map((level) => ({ value: level, label: level }));
 const newAgent = (): AgentDraft => ({ name: '', description: '', instructions: '', skillRefs: [], enabled: true, google: false, tone: '', avatar: '', defaults: { model: null, thinkingLevel: 'high', permission: 'edit', workspace: 'shared' } });
 const newRoutine = (agentId: string, count: number): RoutineDraft => ({ name: `Routine ${count + 1}`, agentId, message: '', intervalMinutes: 60,
@@ -146,7 +144,7 @@ function AgentCard({ agent, models, compact }: { agent?: AgentDefinition; models
   };
   return <section className="settings-card" id={`saved-agent-${agent?.id ?? 'new'}`} aria-label={`Agent ${draft.name || 'new'}`}>
     <label className="settings-toggle settings-card-head">
-      <div><strong>{agentLabel({ name: draft.name || 'New agent', avatar: draft.avatar })}</strong><small>{permissionOptions.find((option) => option.value === draft.defaults.permission)?.label} · {model ? model.id : 'current model'}</small></div>
+      <div><strong>{agentLabel({ name: draft.name || 'New agent', avatar: draft.avatar })}</strong><small>{permissionLabels[draft.defaults.permission]} · {model ? model.id : 'current model'}</small></div>
       <input type="checkbox" aria-label={`${draft.name || 'New agent'} on`} checked={draft.enabled} disabled={busy} onChange={(event) => patch({ enabled: event.target.checked })} />
       <span aria-hidden="true" />
     </label>

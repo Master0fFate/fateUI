@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { AgentDefinition, AgentInboxItem, AgentLibrary } from '../../../shared/contracts/agents';
 import { AppTooltip } from '../../components/AppTooltip';
 import { useMinuteNow } from '../../components/useMinuteNow';
+import { permissionLabels } from '../../lib/permissionLabels';
 import { formatRelativeTime } from '../../lib/relativeTime';
 import { getDesktopApi } from '../../platform/api';
 import { useSkinComponents } from '../../skins/SkinProvider';
@@ -13,7 +14,6 @@ import { useUiStore } from '../../stores/uiStore';
 import { AgentInboxPanel } from './AgentInbox';
 
 type Attention = 'running' | 'completed' | 'error';
-const permissionLabels = { 'read-only': 'Read only', edit: 'Edit files', 'full-access': 'Full access' } as const;
 const folderName = (projectPath: string) => projectPath.split(/[\\/]/u).filter(Boolean).pop() ?? projectPath;
 
 function agentStatus(agent: AgentDefinition, library: AgentLibrary, unread: AgentInboxItem | undefined, now: number): { attention: Attention | null; detail: string } {

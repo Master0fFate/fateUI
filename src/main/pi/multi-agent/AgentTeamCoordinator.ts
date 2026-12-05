@@ -10,7 +10,9 @@ import { AGENT_TEAM_MAX_WAIT_MS, defaultAgentWorkspacePolicy, type AgentTeam, ty
 import type { ToolActor } from '../../../shared/contracts/provenance';
 import { addUsage, createSdkChildSession, installChildExecutionAdmission, emptyUsage, finalAssistant, usageFromMessages, type SubagentChildSessionFactory } from '../SubagentSessionFactory';
 import { assertContextTransfer } from '../SubagentContext';
-import { requiredPermissionForTool, toolNamesForPermission } from '../PiToolPolicy';
+import { childToolsForPermission, requiredPermissionForTool } from '../PiToolPolicy';
+import { effectivePermission, permissionRank } from '../../../core/security/PermissionPolicy';
+import { subagentDisplayName } from '../../../shared/subagentIdentity';
 import { scheduleLongTimeout, type CancelableTimer } from '../SubagentTimer';
 import { createToolProvenance } from '../ToolProvenance';
 import { discoverSubagentProfiles, resolveSubagentProfile } from '../SubagentProfiles';
@@ -42,7 +44,6 @@ const MAX_IDLE_RELEASE_RETRY_MS = 60_000;
 const MAX_TASK_SETTLEMENT_WAIT_MS = AGENT_TEAM_MAX_WAIT_MS + 60_000;
 const OBSERVATION_EMIT_MS = 50;
 const OBSERVATION_PERSIST_MS = 1_000;
-const permissionRank: Record<PermissionLevel, number> = { 'read-only': 0, edit: 1, 'full-access': 2 };
 const activeNodeStatuses = new Set<AgentTeamNode['status']>(['creating', 'active']);
 const settledTaskStatuses = new Set<AgentTeamTask['status']>(['completed', 'interrupted', 'cancelled', 'failed']);
 
@@ -53,15 +54,7 @@ type PendingAdmission = { modelRuntime: ModelRuntime; signal?: AbortSignal; deta
 class CheckoutContentionError extends Error {}
 class WorkspacePolicyError extends Error {}
 
-function effectivePermission(requested: PermissionLevel, caller: PermissionLevel): PermissionLevel {
-  return permissionRank[requested] <= permissionRank[caller] ? requested : caller;
-}
-
 function modelKey(model: Pick<ParentModel, 'provider' | 'id'>): string { return `${model.provider}\0${model.id}`; }
-
-function childToolsForPermission(permission: PermissionLevel): ChildToolName[] {
-  return toolNamesForPermission(permission).filter((name): name is ChildToolName => (childToolNames as readonly string[]).includes(name));
-}
 
 function operationKey(callerNodeId: string, operationId: string): string { return `${callerNodeId}\0${operationId}`; }
 
@@ -147,11 +140,14 @@ export class AgentTeamCoordinator {
     return this.runtimesForRoot(rootSessionId).some((runtime) => [...runtime.nodes.values()].some((node) => node.depth > 0 && this.isNodeBusy(runtime, node)));
   }
 
-  finalizationSnapshot(rootSessionId: string) {
-    const runtimes = this.runtimesForRoot(rootSessionId);
+  finalizationSnapshot(rootSessionId: string, callerNodeId?: string) {
+    const runtimes = this.runtimesForRoot(rootSessionId).filter((runtime) => !callerNodeId || runtime.nodes.has(callerNodeId));
+    const callerIds = new Set(runtimes.map((runtime) => callerNodeId ?? runtime.state.rootNodeId));
     return runtimes.map((runtime) => {
-      const nodes = [...runtime.nodes.values()].filter((node) => node.depth > 0);
-      const tasks = [...runtime.tasks.values()];
+      const caller = this.requireNode(runtime, callerNodeId ?? runtime.state.rootNodeId);
+      const nodes = [...runtime.nodes.values()].filter((node) => node.path.startsWith(`${caller.path}/`));
+      const nodeIds = new Set(nodes.map((node) => node.id));
+      const tasks = [...runtime.tasks.values()].filter((task) => nodeIds.has(task.assigneeNodeId));
       const latestTasks = new Map<string, AgentTeamTask>();
       const liveTaskNodeIds = new Set<string>();
       const queuedTaskNodeIds = new Set<string>();
@@ -170,13 +166,14 @@ export class AgentTeamCoordinator {
       });
       const blocked = active.filter((node) => {
         const writer = node.writer ? this.projectWriter.get(this.checkoutKey(this.checkoutForNode(runtime, node))) : undefined;
-        return Boolean(writer && runtimes.some((team) => team.state.id === writer.teamId && team.state.rootNodeId === writer.nodeId) && !this.hasOutstandingTurn(runtime, node));
+        return Boolean(writer && callerIds.has(writer.nodeId) && !this.hasOutstandingTurn(runtime, node));
       });
+      const activeBranches = new Set(active.map((node) => node.path.slice(caller.path.length + 1).split('/', 1)[0]));
       return {
         teamId: runtime.state.id,
         status: runtime.state.status,
         active: active.map((node) => ({ nodeId: node.id, path: node.path, status: node.status })),
-        directChildren: nodes.filter((node) => node.parentNodeId === runtime.state.rootNodeId && (active.includes(node) || active.some((child) => child.path.startsWith(`${node.path}/`)))).map((node) => ({ nodeId: node.id, path: node.path })),
+        directChildren: nodes.filter((node) => node.parentNodeId === caller.id && activeBranches.has(node.path.slice(caller.path.length + 1))).map((node) => ({ nodeId: node.id, path: node.path })),
         blockedByCaller: blocked.map((node) => node.path),
         needsAttention: unresolved.length > 0 || (active.length > 0 && (runtime.state.status === 'paused' || runtime.state.status === 'restored-interrupted')),
         unresolved: unresolved.map((node) => ({ nodeId: node.id, path: node.path, taskId: latestTasks.get(node.id)?.id })),
@@ -217,13 +214,13 @@ export class AgentTeamCoordinator {
       const rootPolicy = this.host.resolveRoot(runtime.state.rootSessionId)?.agentStrategy;
       if (rootPolicy === 'off' && options.bypassGoalPolicy !== true) throw new Error('Goal agent strategy is off; complete this turn with the root agent.');
       if (!this.teamAdmitsExecution(runtime)) throw new Error(`Agent team ${runtime.state.name} (${runtime.state.id}) is ${this.executionStatus(runtime)} and cannot accept new work.`);
-      if (caller.status === 'closed' || caller.status === 'released' || caller.status === 'failed') throw new Error(`Caller ${caller.path} is not reusable.`);
+      if (caller.allowDelegation === false || this.explicitlyInterrupted.has(caller) || caller.status === 'closed' || caller.status === 'released' || caller.status === 'failed') throw new Error(`Caller ${caller.path} is not reusable.`);
       if (caller.depth >= runtime.state.limits.maxDepth) throw new Error(`Agent team ${runtime.state.id} maximum descendant depth is ${runtime.state.limits.maxDepth}.`);
       if (Buffer.byteLength(request.task, 'utf8') > runtime.state.limits.maxMessageBytes) throw new Error(`Agent team messages are limited to ${runtime.state.limits.maxMessageBytes} UTF-8 bytes.`);
       prepared = await this.prepareRequest(runtime, caller, request, modelRuntime, options.bypassGoalPolicy === true);
       if (signal?.aborted) throw Object.assign(new Error('Spawn cancelled.'), { name: 'AbortError' });
       const currentCaller = this.requireNode(runtime, callerNodeId);
-      if (!this.teamAdmitsExecution(runtime) || !this.nodeAllowsExecution(runtime, currentCaller)) throw new Error(`Agent team ${runtime.state.id} or caller ${caller.path} stopped accepting work during spawn preparation.`);
+      if (!this.teamAdmitsExecution(runtime) || !this.nodeAllowsExecution(runtime, currentCaller) || this.explicitlyInterrupted.has(currentCaller)) throw new Error(`Agent team ${runtime.state.id} or caller ${caller.path} stopped accepting work during spawn preparation.`);
     } catch (error) {
       // This boundary performs only normalization, policy, model availability and
       // resource reads. No node/workspace/session is created before it returns.
@@ -233,7 +230,8 @@ export class AgentTeamCoordinator {
     }
     const usedPaths = new Set([...runtime.nodes.values()].map((node) => node.path));
     const usedHandles = new Set([...runtime.nodes.values()].map((node) => node.handle));
-    const reserved = reserveAgentPath(caller.path, request.name ?? prepared.role, usedPaths, usedHandles);
+    const displayName = subagentDisplayName({ displayName: request.name, agentName: prepared.agentName, task: request.task });
+    const reserved = reserveAgentPath(caller.path, displayName, usedPaths, usedHandles);
     const now = Date.now();
     const nodeId = `node-${randomUUID()}`;
     const node: AgentTeamNode = {
@@ -242,9 +240,8 @@ export class AgentTeamCoordinator {
       parentNodeId: caller.id,
       path: reserved.path,
       handle: reserved.handle,
-      displayName: request.name?.trim().slice(0, 100) || prepared.role,
+      displayName,
       depth: caller.depth + 1,
-      role: prepared.role,
       agentName: prepared.agentName,
       permissionLevel: prepared.permission,
       enabledTools: prepared.tools,
@@ -284,8 +281,10 @@ export class AgentTeamCoordinator {
       // Settings may have changed while provisioning/session creation awaited.
       this.assertWorkspacePolicy(node);
       if (signal?.aborted) throw Object.assign(new Error('Spawn cancelled.'), { name: 'AbortError' });
-      const rootAuthority = this.host.resolveRoot(runtime.state.rootSessionId)?.permissionLevel ?? 'read-only';
-      if (permissionRank[prepared.permission] > Math.min(permissionRank[caller.permissionLevel], permissionRank[rootAuthority])) throw new Error('Parent authority narrowed while the child workspace was being prepared. Retry the spawn.');
+      const liveRoot = this.host.resolveRoot(runtime.state.rootSessionId);
+      const livePermission = caller.depth > 0 ? this.childPermission(runtime, caller) : liveRoot?.permissionLevel ?? 'read-only';
+      const goalBlocked = !options.bypassGoalPolicy && (liveRoot?.agentStrategy === 'off' || (liveRoot?.agentStrategy === 'read-only' && prepared.permission !== 'read-only'));
+      if (!liveRoot || goalBlocked || this.explicitlyInterrupted.has(caller) || !this.nodeAllowsExecution(runtime, caller) || permissionRank[prepared.permission] > permissionRank[livePermission]) throw new Error('Parent authority narrowed while the child workspace was being prepared. Retry the spawn.');
       const context = request.contextTurns ? sanitizedRecentTurns(this.sessionForNode(runtime, caller.id)!, request.contextTurns) : '';
       const prompt = context ? `${context}\n\n<delegated-task>\n${request.task}\n</delegated-task>` : request.task;
       assertContextTransfer('Agent Team V2 initial task', prepared.modelValue, prompt, nodeRuntime.session!);
@@ -568,6 +567,7 @@ export class AgentTeamCoordinator {
     if (!this.teamAdmitsExecution(runtime)) throw new Error(`Agent team ${runtime.state.id} is ${this.executionStatus(runtime)} and cannot accept follow-up work.`);
     if (!this.nodeAllowsExecution(runtime, caller) || !this.nodeAllowsExecution(runtime, node)) throw new Error(`Follow-up from ${caller.path} to ${node.path} cannot be accepted.`);
     this.host.assertExecutionAdmission?.(runtime.state.rootSessionId);
+    if (caller.allowDelegation === false || this.explicitlyInterrupted.has(caller) || this.host.resolveRoot(runtime.state.rootSessionId)?.agentStrategy === 'off') throw new Error('Current policy does not allow delegated follow-up work.');
     const preserveNode = this.isNodeBusy(runtime, node);
     const envelope = addEnvelope(runtime, { kind: 'NEW_TASK', authorNodeId: caller.id, recipientNodeId: node.id, content, triggerTurn: true });
     const task = addTask(runtime, { assigneeNodeId: node.id, requesterNodeId: caller.id, inputEnvelopeId: envelope.id, directReply, summary: taskSummary(content), status: 'queued' });
@@ -750,6 +750,20 @@ export class AgentTeamCoordinator {
     }
   }
 
+  resolveWaitTargets(callerNodeId: string, targets: readonly string[]): Map<string, string> {
+    const runtime = this.runtimeForCaller(callerNodeId);
+    return new Map(targets.map((target) => {
+      const node = this.resolveTarget(runtime, target);
+      return [node.path, node.id];
+    }));
+  }
+
+  retainedWaitResult(callerNodeId: string, nodeId: string) {
+    const runtime = this.runtimeForCaller(callerNodeId);
+    const node = runtime.nodes.get(nodeId);
+    return node?.parentNodeId === callerNodeId ? this.latestResult(callerNodeId, nodeId) : undefined;
+  }
+
   async wait(callerNodeId: string, targets: string[], timeoutMs: number, signal?: AbortSignal, stateOnly = false): Promise<{ changed: WaitChange[] }> {
     const runtime = this.runtimeForCaller(callerNodeId);
     const caller = this.requireNode(runtime, callerNodeId);
@@ -909,6 +923,7 @@ export class AgentTeamCoordinator {
     const queuedTask = !interruptedTurnId && (!task || settledTaskStatuses.has(task.status) || task.status === 'queued')
       ? task?.status === 'queued' ? task : this.firstQueuedTask(runtime, node) : undefined;
     this.explicitlyInterrupted.add(node);
+    void this.host.cancelChildWorkflows?.(this.childWorkflowIdentity(runtime, node)).catch(() => undefined);
     for (const candidate of runtime.tasks.values()) {
       const pending = candidate.assigneeNodeId === node.id ? this.pendingAdmissions.get(candidate) : undefined;
       if (pending) pending.restart = false;
@@ -1880,7 +1895,6 @@ export class AgentTeamCoordinator {
     return {
       task: value.task.trim(),
       ...(typeof value.name === 'string' ? { name: value.name.trim() } : {}),
-      ...(typeof value.role === 'string' ? { role: value.role.trim() } : {}),
       ...(typeof value.agent === 'string' ? { agent: value.agent.trim() } : {}),
       ...(permission ? { permission } : {}),
       ...('model' in value ? { model: value.model as { provider: string; id: string } } : {}),
@@ -1906,13 +1920,74 @@ export class AgentTeamCoordinator {
     return { mode: input.mode, ...(typeof input.baseRef === 'string' ? { baseRef: input.baseRef.trim() } : {}), ...(typeof input.branch === 'string' ? { branch: input.branch.trim() } : {}) };
   }
 
+  private callerHasTool(session: AgentSession, caller: AgentTeamNode, name: string): boolean {
+    if (caller.depth > 0) return (caller.enabledTools as readonly string[]).includes(name) && this.callerHasRootTool(session, name);
+    return this.callerHasRootTool(session, name);
+  }
+
+  private callerHasRootTool(session: AgentSession, name: string): boolean {
+    return this.host.rootToolAvailable?.(session, name) ?? (['read', 'grep', 'find', 'ls', 'pdf_read', 'write', 'edit', 'pdf_fill', 'pdf_create', 'bash', 'generate_image'] as readonly string[]).includes(name);
+  }
+
+  private childPermission(runtime: AgentTeamRuntime, node: AgentTeamNode): PermissionLevel {
+    const root = this.host.resolveRoot(runtime.state.rootSessionId);
+    if (!root || root.agentStrategy === 'off' || root.agentStrategy === 'read-only') return 'read-only';
+    let level = effectivePermission(node.permissionLevel, root.permissionLevel);
+    for (let parent = node.parentNodeId ? runtime.nodes.get(node.parentNodeId) : undefined; parent?.parentNodeId; parent = runtime.nodes.get(parent.parentNodeId)) {
+      level = effectivePermission(level, parent.permissionLevel);
+    }
+    return level;
+  }
+
+  private childWorkflowIdentity(runtime: AgentTeamRuntime, node: AgentTeamNode) {
+    return { rootSessionId: runtime.state.rootSessionId, teamId: runtime.state.id, ownerNodeId: node.id };
+  }
+
+  childWorkflowSettled(owner: { teamId: string; ownerNodeId: string; rootSessionId: string }): void {
+    const runtime = this.teamsById.get(owner.teamId);
+    if (runtime?.state.rootSessionId === owner.rootSessionId) void this.resumeWaitingParent(runtime, owner.ownerNodeId).catch(() => undefined);
+  }
+
+  async notifyChildWorkflow(owner: { teamId: string; ownerNodeId: string; rootSessionId: string }, mode: 'immediate' | 'next-turn' | 'never', text: string, runIds: string[], workflowId: string): Promise<void> {
+    const runtime = this.teamsById.get(owner.teamId);
+    const node = runtime?.nodes.get(owner.ownerNodeId);
+    const session = runtime?.nodeRuntime.get(owner.ownerNodeId)?.session;
+    if (!runtime || runtime.state.rootSessionId !== owner.rootSessionId || !node || !session || !this.nodeAllowsExecution(runtime, node)) throw new Error('The workflow owner is no longer available.');
+    await session.sendCustomMessage({ customType: 'fate-subagent-notification', content: [{ type: 'text', text }], display: false, details: { runIds, workflowId } }, { triggerTurn: false, deliverAs: mode === 'next-turn' ? 'nextTurn' : 'afterRun' });
+  }
+
+  private childCollaboration(runtime: AgentTeamRuntime, node: AgentTeamNode, cwd: string, modelRuntime: ModelRuntime, allowDelegation: boolean) {
+    const owner = { ...this.childWorkflowIdentity(runtime, node), cwd };
+    let session: AgentSession | null = null;
+    const resolve = () => runtime.nodeRuntime.get(node.id)?.session === session ? session : null;
+    const tools = allowDelegation ? [...createAgentCollaborationTools(this, node.id, modelRuntime), ...this.host.createChildOrchestrationTools?.(owner, modelRuntime, resolve) ?? []] : [];
+    return { tools, resolve, bind: (current: AgentSession) => { session = current; } };
+  }
+
+  private captureChildToolAdmission(runtime: AgentTeamRuntime, node: AgentTeamNode, name: string): () => void {
+    const owner = runtime.nodeRuntime.get(node.id);
+    const turn = owner?.turnId;
+    return () => {
+      if (!turn || !owner?.session || runtime.nodeRuntime.get(node.id) !== owner || owner.turnId !== turn || node.status !== 'active'
+        || !this.canUseChildTool(runtime, node, name)) throw new Error(`The child task no longer owns ${name}.`);
+    };
+  }
+
+  private canUseChildTool(runtime: AgentTeamRuntime, node: AgentTeamNode, name: string): boolean {
+    const root = this.host.resolveRoot(runtime.state.rootSessionId);
+    if (!root || !this.nodeAllowsExecution(runtime, node) || this.explicitlyInterrupted.has(node)) return false;
+    if (requiredPermissionForTool(name)) return this.callerHasTool(root.session, node, name);
+    return node.allowDelegation !== false && (this.host.rootToolAvailable?.(root.session, name) ?? true);
+  }
+
   private async prepareRequest(runtime: AgentTeamRuntime, caller: AgentTeamNode, request: SpawnAgentRequest, modelRuntime: ModelRuntime, bypassGoalPolicy = false): Promise<PreparedAgentRequest> {
     const root = this.host.resolveRoot(runtime.state.rootSessionId);
     if (!root?.session.model) throw new Error('The root Pi session is unavailable.');
     const profiles = await discoverSubagentProfiles(root.projectPath, this.piAgentDir);
     const profile = resolveSubagentProfile(profiles, request.agent);
     if (!profile) throw new Error(`Unknown Pi agent profile ${request.agent}. Use subagent_catalog for exact selectors.`);
-    const callerPermission = effectivePermission(caller.permissionLevel, !bypassGoalPolicy && root.agentStrategy === 'read-only' ? 'read-only' : root.permissionLevel);
+    const callerPermission = caller.depth > 0 ? this.childPermission(runtime, caller)
+      : effectivePermission(caller.permissionLevel, !bypassGoalPolicy && root.agentStrategy === 'read-only' ? 'read-only' : root.permissionLevel);
     const permission = effectivePermission(request.permission ?? callerPermission, callerPermission);
     const available = request.model || profile.modelReference ? [...await modelRuntime.getAvailable()] as ParentModel[] : [];
     const disabledModels = this.host.getDisabledModels?.(runtime.state.rootSessionId) ?? [];
@@ -1948,7 +2023,7 @@ export class AgentTeamCoordinator {
       }
     }
     const permitted = childToolsForPermission(permission);
-    const callerCap = caller.depth === 0 ? new Set(permitted) : new Set(caller.enabledTools);
+    const callerCap = new Set(permitted.filter((name) => this.callerHasTool(root.session, caller, name)));
     const requested = request.tools ? new Set(request.tools) : null;
     const profileTools = profile.tools ? new Set(profile.tools) : null;
     // An explicitly requested tool must never be silently dropped. Fail loudly
@@ -1970,12 +2045,12 @@ export class AgentTeamCoordinator {
     }
     const tools = permitted.filter((tool) => callerCap.has(tool) && (!requested || requested.has(tool)) && (!profileTools || profileTools.has(tool)));
     const skillMode = request.skillMode ?? 'all';
-    const selectedSkills = await selectSubagentSkills(root.session, request.skills ?? [], skillMode, request.preloadSkills ?? true);
+    const callerSession = this.sessionForNode(runtime, caller.id) ?? root.session;
+    const selectedSkills = await selectSubagentSkills(callerSession, request.skills ?? [], skillMode, request.preloadSkills ?? true);
     assertSkillTools(selectedSkills, tools);
     const desiredThinking = clampThinkingLevel(selected, request.thinkingLevel ?? caller.thinkingLevel);
     return {
       ...request,
-      role: request.role || profile.role || 'agent',
       agentName: profile.name,
       permission,
       modelInfo: modelInfo(selected),
@@ -1994,7 +2069,7 @@ export class AgentTeamCoordinator {
     const workspacePath = await this.validateNodeWorkspace(runtime, node);
     const sessionDirectory = path.join(this.dataRoot, safeDirectoryKey(runtime.state.rootSessionId), safeDirectoryKey(runtime.state.id), safeDirectoryKey(node.id));
     await fs.mkdir(sessionDirectory, { recursive: true, mode: 0o700 });
-    const collaborationTools = allowDelegation ? createAgentCollaborationTools(this, node.id, modelRuntime) : [];
+    const collaboration = this.childCollaboration(runtime, node, workspacePath, modelRuntime, allowDelegation);
     const parent = this.requireNode(runtime, node.parentNodeId!);
     const assertExecutionAdmission = this.host.assertExecutionAdmission
       ? () => this.host.assertExecutionAdmission!(runtime.state.rootSessionId) : undefined;
@@ -2009,8 +2084,7 @@ export class AgentTeamCoordinator {
       model: prepared.modelValue,
       thinkingLevel: prepared.thinkingLevel,
       permissionLevel: prepared.permission,
-      getPermissionLevel: () => effectivePermission(node.permissionLevel, this.host.resolveRoot(runtime.state.rootSessionId)?.permissionLevel ?? 'read-only'),
-      role: prepared.role,
+      getPermissionLevel: () => this.childPermission(runtime, node),
       agentName: prepared.agentName,
       profileSystemPrompt: prepared.profileSystemPrompt,
       ...(prepared.instructions ? { instructions: prepared.instructions } : {}),
@@ -2018,9 +2092,12 @@ export class AgentTeamCoordinator {
       skillMode: prepared.skillMode,
       selectedSkills: prepared.selectedSkills,
       sessionDirectory,
-      collaborationTools,
+      canUseTool: (name) => Boolean(collaboration.resolve()) && this.canUseChildTool(runtime, node, name),
+      captureToolAdmission: (name) => this.captureChildToolAdmission(runtime, node, name),
+      collaborationTools: collaboration.tools,
       teamIdentity: { path: node.path, parentPath: parent.path, depth: node.depth, maxDepth: runtime.state.limits.maxDepth, teamId: runtime.state.id, nodeId: node.id },
     });
+    collaboration.bind(session);
     if (assertExecutionAdmission) installChildExecutionAdmission(session, assertExecutionAdmission);
     return {
       session,
@@ -2072,7 +2149,7 @@ export class AgentTeamCoordinator {
     const workspacePath = await this.validateNodeWorkspace(runtime, node);
     const parent = this.requireNode(runtime, node.parentNodeId!);
     const allowDelegation = node.allowDelegation !== false && existing?.allowDelegation !== false;
-    const collaborationTools = allowDelegation ? createAgentCollaborationTools(this, node.id, modelRuntime) : [];
+    const collaboration = this.childCollaboration(runtime, node, workspacePath, modelRuntime, allowDelegation);
     const assertExecutionAdmission = this.host.assertExecutionAdmission
       ? () => this.host.assertExecutionAdmission!(runtime.state.rootSessionId) : undefined;
     assertExecutionAdmission?.();
@@ -2086,8 +2163,7 @@ export class AgentTeamCoordinator {
       model,
       thinkingLevel: node.thinkingLevel,
       permissionLevel: node.permissionLevel,
-      getPermissionLevel: () => effectivePermission(node.permissionLevel, this.host.resolveRoot(runtime.state.rootSessionId)?.permissionLevel ?? 'read-only'),
-      role: node.role,
+      getPermissionLevel: () => this.childPermission(runtime, node),
       agentName: node.agentName,
       profileSystemPrompt: existing?.profileSystemPrompt ?? '',
       ...(existing?.instructions ? { instructions: existing.instructions } : {}),
@@ -2096,9 +2172,12 @@ export class AgentTeamCoordinator {
       selectedSkills: existing?.selectedSkills ?? [],
       sessionDirectory,
       sessionFile,
-      collaborationTools,
+      canUseTool: (name) => Boolean(collaboration.resolve()) && this.canUseChildTool(runtime, node, name),
+      captureToolAdmission: (name) => this.captureChildToolAdmission(runtime, node, name),
+      collaborationTools: collaboration.tools,
       teamIdentity: { path: node.path, parentPath: parent.path, depth: node.depth, maxDepth: runtime.state.limits.maxDepth, teamId: runtime.state.id, nodeId: node.id },
     });
+    collaboration.bind(session);
     if (assertExecutionAdmission) installChildExecutionAdmission(session, assertExecutionAdmission);
     const reopened: AgentNodeRuntime = {
       session,
@@ -2283,7 +2362,7 @@ export class AgentTeamCoordinator {
       // An explicit interrupt is durable even when prompt resolves normally after abort.
       if (turnStopped()) return;
       const activeChildren = node.childIds.map((id) => runtime.nodes.get(id)).filter((child): child is AgentTeamNode => Boolean(child && this.hasRunnableWork(runtime, child)));
-      if (activeChildren.length) {
+      if (activeChildren.length || this.host.hasActiveChildWorkflow?.(this.childWorkflowIdentity(runtime, node))) {
         task.status = 'waiting-for-children';
         node.status = 'interrupted';
         node.lastError = 'Agent returned before its direct children settled. Resume it after collecting their results.';
@@ -2694,7 +2773,7 @@ export class AgentTeamCoordinator {
       const child = runtime.nodes.get(id);
       return Boolean(child && this.hasRunnableWork(runtime, child));
     });
-    if (activeChildren) return;
+    if (activeChildren || this.host.hasActiveChildWorkflow?.(this.childWorkflowIdentity(runtime, parent))) return;
     const nodeRuntime = runtime.nodeRuntime.get(parent.id);
     if (this.hasOutstandingTurn(runtime, parent)) return;
     if (!nodeRuntime?.session) {
@@ -2794,6 +2873,7 @@ export class AgentTeamCoordinator {
     this.cancelIdleRelease(runtime, node);
     node.status = 'closing';
     node.updatedAt = Date.now();
+    void this.host.cancelChildWorkflows?.(this.childWorkflowIdentity(runtime, node)).catch(() => undefined);
     const failures: unknown[] = [];
     for (const childId of [...node.childIds]) {
       const child = runtime.nodes.get(childId);

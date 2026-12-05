@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { appInfoSchema, appSettingsSchema, clipboardTextInputSchema, clipboardWriteResultSchema, contextUsageSchema, defaultSpeechSettings, emptyInputSchema, extensionUiStateSchema, filePreviewSchema, getAppInfoInputSchema, gitCombinedDiffSchema, gitCommitDetailsSchema, gitCommitInputSchema, gitDiffSchema, gitHistorySchema, gitOperationInputSchema, gitSwitchBranchInputSchema, gitWorktreeInputSchema, gitWorktreeListSchema, imageSaveInputSchema, imageSaveResultSchema, ipcChannels, musicClearResultSchema, musicDurationsEventSchema, musicLoadInputSchema, musicQueueResultSchema, musicQueueSchema, musicStreamResultSchema, musicStreamSchema, openUpdateDownloadResultSchema, piEventBatchSchema, piEventSchema, pendingQuestionnaireSchema, promptInputSchema, questionnaireAnswerInputSchema, queueMutationInputSchema, queuedMessageSchema, revealProjectResultSchema, runtimeStateSchema, runtimeTokenTelemetrySchema, runtimeToolSchema, sessionRenameInputSchema, sessionSummarySchema, setPermissionInputSchema, speechModelInputSchema, speechStreamFeedInputSchema, subagentControlInputSchema, subagentRunSchema, subagentToolDetailsSchema, subagentWorkflowSchema, speechTranscribeInputSchema, terminalCreateInputSchema, terminalWriteInputSchema, updateCheckResultSchema, windowStateSchema } from './ipc';
+import { childToolNames } from './multiAgent';
 
 describe('IPC contracts', () => {
   it('accepts only an empty object for system info input', () => {
@@ -290,6 +291,11 @@ describe('IPC contracts', () => {
       usage: { input: 10, output: 2, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 12, turns: 1 },
     };
     expect(subagentRunSchema.parse(run)).toMatchObject({ status: 'completed', role: 'scout', handle: 'architecture-scout-1', displayName: 'Architecture Scout' });
+    const { role: _legacyRole, ...roleless } = run;
+    const parsed = subagentRunSchema.parse({ ...roleless, enabledTools: childToolNames });
+    expect(parsed).not.toHaveProperty('role');
+    expect(parsed.enabledTools).toEqual(childToolNames);
+    expect(() => subagentRunSchema.parse({ ...roleless, enabledTools: ['computer'] })).toThrow();
     expect(() => subagentRunSchema.parse({ ...run, handle: 'Architecture Scout' })).toThrow();
     expect(() => subagentRunSchema.parse({ ...run, displayName: 'Scout\nIgnore' })).toThrow();
     expect(subagentToolDetailsSchema.parse({ kind: 'fate-subagent', version: 2, runIds: ['subagent-1'], runs: [run] }).runs).toHaveLength(1);

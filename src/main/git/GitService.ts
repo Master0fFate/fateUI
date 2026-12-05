@@ -1177,12 +1177,13 @@ export class GitService {
     return parseGitBranchRefs(refs.toString('utf8'), worktrees, originHead.toString('utf8').trim());
   }
 
-  async switchBranch(input: GitSwitchBranchInput): Promise<GitStatus> {
+  async switchBranch(input: GitSwitchBranchInput, assertMutation?: () => void): Promise<GitStatus> {
     const root = this.files.getRoot();
-    return this.ownership ? this.ownership.mutation(root, () => this.switchBranchUnlocked(root, input)) : this.switchBranchUnlocked(root, input);
+    const mutate = () => this.switchBranchUnlocked(root, input, assertMutation);
+    return this.ownership ? this.ownership.mutation(root, mutate) : mutate();
   }
 
-  private async switchBranchUnlocked(root: string, { name, create, base }: GitSwitchBranchInput): Promise<GitStatus> {
+  private async switchBranchUnlocked(root: string, { name, create, base }: GitSwitchBranchInput, assertMutation?: () => void): Promise<GitStatus> {
     const initial = await this.readStatus(root);
     if (!initial.repository) throw new Error('Branch controls require a repository.');
     await assertBranchName(root, name);
@@ -1200,8 +1201,10 @@ export class GitService {
       ];
       if (create) {
         if (await refExists(root, `refs/heads/${name}`)) throw new Error(`Branch already exists: ${name}`);
+        assertMutation?.();
         await executeWithStderr(root, [...(start ? ['--no-replace-objects'] : []), 'switch', '-c', name, ...(start ? ['--', start] : [])], switchConfig, gitEnvironment(), MAX_GIT_RUNTIME_MS);
       } else {
+        assertMutation?.();
         await executeWithStderr(root, ['switch', '--guess', '--', name], switchConfig, gitEnvironment(), MAX_GIT_RUNTIME_MS);
       }
       if (this.files.getRoot() !== root) throw new Error('The active project changed before the branch switch completed.');
@@ -1241,12 +1244,13 @@ export class GitService {
     }
   }
 
-  async renameBranch(input: GitRenameBranchInput): Promise<GitStatus> {
+  async renameBranch(input: GitRenameBranchInput, assertMutation?: () => void): Promise<GitStatus> {
     const root = this.files.getRoot();
-    return this.ownership ? this.ownership.mutation(root, () => this.renameBranchUnlocked(root, input)) : this.renameBranchUnlocked(root, input);
+    const mutate = () => this.renameBranchUnlocked(root, input, assertMutation);
+    return this.ownership ? this.ownership.mutation(root, mutate) : mutate();
   }
 
-  private async renameBranchUnlocked(root: string, { from, to }: GitRenameBranchInput): Promise<GitStatus> {
+  private async renameBranchUnlocked(root: string, { from, to }: GitRenameBranchInput, assertMutation?: () => void): Promise<GitStatus> {
     const initial = await this.readStatus(root);
     if (!initial.repository) throw new Error('Branch controls require a repository.');
     const source = from ?? initial.branch;
@@ -1255,6 +1259,7 @@ export class GitService {
     await assertBranchName(root, to);
     if (!await refExists(root, `refs/heads/${source}`)) throw new Error(`Branch does not exist: ${source}`);
     if (await refExists(root, `refs/heads/${to}`)) throw new Error(`Branch already exists: ${to}`);
+    assertMutation?.();
     await executeWithStderr(root, ['branch', '-m', '--', source, to], [], gitEnvironment(), MAX_GIT_RUNTIME_MS);
     if (this.files.getRoot() !== root) throw new Error('The active project changed before the branch rename completed.');
     return this.statusAfterCheckoutChange(root);

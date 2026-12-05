@@ -20,6 +20,11 @@ export const permissionRank: Readonly<Record<PermissionLevel, number>> = {
   'full-access': 2,
 };
 
+export function effectivePermission(level: PermissionLevel, ...ceilings: PermissionLevel[]): PermissionLevel {
+  for (const ceiling of ceilings) if (permissionRank[ceiling] < permissionRank[level]) level = ceiling;
+  return level;
+}
+
 function validLevel(level: PermissionLevel): PermissionLevel {
   if (level !== 'read-only' && level !== 'edit' && level !== 'full-access') throw new Error('Invalid permission level.');
   return level;
@@ -43,6 +48,6 @@ export function resolvePermission(input: {
   const requested = validLevel(input.requested !== undefined ? input.requested : input.store.saved !== undefined ? input.store.saved : 'read-only');
   const maximum = hostPermissionMaximum(input.host);
   const parent = validLevel(input.parent === undefined ? maximum : input.parent);
-  const level = [requested, maximum, parent].reduce((left, right) => permissionRank[left] <= permissionRank[right] ? left : right);
+  const level = effectivePermission(requested, maximum, parent);
   return { allowed: true, level };
 }

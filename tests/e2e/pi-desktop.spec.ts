@@ -857,12 +857,12 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await expect(activityPulse).not.toContainText('Completed with changes');
     await expect(page.getByRole('button', { name: 'Permission level: Edit files' })).toBeVisible();
     await page.getByRole('button', { name: 'Permission level: Edit files' }).click();
-    await page.getByRole('button', { name: 'Read only' }).click();
-    await expect(page.getByRole('button', { name: 'Permission level: Read only' })).toBeVisible();
-    await page.getByRole('button', { name: 'Permission level: Read only' }).click();
+    await page.getByRole('button', { name: 'Read-only' }).click();
+    await expect(page.getByRole('button', { name: 'Permission level: Read-only' })).toBeVisible();
+    await page.getByRole('button', { name: 'Permission level: Read-only' }).click();
     await respondToFullAccessConfirmation(application, page, 'cancel');
-    await expect(page.getByRole('button', { name: 'Permission level: Read only' })).toBeVisible();
-    await page.getByRole('button', { name: 'Permission level: Read only' }).click();
+    await expect(page.getByRole('button', { name: 'Permission level: Read-only' })).toBeVisible();
+    await page.getByRole('button', { name: 'Permission level: Read-only' }).click();
     await respondToFullAccessConfirmation(application, page, 'allow');
     await expect(page.getByRole('button', { name: 'Permission level: Full access' })).toBeVisible();
     await page.getByRole('button', { name: 'Permission level: Full access' }).click();
@@ -1040,7 +1040,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await teamManager.click();
     await expect(agents.locator('.agent-team-manager-copy small')).toHaveText('2 agents · 1 active');
     await teamManager.click();
-    await expect(page.getByLabel(/Activity: Reviewer is writing/u)).toBeVisible();
+    await expect(page.getByLabel(/Activity: Write lease held by Reviewer/u)).toBeVisible();
     await expect(agents.getByLabel('Reviewer Agent Team node active')).toContainText('@reviewer');
     await expect(agents.getByLabel('Verifier Agent Team node ready')).toBeVisible();
     const nestedTreeDecoration = await subagents.evaluate((branch) => {
@@ -1103,7 +1103,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await agents.getByRole('button', { name: 'Queue message to /root/reviewer', exact: true }).click();
     await agents.getByPlaceholder('Queue information without waking the agent…').fill('Check the integration boundary.');
     await agents.getByRole('button', { name: 'Send' }).click();
-    await expect(agents.getByLabel('Reviewer Agent Team node active')).toHaveAccessibleDescription('1 unread');
+    await expect(agents.getByLabel('Reviewer Agent Team node active')).toHaveAccessibleDescription('Edit files · 1 unread');
     await expect.poll(() => reviewerTranscript.evaluate((element) => element.scrollHeight)).toBeGreaterThan(transcriptHeightBeforeAppend);
     await expect.poll(() => reviewerTranscript.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(1);
     await agents.getByRole('button', { name: 'Interrupt /root/reviewer and preserve its session', exact: true }).click();

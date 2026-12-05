@@ -17,7 +17,7 @@ import { skinIdSchema, skinCatalogSchema, skinImportResultSchema, skinExportResu
 import { interfaceFontSchema, codeFontSchema } from '../skinFonts';
 import { skinAppearanceOverridesSchema } from '../skinStyles';
 import { themeCatalogSchema, type ThemeDefinition } from '../themes';
-import { agentTeamSchema, agentTeamControlInputSchema, agentWorkspacePolicySchema, type AgentTeamControlInput } from './multiAgent';
+import { agentTeamSchema, agentTeamControlInputSchema, agentWorkspacePolicySchema, childToolNameSchema, childToolNames, type AgentTeamControlInput } from './multiAgent';
 
 const AGENT_TEAM_MAX_RETAINED_TEAMS = 32;
 import { toolProvenanceSchema } from './provenance';
@@ -814,7 +814,7 @@ export const subagentLivenessReportSchema = z.object({
     runId: z.string().min(1).max(100),
     handle: subagentHandleSchema,
     displayName: subagentDisplayNameSchema,
-    role: subagentRoleSchema,
+    role: subagentRoleSchema.optional(),
     task: z.string().min(1),
   }).strict(),
   checkpointSummary: z.string().min(1).max(4_000),
@@ -859,13 +859,13 @@ export const subagentRunSchema = z.object({
   parentSessionId: z.string().min(1).max(500),
   parentToolCallId: z.string().min(1).max(500),
   task: z.string().min(1),
-  role: subagentRoleSchema,
+  role: subagentRoleSchema.optional(),
   handle: subagentHandleSchema.optional(),
   displayName: subagentDisplayNameSchema.optional(),
   agentName: z.string().min(1).max(80),
   agentSource: subagentAgentSourceSchema,
   permissionLevel: permissionLevelSchema,
-  enabledTools: z.array(z.enum(['read', 'grep', 'find', 'ls', 'pdf_read', 'write', 'edit', 'pdf_fill', 'pdf_create', 'bash', 'generate_image'])).max(11),
+  enabledTools: z.array(childToolNameSchema).max(childToolNames.length),
   skills: z.array(z.string().min(1).max(64)).default([]),
   skillMode: subagentSkillModeSchema.default('all'),
   preloadedSkills: z.array(z.string().min(1).max(64)).default([]),
@@ -940,10 +940,18 @@ export const subagentWorkflowNodeSchema = z.object({
   startedAt: z.number().finite().optional(),
   endedAt: z.number().finite().optional(),
 }).strict();
+export const subagentWorkflowExecutionBindingSchema = z.object({
+  kind: z.literal('agent-team'),
+  teamId: z.string().min(1).max(160),
+  rootNodeId: z.string().min(1).max(160),
+  ownerNodeId: z.string().min(1).max(160).optional(),
+}).strict().refine((binding) => binding.ownerNodeId !== binding.rootNodeId, 'A child workflow owner cannot be the Team root.');
+
 export const subagentWorkflowSchema = z.object({
   id: z.string().min(1).max(100),
   parentSessionId: z.string().min(1).max(500),
   parentToolCallId: z.string().min(1).max(500),
+  execution: subagentWorkflowExecutionBindingSchema.optional(),
   status: subagentWorkflowStatusSchema,
   maxConcurrency: z.number().int().positive().safe(),
   notification: subagentNotificationSchema,

@@ -1,6 +1,6 @@
-import type { SessionSummary, SubagentRun } from '../../../shared/contracts/ipc';
+import type { PermissionLevel, SessionSummary, SubagentRun } from '../../../shared/contracts/ipc';
 import type { AgentTeam, AgentTeamNode } from '../../../shared/contracts/multiAgent';
-import { subagentDisplayName, subagentHandle } from '../../../shared/subagentIdentity';
+import { childAgentDisplayName, childAgentHandle } from '../../lib/childAgentIdentity';
 
 export interface AgentMentionContext {
   symbol: '@' | '~';
@@ -14,8 +14,8 @@ export interface AgentStopCommand {
 }
 
 export type LiveAgentMention =
-  | { kind: 'subagent'; id: string; handle: string; displayName: string; status: SubagentRun['status']; task: string; active: boolean; canReceive: boolean }
-  | { kind: 'team-node'; id: string; teamId: string; handle: string; displayName: string; status: AgentTeamNode['status']; task: string; active: boolean; canReceive: boolean }
+  | { kind: 'subagent'; id: string; handle: string; displayName: string; status: SubagentRun['status']; permissionLevel: PermissionLevel; task: string; active: boolean; canReceive: boolean }
+  | { kind: 'team-node'; id: string; teamId: string; handle: string; displayName: string; status: AgentTeamNode['status']; permissionLevel: PermissionLevel; task: string; active: boolean; canReceive: boolean }
   | { kind: 'session'; id: string; handle: string; displayName: string; status: string; task: string; active: boolean; canReceive: boolean };
 
 /** Handle for a live session mention, derived from its title. */
@@ -53,8 +53,8 @@ export function findAgentMentions(runs: readonly SubagentRun[], query: string, l
   return runs
     .map((run, index) => {
       if (!normalized) return { run, index, score: 1 };
-      const handle = subagentHandle(run);
-      const name = subagentDisplayName(run).toLocaleLowerCase();
+      const handle = childAgentHandle(run) ?? '';
+      const name = childAgentDisplayName(run).toLocaleLowerCase();
       const task = run.task.toLocaleLowerCase();
       const score = mentionScore(normalized, handle, name, task);
       return { run, index, score };
@@ -80,7 +80,7 @@ function mentionScore(query: string, handle: string, name: string, task: string)
 }
 
 function teamNodeTask(taskSummaryById: ReadonlyMap<string, string>, node: AgentTeamNode): string {
-  return node.currentTaskId ? taskSummaryById.get(node.currentTaskId) ?? node.path : node.path;
+  return node.currentTaskId ? taskSummaryById.get(node.currentTaskId) ?? '' : '';
 }
 
 export function findLiveAgentMentions(
@@ -96,14 +96,15 @@ export function findLiveAgentMentions(
   const candidates: Array<LiveAgentMention & { score: number; index: number }> = [];
   if (symbol !== '~') {
     for (const [index, run] of runs.entries()) {
-      const handle = subagentHandle(run);
-      const displayName = subagentDisplayName(run);
+      const handle = childAgentHandle(run);
+      if (!handle) continue;
+      const displayName = childAgentDisplayName(run);
       const active = run.status === 'running' || run.status === 'queued';
       const canReceive = run.status === 'running' || run.mailbox.state === 'available';
       const score = normalized
         ? mentionScore(normalized, handle, displayName.toLocaleLowerCase(), run.task.toLocaleLowerCase())
         : 1;
-      if (score >= 0 && canReceive) candidates.push({ kind: 'subagent', id: run.id, handle, displayName, status: run.status, task: run.task, active, canReceive, score, index });
+      if (score >= 0 && canReceive) candidates.push({ kind: 'subagent', id: run.id, handle, displayName, status: run.status, permissionLevel: run.permissionLevel, task: run.task, active, canReceive, score, index });
     }
   }
   let index = runs.length;
@@ -118,7 +119,7 @@ export function findLiveAgentMentions(
         const score = normalized
           ? mentionScore(normalized, node.handle.toLocaleLowerCase(), node.displayName.toLocaleLowerCase(), task.toLocaleLowerCase())
           : 1;
-        if (score >= 0) candidates.push({ kind: 'team-node', id: node.id, teamId: team.id, handle: node.handle, displayName: node.displayName, status: node.status, task, active, canReceive: true, score, index: index++ });
+        if (score >= 0) candidates.push({ kind: 'team-node', id: node.id, teamId: team.id, handle: node.handle, displayName: node.displayName, status: node.status, permissionLevel: node.permissionLevel, task, active, canReceive: true, score, index: index++ });
       }
     }
   }

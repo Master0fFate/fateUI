@@ -10,7 +10,11 @@ const MAX_TOOLS = 100;
 
 /** Each invocation owns its connection. This prevents orphaned server processes on session switches. */
 export class McpService {
-  constructor(private readonly servers: readonly McpServerDefinition[], private readonly fullAccess: () => boolean) {}
+  constructor(
+    private readonly servers: readonly McpServerDefinition[],
+    private readonly fullAccess: () => boolean,
+    private readonly assertConfigured?: (server: McpServerDefinition) => Promise<void>,
+  ) {}
 
   private server(name: string): McpServerDefinition {
     const server = this.servers.find((item) => item.name === name && item.enabled);
@@ -18,7 +22,7 @@ export class McpService {
     return server;
   }
 
-  private async withClient<T>(name: string, signal: AbortSignal | undefined, run: (client: Client) => Promise<T>): Promise<T> {
+  private async withClient<T>(name: string, signal: AbortSignal | undefined, run: (client: Client, check: () => Promise<void>, abort: AbortSignal) => Promise<T>): Promise<T> {
     if (!this.fullAccess()) throw new Error('MCP tools require Full access. MCP servers run outside Fate UI’s file and command gates.');
     const server = this.server(name);
     const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
@@ -28,24 +32,28 @@ export class McpService {
       : new (await import('@modelcontextprotocol/sdk/client/streamableHttp.js')).StreamableHTTPClientTransport(new URL(server.url), { requestInit: { redirect: 'error' } });
     const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
     const abort = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    try {
+    const check = async () => {
+      await this.assertConfigured?.(server);
       abort.throwIfAborted();
-      if (!this.fullAccess()) throw new Error('MCP access changed before connecting.');
+      if (!this.fullAccess()) throw new Error('MCP access changed before dispatch.');
+    };
+    try {
+      await check();
       await client.connect(transport as Transport, { signal: abort });
-      if (!this.fullAccess()) throw new Error('MCP access changed while connecting.');
-      return await run(client);
+      return await run(client, check, abort);
     } finally {
       await client.close().catch(() => undefined);
       await transport.close().catch(() => undefined);
     }
   }
 
-  private async catalog(client: Client, signal?: AbortSignal): Promise<Awaited<ReturnType<Client['listTools']>>['tools']> {
+  private async catalog(client: Client, check: () => Promise<void>, signal: AbortSignal): Promise<Awaited<ReturnType<Client['listTools']>>['tools']> {
     const tools: Awaited<ReturnType<Client['listTools']>>['tools'] = [];
     const seen = new Set<string>();
     let cursor: string | undefined;
     for (let page = 0; page < 20; page++) {
-      const result = await client.listTools(cursor ? { cursor } : undefined, { ...(signal ? { signal } : {}), timeout: REQUEST_TIMEOUT_MS });
+      await check();
+      const result = await client.listTools(cursor ? { cursor } : undefined, { signal, timeout: REQUEST_TIMEOUT_MS });
       tools.push(...result.tools);
       if (tools.length > 1_000) throw new Error('MCP tool catalog exceeds the 1,000-tool limit.');
       if (!result.nextCursor) return tools;
@@ -57,32 +65,31 @@ export class McpService {
   }
 
   async probe(name: string, signal?: AbortSignal): Promise<string[]> {
-    return this.withClient(name, signal, async (client) => (await this.catalog(client, signal)).slice(0, MAX_TOOLS).map((tool) => tool.name.slice(0, 200)));
+    return this.withClient(name, signal, async (client, check, abort) => (await this.catalog(client, check, abort)).slice(0, MAX_TOOLS).map((tool) => tool.name.slice(0, 200)));
   }
 
   async list(name: string, signal?: AbortSignal): Promise<string> {
-    return this.withClient(name, signal, async (client) => {
-      const tools = await this.catalog(client, signal);
+    return this.withClient(name, signal, async (client, check, abort) => {
+      const tools = await this.catalog(client, check, abort);
       const text = JSON.stringify(tools.slice(0, MAX_TOOLS).map((tool) => ({ name: tool.name, description: tool.description?.slice(0, 400), inputSchema: tool.inputSchema })));
       return text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[Tool catalog truncated]` : text;
     });
   }
 
   async call(name: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
-    return this.withClient(name, signal, async (client) => {
+    return this.withClient(name, signal, async (client, check, abort) => {
       // Never execute an invented tool name. The server's current catalog is authoritative.
-      const catalog = await this.catalog(client, signal);
+      const catalog = await this.catalog(client, check, abort);
       if (!catalog.some((entry) => entry.name === tool)) throw new Error(`MCP server ${name} does not advertise ${tool}.`);
-      if (!this.fullAccess()) throw new Error('MCP access changed before the call.');
-      const result = await client.callTool({ name: tool, arguments: args }, undefined, { ...(signal ? { signal } : {}), timeout: REQUEST_TIMEOUT_MS });
+      await check();
+      const result = await client.callTool({ name: tool, arguments: args }, undefined, { signal: abort, timeout: REQUEST_TIMEOUT_MS });
       const text = JSON.stringify(result);
       return text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[Result truncated]` : text;
     });
   }
 }
 
-export function createMcpTool(servers: readonly McpServerDefinition[], fullAccess: () => boolean): ToolDefinition {
-  const service = new McpService(servers, fullAccess);
+export function createMcpTool(servers: readonly McpServerDefinition[], fullAccess: () => boolean, assertConfigured?: (server: McpServerDefinition) => Promise<void>, captureAdmission?: () => (() => void) | undefined): ToolDefinition {
   return defineTool({
     name: 'fate_mcp',
     label: 'Fate MCP',
@@ -95,6 +102,8 @@ export function createMcpTool(servers: readonly McpServerDefinition[], fullAcces
       args: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
     }),
     async execute(_id, params, signal) {
+      const assertCurrent = captureAdmission?.();
+      const service = new McpService(servers, () => { assertCurrent?.(); return fullAccess(); }, assertConfigured);
       const text = params.action === 'list'
         ? await service.list(params.server, signal)
         : params.tool ? await service.call(params.server, params.tool, params.args ?? {}, signal)

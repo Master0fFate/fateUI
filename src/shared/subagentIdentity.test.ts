@@ -8,31 +8,34 @@ import {
 } from './subagentIdentity';
 
 describe('subagent identity', () => {
-  it('derives compact task-aware names without exposing the direct profile', () => {
-    expect(deriveSubagentDisplayName('reviewer', 'Review the authentication flow')).toBe('Auth Reviewer');
-    expect(deriveSubagentDisplayName('worker', 'Run the Playwright tests')).toBe('Test Runner');
-    expect(deriveSubagentDisplayName('scout', 'Inspect the architecture boundary')).toBe('Architecture Scout');
-    expect(deriveSubagentDisplayName('agent', 'Implement the API migration')).toBe('API Implementer');
+  it('uses the profile name or a bounded task summary without inferring a role', () => {
+    expect(deriveSubagentDisplayName('Review the authentication flow\nReturn evidence.')).toBe('Review the authentication flow');
+    expect(deriveSubagentDisplayName('Implement the API migration', 'Repository Guide')).toBe('Repository Guide');
+    expect(deriveSubagentDisplayName('x'.repeat(200))).toHaveLength(80);
+    expect(deriveSubagentDisplayName(`A${'🎞️'.repeat(40)}`)).toBe(`A${'🎞️'.repeat(26)}`);
+    expect(deriveSubagentDisplayName('   ')).toBe('Agent');
   });
 
   it('allocates canonical numbered handles and skips collisions', () => {
-    const first = allocateSubagentIdentity({ role: 'reviewer', task: 'Review auth' }, new Set());
-    const second = allocateSubagentIdentity({ role: 'reviewer', task: 'Review auth' }, new Set([first.handle]));
+    const first = allocateSubagentIdentity({ agentName: 'direct', task: 'Review auth' }, new Set());
+    const second = allocateSubagentIdentity({ task: 'Review auth' }, new Set([first.handle]));
 
-    expect(first).toEqual({ handle: 'auth-reviewer-1', displayName: 'Auth Reviewer' });
-    expect(second).toEqual({ handle: 'auth-reviewer-2', displayName: 'Auth Reviewer' });
+    expect(first).toEqual({ handle: 'review-auth-1', displayName: 'Review auth' });
+    expect(second).toEqual({ handle: 'review-auth-2', displayName: 'Review auth' });
   });
 
   it('preserves a valid durable handle but never reuses a collision', () => {
-    expect(ensureSubagentIdentity({ handle: 'security-scout-1', displayName: 'Max', role: 'scout', task: 'Security review' }, new Set()))
-      .toEqual({ handle: 'security-scout-1', displayName: 'Max' });
-    expect(ensureSubagentIdentity({ handle: 'security-scout-1', displayName: 'Max', role: 'scout', task: 'Security review' }, new Set(['security-scout-1'])))
-      .toEqual({ handle: 'max-1', displayName: 'Max' });
+    const legacy = { handle: 'security-scout-1', displayName: 'Max  Guide', role: 'scout', agentName: 'project/Boundary Guide', task: 'Security review' };
+    expect(ensureSubagentIdentity(legacy, new Set())).toEqual({ handle: 'security-scout-1', displayName: 'Max  Guide' });
+    expect(ensureSubagentIdentity(legacy, new Set(['security-scout-1']))).toEqual({ handle: 'max-guide-1', displayName: 'Max  Guide' });
+    expect(allocateSubagentIdentity({ agentName: legacy.agentName, task: legacy.task }, new Set()))
+      .toEqual({ handle: 'boundary-guide-1', displayName: 'Boundary Guide' });
   });
 
   it('normalizes mention targets and provides a deterministic legacy fallback', () => {
     expect(normalizeSubagentHandle('@Auth-Reviewer-1')).toBe('auth-reviewer-1');
     expect(normalizeSubagentHandle('@bad_handle')).toBeNull();
-    expect(subagentHandle({ id: 'legacy-run', role: 'reviewer', task: 'Review auth' })).toMatch(/^auth-reviewer-[a-z0-9]{6}$/u);
+    const legacy = { id: 'legacy-run', role: 'reviewer', task: 'Review auth' };
+    expect(subagentHandle(legacy)).toMatch(/^review-auth-[a-z0-9]{6}$/u);
   });
 });

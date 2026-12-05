@@ -306,7 +306,7 @@ describe('AgentWorkflowCoordinator', () => {
       action: 'start', nodes: [{ id: 'budgeted', task: 'Hold after message completion', budget: { maxInputTokens: 5 } }],
     });
     await vi.waitFor(() => expect(run.teams.spawn).toHaveBeenCalledOnce());
-    expect(run.activityListeners.get('node-1')?.size).toBe(1);
+    await vi.waitFor(() => expect(run.activityListeners.get('node-1')?.size).toBe(1));
     expect(run.coordinator.getWorkflowViews('parent-1')[0]).toMatchObject({ status: 'running', nodes: [expect.objectContaining({ status: 'running' })] });
 
     run.nodes.get('node-1').usage = { ...emptyUsage(), input: 6, output: 2, contextTokens: 8, turns: 1 };

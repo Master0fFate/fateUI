@@ -64,7 +64,7 @@ for (const skin of ['default', 'dreamcore', 'm3-expressive'] as const) {
       await card.getByLabel('Agent name', { exact: true }).fill('Reviewer');
       await card.getByLabel('Agent instructions').fill('Review carefully. Report back here.');
       await card.getByRole('combobox', { name: 'Agent permission' }).click();
-      await page.getByRole('option', { name: 'Read only', exact: true }).click();
+      await page.getByRole('option', { name: 'Read-only', exact: true }).click();
       await card.screenshot({ path: await evidenceOutputPath('agents', `${skin}-settings.png`), animations: 'disabled' });
       await card.getByRole('button', { name: 'Save agent', exact: true }).click();
       await expect(card).toBeHidden();

@@ -1,6 +1,7 @@
 import { useComputerUseSwitch } from '../computerUseSwitch';
 import { getFateApiOptional, getDesktopApi, getDesktopApiOptional, hasCapability } from '../../platform/api';
 import { unavailableExplanation } from '../../platform/capabilityPolicy';
+import { permissionOptions } from '../../lib/permissionLabels';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   Activity,
@@ -995,7 +996,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                 <div className="settings-panel" role="tabpanel" id="settings-panel-workspace" aria-labelledby="settings-tab-workspace">
                   <div className="settings-title"><div><h3>Permissions</h3></div></div>
                   <div className="settings-group">
-                    <div className="settings-select-row"><div><strong>Default for future sessions</strong><small>New ordinary trusted local sessions only. Host limits and other policies still apply.</small></div><SelectControl compact={appearance.compactMode} label="Default permission for future sessions" value={settings.defaultSessionPermission} options={[{ value: 'read-only', label: 'Read only' }, { value: 'edit', label: 'Edit files' }, { value: 'full-access', label: 'Full access' }]} onValueChange={(value) => setSettings({ ...settings, defaultSessionPermission: value as AppSettings['defaultSessionPermission'] })} /></div>
+                    <div className="settings-select-row"><div><strong>Default for future sessions</strong><small>New ordinary trusted local sessions only. Host limits and other policies still apply.</small></div><SelectControl compact={appearance.compactMode} label="Default permission for future sessions" value={settings.defaultSessionPermission} options={permissionOptions} onValueChange={(value) => setSettings({ ...settings, defaultSessionPermission: value as AppSettings['defaultSessionPermission'] })} /></div>
                   </div>
                   <div className="settings-notice"><ShieldCheck size={14} /><div><strong>Full access is not sandboxed</strong><p>It can run shell commands and access host files. Change an individual session in the composer; existing sessions are not changed.</p></div></div>
                   {computerUse.supported && <div className="settings-group">

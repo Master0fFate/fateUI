@@ -2,7 +2,7 @@ import { getFateApi, getFateApiOptional, getWebApiOptional } from '../../platfor
 import { Check, CircleStop, Copy, LoaderCircle, Mailbox, MessageSquarePlus, Pencil, Send, X } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { RuntimeState, SubagentControlInput, SubagentRun } from '../../../shared/contracts/ipc';
-import { subagentDisplayName, subagentHandle } from '../../../shared/subagentIdentity';
+import { childAgentDisplayName, childAgentHandle } from '../../lib/childAgentIdentity';
 import { AppTooltip } from '../../components/AppTooltip';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { draftScopeKey, useScopedDraft } from '../goalmaxxing/scopedDraft';
@@ -12,7 +12,7 @@ import { canMutateNetwork, useRuntimeStore, type NetworkAgent } from '../../stor
 import { useUiStore } from '../../stores/uiStore';
 
 type EditorMode = 'message' | 'rename' | null;
-export type SubagentControlTarget = Pick<SubagentRun, 'id' | 'role' | 'task' | 'handle' | 'displayName' | 'status' | 'mailbox'>;
+type SubagentControlTarget = Pick<SubagentRun, 'id' | 'handle' | 'displayName' | 'status' | 'mailbox'>;
 
 function applyControlState(origin: RuntimeState, state: RuntimeState): void {
   const current = useRuntimeStore.getState().runtime;
@@ -28,12 +28,14 @@ export function SubagentControls({ run, compact = false }: { run: SubagentContro
   const originScope = draftScopeKey(web);
   const [mode, setMode] = useState<EditorMode>(null);
   const [value, setValue] = useScopedDraft(agentDrafts, `${draftScopeKey(web)}:agent:${run.id}:${mode ?? 'message'}`,
-    () => mode === 'rename' && 'mailbox' in run ? subagentDisplayName(run) : '');
+    () => mode === 'rename' && 'mailbox' in run ? run.displayName ?? '' : '');
   const [busy, setBusy] = useState<SubagentControlInput['action'] | 'copy' | null>(null);
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<number | null>(null);
-  const handle = 'mailbox' in run ? subagentHandle(run) : run.id;
-  const mention = `@${handle}`;
+  const handle = 'mailbox' in run ? childAgentHandle(run) : run.id;
+  const mention = handle ? `@${handle}` : null;
+  const target = mention ?? run.id;
+  const label = mention ?? childAgentDisplayName('mailbox' in run ? run : {});
   const active = run.status === 'running' || run.status === 'queued';
   const canSteer = run.status === 'running';
   const canFollowUp = 'mailbox' in run && run.mailbox.state === 'available';
@@ -71,7 +73,7 @@ export function SubagentControls({ run, compact = false }: { run: SubagentContro
   };
 
   const copyMention = async () => {
-    if (busy) return;
+    if (busy || !mention) return;
     setBusy('copy');
     try {
       await writeClipboardText(mention);
@@ -97,8 +99,8 @@ export function SubagentControls({ run, compact = false }: { run: SubagentContro
     const clean = value.trim();
     if (!clean || !mode) return;
     const succeeded = mode === 'rename'
-      ? await control({ action: 'rename', target: mention, displayName: clean })
-      : await control({ action: messageAction, target: mention, message: clean });
+      ? await control({ action: 'rename', target, displayName: clean })
+      : await control({ action: messageAction, target, message: clean });
     if (succeeded) {
       setMode(null);
       setValue('');
@@ -122,13 +124,13 @@ export function SubagentControls({ run, compact = false }: { run: SubagentContro
       {!('mailbox' in run) && <small>Mailbox availability and display name are omitted from this bounded view. No idle follow-up grant is inferred.</small>}
       <div className="subagent-control-actions">
         {active ? (
-          <AppTooltip content={`Stop ${mention}`}>
+          <AppTooltip content={`Stop ${label}`}>
             <button
               className="subagent-control-danger"
               type="button"
-              aria-label={`Stop ${mention}`}
+              aria-label={`Stop ${label}`}
               disabled={unavailable}
-              onClick={() => void control({ action: 'cancel', target: mention, reason: 'Stopped from the Agents inspector.' })}
+              onClick={() => void control({ action: 'cancel', target, reason: 'Stopped from the Agents inspector.' })}
             >
               <ActionContent text={busy === 'cancel' ? '~' : 'stop'}>{busy === 'cancel' ? <LoaderCircle className="tool-spinner" size={13} /> : <CircleStop size={13} />}
               {!compact && <span className="icon-label">Stop</span>}</ActionContent>
@@ -136,12 +138,12 @@ export function SubagentControls({ run, compact = false }: { run: SubagentContro
           </AppTooltip>
         ) : null}
         {canFollowUp ? (
-          <AppTooltip content={`Close ${mention} mailbox`}>
+          <AppTooltip content={`Close ${label} mailbox`}>
             <button
               type="button"
-              aria-label={`Close ${mention} mailbox`}
+              aria-label={`Close ${label} mailbox`}
               disabled={unavailable}
-              onClick={() => void control({ action: 'close', target: mention })}
+              onClick={() => void control({ action: 'close', target })}
             >
               <ActionContent text={busy === 'close' ? '~' : 'close'} shortText={busy === 'close' ? '~' : 'cls'}>{busy === 'close' ? <LoaderCircle className="tool-spinner" size={13} /> : <Mailbox size={13} />}
               {!compact && <span className="icon-label">Close mailbox</span>}</ActionContent>
@@ -149,19 +151,19 @@ export function SubagentControls({ run, compact = false }: { run: SubagentContro
           </AppTooltip>
         ) : null}
         {canMessage ? (
-          <AppTooltip content={`${messageLabel} ${mention}`}>
-            <button type="button" aria-label={`${messageLabel} ${mention}`} disabled={unavailable} data-active={mode === 'message'} onClick={() => openEditor('message')}>
+          <AppTooltip content={`${messageLabel} ${label}`}>
+            <button type="button" aria-label={`${messageLabel} ${label}`} disabled={unavailable} data-active={mode === 'message'} onClick={() => openEditor('message')}>
               <ActionContent text="msg"><MessageSquarePlus size={13} />{!compact && <span className="icon-label">{messageLabel}</span>}</ActionContent>
             </button>
           </AppTooltip>
         ) : null}
-        <AppTooltip content={`Copy ${mention}`}>
+        {mention ? <AppTooltip content={`Copy ${mention}`}>
           <button type="button" aria-label={`Copy ${mention}`} disabled={Boolean(busy)} onClick={() => void copyMention()}>
             <ActionContent text={copied ? 'ok' : 'copy'}>{busy === 'copy' || copied ? <Check size={13} /> : <Copy size={13} />}{!compact && <span className="icon-label">Copy mention</span>}</ActionContent>
           </button>
-        </AppTooltip>
-        <AppTooltip content={`Rename ${mention}`}>
-          <button type="button" aria-label={`Rename ${mention}`} disabled={unavailable} data-active={mode === 'rename'} onClick={() => openEditor('rename')}>
+        </AppTooltip> : null}
+        <AppTooltip content={`Rename ${label}`}>
+          <button type="button" aria-label={`Rename ${label}`} disabled={unavailable} data-active={mode === 'rename'} onClick={() => openEditor('rename')}>
             <ActionContent text="name"><Pencil size={13} />{!compact && <span className="icon-label">Rename</span>}</ActionContent>
           </button>
         </AppTooltip>
@@ -171,7 +173,7 @@ export function SubagentControls({ run, compact = false }: { run: SubagentContro
           {mode === 'rename' ? (
             <input
               autoFocus
-              aria-label={`Display name for ${mention}`}
+              aria-label={`Display name for ${label}`}
               value={value}
               maxLength={80}
               onChange={(event) => setValue(event.target.value)}
@@ -180,7 +182,7 @@ export function SubagentControls({ run, compact = false }: { run: SubagentContro
           ) : (
             <textarea
               autoFocus
-              aria-label={`${messageLabel} ${mention}`}
+              aria-label={`${messageLabel} ${label}`}
               placeholder={canSteer ? 'Adjust the active turn…' : 'Continue this child session…'}
               value={value}
               maxLength={canSteer ? 20_000 : 200_000}

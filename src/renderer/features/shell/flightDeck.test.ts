@@ -25,6 +25,9 @@ describe('Flight Deck selectors', () => {
     const backgroundTeam = projectTeam(createTeamRuntime('session-1', '/project', { provider: 'test', id: 'model', name: 'Model', reasoning: true, contextWindow: 100_000 }, 'medium', 'read-only'));
     backgroundTeam.activeTurns = 1;
     expect(selectActivityPulse({ ...base, runtime: runtime(), teams: [backgroundTeam] })).toMatchObject({ label: 'Agents running', evidence: ['1 active', '2 changed'] });
+    backgroundTeam.writerNodeId = backgroundTeam.rootNodeId;
+    expect(selectActivityPulse({ ...base, runtime: runtime(), teams: [backgroundTeam] }).label).toBe(`Write lease held by ${backgroundTeam.nodes[0]?.displayName}`);
+    expect(selectActivityPulse({ ...base, runtime: runtime(), teams: [{ ...backgroundTeam, nodes: [] }] }).label).toBe('Write lease active');
     expect(selectActivityPulse({ ...base, runtime: runtime(), tools: [{ ...rootTool, status: 'running' }] }).label).toBe('Editing src/old.ts');
     expect(selectActivityPulse({ ...base, runtime: runtime(), changedFiles: 2 })).toMatchObject({ label: 'Ready', evidence: ['2 changed'] });
     expect(selectActivityPulse({ ...base, runtime: runtime(), changedFiles: 0 }).label).toBe('Ready');

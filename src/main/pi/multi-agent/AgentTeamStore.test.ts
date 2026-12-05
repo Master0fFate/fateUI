@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentTeamSchema } from '../../../shared/contracts/multiAgent';
+import { agentTeamSchema, childToolNames } from '../../../shared/contracts/multiAgent';
 import { addEnvelope, addTask, createTeamRuntime, hydrateTeamRuntime, ledgerSnapshot, projectTeam } from './AgentTeamStore';
 
 const model = { provider: 'test', id: 'model', name: 'Model', reasoning: true, contextWindow: 128_000 };
@@ -13,6 +13,8 @@ describe('AgentTeamStore', () => {
     envelope.taskId = task.id;
     const team = projectTeam(runtime);
     expect(agentTeamSchema.parse(team)).toEqual(team);
+    expect(team.nodes[0]).not.toHaveProperty('role');
+    expect(agentTeamSchema.parse({ ...team, nodes: [{ ...root, enabledTools: childToolNames }] }).nodes[0]?.enabledTools).toEqual(childToolNames);
     expect(team.tasks[0]?.id).not.toBe(team.rootNodeId);
     expect(team.envelopes[0]?.id).not.toBe(team.tasks[0]?.id);
   });
@@ -39,12 +41,15 @@ describe('AgentTeamStore', () => {
   });
 
   it('migrates legacy single-team snapshots with explicit project ownership and selection', () => {
-    const legacy = projectTeam(createTeamRuntime('root-session', '/project', model, 'medium', 'read-only')) as unknown as Record<string, unknown>;
+    const runtime = createTeamRuntime('root-session', '/project', model, 'medium', 'read-only');
+    runtime.nodes.get(runtime.state.rootNodeId)!.role = 'root';
+    const legacy = projectTeam(runtime) as unknown as Record<string, unknown>;
     delete legacy.projectPath;
     delete legacy.name;
     delete legacy.selected;
     const restored = hydrateTeamRuntime(legacy, '/migrated-project');
     expect(restored?.state).toMatchObject({ projectPath: '/migrated-project', name: 'Agent Team', selected: true });
+    expect(restored?.nodes.get(runtime.state.rootNodeId)).toMatchObject({ role: 'root', displayName: 'Main agent' });
   });
 
   it('rejects oversized UTF-8 messages before insertion', () => {

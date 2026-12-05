@@ -552,7 +552,7 @@ describe('SettingsDialog feedback', () => {
     const permission = screen.getByRole('combobox', { name: 'Default permission for future sessions' });
     expect(permission).toHaveTextContent('Full access');
     await user.click(permission);
-    await user.click(await screen.findByRole('option', { name: 'Read only' }));
+    await user.click(await screen.findByRole('option', { name: 'Read-only' }));
     const modifierSending = screen.getByRole('checkbox', { name: /Ctrl\/⌘ Enter to send/ });
     await user.click(modifierSending);
     await user.click(screen.getByRole('button', { name: 'Save changes' }));

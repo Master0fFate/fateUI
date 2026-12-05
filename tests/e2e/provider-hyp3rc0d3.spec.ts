@@ -198,15 +198,18 @@ export default function (pi) {
               }
             }
             if (action === 'delegate') {
-              const spawned = toolResults.find((item) => item.toolName === 'spawn_agent');
+              const delegationTool = name === 'parent' ? 'spawn_agent' : 'agent_workflow';
+              const spawned = toolResults.find((item) => item.toolName === delegationTool);
               const scopeCheck = toolResults.find((item) => item.toolName === 'wait_agent');
               if (!scopeCheck) {
                 tool = 'wait_agent'; args = { targets: ['/root'], timeoutSeconds: 0 };
               } else if (!scopeCheck.isError) throw new Error('A descendant was allowed to wait on the root');
               else if (!spawned) {
-                tool = 'spawn_agent'; args = { task: name === 'parent' ? 'e2e:child:delegate:middle' : 'e2e:child:hold:leaf',
-                  name: name === 'parent' ? 'middle' : 'leaf', permission: 'read-only', tools: [], skillMode: 'none',
+                tool = delegationTool;
+                const target = { task: name === 'parent' ? 'e2e:child:delegate:middle' : 'e2e:child:hold:leaf',
+                  permission: 'read-only', tools: [], skillMode: 'none',
                   workspace: { mode: 'shared' }, model: { provider: model.provider, id: model.id } };
+                args = name === 'parent' ? { ...target, name: 'middle' } : { action: 'start', nodes: [{ ...target, id: 'leaf', notifyParent: 'never' }], notifyParent: 'never' };
               } else {
                 if (spawned.isError) throw new Error('Descendant spawn failed: ' + text(spawned));
                 const evidence = context.messages.filter((item) => item.role === 'user' || item.role === 'toolResult').map(text).join('\\n');
@@ -233,7 +236,7 @@ export default function (pi) {
               } else {
                 tool = 'agent_workflow';
                 args = { action: 'start', maxConcurrency: 1, nodes: [{ id: 'check', task: 'Return child-complete-sentinel without using tools.',
-                  role: 'worker', permission: 'read-only', tools: [], skillMode: 'none', notifyParent: 'never', workspace: { mode: 'shared' }, model: { provider: model.provider, id: model.id } }] };
+                  permission: 'read-only', tools: [], skillMode: 'none', notifyParent: 'never', workspace: { mode: 'shared' }, model: { provider: model.provider, id: model.id } }] };
               }
             } else reply = 'workflow-started-sentinel';
           } else if (!title && !child && user.includes('child-complete-sentinel')) reply = 'workflow-notification-received-sentinel';
@@ -390,13 +393,14 @@ async function approveFixtureEdits(application: ElectronApplication, page: Page,
 }
 
 function workflowNode(id: string, task: string, permission: 'read-only' | 'inherit' = 'read-only', tools: string[] = []) {
-  return { id, task, role: 'worker', ...(permission === 'inherit' ? {} : { permission }), tools, skillMode: 'none', notifyParent: 'never',
+  return { id, task, ...(permission === 'inherit' ? {} : { permission }), tools, skillMode: 'none', notifyParent: 'never',
     workspace: { mode: 'shared' }, model: { provider: PROVIDER, id: 'plain' } };
 }
 
 async function startWorkflow(page: Page, tag: string, nodes: ReturnType<typeof workflowNode>[], maxConcurrency: number) {
   await sendMessage(page, `e2e:start:${tag}\n${JSON.stringify({ action: 'start', nodes, maxConcurrency })}`, `e2e-started:${tag}`);
-  const workflow = (await page.evaluate(() => window.piDesktop.getRuntimeState())).subagentWorkflows?.at(-1);
+  const workflow = (await page.evaluate(() => window.piDesktop.getRuntimeState())).subagentWorkflows?.findLast((candidate) =>
+    candidate.nodes.length === nodes.length && candidate.nodes.every((node, index) => node.id === nodes[index]?.id));
   expect(workflow).toBeDefined();
   expect(workflow!.nodes.map((node) => node.id)).toEqual(nodes.map((node) => node.id));
   return workflow!;
@@ -567,13 +571,13 @@ test('production workflow descendants join for synthesis and omitted node permis
     expect(nodes.map((node) => node.depth)).toEqual(expect.arrayContaining([1, 2, 3]));
     const nestedRecords = (await requestRecords(recordsPath)).filter((record) => record.tag?.startsWith('delegate:'));
     expect(nestedRecords.some((record) => record.tag === 'delegate:parent' && record.tool === 'spawn_agent')).toBe(true);
-    expect(nestedRecords.some((record) => record.tag === 'delegate:middle' && record.tool === 'spawn_agent')).toBe(true);
-    for (const tag of ['delegate:parent', 'delegate:middle']) {
-      const scopeResult = nestedRecords.find((record) => record.tag === tag && record.tool === 'spawn_agent')?.results?.find((result) => result.tool === 'wait_agent');
+    expect(nestedRecords.some((record) => record.tag === 'delegate:middle' && record.tool === 'agent_workflow')).toBe(true);
+    for (const [tag, tool] of [['delegate:parent', 'spawn_agent'], ['delegate:middle', 'agent_workflow']]) {
+      const scopeResult = nestedRecords.find((record) => record.tag === tag && record.tool === tool)?.results?.find((result) => result.tool === 'wait_agent');
       expect(scopeResult).toMatchObject({ error: true, text: expect.stringMatching(/direct children/u) });
     }
     for (const record of nestedRecords) {
-      expect(record.tools).toEqual(expect.arrayContaining(['spawn_agent', 'wait_agent', 'send_message']));
+      expect(record.tools).toEqual(expect.arrayContaining(['spawn_agent', 'agent_workflow', 'followup_task', 'wait_agent', 'send_message']));
       expect(record.tools).not.toEqual(expect.arrayContaining(['create_team']));
     }
     await releaseStreams(application, ['leaf', 'reader']);

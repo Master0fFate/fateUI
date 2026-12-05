@@ -114,6 +114,7 @@ import { buildSessionReferenceContext } from './SessionReferenceContext';
 import { sessionProjectMatches } from './SessionProjectIdentity';
 import { PiSessionTitleGenerator, type SessionTitleGenerator } from './PiSessionTitleGenerator';
 import { activeToolsForPermission, createProjectConfinedTools, type ProjectToolAccess } from './PiToolPolicy';
+import { legacyChildToolNames } from '../../shared/contracts/multiAgent';
 import type { AttestationSink } from './provenance/attestationRecord';
 import { buildChildAttestationSink, buildRootAttestationSink, type ChildAttestationHandle, type MutationRecorder } from './provenance/mutationRecorder';
 import { validatePromptImages } from './PiPromptImages';
@@ -645,6 +646,36 @@ function observeGoalMaxWorkspaceTool<T extends { name: string; execute: (id: str
   };
 }
 const ownedCustomToolsBySession = new WeakMap<AgentSession, readonly ToolDefinition[]>();
+const scopedToolsBySession = new WeakMap<AgentSession, Awaited<ReturnType<typeof scopedToolFactory>>>();
+
+async function scopedToolFactory(dataRoot: string | undefined, trusted: boolean, webSearch: () => boolean) {
+  const config = new McpConfigService(dataRoot);
+  const servers = trusted ? (await config.list().catch(() => [])).filter((server) => server.enabled) : [];
+  const approved = new Map(servers.map((server) => [server.name, JSON.stringify(server)]));
+  return async (cwd: string, access: ProjectToolAccess, managedCheckout = false): Promise<ToolDefinition[]> => {
+    const assertAdmission = () => {
+      if (!access.assertExecutionAdmission) throw new Error('Tool execution authority is unavailable.');
+      access.assertExecutionAdmission();
+    };
+    const fullAccess = () => { assertAdmission(); return access.fullAccess; };
+    const mcp = servers.length ? [createMcpTool(servers, fullAccess, async (server) => {
+      const current = (await config.list()).find((entry) => entry.name === server.name);
+      if (!current?.enabled || approved.get(server.name) !== JSON.stringify(current)) throw new Error(`MCP server ${server.name} changed or was disabled. Reopen the project after reviewing its configuration.`);
+    }, () => access.captureToolAdmission?.('fate_mcp'))] : [];
+    const tools = [
+      ...createPullRequestTools(cwd, fullAccess, assertAdmission, trusted),
+      ...createBranchTools(new GitService(await FilesystemService.forRoot(cwd), undefined, undefined, hostCheckoutOwnership()), () => {
+        assertAdmission();
+        if (managedCheckout) throw new Error('The checkout is bound to an Agent Team worktree branch. Use the parent-owned workspace controls.');
+        return access.permissionLevel ?? 'read-only';
+      }, () => access.captureToolAdmission?.('git_branch')),
+      ...createWebTools(webSearch),
+      ...mcp,
+    ];
+    for (const tool of tools) installToolExecutionAdmission(tool, assertAdmission);
+    return tools;
+  };
+}
 const extensionCommandRunIds = new WeakMap<AgentSession, string>();
 
 export function assertOwnedToolDefinitions(
@@ -818,18 +849,9 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
       const ownedTools = customTools.filter((tool) => (googleAllowed || !GOOGLE_TOOL_NAMES.has(tool.name))
         && (preset?.runId ? !tool.name.startsWith('browser_') && tool.name !== COMPUTER_TOOL_NAME && !AGENT_HOME_TOOL_NAMES.has(tool.name) : preset || !AGENT_HOME_TOOL_NAMES.has(tool.name)))
         .map((tool) => observeGoalMaxWorkspaceTool(tool, toolAccess));
-      // A corrupt optional MCP config must not prevent normal project sessions.
-      // Settings > MCP still reports the validation error so the user can repair it.
-      const mcpServers = await new McpConfigService(paths?.dataRoot).list().catch(() => []);
-      const mcpTool = mcpServers.some((server) => server.enabled)
-        ? createMcpTool(mcpServers, () => toolAccess.fullAccess)
-        : null;
-      const pullRequestTools = createPullRequestTools(effectiveCwd, () => toolAccess.fullAccess, () => {
-        if (!toolAccess.assertExecutionAdmission) throw new Error('Tool execution authority is unavailable.');
-        toolAccess.assertExecutionAdmission();
-      }, projectTrusted === true);
-      const branchTools = createBranchTools(new GitService(await FilesystemService.forRoot(effectiveCwd), undefined, undefined, hostCheckoutOwnership()), () => toolAccess.permissionLevel);
-      const allTools = [...confinedTools.map((tool) => observeGoalMaxWorkspaceTool(tool, toolAccess)), ...ownedTools, ...fate.lspTools, ...pullRequestTools, ...branchTools, ...webTools, ...(mcpTool ? [mcpTool] : [])];
+      const createScoped = await scopedToolFactory(paths?.dataRoot, projectTrusted === true, () => options.webSearch?.() !== false);
+      const scoped = await createScoped(effectiveCwd, toolAccess);
+      const allTools = [...confinedTools.map((tool) => observeGoalMaxWorkspaceTool(tool, toolAccess)), ...ownedTools, ...fate.lspTools, ...scoped];
       if (!preset) for (const tool of allTools) if (DEFERRED_TOOLS.has(tool.name)) tool.exposure = 'deferred';
       const savedContext = preset ? sessionManager.buildSessionContext() : null;
       const modelChoice = savedContext?.model ? { provider: savedContext.model.provider, id: savedContext.model.modelId } : preset?.defaults.model;
@@ -849,10 +871,9 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
         excludeTools: ['powershell'],
         ...(sessionStartEvent ? { sessionStartEvent } : {}),
       });
-      if (mcpTool) installToolExecutionAdmission(mcpTool, () => toolAccess.assertExecutionAdmission?.());
-      for (const tool of [...pullRequestTools, ...branchTools, ...webTools]) installToolExecutionAdmission(tool, () => toolAccess.assertExecutionAdmission?.());
       toolAccessBySession.set(created.session, toolAccess);
-      ownedCustomToolsBySession.set(created.session, [...ownedTools, ...(mcpTool ? [mcpTool] : [])]);
+      scopedToolsBySession.set(created.session, createScoped);
+      ownedCustomToolsBySession.set(created.session, [...ownedTools, ...scoped, ...fate.lspTools]);
       if (preset) bindAgentSessionPreset(created.session, preset, allTools.map((tool) => tool.name));
       // Gate only Fate UI's controlled tools. User-installed extension tools keep
       // the activation state selected by Pi and their owning extensions. GoalMax
@@ -1714,8 +1735,11 @@ export class PiRuntimeService {
       const goalSessionId = input.goalRootSessionId;
       const nodeId = input.teamIdentity?.nodeId;
       const childProgress = new GoalMaxProgressEngine();
+      const rootSession = goalSessionId ? this.findLiveSlot(goalSessionId)?.runtime.session : undefined;
+      const createScoped = rootSession ? scopedToolsBySession.get(rootSession) : undefined;
       return createSdkChildSession({
         ...input,
+        createScopedTools: async (access) => [...fate.lspTools, ...await createScoped?.(input.projectPath, access, input.projectPath !== input.settingsProjectPath) ?? []],
         ...(goalSessionId && nodeId ? { observeGoalWorkspace: () => this.goalMax.observesChildren(goalSessionId), captureReadOnlyBash: async (id, command) => {
           const key = `${nodeId}\0${id}`;
           this.goalReadOnlyChildCalls.delete(key);
@@ -1741,6 +1765,18 @@ export class PiRuntimeService {
       });
     };
     this.agentTeams = new AgentTeamCoordinator({
+      rootToolAvailable: (session, name) => {
+        if (!filterAgentSessionTools(session, [name]).length) return false;
+        if (!scopedToolsBySession.has(session)) return (legacyChildToolNames as readonly string[]).includes(name) || AGENT_ORCHESTRATION_TOOLS.some((tool) => tool === name);
+        const owned = ownedCustomToolsBySession.get(session)?.find((tool) => tool.name === name);
+        return owned ? owned === session.getToolDefinition(name) : (legacyChildToolNames as readonly string[]).includes(name) && Boolean(session.getToolDefinition(name));
+      },
+      createChildOrchestrationTools: (owner, modelRuntime, resolveCaller) => [
+        this.agentWorkflows.createChildTool(modelRuntime, owner, resolveCaller),
+        this.subagents.createCatalogTool(modelRuntime, { ...owner, resolveCaller }),
+      ],
+      hasActiveChildWorkflow: (owner) => this.agentWorkflows.hasActiveChildWorkflow(owner),
+      cancelChildWorkflows: (owner) => this.agentWorkflows.cancelChildWorkflows(owner),
       assertExecutionAdmission: (sessionId) => {
         const slot = this.findLiveSlot(sessionId);
         if (!slot || !this.project?.trusted) throw new Error('The owning trusted parent session is unavailable.');
@@ -1748,7 +1784,7 @@ export class PiRuntimeService {
       },
       resolveRoot: (sessionId) => {
         const slot = this.findLiveSlot(sessionId);
-        if (!slot || !this.project || slot.permissionError || slot.permissionChange) return null;
+        if (!slot || !this.project?.trusted || slot.permissionError || slot.permissionChange || slot.sessionInvalidated) return null;
         const agentStrategy = this.goalAgentStrategy(sessionId);
         return { projectPath: this.project.path, session: slot.runtime.session, permissionLevel: slot.permissionLevel, ...(agentStrategy ? { agentStrategy } : {}) };
       },
@@ -1819,6 +1855,13 @@ export class PiRuntimeService {
       this.paths && this.paths.profileKind === 'server' ? new AgentWorkspaceGitService(path.join(this.paths.dataRoot, 'agent-team-worktrees'), this.paths.attachmentRoot, checkoutOwnership) : undefined,
       this.paths?.piAgentDir, checkoutOwnership);
     this.agentWorkflows = new AgentWorkflowCoordinator(this.agentTeams, {
+      assertExecutionAdmission: (id) => {
+        const slot = this.findLiveSlot(id);
+        if (!slot || !this.project?.trusted) throw new Error('The owning trusted session is unavailable.');
+        this.assertPermissionAdmission(slot);
+      },
+      notifyChild: (...args) => this.agentTeams.notifyChildWorkflow(...args),
+      childSettled: (owner) => this.agentTeams.childWorkflowSettled(owner),
       resolveParent: (sessionId) => {
         const slot = this.findLiveSlot(sessionId);
         if (!slot || !this.project) return null;
@@ -2449,7 +2492,6 @@ export class PiRuntimeService {
       model,
       thinkingLevel,
       permissionLevel: 'read-only',
-      role: 'Prompt researcher',
       agentName: 'prompt-researcher',
       profileSystemPrompt: PROMPT_RESEARCH_SYSTEM_PROMPT,
       toolNames: [...PROMPT_RESEARCH_TOOL_NAMES],
@@ -6747,7 +6789,7 @@ export class PiRuntimeService {
   private goalChildren(sessionId: string): GoalMaxRuntimeChild[] {
     const legacy = this.subagents.getRuns(sessionId).map((run): GoalMaxRuntimeChild => ({
       nodeId: run.id,
-      label: run.displayName ?? run.handle ?? run.role,
+      label: run.displayName ?? run.handle ?? 'Agent',
       objective: run.task,
       status: goalChildStatus(run.status),
       permissionLevel: run.permissionLevel,
@@ -6802,7 +6844,7 @@ export class PiRuntimeService {
           nodeId: node.id,
           teamId: team.id,
           label: node.displayName,
-          objective: task?.summary ?? node.role,
+          objective: task?.summary ?? node.displayName,
           status: task?.status === 'completed' ? 'completed' : task?.status === 'failed' ? 'failed' : task?.status === 'cancelled' ? 'cancelled' : task?.status === 'queued' ? 'pending' : task?.status === 'running' || task?.status === 'waiting-for-children' ? 'running' : node.status === 'creating' ? 'pending' : node.status === 'active' ? 'running' : node.status === 'ready' ? 'completed' : node.status === 'failed' ? 'failed' : node.status === 'closed' || node.status === 'released' ? 'cancelled' : 'blocked',
           permissionLevel: node.permissionLevel,
           requestedModel: { provider: node.model.provider, id: node.model.id, name: node.model.name },

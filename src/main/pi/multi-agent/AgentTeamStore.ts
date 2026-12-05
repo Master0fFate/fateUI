@@ -43,7 +43,6 @@ export function createTeamRuntime(
     handle: 'root',
     displayName: 'Main agent',
     depth: 0,
-    role: 'root',
     agentName: 'root',
     permissionLevel,
     enabledTools: [],

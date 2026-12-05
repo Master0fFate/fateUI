@@ -12,6 +12,8 @@ import {
 } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import type { PermissionLevel } from '../../shared/contracts/ipc';
+import { childToolNames, legacyChildToolNames, type ChildToolName } from '../../shared/contracts/multiAgent';
+import { permissionRank } from '../../core/security/PermissionPolicy';
 import { BASH_TIMEOUT_GUIDELINE, BASH_TIMEOUT_HINT, createBoundedBashOperations, DEFAULT_BASH_TIMEOUT_SECONDS } from './BoundedBashOperations';
 import { rasterImageMimeType } from '../files/FilesystemService';
 import { PiDesktopError } from './errors';
@@ -28,15 +30,10 @@ import {
 
 const MAX_PI_READ_BYTES = 8 * 1024 * 1024;
 
-const toolsByPermissionLevel: Record<PermissionLevel, readonly string[]> = {
-  'read-only': ['read', 'grep', 'find', 'ls', 'pdf_read', 'generate_image'],
-  edit: ['read', 'grep', 'find', 'ls', 'pdf_read', 'write', 'edit', 'pdf_fill', 'pdf_create', 'generate_image'],
-  'full-access': ['read', 'grep', 'find', 'ls', 'pdf_read', 'write', 'edit', 'pdf_fill', 'pdf_create', 'bash', 'generate_image', 'computer'],
-};
-const permissionControlledTools = new Set(['read', 'grep', 'find', 'ls', 'pdf_read', 'write', 'edit', 'pdf_fill', 'pdf_create', 'bash', 'generate_image', 'computer']);
+const rootToolNames = [...legacyChildToolNames, 'computer'] as const;
+const permissionControlledTools = new Set<string>(rootToolNames);
 
-/** Minimum child permission that grants each ordinary tool. */
-const toolMinimumPermission: Record<string, PermissionLevel> = {
+const toolMinimumPermission: Record<ChildToolName | 'computer', PermissionLevel> = {
   read: 'read-only',
   grep: 'read-only',
   find: 'read-only',
@@ -49,14 +46,37 @@ const toolMinimumPermission: Record<string, PermissionLevel> = {
   pdf_create: 'edit',
   bash: 'full-access',
   computer: 'full-access',
+  fate_mcp: 'full-access',
+  git_branch: 'read-only',
+  git_push: 'full-access',
+  pr_create: 'full-access',
+  pr_status: 'read-only',
+  web_search: 'read-only',
+  web_fetch: 'read-only',
+  lsp_diagnostics: 'read-only',
+  lsp_definition: 'read-only',
+  lsp_references: 'read-only',
+  lsp_symbols: 'read-only',
 };
 
 export function requiredPermissionForTool(tool: string): PermissionLevel | undefined {
-  return toolMinimumPermission[tool];
+  return Object.hasOwn(toolMinimumPermission, tool) ? toolMinimumPermission[tool as ChildToolName] : undefined;
+}
+
+function loadouts<T extends keyof typeof toolMinimumPermission>(names: readonly T[]) {
+  const atLevel = (level: PermissionLevel) => names.filter((name) => permissionRank[toolMinimumPermission[name]] <= permissionRank[level]);
+  return { 'read-only': atLevel('read-only'), edit: atLevel('edit'), 'full-access': atLevel('full-access') };
+}
+
+const toolsByPermissionLevel = loadouts(rootToolNames);
+const childLoadouts = loadouts(childToolNames);
+
+export function childToolsForPermission(level: PermissionLevel): readonly ChildToolName[] {
+  return childLoadouts[level];
 }
 
 export function activeToolsForPermission(activeTools: readonly string[], level: PermissionLevel): string[] {
-  const allowed = new Set(toolsByPermissionLevel[level]);
+  const allowed = new Set<string>(toolsByPermissionLevel[level]);
   const selected = activeTools.filter((name) => !permissionControlledTools.has(name) || allowed.has(name));
   for (const name of toolsByPermissionLevel[level]) if (name !== 'generate_image' && !selected.includes(name)) selected.push(name);
   return selected;
@@ -74,6 +94,7 @@ function isContained(root: string, candidate: string): boolean {
 export interface ProjectToolAccess {
   /** A live host fence independent of file permission level; includes read/image tools. */
   readonly assertExecutionAdmission?: () => void;
+  readonly captureToolAdmission?: (name: string) => () => void;
   observeGoalWorkspace?: () => boolean;
   fullAccess: boolean;
   /** A live ceiling for managed sessions; omitted for existing foreground callers. */

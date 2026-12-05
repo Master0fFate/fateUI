@@ -37,14 +37,14 @@ describe('SubagentProfiles', () => {
     expect(profile).toMatchObject({
       name: 'security-reviewer',
       source: 'project',
-      role: 'reviewer',
       tools: ['read', 'bash', 'unknown-tool'],
       modelReference: 'alternate/glm',
       systemPrompt: 'Inspect defensively and return evidence.',
     });
-    expect(resolveSubagentProfile(profiles, 'project/security-reviewer', 'scout')).toBe(profile);
-    expect(resolveSubagentProfile(profiles, 'security-reviewer', 'scout')).toBe(profile);
-    expect(resolveSubagentProfile(profiles, undefined, 'reviewer')).toMatchObject({ selector: 'direct', source: 'direct', systemPrompt: '' });
+    expect(profile).not.toHaveProperty('role');
+    expect(resolveSubagentProfile(profiles, 'project/security-reviewer')).toBe(profile);
+    expect(resolveSubagentProfile(profiles, 'security-reviewer')).toBe(profile);
+    expect(resolveSubagentProfile(profiles, undefined)).toMatchObject({ selector: 'direct', source: 'direct', systemPrompt: '' });
   });
 
   it('ignores malformed, oversized, and path-ambiguous profile definitions', async () => {

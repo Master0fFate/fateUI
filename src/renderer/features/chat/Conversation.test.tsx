@@ -738,11 +738,11 @@ describe('conversation components', () => {
 
     await user.click(screen.getByRole('button', { name: 'Permission level: Edit files' }));
     expect(screen.getByRole('dialog', { name: 'Permission level' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Read only' }));
+    await user.click(screen.getByRole('button', { name: 'Read-only' }));
     expect(setPermissionLevel).toHaveBeenCalledWith('read-only');
-    expect(await screen.findByRole('button', { name: 'Permission level: Read only' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Permission level: Read-only' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Permission level: Read only' }));
+    await user.click(screen.getByRole('button', { name: 'Permission level: Read-only' }));
     await user.click(screen.getByRole('button', { name: 'Full access' }));
     expect(setPermissionLevel).toHaveBeenCalledWith('full-access');
     expect(await screen.findByRole('button', { name: 'Permission level: Full access' })).toBeInTheDocument();
@@ -1084,7 +1084,7 @@ describe('conversation components', () => {
 
     await user.type(input, '@auth');
     const mentions = screen.getByRole('listbox', { name: 'Agent mentions' });
-    expect(within(mentions).getByRole('option', { name: /@auth-reviewer-1.*Auth Reviewer.*running.*authentication flow/iu })).toBeInTheDocument();
+    expect(within(mentions).getByRole('option', { name: /@auth-reviewer-1.*Auth Reviewer.*running.*Read-only.*authentication flow/iu })).toBeInTheDocument();
     const deferredFrames: FrameRequestCallback[] = [];
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       deferredFrames.push(callback);
@@ -1314,6 +1314,7 @@ describe('conversation components', () => {
     render(<MessageRow messageId="mention-message" />);
 
     const mention = screen.getByRole('button', { name: '@auth-reviewer-1' });
+    expect(mention).toHaveAttribute('title', 'Open Auth Reviewer · running · Read-only');
     expect(screen.getByText('@missing-agent-1').tagName).toBe('SPAN');
     await user.click(mention);
     expect(useUiStore.getState()).toMatchObject({ inspectorTab: 'sessions', selectedAgent: { kind: 'subagent', runId: childRun.id }, inspectorCollapsed: false });
