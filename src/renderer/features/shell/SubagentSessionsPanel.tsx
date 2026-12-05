@@ -12,7 +12,6 @@ import {
   Clock3,
   GitBranch,
   LoaderCircle,
-  LockKeyhole,
   MessagesSquare,
   OctagonX,
   Pause,
@@ -285,14 +284,6 @@ function AgentTeamActivityRow({ team, node, activity }: { team: AgentTeam; node:
   );
 }
 
-function ReadOnlyIndicator() {
-  const { Symbol } = useSkinComponents();
-  return <span className="subagent-chat-readonly" title="Read-only preview">
-    <span className="subagent-chat-readonly-label">Read-only preview</span>
-    <span className="subagent-chat-readonly-mark" role="img" aria-label="Read-only preview"><Symbol text="[ro]"><LockKeyhole size={13} aria-hidden="true" /></Symbol></span>
-  </span>;
-}
-
 function SubagentPreviewHeader({ name, detail, status }: { name: string; detail: string; status: AgentDisplayStatus }) {
   const close = useUiStore((state) => state.closeSubagent);
   return (
@@ -302,7 +293,6 @@ function SubagentPreviewHeader({ name, detail, status }: { name: string; detail:
         <strong>{name}</strong>
         <small title={detail}>{detail}</small>
       </span>
-      <ReadOnlyIndicator />
       <button type="button" title="Close sub-agent chat preview" aria-label="Close sub-agent chat preview" onClick={(event) => {
         const panel = event.currentTarget.closest('.subagent-sessions');
         panel?.querySelector<HTMLButtonElement>('.subagent-session-open[aria-current="true"]')?.focus();

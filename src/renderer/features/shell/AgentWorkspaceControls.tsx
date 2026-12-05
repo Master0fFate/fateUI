@@ -51,7 +51,7 @@ export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: 
   const networkBusy = useRuntimeStore((state) => state.networkBusy);
   const displayName = 'displayName' in node ? node.displayName : node.handle || node.path;
   const workspace = node.workspace;
-  const parentPath = workspace && 'parentPath' in workspace && typeof workspace.parentPath === 'string' ? workspace.parentPath : 'parent checkout on host';
+  const targetPath = 'projectPath' in team && typeof team.projectPath === 'string' ? team.projectPath : 'the project checkout on the host';
   const checkoutLabel = workspace && 'path' in workspace && typeof workspace.path === 'string' ? workspace.path
     : 'projectPath' in team && typeof team.projectPath === 'string' ? team.projectPath : 'Host-scoped checkout; path withheld';
   const { control, pending, error } = useWorkspaceControl();
@@ -63,7 +63,8 @@ export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: 
   const [commits, setCommits] = useState<string[]>([]);
   const [confirmation, setConfirmation] = useState<Confirmation>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const review = workspace?.review;
+  const savedReview = workspace?.review;
+  const review = savedReview && (savedReview.targetNodeId === team.rootNodeId || savedReview.targetNodeId === undefined && node.parentNodeId === team.rootNodeId) ? savedReview : undefined;
   const reviewLabel = review ? 'Refresh review' : 'Review changes';
   useEffect(() => { setCommits([]); setConfirmation(null); }, [review?.sourceHead, review?.targetHead, review?.reviewedAt]);
   const owned = workspace?.mode === 'worktree';
@@ -72,10 +73,10 @@ export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: 
   const readOnly = (permission ?? team.nodes.find((candidate) => candidate.id === team.rootNodeId)?.permissionLevel) === 'read-only';
   const unavailable = pending || networkBusy || Boolean(web && !canMutateNetwork(web, 'agent.control'));
   const cannotMutate = unavailable || active || rootStreaming === true || web !== null && rootStreaming === null || readOnly || removed;
-  const targetNode = team.nodes.find((candidate) => candidate.id === node.parentNodeId);
-  const parentLabel = targetNode ? 'displayName' in targetNode && typeof targetNode.displayName === 'string' ? targetNode.displayName : targetNode.handle : 'Parent';
-  const directChild = node.parentNodeId === team.rootNodeId;
-  const canIntegrate = directChild && !cannotMutate && Boolean(review?.targetBranch && !review.dirty && !review.targetDirty && review.sourceHead !== review.targetHead && (strategy === 'ff-only' || commits.length > 0));
+  const targetNode = team.nodes.find((candidate) => candidate.id === team.rootNodeId);
+  const targetLabel = targetNode ? 'displayName' in targetNode && typeof targetNode.displayName === 'string' ? targetNode.displayName : targetNode.handle : 'Main agent';
+  const cannotSubmit = cannotMutate || node.permissionLevel === 'read-only';
+  const canIntegrate = !cannotSubmit && Boolean(review?.targetBranch && !review.dirty && !review.targetDirty && review.sourceHead !== review.targetHead && (strategy === 'ff-only' || commits.length > 0));
   const act = async (operation: 'review' | 'checkpoint' | 'integrate' | 'cleanup') => {
     if (web && checkpointKey !== `${draftScopeKey(web)}:team:${team.id}:workspace:${node.id}`) return;
     setNotice(null);
@@ -123,7 +124,7 @@ export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: 
           <dt>Checkout</dt><dd><code>{checkoutLabel}</code></dd>
           {owned ? <><dt>Branch</dt><dd><code>{workspace.branch}</code></dd>
             {'baseCommit' in workspace ? <><dt>Base</dt><dd><code title={workspace.baseCommit}>{workspace.baseRef ?? 'HEAD'} · {workspace.baseCommit?.slice(0, 12)}</code></dd></> : null}
-            <dt>Integrate into</dt><dd><code>{parentPath}</code> · {parentLabel}</dd></> : null}
+            <dt>Integrate into</dt><dd><code>{targetPath}</code> · {targetLabel}</dd></> : null}
         </dl>
         <p>{owned ? 'Separate checkout, not a security sandbox. Full access reaches the host.' : 'Shares files with its parent.'}</p>
         {owned && !removed ? <>
@@ -132,18 +133,18 @@ export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: 
             <AppTooltip content="Close the agent first. Dirty worktrees stay." wrapTrigger><button type="button" disabled={cannotMutate || (node.status !== 'closed' && node.status !== 'released')} aria-label="Remove worktree" onClick={() => setConfirmation('cleanup')}><Trash2 size={12} /><ActionContent text="remove worktree">Remove worktree</ActionContent></button></AppTooltip>
           </div>
           {active ? <p>Stop agents using this checkout.</p> : null}
-          {rootStreaming ? <p>Parent running. Integrate and remove paused.</p> : null}
-          {!directChild ? <p>Only the direct parent can checkpoint or integrate.</p> : null}
+          {rootStreaming ? <p>Main agent running. Wait for it to finish before changing worktrees here.</p> : null}
+          {savedReview && !review ? <p>Refresh the preview to compare this worktree with the project checkout.</p> : null}
           {review ? <div className="agent-workspace-review">
             <strong>{review.truncated ? 'Partial preview' : review.dirty ? 'Uncommitted work' : `${review.commits.length} commit${review.commits.length === 1 ? '' : 's'} to review`}</strong>
-            <dl className="agent-workspace-facts"><dt>Source HEAD</dt><dd><code>{review.sourceHead.slice(0, 12)}</code></dd><dt>Parent HEAD</dt><dd><code>{review.targetBranch ?? 'Detached HEAD'} · {review.targetHead.slice(0, 12)}</code></dd></dl>
-            {review.targetDirty ? <p className="agent-workspace-warning">Parent has uncommitted changes. Commit or stash first.</p> : null}
+            <dl className="agent-workspace-facts"><dt>Source HEAD</dt><dd><code>{review.sourceHead.slice(0, 12)}</code></dd><dt>Target HEAD</dt><dd><code>{review.targetBranch ?? 'Detached HEAD'} · {review.targetHead.slice(0, 12)}</code></dd></dl>
+            {review.targetDirty ? <p className="agent-workspace-warning">The target checkout has uncommitted changes. Commit or stash them before integrating.</p> : null}
             {review.truncated ? <p className="agent-workspace-warning">Some changes are not shown in this preview.</p> : null}
             <pre aria-label="Workspace diff" tabIndex={0}>{review.diff || 'No text diff.'}</pre>
             {review.dirty ? <>
-              <label>Checkpoint message<input value={message} maxLength={500} placeholder="Describe the agent’s changes" disabled={cannotMutate} onChange={(event) => setMessage(event.target.value)} /></label>
+              <label>Checkpoint message<input value={message} maxLength={500} placeholder="Describe the agent’s changes" disabled={cannotSubmit} onChange={(event) => setMessage(event.target.value)} /></label>
               <p>Commits locally. Parent untouched.</p>
-              <div className="agent-workspace-actions"><button type="button" disabled={cannotMutate || !directChild || !message.trim()} aria-label="Commit checkpoint" onClick={() => setConfirmation('checkpoint')}><Save size={12} /><ActionContent text="commit checkpoint">Commit checkpoint</ActionContent></button></div>
+              <div className="agent-workspace-actions"><button type="button" disabled={cannotSubmit || !message.trim()} aria-label="Commit checkpoint" onClick={() => setConfirmation('checkpoint')}><Save size={12} /><ActionContent text="commit checkpoint">Commit checkpoint</ActionContent></button></div>
             </> : null}
             {review.sourceHead !== review.targetHead ? <>
               <div className="settings-select-field"><span>Integration</span><SelectControl compact={compactMode} label="Integration method" value={strategy} disabled={cannotMutate} options={[{ value: 'ff-only', label: 'Fast-forward' }, { value: 'cherry-pick', label: 'Cherry-pick' }]} onValueChange={(value) => { setStrategy(value as 'ff-only' | 'cherry-pick'); setConfirmation(null); }} /></div>
@@ -151,7 +152,7 @@ export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: 
                 {strategy === 'cherry-pick' ? <input type="checkbox" aria-label={`Select commit ${commit.hash.slice(0, 12)}`} checked={commits.includes(commit.hash)} disabled={cannotMutate} onChange={(event) => setCommits((current) => event.target.checked ? [...current, commit.hash] : current.filter((hash) => hash !== commit.hash))} /> : <GitPullRequest size={12} />}
                 <span><code>{commit.hash.slice(0, 8)}</code> {commit.subject}</span>
               </label>)}</div>
-              <p>{strategy === 'ff-only' ? 'Parent must not have diverged.' : 'Applies selected commits in order.'} HEADs are rechecked first.</p>
+              <p>{strategy === 'ff-only' ? 'The target must not have diverged and must contain the fork base when recovering a nested worktree.' : 'Applies selected commits in order.'} HEADs are rechecked first.</p>
               <div className="agent-workspace-actions"><button type="button" className="agent-workspace-primary" disabled={!canIntegrate} aria-label="Integrate changes" onClick={() => setConfirmation('integrate')}><GitMerge size={12} /><ActionContent text="integrate changes">Integrate changes</ActionContent></button></div>
             </> : null}
           </div> : null}
@@ -159,10 +160,10 @@ export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: 
         {notice ? <p role="status" className="agent-workspace-success">{notice}</p> : null}
         {error ? <p className="agent-workspace-error" role="alert">{error}</p> : null}
         {confirmation ? <InlineConfirm
-          title={confirmation === 'cleanup' ? `Remove ${displayName} worktree?` : confirmation === 'checkpoint' ? 'Commit agent changes?' : `Integrate into ${parentLabel}?`}
-          message={confirmation === 'cleanup' ? 'Removes only this clean, inactive checkout. The branch and agent history stay available. This cannot be undone.' : confirmation === 'checkpoint' ? 'Commits all worktree changes locally. Parent untouched.' : `Applies the selected ${strategy === 'ff-only' ? 'branch' : `${commits.length} commit(s)`} to ${parentPath}. Changed identities and dirty checkouts are refused.`}
+          title={confirmation === 'cleanup' ? `Remove ${displayName} worktree?` : confirmation === 'checkpoint' ? 'Commit agent changes?' : `Integrate into ${targetLabel}?`}
+          message={confirmation === 'cleanup' ? 'Removes only this clean, inactive checkout. The branch and agent history stay available. This cannot be undone.' : confirmation === 'checkpoint' ? 'Commits all worktree changes locally. Parent untouched.' : `Applies the selected ${strategy === 'ff-only' ? 'branch' : `${commits.length} commit(s)`} to ${targetPath}. Changed identities and dirty checkouts are refused.`}
           confirmLabel={confirmation === 'cleanup' ? 'Remove worktree' : confirmation === 'checkpoint' ? 'Commit checkpoint' : 'Integrate'}
-          busy={pending || (confirmation === 'integrate' ? !canIntegrate : cannotMutate)}
+          busy={pending || (confirmation === 'integrate' ? !canIntegrate : confirmation === 'checkpoint' ? cannotSubmit : cannotMutate)}
           onCancel={() => setConfirmation(null)}
           onConfirm={() => void act(confirmation)}
         /> : null}

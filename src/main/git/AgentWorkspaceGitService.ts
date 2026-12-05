@@ -15,6 +15,9 @@ export interface WorkspaceStatus {
   branch: string | null;
 }
 
+type CheckpointBinding = { branch: string; beforeMutation: () => void };
+type IntegrationBinding = { sourceBranch: string; targetBranch: string; beforeMutation: () => void; requireForkBaseInTarget?: boolean };
+
 export interface WorkspaceReview {
   sourceHead: string;
   targetHead: string;
@@ -270,30 +273,31 @@ export class AgentWorkspaceGitService {
     });
   }
 
-  async checkpoint(root: string, message: string, beforeMutation?: () => void): Promise<string> {
-    const run = () => this.checkpointUnlocked(root, message, beforeMutation);
+  async checkpoint(root: string, message: string, binding?: CheckpointBinding): Promise<string> {
+    const run = () => this.checkpointUnlocked(root, message, binding);
     return this.ownership ? this.ownership.mutation(root, run) : run();
   }
 
-  private async checkpointUnlocked(root: string, message: string, beforeMutation?: () => void): Promise<string> {
+  private async checkpointUnlocked(root: string, message: string, binding?: CheckpointBinding): Promise<string> {
     if (!message.trim() || message.length > 2_000 || message.includes('\0')) throw new Error('Checkpoint message is invalid.');
-    const initial = await this.status(root);
-    if (!initial.branch) throw new Error('Checkpoint requires a checked-out branch.');
-    if (!initial.dirty) throw new Error('Workspace has no changes to checkpoint.');
     return this.withConfig(root, async (config) => {
-      beforeMutation?.();
+      const current = await this.status(root);
+      if (!current.branch) throw new Error('Checkpoint requires a checked-out branch.');
+      if (binding && current.branch !== binding.branch) throw new Error(`Worktree is on ${current.branch}, not its assigned branch ${binding.branch}. Switch back before checkpointing.`);
+      if (!current.dirty) throw new Error('Workspace has no changes to checkpoint.');
+      binding?.beforeMutation();
       await this.run(root, ['add', '-A', '--'], config);
       await this.run(root, ['commit', '--no-verify', '--no-gpg-sign', '-m', message.trim()], config);
       return (await this.status(root)).head;
     });
   }
 
-  async integrate(source: string, target: string, expectedSourceHead: string, expectedTargetHead: string, strategy: 'ff-only' | 'cherry-pick', commits?: string[], baseCommit?: string, binding?: { sourceBranch: string; targetBranch: string; beforeMutation: () => void }): Promise<string> {
+  async integrate(source: string, target: string, expectedSourceHead: string, expectedTargetHead: string, strategy: 'ff-only' | 'cherry-pick', commits?: string[], baseCommit?: string, binding?: IntegrationBinding): Promise<string> {
     const run = () => this.integrateUnlocked(source, target, expectedSourceHead, expectedTargetHead, strategy, commits, baseCommit, binding);
     return this.ownership ? this.ownership.mutation(target, run) : run();
   }
 
-  private async integrateUnlocked(source: string, target: string, expectedSourceHead: string, expectedTargetHead: string, strategy: 'ff-only' | 'cherry-pick', commits?: string[], baseCommit?: string, binding?: { sourceBranch: string; targetBranch: string; beforeMutation: () => void }): Promise<string> {
+  private async integrateUnlocked(source: string, target: string, expectedSourceHead: string, expectedTargetHead: string, strategy: 'ff-only' | 'cherry-pick', commits?: string[], baseCommit?: string, binding?: IntegrationBinding): Promise<string> {
     if (!HASH.test(expectedSourceHead) || !HASH.test(expectedTargetHead)) throw new Error('Integration requires full source and target heads.');
     return this.withConfig(target, async (config) => {
       const assertCurrent = async () => {
@@ -306,6 +310,13 @@ export class AgentWorkspaceGitService {
         if (sourceStatus.head !== expectedSourceHead || targetStatus.head !== expectedTargetHead) throw new Error('Workspace heads changed; refresh the source and target identities before integrating.');
       };
       if (strategy === 'ff-only') {
+        if (binding?.requireForkBaseInTarget) {
+          if (!baseCommit || !HASH.test(baseCommit)) throw new Error('The worktree is missing a valid fork base.');
+          await this.run(target, ['merge-base', '--is-ancestor', baseCommit, expectedTargetHead], config).catch((error: NodeJS.ErrnoException) => {
+            if (Number(error.code) !== 1) throw error;
+            throw new Error('The target does not contain this worktree’s fork base. Cherry-pick the descendant’s own commits or integrate its parent’s work first.');
+          });
+        }
         await assertCurrent();
         binding?.beforeMutation();
         await this.run(target, ['merge', '--ff-only', '--no-verify', '--no-gpg-sign', expectedSourceHead], config);

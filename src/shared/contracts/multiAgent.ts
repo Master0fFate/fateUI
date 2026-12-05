@@ -44,6 +44,7 @@ export const workspaceReviewSchema = z.object({
   sourceHead: fullCommitHash,
   targetHead: fullCommitHash,
   targetBranch: z.string().min(1).max(240).nullable().optional(),
+  targetNodeId: id.optional(),
   dirty: z.boolean(),
   targetDirty: z.boolean(),
   commits: z.array(z.object({ hash: fullCommitHash, subject: z.string().max(2_000) }).strict()).max(128),

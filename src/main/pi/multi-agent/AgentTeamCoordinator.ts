@@ -1308,9 +1308,21 @@ export class AgentTeamCoordinator {
     return `${runtime.state.rootSessionId}/${runtime.state.id}/${node.id}`;
   }
 
-  private async withWorkspaceLocks<T>(caller: AgentTeamNode, node: AgentTeamNode, operation: string, work: () => Promise<T>): Promise<T> {
-    const workspace = node.workspace!;
-    const keys = new Set([this.checkoutKey(workspace.path), this.checkoutKey(workspace.parentPath)]);
+  private workspaceAncestors(runtime: AgentTeamRuntime, node: AgentTeamNode): AgentTeamNode[] {
+    const ancestors: AgentTeamNode[] = [];
+    let child = node;
+    while (child.parentNodeId) {
+      const parent = this.requireNode(runtime, child.parentNodeId);
+      if (parent.depth !== child.depth - 1) throw new Error(`Invalid workspace ancestry for ${node.path}.`);
+      ancestors.push(parent);
+      child = parent;
+    }
+    if (child.id !== runtime.state.rootNodeId) throw new Error(`Workspace ${node.path} is not attached to this Team root.`);
+    return ancestors;
+  }
+
+  private async withWorkspaceLocks<T>(caller: AgentTeamNode, checkouts: readonly string[], operation: string, work: () => Promise<T>): Promise<T> {
+    const keys = new Set(checkouts.map((checkout) => this.checkoutKey(checkout)));
     for (const key of keys) {
       if (this.workspaceOperationLocks.has(key)) throw new Error('A workspace operation is already in progress. Retry after it finishes.');
     }
@@ -1334,10 +1346,11 @@ export class AgentTeamCoordinator {
     return this.serializeMutation(runtime, async () => {
       const caller = this.requireNode(runtime, callerNodeId);
       const node = this.resolveTarget(runtime, target);
-      const isDirect = node.parentNodeId === caller.id;
-      const isAncestor = node.path.startsWith(`${caller.path}/`);
-      const canMutate = isDirect || (options.human === true && operation === 'cleanup' && isAncestor);
-      if ((operation === 'review' ? !isAncestor : !canMutate) || node.depth === 0) throw new Error(`${operation} may target only ${operation === 'review' ? 'an owned descendant' : 'an owned direct child'} workspace.`);
+      const ancestors = this.workspaceAncestors(runtime, node);
+      const callerIndex = ancestors.findIndex((ancestor) => ancestor.id === caller.id);
+      if (callerIndex < 0) throw new Error(`${operation} requires a worktree owned by one of your descendants in this Team.`);
+      const isDirect = callerIndex === 0;
+      if (operation === 'cleanup' && !isDirect && !options.human) throw new Error('Only the direct parent can remove this worktree through the agent tool. Checkpoint and integrate do not remove it.');
       if (!this.host.resolveRoot(runtime.state.rootSessionId)) throw new Error('The root session is unavailable.');
       const assertWriteAuthority = () => {
         options.beforeMutation?.();
@@ -1350,24 +1363,26 @@ export class AgentTeamCoordinator {
       if (operation !== 'review') assertWriteAuthority();
       if (!node.workspace || node.workspace.mode !== 'worktree') throw new Error(`${node.path} does not own an isolated worktree.`);
       const workspace = node.workspace;
-      return this.withWorkspaceLocks(caller, node, operation, async () => {
+      const checkouts = [workspace.path, ...ancestors.slice(0, callerIndex + 1).map((ancestor) => this.checkoutForNode(runtime, ancestor))];
+      return this.withWorkspaceLocks(caller, checkouts, operation, async () => {
         await this.validateNodeWorkspace(runtime, node);
         const sourceBusy = [...runtime.nodes.values()].some((candidate) => (candidate.id === node.id || candidate.path.startsWith(`${node.path}/`)) && this.isNodeBusy(runtime, candidate));
         if (operation !== 'review' && sourceBusy) throw new Error(`${node.path} and descendants must be idle before ${operation}.`);
-        const targetPath = workspace.parentPath;
+        const targetPath = this.checkoutForNode(runtime, caller);
         if (operation === 'review') {
           const rawReview = await this.workspaceGit.review(workspace.path, targetPath, workspace.baseCommit);
           const review = options.modelVisibleReviewBytes && Buffer.byteLength(JSON.stringify(rawReview), 'utf8') > options.modelVisibleReviewBytes
             ? { ...rawReview, commits: rawReview.commits.map(({ hash }) => ({ hash, subject: '' })), diff: '[Patch omitted from the chat preview. Source and target identities are still available.]', truncated: true }
             : rawReview;
-          workspace.review = { ...review, reviewedAt: Date.now() };
+          workspace.review = { ...review, targetNodeId: caller.id, reviewedAt: Date.now() };
           node.updatedAt = Date.now();
           this.changed(runtime, `${caller.path} reviewed ${node.path} workspace.`);
           return structuredClone(workspace.review);
         }
         if (operation === 'checkpoint') {
           if (!options.message?.trim()) throw new Error('Checkpoint requires an explicit commit message.');
-          const head = await this.workspaceGit.checkpoint(workspace.path, options.message, assertWriteAuthority);
+          if (!workspace.branch) throw new Error('Checkpoint requires the worktree’s assigned branch.');
+          const head = await this.workspaceGit.checkpoint(workspace.path, options.message, { branch: workspace.branch, beforeMutation: assertWriteAuthority });
           delete workspace.review;
           node.updatedAt = Date.now();
           this.changed(runtime, `${caller.path} checkpointed ${node.path} workspace.`);
@@ -1375,17 +1390,18 @@ export class AgentTeamCoordinator {
         }
         if (operation === 'integrate') {
           if (!options.expectedSourceHead || !options.expectedTargetHead) throw new Error('Integration requires exact source and target heads.');
-          const review = workspace.review;
+          const savedReview = workspace.review;
+          const review = savedReview && (savedReview.targetNodeId === caller.id || savedReview.targetNodeId === undefined && isDirect) ? savedReview : undefined;
           const targetBranch = options.expectedTargetBranch ?? review?.targetBranch;
-          if (!targetBranch || !workspace.branch) throw new Error('Integration requires the expected parent branch or a retained workspace summary.');
-          if (!options.expectedTargetBranch && (options.expectedSourceHead !== review?.sourceHead || options.expectedTargetHead !== review?.targetHead)) throw new Error('Expected heads must exactly match the retained workspace summary when no parent branch is supplied.');
+          if (!targetBranch || !workspace.branch) throw new Error('Supply the expected branch of your checkout, or inspect the worktree again from your agent.');
+          if (!options.expectedTargetBranch && (options.expectedSourceHead !== review?.sourceHead || options.expectedTargetHead !== review?.targetHead)) throw new Error('Expected heads must exactly match the retained workspace summary when no target branch is supplied.');
           const held = this.projectWriter.get(this.checkoutKey(targetPath));
           const sourceHeld = this.projectWriter.get(this.checkoutKey(workspace.path));
           if (held && (held.teamId !== runtime.state.id || held.nodeId !== caller.id)) throw new Error(`Target checkout has an active writer lease held by ${held.nodeId}; wait before integrating.`);
           if (sourceHeld && (sourceHeld.teamId !== runtime.state.id || sourceHeld.nodeId !== caller.id)) throw new Error(`Source checkout has an active writer lease held by ${sourceHeld.nodeId}; wait before integrating.`);
           if (options.strategy !== 'cherry-pick' && options.commits?.length) throw new Error('Commit selection requires the cherry-pick strategy.');
           const head = await this.workspaceGit.integrate(workspace.path, targetPath, options.expectedSourceHead, options.expectedTargetHead, options.strategy ?? 'ff-only', options.commits, workspace.baseCommit,
-            { sourceBranch: workspace.branch, targetBranch, beforeMutation: assertWriteAuthority });
+            { sourceBranch: workspace.branch, targetBranch, beforeMutation: assertWriteAuthority, requireForkBaseInTarget: !isDirect });
           workspace.integratedHead = head;
           delete workspace.review;
           node.updatedAt = Date.now();
@@ -1399,7 +1415,7 @@ export class AgentTeamCoordinator {
         });
         if (sharingDescendant) throw new Error('Cannot clean up a workspace while descendants retain reusable/active sessions or nested worktrees.');
         if (node.status !== 'closed' && node.status !== 'released') throw new Error('Close the child before explicitly cleaning up its worktree.');
-        await this.workspaceGit.cleanup(targetPath, workspace.path, assertWriteAuthority);
+        await this.workspaceGit.cleanup(workspace.parentPath, workspace.path, assertWriteAuthority);
         await this.releaseWorktreeOwnership(workspace.path);
         for (const candidate of runtime.nodes.values()) {
           if (candidate.workspace?.path === workspace.path) {

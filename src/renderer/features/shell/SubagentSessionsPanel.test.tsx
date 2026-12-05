@@ -667,7 +667,7 @@ describe('subagent session inspector', () => {
     const preview = screen.getByRole('region', { name: 'Architecture Scout chat preview' });
     expect(screen.getByText('Main agent')).toBeInTheDocument();
     expect(preview.querySelector('.subagent-chat-preview-copy small')).toHaveTextContent('@architecture-scout-1');
-    expect(within(preview).getByText('Read-only preview')).toBeInTheDocument();
+    expect(within(preview).queryByText('Read-only preview')).not.toBeInTheDocument();
     expect(within(preview).getByText('Boundary confirmed.').tagName).toBe('STRONG');
     expect(within(preview).getByText('Reasoning')).toBeInTheDocument();
     expect(within(preview).getByText('read')).toBeInTheDocument();
