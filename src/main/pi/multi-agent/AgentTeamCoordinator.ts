@@ -1358,7 +1358,7 @@ export class AgentTeamCoordinator {
         const root = this.host.resolveRoot(runtime.state.rootSessionId);
         const callerPermission = caller.depth > 0 ? this.childPermission(runtime, caller) : effectivePermission(caller.permissionLevel, root?.permissionLevel ?? 'read-only');
         if (!root || callerPermission === 'read-only' || (caller.depth > 0 && (!this.nodeAllowsExecution(runtime, caller) || this.explicitlyInterrupted.has(caller)))) throw new Error('Workspace mutation requires edit or full-access authority at execution.');
-        if ((operation === 'checkpoint' || operation === 'integrate') && this.childPermission(runtime, node) === 'read-only') throw new Error(`${operation} requires a write-capable child workspace.`);
+        if (operation === 'checkpoint' && this.childPermission(runtime, node) === 'read-only') throw new Error('Checkpoint requires edit or full-access permission for the source agent.');
       };
       if (operation !== 'review') assertWriteAuthority();
       if (!node.workspace || node.workspace.mode !== 'worktree') throw new Error(`${node.path} does not own an isolated worktree.`);

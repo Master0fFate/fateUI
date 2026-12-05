@@ -75,8 +75,8 @@ export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: 
   const cannotMutate = unavailable || active || rootStreaming === true || web !== null && rootStreaming === null || readOnly || removed;
   const targetNode = team.nodes.find((candidate) => candidate.id === team.rootNodeId);
   const targetLabel = targetNode ? 'displayName' in targetNode && typeof targetNode.displayName === 'string' ? targetNode.displayName : targetNode.handle : 'Main agent';
-  const cannotSubmit = cannotMutate || node.permissionLevel === 'read-only';
-  const canIntegrate = !cannotSubmit && Boolean(review?.targetBranch && !review.dirty && !review.targetDirty && review.sourceHead !== review.targetHead && (strategy === 'ff-only' || commits.length > 0));
+  const cannotCheckpoint = cannotMutate || node.permissionLevel === 'read-only';
+  const canIntegrate = !cannotMutate && Boolean(review?.targetBranch && !review.dirty && !review.targetDirty && review.sourceHead !== review.targetHead && (strategy === 'ff-only' || commits.length > 0));
   const act = async (operation: 'review' | 'checkpoint' | 'integrate' | 'cleanup') => {
     if (web && checkpointKey !== `${draftScopeKey(web)}:team:${team.id}:workspace:${node.id}`) return;
     setNotice(null);
@@ -142,9 +142,9 @@ export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: 
             {review.truncated ? <p className="agent-workspace-warning">Some changes are not shown in this preview.</p> : null}
             <pre aria-label="Workspace diff" tabIndex={0}>{review.diff || 'No text diff.'}</pre>
             {review.dirty ? <>
-              <label>Checkpoint message<input value={message} maxLength={500} placeholder="Describe the agent’s changes" disabled={cannotSubmit} onChange={(event) => setMessage(event.target.value)} /></label>
+              <label>Checkpoint message<input value={message} maxLength={500} placeholder="Describe the agent’s changes" disabled={cannotCheckpoint} onChange={(event) => setMessage(event.target.value)} /></label>
               <p>Commits locally. Parent untouched.</p>
-              <div className="agent-workspace-actions"><button type="button" disabled={cannotSubmit || !message.trim()} aria-label="Commit checkpoint" onClick={() => setConfirmation('checkpoint')}><Save size={12} /><ActionContent text="commit checkpoint">Commit checkpoint</ActionContent></button></div>
+              <div className="agent-workspace-actions"><button type="button" disabled={cannotCheckpoint || !message.trim()} aria-label="Commit checkpoint" onClick={() => setConfirmation('checkpoint')}><Save size={12} /><ActionContent text="commit checkpoint">Commit checkpoint</ActionContent></button></div>
             </> : null}
             {review.sourceHead !== review.targetHead ? <>
               <div className="settings-select-field"><span>Integration</span><SelectControl compact={compactMode} label="Integration method" value={strategy} disabled={cannotMutate} options={[{ value: 'ff-only', label: 'Fast-forward' }, { value: 'cherry-pick', label: 'Cherry-pick' }]} onValueChange={(value) => { setStrategy(value as 'ff-only' | 'cherry-pick'); setConfirmation(null); }} /></div>
@@ -163,7 +163,7 @@ export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: 
           title={confirmation === 'cleanup' ? `Remove ${displayName} worktree?` : confirmation === 'checkpoint' ? 'Commit agent changes?' : `Integrate into ${targetLabel}?`}
           message={confirmation === 'cleanup' ? 'Removes only this clean, inactive checkout. The branch and agent history stay available. This cannot be undone.' : confirmation === 'checkpoint' ? 'Commits all worktree changes locally. Parent untouched.' : `Applies the selected ${strategy === 'ff-only' ? 'branch' : `${commits.length} commit(s)`} to ${targetPath}. Changed identities and dirty checkouts are refused.`}
           confirmLabel={confirmation === 'cleanup' ? 'Remove worktree' : confirmation === 'checkpoint' ? 'Commit checkpoint' : 'Integrate'}
-          busy={pending || (confirmation === 'integrate' ? !canIntegrate : confirmation === 'checkpoint' ? cannotSubmit : cannotMutate)}
+          busy={pending || (confirmation === 'integrate' ? !canIntegrate : confirmation === 'checkpoint' ? cannotCheckpoint : cannotMutate)}
           onCancel={() => setConfirmation(null)}
           onConfirm={() => void act(confirmation)}
         /> : null}
