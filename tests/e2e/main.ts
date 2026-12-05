@@ -1,4 +1,4 @@
-import { app, BrowserWindow, protocol } from 'electron';
+import { app, BrowserWindow, protocol, session } from 'electron';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +36,7 @@ import { agentHostFixture } from './AgentExecutionFixture';
 import { AgentsService } from '../../src/main/agents/AgentsService';
 import { AgentRepository } from '../../src/main/agents/AgentRepository';
 
-if (process.platform === 'win32') app.disableHardwareAcceleration();
+if (process.platform === 'win32' && process.env.FATE_PROFILE_HARDWARE_ACCELERATION !== '1') app.disableHardwareAcceleration();
 
 protocol.registerSchemesAsPrivileged([{
   scheme: LOCAL_PAGE_SCHEME,
@@ -208,6 +208,11 @@ let window: BrowserWindow | null = null;
 let quitReady = false;
 let shutdown: Promise<void> | null = null;
 app.whenReady().then(() => {
+  if (process.env.FATE_PROFILE_OFFLINE === '1') {
+    session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+      callback({ cancel: !details.url.startsWith('file:') && !details.url.startsWith('devtools:') });
+    });
+  }
   const rendererPath = path.resolve(directory, '../../dist/renderer/index.html');
   registerIpc({
     connections,

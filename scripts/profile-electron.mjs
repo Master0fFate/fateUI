@@ -1,0 +1,221 @@
+import { _electron as electron } from '@playwright/test';
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { cpus, tmpdir, totalmem } from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { performance } from 'node:perf_hooks';
+
+const options = new Map();
+for (let i = 2; i < process.argv.length; i += 2) {
+  if (!process.argv[i]?.startsWith('--') || process.argv[i + 1] === undefined || options.has(process.argv[i])) throw new Error('Use unique --option value pairs.');
+  options.set(process.argv[i], process.argv[i + 1]);
+}
+for (const key of options.keys()) if (!['--out', '--seconds', '--history', '--deltas', '--mode', '--trace'].includes(key)) throw new Error(`Unknown option ${key}`);
+const numberOption = (key, fallback, min, max) => {
+  const value = options.has(key) ? Number(options.get(key)) : fallback;
+  if (!Number.isInteger(value) || value < min || value > max) throw new Error(`${key} must be an integer from ${min} to ${max}`);
+  return value;
+};
+if (!options.has('--out')) throw new Error('Supply --out <new output directory>. Build first with pnpm build:e2e.');
+const out = path.resolve(options.get('--out'));
+const seconds = numberOption('--seconds', 10, 3, 120);
+const history = numberOption('--history', 600, 0, 20000);
+const deltas = numberOption('--deltas', 6000, 1, 100000);
+const mode = options.get('--mode') ?? 'normal';
+const trace = options.get('--trace') ?? 'off';
+if (!['normal', 'performance', 'holy'].includes(mode)) throw new Error('Invalid --mode');
+if (!['on', 'off'].includes(trace)) throw new Error('Invalid --trace');
+await access('.test-dist/main/index.js').catch(() => { throw new Error('Missing build. Run pnpm build:e2e first.'); });
+const electronPackage = path.dirname(createRequire(path.resolve('package.json')).resolve('electron'));
+const executableName = await readFile(path.join(electronPackage, 'path.txt'), 'utf8').catch(() => { throw new Error('Electron binary is not installed; install it explicitly before profiling.'); });
+if (path.basename(executableName) !== executableName || !executableName) throw new Error('Invalid Electron executable path.');
+const electronExecutable = path.join(electronPackage, 'dist', executableName);
+await access(electronExecutable).catch(() => { throw new Error('Electron binary is not installed; install it explicitly before profiling.'); });
+await mkdir(out, { recursive: false });
+const temp = await mkdtemp(path.join(tmpdir(), 'fate-electron-profile-'));
+const user = path.join(temp, 'user');
+const project = path.join(temp, 'project');
+const home = path.join(temp, 'home');
+await Promise.all([mkdir(user), mkdir(project), mkdir(home)]);
+const launchExecutable = process.platform === 'win32' ? path.join(temp, 'electron', executableName) : electronExecutable;
+if (process.platform === 'win32') {
+  await symlink(path.dirname(electronExecutable), path.join(temp, 'electron'), 'junction');
+  await symlink(process.cwd(), path.join(temp, 'repo'), 'junction');
+}
+await writeFile(path.join(project, 'profile.txt'), 'Disposable profiling project.\n');
+const env = {};
+for (const key of ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'LANG', 'DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS']) {
+  if (process.env[key] !== undefined) env[key] = process.env[key];
+}
+Object.assign(env, {
+  HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
+  TEMP: temp, TMP: temp, TMPDIR: temp,
+  PI_DESKTOP_E2E_PROJECT: project, PI_DESKTOP_E2E_USER_DATA: user,
+  FATE_GUI_DATA_DIR: path.join(user, 'fateGUI'), PI_OFFLINE: '1',
+  FATE_PROFILE_HARDWARE_ACCELERATION: '1', FATE_PROFILE_OFFLINE: '1',
+  FATE_GUI_PROFILE_VISUAL_MODE: mode,
+  HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '',
+});
+const result = { schemaVersion: 1, createdAt: new Date().toISOString(), options: { seconds, history, deltas, mode, trace }, environment: { platform: process.platform, arch: process.arch, node: process.version, cpu: cpus()[0]?.model, logicalCpus: cpus().length, totalMemoryBytes: totalmem() }, phases: [], errors: [], notes: ['E2E main with built production renderer and deterministic fake Pi; not the production main process.', 'GPU Engine values are Windows per-process per-engine utilization percentages; do not sum engines as a GPU-wide percentage.', 'CPU/RSS and GPU counters are sampled separately from the later trace pass; the sampler has overhead.', 'Browser network requests are blocked by the profiling fixture; proxy variables discourage network in other libraries but are not an OS firewall.', 'Hidden requestAnimationFrame is throttled and does not measure display refresh.'] };
+const execFileAsync = promisify(execFile);
+try {
+  const revision = await execFileAsync('git', ['rev-parse', 'HEAD'], { timeout: 5000 });
+  const status = await execFileAsync('git', ['status', '--porcelain', '--untracked-files=no'], { timeout: 5000 });
+  result.environment.gitRevision = revision.stdout.trim();
+  result.environment.trackedChanges = status.stdout.trim().split('\n').filter(Boolean);
+} catch (error) { result.environment.gitError = String(error.message); }
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let application;
+let cdp;
+let sampler;
+let running = false;
+let phaseName = '';
+let sampleError;
+const samples = [];
+async function gpuCounters(pids) {
+  if (process.platform !== 'win32') return { available: false, reason: 'Windows only' };
+  const ids = pids.filter(Number.isInteger).join('|');
+  if (!ids) return { available: true, engines: [] };
+  const script = `$ErrorActionPreference='Stop'; $s=Get-Counter '\\GPU Engine(*)\\Utilization Percentage'; @($s.CounterSamples | Where-Object { $_.InstanceName -match '(?:^|_)pid_(${ids})(?:_|$)' } | ForEach-Object { @{ instance=$_.InstanceName; percent=$_.CookedValue; status=$_.Status } }) | ConvertTo-Json -Compress`;
+  try {
+    const encoded = Buffer.from(script, 'utf16le').toString('base64');
+    const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { timeout: 15000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
+    const parsed = JSON.parse(stdout.trim() || '[]');
+    return { available: true, engines: Array.isArray(parsed) ? parsed : [parsed] };
+  } catch (error) { return { available: false, reason: String(error.message) }; }
+}
+async function sampleLoop() {
+  while (running) {
+    const phase = phaseName;
+    const at = new Date().toISOString();
+    try {
+      const metrics = await application.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, cpuPercent: m.cpu.percentCPUUsage, workingSetKiB: m.memory.workingSetSize, peakWorkingSetKiB: m.memory.peakWorkingSetSize })));
+      const gpu = await gpuCounters(metrics.map((m) => m.pid));
+      samples.push({ phase, at, completedAt: new Date().toISOString(), metrics, gpu });
+    } catch (error) { sampleError = String(error); break; }
+    await delay(1000);
+  }
+}
+async function runPhase(name, action) {
+  phaseName = name;
+  const start = new Date().toISOString();
+  const startMs = performance.now();
+  const visibilityBefore = await application.firstWindow().then((p) => p.evaluate(() => document.visibilityState));
+  const metricsBefore = await cdp.send('Performance.getMetrics');
+  const actionResult = await action();
+  const metricsAfter = await cdp.send('Performance.getMetrics');
+  const visibilityAfter = await application.firstWindow().then((p) => p.evaluate(() => document.visibilityState));
+  result.phases.push({ name, start, end: new Date().toISOString(), durationMs: performance.now() - startMs, visibilityBefore, visibilityAfter, actionResult, metricsBefore, metricsAfter });
+}
+async function collectTrace(name, action) {
+  const tracePath = path.join(out, `${name}-trace.json`);
+  const completed = new Promise((resolve) => cdp.once('Tracing.tracingComplete', resolve));
+  await cdp.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing,disabled-by-default-devtools.timeline.frame', transferMode: 'ReturnAsStream' });
+  try { await action(); } finally { await cdp.send('Tracing.end'); }
+  const { stream } = await completed;
+  let content = '';
+  while (true) {
+    const chunk = await cdp.send('IO.read', { handle: stream });
+    content += chunk.base64Encoded ? Buffer.from(chunk.data, 'base64').toString('utf8') : chunk.data;
+    if (chunk.eof) break;
+  }
+  await cdp.send('IO.close', { handle: stream });
+  await writeFile(tracePath, content);
+  const events = JSON.parse(content).traceEvents ?? [];
+  const wanted = new Set(['Paint', 'PaintImage', 'Layout', 'UpdateLayoutTree', 'CompositeLayers', 'DrawFrame', 'BeginFrame', 'FireAnimationFrame']);
+  const counts = {};
+  for (const event of events) if (wanted.has(event.name)) counts[event.name] = (counts[event.name] ?? 0) + 1;
+  return { path: tracePath, eventCounts: counts, totalEvents: events.length, note: 'Events include multiple processes and tracing perturbs performance; these are not presented frames or GPU utilization.' };
+}
+try {
+  application = await electron.launch({ executablePath: launchExecutable, args: [process.platform === 'win32' ? path.join(temp, 'repo', '.test-dist', 'main', 'index.js') : path.resolve('.test-dist/main/index.js')], env, timeout: 60000 });
+  result.environment.electron = await application.evaluate(() => process.versions.electron);
+  result.environment.gpuFeatureStatus = await application.evaluate(({ app }) => app.getGPUFeatureStatus());
+  result.environment.gpuInfo = await application.evaluate(async ({ app }) => app.getGPUInfo('basic'));
+  const page = await application.firstWindow();
+  result.environment.windowBounds = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
+  result.environment.display = await page.evaluate(() => ({ width: screen.width, height: screen.height, devicePixelRatio, innerWidth, innerHeight, refreshRate: null }));
+  page.on('pageerror', (error) => result.errors.push(`pageerror: ${error.message}`));
+  page.on('console', (message) => { if (message.type() === 'error') result.errors.push(`console: ${message.text().slice(0, 500)}`); });
+  await page.getByRole('heading', { name: 'Start with your AI connection' }).waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: /Open project/u }).first().click();
+  const composer = page.getByLabel('Message Pi');
+  await composer.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => !document.querySelector('#pi-composer')?.hasAttribute('disabled'));
+  await page.waitForTimeout(2000);
+  cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  const workload = async () => {
+    await composer.fill(`__FATE_LIVE_PROFILE__:${history}:${deltas}`);
+    await page.getByRole('button', { name: 'Send message' }).click();
+    await page.waitForFunction((count) => Number(document.querySelector('.conversation')?.getAttribute('data-entry-count') ?? 0) >= count, Math.min(5000, history + 3), { timeout: 120000 });
+    await page.getByRole('button', { name: 'Send message' }).waitFor({ timeout: 120000 });
+    const marker = page.getByText('FATE_PROFILE_COMPLETE_1', { exact: true });
+    for (let attempt = 0; attempt < 5 && !await marker.isVisible(); attempt += 1) {
+      await page.locator('.conversation-virtuoso').evaluate((element) => { element.scrollTop = element.scrollHeight; element.dispatchEvent(new Event('scroll')); });
+      await page.waitForTimeout(100);
+    }
+    await marker.waitFor({ timeout: 5000 });
+    return { completionMarker: 'FATE_PROFILE_COMPLETE_1' };
+  };
+  const scroll = () => page.locator('.conversation-virtuoso').evaluate((element, duration) => new Promise((resolve) => {
+    const start = performance.now();
+    let frames = 0;
+    let previous = start;
+    const frameGapsMs = [];
+    let maxScroll = 0;
+    function step(now) {
+      const elapsed = now - start;
+      frameGapsMs.push(now - previous);
+      previous = now;
+      maxScroll = Math.max(maxScroll, element.scrollHeight - element.clientHeight);
+      const cycle = (elapsed % 4000) / 4000;
+      element.scrollTop = Math.max(0, element.scrollHeight - element.clientHeight) * (cycle < 0.5 ? cycle * 2 : 2 - cycle * 2);
+      frames += 1;
+      if (elapsed < duration) requestAnimationFrame(step);
+      else resolve({ frames, maxScroll, elapsedMs: elapsed, frameGapsMs });
+    }
+    requestAnimationFrame(step);
+  }), seconds * 1000);
+  running = true;
+  sampler = sampleLoop();
+  await runPhase('idle-visible', () => delay(seconds * 1000));
+  await runPhase('workload-visible', workload);
+  await page.waitForTimeout(1000);
+  await runPhase('scroll-visible', scroll);
+  phaseName = 'transition-hidden';
+  await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
+  await page.waitForFunction(() => document.visibilityState === 'hidden');
+  await delay(1000);
+  await runPhase('idle-hidden', () => delay(seconds * 1000));
+  phaseName = 'transition-restored';
+  await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
+  await page.waitForFunction(() => document.visibilityState === 'visible');
+  await delay(1000);
+  await runPhase('idle-restored', () => delay(seconds * 1000));
+  running = false;
+  await sampler;
+  if (sampleError) result.errors.push(`sampler: ${sampleError}`);
+  if (trace === 'on') {
+    result.metricsBeforeTrace = await cdp.send('Performance.getMetrics');
+    const traceStart = performance.now();
+    result.trace = await collectTrace('scroll', scroll);
+    result.trace.durationMs = performance.now() - traceStart;
+    result.metricsAfterTrace = await cdp.send('Performance.getMetrics');
+  }
+  result.workloadState = await page.evaluate(() => ({ entries: Number(document.querySelector('.conversation')?.getAttribute('data-entry-count') ?? 0), visibleEntries: Number(document.querySelector('.conversation')?.getAttribute('data-visible-entry-count') ?? 0), mountedRows: document.querySelectorAll('.timeline-row').length, visibility: document.visibilityState }));
+} catch (error) {
+  result.errors.push(error.stack ?? String(error));
+  process.exitCode = 1;
+} finally {
+  running = false;
+  if (sampler) await sampler.catch(() => {});
+  if (application) await application.close().catch((error) => result.errors.push(`close: ${error.message}`));
+  await writeFile(path.join(out, 'samples.json'), JSON.stringify(samples, null, 2));
+  await writeFile(path.join(out, 'report.json'), JSON.stringify(result, null, 2));
+  await rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  if (result.errors.length) process.exitCode = 1;
+  console.log(JSON.stringify({ output: out, phases: result.phases, errors: result.errors }, null, 2));
+}
