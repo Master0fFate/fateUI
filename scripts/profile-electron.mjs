@@ -1,6 +1,8 @@
 import { _electron as electron } from '@playwright/test';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { cpus, tmpdir, totalmem } from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -27,7 +29,9 @@ const mode = options.get('--mode') ?? 'normal';
 const trace = options.get('--trace') ?? 'off';
 if (!['normal', 'performance', 'holy'].includes(mode)) throw new Error('Invalid --mode');
 if (!['on', 'off'].includes(trace)) throw new Error('Invalid --trace');
-await access('.test-dist/main/index.js').catch(() => { throw new Error('Missing build. Run pnpm build:e2e first.'); });
+const fixture = path.resolve('.test-dist/main/index.js');
+await access(fixture).catch(() => { throw new Error('Missing build. Run pnpm build:e2e first.'); });
+const sha256 = async (file) => createHash('sha256').update(await readFile(file)).digest('hex');
 const electronPackage = path.dirname(createRequire(path.resolve('package.json')).resolve('electron'));
 const executableName = (await readFile(path.join(electronPackage, 'path.txt'), 'utf8').catch(() => { throw new Error('Electron binary is not installed; install it explicitly before profiling.'); })).trim();
 const distDirectory = path.resolve(electronPackage, 'dist');
@@ -69,6 +73,7 @@ let sampler;
 let running = false;
 let phaseName = '';
 let sampleError;
+let cpuPreviousAt = null;
 const samples = [];
 async function gpuCounters(pids) {
   if (process.platform !== 'win32') return { available: false, reason: 'Windows only' };
@@ -85,11 +90,14 @@ async function gpuCounters(pids) {
 async function sampleLoop() {
   while (running) {
     const phase = phaseName;
-    const at = new Date().toISOString();
+    const cpuAt = new Date().toISOString();
     try {
       const metrics = await application.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, cpuPercent: m.cpu.percentCPUUsage, workingSetKiB: m.memory.workingSetSize, peakWorkingSetKiB: m.memory.peakWorkingSetSize })));
+      const metricsAt = new Date().toISOString();
+      const cpuFrom = cpuPreviousAt;
+      cpuPreviousAt = cpuAt;
       const gpu = await gpuCounters(metrics.map((m) => m.pid));
-      samples.push({ phase, at, completedAt: new Date().toISOString(), metrics, gpu });
+      samples.push({ phase, cpuFrom, cpuAt, metricsAt, gpuFrom: metricsAt, gpuTo: new Date().toISOString(), metrics, gpu });
     } catch (error) { sampleError = String(error); break; }
     if (running) await delay(250);
   }
@@ -118,7 +126,8 @@ async function collectTrace(name, action) {
   const tracePath = path.join(out, `${name}-trace.json`);
   const completed = new Promise((resolve) => cdp.once('Tracing.tracingComplete', resolve));
   await cdp.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing,disabled-by-default-devtools.timeline.frame', transferMode: 'ReturnAsStream' });
-  try { await action(); } finally { await cdp.send('Tracing.end'); }
+  let workload;
+  try { workload = await action(); } finally { await cdp.send('Tracing.end'); }
   const { stream } = await completed;
   let content = '';
   while (true) {
@@ -132,13 +141,24 @@ async function collectTrace(name, action) {
   const wanted = new Set(['Paint', 'PaintImage', 'Layout', 'UpdateLayoutTree', 'CompositeLayers', 'DrawFrame', 'BeginFrame', 'FireAnimationFrame']);
   const counts = {};
   for (const event of events) if (wanted.has(event.name)) counts[event.name] = (counts[event.name] ?? 0) + 1;
-  return { path: tracePath, eventCounts: counts, totalEvents: events.length, note: 'Events include multiple processes and tracing perturbs performance; these are not presented frames or GPU utilization.' };
+  return { path: tracePath, eventCounts: counts, totalEvents: events.length, workload, note: 'Events include multiple processes and tracing perturbs performance; these are not presented frames or GPU utilization.' };
 }
 try {
   await Promise.all([mkdir(user), mkdir(project), mkdir(home)]);
   await writeFile(path.join(project, 'profile.txt'), 'Disposable profiling project.\n');
-  application = await electron.launch({ executablePath: electronExecutable, args: [path.resolve('.test-dist/main/index.js')], env, timeout: 60000 });
+  application = await electron.launch({ executablePath: electronExecutable, args: [fixture], env, timeout: 60000 });
   const page = await application.firstWindow();
+  const renderer = fileURLToPath(page.url());
+  const entryScripts = await page.locator('script[type=module][src]').evaluateAll((nodes) => nodes.map((node) => node.src));
+  if (!entryScripts.length) throw new Error('No built renderer entry scripts loaded.');
+  result.build = {
+    fixture: { path: fixture, sha256: await sha256(fixture) },
+    renderer: { path: renderer, sha256: await sha256(renderer) },
+    entryScripts: await Promise.all(entryScripts.map(async (url) => {
+      const file = fileURLToPath(url);
+      return { path: file, sha256: await sha256(file) };
+    })),
+  };
   result.environment.electron = await application.evaluate(() => process.versions.electron);
   result.environment.windowBounds = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
   result.environment.display = await page.evaluate(() => ({ width: screen.width, height: screen.height, devicePixelRatio, innerWidth, innerHeight, refreshRate: null }));
@@ -154,16 +174,13 @@ try {
   result.environment.gpuFeatureStatus = await application.evaluate(({ app }) => app.getGPUFeatureStatus());
   cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false });
   const workload = async () => {
     await composer.fill(`__FATE_LIVE_PROFILE__:${history}:${deltas}`);
     await page.getByRole('button', { name: 'Send message' }).click();
     await page.waitForFunction((count) => Number(document.querySelector('.conversation')?.getAttribute('data-entry-count') ?? 0) >= count, Math.min(5000, history + 3), { timeout: 120000 });
     await page.getByRole('button', { name: 'Send message' }).waitFor({ timeout: 120000 });
     const marker = page.getByText('FATE_PROFILE_COMPLETE_1', { exact: true });
-    for (let attempt = 0; attempt < 5 && !await marker.isVisible(); attempt += 1) {
-      await page.locator('.conversation-virtuoso').evaluate((element) => { element.scrollTop = element.scrollHeight; element.dispatchEvent(new Event('scroll')); });
-      await page.waitForTimeout(100);
-    }
     await marker.waitFor({ timeout: 5000 });
     return { completionMarker: 'FATE_PROFILE_COMPLETE_1' };
   };
@@ -216,7 +233,7 @@ try {
     result.metricsBeforeTrace = await cdp.send('Performance.getMetrics');
     const traceStart = performance.now();
     result.trace = await collectTrace('scroll', scroll);
-    result.trace.durationMs = performance.now() - traceStart;
+    result.trace.collectionMs = performance.now() - traceStart;
     result.metricsAfterTrace = await cdp.send('Performance.getMetrics');
   }
   result.workloadState = await page.evaluate(() => ({ entries: Number(document.querySelector('.conversation')?.getAttribute('data-entry-count') ?? 0), visibleEntries: Number(document.querySelector('.conversation')?.getAttribute('data-visible-entry-count') ?? 0), mountedRows: document.querySelectorAll('.timeline-row').length, visibility: document.visibilityState }));
@@ -227,9 +244,15 @@ try {
   running = false;
   if (sampler) await sampler.catch(() => {});
   if (application) await application.close().catch((error) => result.errors.push(`close: ${error.message}`));
+  const owned = application?.process();
+  if (owned && owned.exitCode === null && owned.signalCode === null) {
+    result.errors.push(`Owned Electron exit was not confirmed; profile retained at ${temp}`);
+  } else {
+    await rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
+      .catch((error) => result.errors.push(`Could not remove temporary profile ${temp}: ${error.message}`));
+  }
   await writeFile(path.join(out, 'samples.json'), JSON.stringify(samples, null, 2));
   await writeFile(path.join(out, 'report.json'), JSON.stringify(result, null, 2));
-  await rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   if (result.errors.length) process.exitCode = 1;
   console.log(JSON.stringify({ output: out, phases: result.phases.map(({ name, durationMs, visibilityBefore, visibilityAfter }) => ({ name, durationMs, visibilityBefore, visibilityAfter })), samples: samples.length, errors: result.errors }, null, 2));
 }
