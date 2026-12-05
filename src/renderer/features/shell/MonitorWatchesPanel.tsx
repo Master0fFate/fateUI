@@ -83,7 +83,8 @@ export function MonitorWatchesPanel({ api, workspaceRoot, sessionId, refresh }: 
           : <ul className="monitor-watch-list" aria-label="Session watches">
             {snapshot.watches.map(({ id, source, state, result, expiresAt, wakeStatus }) => {
               const canStop = state === 'waiting' || state === 'backoff' || wakeStatus === 'queued' || wakeStatus === 'answering';
-              const reply = wakeStatus && { queued: 'Reply queued', answering: 'Preparing reply', reported: 'Reply saved in chat', failed: 'Reply not saved' }[wakeStatus];
+              const reply = wakeStatus && { queued: 'Reply queued', answering: 'Preparing reply', reported: 'Reply saved in chat',
+                fallback: 'Status notice saved (no model reply)', failed: 'Reply not saved' }[wakeStatus];
               const { label, revision } = describeSource(source);
               return <li key={id} className="monitor-watch-row">
                 <div><strong>{label}</strong><small>{revision}</small>

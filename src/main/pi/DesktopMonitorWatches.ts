@@ -19,6 +19,7 @@ export interface MonitorWakeInput {
   source: MonitorWatchRequest['source'];
   result: MonitorWatchResult;
   followUp: string;
+  verifyResult: boolean;
 }
 
 export interface MonitorWakeFence {
@@ -29,7 +30,8 @@ export interface MonitorWakeFence {
 
 export interface MonitorWatchTarget {
   isSaved(): Promise<boolean>;
-  answer?(input: MonitorWakeInput, fence: MonitorWakeFence, onStart: () => void): Promise<string | null>;
+  answer?(input: MonitorWakeInput, fence: MonitorWakeFence, onStart: () => void): Promise<string | null | undefined>;
+  modelLabel?: string;
   report?(id: string, text: string, fence: MonitorWakeFence, onCommit: () => void): Promise<void>;
 }
 interface MonitorDependencies {
@@ -38,6 +40,7 @@ interface MonitorDependencies {
   connectors(): Promise<readonly McpServerDefinition[]>;
   withConnectors?<T>(use: (servers: readonly McpServerDefinition[]) => T): Promise<T>;
   selectedTarget(scope: Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'>): MonitorWatchTarget | null;
+  confirmModelReply?(source: Exclude<MonitorWatchRequest['source'], { kind: 'mcp' }>, modelLabel: string, signal: AbortSignal): Promise<boolean>;
 }
 type WatchOrigin = 'monitor' | 'watch_ci';
 type WatchScope = Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'>;
@@ -48,7 +51,8 @@ interface Watch {
   status: MonitorWatchStatus;
   controller: AbortController;
   target: MonitorWatchTarget;
-  answer?: string;
+  modelReplyAllowed: boolean;
+  reply?: { text: string; wakeStatus: 'reported' | 'fallback' };
   connector?: Connector;
   nextCheck: number;
   saveDeadline?: number;
@@ -115,12 +119,12 @@ export class DesktopMonitorWatches {
   startChat(scope: WatchScope, resolve: (signal: AbortSignal) => Promise<MonitorWatchRequest['source']>,
     scopeIsCurrent: () => boolean, signal: AbortSignal): Promise<MonitorWatchStatus> {
     return this.register(monitorWatchScopeSchema.parse(scope), true, 'watch_ci', async (pending) =>
-      monitorWatchRequestSchema.parse({ ...scope, source: await resolve(AbortSignal.any([signal, pending])), wake: true,
-        followUp: 'Tell me how the watched work finished.' }), scopeIsCurrent);
+      monitorWatchRequestSchema.parse({ ...scope, source: await resolve(pending), wake: true,
+        followUp: 'Tell me how the watched work finished.' }), scopeIsCurrent, signal);
   }
 
   private async register(scope: WatchScope, wake: boolean, origin: WatchOrigin,
-    prepare: (signal: AbortSignal) => MonitorWatchRequest | Promise<MonitorWatchRequest>, scopeIsCurrent?: () => boolean): Promise<MonitorWatchStatus> {
+    prepare: (signal: AbortSignal) => MonitorWatchRequest | Promise<MonitorWatchRequest>, scopeIsCurrent?: () => boolean, callerSignal?: AbortSignal): Promise<MonitorWatchStatus> {
     if (!this.deps.isLocal() || this.disposed) throw new Error('Monitor watches require the local desktop.');
     if (this.watches.size + this.starting.size >= MAX_WATCHES || this.working.size + this.starting.size >= MAX_WATCHES) throw new Error('Stop a watch before adding another.');
     if (this.consumed.size + this.watches.size + this.starting.size >= MAX_COMPLETIONS) throw new Error('The desktop watch limit for this process has been reached.');
@@ -129,8 +133,9 @@ export class DesktopMonitorWatches {
     if (wake && !target.report) throw new Error('The original chat is unavailable for Monitor updates.');
     if (wake && origin === 'monitor' && !target.answer) throw new Error('A configured chat model is required for an automatic Monitor reply.');
     const admission = { ...scope, controller: new AbortController() };
+    const signal = callerSignal ? AbortSignal.any([callerSignal, admission.controller.signal]) : admission.controller.signal;
     const assertCurrent = () => {
-      if (admission.controller.signal.aborted || this.disposed || !this.deps.isLocal() || scopeIsCurrent?.() === false) {
+      if (signal.aborted || this.disposed || !this.deps.isLocal() || scopeIsCurrent?.() === false) {
         throw new Error('Monitor scope changed before the watch could start.');
       }
     };
@@ -142,7 +147,7 @@ export class DesktopMonitorWatches {
       const saved = await target.isSaved();
       if (!saved && origin !== 'watch_ci') throw new Error('The original trusted saved chat is unavailable.');
       assertCurrent();
-      const request = await prepare(admission.controller.signal);
+      const request = await prepare(signal);
       assertCurrent();
       const { source } = request;
       if (source.kind !== 'mcp') { source.repo = source.repo.toLowerCase(); source.sha = source.sha.toLowerCase(); }
@@ -152,9 +157,16 @@ export class DesktopMonitorWatches {
       const key = JSON.stringify([request.workspaceRoot, request.sessionId, source.kind === 'mcp'
         ? [source.kind, source.connector, source.eventId, source.revision]
         : [source.kind, source.repo, source.kind === 'github-pr' ? source.prNumber : source.runId, source.sha]]);
-      if (this.consumed.has(key) || [...this.watches.values()].some((watch) => watch.key === key)) throw new Error('This completion is already watched or was already recorded for this chat.');
+      const assertUnique = () => {
+        if (this.consumed.has(key) || [...this.watches.values()].some((watch) => watch.key === key)) throw new Error('This completion is already watched or was already recorded for this chat.');
+      };
+      assertUnique();
+      const modelReplyAllowed = origin === 'watch_ci' && source.kind !== 'mcp' && target.answer && target.modelLabel && this.deps.confirmModelReply
+        ? await this.deps.confirmModelReply({ ...source }, target.modelLabel, signal).catch(() => false) : false;
+      assertCurrent();
+      assertUnique();
       const id = randomUUID();
-      const watch: Watch = { request, origin, key, target, controller: new AbortController(), ...(connector ? { connector } : {}),
+      const watch: Watch = { request, origin, key, target, modelReplyAllowed, controller: new AbortController(), ...(connector ? { connector } : {}),
         status: { id, source, state: 'waiting', wake: request.wake, expiresAt: Date.now() + TTL_MS },
         nextCheck: 0, ...(!saved ? { saveDeadline: Date.now() + FIRST_SAVE_GRACE_MS } : {}), failures: 0, deliveryFailures: 0 };
       this.watches.set(id, watch);
@@ -203,7 +215,7 @@ export class DesktopMonitorWatches {
     if (!this.watches.delete(watch.status.id)) return;
     watch.status.state = state;
     if (watch.status.wakeStatus === 'queued' || watch.status.wakeStatus === 'answering') watch.status.wakeStatus = 'failed';
-    delete watch.answer;
+    delete watch.reply;
     watch.controller.abort();
     const { workspaceRoot, sessionId } = watch.request;
     this.history.unshift({ workspaceRoot, sessionId, status: { ...watch.status } });
@@ -300,7 +312,6 @@ export class DesktopMonitorWatches {
     watch.status.state = state;
     watch.status.wakeStatus = 'queued';
     watch.nextCheck = 0;
-    if (watch.origin === 'watch_ci') watch.answer = statusNotice(watch.request.source, result);
     await this.wake(watch);
   }
 
@@ -332,22 +343,30 @@ export class DesktopMonitorWatches {
       revalidate: () => this.revalidate(watch),
     };
     try {
-      if (watch.answer === undefined) {
-        if (result === undefined || !watch.target.answer) throw new Error('Monitor reply unavailable.');
-        const text = await watch.target.answer({ id, source, result, followUp }, fence, () => { watch.status.wakeStatus = 'answering'; });
+      if (!watch.reply) {
+        const noticeOnly = watch.origin === 'watch_ci' && source.kind === 'mcp';
+        const verifyResult = watch.origin === 'watch_ci' && !noticeOnly;
+        const text = result === undefined || noticeOnly || (verifyResult && !watch.modelReplyAllowed) ? undefined
+          : await watch.target.answer?.({ id, source, result, followUp, verifyResult }, fence, () => {
+            if (verifyResult) this.consumed.add(watch.key);
+            watch.status.wakeStatus = 'answering';
+          });
         if (text === null || !fence.current()) return;
-        watch.answer = text;
+        if (text !== undefined) watch.reply = { text: verifyResult ? `${statusNotice(source, result)}\n\nModel reply (not independently verified): ${text}` : text, wakeStatus: 'reported' };
+        else if (watch.origin === 'watch_ci') watch.reply = { text: statusNotice(source, result), wakeStatus: noticeOnly ? 'reported' : 'fallback' };
+        else { this.finish(watch, state); return; }
         watch.status.wakeStatus = 'queued';
       }
-      await watch.target.report(id, watch.answer, fence, () => {
+      const { text, wakeStatus } = watch.reply;
+      await watch.target.report(id, text, fence, () => {
         if (result !== undefined) this.consumed.add(watch.key);
-        watch.status.wakeStatus = 'reported';
+        watch.status.wakeStatus = wakeStatus;
         this.finish(watch, state);
       });
     } catch (error) {
       if (!this.live(watch)) return;
       const code = (error as NodeJS.ErrnoException | undefined)?.code;
-      if (watch.answer !== undefined && code && RETRYABLE_NOTICE_ERRORS.has(code) && watch.deliveryFailures < MAX_DELIVERY_RETRIES) {
+      if (watch.reply && code && RETRYABLE_NOTICE_ERRORS.has(code) && watch.deliveryFailures < MAX_DELIVERY_RETRIES) {
         watch.nextCheck = Date.now() + CHECK_MS * 2 ** watch.deliveryFailures++;
       } else this.finish(watch, state);
     } finally {

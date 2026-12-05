@@ -106,7 +106,7 @@ import { QuestionnaireCoordinator } from './QuestionnaireCoordinator';
 import { PiDesktopError, authRequiredError, normalizeError } from './errors';
 import { defaultSessionsRoot, isSafeSessionPath, persistHyp3rc0d3Session, PiSessionRepository, sessionDisplayTitle, type MonitorSessionFile, type SessionSnapshot } from './PiSessionRepository';
 import type { MonitorWakeFence, MonitorWatchTarget } from './DesktopMonitorWatches';
-import { MONITOR_REPLY_MAX, MONITOR_REPLY_SYSTEM_PROMPT, createMonitorModel, monitorReplyContent } from './monitor/MonitorReply';
+import { MONITOR_REPLY_SYSTEM_PROMPT, MONITOR_RESULT_SYSTEM_PROMPT, createMonitorModel, monitorAnswerText, monitorReplyContent } from './monitor/MonitorReply';
 import { prepareFateProviderStorage } from './FateProviderStorage';
 import { ModelsDevService } from './modelsdev/ModelsDevService';
 import { ModelsDevStore } from './modelsdev/ModelsDevStore';
@@ -4428,6 +4428,7 @@ export class PiRuntimeService {
     const cold = this.coldSession?.snapshot.summary.id === sessionId ? this.coldSession : null;
     const coldChoice = cold?.pendingModel ?? cold?.model;
     const model = cold ? (coldChoice ? modelRuntime?.getModel(coldChoice.provider, coldChoice.id) : null) : selected?.runtime.session.model;
+    const supportsVerifiedReply = model?.api === 'openai-completions' || model?.api === 'openai-codex-responses';
     const permission = selected?.permissionLevel ?? cold?.permissionLevel;
     const modelAvailable = () => Boolean(model && this.models.some(({ provider, id }) => provider === model.provider && id === model.id));
     let original: MonitorSessionFile | undefined;
@@ -4468,29 +4469,47 @@ export class PiRuntimeService {
       admit(fence);
       return idle();
     };
-    if (modelRuntime && model && modelAvailable() && (!coldChoice || (model.provider === coldChoice.provider && model.id === coldChoice.id))) target.answer = async ({ source, result, followUp }, fence, onStart) => {
+    if (modelRuntime && model && modelAvailable() && (!coldChoice || (model.provider === coldChoice.provider && model.id === coldChoice.id))) target.answer = async ({ source, result, followUp, verifyResult }, fence, onStart) => {
+      if (verifyResult && !supportsVerifiedReply) return undefined;
       if (!await ready(fence)) return null;
       admit(fence);
       if (!idle()) return null;
-      if (!modelAvailable()) throw new Error('Monitor chat model is unavailable.');
+      if (!modelAvailable()) return undefined;
       const signal = AbortSignal.any([fence.signal, AbortSignal.timeout(45_000)]);
-      const inference = await createMonitorModel(this.paths?.dataRoot, model, signal);
+      const inference = await createMonitorModel(this.paths?.dataRoot, model, signal).catch(() => undefined);
+      if (!inference) return undefined;
       if (!await ready(fence)) return null;
-      signal.throwIfAborted();
       admit(fence);
       if (!idle()) return null;
-      if (!modelAvailable()) throw new Error('Monitor chat model is unavailable.');
+      if (signal.aborted || !modelAvailable()) return undefined;
       onStart();
-      const response = await this.trackModelOperation(() => inference.runtime.completeSimple(inference.model, {
-        systemPrompt: MONITOR_REPLY_SYSTEM_PROMPT,
+      let sent = false;
+      const response = await this.trackModelOperation(async () => inference.runtime.completeSimple(inference.model, {
+        systemPrompt: verifyResult ? MONITOR_RESULT_SYSTEM_PROMPT : MONITOR_REPLY_SYSTEM_PROMPT,
         messages: [{ role: 'user', content: JSON.stringify({ source, result, followUp }), timestamp: Date.now() }],
-      }, { maxTokens: 640, timeoutMs: 45_000, maxRetries: 0, signal }));
-      signal.throwIfAborted();
-      if (response.stopReason !== 'stop' && response.stopReason !== 'length' && response.stopReason !== 'toolUse') throw new Error('Monitor inference was not completed.');
-      const text = response.content.flatMap((part) => part.type === 'text' ? [part.text] : []).join('').trim();
-      if (!text || text.length > MONITOR_REPLY_MAX) throw new Error('Monitor inference returned no usable text.');
-      return text;
+      }, { maxTokens: 640, timeoutMs: 45_000, maxRetries: 0, cacheRetention: 'none', signal,
+        ...(verifyResult ? {
+          transport: 'sse',
+          onPayload: async (_payload, requestModel) => {
+            signal.throwIfAborted();
+            if (!await ready(fence) || !modelAvailable() || requestModel.provider !== model.provider || requestModel.id !== model.id
+              || requestModel.api !== model.api || requestModel.baseUrl !== model.baseUrl) throw new Error('Monitor reply destination or admission changed.');
+            signal.throwIfAborted();
+            admit(fence);
+            if (!idle()) throw new Error('Monitor chat is no longer idle.');
+          },
+          fetch: (input, init) => {
+            signal.throwIfAborted();
+            admit(fence);
+            if (sent || !idle()) throw new Error('Monitor reply request is no longer eligible.');
+            sent = true;
+            return fetch(input, { ...init, redirect: 'error' });
+          },
+        } : {}),
+      })).catch(() => undefined);
+      return signal.aborted || !response ? undefined : monitorAnswerText(response, verifyResult ? result : undefined);
     };
+    if (target.answer && model && supportsVerifiedReply) target.modelLabel = `${model.provider}/${model.id}`.replace(/[^\p{L}\p{N}\p{P}\p{S} ]/gu, '?').slice(0, 160);
     target.report = async (id, text, fence, onCommit) => {
       if (!await ready(fence)) return;
       const commit = async (): Promise<void> => {
