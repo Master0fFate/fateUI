@@ -36,7 +36,12 @@ import { agentHostFixture } from './AgentExecutionFixture';
 import { AgentsService } from '../../src/main/agents/AgentsService';
 import { AgentRepository } from '../../src/main/agents/AgentRepository';
 
-if (process.platform === 'win32' && process.env.FATE_PROFILE_HARDWARE_ACCELERATION !== '1') app.disableHardwareAcceleration();
+const profiling = process.env.FATE_PROFILE_OFFLINE === '1' && process.env.FATE_PROFILE_HARDWARE_ACCELERATION === '1';
+if (profiling) {
+  for (const name of ['disable-background-timer-throttling', 'disable-backgrounding-occluded-windows', 'disable-renderer-backgrounding']) {
+    app.commandLine.removeSwitch(name);
+  }
+} else if (process.platform === 'win32') app.disableHardwareAcceleration();
 
 protocol.registerSchemesAsPrivileged([{
   scheme: LOCAL_PAGE_SCHEME,

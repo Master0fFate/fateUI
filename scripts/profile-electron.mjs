@@ -1,5 +1,5 @@
 import { _electron as electron } from '@playwright/test';
-import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { cpus, tmpdir, totalmem } from 'node:os';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import { performance } from 'node:perf_hooks';
 
 const options = new Map();
 for (let i = 2; i < process.argv.length; i += 2) {
-  if (!process.argv[i]?.startsWith('--') || process.argv[i + 1] === undefined || options.has(process.argv[i])) throw new Error('Use unique --option value pairs.');
+  if (!process.argv[i]?.startsWith('--') || !process.argv[i + 1] || process.argv[i + 1].startsWith('--') || options.has(process.argv[i])) throw new Error('Use unique --option value pairs.');
   options.set(process.argv[i], process.argv[i + 1]);
 }
 for (const key of options.keys()) if (!['--out', '--seconds', '--history', '--deltas', '--mode', '--trace'].includes(key)) throw new Error(`Unknown option ${key}`);
@@ -29,7 +29,7 @@ if (!['normal', 'performance', 'holy'].includes(mode)) throw new Error('Invalid 
 if (!['on', 'off'].includes(trace)) throw new Error('Invalid --trace');
 await access('.test-dist/main/index.js').catch(() => { throw new Error('Missing build. Run pnpm build:e2e first.'); });
 const electronPackage = path.dirname(createRequire(path.resolve('package.json')).resolve('electron'));
-const executableName = await readFile(path.join(electronPackage, 'path.txt'), 'utf8').catch(() => { throw new Error('Electron binary is not installed; install it explicitly before profiling.'); });
+const executableName = (await readFile(path.join(electronPackage, 'path.txt'), 'utf8').catch(() => { throw new Error('Electron binary is not installed; install it explicitly before profiling.'); })).trim();
 const distDirectory = path.resolve(electronPackage, 'dist');
 const electronExecutable = path.resolve(distDirectory, executableName);
 if (!executableName || !electronExecutable.startsWith(`${distDirectory}${path.sep}`)) throw new Error('Invalid Electron executable path.');
@@ -39,13 +39,6 @@ const temp = await mkdtemp(path.join(tmpdir(), 'fate-electron-profile-'));
 const user = path.join(temp, 'user');
 const project = path.join(temp, 'project');
 const home = path.join(temp, 'home');
-await Promise.all([mkdir(user), mkdir(project), mkdir(home)]);
-const launchExecutable = process.platform === 'win32' ? path.join(temp, 'electron', executableName) : electronExecutable;
-if (process.platform === 'win32') {
-  await symlink(path.dirname(electronExecutable), path.join(temp, 'electron'), 'junction');
-  await symlink(process.cwd(), path.join(temp, 'repo'), 'junction');
-}
-await writeFile(path.join(project, 'profile.txt'), 'Disposable profiling project.\n');
 const env = {};
 for (const key of ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'LANG', 'DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS']) {
   if (process.env[key] !== undefined) env[key] = process.env[key];
@@ -54,7 +47,9 @@ Object.assign(env, {
   HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
   TEMP: temp, TMP: temp, TMPDIR: temp,
   PI_DESKTOP_E2E_PROJECT: project, PI_DESKTOP_E2E_USER_DATA: user,
-  FATE_GUI_DATA_DIR: path.join(user, 'fateGUI'), PI_OFFLINE: '1',
+  FATE_GUI_DATA_DIR: path.join(user, 'fateGUI'), FATE_LOCK_DIR: path.join(temp, 'locks'),
+  PI_CODING_AGENT_DIR: path.join(home, 'pi'), PI_OFFLINE: '1',
+  XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'data'), XDG_CACHE_HOME: path.join(home, 'cache'),
   FATE_PROFILE_HARDWARE_ACCELERATION: '1', FATE_PROFILE_OFFLINE: '1',
   FATE_GUI_PROFILE_VISUAL_MODE: mode,
   HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '',
@@ -96,19 +91,28 @@ async function sampleLoop() {
       const gpu = await gpuCounters(metrics.map((m) => m.pid));
       samples.push({ phase, at, completedAt: new Date().toISOString(), metrics, gpu });
     } catch (error) { sampleError = String(error); break; }
-    await delay(1000);
+    if (running) await delay(250);
   }
 }
 async function runPhase(name, action) {
   phaseName = name;
+  const readVisibility = async () => ({
+    document: await application.firstWindow().then((page) => page.evaluate(() => document.visibilityState)),
+    native: await application.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      return { visible: window.isVisible(), minimized: window.isMinimized() };
+    }),
+  });
+  const visibilityBefore = await readVisibility();
+  const metricsBefore = await cdp.send('Performance.getMetrics');
   const start = new Date().toISOString();
   const startMs = performance.now();
-  const visibilityBefore = await application.firstWindow().then((p) => p.evaluate(() => document.visibilityState));
-  const metricsBefore = await cdp.send('Performance.getMetrics');
   const actionResult = await action();
+  const durationMs = performance.now() - startMs;
+  const end = new Date().toISOString();
   const metricsAfter = await cdp.send('Performance.getMetrics');
-  const visibilityAfter = await application.firstWindow().then((p) => p.evaluate(() => document.visibilityState));
-  result.phases.push({ name, start, end: new Date().toISOString(), durationMs: performance.now() - startMs, visibilityBefore, visibilityAfter, actionResult, metricsBefore, metricsAfter });
+  const visibilityAfter = await readVisibility();
+  result.phases.push({ name, start, end, durationMs, visibilityBefore, visibilityAfter, actionResult, metricsBefore, metricsAfter });
 }
 async function collectTrace(name, action) {
   const tracePath = path.join(out, `${name}-trace.json`);
@@ -131,11 +135,11 @@ async function collectTrace(name, action) {
   return { path: tracePath, eventCounts: counts, totalEvents: events.length, note: 'Events include multiple processes and tracing perturbs performance; these are not presented frames or GPU utilization.' };
 }
 try {
-  application = await electron.launch({ executablePath: launchExecutable, args: [process.platform === 'win32' ? path.join(temp, 'repo', '.test-dist', 'main', 'index.js') : path.resolve('.test-dist/main/index.js')], env, timeout: 60000 });
-  result.environment.electron = await application.evaluate(() => process.versions.electron);
-  result.environment.gpuFeatureStatus = await application.evaluate(({ app }) => app.getGPUFeatureStatus());
-  result.environment.gpuInfo = await application.evaluate(async ({ app }) => app.getGPUInfo('basic'));
+  await Promise.all([mkdir(user), mkdir(project), mkdir(home)]);
+  await writeFile(path.join(project, 'profile.txt'), 'Disposable profiling project.\n');
+  application = await electron.launch({ executablePath: electronExecutable, args: [path.resolve('.test-dist/main/index.js')], env, timeout: 60000 });
   const page = await application.firstWindow();
+  result.environment.electron = await application.evaluate(() => process.versions.electron);
   result.environment.windowBounds = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
   result.environment.display = await page.evaluate(() => ({ width: screen.width, height: screen.height, devicePixelRatio, innerWidth, innerHeight, refreshRate: null }));
   page.on('pageerror', (error) => result.errors.push(`pageerror: ${error.message}`));
@@ -146,6 +150,8 @@ try {
   await composer.waitFor({ state: 'visible' });
   await page.waitForFunction(() => !document.querySelector('#pi-composer')?.hasAttribute('disabled'));
   await page.waitForTimeout(2000);
+  result.environment.gpuInfo = await application.evaluate(async ({ app }) => app.getGPUInfo('complete'));
+  result.environment.gpuFeatureStatus = await application.evaluate(({ app }) => app.getGPUFeatureStatus());
   cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
   const workload = async () => {
@@ -181,21 +187,28 @@ try {
     requestAnimationFrame(step);
   }), seconds * 1000);
   running = true;
+  phaseName = 'idle-visible';
   sampler = sampleLoop();
   await runPhase('idle-visible', () => delay(seconds * 1000));
   await runPhase('workload-visible', workload);
-  await page.waitForTimeout(1000);
-  await runPhase('scroll-visible', scroll);
-  phaseName = 'transition-hidden';
-  await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
-  await page.waitForFunction(() => document.visibilityState === 'hidden');
+  phaseName = 'settle-workload';
   await delay(1000);
-  await runPhase('idle-hidden', () => delay(seconds * 1000));
+  await runPhase('scroll-visible', scroll);
+  phaseName = 'transition-minimized';
+  await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize());
+  await delay(1000);
+  await runPhase('idle-minimized', () => delay(seconds * 1000));
   phaseName = 'transition-restored';
-  await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
-  await page.waitForFunction(() => document.visibilityState === 'visible');
+  await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].restore());
   await delay(1000);
   await runPhase('idle-restored', () => delay(seconds * 1000));
+  const minimized = result.phases.find((phase) => phase.name === 'idle-minimized');
+  const restored = result.phases.find((phase) => phase.name === 'idle-restored');
+  if (!minimized.visibilityBefore.native.minimized || !minimized.visibilityAfter.native.minimized
+    || !restored.visibilityBefore.native.visible || restored.visibilityBefore.native.minimized
+    || !restored.visibilityAfter.native.visible || restored.visibilityAfter.native.minimized) {
+    throw new Error('Owned native window did not stay minimized and restored as requested.');
+  }
   running = false;
   await sampler;
   if (sampleError) result.errors.push(`sampler: ${sampleError}`);
@@ -218,5 +231,5 @@ try {
   await writeFile(path.join(out, 'report.json'), JSON.stringify(result, null, 2));
   await rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   if (result.errors.length) process.exitCode = 1;
-  console.log(JSON.stringify({ output: out, phases: result.phases, errors: result.errors }, null, 2));
+  console.log(JSON.stringify({ output: out, phases: result.phases.map(({ name, durationMs, visibilityBefore, visibilityAfter }) => ({ name, durationMs, visibilityBefore, visibilityAfter })), samples: samples.length, errors: result.errors }, null, 2));
 }
