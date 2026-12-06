@@ -26,7 +26,6 @@ import type { AgentTeam, AgentTeamEnvelope, AgentTeamNode, AgentTeamTimelineEven
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useShallow } from 'zustand/react/shallow';
 import type {
-  PermissionLevel,
   RuntimeMessage,
   RuntimeTool,
   SubagentRun,
@@ -403,15 +402,14 @@ function SubagentChatPreview({ runId, teamSelection, scheduled, goalLink, height
   );
 }
 
-type AgentSessionRowView = Pick<SubagentRun, 'id' | 'handle' | 'displayName' | 'status' | 'model' | 'thinkingLevel' | 'permissionLevel'>;
+type AgentSessionRowView = Pick<SubagentRun, 'id' | 'handle' | 'displayName' | 'status' | 'model' | 'thinkingLevel'>;
 type ScheduledAgent = { batch: SubagentWorkflow; node: SubagentWorkflowNode };
 
-function AgentRow({ name, status, model, effort, permissionLevel, goalLink, label, selected, focused, onOpen, description, rowRef, workspace }: {
+function AgentRow({ name, status, model, effort, goalLink, label, selected, focused, onOpen, description, rowRef, workspace }: {
   name: string;
   status: AgentDisplayStatus;
   model?: string | undefined;
   effort?: string | undefined;
-  permissionLevel?: PermissionLevel;
   goalLink?: GoalMaxAgentLink | undefined;
   label: string;
   selected: boolean;
@@ -421,13 +419,11 @@ function AgentRow({ name, status, model, effort, permissionLevel, goalLink, labe
   rowRef?: Ref<HTMLElement>;
   workspace?: ReactNode;
 }) {
-  const permission = permissionLevel && permissionLabels[permissionLevel];
-  const meta = [permission, model, effort].filter(Boolean).join(' · ');
+  const meta = [model, effort].filter(Boolean).join(' · ');
   const title = [name, statusLabel(status), meta].filter(Boolean).join(' · ');
-  const accessibleDescription = [permission, description].filter(Boolean).join(' · ');
   return (
     <article ref={rowRef} className={`subagent-session-row subagent-session-row--${status}`} data-flight-focus={focused || undefined} data-selected={selected || undefined} tabIndex={rowRef ? -1 : undefined}>
-      <button className="subagent-session-open" type="button" aria-current={selected || undefined} aria-label={label} aria-description={accessibleDescription || undefined} title={title} onClick={onOpen}>
+      <button className="subagent-session-open" type="button" aria-current={selected || undefined} aria-label={label} aria-description={description || undefined} title={title} onClick={onOpen}>
         <span className="subagent-status-mark" aria-hidden="true"><StatusIcon status={status} /></span>
         <span className="subagent-session-name"><code>{name}</code>{goalLink ? <GoalMaxAgentMarker link={goalLink} /> : null}</span>
         {meta ? <small className="subagent-session-meta">{meta}</small> : null}
@@ -442,15 +438,15 @@ function AgentSessionRowById({ runId, goalLink }: { runId: string; goalLink?: Go
   const run = useRuntimeStore(useShallow((state): AgentSessionRowView | null => {
     const current = state.subagentsById[runId];
     if (!current) return null;
-    const { id, handle, displayName, status, model, thinkingLevel, permissionLevel } = current;
-    return { id, handle, displayName, status, model, thinkingLevel, permissionLevel };
+    const { id, handle, displayName, status, model, thinkingLevel } = current;
+    return { id, handle, displayName, status, model, thinkingLevel };
   }));
   if (!run) return null;
   const handle = childAgentHandle(run);
   const displayName = childAgentDisplayName(run);
   const mention = handle ? `@${handle}` : null;
   const identity = mention && displayName !== mention ? `${displayName} (${mention})` : displayName;
-  return <AgentRow name={mention ?? displayName} status={run.status} model={run.model.name} effort={thinkingLabel(run.thinkingLevel)} permissionLevel={run.permissionLevel} goalLink={goalLink}
+  return <AgentRow name={mention ?? displayName} status={run.status} model={run.model.name} effort={thinkingLabel(run.thinkingLevel)} goalLink={goalLink}
     selected={selected} label={`Open ${identity} child session: ${statusLabel(run.status)}`}
     onOpen={() => useUiStore.getState().openSubagent(run.id)} />;
 }
@@ -553,7 +549,7 @@ function AgentTeamNodeRow({ team, entry: { node, children }, goalLinks }: { team
   return (
     <li className="agent-tree-node" data-depth={node.depth}>
       <AgentRow rowRef={rowRef} focused={focused} selected={selected} name={`@${node.handle}`} status={status}
-        model={node.model.name} effort={thinkingLabel(node.thinkingLevel)} permissionLevel={node.permissionLevel} goalLink={goalLinks.get(node.id)}
+        model={node.model.name} effort={thinkingLabel(node.thinkingLevel)} goalLink={goalLinks.get(node.id)}
         label={`${node.displayName} Agent Team node ${node.status} (@${node.handle})`}
         description={node.unreadMessages ? `${node.unreadMessages} unread` : undefined}
         onOpen={() => openNode(team.id, node.id)} workspace={<AgentWorkspaceDetails team={team} node={node} iconOnly />} />

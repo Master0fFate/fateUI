@@ -599,7 +599,9 @@ describe('subagent session inspector', () => {
 
     expect(useUiStore.getState().selectedAgent).toEqual({ kind: 'team-node', teamId: team.id, nodeId: 'team-reviewer' });
     expect(reviewer).toHaveAttribute('aria-current', 'true');
-    expect(reviewer).toHaveAttribute('aria-description', 'Read-only');
+    expect(reviewer).not.toHaveAttribute('aria-description');
+    expect(reviewer).toHaveTextContent('Model · Medium');
+    expect(reviewer).not.toHaveTextContent('Read-only');
     const preview = screen.getByRole('region', { name: 'Reviewer chat preview' });
     expect(within(preview).getByText('Read-only · @reviewer · Completed')).toBeInTheDocument();
     expect(within(preview).getByText('Review the change and report concrete risks.')).toBeInTheDocument();
@@ -660,7 +662,8 @@ describe('subagent session inspector', () => {
     expect(within(sessions).queryByText('1 child session')).not.toBeInTheDocument();
     const child = screen.getByRole('button', { name: 'Open Architecture Scout (@architecture-scout-1) child session: Completed' });
     expect(within(child).getByText('@architecture-scout-1', { exact: true })).toBeVisible();
-    expect(child.closest('article')).toHaveTextContent('Read-only · Model · High');
+    expect(child.closest('article')).toHaveTextContent('Model · High');
+    expect(child.closest('article')).not.toHaveTextContent('Read-only');
     expect(child.closest('article')).not.toHaveTextContent('Inspect the runtime');
 
     await user.click(child);
