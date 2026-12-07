@@ -288,6 +288,7 @@ export default function (pi) {
 
 async function sendMessage(page: Page, value: string, reply: string): Promise<void> {
   const composer = page.getByRole('textbox', { name: 'Message Pi', exact: true });
+  await composer.click();
   await composer.fill(value);
   try {
     await page.getByRole('button', { name: 'Send message', exact: true }).click();

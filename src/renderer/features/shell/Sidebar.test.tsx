@@ -920,7 +920,9 @@ describe('Sidebar sessions', () => {
 
     await user.click(screen.getByRole('button', { name: 'New session in other' }));
     await waitFor(() => expect(openProject).toHaveBeenCalledWith('/other', { newSession: true }));
-    act(() => useRuntimeStore.getState().setRuntime(ready({ project: created.project, status: 'disconnected', sessionId: null, sessions: [] })));
+    const preview = ready({ project: created.project, status: 'disconnected', sessionId: null, sessions: [] });
+    act(() => useRuntimeStore.getState().setRuntime(preview));
+    act(() => useRuntimeStore.getState().applyEvents([{ type: 'state.changed', state: { ...preview, status: 'initializing' }, messagesIncluded: true, timestamp: Date.now() }]));
     await act(async () => { finish(created); });
     expect(screen.getByRole('button', { name: /^New session 2 messages/u })).toBeDisabled();
     expect(newSession).not.toHaveBeenCalled();

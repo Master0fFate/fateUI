@@ -330,7 +330,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
       const current = useRuntimeStore.getState().runtime;
       if (!current.project || !state.project || projectPathKey(current.project.path) !== projectPathKey(state.project.path)) return false;
       if (current.sessionId === state.sessionId) return true;
-      if (current.status !== 'disconnected' || current.sessionId !== null) return false;
+      if (current.sessionId !== null || (current.status !== 'disconnected' && current.status !== 'initializing')) return false;
     }
     setRuntime(state);
     return true;
