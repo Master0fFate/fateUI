@@ -19,7 +19,7 @@ import { createPullRequestTools } from './git/PullRequestTools';
 import { createBranchTools } from './git/BranchTools';
 import { GitService } from '../git/GitService';
 import { FilesystemService } from '../files/FilesystemService';
-import { promises as fs, realpathSync } from 'node:fs';
+import { linkSync, lstatSync, promises as fs, realpathSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { clampThinkingLevel, getSupportedThinkingLevels, type Api, type Model } from '@earendil-works/pi-ai';
 import type { HomeChatChoices, HomeChatOptions } from '../../shared/contracts/executionHome';
@@ -483,6 +483,19 @@ export interface RunningSessionRef {
   title: string;
 }
 
+interface HomePromptAttempt {
+  started: boolean;
+  forwarded: boolean;
+  authorized: boolean;
+  committing: boolean;
+  failure?: unknown;
+  assertChoices: (model?: Model<Api>) => void;
+  commit: (model: Model<Api>, signal?: AbortSignal) => Promise<void>;
+  markForwarded: () => void;
+  promote: () => void;
+  accept?: () => void;
+}
+
 interface RuntimeSlot {
   runtime: AgentSessionRuntime;
   projectPath: string;
@@ -787,6 +800,10 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
     const factory: CreateAgentSessionRuntimeFactory = async ({ cwd: effectiveCwd, sessionManager, sessionStartEvent }) => {
       const homeDefaults = initialModel;
       initialModel = undefined;
+      const initialPath = homeDefaults ? sessionManager.getSessionFile() : undefined;
+      const stagedPath = initialPath ? `${initialPath}.${randomUUID()}.pending` : undefined;
+      if (stagedPath) sessionManager.setSessionFile(stagedPath);
+      const finalPath = initialPath ? path.join(path.dirname(initialPath), `${new Date().toISOString().replace(/[:.]/gu, '-')}_${sessionManager.getSessionId()}.jsonl`) : undefined;
       // Project trust is decided by Fate UI's main-process prompt before the SDK
       // runtime exists. Pass that decision through so global extensions observe
       // the same trusted state and project settings/resources follow Pi semantics.
@@ -877,6 +894,16 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
         excludeTools: ['powershell'],
         ...(sessionStartEvent ? { sessionStartEvent } : {}),
       });
+      if (stagedPath && finalPath) homeTranscripts.set(created.session, {
+        stagedPath,
+        publish: () => {
+          if (sessionManager.getSessionFile() !== stagedPath || !lstatSync(stagedPath).isFile()) throw new Error('The new chat transcript is unavailable.');
+          linkSync(stagedPath, finalPath);
+          try { sessionManager.setSessionFile(finalPath); }
+          catch (error) { unlinkSync(finalPath); throw error; }
+          try { unlinkSync(stagedPath); } catch {}
+        },
+      });
       toolAccessBySession.set(created.session, toolAccess);
       scopedToolsBySession.set(created.session, createScoped);
       ownedCustomToolsBySession.set(created.session, [...ownedTools, ...scoped, ...fate.lspTools]);
@@ -908,6 +935,7 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
   },
 });
 const realPiSdkAdapter: PiSdkAdapter = createPiSdkAdapter();
+const homeTranscripts = new WeakMap<AgentSession, { stagedPath: string; publish(): void }>();
 
 const MAX_CONTRACT_CONTEXT_WINDOW = 2_147_483_647;
 
@@ -1511,7 +1539,7 @@ export class PiRuntimeService {
   private readonly pendingModelOperations = new Set<Promise<unknown>>();
   private readonly monitorBusyPrompts = new Map<string, number>();
   private readonly pendingPermissionChanges = new Set<Promise<void>>();
-  private readonly pendingHomePrompts = new Map<string, { slot: RuntimeSlot; session: AgentSession; level: PermissionLevel; admitted: boolean }>();
+  private readonly homePrompts = new WeakMap<RuntimeSlot, HomePromptAttempt>();
   private providerLoginResponse: { id: string; resolve: (value: string) => void; reject: (error: Error) => void; detachAbort?: () => void } | null = null;
   private providerLoginRuntimeInitialization: Promise<ModelRuntime> | null = null;
   private readonly modelsDev: ModelsDevService;
@@ -2575,10 +2603,10 @@ export class PiRuntimeService {
 
   async prompt(input: PromptInput, skipCommandExpansion = false, preparedPrompt = false, replayedMessage?: QueuedMessageRecord,
     assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent,
-    verifyCheckout?: () => Promise<void>, homeSessionId?: string): Promise<PromptAcceptance> {
+    verifyCheckout?: () => Promise<void>): Promise<PromptAcceptance> {
     const sessionId = this.selectedSessionId;
     const release = sessionId ? this.holdMonitorPrompt(sessionId) : undefined;
-    try { return await this.promptSelected(input, skipCommandExpansion, preparedPrompt, replayedMessage, assertAdmission, localGoogleIntent, localChatWatch, verifyCheckout, homeSessionId); }
+    try { return await this.promptSelected(input, skipCommandExpansion, preparedPrompt, replayedMessage, assertAdmission, localGoogleIntent, localChatWatch, verifyCheckout); }
     finally { release?.(); }
   }
 
@@ -2593,7 +2621,7 @@ export class PiRuntimeService {
 
   private async promptSelected(input: PromptInput, skipCommandExpansion: boolean, preparedPrompt: boolean, replayedMessage: QueuedMessageRecord | undefined,
     assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent,
-    verifyCheckout?: () => Promise<void>, homeSessionId?: string): Promise<PromptAcceptance> {
+    verifyCheckout?: () => Promise<void>): Promise<PromptAcceptance> {
     if (this.hostStopping) throw new Error('The core is shutting down; prompts are closed.');
     const direct = !skipCommandExpansion && !preparedPrompt && !replayedMessage;
     const googleCommand = direct && this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server'
@@ -2627,7 +2655,7 @@ export class PiRuntimeService {
     await this.materializeColdSession();
     if ((hyp3rc0d3 || chatWatch) && this.selectedSessionId !== sessionId) throw this.replacementSuperseded();
     if (chatWatch && (selectionGeneration !== this.coldSelectionGeneration || initialization !== this.initialization)) throw this.replacementSuperseded();
-    this.requireSession(homeSessionId);
+    this.requireSession();
     this.cancelPromptOptimization();
     if (!skipCommandExpansion && !preparedPrompt && !replayedMessage) {
       const compact = parseCompactCommand(input.text);
@@ -2636,14 +2664,13 @@ export class PiRuntimeService {
           throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Send /compact without attachments.', retryable: true });
         }
         if (verifyCheckout) await verifyCheckout();
-        this.assertPermissionAdmission(this.selectedSlot!, false, homeSessionId);
+        this.assertPermissionAdmission(this.selectedSlot!);
         assertAdmission?.();
         return this.startCompactCommand(compact.instructions);
       }
     }
     return this.promptSlot(this.selectedSlot!, input, skipCommandExpansion, preparedPrompt, replayedMessage, {
       ...(assertAdmission ? { assertAdmission } : {}), ...(verifyCheckout ? { verifyCheckout } : {}), hyp3rc0d3,
-      ...(homeSessionId ? { homeSessionId } : {}),
       ...(direct && !assertAdmission && input.behavior === 'prompt' && this.selectedSessionId === sessionId
         && selectionGeneration === this.coldSelectionGeneration && initialization === this.initialization && foregroundRevision !== null
         ? { googleInteractiveSelection: selectionGeneration, foregroundRevision } : {}),
@@ -2707,7 +2734,7 @@ export class PiRuntimeService {
   }
 
   private async promptSlot(slot: RuntimeSlot, input: PromptInput, skipCommandExpansion: boolean, preparedPrompt: boolean, replayedMessage: QueuedMessageRecord | undefined,
-    options: { assertAdmission?: () => void; verifyCheckout?: () => Promise<void>; pinned?: boolean; homeSessionId?: string; hyp3rc0d3?: ReturnType<typeof prepareHyp3rc0d3Session> | null;
+    options: { assertAdmission?: () => void; verifyCheckout?: () => Promise<void>; pinned?: boolean; home?: HomePromptAttempt; hyp3rc0d3?: ReturnType<typeof prepareHyp3rc0d3Session> | null;
       chatWatch?: LocalChatIntent; googleInteractiveSelection?: number; foregroundRevision?: string;
       googleWorkflow?: GoogleWorkflowAuthorization; googleGoalId?: string; localGoogleWorkflow?: GoogleWorkflowAuthorization; localGoogleIntent?: () => boolean }): Promise<PromptAcceptance> {
     if (this.hostStopping) throw new Error('The core is shutting down; prompts are closed.');
@@ -2784,7 +2811,7 @@ export class PiRuntimeService {
     ) throw this.replacementSuperseded();
     if (slot.promptEpoch !== promptEpoch) throw this.replacementSuperseded();
     assertPromptResources();
-    this.assertPermissionAdmission(slot, false, options.homeSessionId);
+    this.assertPermissionAdmission(slot, false, options.home);
     validatePromptImages(input.images);
     const images = input.images?.map(({ data, mimeType }) => ({ type: 'image' as const, data, mimeType }));
     // SDK input hooks can change streaming state before native admission. Reserve
@@ -2997,7 +3024,7 @@ export class PiRuntimeService {
         if (!ownsSlot() || !targeted()) throw this.replacementSuperseded();
       }
       assertPromptResources();
-      this.assertPermissionAdmission(slot, false, options.homeSessionId);
+      this.assertPermissionAdmission(slot, false, options.home);
       // Saved Agent preparation above can await disk after its outer gate.
       // Recheck immediately before the existing Pi SDK prompt admission.
       options.assertAdmission?.();
@@ -3115,9 +3142,11 @@ export class PiRuntimeService {
           if (isFirstUserPrompt && disposition === 'started') {
             slot.firstTitleStarted = true;
             slot.firstPromptText = input.text;
-            const title = this.generateFirstPromptTitle(slot, session, input.text, initialization);
-            this.pendingTitleGenerations.add(title);
-            void title.then(() => { this.pendingTitleGenerations.delete(title); }, () => { this.pendingTitleGenerations.delete(title); });
+            if (!options.home) {
+              const title = this.generateFirstPromptTitle(slot, session, input.text, initialization);
+              this.pendingTitleGenerations.add(title);
+              void title.then(() => { this.pendingTitleGenerations.delete(title); }, () => { this.pendingTitleGenerations.delete(title); });
+            }
           }
           this.mergeLiveSessionSummaries();
           if (this.selectedSlot === slot) {
@@ -3134,7 +3163,9 @@ export class PiRuntimeService {
       if (startsRun && extensionCommandName && session.extensionRunner?.getRegisteredCommands?.().some((command) => command.invocationName === extensionCommandName)) {
         extensionCommandRunIds.set(session, runId);
       }
+      if (options.home) options.home.accept = () => accept('started');
       void session.prompt(promptText, {
+        ...(options.home ? { expandPromptTemplates: false } : {}),
         ...(images ? { images } : {}),
         ...(effectiveBehavior === 'prompt' ? {} : { streamingBehavior: effectiveBehavior }),
         preflightResult: (value) => {
@@ -3147,9 +3178,21 @@ export class PiRuntimeService {
             void Promise.resolve().then(() => session.abort()).catch(() => undefined);
             throw new PiDesktopError(failure);
           }
-          accept(disposition);
+          if (options.home) {
+            if (disposition !== 'started') {
+              options.home.failure = this.homeChoicesError('Pi did not start a message. The draft was kept.');
+              accept(false);
+              return;
+            }
+            try {
+              options.home.assertChoices();
+              this.assertPermissionAdmission(slot, false, options.home);
+              options.home.started = true;
+            } catch (error) { options.home.failure = error; }
+          } else accept(disposition);
         },
       }).catch((error: unknown) => {
+        if (options.home && !options.home.failure) options.home.failure = error;
         if (slot.googleInteractiveTurn?.runId === runId) delete slot.googleInteractiveTurn;
         this.clearChatWatchTurn(slot, runId);
         if (!ownsSlot()) {
@@ -3166,6 +3209,8 @@ export class PiRuntimeService {
         if (slot.googleInteractiveTurn?.runId === runId) delete slot.googleInteractiveTurn;
         this.clearChatWatchTurn(slot, runId);
         if (extensionCommandRunIds.get(session) === runId) extensionCommandRunIds.delete(session);
+        if (options.home && !settled) accept(false);
+        if (options.home?.forwarded) this.homePrompts.delete(slot);
         pendingHyp3rc0d3?.cancel();
         if (slot.activeRunId === runId) slot.activeRunId = null;
         if (queuedRecord && slot.startingQueuedMessage === queuedRecord) {
@@ -3491,7 +3536,7 @@ export class PiRuntimeService {
     }
     const increasing = permissionRank[level] > permissionRank[target.permissionLevel]
       || target.permissionError !== null && level !== 'read-only';
-    if (session && this.pendingHomePrompts.get(session.sessionId)?.admitted === false) throw this.activeOperationError('changing a Home chat before its first send');
+    if (slot && this.homePrompts.has(slot) && (this.homePrompts.get(slot)?.forwarded !== true || increasing)) throw this.activeOperationError('changing permissions during the first Home turn');
     if (increasing && (target.permissionChange || this.replacementActive || session && (this.sessionHasActiveWork(session) || slot?.activeRunId))) throw this.activeOperationError('increasing the permission level');
     const sessionId = cold ? cold.snapshot.summary.id : session!.sessionId;
     const sessionGeneration = slot?.sessionGeneration;
@@ -3633,15 +3678,16 @@ export class PiRuntimeService {
     if (this.permissionStoreFailure) throw new PiDesktopError(this.permissionStoreFailure);
   }
 
-  private assertPermissionAdmission(target: ColdSessionState | RuntimeSlot, reloadRepair = false, homeSessionId?: string): void {
+  private assertPermissionAdmission(target: ColdSessionState | RuntimeSlot, reloadRepair = false, home?: HomePromptAttempt): void {
     if (this.hostStopping) throw new Error('The core is shutting down; new admissions are closed.');
     this.executionAdmissionGuard();
     this.assertPermissionPublication();
     if ('reloadError' in target && target.reloadError && !reloadRepair) throw new PiDesktopError(target.reloadError);
     if (target.permissionError) throw new PiDesktopError(target.permissionError);
     if (target.permissionChange) throw this.activeOperationError('executing while permissions are being saved');
-    if ('runtime' in target && this.pendingHomePrompts.get(target.runtime.session.sessionId)?.admitted === false && homeSessionId !== target.runtime.session.sessionId) {
-      throw this.activeOperationError('executing while the Home draft is being sent');
+    if ('runtime' in target) {
+      const attempt = this.homePrompts.get(target);
+      if (attempt && !attempt.forwarded && attempt !== home) throw this.activeOperationError('executing before the Home draft is authorized');
     }
     if ('sessionInvalidated' in target && target.sessionInvalidated) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Session permissions are not ready. Reopen the project before continuing.', retryable: true });
   }
@@ -4180,39 +4226,128 @@ export class PiRuntimeService {
     return [...models.values()];
   }
 
-  async newHomeSession(verify: () => Promise<void>, local?: {
+  newHomeSession(verify: () => Promise<void>): Promise<RuntimeState> {
+    if (this.hostStopping) return Promise.reject(new Error('The core is shutting down; session admission is closed.'));
+    const open = () => this.createAdditionalSlot(true);
+    if (this.coldSession) return this.createSessionFromCold(this.coldSession, undefined, false, { open, prepare: verify });
+    return this.runReplacement(async () => {
+      const slot = await open();
+      try { await verify(); await this.selectRuntimeSlot(slot); }
+      catch (error) { await this.disposeSlot(slot, true).catch(() => undefined); throw error; }
+    }, false);
+  }
+
+  async startLocalHomePrompt(text: string, local: {
     choices: HomeChatChoices;
     approve: (sessionId: string) => Promise<void>;
     assertApproval: () => void;
-  }): Promise<RuntimeState> {
-    if (this.hostStopping) return Promise.reject(new Error('The core is shutting down; session admission is closed.'));
-    const prepare = async (slot: RuntimeSlot) => {
-      await verify();
-      if (local) await this.applyHomeChatChoices(slot, local.choices, local.approve, local.assertApproval, verify);
+    assertCurrent: () => void;
+    verify: () => Promise<void>;
+    onForward: (sessionId: string) => void;
+    onSelected: (sessionId: string) => void;
+  }): Promise<string | null> {
+    if (text.trimStart().startsWith('/') || HYP3RC0D3_KEYWORD.test(text)) throw this.homeChoicesError('Start the chat with a message. Run commands from the chat composer.');
+    const project = this.project;
+    const priorSlot = this.selectedSlot;
+    const priorCold = this.coldSession;
+    const selectionGeneration = this.coldSelectionGeneration;
+    const { choices } = local;
+    const level = choices.level;
+    const assertProject = () => {
+      if (this.hostStopping || !project?.trusted || project.agentId || this.project !== project || this.paths?.profileKind === 'server' || this.permissionHost.mode === 'network') {
+        throw this.replacementSuperseded();
+      }
+      this.assertPermissionPublication();
+      this.executionAdmissionGuard();
     };
-    const open = async () => {
-      if (!local) return this.createAdditionalSlot(true);
-      const model = await this.homeChatModel(local.choices);
-      await verify();
-      return this.openAdditionalSlot(undefined, undefined, undefined, undefined, false, { model, thinkingLevel: local.choices.thinkingLevel });
-    };
-    const create = () => this.coldSession
-      ? this.createSessionFromCold(this.coldSession, undefined, false, { open, prepare })
-      : this.runReplacement(async () => {
-        const created = await open();
-        try { await prepare(created); await this.selectRuntimeSlot(created); }
-        catch (error) {
-          try { await this.discardUnsentHomeChat(created.runtime.session.sessionId); }
-          finally { await this.disposeSlot(created, true).catch(() => undefined); }
-          throw error;
-        }
-      }, false);
-    if (!local) return create();
+    assertProject();
+    if (!project) throw this.replacementSuperseded();
     let settle!: () => void;
     const pending = new Promise<void>((resolve) => { settle = resolve; });
     this.pendingPermissionChanges.add(pending);
-    try { return await create(); }
-    finally { this.pendingPermissionChanges.delete(pending); settle(); }
+    let slot: RuntimeSlot | undefined;
+    let home: HomePromptAttempt | undefined;
+    let saved = false;
+    let releaseWriter: (() => void) | undefined;
+    try {
+      const model = await this.homeChatModel(choices);
+      await local.verify();
+      assertProject();
+      const created = await this.openAdditionalSlot(undefined, undefined, undefined, undefined, false, { model, thinkingLevel: choices.thinkingLevel });
+      slot = created;
+      const session = slot.runtime.session;
+      const id = session.sessionId;
+      const sessionGeneration = slot.sessionGeneration;
+      const matches = (candidate?: Model<Api>) => candidate?.provider === choices.model.provider && candidate.id === choices.model.id;
+      const assertChoices = (requestModel?: Model<Api>) => {
+        assertProject();
+        local.assertCurrent();
+        if ((!home?.forwarded && (this.selectedSlot !== priorSlot || this.coldSession !== priorCold || selectionGeneration !== this.coldSelectionGeneration))
+          || created.disposed || created.runtime.session !== session || created.boundSession !== session || created.sessionGeneration !== sessionGeneration
+          || created.sessionInvalidated || getAgentSessionPreset(session) || this.resolveHealthyPermission(undefined, level) !== level
+          || created.permissionLevel !== (home?.authorized ? level : 'read-only')
+          || !matches(session.model) || requestModel && !matches(requestModel) || session.thinkingLevel !== choices.thinkingLevel
+          || isModelDisabled(this.disabledModelsSource(), choices.model.provider, choices.model.id) || created.pendingModel || created.pendingThinkingLevel) {
+          throw this.homeChoicesError('The new chat target, access, or model changed.');
+        }
+      };
+      home = { started: false, forwarded: false, authorized: false, committing: false, assertChoices,
+        commit: async (requestModel, signal) => {
+          signal?.throwIfAborted();
+          await this.homeChatModel(choices);
+          await local.verify();
+          await this.sessionPermissions.set(project.path, id, level, (stored) => {
+            signal?.throwIfAborted();
+            assertChoices(requestModel);
+            local.assertApproval();
+            if (stored !== undefined) throw this.replacementSuperseded();
+          });
+          saved = true;
+          signal?.throwIfAborted();
+          assertChoices(requestModel);
+        },
+        markForwarded: () => local.onForward(id),
+        promote: () => {
+          homeTranscripts.get(session)?.publish();
+          this.publishPermissionAuthority(created, session, level);
+          home!.authorized = true;
+          this.clearColdSession(id);
+          this.selectRuntimeSlot(created);
+          local.onSelected(id);
+        },
+      };
+      this.homePrompts.set(slot, home);
+      assertChoices();
+      const writerKey = this.sessionClaimKey(project.path, id);
+      if (this.sessionWriterUnavailable(writerKey) || [...this.liveSlots].some((candidate) => candidate !== slot && candidate.runtime.session.sessionId === id)
+        || (priorSlot?.runtime.session.sessionId ?? priorCold?.snapshot.summary.id) === id
+        || sessionHistory(session).length || session.isStreaming || await this.sessionPermissions.get(project.path, id) !== undefined) throw this.replacementSuperseded();
+      releaseWriter = this.beginSessionWriterTransition(writerKey);
+      await local.verify();
+      await local.approve(id);
+      await local.verify();
+      assertChoices();
+      session.setActiveToolsByName(filterAgentSessionTools(session, activeToolsForPermission(session.getActiveToolNames(), level)));
+      const receipt = await this.promptSlot(slot, { text, behavior: 'prompt' }, true, false, undefined, {
+        pinned: true, hyp3rc0d3: null, home, assertAdmission: assertChoices, verifyCheckout: local.verify,
+      });
+      if (!receipt.accepted && home.failure) throw home.failure;
+      return receipt.accepted ? id : null;
+    } finally {
+      try {
+        if (slot && !home?.forwarded) {
+          this.revokeSlotToolAccess(slot);
+          const session = slot.runtime.session;
+          const stage = homeTranscripts.get(session);
+          try { if (saved) await this.sessionPermissions.delete(project.path, session.sessionId); }
+          finally {
+            await this.disposeSlot(slot, true).catch(() => undefined);
+            if (stage) await fs.rm(stage.stagedPath, { force: true }).catch(() => undefined);
+            this.homePrompts.delete(slot);
+          }
+        }
+      } finally { releaseWriter?.(); this.pendingPermissionChanges.delete(pending); settle(); }
+    }
   }
 
   private async homeChatModel(choices: HomeChatChoices): Promise<Model<Api>> {
@@ -4229,91 +4364,6 @@ export class PiRuntimeService {
 
   private homeChoicesError(message: string): PiDesktopError {
     return new PiDesktopError({ code: 'INVALID_REQUEST', message, retryable: true });
-  }
-
-  private async applyHomeChatChoices(slot: RuntimeSlot, choices: HomeChatChoices, approve: (sessionId: string) => Promise<void>,
-    assertApproval: () => void, verify: () => Promise<void>): Promise<void> {
-    const session = slot.runtime.session;
-    const project = this.project;
-    const level = choices.level;
-    const assertTarget = () => {
-      if (this.hostStopping || !project?.trusted || project.agentId || this.project !== project || this.paths?.profileKind === 'server' || this.permissionHost.mode === 'network'
-        || slot.disposed || slot.runtime.session !== session || slot.boundSession !== session || this.selectedSlot === slot
-        || getAgentSessionPreset(session) || session.isStreaming || sessionHistory(session).length || slot.pendingModel || slot.pendingThinkingLevel) throw this.replacementSuperseded();
-      this.assertPermissionPublication();
-      this.executionAdmissionGuard();
-      if (this.resolveHealthyPermission(undefined, level) !== level) throw this.homeChoicesError('That access level exceeds the local host limit.');
-    };
-    assertTarget();
-    if (!project || slot.permissionLevel !== 'read-only' || await this.sessionPermissions.get(project.path, session.sessionId) !== undefined) throw this.replacementSuperseded();
-    slot.permissionChange = Symbol('home-permission-change');
-    let saved = false;
-    try {
-      if (session.model?.provider !== choices.model.provider || session.model.id !== choices.model.id || session.thinkingLevel !== choices.thinkingLevel) {
-        throw this.homeChoicesError('The selected model or reasoning changed. Review the draft settings before sending.');
-      }
-      assertTarget();
-      session.setActiveToolsByName(filterAgentSessionTools(session, activeToolsForPermission(session.getActiveToolNames(), level)));
-      await verify();
-      await approve(session.sessionId);
-      await verify();
-      await this.homeChatModel(choices);
-      await verify();
-      await this.sessionPermissions.set(project.path, session.sessionId, level, (stored) => {
-        assertTarget();
-        assertApproval();
-        if (stored !== undefined) throw this.replacementSuperseded();
-      });
-      saved = true;
-      await verify();
-      assertTarget();
-      this.pendingHomePrompts.set(session.sessionId, { slot, session, level, admitted: false });
-    } catch (error) {
-      if (saved) await this.sessionPermissions.delete(project.path, session.sessionId);
-      throw error;
-    } finally { slot.permissionChange = null; }
-  }
-
-  async verifyHomePrompt(sessionId: string, choices: HomeChatChoices): Promise<void> {
-    await this.homeChatModel(choices);
-    this.assertHomePromptChoices(sessionId, choices);
-  }
-
-  assertHomePromptChoices(sessionId: string, choices: HomeChatChoices): void {
-    const slot = this.selectedSlot;
-    const session = slot?.runtime.session;
-    const pending = this.pendingHomePrompts.get(sessionId);
-    if (!pending || !slot || pending.slot !== slot || pending.session !== session || pending.level !== choices.level
-      || slot.disposed || !session || session.sessionId !== sessionId || slot.permissionLevel !== (pending.admitted ? choices.level : 'read-only')
-      || this.resolveHealthyPermission(undefined, choices.level) !== choices.level || session.model?.provider !== choices.model.provider || session.model.id !== choices.model.id
-      || isModelDisabled(this.disabledModelsSource(), choices.model.provider, choices.model.id) || session.thinkingLevel !== choices.thinkingLevel
-      || slot.pendingModel || slot.pendingThinkingLevel || this.sessionHasActiveWork(session) || sessionHistory(session).length) {
-      throw this.homeChoicesError('The new chat settings changed. The draft was kept.');
-    }
-    this.assertPermissionAdmission(slot, false, sessionId);
-  }
-
-  admitHomePrompt(sessionId: string): void {
-    const pending = this.pendingHomePrompts.get(sessionId);
-    if (!pending) throw this.replacementSuperseded();
-    if (!pending.admitted) this.publishPermissionAuthority(pending.slot, pending.session, pending.level);
-    pending.admitted = true;
-  }
-
-  releaseHomePrompt(sessionId: string): void {
-    this.pendingHomePrompts.delete(sessionId);
-  }
-
-  async discardUnsentHomeChat(sessionId: string): Promise<void> {
-    const pending = this.pendingHomePrompts.get(sessionId);
-    if (!pending) return;
-    const { slot, session } = pending;
-    try {
-      if (!slot.disposed && slot.runtime.session === session) this.applyPermissionLevel(slot, session, 'read-only');
-    } finally {
-      await this.sessionPermissions.delete(slot.projectPath, sessionId);
-      this.pendingHomePrompts.delete(sessionId);
-    }
   }
 
   private createSession(defaults?: SessionDefaults): Promise<RuntimeState> {
@@ -4390,8 +4440,7 @@ export class PiRuntimeService {
           this.coldPendingThinkingLevels.delete(source.snapshot.summary.id);
         }
       } catch (error) {
-        try { await this.discardUnsentHomeChat(created.runtime.session.sessionId); }
-        finally { await this.disposeSlot(created, true).catch(() => undefined); }
+        await this.disposeSlot(created, true).catch(() => undefined);
         throw error;
       }
     });
@@ -5770,6 +5819,7 @@ export class PiRuntimeService {
         try {
           if (!ownsSession()) throw this.replacementSuperseded();
           this.assertPermissionAdmission(slot);
+          this.homePrompts.get(slot)?.assertChoices();
         } catch (error) {
           const denied = error instanceof PiDesktopError ? error.normalized : normalizeError(error);
           throw new PiDesktopError({ ...denied, message: `Tool execution authority is unavailable. ${denied.message}` });
@@ -5902,6 +5952,44 @@ export class PiRuntimeService {
     const learningStream = learningContext?.wrap(originalStreamFunction) ?? originalStreamFunction;
     const wrappedStreamFunction: typeof agent.streamFunction = (model, context, options) => {
       if (!ownsSession()) throw this.replacementSuperseded();
+      const home = this.homePrompts.get(slot);
+      if (home) {
+        const check = (requestModel: Model<Api>) => {
+          if (!ownsSession() || home.failure) throw this.replacementSuperseded();
+          this.assertPermissionAdmission(slot, false, home);
+          home.assertChoices(requestModel);
+          options?.signal?.throwIfAborted();
+        };
+        const guardedOptions = {
+          ...options,
+          onPayload: async (payload: unknown, requestModel: Model<Api>) => {
+            check(requestModel);
+            const transformed = await options?.onPayload?.(payload, requestModel);
+            check(requestModel);
+            return transformed;
+          },
+        };
+        const open = async () => {
+          if (!home.started || home.committing) throw home.failure ?? this.homeChoicesError('The Home draft is not authorized to start.');
+          try {
+            check(model);
+            if (home.forwarded) return await learningStream(model, context, guardedOptions);
+            home.committing = true;
+            await home.commit(model, options?.signal);
+            check(model);
+            home.promote();
+            home.forwarded = true;
+            home.markForwarded();
+            const stream = await learningStream(model, context, guardedOptions);
+            home.accept?.();
+            return stream;
+          } catch (error) {
+            home.failure = error;
+            throw error;
+          } finally { home.committing = false; }
+        };
+        return open();
+      }
       this.assertPermissionAdmission(slot);
       const run = slot.guardedMessageRun;
       run?.assertAuthority();
@@ -5929,15 +6017,31 @@ export class PiRuntimeService {
       return learningStream(staged.model, context, nextOptions);
     };
     agent.streamFunction = wrappedStreamFunction;
+    const originalPrepareRequest = agent.prepareRequest;
+    const prepareRequest: NonNullable<typeof agent.prepareRequest> = async (request, signal) => {
+      const home = this.homePrompts.get(slot);
+      if (!home) return originalPrepareRequest?.(request, signal);
+      try {
+        if (!home.started || home.failure || !ownsSession()) throw home.failure ?? this.replacementSuperseded();
+        home.assertChoices(request.model);
+        const prepared = await originalPrepareRequest?.(request, signal);
+        home.assertChoices(prepared?.model ?? request.model);
+        if ((prepared?.thinkingLevel ?? request.thinkingLevel) !== session.thinkingLevel) throw this.homeChoicesError('The reasoning level changed before sending.');
+        return prepared;
+      } catch (error) { home.failure = error; throw error; }
+    };
+    agent.prepareRequest = prepareRequest;
     const originalBeforeToolCall = agent.beforeToolCall;
     const guardedBeforeToolCall: NonNullable<typeof agent.beforeToolCall> = async (...args) => {
       if (!ownsSession()) throw this.replacementSuperseded();
       this.assertPermissionAdmission(slot);
+      this.homePrompts.get(slot)?.assertChoices();
       const run = slot.guardedMessageRun;
       run?.assertAuthority();
       const result = await originalBeforeToolCall?.(...args);
       if (!ownsSession()) throw this.replacementSuperseded();
       this.assertPermissionAdmission(slot);
+      this.homePrompts.get(slot)?.assertChoices();
       run?.assertAuthority();
       return result;
     };
@@ -6016,6 +6120,10 @@ export class PiRuntimeService {
       if (slot.learningContext === learningContext) slot.learningContext = null;
       unsubscribe();
       if (agent.streamFunction === wrappedStreamFunction) agent.streamFunction = originalStreamFunction;
+      if (agent.prepareRequest === prepareRequest) {
+        if (originalPrepareRequest === undefined) delete agent.prepareRequest;
+        else agent.prepareRequest = originalPrepareRequest;
+      }
       if (agent.beforeToolCall === guardedBeforeToolCall) {
         if (originalBeforeToolCall === undefined) delete agent.beforeToolCall;
         else agent.beforeToolCall = originalBeforeToolCall;
@@ -6160,6 +6268,7 @@ export class PiRuntimeService {
 
   private handleSessionEvent(slot: RuntimeSlot, session: AgentSession, generation: number, event: AgentSessionEvent): void {
     if (this.initialization !== slot.projectGeneration || slot.disposed || generation !== slot.sessionGeneration || slot.runtime.session !== session) return;
+    if (this.homePrompts.get(slot)?.forwarded === false) return;
     const watch = this.chatWatchTurns.get(slot);
     if (watch) {
       if (!watch.current() || event.type === 'agent_end' || event.type === 'agent_settled') {
@@ -6428,10 +6537,10 @@ export class PiRuntimeService {
     return session;
   }
 
-  private requireSession(homeSessionId?: string): AgentSession {
+  private requireSession(): AgentSession {
     if (this.status === 'auth-required') throw new PiDesktopError(this.stateError ?? authRequiredError());
     const session = this.requireRuntimeSession();
-    this.assertPermissionAdmission(this.selectedSlot!, false, homeSessionId);
+    this.assertPermissionAdmission(this.selectedSlot!);
     return session;
   }
 
@@ -6835,7 +6944,7 @@ export class PiRuntimeService {
     const modelRuntime = this.modelRuntime;
     const generation = this.initialization;
     for (const slot of [...this.liveSlots]) {
-      if (slot !== this.selectedSlot && !slot.agentRunSettled
+      if (slot !== this.selectedSlot && !slot.agentRunSettled && !this.homePrompts.has(slot)
         && !this.sessionWriterTransitions.has(this.sessionClaimKey(slot.projectPath, slot.runtime.session.sessionId))
         && !this.sessionHasActiveWork(slot.runtime.session) && !this.hasOwnedAgentWork(slot.runtime.session.sessionId) && !this.goalMax.hasRunnableGoal(slot.runtime.session.sessionId)) {
         await this.disposeSlot(slot, false);
@@ -6919,7 +7028,7 @@ export class PiRuntimeService {
     }
   }
 
-  private async selectRuntimeSlot(slot: RuntimeSlot): Promise<void> {
+  private selectRuntimeSlot(slot: RuntimeSlot): void {
     if (slot.disposed || !this.liveSlots.has(slot)) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'That live session is no longer available.', retryable: true });
     const previous = this.selectedSlot;
     if (previous === slot) {

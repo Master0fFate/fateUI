@@ -28,7 +28,7 @@ import { PiMigrationService } from '../pi/PiMigrationService';
 import type { DesktopMonitorWatches } from '../pi/DesktopMonitorWatches';
 import { monitorWatchRequestSchema, monitorWatchScopeSchema, monitorWatchStopSchema } from '../../shared/contracts/monitorWatches';
 import packageManifest from '../../../package.json';
-import { promises as fs } from 'node:fs';
+import { lstatSync, promises as fs, realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
@@ -155,7 +155,7 @@ import { browserActionMessage } from '../../shared/browserActionError';
 import { enabledModelIdentity } from '../../shared/modelVisibility';
 import { encodedImageSize, MAX_PROMPT_IMAGE_BYTES, MAX_PROMPT_IMAGE_DIMENSION, MAX_PROMPT_IMAGE_TOTAL_PIXELS } from '../pi/PiPromptImages';
 import type { FilesystemService } from '../files/FilesystemService';
-import { readExecutionBranch, type GitService } from '../git/GitService';
+import { readHomeCheckout, type GitService } from '../git/GitService';
 import { executionHomeChannels, homeChatOptionsInputSchema, homeChatOptionsSchema, inspectHomeFolderInputSchema, inspectHomeFolderResultSchema,
   startHomeChatInputSchema, startHomeChatResultSchema } from '../../shared/contracts/executionHome';
 import { canonicalizeProjectPath } from '../projects/ProjectService';
@@ -724,6 +724,10 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     if (state.status === 'error' || !state.project || state.sessionId === home.sessionId) return runtimeStateSchema.parse(state);
     return runtimeStateSchema.parse(await runtime.switchSession(home.sessionId));
   });
+  const display = (value: string, limit = 500) => {
+    const characters = Array.from(value.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, ' ').trim());
+    return characters.length > limit ? `${characters.slice(0, limit).join('')}… (truncated)` : characters.join('');
+  };
   const agentApproval = (event: Electron.IpcMainInvokeEvent) => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     const documentIsCurrent = invocationGuards.get(event) ?? (() => false);
@@ -746,10 +750,6 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
       }
     };
     validate();
-    const display = (value: string, limit = 500) => {
-      const characters = Array.from(value.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, ' ').trim());
-      return characters.length > limit ? `${characters.slice(0, limit).join('')}… (truncated)` : characters.join('');
-    };
     if (target.kind === 'project' && (!target.projectRun || !['turn', 'goal'].includes(target.projectRun.mode))) {
       throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Project run approval context is unavailable.', retryable: true });
     }
@@ -1022,11 +1022,11 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     const ok = browser.respondToConfirmation(ownerWindow(event), response.id, response.approved);
     return browserOperationResultSchema.parse({ ok });
   });
-  const homeSelections = new Map<string, { root: string; branch: string | null; generation: number; ownerId: number;
+  const homeSelections = new Map<string, { root: string; checkout: ReturnType<typeof readHomeCheckout>; generation: number; ownerId: number;
     dev: bigint; ino: bigint; current: () => boolean }>();
-  const readHomeFolderIdentity = async (root: string) => {
-    const stat = await fs.lstat(root, { bigint: true });
-    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.ino <= 0n) throw new Error('Folder identity is unavailable.');
+  const readHomeFolderIdentity = (root: string) => {
+    const stat = lstatSync(root, { bigint: true });
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.ino <= 0n || path.normalize(realpathSync(root)) !== root) throw new Error('Folder identity is unavailable.');
     return stat;
   };
   handle(executionHomeChannels.inspectFolder, async (event, input) => {
@@ -1037,14 +1037,14 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
       : await projects.pickHomeFolder(ownerWindow(event));
     if (!current?.() || generation === null) throw new Error('The initiating window is unavailable.');
     if (!root) return null;
-    const before = await readHomeFolderIdentity(root);
-    const branch = await readExecutionBranch(root);
-    const after = await readHomeFolderIdentity(root);
+    const before = readHomeFolderIdentity(root);
+    const checkout = readHomeCheckout(root);
+    const after = readHomeFolderIdentity(root);
     if (!current() || before.ino !== after.ino || before.dev !== after.dev) throw new Error('The initiating window or folder changed.');
     while (homeSelections.size >= 64) homeSelections.delete(homeSelections.keys().next().value!);
     const selectionId = randomUUID();
-    homeSelections.set(selectionId, { root, branch, generation, ownerId: event.sender.id, dev: after.dev, ino: after.ino, current });
-    return inspectHomeFolderResultSchema.parse({ path: root, name: path.basename(root) || root, branch, selectionId });
+    homeSelections.set(selectionId, { root, checkout, generation, ownerId: event.sender.id, dev: after.dev, ino: after.ino, current });
+    return inspectHomeFolderResultSchema.parse({ path: root, name: path.basename(root) || root, branch: checkout.branch, selectionId });
   });
   const homeOptionsError = (message: string) => new PiDesktopError({ code: 'INVALID_REQUEST', message, retryable: true });
   let pendingHomeModels: { thinking: AppSettings['thinkingLevel']; promise: ReturnType<PiRuntimeService['readHomeChatModels']> } | undefined;
@@ -1074,10 +1074,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     const result = (status: 'accepted' | 'not-started' | 'unconfirmed', message?: string, sessionId?: string) =>
       startHomeChatResultSchema.parse({ status, message, sessionId });
     return queueProjectActivation.run(async () => {
-      let promptInvoked = false;
-      let promptRejected = false;
       let sessionId: string | undefined;
-      let prepared: { runtime: PiRuntimeService; sessionId: string } | undefined;
       const selection = homeSelections.get(request.selectionId);
       const owner = BrowserWindow.fromWebContents(event.sender);
       const { choices } = request;
@@ -1093,74 +1090,82 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
       const targetIsCurrent = () => current?.() === true && selection?.current() === true && Boolean(owner && !owner.isDestroyed())
         && BrowserWindow.fromWebContents(event.sender) === owner
         && (connections ? connections.localTargetGeneration === request.generation : request.generation === 0);
-      const branchIsCurrent = async () => {
-        if (!selection || !targetIsCurrent() || await canonicalizeProjectPath(request.projectPath) !== request.projectPath
-          || await readExecutionBranch(request.projectPath) !== request.branch) {
-          throw new Error('The device, project or checkout changed. Choose the folder again before sending.');
+      const assertCheckout = () => {
+        if (!selection || !targetIsCurrent()) throw homeOptionsError('The initiating device or window changed. The draft was kept.');
+        const before = readHomeFolderIdentity(selection.root);
+        const checkout = readHomeCheckout(selection.root);
+        const after = readHomeFolderIdentity(selection.root);
+        if ([before, after].some((identity) => identity.ino !== selection.ino || identity.dev !== selection.dev)
+          || checkout.identity !== selection.checkout.identity || !targetIsCurrent()) {
+          throw homeOptionsError('The selected folder or checkout changed. Choose it again. The draft was kept.');
         }
-        const stat = await readHomeFolderIdentity(request.projectPath);
-        if (stat.ino !== selection.ino || stat.dev !== selection.dev || !targetIsCurrent()) throw new Error('The selected folder changed.');
       };
       try {
-        if (!owner || !selection || selection.root !== request.projectPath || selection.branch !== request.branch
+        if (!owner || !selection || selection.root !== request.projectPath || selection.checkout.branch !== request.branch
           || selection.ownerId !== event.sender.id || selection.generation !== request.generation || !targetIsCurrent()) {
           return result('not-started', 'Choose the folder again before sending. The draft was kept.');
         }
-        await branchIsCurrent();
+        if (/^\s*(?:\/|(?:hyp3rc0d3|hypercode):)/iu.test(request.text)) return result('not-started', 'Start the chat with a message. Run commands from the chat composer.');
+        assertCheckout();
         if (permissionRank[choices.level] > permissionRank[runtime.homePermissionMaximum()]) return result('not-started', 'That access level exceeds the local host limit.');
         const models = await readHomeModels(defaults.thinkingLevel).catch(() => []);
         if (!models.some((model) => model.provider === choices.model.provider && model.id === choices.model.id)) {
           return result('not-started', 'That model is unavailable on this PC. Choose an available model.');
         }
-        await branchIsCurrent();
+        assertCheckout();
         assertChoicesCurrent();
         const activation = await projects.prepareOpenPath(request.projectPath, owner);
         if (!activation?.project.trusted) return result('not-started', 'The folder must be trusted before starting a chat.');
         if (activation.project.path !== request.projectPath) return result('not-started', 'The folder changed. Choose it again.');
-        await branchIsCurrent();
+        assertCheckout();
         const previous = runtime.getState(false);
         const state = previous.project?.path === request.projectPath && previous.project.trusted && !previous.project.agentId
           ? previous : await activatePreparedProject(activation, activationServices, 'changing projects');
         if (state.project?.path !== request.projectPath || !state.project.trusted || state.project.agentId) {
           return result('not-started', 'The selected folder is no longer available for a new chat.');
         }
-        await branchIsCurrent();
+        assertCheckout();
         projects.assertTrustedProject(request.projectPath);
         const adapter = coreAdapter(event, core ?? monitorCore);
-        const created = await adapter.scoped(({ handle: workspace, authorize, command }) => {
+        const accepted = await adapter.scoped(({ handle: workspace, authorize, command }) => {
           if (workspace.root !== request.projectPath || !targetIsCurrent()) throw new Error('Project selection changed.');
           return workspace.admission.run(command, authorize, async () => {
-            const verify = async () => {
-              await branchIsCurrent();
-              await workspace.files.assertBoundRootIdentity();
-              workspace.admission.assertCurrent(command, authorize);
+            let admittedCommand = command;
+            const assertCurrent = () => {
+              workspace.admission.assertCurrent(admittedCommand, authorize);
               projects.assertTrustedProject(request.projectPath);
               assertChoicesCurrent();
+              assertCheckout();
+            };
+            const verify = async () => {
+              await workspace.files.assertBoundRootIdentity();
+              assertCurrent();
             };
             const permissionGeneration = workspace.runtime.getPermissionGeneration();
             let approved = false;
             await verify();
-            return workspace.runtime.newHomeSession(verify, {
-              choices,
+            return workspace.runtime.startLocalHomePrompt(request.text, {
+              choices, verify, assertCurrent,
+              onForward: (id) => { sessionId = id; },
+              onSelected: (id) => {
+                const next = workspace.admission.snapshot();
+                if (next.selectedSessionId !== id) throw homeOptionsError('The new chat selection could not be confirmed.');
+                admittedCommand = { ...command, expectedSessionId: id, selectionRevision: next.selectionRevision };
+              },
               approve: async (newSessionId) => {
-                prepared = { runtime: workspace.runtime, sessionId: newSessionId };
                 if (!increasing) return;
                 const response = await dialog.showMessageBox(owner, {
                   type: 'warning', title: 'Allow access for the new chat?',
                   message: `Allow ${choices.level === 'full-access' ? 'Full access' : 'Edit files'} for this new chat?`,
                   detail: `${choices.level === 'full-access'
                     ? 'Full access can run commands and access files outside the project. It is not sandboxed.'
-                    : 'Edit files can change files in the project.'}\n\nProject: ${request.projectPath}\nBranch: ${request.branch ?? '(none)'}\nNew chat: ${newSessionId}\nModel: ${choices.model.provider}/${choices.model.id}\nSaved default: ${defaults.defaultSessionPermission}\nRequested: ${choices.level}`,
+                    : 'Edit files can change files in the project.'}\n\nProject: ${display(selection.root)}\nBranch: ${display(selection.checkout.branch ?? '(none)')}\nHEAD: ${selection.checkout.head ?? '(no commit)'}\nNew chat: ${display(newSessionId)}\nModel: ${display(`${choices.model.provider}/${choices.model.id}`)}\nSaved default: ${defaults.defaultSessionPermission}\nRequested: ${choices.level}`,
                   buttons: ['Cancel', 'Allow'], defaultId: 0, cancelId: 0, noLink: true,
                 });
                 if (response.response !== 1) throw homeOptionsError('Access was not approved. The draft was kept.');
                 approved = true;
               },
               assertApproval: () => {
-                if (!targetIsCurrent()) throw homeOptionsError('The initiating window or device changed. The draft was kept.');
-                workspace.admission.assertCurrent(command, authorize);
-                projects.assertTrustedProject(request.projectPath);
-                assertChoicesCurrent();
                 if (increasing && (!approved || workspace.runtime.getPermissionGeneration() !== permissionGeneration)) {
                   throw homeOptionsError('The access approval is no longer current. The draft was kept.');
                 }
@@ -1169,44 +1174,13 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
             });
           }, true);
         });
-        if (created.status === 'error' || !created.sessionId || created.sessionId === state.sessionId
-          || created.project?.path !== request.projectPath || !created.project.trusted) {
-          return result('not-started', 'A new chat was not confirmed. The draft was kept.');
-        }
-        sessionId = created.sessionId;
-        await branchIsCurrent();
-        projects.assertTrustedProject(request.projectPath);
-        const accepted = await adapter.scoped(({ handle: workspace, authorize, command }) => {
-          if (workspace.root !== request.projectPath || command.expectedSessionId !== sessionId || !targetIsCurrent()) {
-            throw new Error('The new chat selection changed before sending.');
-          }
-          return workspace.admission.run(command, authorize, () => workspace.runtime.prompt({ text: request.text, behavior: 'prompt' },
-            false, false, undefined, () => {
-              workspace.admission.assertCurrent(command, authorize);
-              projects.assertTrustedProject(request.projectPath);
-              if (!targetIsCurrent()) throw homeOptionsError('The initiating device or window changed. The draft was kept.');
-              assertChoicesCurrent();
-              workspace.runtime.assertHomePromptChoices(sessionId!, choices);
-              workspace.runtime.admitHomePrompt(sessionId!);
-              promptInvoked = true;
-            }, undefined, undefined, async () => {
-              await workspace.runtime.verifyHomePrompt(sessionId!, choices);
-              await branchIsCurrent();
-              await workspace.files.assertBoundRootIdentity();
-            }, sessionId));
-        });
-        promptRejected = !accepted.accepted;
-        return accepted.accepted ? result('accepted', undefined, sessionId)
-          : result('not-started', 'The host did not accept the prompt. The draft was kept.', sessionId);
+        return accepted ? result('accepted', undefined, accepted)
+          : sessionId ? result('unconfirmed', 'Delivery could not be confirmed. Review the chat before sending again.', sessionId)
+            : result('not-started', 'The host did not accept the prompt. The draft was kept.');
       } catch (error) {
-        return promptInvoked ? result('unconfirmed', 'Delivery could not be confirmed. Review the chat before sending again.', sessionId)
+        return sessionId ? result('unconfirmed', 'Delivery could not be confirmed. Review the chat before sending again.', sessionId)
           : result('not-started', error instanceof PiDesktopError ? error.normalized.message
-            : 'Could not verify or open the selected folder and checkout. The draft was kept.', sessionId);
-      } finally {
-        if (prepared) {
-          if (promptInvoked && !promptRejected) prepared.runtime.releaseHomePrompt(prepared.sessionId);
-          else await prepared.runtime.discardUnsentHomeChat(prepared.sessionId);
-        }
+            : 'Could not verify or open the selected folder and checkout. The draft was kept.');
       }
     });
   });
