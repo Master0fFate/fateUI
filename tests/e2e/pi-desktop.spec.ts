@@ -1146,10 +1146,10 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await openInspectorView(page, 'Work', 'Changes');
 
     await composerInput.blur();
-    const idleComposerBorder = await page.locator('form.composer').evaluate((element) => getComputedStyle(element).borderTopColor);
+    const surface = page.locator('.composer-surface');
+    const idleComposerBorder = await surface.evaluate((element) => getComputedStyle(element).borderTopColor);
     await composerInput.focus();
-    const focusedComposerBorder = await page.locator('form.composer').evaluate((element) => getComputedStyle(element).borderTopColor);
-    expect(focusedComposerBorder).toBe(idleComposerBorder);
+    await expect.poll(() => surface.evaluate((element) => getComputedStyle(element).borderTopColor)).not.toBe(idleComposerBorder);
     await composerInput.fill('/');
     const slashPicker = page.getByRole('listbox', { name: 'Skills and commands' });
     await expect(slashPicker).toBeVisible();

@@ -44,7 +44,14 @@ function file(name: string, bytes: Uint8Array, type = 'text/plain'): File {
 }
 const textFile = (name = 'notes.txt', text = 'context') => file(name, new TextEncoder().encode(text));
 const enterPrompt = () => fireEvent.change(screen.getByRole('textbox', { name: 'Message to selected host session' }), { target: { value: 'Review context' } });
-const upload = (value: File) => fireEvent.change(screen.getByLabelText('Attach plain text file'), { target: { files: [value] } });
+const openTextContext = () => {
+  const toggle = screen.getByRole('button', { name: 'Text context' });
+  if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle);
+};
+const upload = (value: File) => {
+  openTextContext();
+  fireEvent.change(screen.getByLabelText('Attach plain text file'), { target: { files: [value] } });
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -267,6 +274,7 @@ describe('bounded shared Composer text context (no tests executed by worker)', (
     expect(screen.queryByRole('button', { name: 'Remove notes.txt' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove src/example.ts' })).not.toBeInTheDocument();
     act(() => { fake.serverEpoch = epoch; useRuntimeStore.setState({ snapshot: snapshot() }); });
+    openTextContext();
     expect(screen.getByRole('textbox', { name: 'Message to selected host session' })).toHaveValue('Review context');
     expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove src/example.ts' })).toBeInTheDocument();
@@ -291,6 +299,7 @@ describe('bounded shared Composer text context (no tests executed by worker)', (
       fake.origin = originalOrigin; fake.authenticatedSessionId = originalAuth;
       useRuntimeStore.setState({ selected: workspace, snapshot: snapshot() });
     });
+    openTextContext();
     expect(screen.getByRole('textbox', { name: 'Message to selected host session' })).toHaveValue('Review context');
     expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeInTheDocument();
     expect(fake.sendPrompt).not.toHaveBeenCalled();
@@ -313,6 +322,7 @@ describe('bounded shared Composer text context (no tests executed by worker)', (
     await act(async () => resolveUpload({ attachmentId, byteLength: 7, expiresAt: Date.now() + 300_000 }));
     expect(screen.queryByRole('button', { name: 'Remove notes.txt' })).not.toBeInTheDocument();
     act(() => useRuntimeStore.setState({ snapshot: snapshot() }));
+    openTextContext();
     expect(screen.getByRole('textbox', { name: 'Message to selected host session' })).toHaveValue('Review context');
     expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeInTheDocument();
     expect(fake.sendPrompt).not.toHaveBeenCalled();
@@ -328,6 +338,7 @@ describe('bounded shared Composer text context (no tests executed by worker)', (
     fireEvent.change(screen.getByRole('textbox', { name: 'Message to selected host session' }), { target: { value: 'Newer original-session draft' } });
     await act(async () => resolveUpload({ attachmentId, byteLength: 7, expiresAt: Date.now() + 300_000 }));
     expect(screen.getByRole('textbox', { name: 'Message to selected host session' })).toHaveValue('Newer original-session draft');
+    openTextContext();
     expect(screen.getByRole('button', { name: 'Remove notes.txt' })).toBeInTheDocument();
     expect(fake.sendPrompt).not.toHaveBeenCalled();
   });

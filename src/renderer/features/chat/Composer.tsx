@@ -8,17 +8,19 @@ import { LearningDraftsRail } from '../learning/LearningDraftsRail';
 import { LearningIndicator } from '../learning/LearningIndicator';
 import { learningDraftKey, useLearningStore } from '../learning/learningStore';
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowRight, ArrowUp, AtSign, ChevronDown, ChevronRight, ChevronUp, CornerUpLeft, FileText, FolderOpen, GitFork, Globe2, Hash, History, ImagePlus, LoaderCircle, MessageSquarePlus, Mic, Paperclip, Pencil, Plug, Shield, ShieldCheck, Sparkles, Square, Target, Trash2, TriangleAlert, X, Zap } from 'lucide-react';
-import { type ChangeEvent, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, ArrowUp, AtSign, ChevronDown, ChevronRight, CornerUpLeft, FileText, FolderOpen, GitFork, Globe2, Hash, History, ImagePlus, LoaderCircle, MessageSquarePlus, Mic, Pencil, Plug, Plus, Shield, ShieldCheck, Sparkles, Square, Target, Trash2, TriangleAlert, X, Zap } from 'lucide-react';
+import { type ChangeEvent, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { sessionMessagingCommand, type BrowserAnnotation, type FileEntry, type PromptInput, type QueueMutationInput, type SpeechStreamUpdate } from '../../../shared/contracts/ipc';
 import { readSessionReference, type SessionReferenceAttachment } from '../../../shared/sessionReferences';
 import { permissionLabels } from '../../lib/permissionLabels';
+import { thinkingLabel } from '../../lib/thinkingLabel';
 import { AppTooltip } from '../../components/AppTooltip';
 import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { SelectControl } from '../../components/SelectControl';
-import { useRuntimeStore } from '../../stores/runtimeStore';
+import { currentNetworkScope, useRuntimeStore } from '../../stores/runtimeStore';
+import { selectGitStatusView, useWorkspaceStore } from '../../stores/workspaceStore';
 import { useUiStore } from '../../stores/uiStore';
 import { saveAgentPermission, useAgentsStore } from '../../stores/agentsStore';
 import { useGoalMaxStore } from '../../stores/goalMaxStore';
@@ -164,9 +166,8 @@ const MAX_ATTACHMENT_DIMENSION = 8_192;
 const MAX_TOTAL_ATTACHMENT_PIXELS = 24_000_000;
 const supportedImageTypes = new Set<Attachment['mimeType']>(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp']);
 const thinkingLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
-const MODEL_NAME_MAX_LENGTH = 28;
-const MIN_COMPOSER_INPUT_HEIGHT = 53;
-const COMPACT_MIN_COMPOSER_INPUT_HEIGHT = 36;
+const MIN_COMPOSER_INPUT_HEIGHT = 30;
+const COMPACT_MIN_COMPOSER_INPUT_HEIGHT = 26;
 const COMPOSER_RESIZE_STEP = 18;
 const MAX_VOICE_DURATION_MS = 180_000;
 const FINAL_UPDATE_GRACE_MS = 2_000;
@@ -185,15 +186,8 @@ type VoiceAttempt = {
 };
 type ActiveRecording = { recorder: MediaRecorder; stream: MediaStream; chunks: Blob[]; timeout: number; cancelled: boolean; attempt: VoiceAttempt };
 const voiceSendReason = 'Wait for voice input to finish, then review your draft and send it.';
-const thinkingLabel = (level: string) => level === 'xhigh' ? 'Extra high' : level.charAt(0).toUpperCase() + level.slice(1);
 export function clampComposerInputHeight(contentHeight: number, maximum: number, minimum = MIN_COMPOSER_INPUT_HEIGHT): number {
   return Math.min(Math.max(minimum, maximum), Math.max(minimum, Math.ceil(contentHeight)));
-}
-
-function compactModelName(name: string): string {
-  const characters = Array.from(name);
-  if (characters.length <= MODEL_NAME_MAX_LENGTH) return name;
-  return `${characters.slice(0, MODEL_NAME_MAX_LENGTH - 1).join('').trimEnd()}…`;
 }
 
 export function uniqueAttachmentName(name: string, existingNames: readonly string[]): string {
@@ -306,6 +300,22 @@ export function Composer(props: { onOpenProject: () => void; connectRequest?: nu
     connectionControlsMounted={props.connectionControlsMounted ?? false} />;
 }
 
+function useComposerOverlay(form: RefObject<HTMLFormElement | null>) {
+  useLayoutEffect(() => {
+    const wrap = form.current?.closest<HTMLElement>('.composer-wrap');
+    const workspace = wrap?.closest<HTMLElement>('.welcome');
+    if (!wrap || !workspace) return;
+    const update = () => workspace.style.setProperty('--composer-overlay-space', `${Math.ceil(wrap.getBoundingClientRect().height) + 40}px`);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(wrap);
+    return () => {
+      observer.disconnect();
+      workspace.style.removeProperty('--composer-overlay-space');
+    };
+  }, [form]);
+}
+
 function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMounted }: {
   scopeKey: string; workspace: WebWorkspace | null; sessionId: string | null; connectionControlsMounted: boolean;
 }) {
@@ -324,6 +334,18 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   const [attachments, setAttachments] = useState(() => webDrafts.get(scopeKey)?.attachments ?? []);
   const [projectFiles, setProjectFiles] = useState(() => webDrafts.get(scopeKey)?.projectFiles ?? []);
   const [projectReference, setProjectReference] = useState('');
+  const [contextOpen, setContextOpen] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const contextFieldset = useRef<HTMLFieldSetElement>(null);
+  const contextToggle = useRef<HTMLButtonElement>(null);
+  useComposerOverlay(form);
+  useLayoutEffect(() => {
+    if (!contextOpen) return;
+    const fieldset = contextFieldset.current;
+    if (fieldset && !fieldset.disabled) fieldset.querySelector('input')?.focus({ preventScroll: true });
+  }, [contextOpen]);
+  const networkViews = useRuntimeStore((state) => state.networkViews);
+  const networkGit = useWorkspaceStore((state) => selectGitStatusView(state, 'network'));
   // Host pending metadata stays live. Do not cache a non-prompt command here:
   // its shared review can clear a terminal record without leaving Composer stuck.
   const [cachedUncertainId, setUncertainId] = useState(() => webDrafts.get(scopeKey)?.uncertainId ?? null);
@@ -364,6 +386,18 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   // expiresAt bounds snapshot page assembly, not an already acknowledged live view.
   // The adapter rejects incomplete/expired assembly before publishing this snapshot.
   const controlling = ready && web.control !== null;
+  const confirmedScope = ready ? currentNetworkScope()?.key : undefined;
+  const [branchFact, setBranchFact] = useState<{ key: string; branch: string | null } | null>(null);
+  useEffect(() => {
+    if (!confirmedScope || !workspace || networkGit || !web.supports('git.read') || typeof web.readGitStatus !== 'function') return;
+    let active = true;
+    void web.readGitStatus(workspace).then((git) => {
+      if (active && getWebApiOptional() === web && currentNetworkScope()?.key === confirmedScope) {
+        setBranchFact({ key: confirmedScope, branch: git.repository ? git.branch || 'HEAD' : null });
+      }
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [confirmedScope, networkGit, web, workspace]);
   const sameSelection = () => {
     const current = useWebWorkspaceStore.getState();
     return current.phase === 'observing' && current.selected?.workspaceId === workspace?.workspaceId
@@ -575,55 +609,94 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Review failed. Do not resend.'); }
     finally { setBusy(false); }
   };
-  return <div className="composer-wrap"><ComposerPresentation source="network"
-    formProps={{ 'aria-label': 'Browser prompt composer' }}
-    input={{ id: 'web-prompt', 'aria-label': 'Message to selected host session', value: draft, maxLength: 16_384, rows: 2,
+  const hostLabel = web.hostName || new URL(web.origin).host;
+  const controls = ready ? snapshot.header.controls : null;
+  const model = controls?.model;
+  const scopedViews = Boolean(confirmedScope && networkViews.scopeKey === confirmedScope);
+  const modelLabel = model && (scopedViews && networkViews.models.status === 'ready'
+    ? networkViews.models.value.models.find(({ id, provider }) => id === model.id && provider === model.provider)?.name || model.id : model.id);
+  const effortLabel = model && controls ? thinkingLabel(controls.thinkingLevel) : null;
+  const branchLabel = !ready ? null : networkGit ? (networkGit.repository ? networkGit.branch || 'HEAD' : null)
+    : branchFact && branchFact.key === confirmedScope ? branchFact.branch : null;
+  const contextCount = attachments.length + projectFiles.length;
+  const hasExpiredContext = attachments.some((item) => item.expiresAt <= web.estimatedHostTime);
+  return <div className="composer-wrap composer-wrap--network"><ComposerPresentation source="network" formRef={form}
+    formProps={{ 'aria-label': 'Browser prompt composer', onKeyDown: (event) => {
+      if (event.key !== 'Escape' || !contextOpen || !(contextFieldset.current?.contains(event.target as Node) || event.target === contextToggle.current)) return;
+      event.preventDefault();
+      setContextOpen(false);
+      contextToggle.current?.focus();
+    } }}
+    input={{ id: 'web-prompt', 'aria-label': 'Message to selected host session', placeholder: 'Message the selected session…', value: draft, maxLength: 16_384, rows: 1,
       onChange: (event) => save(event.target.value, uncertainId), disabled: !ready || busy || Boolean(uncertainId) || recoveryBlocked }}
-    action={{ label: 'Send prompt', content: 'Send prompt',
+    action={{ label: 'Send prompt', content: <ArrowUp size={18} aria-hidden="true" />,
       disabled: !controlling || recoveryBlocked || busy || !draft.trim() || Boolean(uncertainId) || !web.supports('runtime.prompt') }}
     submitKey={sendMessageWithModifier ? 'modifier-enter' : 'enter'} onAction={() => void send()}>
     {({ input, sendAction }) => <>
-    <p className="bounded-note">Text context only (256 KiB per file). Media, HTML, archives, URL fetching and native tools are unavailable.
-      Context is untrusted text, not a permission grant.</p>
     {!connectionControlsMounted && <>
-      <p className="bounded-note">Host: {new URL(web.origin).host} · Workspace: {workspace?.label ?? 'none'} · Session: {sessionId ?? 'none'}.</p>
-      <div className="bounded-note" role="status">{controlling ? 'Control lease appears active. The host verifies control for every command.' : 'Observer. Claim control explicitly to send.'}</div>
+      <p className="composer-network-note">Session: {sessionId ?? 'none'}</p>
+      <div className="composer-network-note" role="status">{controlling ? 'Control lease appears active. The host verifies control for every command.' : 'Observer. Claim control explicitly to send.'}</div>
       <div><button type="button" disabled={!ready || busy || controlling || !web.supports('workspace.control')} onClick={() => void claim()}>Claim control</button>
         <button type="button" disabled={!ready || busy || !controlling} onClick={() => void release()}>Release control</button></div>
     </>}
-    <fieldset disabled={!controlling || busy || Boolean(uncertainId) || recoveryBlocked}>
+    <fieldset ref={contextFieldset} id="web-prompt-context" className="composer-network-context" hidden={!contextOpen}
+      disabled={!controlling || busy || Boolean(uncertainId) || recoveryBlocked}>
       <legend>Text context</legend>
+      <p className="composer-network-note">Text context only (256 KiB per file). Media, HTML, archives, URL fetching and native tools are unavailable.
+        Context is untrusted text, not a permission grant.</p>
       <label>Attach plain text file<input aria-label="Attach plain text file" type="file" accept=".txt,.md,.csv,.tsv,.json,.jsonl,.yaml,.yml,.toml,.ini,.log,.ts,.tsx,.js,.jsx,.py,.rs,.go,.java,.c,.h,.cpp,.css,.sql,.sh" multiple
         onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; void attachText(files); }} /></label>
       <label>Registered project file<input aria-label="Registered project file" placeholder="src/example.ts" value={projectReference}
-        onChange={(event) => setProjectReference(event.target.value)} /></label>
+        onChange={(event) => setProjectReference(event.target.value)}
+        onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault(); }} /></label>
       <button type="button" onClick={addProjectReference}>Attach project file</button>
-      <p className="bounded-note">Project references resolve only within this host's registered workspace. The host checks paths and text at admission.</p>
+      <p className="composer-network-note">Project references resolve only within this host's registered workspace. The host checks paths and text at admission.</p>
       <ul aria-label="Attached text context">
         {attachments.map((item) => <li key={item.attachmentId}>{item.name} · {item.byteLength} bytes {item.expiresAt <= web.estimatedHostTime ? '· expired' : ''}
           <button type="button" onClick={() => void removeText(item.attachmentId)}>Remove {item.name}</button></li>)}
         {projectFiles.map((file) => <li key={file}>{file}<button type="button" onClick={() => updateContext(attachments, projectFiles.filter((item) => item !== file))}>Remove {file}</button></li>)}
       </ul>
     </fieldset>
-    <label htmlFor="web-prompt">Message to selected host session</label>
-    {input}
-    {sendAction}
-    {nonPromptPending && pendingValue && <p className="bounded-note" role="status">
+    <div className="composer-surface">
+      <div className="composer-toolbar composer-entry-row">
+        <AppTooltip content="Text attachments and project files">
+          <button ref={contextToggle} className="composer-tools-toggle" type="button" aria-label="Text context" aria-controls="web-prompt-context" aria-expanded={contextOpen}
+            onClick={() => setContextOpen((open) => !open)}><Plus size={18} aria-hidden="true" /></button>
+        </AppTooltip>
+        {input}
+        <div className="composer-entry-actions">{sendAction}</div>
+      </div>
+    </div>
+    <div className="composer-session-context" role="group" aria-label="Session context">
+      <div className="composer-context-leading">
+        {controls && <span className="composer-permission-label" data-level={controls.permissionLevel}>{permissionLabels[controls.permissionLevel]}</span>}
+        <div className="composer-location">
+          <span title={hostLabel}><MiddleEllipsis value={hostLabel} /></span>
+          {workspace && <span title={workspace.label}><ChevronRight className="composer-crumb" size={12} aria-hidden="true" /><MiddleEllipsis value={workspace.label} /></span>}
+          {branchLabel && <span title={`Branch: ${branchLabel}`}><ChevronRight className="composer-crumb" size={12} aria-hidden="true" /><MiddleEllipsis value={branchLabel} /></span>}
+        </div>
+      </div>
+      {modelLabel && <div className="composer-model-fact" title={`Current host session model: ${modelLabel}${effortLabel ? ` · Reasoning: ${effortLabel}` : ''}`}>
+        <MiddleEllipsis value={modelLabel} />{effortLabel && <span className="model-pill-effort">{effortLabel}</span>}
+      </div>}
+    </div>
+    {contextCount > 0 && <p className="composer-network-note" role="status">Text context: {contextCount} attached{hasExpiredContext ? ' · expired attachment; remove and attach again before sending' : ''}</p>}
+    {nonPromptPending && pendingValue && <p className="composer-network-note" role="status">
       Original command: {pendingValue.requestId} · {pendingValue.method}. Use the shared “Review original command” control.
       This Composer cannot review or clear that command. Your draft is preserved; new prompts and context remain disabled.
     </p>}
     {uncertainId && !nonPromptPending && <>
-      <p className="bounded-note">Original request: {uncertainId}{pendingValue ? ` · ${pendingValue.method} · session ${pendingValue.sessionId} · generation ${pendingValue.workspaceGeneration} · epoch ${pendingValue.serverEpoch}` : ''}.
+      <p className="composer-network-note">Original request: {uncertainId}{pendingValue ? ` · ${pendingValue.method} · session ${pendingValue.sessionId} · generation ${pendingValue.workspaceGeneration} · epoch ${pendingValue.serverEpoch}` : ''}.
         {pendingScopeChanged ? ' Selection changed. This request is not retargeted.' : ''}</p>
       <button type="button" disabled={!ready || busy} onClick={() => void review()}>Review original request</button>
     </>}
-    {message && <p role="status" className="bounded-note">{message}</p>}
+    {message && <p role="status" className="composer-network-note">{message}</p>}
     </>}
   </ComposerPresentation></div>;
 }
 
 function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject: () => void; connectRequest?: number }) {
-  const { ActionContent, Symbol, PromptHeading, PromptPrefix, toolbarBreakpoint } = useSkinComponents();
+  const { ActionContent, Symbol, PromptHeading, PromptPrefix } = useSkinComponents();
   const [draft, setDraft] = useState('');
   const [images, setImages] = useState<Attachment[]>([]);
   const [browserAnnotationIds, setBrowserAnnotationIds] = useState<string[]>([]);
@@ -638,9 +711,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const [forkNotice, setForkNotice] = useState<string | null>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [permissionMenuOpen, setPermissionMenuOpen] = useState(false);
-  const [utilityMenuOpen, setUtilityMenuOpen] = useState(false);
+  const focusEditorAfterAttach = useRef(false);
   const [confirmFullAccess, setConfirmFullAccess] = useState(false);
-  const [compactToolbar, setCompactToolbar] = useState(false);
   const [modelBusy, setModelBusy] = useState(false);
   const [thinkingDraft, setThinkingDraft] = useState<typeof thinkingLevels[number] | null>(null);
   const [hyp3rc0d3Busy, setHyp3rc0d3Busy] = useState(false);
@@ -668,6 +740,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     return () => window.clearTimeout(timer);
   }, [composerError]);
   const [inputHeight, setInputHeight] = useState(MIN_COMPOSER_INPUT_HEIGHT);
+  const manualInputHeight = useRef<number | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
   const [voiceLag, setVoiceLag] = useState(false);
   const composer = useRef<HTMLFormElement>(null);
@@ -812,8 +885,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     ? runtime.pendingModel?.contextWindow
     : undefined;
   const nextModelName = nextModel?.name ?? 'No model';
-  const modelLabel = compactModelName(nextModelName);
-  const modelTooltip = `Current: ${currentModelName}\nNext: ${nextModelName}`;
+  const effortLabel = reasoningCapable ? thinkingLabel(nextThinkingLevel) : null;
+  const modelTooltip = `Current: ${currentModelName}\nNext: ${nextModelName}${effortLabel ? ` · ${effortLabel}` : ''}`;
   const modelOptions = useMemo(() => {
     return visibleModels(runtime.models, disabledModels).map((model) => ({ value: modelIdentity(model.provider, model.id), label: model.name, detail: model.provider }));
   }, [runtime.models, disabledModels]);
@@ -1217,32 +1290,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     showToast({ kind: 'info', title: 'Review draft', message: 'The answer was appended to this conversation’s draft, not sent.' });
   }, [clearComposerFollowUpRequest, composerFollowUpRequest, liveAgentBusy, showToast, updateDraftForKey, updateForkNoticeForKey]);
 
-  useLayoutEffect(() => {
-    const element = composer.current;
-    if (!element) return;
-    const update = (width: number) => {
-      if (width > 0) setCompactToolbar(width < toolbarBreakpoint);
-    };
-    update(element.getBoundingClientRect().width);
-    const observer = new ResizeObserver((entries) => update(entries[0]?.contentRect.width ?? 0));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [toolbarBreakpoint]);
-
-  useLayoutEffect(() => {
-    const form = composer.current;
-    const wrap = form?.closest<HTMLElement>('.composer-wrap');
-    const workspace = form?.closest<HTMLElement>('.welcome');
-    if (!wrap || !workspace) return;
-    const update = () => workspace.style.setProperty('--composer-overlay-space', `${Math.ceil(wrap.getBoundingClientRect().height) + 40}px`);
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(wrap);
-    return () => {
-      observer.disconnect();
-      workspace.style.removeProperty('--composer-overlay-space');
-    };
-  }, []);
+  useComposerOverlay(composer);
 
   const maxInputHeight = useCallback(() => {
     const form = composer.current;
@@ -1256,17 +1304,15 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     return Math.max(minComposerInputHeight, Math.floor(workspaceHeight * 0.5 - fixedHeight));
   }, [compactMode, minComposerInputHeight]);
 
-  const autoSizeInput = useCallback(() => {
+  const autoSizeInput = useCallback((widthChanged = false) => {
     const input = textarea.current;
     if (!input) return;
     const previousInlineHeight = input.style.height;
     input.style.height = '0px';
-    const contentHeight = input.scrollHeight;
+    const contentHeight = input.value ? input.scrollHeight : minComposerInputHeight;
     input.style.height = previousInlineHeight;
-    setInputHeight((current) => {
-      const next = clampComposerInputHeight(contentHeight, maxInputHeight(), minComposerInputHeight);
-      return current === next ? current : next;
-    });
+    if (!widthChanged) manualInputHeight.current = null;
+    setInputHeight(clampComposerInputHeight(widthChanged ? manualInputHeight.current ?? contentHeight : contentHeight, maxInputHeight(), minComposerInputHeight));
   }, [maxInputHeight, minComposerInputHeight]);
 
   const syncInputFades = useCallback(() => {
@@ -1284,6 +1330,20 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   useLayoutEffect(() => {
     syncInputFades();
   }, [editorDraft, inputHeight, syncInputFades]);
+
+  useLayoutEffect(() => {
+    const shell = inputShell.current;
+    if (!shell) return;
+    let width = shell.getBoundingClientRect().width;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry || entry.contentRect.width === width) return;
+      width = entry.contentRect.width;
+      if (textarea.current?.value) autoSizeInput(true);
+      syncInputFades();
+    });
+    observer.observe(shell);
+    return () => observer.disconnect();
+  }, [autoSizeInput, syncInputFades]);
 
   useEffect(() => {
     const workspace = composer.current?.closest<HTMLElement>('.welcome');
@@ -1312,10 +1372,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     if (attempt && (attempt.draftKey !== activeSessionDraftKey || attempt.sessionId !== runtime.sessionId || attempt.projectPath !== (runtime.project?.path ?? null))) endVoiceAttempt(attempt, true);
   }, [activeSessionDraftKey, runtime.project?.path, runtime.sessionId, endVoiceAttempt]);
 
-
-  useEffect(() => {
-    if (!compactToolbar) setUtilityMenuOpen(false);
-  }, [compactToolbar]);
 
   useEffect(() => {
     setSelectedCommandIndex(0);
@@ -1821,7 +1877,9 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     const startHeight = textarea.current.getBoundingClientRect().height || inputHeight;
     const maximum = maxInputHeight();
     const onMove = (moveEvent: globalThis.PointerEvent) => {
-      setInputHeight(Math.min(maximum, Math.max(minComposerInputHeight, Math.round(startHeight + startY - moveEvent.clientY))));
+      const height = Math.min(maximum, Math.max(minComposerInputHeight, Math.round(startHeight + startY - moveEvent.clientY)));
+      manualInputHeight.current = height;
+      setInputHeight(height);
     };
     const finish = () => {
       window.removeEventListener('pointermove', onMove);
@@ -1845,7 +1903,9 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     else if (event.key === 'End') next = maxInputHeight();
     if (next === null) return;
     event.preventDefault();
-    setInputHeight(Math.min(maxInputHeight(), Math.max(minComposerInputHeight, next)));
+    const height = Math.min(maxInputHeight(), Math.max(minComposerInputHeight, next));
+    manualInputHeight.current = height;
+    setInputHeight(height);
   };
 
   const startResourceTag = () => {
@@ -2572,6 +2632,30 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     }
   };
 
+  const improveDisabled = !connected || !draft.trim() || runtime.streaming || Boolean(runtime.activeSessionRunning) || Boolean(runtime.sessionOperation) || voiceState !== 'idle';
+  const improveTooltip = runtime.streaming || runtime.activeSessionRunning ? 'Wait for Pi to finish before improving the prompt'
+    : voiceState !== 'idle' ? 'Wait for voice input to finish before improving the prompt'
+      : !draft.trim() ? 'Write a prompt to improve it'
+        : advancedPromptImprovement ? 'Advanced: explore the project read-only, then improve the prompt with the findings'
+          : 'Improve prompt with the selected model';
+  const voiceAction = speech.enabled && (
+    <AppTooltip
+      content={!hasCapability('microphone') ? unavailableExplanation.microphone : voiceState === 'recording' ? (voiceLag ? 'Transcription is falling behind — stop soon to keep your text' : 'Stop and transcribe') : voiceState === 'downloading' ? `Downloading local model… ${voiceDownloadProgress}%` : speechDownload ? 'Wait for the voice model download to finish or cancel it in Settings.' : voiceState === 'preparing' ? 'Preparing microphone…' : voiceState === 'transcribing' ? 'Transcribing locally…' : 'Voice input'}
+      wrapTrigger
+    >
+      <button
+        className="voice-button" type="button" data-state={voiceState}
+        aria-label={voiceState === 'recording' ? 'Stop voice recording' : voiceState === 'downloading' || speechDownload ? 'Voice unavailable while a model downloads' : voiceState === 'transcribing' ? 'Transcribing voice' : 'Start voice recording'}
+        aria-pressed={voiceState === 'recording'}
+        disabled={!hasCapability('microphone') || !connected || Boolean(speechDownload) || voiceState === 'preparing' || voiceState === 'downloading' || voiceState === 'transcribing'}
+        onClick={() => voiceState === 'recording' ? stopVoiceRecording() : void startVoiceRecording()}
+        aria-busy={voiceState === 'preparing' || voiceState === 'downloading' || voiceState === 'transcribing'}
+      >
+        <ActionContent text={voiceState === 'recording' ? 'stop mic' : voiceState === 'idle' ? 'mic' : 'mic...'}><Mic size={17} aria-hidden="true" /></ActionContent>
+      </button>
+    </AppTooltip>
+  );
+
   return (
     <div className="composer-wrap">
       {resourceMenuOpen && resourceTagContext && (
@@ -2743,7 +2827,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       </div>
       <ComposerPresentation source="desktop" formRef={composer}
         formProps={{
-          className: 'composer', 'data-compact-toolbar': compactToolbar ? 'true' : 'false',
+          className: 'composer',
           'data-session-drop': sessionDropActive || undefined,
           style: { '--composer-input-height': `${inputHeight}px` } as CSSProperties,
           onDragEnter: (event) => {
@@ -2798,7 +2882,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             pasteImages(event);
           },
           placeholder: agentTurnedOff ? 'This Agent is turned off. Turn it back on to continue the conversation…' : connected ? runtime.streaming ? 'Ask for follow-up changes…' : 'Ask Pi about your project…' : runtime.status === 'auth-required' ? 'Type /login to connect a provider…' : 'Open and trust a project to begin…',
-          rows: 2, disabled: agentTurnedOff || (!connected && runtime.status !== 'auth-required'),
+          rows: 1, disabled: agentTurnedOff || (!connected && runtime.status !== 'auth-required'),
         }}
         action={{
           label: liveAgentMessageTarget ? 'Send message to live agent' : sendButtonStops ? goalCancelable ? 'Cancel goal' : 'Stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Queue follow-up message' : 'Send message',
@@ -2816,6 +2900,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         onKeyboardAction={() => void submit(runtime.streaming || runtime.activeSessionRunning ? 'followUp' : 'prompt')}
       >
         {({ input, sendAction }) => <>
+        <div className="composer-surface">
         {optimizingPrompt && <span className="composer-prompt-beam" aria-hidden="true" />}
         <AppTooltip content={'Drag upward to enlarge the message input\nUse ↑ or ↓ while focused'}>
           <div
@@ -2877,67 +2962,80 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
           <span key={`${image.name}-${index}`}><button type="button" className="composer-attachment-preview" aria-label={`Expand image: ${image.name}`} onClick={() => setPreviewImage(image)}><img alt="" src={`data:${image.mimeType};base64,${image.data}`} /></button><em>{image.name}</em><button type="button" aria-label={`Remove ${image.name}`} onClick={() => updateImages((current) => current.filter((_item, itemIndex) => itemIndex !== index))}><X size={12} /></button></span>
         ))}</div>}
         <PromptHeading target={liveAgentTarget ? `@${liveAgentTarget.handle}` : 'Pi'} hint={sendMessageWithModifier ? 'Ctrl/⌘ Enter to send' : 'Enter to send'} />
-        {input}
-        <div className="composer-toolbar">
-          {(voiceState === 'recording' || voiceState === 'transcribing') && (
-            <div className="composer-voice-meter" aria-hidden="true" data-live={isLiveModel || undefined} data-lag={voiceLag || undefined}><i /><i /><i /><i /><i /></div>
-          )}
-          <div className="composer-toolbar-leading">
-            <LearningIndicator />
-            {compactToolbar && (
-              <Popover.Root
-                open={utilityMenuOpen}
-                onOpenChange={(nextOpen) => {
-                  setUtilityMenuOpen(nextOpen);
-                  if (nextOpen) setPermissionMenuOpen(false);
-                }}
-              >
-                <AppTooltip content="Project and attachment tools">
-                  <Popover.Trigger asChild>
-                    <button className="composer-tools-toggle" type="button" aria-label="Open composer tools">
-                      <ActionContent text="tools"><ChevronUp size={16} aria-hidden="true" /></ActionContent>
-                    </button>
-                  </Popover.Trigger>
-                </AppTooltip>
-                <Popover.Portal>
-                  <Popover.Content className="composer-tools-popover" role="dialog" aria-label="Composer tools" side="top" align="start" sideOffset={9} collisionPadding={12}>
-                    <div className="composer-tools-list">
-                      <details className="composer-saved-session-menu">
-                        <summary title="Attach read-only context. Use /session-messaging once or allow with attachments to authorize the agent, or type ~ to send directly."><MessageSquarePlus size={14} aria-hidden="true" /><span className="icon-label">Reference saved session</span></summary>
-                        <div role="group" aria-label="Saved sessions">
-                          {attachableSessions.length ? attachableSessions.map((session) => <button key={session.id} type="button" title={session.title} onClick={() => { setUtilityMenuOpen(false); attachSessionReference(session); }}>{session.title}</button>) : <p>No other saved sessions are available.</p>}
-                        </div>
-                      </details>
-                      <AppTooltip content={runtime.project?.name ?? 'Open project'}>
-                        <button type="button" onClick={() => { setUtilityMenuOpen(false); onOpenProject(); }}>
-                          <FolderOpen size={14} aria-hidden="true" /><span className="icon-label">{runtime.project?.name ?? 'Open project'}</span>
-                        </button>
-                      </AppTooltip>
-                      <button type="button" aria-label="Tag project file or folder" disabled={!connected} onClick={() => { setUtilityMenuOpen(false); startResourceTag(); }}>
-                        <Hash size={14} aria-hidden="true" /><span className="icon-label">Project tag</span>
-                      </button>
-                      <button type="button" aria-label="Attach image" disabled={!imageCapable || images.length >= 4} onClick={() => { setUtilityMenuOpen(false); fileInput.current?.click(); }}>
-                        <ImagePlus size={14} aria-hidden="true" /><span className="icon-label">Attach image</span>
-                      </button>
-                      {runtime.sessionCapabilities?.fork && forkPoint && (
-                        <button type="button" aria-label="Create new session from latest prompt" title={forkTooltip} disabled={!canFork || forking} onClick={() => { setUtilityMenuOpen(false); void forkConversation(); }}>
-                          {forking ? <LoaderCircle className="tool-spinner" size={14} /> : <GitFork size={14} aria-hidden="true" />}<span className="icon-label">New session from prompt</span>
-                        </button>
-                      )}
+        <div className="composer-toolbar composer-entry-row">
+          <input ref={fileInput} className="visually-hidden" type="file" tabIndex={-1} accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" multiple onChange={attachImages} />
+          <Popover.Root open={attachMenuOpen} onOpenChange={(open) => { setAttachMenuOpen(open); if (open) setPermissionMenuOpen(false); }}>
+            <AppTooltip content="Attachments and prompt tools">
+              <Popover.Trigger asChild>
+                <button className="composer-tools-toggle" type="button" aria-label="Open composer tools">
+                  <ActionContent text="tools"><Plus size={18} aria-hidden="true" /></ActionContent>
+                </button>
+              </Popover.Trigger>
+            </AppTooltip>
+            <Popover.Portal>
+              <Popover.Content className="composer-tools-popover" role="dialog" aria-label="Composer tools" side="top" align="start" sideOffset={9} collisionPadding={12}
+                onCloseAutoFocus={(event) => {
+                  if (!focusEditorAfterAttach.current) return;
+                  focusEditorAfterAttach.current = false;
+                  event.preventDefault();
+                  textarea.current?.focus({ preventScroll: true });
+                }}>
+                <div className="composer-tools-list">
+                  <button type="button" disabled={!connected} onClick={() => { focusEditorAfterAttach.current = true; setAttachMenuOpen(false); startResourceTag(); }}>
+                    <Hash size={14} aria-hidden="true" /><span>Tag project file or folder</span>
+                  </button>
+                  <button type="button" disabled={!imageCapable || images.length >= 4} onClick={() => { setAttachMenuOpen(false); fileInput.current?.click(); }}>
+                    <ImagePlus size={14} aria-hidden="true" /><span>Attach image</span>
+                  </button>
+                  <details className="composer-saved-session-menu">
+                    <summary title="Attach read-only context. Use /session-messaging once or allow with attachments to authorize the agent, or type ~ to send directly."><MessageSquarePlus size={14} aria-hidden="true" /><span>Reference saved session</span></summary>
+                    <div role="group" aria-label="Saved sessions">
+                      {attachableSessions.length ? attachableSessions.map((session) => <button key={session.id} type="button" title={session.title} onClick={() => { setAttachMenuOpen(false); attachSessionReference(session); }}>{session.title}</button>) : <p>No other saved sessions are available.</p>}
                     </div>
-                  </Popover.Content>
-                </Popover.Portal>
-              </Popover.Root>
+                  </details>
+                  <button type="button" title={improveTooltip} data-advanced={advancedPromptImprovement || undefined} aria-busy={optimizingPrompt} disabled={improveDisabled || optimizingPrompt}
+                    onClick={() => { setAttachMenuOpen(false); void optimizePrompt(); }}>
+                    <Sparkles size={14} aria-hidden="true" /><span>Improve prompt</span>
+                  </button>
+                  {runtime.sessionCapabilities?.fork && forkPoint && (
+                    <button type="button" aria-label="Create new session from latest prompt" title={forkTooltip} disabled={!canFork || forking} onClick={() => { setAttachMenuOpen(false); void forkConversation(); }}>
+                      {forking ? <LoaderCircle className="tool-spinner" size={14} /> : <GitFork size={14} aria-hidden="true" />}<span>New session from prompt</span>
+                    </button>
+                  )}
+                </div>
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+          {input}
+          <div className="composer-entry-actions">
+            {optimizingPrompt && <AppTooltip content="Cancel prompt improvement">
+              <button className="voice-button" type="button" aria-label="Cancel prompt improvement" aria-busy="true" onClick={() => void cancelOptimizePrompt()}>
+                <ActionContent text="cancel" shortText="x"><X size={16} aria-hidden="true" /></ActionContent>
+              </button>
+            </AppTooltip>}
+            {connected && <ContextWheel usage={runtime.contextUsage}
+              {...(runtime.model ? { fallbackWindow: runtime.model.contextWindow } : {})}
+              {...(stagedContextWindow ? { windowOverride: stagedContextWindow } : {})} />}
+            {(voiceState === 'recording' || voiceState === 'transcribing') && (
+              <div className="composer-voice-meter" aria-hidden="true" data-live={isLiveModel || undefined} data-lag={voiceLag || undefined}><i /><i /><i /><i /><i /></div>
             )}
-            {!compactToolbar && (
-              <AppTooltip content={runtime.project?.name ?? 'Open project'}><button className="composer-project-button" type="button" onClick={onOpenProject}><MiddleEllipsis value={runtime.project?.name ?? 'Project'} /></button></AppTooltip>
-            )}
-            <BranchChip locked={branchLocked} />
+            {voiceAction}
+            {voiceState !== 'idle' && <span id="voice-send-instructions" role="status" className="visually-hidden">{voiceSendReason}</span>}
+            {sendButtonStops && <span id="streaming-send-instructions" className="visually-hidden">Click to {goalCancelable ? 'cancel the persistent goal and stop its work' : 'stop Pi'}.</span>}
+            <AppTooltip content={voiceState !== 'idle' && !sendButtonStops ? voiceSendReason : liveAgentMessageTarget ? `Send directly to @${liveAgentTarget.handle}` : sendButtonStops ? goalCancelable ? 'Click to cancel goal' : 'Click to stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Click queues the follow-up message' : sendMessageWithModifier ? 'Send · Ctrl/⌘ Enter' : 'Send · Enter'}>
+              <span className="send-tooltip-trigger">{sendAction}</span>
+            </AppTooltip>
+          </div>
+        </div>
+        </div>
+        <div className="composer-session-context" role="group" aria-label="Session context">
+          <div className="composer-context-leading">
+            <LearningIndicator />
             <Popover.Root
               open={permissionMenuOpen}
               onOpenChange={(nextOpen) => {
                 setPermissionMenuOpen(nextOpen);
-                if (nextOpen) setUtilityMenuOpen(false);
+                if (nextOpen) setAttachMenuOpen(false);
                 if (!nextOpen) setConfirmFullAccess(false);
               }}
             >
@@ -2951,7 +3049,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                     aria-haspopup="dialog"
                     disabled={!connected || runtime.streaming || Boolean(runtime.sessionOperation) || permissionBusy}
                   >
-                    <ActionContent text={permissionBusy ? 'wait' : permissionLevel === 'full-access' ? 'full!' : permissionLevel === 'read-only' ? 'read' : 'edit'}>{permissionBusy ? <LoaderCircle className="tool-spinner" size={16} /> : <PermissionIcon size={16} />}</ActionContent>
+                    {permissionBusy ? <LoaderCircle className="tool-spinner" size={14} aria-hidden="true" /> : <PermissionIcon size={14} aria-hidden="true" />}
+                    <span className="composer-permission-label">{permissionLabel}</span>
                   </button>
                 </Popover.Trigger>
               </AppTooltip>
@@ -2998,66 +3097,27 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                 </Popover.Content>
               </Popover.Portal>
             </Popover.Root>
-            <input ref={fileInput} className="visually-hidden" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" multiple onChange={attachImages} />
-            {!compactToolbar && (
-              <>
-                <Popover.Root
-                  open={attachMenuOpen}
-                  onOpenChange={(nextOpen) => {
-                    setAttachMenuOpen(nextOpen);
-                    if (nextOpen) {
-                      setUtilityMenuOpen(false);
-                      setPermissionMenuOpen(false);
-                    }
-                  }}
-                >
-                  <AppTooltip content="Attach file tag, image, or saved session" wrapTrigger>
-                    <Popover.Trigger asChild>
-                      <button className="composer-icon-action" type="button" aria-label="Attach" disabled={!connected}>
-                        <ActionContent text="attach"><Paperclip size={15} aria-hidden="true" /></ActionContent>
-                      </button>
-                    </Popover.Trigger>
-                  </AppTooltip>
-                  <Popover.Portal>
-                    <Popover.Content className="composer-tools-popover" role="dialog" aria-label="Attach" side="top" align="start" sideOffset={9} collisionPadding={12}>
-                      <div className="composer-tools-list">
-                        <button type="button" aria-label="Tag project file or folder" disabled={!connected} onClick={() => { setAttachMenuOpen(false); startResourceTag(); }}>
-                          <Hash size={14} aria-hidden="true" /><span className="icon-label">Tag project file or folder</span>
-                        </button>
-                        <button type="button" aria-label="Attach image" disabled={!imageCapable || images.length >= 4} onClick={() => { setAttachMenuOpen(false); fileInput.current?.click(); }}>
-                          <ImagePlus size={14} aria-hidden="true" /><span className="icon-label">Attach image</span>
-                        </button>
-                        <details className="composer-saved-session-menu">
-                          <summary title="Attach read-only context. Use /session-messaging once or allow with attachments to authorize the agent, or type ~ to send directly."><MessageSquarePlus size={14} aria-hidden="true" /><span className="icon-label">Reference saved session</span></summary>
-                          <div role="group" aria-label="Saved sessions">
-                            {attachableSessions.length ? attachableSessions.map((session) => <button key={session.id} type="button" title={session.title} onClick={() => { setAttachMenuOpen(false); attachSessionReference(session); }}>{session.title}</button>) : <p>No other saved sessions are available.</p>}
-                          </div>
-                        </details>
-                      </div>
-                    </Popover.Content>
-                  </Popover.Portal>
-                </Popover.Root>
-                {runtime.sessionCapabilities?.fork && forkPoint && <AppTooltip content={forkTooltip} wrapTrigger><button className="composer-icon-action" type="button" aria-label="Create new session from latest prompt" disabled={!canFork || forking} onClick={() => void forkConversation()}><ActionContent text={forking ? 'wait' : 'fork'}>{forking ? <LoaderCircle className="tool-spinner" size={15} aria-label="Creating session" /> : <GitFork size={15} aria-hidden="true" />}</ActionContent></button></AppTooltip>}
-              </>
-            )}
+            <div className="composer-location">
+              {runtime.project && <span className="composer-device">You</span>}
+              <AppTooltip content={runtime.project?.name ?? 'Open project'}>
+                <button className="composer-project-button" type="button" onClick={onOpenProject}>
+                  {runtime.project && <ChevronRight className="composer-crumb" size={12} aria-hidden="true" />}
+                  <MiddleEllipsis value={runtime.project?.name ?? 'Open project'} />
+                </button>
+              </AppTooltip>
+              <BranchChip locked={branchLocked} />
+            </div>
           </div>
-          <div className="composer-toolbar-trailing">
-              <div className="composer-model-context">
                 <Popover.Root
                   open={modelMenuOpen}
                   onOpenChange={setModelMenuOpen}
                 >
                   <AppTooltip content={modelTooltip}>
                     <Popover.Trigger asChild>
-                      <button className="model-pill" type="button" aria-label="Model and reasoning settings" disabled={!connected || modelBusy}>
-                        {modelBusy && <LoaderCircle className="tool-spinner" size={14} />}
-                        <strong className="icon-label">{modelLabel}</strong>
-                        {reasoningCapable ? (
-                          <span className="icon-label model-pill-effort">
-                            {thinkingLevels.map((level) => <span key={level} data-active={level === nextThinkingLevel || undefined} aria-hidden={level !== nextThinkingLevel || undefined}>{thinkingLabel(level)}</span>)}
-                          </span>
-                        ) : <span className="icon-label">No reasoning</span>}
-                        <Symbol text="v"><ChevronDown size={12} /></Symbol>
+                      <button className="model-pill" type="button" aria-label="Model and reasoning settings" aria-description={modelTooltip} disabled={!connected || modelBusy}>
+                        {modelBusy && <LoaderCircle className="tool-spinner" size={14} aria-hidden="true" />}
+                        <MiddleEllipsis value={nextModelName} />
+                        {effortLabel && <span className="model-pill-effort">{effortLabel}</span>}
                       </button>
                     </Popover.Trigger>
                   </AppTooltip>
@@ -3117,67 +3177,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                     </Popover.Content>
                   </Popover.Portal>
                 </Popover.Root>
-                {connected && (
-                  <ContextWheel
-                    usage={runtime.contextUsage}
-                    {...(runtime.model ? { fallbackWindow: runtime.model.contextWindow } : {})}
-                    {...(stagedContextWindow ? { windowOverride: stagedContextWindow } : {})}
-                  />
-                )}
-              </div>
-              <AppTooltip
-                content={optimizingPrompt
-                  ? 'Cancel prompt improvement'
-                  : runtime.streaming || runtime.activeSessionRunning
-                    ? 'Wait for Pi to finish before improving the prompt'
-                    : voiceState !== 'idle'
-                      ? 'Wait for voice input to finish before improving the prompt'
-                      : !draft.trim()
-                        ? 'Write a prompt to improve it'
-                        : advancedPromptImprovement
-                          ? 'Advanced: explore the project read-only, then improve the prompt with the findings'
-                          : 'Improve prompt with the selected model'}
-                wrapTrigger
-              >
-                <button
-                  className="voice-button prompt-optimize-button"
-                  type="button"
-                  data-advanced={advancedPromptImprovement || undefined}
-                  aria-label={optimizingPrompt ? 'Improving prompt' : 'Improve prompt'}
-                  aria-busy={optimizingPrompt}
-                  disabled={!connected || !draft.trim() || runtime.streaming || Boolean(runtime.activeSessionRunning) || Boolean(runtime.sessionOperation) || voiceState !== 'idle'}
-                  onClick={() => void (optimizingPrompt ? cancelOptimizePrompt() : optimizePrompt())}
-                >
-                  <ActionContent text={optimizingPrompt ? 'cancel' : 'improve'}>{optimizingPrompt ? <><LoaderCircle className="tool-spinner prompt-optimize-spinner" size={17} aria-hidden="true" /><X className="prompt-optimize-cancel-icon" size={17} aria-hidden="true" /></> : <Sparkles size={17} aria-hidden="true" />}</ActionContent>
-                </button>
-              </AppTooltip>
-              {speech.enabled && (
-                <AppTooltip
-                  content={!hasCapability('microphone') ? unavailableExplanation.microphone : voiceState === 'recording' ? (voiceLag ? 'Transcription is falling behind — stop soon to keep your text' : 'Stop and transcribe') : voiceState === 'downloading' ? `Downloading local model… ${voiceDownloadProgress}%` : speechDownload ? 'Wait for the voice model download to finish or cancel it in Settings.' : voiceState === 'preparing' ? 'Preparing microphone…' : voiceState === 'transcribing' ? 'Transcribing locally…' : 'Voice input'}
-                  wrapTrigger
-                >
-                  <button
-                    className="voice-button"
-                    type="button"
-                    data-state={voiceState}
-                    aria-label={voiceState === 'recording' ? 'Stop voice recording' : voiceState === 'downloading' || speechDownload ? 'Voice unavailable while a model downloads' : voiceState === 'transcribing' ? 'Transcribing voice' : 'Start voice recording'}
-                    aria-pressed={voiceState === 'recording'}
-                    disabled={!hasCapability('microphone') || !connected || Boolean(speechDownload) || voiceState === 'preparing' || voiceState === 'downloading' || voiceState === 'transcribing'}
-                    onClick={() => voiceState === 'recording' ? stopVoiceRecording() : void startVoiceRecording()}
-                    aria-busy={voiceState === 'preparing' || voiceState === 'downloading' || voiceState === 'transcribing'}
-                  >
-                    <ActionContent text={voiceState === 'recording' ? 'stop mic' : voiceState === 'idle' ? 'mic' : 'mic...'}><Mic size={17} /></ActionContent>
-                  </button>
-                </AppTooltip>
-              )}
-              {voiceState !== 'idle' && <span id="voice-send-instructions" role="status" className="visually-hidden">{voiceSendReason}</span>}
-              {sendButtonStops && <span id="streaming-send-instructions" className="visually-hidden">Click to {goalCancelable ? 'cancel the persistent goal and stop its work' : 'stop Pi'}.</span>}
-              <AppTooltip content={voiceState !== 'idle' && !sendButtonStops ? voiceSendReason : liveAgentMessageTarget ? `Send directly to @${liveAgentTarget.handle}` : sendButtonStops ? goalCancelable ? 'Click to cancel goal' : 'Click to stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Click queues the follow-up message' : sendMessageWithModifier ? 'Send · Ctrl/⌘ Enter' : 'Send · Enter'}>
-                <span className="send-tooltip-trigger">
-                  {sendAction}
-                </span>
-              </AppTooltip>
-          </div>
+
         </div>
         </>}
       </ComposerPresentation>

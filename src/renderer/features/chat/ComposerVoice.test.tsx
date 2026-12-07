@@ -138,12 +138,15 @@ describe('Composer voice input', () => {
 
     await user.click(screen.getByRole('button', { name: 'Start voice recording' }));
     const recordingButton = await screen.findByRole('button', { name: 'Stop voice recording' });
+    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
     const improveWhileRecording = screen.getByRole('button', { name: 'Improve prompt' });
     expect(improveWhileRecording).toBeDisabled();
     await user.click(improveWhileRecording).catch(() => undefined);
 
+    await user.keyboard('{Escape}');
     await user.click(recordingButton);
     await waitFor(() => expect(transcribeSpeech).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
     const improveWhileTranscribing = screen.getByRole('button', { name: 'Improve prompt' });
     expect(improveWhileTranscribing).toBeDisabled();
 

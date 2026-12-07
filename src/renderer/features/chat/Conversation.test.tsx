@@ -563,17 +563,18 @@ describe('conversation components', () => {
     render(<Composer onOpenProject={vi.fn()} />);
 
     await user.type(screen.getByLabelText('Message Pi'), 'make it better');
+    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
     await user.click(screen.getByRole('button', { name: 'Improve prompt' }));
 
     expect(optimizePrompt).toHaveBeenCalledWith('make it better', { advanced: false });
-    expect(screen.getByRole('button', { name: 'Improving prompt' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Cancel prompt improvement' })).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByLabelText('Message Pi')).toHaveProperty('readOnly', true);
     expect(screen.getByLabelText('Message Pi')).toBeEnabled();
 
     resolveOptimization?.({ text: 'Improve this draft without changing its intent.' });
 
     await waitFor(() => expect(screen.getByLabelText('Message Pi')).toHaveValue('Improve this draft without changing its intent.'));
-    expect(screen.getByRole('button', { name: 'Improve prompt' })).toHaveAttribute('aria-busy', 'false');
+    expect(screen.queryByRole('button', { name: 'Cancel prompt improvement' })).not.toBeInTheDocument();
   });
 
   it('cancels an in-flight prompt improvement without changing the draft', async () => {
@@ -589,12 +590,13 @@ describe('conversation components', () => {
 
     const textarea = screen.getByLabelText('Message Pi');
     await user.type(textarea, 'keep this draft');
+    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
     await user.click(screen.getByRole('button', { name: 'Improve prompt' }));
-    await user.click(screen.getByRole('button', { name: 'Improving prompt' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel prompt improvement' }));
 
     expect(abort).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.getByLabelText('Message Pi')).toHaveValue('keep this draft'));
-    expect(screen.getByRole('button', { name: 'Improve prompt' })).toHaveAttribute('aria-busy', 'false');
+    expect(screen.queryByRole('button', { name: 'Cancel prompt improvement' })).not.toBeInTheDocument();
   });
 
   it('cancels in-flight prompt improvement and sends the original draft', async () => {
@@ -607,18 +609,19 @@ describe('conversation components', () => {
     render(<Composer onOpenProject={vi.fn()} />);
 
     await user.type(screen.getByLabelText('Message Pi'), 'keep this draft');
+    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
     await user.click(screen.getByRole('button', { name: 'Improve prompt' }));
-    expect(screen.getByRole('button', { name: 'Improving prompt' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Cancel prompt improvement' })).toHaveAttribute('aria-busy', 'true');
     await user.click(screen.getByRole('button', { name: 'Send message' }));
 
     await waitFor(() => expect(prompt).toHaveBeenCalledWith({ text: 'keep this draft', behavior: 'prompt' }));
     expect(abort).toHaveBeenCalledOnce();
     expect(abort.mock.invocationCallOrder[0]).toBeLessThan(prompt.mock.invocationCallOrder[0]!);
     await waitFor(() => expect(screen.getByLabelText('Message Pi')).toHaveValue(''));
-    expect(screen.getByRole('button', { name: 'Improve prompt' })).toHaveAttribute('aria-busy', 'false');
+    expect(screen.queryByRole('button', { name: 'Cancel prompt improvement' })).not.toBeInTheDocument();
 
-    resolveOptimization?.({ text: 'Improved rewrite that must not land.' });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Improve prompt' })).toHaveAttribute('aria-busy', 'false'));
+    await act(async () => resolveOptimization?.({ text: 'Improved rewrite that must not land.' }));
+    expect(screen.queryByRole('button', { name: 'Cancel prompt improvement' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Message Pi')).toHaveValue('');
     expect(useUiStore.getState().toast).toBeNull();
   });
@@ -631,6 +634,7 @@ describe('conversation components', () => {
 
     const textarea = screen.getByLabelText('Message Pi');
     await user.type(textarea, 'original prompt');
+    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
     await user.click(screen.getByRole('button', { name: 'Improve prompt' }));
     await waitFor(() => expect(textarea).toHaveValue('rewritten prompt'));
 
@@ -640,17 +644,17 @@ describe('conversation components', () => {
     expect(textarea).toHaveValue('rewritten prompt');
   });
 
-  it('turns the improve button accent-colored and requests codebase-grounded improvement when advanced mode is enabled', async () => {
+  it('requests codebase-grounded improvement when advanced mode is enabled', async () => {
     const optimizePrompt = vi.fn(async () => ({ text: 'Grounded rewrite.' }));
     Object.defineProperty(window, 'piDesktop', { configurable: true, value: { optimizePrompt } as unknown as PiDesktopApi });
     act(() => useUiStore.setState({ advancedPromptImprovement: true }));
     const user = userEvent.setup();
     render(<Composer onOpenProject={vi.fn()} />);
 
+    await user.type(screen.getByLabelText('Message Pi'), 'change the title to blue');
+    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
     const button = screen.getByRole('button', { name: 'Improve prompt' });
     expect(button).toHaveAttribute('data-advanced', 'true');
-
-    await user.type(screen.getByLabelText('Message Pi'), 'change the title to blue');
     await user.click(button);
 
     expect(optimizePrompt).toHaveBeenCalledWith('change the title to blue', { advanced: true });
@@ -710,20 +714,21 @@ describe('conversation components', () => {
     expect(screen.queryByText(/recalculating/iu)).not.toBeInTheDocument();
   });
 
-  it('anchors the model beside context usage and shortens unusually long names', async () => {
+  it('exposes the full model name below the editor and keeps the meter beside send', async () => {
     const fullName = 'A very long provider model name for production';
     useRuntimeStore.setState({ runtime: ready({ model: { ...ready().model!, name: fullName } }) });
     Object.defineProperty(window, 'piDesktop', { configurable: true, value: {} as PiDesktopApi });
     const user = userEvent.setup();
     const { container } = render(<Composer onOpenProject={vi.fn()} />);
     const modelButton = screen.getByRole('button', { name: 'Model and reasoning settings' });
-    const modelContext = container.querySelector('.composer-model-context');
+    expect(modelButton).toHaveAttribute('aria-description', expect.stringContaining(fullName));
+    const modelContext = screen.getByRole('group', { name: 'Session context' });
     expect(modelButton).not.toHaveAttribute('title');
     await user.hover(modelButton);
     expect(await screen.findByRole('tooltip')).toHaveTextContent(`Current: ${fullName} Next: ${fullName}`);
-    expect(modelButton.querySelector('strong')).toHaveTextContent(`${fullName.slice(0, 27).trimEnd()}…`);
+    expect(modelButton.querySelector('.middle-ellipsis')).toHaveTextContent(fullName);
     expect(modelContext).toContainElement(modelButton);
-    expect(modelContext).toContainElement(screen.getByRole('meter'));
+    expect(container.querySelector('.composer-surface')).toContainElement(screen.getByRole('meter'));
   });
 
   it('selects real Pi tool levels through the desktop API', async () => {
@@ -769,7 +774,7 @@ describe('conversation components', () => {
     render(<Composer onOpenProject={vi.fn()} />);
 
     const permission = screen.getByRole('button', { name: 'Permission level: Edit files' });
-    expect(permission.querySelector('span')).toBeNull();
+    expect(permission).toHaveTextContent('Edit files');
     expect(permission).not.toHaveAttribute('title');
     await user.hover(permission);
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Permission: Edit files');
@@ -804,8 +809,8 @@ describe('conversation components', () => {
     const user = userEvent.setup();
     render(<Composer onOpenProject={vi.fn()} />);
 
-    await user.click(screen.getByRole('button', { name: 'Attach' }));
-    const attach = screen.getByRole('dialog', { name: 'Attach' });
+    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
+    const attach = screen.getByRole('dialog', { name: 'Composer tools' });
     expect(within(attach).getByRole('button', { name: 'Attach image' })).toBeDisabled();
     await user.keyboard('{Escape}');
     await user.type(screen.getByLabelText('Message Pi'), '/rev');
@@ -813,9 +818,9 @@ describe('conversation components', () => {
     await user.click(screen.getByRole('option', { name: /review/i }));
     expect(screen.getByLabelText('Message Pi')).toHaveValue('/review ');
 
-    await user.click(screen.getByRole('button', { name: 'Attach' }));
-    await user.click(within(screen.getByRole('dialog', { name: 'Attach' })).getByRole('button', { name: 'Tag project file or folder' }));
-    expect(screen.queryByRole('dialog', { name: 'Attach' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Composer tools' })).getByRole('button', { name: 'Tag project file or folder' }));
+    expect(screen.queryByRole('dialog', { name: 'Composer tools' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Message Pi')).toHaveValue('/review #');
     await user.click(await screen.findByRole('option', { name: /#"src\/example file\.ts"/iu }));
     expect(screen.getByLabelText('Message Pi')).toHaveValue('/review #"src/example file.ts" ');
@@ -1231,10 +1236,10 @@ describe('conversation components', () => {
     const user = userEvent.setup();
     render(<div className="welcome" style={{ height: 600 }}><Composer onOpenProject={vi.fn()} /></div>);
     const handle = screen.getByRole('separator', { name: 'Resize message input' });
-    expect(handle).toHaveAttribute('aria-valuenow', '53');
+    expect(handle).toHaveAttribute('aria-valuenow', '30');
     handle.focus();
     await user.keyboard('{ArrowUp}');
-    expect(handle).toHaveAttribute('aria-valuenow', '71');
+    expect(handle).toHaveAttribute('aria-valuenow', '48');
 
     const input = screen.getByLabelText('Message Pi');
     Object.defineProperties(input, {
@@ -1735,7 +1740,7 @@ describe('conversation components', () => {
 
     contentHeight = 20;
     fireEvent.change(input, { target: { value: 'short' } });
-    await waitFor(() => expect(form?.style.getPropertyValue('--composer-input-height')).toBe('53px'));
+    await waitFor(() => expect(form?.style.getPropertyValue('--composer-input-height')).toBe('30px'));
   });
 
   it('forks from the composer and restores the selected prompt', async () => {
@@ -1751,6 +1756,7 @@ describe('conversation components', () => {
     const user = userEvent.setup();
     render(<Composer onOpenProject={vi.fn()} />);
 
+    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
     expect(screen.getByRole('button', { name: 'Create new session from latest prompt' })).toBeEnabled();
     await user.click(screen.getByRole('button', { name: 'Create new session from latest prompt' }));
     expect(forkSession).toHaveBeenCalledWith('entry-1');

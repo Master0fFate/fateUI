@@ -1,5 +1,5 @@
 import * as Popover from '@radix-ui/react-popover';
-import { Check, GitBranch, LoaderCircle, Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, GitBranch, LoaderCircle, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { GitBranchRef, RuntimeState } from '../../../shared/contracts/ipc';
@@ -91,7 +91,7 @@ export function BranchChip({ locked }: { locked: boolean }) {
       <AppTooltip content={`${locked ? 'Branch fixed · ask Pi to switch' : 'Switch branch'} · ${branch}`}>
         <Popover.Trigger asChild>
           <button className="composer-branch" type="button" aria-label={`Branch: ${branch}`} aria-haspopup="dialog" data-locked={locked || undefined}>
-            <Symbol text="@"><GitBranch size={14} aria-hidden="true" /></Symbol>
+            <Symbol text="›"><ChevronRight className="composer-crumb" size={12} aria-hidden="true" /></Symbol>
             <MiddleEllipsis className="icon-label" value={branch} />
           </button>
         </Popover.Trigger>

@@ -1,4 +1,4 @@
-import { ArrowUp, Cpu, GitBranch, Shield } from 'lucide-react';
+import { ArrowUp, GitBranch, Shield } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { DesktopConnectionState } from '../../../shared/contracts/connections';
@@ -7,6 +7,7 @@ import type { AppSettings } from '../../../shared/contracts/ipc';
 import { enabledModelIdentity, modelIdentity } from '../../../shared/modelVisibility';
 import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import { permissionLabels } from '../../lib/permissionLabels';
+import { thinkingLabel } from '../../lib/thinkingLabel';
 import { getDesktopApiOptional, getDesktopConnectionState, getFateApiOptional, getWebApiOptional } from '../../platform/api';
 import { MAX_HOME_REVIEWS, useDesktopHomeStore, type HomeRemoteBinding } from '../../platform/desktopHome';
 import { useExecutionHost } from '../../platform/executionHost';
@@ -55,11 +56,10 @@ export function ExecutionHome() {
   const networkError = useRuntimeStore((state) => state.error);
   const networkBusy = useRuntimeStore((state) => state.networkBusy);
   const models = useRuntimeStore((state) => state.runtime.models);
-  const remoteModels = useRuntimeStore((state) => state.networkViews.models);
   const remoteGit = useWorkspaceStore((state) => selectGitStatusView(state, 'network'));
   const modifier = useUiStore((state) => state.sendMessageWithModifier);
   const settingsOpen = useUiStore((state) => state.settingsOpen);
-  const [defaults, setDefaults] = useState<Pick<AppSettings, 'defaultSessionPermission' | 'defaultModel' | 'disabledModels'> | null>(null);
+  const [defaults, setDefaults] = useState<Pick<AppSettings, 'defaultSessionPermission' | 'defaultModel' | 'disabledModels' | 'thinkingLevel'> | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [claiming, setClaiming] = useState(false);
   const choosingRef = useRef(false);
@@ -81,12 +81,10 @@ export function ExecutionHome() {
     if (remote && remoteHeader) void useWorkspaceStore.getState().loadNetworkGit(remote);
   }, [remote, remoteHeader]);
 
-  const providerId = defaults ? enabledModelIdentity(defaults.disabledModels, defaults.defaultModel) : null;
-  const localModel = providerId ? models.find((model) => modelIdentity(model.provider, model.id) === providerId)?.name ?? providerId : null;
-  const remoteModel = remoteHeader?.controls.model;
-  const remoteModelName = remoteModel && remoteModels.status === 'ready'
-    ? remoteModels.value.models.find(({ id, provider }) => id === remoteModel.id && provider === remoteModel.provider)?.name : null;
-  const model = localGeneration !== null ? localModel : remoteModelName ?? remoteModel?.id;
+  const defaultModelId = localGeneration !== null && defaults ? enabledModelIdentity(defaults.disabledModels, defaults.defaultModel) : null;
+  const defaultModel = defaultModelId ? models.find((model) => modelIdentity(model.provider, model.id) === defaultModelId) : undefined;
+  const modelLabel = defaultModel?.name || defaultModelId;
+  const effortLabel = defaultModel?.reasoning && defaults ? thinkingLabel(defaults.thinkingLevel) : null;
   const permission = localGeneration !== null ? defaults?.defaultSessionPermission : remoteHeader?.controls.permissionLevel;
   const branch = localFolder ? localFolder.branch : remoteHeader && remoteGit ? remoteGit.branch || null : null;
   const branchLabel = branch ?? (localFolder || remoteHeader && remoteGit ? 'No branch' : 'Branch unknown');
@@ -273,11 +271,6 @@ export function ExecutionHome() {
             if (canStart && text.trim() && !attempt && !archivedText) { event.preventDefault(); void send(); }
           }} />
         <div className="execution-compose-tools">
-          {localGeneration !== null
-            ? <button className="execution-tool" type="button" title="AI settings for new chats" onClick={() => useUiStore.getState().openSettingsSection('ai')}>
-                <Cpu size={15} aria-hidden="true" /><span>{model ?? 'Model settings'}</span>
-              </button>
-            : <span className="execution-tool" title="Model reported by the host"><Cpu size={15} aria-hidden="true" /><span>{model ?? 'Model unknown'}</span></span>}
           <button type="submit" className="execution-send" aria-label="Send message" disabled={!canStart || !text.trim() || Boolean(attempt) || archivedText}
             title={modifier ? 'Send · Ctrl/⌘ Enter' : 'Send · Enter'}><ArrowUp size={19} aria-hidden="true" /></button>
         </div>
@@ -289,11 +282,15 @@ export function ExecutionHome() {
           {...(hint ? { hint } : {})} {...(canBrowseLocal ? { browse: () => void chooseLocalFolder() } : {})}
           actions={browsingActiveDevice && offline ? <button type="button" className="work-in-inline" onClick={() => host?.connect()}>Connect device</button> : null} />
         <div className="execution-context">
-          <span className="execution-chip execution-fact" title={`Branch: ${branchLabel}`}><GitBranch size={15} aria-hidden="true" /><MiddleEllipsis value={branchLabel} /></span>
-          <span className="execution-chip execution-fact" title={localGeneration !== null ? 'Default access for new local chats; host limits still apply' : 'Access reported by the host'}>
+          <span className="execution-chip" title={`Branch: ${branchLabel}`}><GitBranch size={15} aria-hidden="true" /><MiddleEllipsis value={branchLabel} /></span>
+          <span className="execution-chip execution-access" title={localGeneration !== null ? 'Default access for new local chats; host limits still apply' : 'Access reported by the host'}>
             <Shield size={15} aria-hidden="true" /><span>{permission ? permissionLabels[permission] : 'Access unknown'}</span>
           </span>
         </div>
+        {modelLabel && <div className="execution-model" title={`Default model: ${modelLabel}${effortLabel ? ` · Reasoning: ${effortLabel}` : ''}`}>
+          <MiddleEllipsis value={modelLabel} />
+          {effortLabel && <span className="execution-effort">{effortLabel}</span>}
+        </div>}
       </div>
       <div className="execution-notice" role={error || attempt?.status === 'unconfirmed' ? 'alert' : 'status'}>{status}
         {attempt?.requestId && <span className="execution-request-id" title={attempt.requestId}>Request {attempt.requestId}</span>}

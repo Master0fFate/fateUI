@@ -29,8 +29,8 @@ async function expectDreamcoreGeometry(page: Page) {
       inspectorShadow: style('.inspector').boxShadow,
       dividerWidths: dividers.map((divider) => getComputedStyle(divider, '::after').width),
       activeLine: [activeLine.height, activeLine.borderRadius, activeLine.transform],
-      composerShadow: style('.composer').boxShadow,
-      composerBorders: ['Top', 'Right', 'Bottom', 'Left'].map((side) => style('.composer').getPropertyValue(`border-${side.toLowerCase()}-width`)),
+      composerShadow: style('.composer-surface').boxShadow,
+      composerBorders: ['Top', 'Right', 'Bottom', 'Left'].map((side) => style('.composer-surface').getPropertyValue(`border-${side.toLowerCase()}-width`)),
       composerCentered: Math.abs(composer.left + composer.width / 2 - (conversation.left + conversation.width / 2)) < 0.5,
       composerMatchesThread: Math.abs(composer.width - conversation.width) < 0.5,
       terminalInput: style('.composer textarea').fontFamily.includes('JetBrains Mono'),
@@ -106,7 +106,7 @@ test('Skins previews independently, preserves live work, and restores after rest
     await skin.click();
     await page.getByRole('option', { name: /Angelcore/u }).click();
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.skin)).toBe('dreamcore');
-    const dreamcoreComposerRadius = await page.locator('.composer').evaluate((element) => getComputedStyle(element).borderRadius);
+    const dreamcoreComposerRadius = await page.locator('.composer-surface').evaluate((element) => getComputedStyle(element).borderRadius);
     await expectDreamcoreGeometry(page);
     expect(dreamcoreComposerRadius).toBe('0px');
     await expect(page.locator('.workspace-terminal-toggle')).toHaveText('[term]');
@@ -165,7 +165,7 @@ test('Skins previews independently, preserves live work, and restores after rest
     await skin.click();
     await page.getByRole('option', { name: /^Default/u }).click();
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.skin)).toBe('default');
-    expect(await page.locator('.composer').evaluate((element) => getComputedStyle(element).borderRadius)).not.toBe('0px');
+    expect(await page.locator('.composer-surface').evaluate((element) => getComputedStyle(element).borderRadius)).not.toBe('0px');
     await expect(page.locator('.terminal-prompt-heading')).toHaveCount(0);
     await expect(page.locator('.workspace-terminal-toggle svg')).toHaveCount(1);
 

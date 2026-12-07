@@ -167,25 +167,10 @@
 :root[data-skin="dreamcore"] .timeline-notice,
 :root[data-skin="dreamcore"] .tool-card { border-radius: 0; }
 
-:root[data-skin="dreamcore"] .composer {
-  --composer-surface: color-mix(in srgb, var(--theme-panel) 78%, var(--theme-canvas));
-  width: 100%;
-  padding: 15px 17px 13px;
-  border: 1px solid var(--dreamcore-hairline);
-  border-radius: 0;
-  background: var(--composer-surface);
-  box-shadow: none;
-  font-family: var(--font-code);
-  transition: border-color 120ms ease;
-}
-:root[data-skin="dreamcore"] .composer:focus-within {
-  border-color: var(--theme-text-soft);
-  box-shadow: none;
-}
-:root[data-skin="dreamcore"] .composer[data-session-drop="true"] {
-  border-color: var(--theme-accent);
-  box-shadow: none;
-}
+:root[data-skin="dreamcore"] .composer { --composer-surface: var(--theme-canvas); font-family: var(--font-code); }
+:root[data-skin="dreamcore"] .composer-surface { border-color: var(--dreamcore-hairline); border-inline: 0; border-radius: 0; }
+:root[data-skin="dreamcore"] .composer-surface:focus-within { border-color: var(--theme-text-soft); }
+:root[data-skin="dreamcore"] .composer[data-session-drop="true"] .composer-surface { border-color: var(--theme-accent); }
 :root[data-skin="dreamcore"] .composer textarea {
   font-family: var(--font-code);
   font-size: 13px;
@@ -315,7 +300,6 @@
 :root[data-skin="dreamcore"][data-platform="darwin"][data-compact-mode="true"] .sidebar { padding-top: 40px; }
 :root[data-skin="dreamcore"][data-platform="darwin"][data-compact-mode="true"] .window-drag-region { left: 76px; }
 :root[data-skin="dreamcore"][data-compact-mode="true"] .brand-row { margin-bottom: 4px; }
-:root[data-skin="dreamcore"][data-compact-mode="true"] .composer { padding: 8px 10px; }
 :root[data-skin="dreamcore"][data-compact-mode="true"] .composer textarea { font-size: 12px; }
 :root[data-skin="dreamcore"][data-compact-mode="true"] .inspector-secondary-tabs { flex-basis: 28px; }
 :root[data-skin="dreamcore"][data-compact-mode="true"] .inspector-secondary-trigger { height: 27px; }
@@ -324,7 +308,7 @@
 :root[data-skin="dreamcore"][data-performance-mode="true"] .workspace {
   background: var(--theme-canvas);
 }
-:root[data-skin="dreamcore"][data-performance-mode="true"] .composer,
+:root[data-skin="dreamcore"][data-performance-mode="true"] .composer-surface,
 :root[data-skin="dreamcore"][data-performance-mode="true"] .settings-dialog,
 :root[data-skin="dreamcore"][data-performance-mode="true"] .command-palette,
 :root[data-skin="dreamcore"][data-performance-mode="true"] .automation-editor {

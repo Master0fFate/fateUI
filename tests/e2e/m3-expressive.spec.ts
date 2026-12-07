@@ -28,7 +28,7 @@ async function paletteCompliance(page: Page, theme: ThemeDefinition) {
       send: style('.send-button').backgroundColor, onSend: style('.send-button').color,
       text: style('.composer textarea').color,
       font: root.dataset.interfaceFont, codeFont: root.dataset.codeFont, compact: root.dataset.compactMode, reduceMotion: root.dataset.reduceMotion,
-      composerRadius: style('.composer').borderRadius,
+      composerRadius: style('.composer-surface').borderRadius,
     };
   })).toEqual({ skin: 'm3-expressive', theme: theme.id, tone: theme.tone, panel: rgb(theme.colors.panel), canvas: rgb(theme.colors.canvas), primary: rgb(theme.colors.accent), onPrimary: rgb(theme.colors.onAccent), send: rgb(theme.colors.accent), onSend: rgb(theme.colors.onAccent), text: rgb(theme.colors.text), font: 'roboto-flex', codeFont: 'jetbrains-mono', compact: 'false', reduceMotion: 'false', composerRadius: '36px' });
 }
@@ -70,9 +70,9 @@ async function geometry(page: Page, chromeRadius: string) {
           && root.scrollHeight <= root.clientHeight + 1;
       })(),
       circles: (() => {
-        const buttons = [...document.querySelectorAll<HTMLElement>('.composer-toolbar .composer-icon-action, .composer-toolbar .composer-tools-toggle, .composer-toolbar .permission-toggle, .composer-toolbar .voice-button')].filter((button) => button.getBoundingClientRect().width > 0);
+        const buttons = [...document.querySelectorAll<HTMLElement>('.composer-entry-row :is(.composer-tools-toggle, .voice-button)')].filter((button) => button.getBoundingClientRect().width > 0);
         const icons = buttons.map((button) => button.getBoundingClientRect());
-        return buttons.every((button) => getComputedStyle(button).borderRadius === '50%') && icons.length >= 3 && icons.every((rect) => Math.abs(rect.width - rect.height) < 0.5 && Math.abs(rect.width - icons[0]!.width) < 0.5);
+        return buttons.every((button) => getComputedStyle(button).borderRadius === '50%') && icons.length >= 1 && icons.every((rect) => Math.abs(rect.width - rect.height) < 0.5 && Math.abs(rect.width - icons[0]!.width) < 0.5);
       })(),
       toolbarFits: (() => {
         const toolbar = document.querySelector<HTMLElement>('.composer-toolbar')!;
@@ -105,7 +105,7 @@ async function geometry(page: Page, chromeRadius: string) {
           && title.scrollWidth <= title.clientWidth + 1;
       })(),
       sendFits: send.right <= composer.right && send.bottom <= composer.bottom,
-      radius: getComputedStyle(document.querySelector('.composer')!).borderRadius,
+      radius: getComputedStyle(document.querySelector('.composer-surface')!).borderRadius,
       chromeRadius: getComputedStyle(document.querySelector('.window-control')!).borderRadius,
     };
   })).toMatchObject({ overflow: false, joinedShell: true, platformFits: true, circles: true, toolbarFits: true, composerFits: true, insetAligned: true, closedMusicClear: true, headerFits: true, tabsFit: true, searchFits: true, sessionInset: true, sendFits: true, chromeRadius });
@@ -348,7 +348,7 @@ test('M3 Expressive independent preview, save, compact layout and restart', asyn
     await settings.getByRole('button', { name: 'Save changes' }).click();
     await settings.getByRole('button', { name: 'Close settings' }).click();
     await geometry(page, chromeRadius);
-    await expect(page.locator('.composer')).toHaveCSS('border-radius', '36px');
+    await expect(page.locator('.composer-surface')).toHaveCSS('border-radius', '36px');
     await page.locator('.inspector-primary-trigger').filter({ hasText: 'Run' }).click();
     await page.getByRole('tab', { name: /^Subagent sessions/u }).click();
     const inspectorContentBeforeMusic = await page.locator('.tab-content[data-state="active"]').boundingBox();
@@ -441,7 +441,7 @@ test('M3 Expressive independent preview, save, compact layout and restart', asyn
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1100, 760));
     await expect(page.locator('html')).toHaveAttribute('data-compact-mode', 'true');
     await geometry(page, chromeRadius);
-    await expect(page.locator('.composer')).toHaveCSS('border-radius', '28px');
+    await expect(page.locator('.composer-surface')).toHaveCSS('border-radius', '28px');
     await dockGeometry(page);
     await agentIconGeometry(page);
     await stableSidebarSearch(page, 'search-compact');

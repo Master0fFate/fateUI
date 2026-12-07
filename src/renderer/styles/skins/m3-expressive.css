@@ -49,10 +49,10 @@
 :root[data-skin="m3-expressive"] .sidebar-toolbar-action > button { width: 40px; height: 40px; border-radius: 50%; }
 /* Icon-only controls share a layout contract: UA button padding must not
    displace or squeeze SVGs when compact mode reduces the circular surface. */
-:root[data-skin="m3-expressive"] :is(.sidebar-toolbar-action > button, .icon-button, .composer .send-button, .composer-toolbar button:is(.composer-icon-action, .composer-tools-toggle, .permission-toggle, .voice-button, .learning-indicator), .music-controls button, .music-dock-toggle, .browser-toolbar button, .browser-tab-close, .browser-new-tab) {
+:root[data-skin="m3-expressive"] :is(.sidebar-toolbar-action > button, .icon-button, .composer .send-button, .composer-entry-row button:is(.composer-tools-toggle, .voice-button), .music-controls button, .music-dock-toggle, .browser-toolbar button, .browser-tab-close, .browser-new-tab) {
   display: grid; place-items: center; box-sizing: border-box; padding: 0; line-height: 0;
 }
-:root[data-skin="m3-expressive"] :is(.sidebar-toolbar-action > button, .icon-button, .composer .send-button, .composer-toolbar button:is(.composer-icon-action, .composer-tools-toggle, .permission-toggle, .voice-button, .learning-indicator), .music-controls button, .music-dock-toggle, .browser-toolbar button, .browser-tab-close, .browser-new-tab) > svg {
+:root[data-skin="m3-expressive"] :is(.sidebar-toolbar-action > button, .icon-button, .composer .send-button, .composer-entry-row button:is(.composer-tools-toggle, .voice-button), .music-controls button, .music-dock-toggle, .browser-toolbar button, .browser-tab-close, .browser-new-tab) > svg {
   display: block; flex: none; margin: 0;
 }
 :root[data-skin="m3-expressive"] .music-controls .music-play svg { transform: none; }
@@ -99,27 +99,20 @@
 :root[data-skin="m3-expressive"] .inspector-secondary-trigger { height: 34px; padding-inline: 5px; gap: 5px; border-radius: 18px; font-size: 11px; }
 :root[data-skin="m3-expressive"] .inspector-secondary-trigger[data-state="active"] { background: var(--theme-accent-soft); color: var(--theme-text); }
 :root[data-skin="m3-expressive"] .welcome--conversation .composer-wrap { bottom: 24px; width: min(calc(100% - 64px), 800px); }
-:root[data-skin="m3-expressive"] .composer {
-  --composer-surface: var(--theme-panel);
-  border: 1px solid color-mix(in srgb, var(--theme-accent) 48%, var(--theme-border)); border-radius: 36px;
-  padding: 18px 20px 12px; background: var(--composer-surface); box-shadow: 0 8px 24px color-mix(in srgb, var(--theme-shadow) 22%, transparent);
-}
-:root[data-skin="m3-expressive"] .composer:focus-within { border-color: var(--theme-accent); box-shadow: none; }
+:root[data-skin="m3-expressive"] .composer { --composer-surface: var(--theme-panel); }
+:root[data-skin="m3-expressive"] .composer-surface { border-color: color-mix(in srgb, var(--theme-accent) 48%, var(--theme-border)); border-radius: 36px; }
+:root[data-skin="m3-expressive"] .composer-surface:focus-within { border-color: var(--theme-accent); }
 :root[data-skin="m3-expressive"] .composer textarea { font-size: 14px; }
 :root[data-skin="m3-expressive"] .composer-rails { --surface-surface-radius: 16px; --surface-control-radius: 12px; }
 :root[data-skin="m3-expressive"] .composer .send-button { flex: none; width: 48px; height: 48px; border-radius: 50%; }
 :root[data-skin="m3-expressive"] .composer .send-button svg { width: 22px; height: 22px; }
-:root[data-skin="m3-expressive"] .composer-toolbar button.model-pill { min-height: 36px; padding: 7px 10px; border-radius: 24px; background: var(--theme-raised); }
-:root[data-skin="m3-expressive"] .composer-toolbar button.model-pill:hover { background: var(--theme-raised-hover); }
 :root[data-skin="m3-expressive"] .effort-slider-track, :root[data-skin="m3-expressive"] .effort-slider-fill { inset: 5px 0; clip-path: polygon(0 calc(50% - 2px), 100% 0, 100% 100%, 0 calc(50% + 2px)); border-radius: 8px; }
 :root[data-skin="m3-expressive"] .effort-slider-thumb { width: calc(5px + var(--heat) * 2px); height: calc(18px + var(--heat) * 6px); border: 0; border-radius: 4px; background: var(--theme-accent); box-shadow: 0 0 0 4px var(--theme-raised), 0 0 calc(var(--heat) * 18px) color-mix(in srgb, var(--theme-accent) 80%, transparent); }
 :root[data-skin="m3-expressive"] .effort-slider:hover .effort-slider-thumb, :root[data-skin="m3-expressive"] .effort-slider:focus-visible .effort-slider-thumb { transform: translate(-50%, -50%) scaleX(1.4); }
 :root[data-skin="m3-expressive"] .effort-slider-value { font-weight: 600; letter-spacing: .02em; text-transform: none; }
 :root[data-skin="m3-expressive"] .model-setting-toggle { border-radius: 50%; }
 :root[data-skin="m3-expressive"] .hyp3rc0d3-toggle { padding-inline-start: 10px; font-size: 10px; }
-:root[data-skin="m3-expressive"] .composer-toolbar :is(.composer-project-button, .composer-branch) { min-height: 34px; padding-inline: 12px; border-radius: 24px; background: var(--theme-raised); }
-:root[data-skin="m3-expressive"] .composer-toolbar button:is(.composer-icon-action, .composer-tools-toggle, .permission-toggle, .voice-button, .learning-indicator) { display: grid; box-sizing: border-box; flex: 0 0 var(--m3-action-size); width: var(--m3-action-size); min-width: var(--m3-action-size); height: var(--m3-action-size); min-height: var(--m3-action-size); place-items: center; border-radius: 50%; background: var(--theme-raised); padding: 0; }
-:root[data-skin="m3-expressive"] .composer-toolbar .tooltip-trigger:has(> :is(.composer-icon-action, .composer-tools-toggle, .permission-toggle, .voice-button, .learning-indicator)) { flex: 0 0 var(--m3-action-size); min-width: var(--m3-action-size); }
+:root[data-skin="m3-expressive"] .composer-entry-row button:is(.composer-tools-toggle, .voice-button) { display: grid; width: var(--m3-action-size); min-width: var(--m3-action-size); height: var(--m3-action-size); place-items: center; border-radius: 50%; padding: 0; }
 :root[data-skin="m3-expressive"] :is(.tool-card, .queued-message, .goalmax-task-strip, .goalmax-rail, .subagent-chat-preview, .browser-annotation-editor) { border-radius: 16px; box-shadow: none; }
 :root[data-skin="m3-expressive"] .subagent-empty { margin: 0 10px 12px; border-radius: 24px; background: var(--theme-raised); }
 :root[data-skin="m3-expressive"] .subagent-empty strong { font-size: 14px; }
@@ -208,7 +201,7 @@
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .workspace-status-row { top: 64px; }
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .session-controls .icon-button { width: 30px; height: 30px; flex-basis: 30px; border-radius: 12px; }
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .session-controls .icon-button > svg { width: 18px; height: 18px; }
-:root[data-skin="m3-expressive"][data-compact-mode="true"] .composer { padding: 12px; border-radius: 28px; }
+:root[data-skin="m3-expressive"][data-compact-mode="true"] .composer-surface { border-radius: 28px; }
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .composer .send-button { width: 36px; height: 36px; }
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .inspector-primary-nav { height: 36px; margin-inline: 6px; }
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .inspector-secondary-tabs { flex-basis: 32px; margin-bottom: 4px; }
@@ -222,9 +215,7 @@
   :root[data-skin="m3-expressive"] .session-controls .icon-button { width: 30px; height: 30px; flex-basis: 30px; border-radius: 12px; }
   :root[data-skin="m3-expressive"] .session-controls .icon-button > svg { width: 18px; height: 18px; }
   :root[data-skin="m3-expressive"] .welcome--conversation .composer-wrap { width: calc(100% - 24px); bottom: 14px; }
-  :root[data-skin="m3-expressive"] .composer { padding: 12px; }
   :root[data-skin="m3-expressive"] .composer .send-button { width: 36px; height: 36px; }
-  :root[data-skin="m3-expressive"] .composer-toolbar button.model-pill { padding-inline: 7px; }
 }
 @container m3-music (max-width: 280px) {
   :root[data-skin="m3-expressive"] .music-controls { grid-template-columns: 50px minmax(0, 1fr) 76px; gap: 4px; }

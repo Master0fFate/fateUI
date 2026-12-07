@@ -5,7 +5,7 @@
 :root[data-skin-pack] .welcome--conversation .composer-wrap {
   width: min(calc(100% - 2 * var(--pack-content-padding)), var(--skin-content-width, var(--dreamcore-thread-width, 820px)));
 }
-:root[data-skin-pack] :is(.composer, .custom-select-trigger, .settings-inline-action) { border-radius: var(--skin-control-radius, 0px); }
+:root[data-skin-pack] :is(.composer-surface, .custom-select-trigger, .settings-inline-action) { border-radius: var(--skin-control-radius, 0px); }
 :root[data-skin-pack] :is(.workspace-header, .inspector-primary-nav, .inspector-secondary-tabs) { border-bottom-color: var(--skin-rule-color, var(--theme-border)); }
 :root[data-skin-pack] .app-shell > .resize-handle::after { background: var(--skin-rule-color, var(--theme-border)); }
 
