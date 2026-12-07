@@ -3,8 +3,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { readClientCredentialReference } from '../../server/auth/AuthStore';
 import { connectionProfileSchema, type ConnectionProfile } from '../../shared/contracts/connections';
-import { saveSshProfileSchema } from '../../shared/contracts/connectionEditor';
-import type { ConnectionProfileStore } from './ConnectionProfileStore';
+import { savePrivateHttpsProfileSchema, saveSshProfileSchema, type SavePrivateHttpsProfile } from '../../shared/contracts/connectionEditor';
+import { publicConnectionProfile, type ConnectionProfileStore } from './ConnectionProfileStore';
 
 interface CredentialIdentity {
   readonly dev: number; readonly ino: number; readonly size: number;
@@ -28,7 +28,8 @@ async function credentialIdentity(file: string): Promise<CredentialIdentity> {
 export class ConnectionProfileEditor {
   private readonly choices = new Map<string, { path: string; identity: CredentialIdentity; owner: number; live: () => boolean; expiresAt: number }>();
   constructor(private readonly store: ConnectionProfileStore, private readonly storeFile: string,
-    private readonly choose: (owner: number) => Promise<string | null>) {}
+    private readonly choose: (owner: number) => Promise<string | null>,
+    private readonly confirmHttps?: (owner: number, pins: Pick<SavePrivateHttpsProfile, 'hostId' | 'baseUrl' | 'workspacePins'>) => Promise<boolean>) {}
   async pick(owner: number, live: () => boolean): Promise<{ selectionId: string } | null> {
     if (!live()) throw new Error('The initiating document changed.');
     const file = await this.choose(owner);
@@ -56,7 +57,21 @@ export class ConnectionProfileEditor {
     await this.store.saveSsh(profile, this.storeFile, () => choice.live() && live(), replaceProfileId);
     return connectionProfileSchema.parse({ id: profile.id, label: profile.label, hostId: profile.hostId });
   }
+  async saveHttps(owner: number, live: () => boolean, input: unknown): Promise<ConnectionProfile | null> {
+    const value = savePrivateHttpsProfileSchema.parse(input), choice = this.choices.get(value.selectionId);
+    this.choices.delete(value.selectionId);
+    const current = () => Boolean(choice?.live() && live() && choice.expiresAt > Date.now());
+    if (!choice || choice.owner !== owner || !current() || !this.confirmHttps) throw new Error('Choose the client credential again.');
+    const { selectionId: _selection, replaceProfileId, ...pins } = value;
+    if (!await this.confirmHttps(owner, pins)) return null;
+    if (!current() || await fs.realpath(choice.path) !== choice.path
+      || !sameIdentity(choice.identity, await credentialIdentity(choice.path))) throw new Error('Choose the client credential again.');
+    const profile = { ...pins, id: randomUUID(), approved: true as const, transport: 'https' as const,
+      credentialRef: choice.path, credentialDigest: choice.identity.digest };
+    await this.store.saveHttps(profile, this.storeFile, current, replaceProfileId);
+    return publicConnectionProfile(profile);
+  }
   async delete(id: string, live: () => boolean): Promise<void> {
-    await this.store.deleteSsh(id, this.storeFile, live);
+    await this.store.delete(id, this.storeFile, live);
   }
 }

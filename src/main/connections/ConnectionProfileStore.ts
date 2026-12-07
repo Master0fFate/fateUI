@@ -1,26 +1,36 @@
+import { createHash } from 'node:crypto';
 import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { assertPrivateWindowsAcl } from '../../core/storage/WindowsPrivateAcl';
 import { readClientCredentialReference } from '../../server/auth/AuthStore';
 import { connectionProfileSchema, type ConnectionProfile } from '../../shared/contracts/connections';
-import { sshConnectionProfileSchema } from '../../shared/protocol/connectionProfiles';
+import { httpsConnectionProfileSchema, sshConnectionProfileSchema } from '../../shared/protocol/connectionProfiles';
 import { readPrivateConnectionJson, writePrivateConnectionJson } from './PrivateConnectionFile';
 import { OwnerLock } from '../../core/ownership/OwnerLock';
 
 const origin = z.string().refine((value) => /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/u.test(value)
   && Number(new URL(value).port) <= 65535, 'Use an explicit numeric loopback SSH tunnel.');
 const reference = z.string().refine((value) => path.isAbsolute(value) && path.normalize(value) === value);
-export const approvedConnectionProfileSchema = connectionProfileSchema.extend({ approved: z.literal(true),
+export const approvedConnectionProfileSchema = connectionProfileSchema.omit({ transport: true }).extend({ approved: z.literal(true),
   baseUrl: origin, credentialRef: reference }).strict();
+const approvedHttpsConnectionProfileSchema = httpsConnectionProfileSchema.extend({ credentialRef: reference });
+export type ApprovedHttpsConnectionProfile = z.infer<typeof approvedHttpsConnectionProfileSchema>;
 export const approvedSshConnectionProfileSchema = sshConnectionProfileSchema.extend({ credentialRef: reference }).strict();
 const storedSshConnectionProfileSchema = approvedSshConnectionProfileSchema.extend({ tlsFingerprint: approvedSshConnectionProfileSchema.shape.tlsFingerprint.optional() });
 export type ApprovedSshConnectionProfile = z.infer<typeof storedSshConnectionProfileSchema>;
-export type StoredConnectionProfile = ApprovedConnectionProfile | ApprovedSshConnectionProfile;
+export type StoredConnectionProfile = ApprovedConnectionProfile | ApprovedSshConnectionProfile | ApprovedHttpsConnectionProfile;
+export function isHttpsConnectionProfile(profile: StoredConnectionProfile): profile is ApprovedHttpsConnectionProfile {
+  return 'transport' in profile && profile.transport === 'https';
+}
+export function publicConnectionProfile(profile: StoredConnectionProfile): ConnectionProfile {
+  const { id, label, hostId } = profile;
+  return connectionProfileSchema.parse({ id, label, hostId, ...(isHttpsConnectionProfile(profile) ? { transport: 'https' } : {}) });
+}
 export function isSshConnectionProfile(profile: StoredConnectionProfile): profile is ApprovedSshConnectionProfile {
   return 'transport' in profile && profile.transport === 'ssh';
 }
-const storeSchema = z.object({ version: z.literal(1), profiles: z.array(z.union([approvedConnectionProfileSchema, storedSshConnectionProfileSchema])).max(16) }).strict()
+const storeSchema = z.object({ version: z.literal(1), profiles: z.array(z.union([approvedConnectionProfileSchema, storedSshConnectionProfileSchema, approvedHttpsConnectionProfileSchema])).max(16) }).strict()
   .refine(({ profiles }) => new Set(profiles.map((profile) => profile.id)).size === profiles.length);
 export type ApprovedConnectionProfile = z.infer<typeof approvedConnectionProfileSchema>;
 const unavailable = () => new Error('Approved desktop connection profiles are unavailable.');
@@ -61,10 +71,15 @@ export class ConnectionProfileStore {
     } catch { throw unavailable(); }
   }
   list(): readonly ConnectionProfile[] {
-    return this.profiles.map(({ id, label, hostId }) => connectionProfileSchema.parse({ id, label, hostId }));
+    return this.profiles.map(publicConnectionProfile);
   }
   saveSsh(input: unknown, file: string, live: () => boolean, replaceId?: string): Promise<void> {
-    const profile = approvedSshConnectionProfileSchema.parse(input);
+    return this.save(approvedSshConnectionProfileSchema.parse(input), file, live, replaceId);
+  }
+  saveHttps(input: unknown, file: string, live: () => boolean, replaceId?: string): Promise<void> {
+    return this.save(approvedHttpsConnectionProfileSchema.parse(input), file, live, replaceId);
+  }
+  private save(profile: StoredConnectionProfile, file: string, live: () => boolean, replaceId?: string): Promise<void> {
     const expected = replaceId ? this.resolve(replaceId) : undefined;
     return this.update(file, live, (profiles) => {
       if (!replaceId) return [...profiles, profile];
@@ -73,7 +88,7 @@ export class ConnectionProfileStore {
       return profiles.map((item, position) => position === index ? profile : item);
     });
   }
-  deleteSsh(id: string, file: string, live: () => boolean): Promise<void> {
+  delete(id: string, file: string, live: () => boolean): Promise<void> {
     const expected = this.resolve(id);
     return this.update(file, live, (profiles) => {
       const found = profiles.find((item) => item.id === id);
@@ -103,13 +118,15 @@ export class ConnectionProfileStore {
   resolve(id: string): StoredConnectionProfile {
     const found = this.profiles.find((profile) => profile.id === id);
     if (!found) throw new Error('Select an approved desktop connection profile.');
-    return { ...found };
+    return isHttpsConnectionProfile(found) ? approvedHttpsConnectionProfileSchema.parse(found) : { ...found };
   }
   async credential(id: string): Promise<string> {
     const profile = this.resolve(id);
     try {
+      if (isHttpsConnectionProfile(profile) && await fs.realpath(profile.credentialRef) !== profile.credentialRef) throw unavailable();
       const credential = await this.readCredential(profile.credentialRef);
-      if (!/^fc1_[A-Za-z0-9_-]{43}$/u.test(credential)) throw unavailable();
+      if (!/^fc1_[A-Za-z0-9_-]{43}$/u.test(credential)
+        || isHttpsConnectionProfile(profile) && createHash('sha256').update(credential).digest('hex') !== profile.credentialDigest) throw unavailable();
       return credential;
     } catch { throw new Error('The approved client credential is unavailable.'); }
   }

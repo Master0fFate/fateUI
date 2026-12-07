@@ -100,6 +100,8 @@ Use the supported interactive Pi login lifecycle. Provider status reports config
 
 Ctrl+C requests controlled host shutdown. Wait for real settlement before restarting or changing versions. For independent service ownership, review the [Linux user-service guide](remote-host-service.md). Installing/enabling a service and choosing logout/linger policy are explicit operator steps. The host cannot continue executing while asleep or powered off.
 
+For a host shared through private Tailscale Serve, see [Pair a desktop with a private HTTPS host](private-https-desktop.md).
+
 ## Desktop through SSH
 
 Provision a separate TLS port while the host is stopped, then start it:

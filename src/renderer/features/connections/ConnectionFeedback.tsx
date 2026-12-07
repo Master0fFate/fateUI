@@ -12,7 +12,7 @@ const messages: Record<DesktopConnectionState['message'], string> = {
   'ssh-unsupported-config': 'SSH config is unsupported. Use exact single-name Host entries without wildcards, global options, Include, or Match. The selected entry needs HostName; only User, Port, IdentityFile, UserKnownHostsFile, and IdentitiesOnly are also supported.',
   'ssh-host-verification-required': 'SSH host key is unknown or changed. Verify it with your SSH tools before retrying.',
   'ssh-service-verification-unavailable': 'This SSH profile has no trusted TLS fingerprint. Replace it with an SSH host profile using the verified fingerprint before connecting.',
-  'direct-profile-unavailable': 'This legacy direct profile cannot verify the host. Replace it with an SSH host profile using the verified TLS fingerprint before connecting.',
+  'direct-profile-unavailable': 'This legacy direct profile cannot verify the host. Add an approved private HTTPS or verified SSH profile before connecting.',
   'ssh-authentication-failed': 'SSH authentication failed. Check the approved SSH alias and key.',
   'ssh-port-collision': 'The local tunnel port is already in use. Choose a free port.',
   'ssh-stop-pending': 'The previous SSH tunnel has not stopped. Wait before opening another connection.',

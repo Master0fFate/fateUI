@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { uuidSchema } from './requestIds';
+import { tailscaleServeOriginSchema } from './tailscaleServe';
 
 export const sshAliasSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u);
 export const connectionPortSchema = z.number().int().min(1).max(65535);
@@ -16,6 +17,14 @@ export const sshConnectionProfileSchema = z.object({ id: uuidSchema, label, host
   workspaceGeneration: z.number().int().nonnegative().safe(),
 }).strict();
 export type SshConnectionProfile = z.infer<typeof sshConnectionProfileSchema>;
-export const remoteHandshakePinSchema = z.object({ hostId: uuidSchema, workspaceId: uuidSchema,
+export const workspacePinSchema = z.object({ workspaceId: uuidSchema,
   workspaceGeneration: z.number().int().nonnegative().safe() }).strict();
+export const workspacePinsSchema = z.array(workspacePinSchema).min(1).max(8)
+  .refine((pins) => new Set(pins.map((pin) => pin.workspaceId.toLowerCase())).size === pins.length);
+export const httpsConnectionProfileSchema = z.object({ id: uuidSchema, label, hostId: uuidSchema,
+  approved: z.literal(true), transport: z.literal('https'), baseUrl: tailscaleServeOriginSchema,
+  credentialRef: z.string().min(1).max(4096), credentialDigest: z.string().length(64).regex(/^[a-f0-9]{64}$/u),
+  workspacePins: workspacePinsSchema,
+}).strict();
+export const remoteHandshakePinSchema = workspacePinSchema.extend({ hostId: uuidSchema }).strict();
 export type RemoteHandshakePin = z.infer<typeof remoteHandshakePinSchema>;
