@@ -93,6 +93,13 @@ export function ExecutionHome() {
   const branchLabel = branch ?? (localFolder || remoteHeader && remoteGit ? 'No branch' : 'Branch unknown');
   const hostLabel = localGeneration !== null ? 'You' : hostState?.profile?.label ?? 'Choose device';
   const folderLabel = localFolder?.name ?? remoteFolder?.label ?? 'Choose folder';
+  const executionTarget = {
+    hostLabel, folderLabel, folderTitle: localFolder?.path, branchLabel, modelLabel, effortLabel,
+    accessLabel: permission ? permissionLabels[permission] : 'Access unknown',
+    accessTitle: localGeneration !== null ? 'Default access for new local chats; host limits still apply' : 'Access reported by the host',
+  };
+  const [pickerTarget, setPickerTarget] = useState<typeof executionTarget | null>(null);
+  const visibleTarget = picker && pickerTarget ? pickerTarget : executionTarget;
 
   const chooseLocalFolder = async (path?: string) => {
     if (localGeneration === null || !desktop?.inspectHomeFolder || choosingRef.current || store.getState().attempt) return;
@@ -280,20 +287,24 @@ export function ExecutionHome() {
         </div>
       </form>
       <div className="execution-rail" aria-label="Execution target">
-        <WorkInPicker label={hostLabel} folderLabel={folderLabel} {...(localFolder ? { folderTitle: localFolder.path } : {})} local={localGeneration !== null}
+        <WorkInPicker label={visibleTarget.hostLabel} folderLabel={visibleTarget.folderLabel} {...(visibleTarget.folderTitle ? { folderTitle: visibleTarget.folderTitle } : {})}
           disabled={!host || Boolean(choosing || attempt?.status === 'sending')} busy={Boolean(host?.busy)} devices={devices} projects={folders}
-          step={picker} onStepChange={(next) => store.setState({ picker: next })}
+          step={picker} onStepChange={(next) => {
+            if (!next) setPickerTarget(null);
+            else if (!picker) setPickerTarget(executionTarget);
+            store.setState({ picker: next });
+          }}
           {...(hint ? { hint } : {})} {...(canBrowseLocal ? { browse: () => void chooseLocalFolder() } : {})}
           actions={browsingActiveDevice && offline ? <button type="button" className="work-in-inline" onClick={() => host?.connect()}>Connect device</button> : null} />
         <div className="execution-context">
-          <span className="execution-chip" title={`Branch: ${branchLabel}`}><GitBranch size={15} aria-hidden="true" /><MiddleEllipsis value={branchLabel} /></span>
-          <span className="execution-chip execution-access" title={localGeneration !== null ? 'Default access for new local chats; host limits still apply' : 'Access reported by the host'}>
-            <Shield size={15} aria-hidden="true" /><span>{permission ? permissionLabels[permission] : 'Access unknown'}</span>
+          <span className="execution-chip" title={`Branch: ${visibleTarget.branchLabel}`}><GitBranch size={15} aria-hidden="true" /><MiddleEllipsis value={visibleTarget.branchLabel} /></span>
+          <span className="execution-chip execution-access" title={visibleTarget.accessTitle}>
+            <Shield size={15} aria-hidden="true" /><span>{visibleTarget.accessLabel}</span>
           </span>
         </div>
-        {modelLabel && <div className="execution-model" title={`Default model: ${modelLabel}${effortLabel ? ` · Reasoning: ${effortLabel}` : ''}`}>
-          <MiddleEllipsis value={modelLabel} />
-          {effortLabel && <span className="execution-effort">{effortLabel}</span>}
+        {visibleTarget.modelLabel && <div className="execution-model" title={`Default model: ${visibleTarget.modelLabel}${visibleTarget.effortLabel ? ` · Reasoning: ${visibleTarget.effortLabel}` : ''}`}>
+          <MiddleEllipsis value={visibleTarget.modelLabel} />
+          {visibleTarget.effortLabel && <span className="execution-effort">{visibleTarget.effortLabel}</span>}
         </div>}
       </div>
       <div className="execution-notice" role={error || attempt?.status === 'unconfirmed' ? 'alert' : 'status'}>{status}
