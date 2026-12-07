@@ -505,7 +505,10 @@ function DesktopInitializer() {
       const failed = (title: string, error: unknown, fallback: string) => ui.showToast({
         kind: 'error', title, message: appCommandErrorMessage(error, fallback),
       });
-      if (command === 'open-project') {
+      if (command === 'project-opened-from-launch') {
+        home?.getState().openSession();
+      }
+      else if (command === 'open-project') {
         const navigation = home?.getState().navigation;
         if (!getDesktopApiOptional()) { unavailable('Project picker unavailable', 'Select a registered workspace on this host.'); return; }
         void getDesktopApi().selectProject().then((state) => {

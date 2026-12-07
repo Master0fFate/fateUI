@@ -34,6 +34,7 @@ import path from 'node:path';
 import {
   abortResultSchema,
   appInfoSchema,
+  appCommandSchema,
   appSettingsSchema,
   desktopAbortInputSchema,
   compactInputSchema,
@@ -2078,9 +2079,15 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
 
   const openRecoveredProjectPath = (projectPath: string, owner?: BrowserWindow) => {
     const open = async () => {
-      await openProjectPath(projectPath, owner);
+      const opened = await openProjectPath(projectPath, owner);
       await applyPendingRecovery(runtime, recovery);
-      return runtime.getState();
+      const current = runtime.getState();
+      const target = await canonicalizeProjectPath(projectPath).catch(() => null);
+      if (target && opened.project?.path === target && current.project?.path === target && owner && !owner.isDestroyed()
+        && isTrustedRendererUrl(owner.webContents.getURL(), rendererPolicy)) {
+        owner.webContents.send(ipcChannels.appCommand, appCommandSchema.parse('project-opened-from-launch'));
+      }
+      return current;
     };
     return connections ? connections.local(open) : open();
   };

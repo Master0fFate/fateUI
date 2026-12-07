@@ -1614,7 +1614,7 @@ export const diagnosticsSchema = z.object({
 });
 export const logEntrySchema = z.object({ timestamp: z.string().datetime(), level: z.enum(['info', 'warn', 'error']), scope: z.string(), message: z.string() });
 export const logListSchema = z.array(logEntrySchema).max(500);
-export const appCommandSchema = z.enum(['open-project', 'new-session', 'focus-composer', 'focus-address', 'stop-generation', 'toggle-sidebar', 'toggle-inspector', 'toggle-browser', 'open-settings', 'open-terminal', 'open-palette', 'export-session']);
+export const appCommandSchema = z.enum(['open-project', 'project-opened-from-launch', 'new-session', 'focus-composer', 'focus-address', 'stop-generation', 'toggle-sidebar', 'toggle-inspector', 'toggle-browser', 'open-settings', 'open-terminal', 'open-palette', 'export-session']);
 export const sessionExportResultSchema = z.object({
   saved: z.boolean(),
   path: z.string().min(1).max(32_768).optional(),

@@ -10,9 +10,9 @@ export const executionHomeChannels = {
 } as const;
 
 export const inspectHomeFolderInputSchema = z.object({ path: folderPath.optional() }).strict();
-export const homeFolderSchema = z.object({ path: folderPath, name: z.string().min(1), branch, selectionId: z.uuid() }).strict();
+export const homeFolderSchema = z.object({ path: folderPath, name: z.string().min(1), branch, selectionId: z.string().uuid() }).strict();
 export const inspectHomeFolderResultSchema = homeFolderSchema.nullable();
-export const startHomeChatInputSchema = z.object({ generation, projectPath: folderPath, branch, selectionId: z.uuid(),
+export const startHomeChatInputSchema = z.object({ generation, projectPath: folderPath, branch, selectionId: z.string().uuid(),
   text: z.string().min(1).max(200_000).refine((value) => value.trim().length > 0) }).strict();
 export const startHomeChatResultSchema = z.object({ status: z.enum(['accepted', 'not-started', 'unconfirmed']),
   sessionId: z.string().min(1).optional(), message: z.string().optional() }).strict();
