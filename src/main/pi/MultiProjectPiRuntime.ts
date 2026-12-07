@@ -157,6 +157,7 @@ export class MultiProjectPiRuntime {
   private taskSink: (event: TaskEvent) => void = noopTaskSink;
   private sharedModelRuntime: Promise<Awaited<ReturnType<PiSdkAdapter['createModelRuntime']>>> | null = null;
   private readonly requestedDefaultsByPath = new Map<string, SessionDefaults>();
+  private readonly homeStartupByPath = new Map<string, () => void>();
   /** In-flight startup paths; never mistake one concurrent workspace for another. */
   private readonly pendingOpenPaths = new Set<string>();
   private focusRevision = 0;
@@ -185,6 +186,8 @@ export class MultiProjectPiRuntime {
     this.manager = new MultiProjectRuntimeManager<PiRuntimeService>(
       {
         createRuntime: async (project) => {
+          const assertHomeStartup = this.homeStartupByPath.get(project.path);
+          assertHomeStartup?.();
           // The legacy desktop open/focus route and the scoped registry converge
           // here. Ownership is acquired before a writable Pi service is opened.
           const checkout = project.trusted ? await this.checkoutOwnership?.checkout(project.path) : undefined;
@@ -212,7 +215,9 @@ export class MultiProjectPiRuntime {
           this.pendingOpenPaths.add(project.path);
           this.wireService(project.path, service);
           try {
-            await service.openProject(project, this.requestedDefaultsByPath.get(project.path) ?? await this.deps.defaults());
+            const defaults = this.requestedDefaultsByPath.get(project.path) ?? await this.deps.defaults();
+            assertHomeStartup?.();
+            await service.openProject(project, defaults, assertHomeStartup);
             if (this.stopping) service.beginHostShutdown();
             return service;
           } catch (error) {
@@ -314,8 +319,9 @@ export class MultiProjectPiRuntime {
    * intentionally ignored — defaults come from settings via `deps.defaults()`,
    * the same source the caller used, so behavior is identical.
    */
-  async openProject(project: ProjectState, defaults?: SessionDefaults): Promise<RuntimeState> {
+  async openProject(project: ProjectState, defaults?: SessionDefaults, assertHomeStartup?: () => void): Promise<RuntimeState> {
     if (this.stopping) throw new Error('The core is shutting down; project admission is closed.');
+    assertHomeStartup?.();
     // Fast path: if this folder already has a live runtime, re-focus it
     // directly and return its current state. This skips the boot-service
     // "empty preview" flash and the disk-session reload, so switching back to
@@ -325,6 +331,7 @@ export class MultiProjectPiRuntime {
       return this.getFocused().getState();
     }
     if (defaults) this.requestedDefaultsByPath.set(project.path, defaults);
+    if (assertHomeStartup) this.homeStartupByPath.set(project.path, assertHomeStartup);
     // Focus a lightweight preview immediately. This removes the long blank
     // interval while Pi loads extensions, tools, and model providers.
     this.manager.focusPreview(project);
@@ -335,6 +342,7 @@ export class MultiProjectPiRuntime {
       return state;
     } finally {
       this.requestedDefaultsByPath.delete(project.path);
+      if (this.homeStartupByPath.get(project.path) === assertHomeStartup) this.homeStartupByPath.delete(project.path);
       const sessions = await preview;
       if (this.manager.focusedProjectPath === project.path && this.getFocused() === this.bootService) {
         this.bootService.setProjectPreview(project, sessions, true);
@@ -679,7 +687,7 @@ export class MultiProjectPiRuntime {
     return new Proxy({} as PiRuntimeService, {
       get(_target, prop: string | symbol) {
         switch (prop) {
-          case 'openProject': return (project: ProjectState, defaults?: SessionDefaults) => self.openProject(project, defaults);
+          case 'openProject': return (project: ProjectState, defaults?: SessionDefaults, assertHomeStartup?: () => void) => self.openProject(project, defaults, assertHomeStartup);
           case 'focusProject': return (project: ProjectState) => self.focusProject(project);
           case 'closeProject': return () => self.closeProject();
           case 'closeProjectPath': return (projectPath: string) => self.closeProjectPath(projectPath);

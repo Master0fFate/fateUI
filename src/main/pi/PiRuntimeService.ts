@@ -21,7 +21,7 @@ import { GitService } from '../git/GitService';
 import { FilesystemService } from '../files/FilesystemService';
 import { linkSync, lstatSync, promises as fs, realpathSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
-import { clampThinkingLevel, getSupportedThinkingLevels, type Api, type Model } from '@earendil-works/pi-ai';
+import { clampThinkingLevel, getSupportedThinkingLevels, lazyStream, type Api, type Model } from '@earendil-works/pi-ai';
 import type { HomeChatChoices, HomeChatOptions } from '../../shared/contracts/executionHome';
 import {
   type AgentSession,
@@ -189,7 +189,7 @@ export interface PiSdkAdapter {
   supportsDirectSessionRuntime?: boolean;
   createModelRuntime: () => Promise<ModelRuntime>;
   createHomeCatalogRuntime?: (signal: AbortSignal) => Promise<ModelRuntime>;
-  createRuntime: (cwd: string, modelRuntime: ModelRuntime, projectTrusted?: boolean, customTools?: ToolDefinition[], getImageGenerationSettings?: ImageGenerationSettingsResolver, attestationSink?: AttestationSink, sessionPath?: string, initialModel?: { model: Model<Api>; thinkingLevel: ThinkingLevel }) => Promise<AgentSessionRuntime>;
+  createRuntime: (cwd: string, modelRuntime: ModelRuntime, projectTrusted?: boolean, customTools?: ToolDefinition[], getImageGenerationSettings?: ImageGenerationSettingsResolver, attestationSink?: AttestationSink, sessionPath?: string, initialModel?: { model: Model<Api>; thinkingLevel: ThinkingLevel }, assertHomeStartup?: () => void) => Promise<AgentSessionRuntime>;
 }
 
 /** Optional shared model-runtime provider used by the multi-project owner. */
@@ -795,9 +795,12 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
   supportsDirectSessionRuntime: true,
   createModelRuntime: () => createDefaultModelRuntime(paths),
   createHomeCatalogRuntime: (signal) => createHomeCatalogRuntime(paths?.dataRoot, signal),
-  async createRuntime(cwd, modelRuntime, projectTrusted, customTools = [], getImageGenerationSettings, attestationSink, sessionPath, initialModel) {
+  async createRuntime(cwd, modelRuntime, projectTrusted, customTools = [], getImageGenerationSettings, attestationSink, sessionPath, initialModel, assertHomeStartup) {
     const agentDir = paths?.piAgentDir ?? getAgentDir();
     const factory: CreateAgentSessionRuntimeFactory = async ({ cwd: effectiveCwd, sessionManager, sessionStartEvent }) => {
+      const assertStartup = assertHomeStartup;
+      assertHomeStartup = undefined;
+      assertStartup?.();
       const homeDefaults = initialModel;
       initialModel = undefined;
       const initialPath = homeDefaults ? sessionManager.getSessionFile() : undefined;
@@ -833,6 +836,7 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
       const toolAccess: RootToolAccess = { fullAccess: false, permissionLevel: 'read-only' };
       const fate = await loadFateSessionExtensions({ dataRoot: paths?.dataRoot, projectRoot: effectiveCwd, resolvePermissionLevel: () => toolAccess.permissionLevel, dailyBudgetUsd: options.dailyBudgetUsd });
       const codemode = options.codemode?.() === true;
+      assertStartup?.();
       const services = await createAgentSessionServices({
         cwd: effectiveCwd,
         agentDir,
@@ -881,6 +885,7 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
       const selectedModel = modelChoice ? modelRuntime.getModel(modelChoice.provider, modelChoice.id) : undefined;
       const selectedThinking = preset ? agentDefaultsSchema.shape.thinkingLevel.parse(savedContext?.thinkingLevel ?? preset.defaults.thinkingLevel) : undefined;
       if (preset && (!selectedModel || !(await modelRuntime.getAvailable()).some((model) => model.provider === selectedModel.provider && model.id === selectedModel.id))) throw new Error('Saved Agent model is unavailable or unauthenticated; no fallback was used.');
+      assertStartup?.();
       const created = await createAgentSessionFromServices({
         services,
         sessionManager,
@@ -894,6 +899,7 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
         excludeTools: ['powershell'],
         ...(sessionStartEvent ? { sessionStartEvent } : {}),
       });
+      if (assertStartup) homeStartupGuards.set(created.session, assertStartup);
       if (stagedPath && finalPath) homeTranscripts.set(created.session, {
         stagedPath,
         publish: () => {
@@ -936,6 +942,7 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
 });
 const realPiSdkAdapter: PiSdkAdapter = createPiSdkAdapter();
 const homeTranscripts = new WeakMap<AgentSession, { stagedPath: string; publish(): void }>();
+const homeStartupGuards = new WeakMap<AgentSession, () => void>();
 
 const MAX_CONTRACT_CONTEXT_WINDOW = 2_147_483_647;
 
@@ -2296,7 +2303,8 @@ export class PiRuntimeService {
     return this.emitState();
   }
 
-  async openProject(project: ProjectState, defaults?: SessionDefaults): Promise<RuntimeState> {
+  async openProject(project: ProjectState, defaults?: SessionDefaults, assertHomeStartup?: () => void): Promise<RuntimeState> {
+    assertHomeStartup?.();
     this.clearBrowserRoot();
     const generation = ++this.initialization;
     this.replacementGeneration += 1;
@@ -2355,7 +2363,11 @@ export class PiRuntimeService {
       void defaults?.agentTeamMode;
       const attestationHandle = this.recordAttestation ? { slot: null as RuntimeSlot | null } : undefined;
       const rootSink = attestationHandle ? this.rootAttestationSinkFor(attestationHandle) : undefined;
-      const runtime = await this.adapter.createRuntime(project.path, modelRuntime, project.trusted, this.orchestrationTools(modelRuntime), this.getImageGenerationSettings, ...(rootSink ? [rootSink] : []));
+      assertHomeStartup?.();
+      const opening = [project.path, modelRuntime, project.trusted, this.orchestrationTools(modelRuntime), this.getImageGenerationSettings] as const;
+      const runtime = assertHomeStartup
+        ? await this.adapter.createRuntime(...opening, rootSink, undefined, undefined, assertHomeStartup)
+        : await this.adapter.createRuntime(...opening, ...(rootSink ? [rootSink] : []));
       if (generation !== this.initialization) {
         await runtime.dispose();
         return this.getState();
@@ -4273,7 +4285,7 @@ export class PiRuntimeService {
       const model = await this.homeChatModel(choices);
       await local.verify();
       assertProject();
-      const created = await this.openAdditionalSlot(undefined, undefined, undefined, undefined, false, { model, thinkingLevel: choices.thinkingLevel });
+      const created = await this.openAdditionalSlot(undefined, undefined, undefined, undefined, false, { model, thinkingLevel: choices.thinkingLevel }, local.assertCurrent);
       slot = created;
       const session = slot.runtime.session;
       const id = session.sessionId;
@@ -5866,6 +5878,9 @@ export class PiRuntimeService {
     });
     slot.extensionUi = extensionUi;
     slot.extensionUiState = extensionUi.getState();
+    const assertStartup = homeStartupGuards.get(session);
+    homeStartupGuards.delete(session);
+    assertStartup?.();
     await session.bindExtensions({
       uiContext: extensionUi.context,
       mode: 'rpc',
@@ -5963,10 +5978,12 @@ export class PiRuntimeService {
         const guardedOptions = {
           ...options,
           onPayload: async (payload: unknown, requestModel: Model<Api>) => {
-            check(requestModel);
-            const transformed = await options?.onPayload?.(payload, requestModel);
-            check(requestModel);
-            return transformed;
+            try {
+              check(requestModel);
+              const transformed = await options?.onPayload?.(payload, requestModel);
+              check(requestModel);
+              return transformed;
+            } catch (error) { home.failure = error; throw error; }
           },
         };
         const open = async () => {
@@ -5981,8 +5998,11 @@ export class PiRuntimeService {
             home.forwarded = true;
             home.markForwarded();
             const stream = await learningStream(model, context, guardedOptions);
-            home.accept?.();
-            return stream;
+            return lazyStream(model, async () => stream, {
+              onEvent: (event) => {
+                if (!home.failure && (event.type === 'start' || event.type === 'done')) home.accept?.();
+              },
+            });
           } catch (error) {
             home.failure = error;
             throw error;
@@ -6938,7 +6958,7 @@ export class PiRuntimeService {
   }
 
   private async openAdditionalSlot(sessionPath?: string, expectedSessionId?: string, writerKey?: string, beforePublish?: () => void, fresh = false,
-    initialModel?: { model: Model<Api>; thinkingLevel: ThinkingLevel }): Promise<RuntimeSlot> {
+    initialModel?: { model: Model<Api>; thinkingLevel: ThinkingLevel }, assertHomeStartup?: () => void): Promise<RuntimeSlot> {
     if (!this.project?.trusted || !this.modelRuntime) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Open and trust a project before using Pi.', retryable: true });
     const project = this.project;
     const modelRuntime = this.modelRuntime;
@@ -6960,16 +6980,10 @@ export class PiRuntimeService {
     }
     const attestationHandle = this.recordAttestation ? { slot: null as RuntimeSlot | null } : undefined;
     const rootSink = attestationHandle ? this.rootAttestationSinkFor(attestationHandle) : undefined;
-    const runtime = await this.adapter.createRuntime(
-      project.path,
-      modelRuntime,
-      project.trusted,
-      this.orchestrationTools(modelRuntime),
-      this.getImageGenerationSettings,
-      rootSink,
-      sessionPath && this.adapter.supportsDirectSessionRuntime ? sessionPath : undefined,
-      ...(initialModel ? [initialModel] as const : []),
-    );
+    const opening = [project.path, modelRuntime, project.trusted, this.orchestrationTools(modelRuntime), this.getImageGenerationSettings,
+      rootSink, sessionPath && this.adapter.supportsDirectSessionRuntime ? sessionPath : undefined] as const;
+    const runtime = assertHomeStartup ? await this.adapter.createRuntime(...opening, initialModel, assertHomeStartup)
+      : initialModel ? await this.adapter.createRuntime(...opening, initialModel) : await this.adapter.createRuntime(...opening);
     const disposeUnattachedRuntime = () => runtime.dispose().catch(() => {
       if (writerKey) this.unsettledSessionWriters.add(writerKey);
     });

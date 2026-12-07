@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { constants, promises as fs, lstatSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
+import { constants, promises as fs, lstatSync, openSync, fstatSync, readSync, closeSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import type { ProjectState } from '../../shared/contracts/ipc';
 import { PiDesktopError } from '../../main/pi/errors';
@@ -59,7 +59,7 @@ export class ProjectTrustService {
 
   constructor(private readonly dataRoot: string) {}
 
-  async prepareProjectPath(projectPath: string, trust: ProjectTrustPort): Promise<ProjectActivation | null> {
+  async prepareProjectPath(projectPath: string, trust: ProjectTrustPort, assertHomeStartup?: () => void): Promise<ProjectActivation | null> {
     const canonical = await canonicalizeProjectPath(projectPath);
     await this.loadTrustedProjects();
     let trusted = this.trustedProjects.has(canonical);
@@ -71,7 +71,7 @@ export class ProjectTrustService {
       }
       trusted = decision === 'trust';
     }
-    return this.activation({ path: canonical, name: path.basename(canonical) || canonical, trusted });
+    return this.activation({ path: canonical, name: path.basename(canonical) || canonical, trusted }, true, assertHomeStartup);
   }
 
   /** Host-local configuration admission, never an ordinary client registration API. */
@@ -111,9 +111,19 @@ export class ProjectTrustService {
   }
 
   assertTrustedProject(projectPath: string): void {
+    if (!this.readCurrentTrustPaths().some((trusted) => this.projectPathsMatch(trusted, path.normalize(projectPath)))) {
+      throw new Error('The project trust state changed or is unavailable. Trust the project on the host and retry.');
+    }
+  }
+
+  private readCurrentTrustPaths(allowMissing = false): string[] {
     try {
       const target = path.join(this.dataRoot, 'trusted-projects.json');
-      const before = lstatSync(target);
+      const before = (() => {
+        try { return lstatSync(target); }
+        catch (error) { if (allowMissing && (error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+      })();
+      if (!before) return [];
       if (!before.isFile() || before.isSymbolicLink() || before.size > MAX_TRUST_STATE_BYTES) throw new Error('Invalid project trust state.');
       const file = openSync(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       let value: unknown;
@@ -133,8 +143,8 @@ export class ProjectTrustService {
         value = JSON.parse(bytes.subarray(0, length).toString('utf8')) as unknown;
       } finally { closeSync(file); }
       if (!value || typeof value !== 'object' || !('version' in value) || value.version !== 1 || !('paths' in value) || !Array.isArray(value.paths)
-        || value.paths.length > MAX_TRUSTED_PROJECTS || !value.paths.every((item: unknown) => typeof item === 'string' && item.length > 0 && item.length <= MAX_PROJECT_PATH_CHARACTERS && !item.includes('\0') && path.isAbsolute(item))
-        || !value.paths.some((item: string) => this.projectPathsMatch(path.normalize(item), path.normalize(projectPath)))) throw new Error('Project is not trusted.');
+        || value.paths.length > MAX_TRUSTED_PROJECTS || !value.paths.every((item: unknown) => typeof item === 'string' && item.length > 0 && item.length <= MAX_PROJECT_PATH_CHARACTERS && !item.includes('\0') && path.isAbsolute(item))) throw new Error('Invalid project trust state.');
+      return (value.paths as string[]).map((item) => path.normalize(item));
     } catch { throw new Error('The project trust state changed or is unavailable. Trust the project on the host and retry.'); }
   }
 
@@ -231,13 +241,16 @@ export class ProjectTrustService {
     await fs.rm(path.join(this.dataRoot, 'recent-project.json'), { force: true });
   }
 
-  private async writeState(fileName: string, value: unknown): Promise<void> {
+  private async writeState(fileName: string, value: unknown, beforeReplace?: () => void): Promise<void> {
     const target = path.join(this.dataRoot, fileName);
     const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
     await fs.mkdir(this.dataRoot, { recursive: true });
     try {
       await fs.writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-      await fs.rename(temporary, target);
+      if (beforeReplace) {
+        beforeReplace();
+        renameSync(temporary, target);
+      } else await fs.rename(temporary, target);
     } catch (error) {
       await fs.rm(temporary, { force: true }).catch(() => undefined);
       throw error;
@@ -275,7 +288,7 @@ export class ProjectTrustService {
     }
   }
 
-  private async activation(project: ProjectState, persistDesktopState = true): Promise<ProjectActivation> {
+  private async activation(project: ProjectState, persistDesktopState = true, assertHomeStartup?: () => void): Promise<ProjectActivation> {
     const previousProject = this.currentProject;
     const previousRecentPath = persistDesktopState ? await this.lastProjectPath() : undefined;
     const trustAlreadyPresent = this.trustedProjects.has(project.path);
@@ -286,6 +299,26 @@ export class ProjectTrustService {
       commit: async () => {
         if (commitStarted) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'This project activation was already used.', retryable: false });
         commitStarted = true;
+        if (assertHomeStartup) {
+          assertHomeStartup();
+          await this.rememberProjectPath(project.path);
+          assertHomeStartup();
+          if (project.trusted && !trustAlreadyPresent) {
+            const previous = this.readCurrentTrustPaths(true);
+            if (!previous.some((item) => this.projectPathsMatch(item, project.path))) {
+              if (previous.length >= MAX_TRUSTED_PROJECTS) throw new Error('Project trust state is full.');
+              const next = [...previous, project.path];
+              await this.writeState('trusted-projects.json', { version: 1, paths: next }, () => {
+                assertHomeStartup();
+                if (JSON.stringify(this.readCurrentTrustPaths(true)) !== JSON.stringify(previous)) throw new Error('The project trust state changed before saving.');
+              });
+              this.trustedProjects.clear();
+              for (const trusted of next) this.trustedProjects.add(trusted);
+            }
+          }
+          this.currentProject = project;
+          return project;
+        }
         if (persistDesktopState && project.trusted && !trustAlreadyPresent) {
           this.trustedProjects.add(project.path);
           trustAdded = true;

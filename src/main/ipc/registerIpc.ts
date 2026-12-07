@@ -406,8 +406,9 @@ export function activatePreparedProject(
   services: ProjectActivationServices,
   action: string,
   runtimeAction: 'open' | 'focus' = 'open',
+  assertHomeStartup?: () => void,
 ) {
-  const activate = () => activateWithoutGate(activation, services, action, runtimeAction);
+  const activate = () => activateWithoutGate(activation, services, action, runtimeAction, assertHomeStartup);
   return services.activationGate ? services.activationGate.hold(activate) : activate();
 }
 
@@ -416,6 +417,7 @@ async function activateWithoutGate(
   { runtime, files, settings, terminal, logs, browser }: ProjectActivationServices,
   action: string,
   runtimeAction: 'open' | 'focus',
+  assertHomeStartup?: () => void,
 ) {
   // Project switches keep background Pi runs alive. Worktree/session creation
   // remains guarded because it mutates the active project's execution context.
@@ -424,18 +426,22 @@ async function activateWithoutGate(
   const previousRoot = files.getRootOrNull();
   const defaults = await settings.load();
   if (action !== 'changing projects') assertProjectActivationIdle(runtime, action);
-  const activateRuntime = (project: ProjectState) => runtimeAction === 'focus' && runtime.focusProject
+  const activateRuntime = (project: ProjectState, restoring = false) => (runtimeAction === 'focus' || restoring && assertHomeStartup) && runtime.focusProject
     ? runtime.focusProject(project)
-    : runtime.openProject(project, { thinkingLevel: defaults.thinkingLevel, defaultModel: enabledModelIdentity(defaults.disabledModels, defaults.defaultModel), ...(defaults.agentTeamMode ? { agentTeamMode: defaults.agentTeamMode } : {}) });
+    : runtime.openProject(project, { thinkingLevel: defaults.thinkingLevel, defaultModel: enabledModelIdentity(defaults.disabledModels, defaults.defaultModel), ...(defaults.agentTeamMode ? { agentTeamMode: defaults.agentTeamMode } : {}) },
+      ...(!restoring && assertHomeStartup ? [assertHomeStartup] as const : []));
   let rootAttempted = false;
   let runtimeAttempted = false;
   let activatedState: Awaited<ReturnType<PiRuntimeService['openProject']>>;
   try {
+    assertHomeStartup?.();
     rootAttempted = true;
     await files.setRoot(activation.project.path);
+    assertHomeStartup?.();
     runtimeAttempted = true;
     activatedState = await activateRuntime(activation.project);
     if (activatedState.status === 'error') throw new PiDesktopError(activatedState.error ?? { code: 'PI_RUNTIME_ERROR', message: 'Pi failed to activate the project.', retryable: true });
+    assertHomeStartup?.();
     await activation.commit();
   } catch (error) {
     const rollbackFailures: { label: string; error: unknown }[] = [];
@@ -447,7 +453,7 @@ async function activateWithoutGate(
       }
       try {
         const restored = previousProject
-          ? await activateRuntime(previousProject)
+          ? await activateRuntime(previousProject, true)
           : await runtime.closeProject();
         if (restored.status === 'error') throw new PiDesktopError(restored.error ?? { code: 'PI_RUNTIME_ERROR', message: 'Pi failed to restore the previous project.', retryable: true });
       } catch (rollbackError) {
@@ -1112,15 +1118,15 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
         if (!models.some((model) => model.provider === choices.model.provider && model.id === choices.model.id)) {
           return result('not-started', 'That model is unavailable on this PC. Choose an available model.');
         }
-        assertCheckout();
-        assertChoicesCurrent();
-        const activation = await projects.prepareOpenPath(request.projectPath, owner);
+        const assertTarget = () => { assertCheckout(); assertChoicesCurrent(); };
+        assertTarget();
+        const activation = await projects.prepareHomeOpenPath(request.projectPath, owner, assertTarget);
         if (!activation?.project.trusted) return result('not-started', 'The folder must be trusted before starting a chat.');
         if (activation.project.path !== request.projectPath) return result('not-started', 'The folder changed. Choose it again.');
-        assertCheckout();
+        activation.assertStartup();
         const previous = runtime.getState(false);
-        const state = previous.project?.path === request.projectPath && previous.project.trusted && !previous.project.agentId
-          ? previous : await activatePreparedProject(activation, activationServices, 'changing projects');
+        const state = !activation.freshTrust && previous.project?.path === request.projectPath && previous.project.trusted && !previous.project.agentId
+          ? previous : await activatePreparedProject(activation, activationServices, 'changing projects', 'open', activation.assertStartup);
         if (state.project?.path !== request.projectPath || !state.project.trusted || state.project.agentId) {
           return result('not-started', 'The selected folder is no longer available for a new chat.');
         }

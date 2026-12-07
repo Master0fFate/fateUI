@@ -37,6 +37,29 @@ export class ProjectService extends ProjectTrustService {
     return this.prepareProjectPath(projectPath, this.desktop.trustDecision(owner));
   }
 
+  async prepareHomeOpenPath(projectPath: string, owner: BrowserWindow, assertCurrent: () => void): Promise<(ProjectActivation & { assertStartup(): void; freshTrust: boolean }) | null> {
+    const native = this.desktop.trustDecision(owner);
+    let receipt: string | null = null;
+    const assertStartup = () => {
+      assertCurrent();
+      if (receipt !== projectPath) this.assertTrustedProject(projectPath);
+    };
+    const activation = await this.prepareProjectPath(projectPath, {
+      decide: async (target) => {
+        assertCurrent();
+        if (target.path !== projectPath) throw new PiDesktopError({ code: 'INVALID_PROJECT', message: 'The selected folder changed.', retryable: true });
+        const decision = await native.decide(target);
+        assertCurrent();
+        if (decision === 'trust') receipt = target.path;
+        return decision;
+      },
+    }, assertStartup);
+    if (!activation?.project.trusted) return null;
+    if (activation.project.path !== projectPath) throw new PiDesktopError({ code: 'INVALID_PROJECT', message: 'The selected folder changed.', retryable: true });
+    assertStartup();
+    return { ...activation, assertStartup, freshTrust: receipt === projectPath };
+  }
+
   async revealPath(projectPath: string): Promise<{ opened: true }> {
     return this.desktop.revealProject(await this.prepareSessionListPath(projectPath));
   }
