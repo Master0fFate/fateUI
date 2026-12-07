@@ -30,6 +30,7 @@ export interface AuthenticatedNodeServer {
   readonly auth: AuthService;
   readonly http: HttpService;
   readonly companion: Readonly<{ port: number; fingerprint: string }> | null;
+  readonly tailscaleServe: Readonly<{ origin: string; port: number }> | null;
   readonly tickets: ClientTickets;
   readonly serverEpoch: string;
   readonly hostId: string;
@@ -84,6 +85,7 @@ export async function startAuthenticatedNodeServerWithFactory(input: unknown,
   const base: NodeServer = await startNodeServerWithFactory(input, makeCore, membership);
   let http: HttpService | null = null;
   let tls: HttpService | null = null;
+  let serve: HttpService | null = null;
   let events: EventConnection | null = null;
   let terminal: ReturnType<typeof createTerminalBridge> | null = null;
   let attachments: TextAttachmentStore | null = null;
@@ -94,7 +96,7 @@ export async function startAuthenticatedNodeServerWithFactory(input: unknown,
       if (expiryTimer) clearInterval(expiryTimer);
       // Start every close independently and synchronously. HTTP seals request
       // admission and drains full handlers, including their final journal writes.
-      const callbacks = [() => http?.stop(), () => tls?.stop(), () => events?.close(), () => tickets?.close(),
+      const callbacks = [() => http?.stop(), () => tls?.stop(), () => serve?.stop(), () => events?.close(), () => tickets?.close(),
         () => terminal?.close(), () => attachments?.close()];
       const results = await Promise.allSettled(callbacks.map(async (close) => close()));
       const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason] : []);
@@ -176,8 +178,16 @@ export async function startAuthenticatedNodeServerWithFactory(input: unknown,
         onUpgrade: (request, socket, head, config, cookieName) => liveEvents.handleUpgrade(request, socket, head, config, cookieName) });
       companion = Object.freeze({ port: tls.port, fingerprint: identity.fingerprint });
     }
+    const tailscaleServe = base.readiness.tailscaleServe ?? null;
+    if (tailscaleServe) {
+      serve = await createHttpServer({ auth, host: base.readiness.host, port: tailscaleServe.port,
+        tailscaleServe: { origin: tailscaleServe.origin, hostId }, profileId: base.core.paths.dataRoot, serverEpoch,
+        ready: () => !base.core.lifecycle.isStopping, logger: new RedactedLog(diagnosticSink),
+        onCommand: commands.onCommand,
+        onUpgrade: (request, socket, head, config, cookieName) => liveEvents.handleUpgrade(request, socket, head, config, cookieName) });
+    }
     const listener = http;
-    return { core: base.core, auth, http: listener, companion, tickets: liveTickets, serverEpoch, hostId,
+    return { core: base.core, auth, http: listener, companion, tailscaleServe, tickets: liveTickets, serverEpoch, hostId,
       readiness: Object.freeze({ ready: true, listener: 'bound', host: base.readiness.host, port: listener.port }),
       stop: shutdown.stop, settled: shutdown.settled };
   } catch (error) {

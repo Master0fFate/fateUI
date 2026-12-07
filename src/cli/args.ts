@@ -1,3 +1,5 @@
+import { tailscaleServeOriginSchema } from '../shared/protocol/tailscaleServe';
+
 export type CliMode = 'init' | 'serve' | 'web' | 'provider' | 'auth-code' | 'access-key' | 'doctor' | 'migrate' | 'workflow-review' | 'tls';
 export type CliCommand =
   | { readonly mode: 'desktop'; readonly project: string | null; readonly newInstance: boolean }
@@ -15,7 +17,8 @@ const fail = (): never => { throw new CliUsageError(); };
 const flags: Record<CliMode | 'desktop' | 'connect', readonly string[]> = {
   desktop: ['project', 'new-instance'], connect: [], init: ['profile', 'workspace', 'trust-workspace', 'port',
     'state-persistence', 'max-permission', 'manual-terminal', 'accept-unsandboxed-shell'],
-  serve: ['profile'], web: ['profile', 'workspace', 'port', 'trust-workspace'], doctor: ['profile'],
+  serve: ['profile', 'tailscale-serve-origin', 'tailscale-serve-port'],
+  web: ['profile', 'workspace', 'port', 'trust-workspace', 'tailscale-serve-origin', 'tailscale-serve-port'], doctor: ['profile'],
   provider: ['profile', 'provider-id', 'method'], 'auth-code': ['profile', 'out-file'],
   'access-key': ['profile', 'workspace', 'out-file', 'client-id'],
   migrate: ['profile', 'desktop', 'backup-root', 'source-version', 'out-file', 'plan-file', 'plan-digest', 'confirm-apply', 'confirm-rollback'],
@@ -75,7 +78,12 @@ export function parseCliArgs(argv: readonly string[], entry: 'desktop' | 'server
   const profile = typeof options.profile === 'string' ? options.profile : mode === 'web' ? 'default' : (mode === 'migrate' || mode === 'workflow-review') && options.desktop === true ? 'desktop' : '';
   if (!profilePattern.test(profile)) fail();
   if ((mode === 'init' || mode === 'web') && (!options.workspace || options['trust-workspace'] !== true)) fail();
-  if (options.port && (!/^[1-9][0-9]{0,4}$/u.test(String(options.port)) || Number(options.port) > 65535)) fail();
+  for (const value of [options.port, options['tailscale-serve-port']]) {
+    if (value && (!/^[1-9][0-9]{0,4}$/u.test(String(value)) || Number(value) > 65_535)) fail();
+  }
+  const serveOrigin = options['tailscale-serve-origin'];
+  if (Boolean(serveOrigin) !== Boolean(options['tailscale-serve-port'])
+    || serveOrigin && !tailscaleServeOriginSchema.safeParse(serveOrigin).success) fail();
   if (mode === 'tls' && (verb === 'provision' ? !options.port : Boolean(options.port))) fail();
   if (mode === 'init') {
     if (options['state-persistence'] && !['legacy-json', 'native-durable'].includes(String(options['state-persistence']))) fail();

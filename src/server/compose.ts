@@ -23,6 +23,7 @@ export interface NodeServerReadiness {
   readonly host: '127.0.0.1';
   readonly configuredPort: number;
   readonly tlsPort?: number;
+  readonly tailscaleServe?: ServerConfig['tailscaleServe'];
   readonly browserOrigins: readonly string[];
   readonly registeredWorkspaces: readonly string[];
   readonly maxPermission: ServerConfig['maxPermission'];
@@ -89,7 +90,8 @@ export async function startNodeServerWithFactory(
     });
     const readiness: NodeServerReadiness = Object.freeze({ ready: true, profileLock: 'held', workspaceRegistry: 'ready',
       permissionStore: 'healthy', commandJournal: 'healthy', authentication: 'ready', provider, listener: 'disabled', host: config.host,
-      configuredPort: config.port, ...(config.tlsPort === undefined ? {} : { tlsPort: config.tlsPort }), browserOrigins: config.browserOrigins,
+      configuredPort: config.port, ...(config.tlsPort === undefined ? {} : { tlsPort: config.tlsPort }),
+      ...(config.tailscaleServe === undefined ? {} : { tailscaleServe: config.tailscaleServe }), browserOrigins: config.browserOrigins,
       registeredWorkspaces: config.workspaces, maxPermission: config.maxPermission, terminalEnabled: config.flags.terminal });
     const owner = core;
     return { core: owner, auth, journal, readiness, stop: () => { auth.close(); return owner.shutdownCore(); } };

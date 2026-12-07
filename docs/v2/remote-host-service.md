@@ -1,6 +1,6 @@
 # Independent Linux host service
 
-Use the independent Linux x64 Node package. Install it on the execution host before connecting. A desktop connection starts only a local SSH tunnel. It does not install software, start the remote server, change service files, copy credentials, or run root commands.
+Use the independent Linux x64 Node package. Install it on the execution host before connecting. With the SSH route, a desktop connection starts only a local tunnel. The separate [private Tailscale Serve route](#private-tailscale-serve) uses HTTPS without SSH. Neither route installs software, starts the remote server, changes service files, copies credentials, or runs root commands.
 
 ## Operator setup
 
@@ -23,6 +23,36 @@ node "/absolute/path/fate-server/dist/cli/main.js" doctor --profile remote
 Configure a provider with the host-local `provider login` command while that server is running. It uses the private host owner credential and the existing Pi login lifecycle. Browser sessions and client keys cannot use the admin route. Unsupported OAuth flows must use the SDK-supported host setup; do not invent callback exchanges. Provider keys and owner credentials stay on the execution host.
 
 Issue a separate scoped client key to an explicitly selected private file. The desktop profile uses a separately approved client reference. This work does not perform a transfer.
+
+## Private Tailscale Serve
+
+This opt-in route is for paired desktop clients. The same Fate service owns the runtime, workspace and sessions; do not start a second owner for the same profile. The default local API and optional SSH companion are unchanged.
+
+1. On the execution host, use an already installed, connected Tailscale client with private Serve and HTTPS available. Check `tailscale status` for the node's exact MagicDNS name and `tailscale serve status` for existing routes. Review tailnet access policy so only intended clients can reach HTTPS on the node. Do not use a port or authority already serving something else, or one with Funnel enabled. If HTTPS or Serve is unavailable, stop and have the tailnet operator review the prerequisites in the [Tailscale Serve documentation](https://tailscale.com/docs/reference/tailscale-cli/serve).
+2. Start the existing Fate profile with both flags. Substitute the actual lowercase node and tailnet name, without a port, path, or trailing dot. Choose a free backend port different from the profile's main port and any provisioned companion TLS port.
+
+   ```bash
+   fate-server serve --profile remote --tailscale-serve-origin https://node.tailnet.ts.net --tailscale-serve-port 47121
+   ```
+
+   Fate binds the backend only on `127.0.0.1`. Its ready line reports `tailscaleServe.origin`, `tailscaleServe.port`, `hostId` and workspace IDs/generations. This reports local listener readiness, not tailnet reachability. If you already run Fate with `web`, the same two flags can also add the desktop route to that service; its browser UI stays on the loopback web listener.
+3. In a separate terminal, explicitly start HTTPS Serve at the root using the installed CLI. Match the ready line's backend port. Do **not** target Fate's regular API/admin port or companion port. Do not use Funnel, Tailscale SSH, or router forwarding for this route.
+
+   ```bash
+   tailscale serve --https=443 http://127.0.0.1:47121
+   ```
+
+   Keep this foreground Serve command running. Check it reports **within your tailnet** and the exact `https://node.tailnet.ts.net` authority; stop if it does not. On an allowed tailnet client, `curl --fail https://node.tailnet.ts.net/api/identity` must succeed with normal certificate verification. Compare the returned `hostId` with the host's ready line before using a credential. Do not bypass certificate checks. The unauthenticated response contains only the persistent host ID.
+4. On the execution host, issue one scoped client key per client using the existing owner command. Move only that key file through an approved private transfer, not by pasting it into a URL, shell argument, or chat. Approve the exact HTTPS origin, host ID, workspace ID/generation, and scoped key in the paired client. Keep the issued client ID to revoke it later.
+
+   ```bash
+   fate-server access-key create --profile remote --workspace "/absolute/path/project" --out-file "/private/client-one.key"
+   fate-server access-key revoke --profile remote --client-id CLIENT_UUID
+   ```
+
+Fate checks the literal Host and supplied Origin; command POSTs and WebSocket upgrades require the exact HTTPS Origin. The route rejects cookies, browser sign-in, and owner administration. Tailnet reachability, forwarded headers, and Tailscale peer identity are not Fate authentication. The owner credential and provider credentials stay on the host. A revoked key loses ordinary client access and its live event connection.
+
+To disable the route, stop the foreground Serve command first. If you explicitly configured a background route, remove just that mapping with `tailscale serve --https=443 http://127.0.0.1:47121 off` (use the original flags/target) and verify with `tailscale serve status`. On a planned Fate restart, omit the two opt-in flags to remove the backend listener. Disable access without deleting profiles, workspace ownership records, or session data.
 
 ## User service
 
