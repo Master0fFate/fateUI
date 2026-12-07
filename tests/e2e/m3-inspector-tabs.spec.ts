@@ -27,7 +27,9 @@ test('M3 resized Run tabs keep full labels and icons at the responsive boundary'
     await expect(page.locator('html')).toHaveAttribute('data-skin', 'm3-expressive');
     await expect(page.locator('html')).toHaveAttribute('data-compact-mode', 'true');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1600, 760));
-    await page.locator('.inspector-primary-trigger').filter({ hasText: 'Run' }).click();
+    await page.getByRole('button', { name: 'Open project', exact: true }).click();
+    const destinations = page.getByRole('navigation', { name: 'Inspector destinations' });
+    await destinations.getByRole('button', { name: 'Run', exact: true }).click();
     const separator = page.getByRole('separator', { name: 'Resize inspector' });
     await separator.focus();
     for (let index = 0; index < 4; index += 1) await page.keyboard.press('ArrowLeft');

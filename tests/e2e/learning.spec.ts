@@ -27,7 +27,8 @@ test('off-by-default scoped learning supports manual approval and an actual diff
     await settings.locator('.settings-scroll').evaluate((element) => { element.scrollTop = 0; });
     await settings.screenshot({ path: await evidenceOutputPath('memory-learning-settings.png') });
     await page.getByRole('button', { name: 'Close settings' }).click();
-    await page.getByRole('button', { name: /Open project/u }).first().click();
+    await page.getByRole('button', { name: 'Open project', exact: true }).click();
+    await expect(page.getByLabel('Message Pi')).toBeVisible();
     await page.getByRole('button', { name: /Memory Learning/u }).click();
     const learning = page.getByRole('dialog', { name: 'Memory Learning', exact: true });
     await learning.getByRole('button', { name: 'Add lesson' }).click();
@@ -56,7 +57,8 @@ test('off-by-default scoped learning supports manual approval and an actual diff
     await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getLearningState()).snapshot?.lessons.length)).toBe(1);
     await expect(learning.getByRole('alert')).toHaveCount(0);
     await learning.getByRole('button', { name: 'Close Memory Learning' }).click();
-    await page.evaluate(async () => { await window.piDesktop.switchSession('e2e-session-2'); });
+    await page.getByRole('button', { name: /^Second session\b/u }).click();
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).sessionId)).toBe('e2e-session-2');
     await page.getByRole('button', { name: /Memory Learning/u }).click();
     await learning.getByRole('button', { name: 'Use next turn' }).click();
     await learning.getByRole('button', { name: 'Close Memory Learning' }).click();
@@ -91,7 +93,8 @@ test('off-by-default scoped learning supports manual approval and an actual diff
     await page.getByRole('option', { name: 'Automatic' }).click();
     await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getLearningState()).contextModes)).toEqual({ global: 'automatic', project: 'automatic' });
     await learning.getByRole('button', { name: 'Close Memory Learning' }).click();
-    await page.evaluate(async () => { await window.piDesktop.switchSession('e2e-session-1'); });
+    await page.getByRole('button', { name: /^First session\b/u }).click();
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).sessionId)).toBe('e2e-session-1');
     await page.getByLabel('Message Pi').fill('Continue from the saved project briefing.');
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
     await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getLearningState()).recentUse?.at(-1)?.items.map((item) => item.scope))).toEqual(['global', 'project']);

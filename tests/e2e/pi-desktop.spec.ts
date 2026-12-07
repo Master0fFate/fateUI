@@ -782,6 +782,10 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     // header reaches its resting position — the state users actually click in.
     const waitForCollapsedLayoutToSettle = () => page.waitForTimeout(300);
     await assertWindowControlsOutsideDragRegions();
+    await expect(page.getByRole('complementary', { name: 'Project inspector' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Open project', exact: true }).click();
+    await expect(page.getByText(path.basename(project)).first()).toBeVisible();
+    await assertWindowControlsOutsideDragRegions();
     await page.getByRole('button', { name: 'Collapse inspector' }).click();
     await expect(page.locator('.app-shell')).toHaveClass(/app-shell--inspector-collapsed/);
     await waitForCollapsedLayoutToSettle();
@@ -833,8 +837,6 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
       await page.bringToFront();
     }
 
-    await page.getByRole('button', { name: /Open project/ }).first().click();
-    await expect(page.getByText(path.basename(project)).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Model and reasoning settings' })).toBeVisible();
     const contextMeter = page.getByRole('meter', { name: 'Context usage: 42% of 100k tokens' });
     const assertInsideViewport = async (locator: typeof contextMeter) => {
@@ -869,7 +871,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await expect(page.getByRole('heading', { name: 'Start with your AI connection' })).toHaveCount(0);
     await expect(page.locator('.action-card')).toHaveCount(0);
     await expect(page.getByLabel('Message Pi')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Permission level: Edit files' })).toHaveText('');
+    await expect(page.getByRole('group', { name: 'Session context' }).getByRole('button', { name: 'Permission level: Edit files' })).toHaveText('Edit files');
     const composerLayout = await page.evaluate(() => {
       const wrap = document.querySelector<HTMLElement>('.welcome--conversation .composer-wrap');
       const conversation = document.querySelector<HTMLElement>('.conversation');
@@ -1100,7 +1102,8 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await agents.getByRole('button', { name: 'Queue message to /root/reviewer', exact: true }).click();
     await agents.getByPlaceholder('Queue information without waking the agent…').fill('Check the integration boundary.');
     await agents.getByRole('button', { name: 'Send' }).click();
-    await expect(agents.getByLabel('Reviewer Agent Team node active')).toHaveAccessibleDescription('Edit files · 1 unread');
+    await expect(agents.getByLabel('Reviewer Agent Team node active')).toHaveAccessibleDescription('1 unread');
+    await expect(reviewerPreview.getByText('Edit files · @reviewer · Running', { exact: true })).toBeVisible();
     await expect.poll(() => reviewerTranscript.evaluate((element) => element.scrollHeight)).toBeGreaterThan(transcriptHeightBeforeAppend);
     await expect.poll(() => reviewerTranscript.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(1);
     await agents.getByRole('button', { name: 'Interrupt /root/reviewer and preserve its session', exact: true }).click();
@@ -1562,7 +1565,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await expect(streamingArrow).toBeVisible();
     await expect(streamingArrow).toBeEnabled();
     await expect(streamingArrow.locator('.lucide-arrow-up')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'New session', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'New chat', exact: true })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Model and reasoning settings' })).toBeEnabled();
     await expect(page.locator('.session-open').filter({ hasText: 'Second session' })).toBeEnabled();
     await page.getByLabel('Message Pi').press('Enter');

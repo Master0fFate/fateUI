@@ -30,7 +30,9 @@ test('M3 noncompact Settings close owns its visible pointer target and supports 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1280, 720));
     await expect(page.locator('html')).toHaveAttribute('data-skin', 'm3-expressive');
     await expect(page.locator('html')).toHaveAttribute('data-compact-mode', 'false');
+    await page.getByRole('button', { name: 'Open project', exact: true }).click();
     await page.getByRole('button', { name: 'Collapse inspector' }).click();
+    await expect(page.getByRole('button', { name: 'Open inspector' })).toBeVisible();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
     const close = dialog.getByRole('button', { name: 'Close settings' });
