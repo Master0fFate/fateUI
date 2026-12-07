@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -59,6 +59,9 @@ test('Skins previews independently, preserves live work, and restores after rest
   const userData = path.join(directory, 'profile');
   const dataRoot = path.join(userData, 'fateGUI');
   await mkdir(project);
+  const cachedSkins = path.join(dataRoot, 'official-skins');
+  await mkdir(cachedSkins, { recursive: true });
+  await copyFile(path.resolve('skins/angelcore.json'), path.join(cachedSkins, 'angelcore.json'));
   await writeFile(path.join(project, 'example.ts'), 'export const value = 1;\n');
   await exec('git', ['init', '-b', 'main'], { cwd: project });
   await exec('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'add', '.'], { cwd: project });

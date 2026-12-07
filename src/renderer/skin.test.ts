@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applySkin, applySkinDefinition, persistAppliedSkin, readStoredSkin, readStoredSkinDefinition, setSkinDefinitions, SKIN_STORAGE_KEY, SKIN_SNAPSHOT_STORAGE_KEY } from './skin';
-import { builtInSkins, type SkinDefinition } from '../shared/skins';
+import { builtInSkins, resolveSkinDefinition, type SkinDefinition } from '../shared/skins';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -41,13 +41,13 @@ describe('skin application and boot persistence', () => {
     applySkin(pack.id);
     expect(document.documentElement.style.getPropertyValue('--skin-content-width')).toBe('920px');
   });
-  it.each(['default', 'dreamcore', 'm3-expressive'] as const)('applies and restores built-in %s independently before paint', (id) => {
+  it.each(['default', 'dreamcore', 'm3-expressive'] as const)('applies and restores known skin %s independently before paint', (id) => {
     applySkin(id);
 
     expect(document.documentElement.dataset.skin).toBe(id);
     expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBe(id);
     expect(readStoredSkin()).toBe(id);
-    expect(readStoredSkinDefinition()).toEqual(builtInSkins.find((skin) => skin.id === id));
+    expect(readStoredSkinDefinition()).toEqual(resolveSkinDefinition(id, builtInSkins));
   });
 
   it('falls back safely for an unknown stored or requested skin', () => {

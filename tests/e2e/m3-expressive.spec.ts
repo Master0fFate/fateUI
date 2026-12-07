@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { appSettingsSchema } from '../../src/shared/contracts/ipc';
@@ -270,7 +270,9 @@ test('M3 Expressive independent preview, save, compact layout and restart', asyn
   await exec('git', ['add', '.'], { cwd: project });
   await exec('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-m', 'Fixture'], { cwd: project });
   await writeFile(path.join(project, 'src/example.ts'), 'export const value = 2;\n');
-  await mkdir(dataRoot, { recursive: true });
+  const cachedSkins = path.join(dataRoot, 'official-skins');
+  await mkdir(cachedSkins, { recursive: true });
+  await copyFile(path.resolve('skins/m3-expressive.json'), path.join(cachedSkins, 'm3-expressive.json'));
   await writeFile(path.join(dataRoot, 'themes.json'), JSON.stringify({ themes: [customPalette] }));
   await writeFile(path.join(dataRoot, 'settings.json'), JSON.stringify(appSettingsSchema.parse({ appearance: 'dark', defaultModel: null, thinkingLevel: 'medium', confirmRiskyCommands: true, terminalShell: null, reduceMotion: false, musicPlayerEnabled: true })));
   const launch = () => electron.launch({ args: [path.resolve('.test-dist/main/index.js')], env: { ...process.env, PI_DESKTOP_E2E_PROJECT: project, PI_DESKTOP_E2E_SECOND_PROJECT: secondProject, PI_DESKTOP_E2E_SESSION_COUNT: '8', PI_DESKTOP_E2E_USER_DATA: userData, FATE_GUI_DATA_DIR: dataRoot, PI_OFFLINE: '1' } });

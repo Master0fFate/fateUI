@@ -1,5 +1,5 @@
 import { UnsupportedHostCapabilityError } from '../../core/ports';
-import { constants, promises as fs } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -8,37 +8,13 @@ import {
   type SkinCatalog, type SkinDefinition, type SkinPackManifest,
 } from '../../shared/skins';
 import { MAX_SKIN_FONT_BYTES, packFontId } from '../../shared/skinFonts';
+import { OfficialSkinCatalog, type SkinCatalogFetch } from './OfficialSkinCatalog';
+import { boundedFile, directory } from './skinFiles';
 
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const ignoredFiles = new Set(['.DS_Store', 'Thumbs.db']);
 const allowedFiles = new Set(['skin.json', 'background.png', 'README.md', 'LICENSE']);
 interface ReadPack { manifest: SkinPackManifest; files: Map<string, Buffer> }
-
-async function directory(directoryPath: string): Promise<string> {
-  const stat = await fs.lstat(directoryPath);
-  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Choose a regular folder, not a symlink or junction.');
-  return fs.realpath(directoryPath);
-}
-
-async function boundedFile(filePath: string, limit: number): Promise<Buffer> {
-  const before = await fs.lstat(filePath);
-  if (!before.isFile() || before.isSymbolicLink() || before.nlink > 1) throw new Error('Skin files must be regular files, not links.');
-  if (before.size > limit) throw new Error(`${path.basename(filePath)} exceeds its ${Math.round(limit / 1024)} KB limit.`);
-  const file = await fs.open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  try {
-    const opened = await file.stat();
-    if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || opened.size !== before.size) throw new Error('A skin file changed while being opened. Try again.');
-    const buffer = Buffer.alloc(before.size + 1);
-    let length = 0;
-    while (length < buffer.length) {
-      const result = await file.read(buffer, length, buffer.length - length, length);
-      if (result.bytesRead === 0) break;
-      length += result.bytesRead;
-    }
-    if (length !== before.size) throw new Error('A skin file changed while being read. Try again.');
-    return buffer.subarray(0, length);
-  } finally { await file.close(); }
-}
 
 export function packPngDimensions(bytes: Buffer, maximumPixels: number): { width: number; height: number } {
   if (bytes.length < 33 || !bytes.subarray(0, 8).equals(pngSignature) || bytes.readUInt32BE(8) !== 13 || bytes.toString('ascii', 12, 16) !== 'IHDR') {
@@ -64,8 +40,11 @@ export class SkinPackService {
   private queue: Promise<void> = Promise.resolve();
   private cache = new Map<string, { fingerprint: string; definition: SkinDefinition }>();
 
-  constructor(dataRoot: string, private readonly prepareImage?: SkinImagePreparer) {
+  private readonly official: OfficialSkinCatalog;
+
+  constructor(dataRoot: string, private readonly prepareImage?: SkinImagePreparer, fetchOfficial?: SkinCatalogFetch) {
     this.storagePath = path.resolve(dataRoot, 'skins');
+    this.official = new OfficialSkinCatalog(dataRoot, fetchOfficial);
   }
 
   private run<T>(operation: () => Promise<T>): Promise<T> {
@@ -149,16 +128,19 @@ export class SkinPackService {
   }
 
   private async catalog(): Promise<SkinCatalog> {
-    const root = await this.root();
-    const skins = [...builtInSkins];
+    const skins = [...builtInSkins, ...await this.official.list()];
     const diagnostics: string[] = [];
     let count = 0;
-    const entries = await fs.opendir(root);
+    const entries = await directory(this.storagePath).then((root) => fs.opendir(root)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (!entries) return skinCatalogSchema.parse({ skins, diagnostics, storagePath: this.storagePath });
     for await (const entry of entries) {
       if (!skinPackFolderIdSchema.safeParse(entry.name).success) continue;
       if (++count > MAX_SKIN_PACKS) { diagnostics.push(`Only the first ${MAX_SKIN_PACKS} pack folders are loaded. Remove unused folders to load others.`); break; }
       try {
-        const pack = await this.readPack(path.join(root, entry.name), true);
+        const pack = await this.readPack(path.join(entries.path, entry.name), true);
         if (pack.manifest.id !== entry.name) throw new Error('The folder name must match the manifest ID. Reimport this pack.');
         skins.push(this.definition(pack));
       } catch (error) {
@@ -168,7 +150,14 @@ export class SkinPackService {
     return skinCatalogSchema.parse({ skins: [...skins.slice(0, builtInSkins.length), ...skins.slice(builtInSkins.length).sort((a, b) => a.name.localeCompare(b.name))], diagnostics, storagePath: this.storagePath });
   }
 
-  list(): Promise<SkinCatalog> { return this.run(() => this.catalog()); }
+  async list(discover = false): Promise<SkinCatalog> {
+    if (discover) await this.official.discover();
+    return this.run(() => this.catalog());
+  }
+
+  rememberOfficial(id: string): Promise<void> { return this.official.remember(id); }
+
+  ensureStorage(): Promise<string> { return this.run(() => this.root()); }
 
   flush(): Promise<void> { return this.queue; }
 
@@ -195,7 +184,7 @@ export class SkinPackService {
   importFolder(source: string): Promise<{ catalog: SkinCatalog; importedId: string }> {
     return this.run(async () => {
       const current = await this.catalog();
-      if (current.skins.length - builtInSkins.length + current.diagnostics.length >= MAX_SKIN_PACKS) throw new Error(`At most ${MAX_SKIN_PACKS} skin packs can be installed.`);
+      if (current.skins.filter((skin) => skin.origin === 'pack').length + current.diagnostics.length >= MAX_SKIN_PACKS) throw new Error(`At most ${MAX_SKIN_PACKS} skin packs can be installed.`);
       const pack = await this.readPack(source);
       const image = pack.files.get('background.png');
       if (image) {

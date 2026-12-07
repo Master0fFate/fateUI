@@ -16,5 +16,6 @@ export function createDesktopSettingsService(logs: AppLogService, options: Deskt
   return new SettingsService(logs, options.dataRoot, options.piThemes, options.piAgentDir, {
     legacySettingsPath: () => path.join(app.getPath('userData'), 'settings.json'),
     prepareImage: preparePackBackground,
+    fetchOfficialSkins: (url, init) => fetch(url, init),
   });
 }

@@ -1900,7 +1900,7 @@ export interface PiDesktopApi extends LearningApi, AgentsApi, DesktopConnectionA
   cancelUpdate: () => Promise<UpdateState>;
   installUpdate: () => Promise<UpdateState>;
   getThemes: () => Promise<ThemeDefinition[]>;
-  getSkins: () => Promise<z.infer<typeof skinCatalogSchema>>;
+  getSkins: (input?: { discover?: boolean }) => Promise<z.infer<typeof skinCatalogSchema>>;
   importSkinPack: () => Promise<z.infer<typeof skinImportResultSchema>>;
   removeSkinPack: (id: string) => Promise<z.infer<typeof skinRemovalResultSchema>>;
   exportSkinPack: (id: string) => Promise<z.infer<typeof skinExportResultSchema>>;

@@ -1,4 +1,4 @@
-import { builtInSkins, type SkinDefinition } from '../../shared/skins';
+import { skinBaseDefaults, type SkinDefinition } from '../../shared/skins';
 import { skinSurfaceNames, type SkinSurfaceStyle } from '../../shared/skinStyles';
 import { ensureSurfaceRules } from './surfaces';
 
@@ -11,10 +11,10 @@ export function applySurfaceStyles(skin: SkinDefinition, compact: boolean, compa
   if (enabled) { if (root.dataset.skinStyled !== 'true') root.dataset.skinStyled = 'true'; }
   else if (root.dataset.skinStyled !== undefined) delete root.dataset.skinStyled;
   const next = new Set<string>();
-  const base = builtInSkins.find((entry) => entry.id === skin.base);
+  const base = skinBaseDefaults[skin.base];
   const baseline: SkinSurfaceStyle = { controlRadius: skin.layout?.controlRadius ?? 0, surfaceRadius: 0, padding: compact ? 6 : 10, rowHeight: compact ? 26 : 30, fontSize: compact ? 11 : 12, surface: 'canvas', border: 'border' };
   for (const surface of skinSurfaceNames) {
-    const style: SkinSurfaceStyle = enabled ? { ...(surface === 'global' ? baseline : {}), ...base?.styles?.normal?.[surface], ...skin.styles?.normal?.[surface], ...(compact ? base?.styles?.compact?.[surface] : {}), ...(compact ? skin.styles?.compact?.[surface] : {}), ...(compactSessions ? base?.styles?.compactSessions?.[surface] : {}), ...(compactSessions ? skin.styles?.compactSessions?.[surface] : {}) } : {};
+    const style: SkinSurfaceStyle = enabled ? { ...(surface === 'global' ? baseline : {}), ...base.styles?.normal?.[surface], ...skin.styles?.normal?.[surface], ...(compact ? base.styles?.compact?.[surface] : {}), ...(compact ? skin.styles?.compact?.[surface] : {}), ...(compactSessions ? base.styles?.compactSessions?.[surface] : {}), ...(compactSessions ? skin.styles?.compactSessions?.[surface] : {}) } : {};
     for (const [key, suffix] of Object.entries(suffixes)) {
       const value = style[key as keyof SkinSurfaceStyle];
       if (value === undefined) continue;

@@ -1,14 +1,14 @@
 import { dialog, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { emptyInputSchema, ipcChannels, skinRemovalResultSchema } from '../../shared/contracts/ipc';
-import { skinCatalogSchema, skinExportResultSchema, skinImportResultSchema, skinPackRequestSchema } from '../../shared/skins';
+import { skinCatalogRequestSchema, skinCatalogSchema, skinExportResultSchema, skinImportResultSchema, skinPackRequestSchema } from '../../shared/skins';
 import type { SettingsService } from './SettingsService';
 
 type Register = (channel: string, handler: (event: IpcMainInvokeEvent, input: unknown) => unknown | Promise<unknown>) => void;
 
 export function registerSkinIpc(handle: Register, settings: SettingsService, owner: (event: IpcMainInvokeEvent) => BrowserWindow): void {
   handle(ipcChannels.skinsGet, async (_event, input) => {
-    emptyInputSchema.parse(input);
-    return skinCatalogSchema.parse(await settings.skinPacks.list());
+    const { discover } = skinCatalogRequestSchema.parse(input);
+    return skinCatalogSchema.parse(await settings.skinPacks.list(discover));
   });
   handle(ipcChannels.skinsImport, async (event, input) => {
     emptyInputSchema.parse(input);
@@ -28,9 +28,9 @@ export function registerSkinIpc(handle: Register, settings: SettingsService, own
   });
   handle(ipcChannels.skinsOpenFolder, async (_event, input) => {
     emptyInputSchema.parse(input);
-    const catalog = await settings.skinPacks.list();
-    const error = await shell.openPath(catalog.storagePath);
+    const path = await settings.skinPacks.ensureStorage();
+    const error = await shell.openPath(path);
     if (error) throw new Error('The skin folder could not be opened in the file manager.');
-    return skinExportResultSchema.parse({ path: catalog.storagePath });
+    return skinExportResultSchema.parse({ path });
   });
 }

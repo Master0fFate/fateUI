@@ -37,7 +37,7 @@ import { defaultAgentWorkspacePolicy } from '../../../shared/contracts/multiAgen
 import { defaultMemoryLearning, type LearningStorage } from '../../../shared/contracts/learning';
 import { useLearningStore } from '../learning/learningStore';
 import '../learning/learning.css';
-import { builtInSkins, builtInSkinName, skinPackThemeId, type SkinId, type SkinCatalog } from '../../../shared/skins';
+import { builtInSkins, builtInSkinName, legacySkinDefinition, skinPackThemeId, type SkinId, type SkinCatalog } from '../../../shared/skins';
 import { getSkinDefinitions, persistAppliedSkin, setSkinDefinitions } from '../../skin';
 import { SkinPackSettings, type RemovedSkin } from './SkinPackSettings';
 import { McpSettings } from './McpSettings';
@@ -215,6 +215,8 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   const [settings, setSettings] = useState<AppSettings>(fallback);
   const [persistedSettings, setPersistedSettings] = useState<AppSettings>(fallback);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const savedLegacySkin = !skinCatalog.skins.some((skin) => skin.id === persistedSettings.skinId) ? legacySkinDefinition(persistedSettings.skinId) : undefined;
+  const skinChoices = savedLegacySkin ? [...skinCatalog.skins, savedLegacySkin] : skinCatalog.skins;
   const appearance = useMemo(() => resolveSkinAppearance(settings, skinCatalog.skins), [settings, skinCatalog]);
   const fontStatus = useSyncExternalStore(subscribeFontStatus, getFontStatus, getFontStatus);
   const interfaceFontOptions = useMemo(() => getFontOptions(skinCatalog.skins, 'interface'), [skinCatalog]);
@@ -305,7 +307,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
         if (!active) return;
         setSkinCatalog(catalog);
         setSkinDefinitions(catalog.skins);
-        if (!catalog.skins.some((skin) => skin.id === nextSettings.skinId)) nextSettings = { ...nextSettings, skinId: 'default' };
+        if (nextSettings.skinId.startsWith('pack:') && !catalog.skins.some((skin) => skin.id === nextSettings.skinId)) nextSettings = { ...nextSettings, skinId: 'default' };
         const defaultModel = enabledModelIdentity(nextSettings.disabledModels, nextSettings.defaultModel);
         const loaded = defaultModel === nextSettings.defaultModel ? nextSettings : { ...nextSettings, defaultModel };
         setSettings(loaded);
@@ -332,6 +334,18 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
     }) : () => undefined;
     return () => { active = false; removeSpeechListener(); };
   }, [open, desktopSettingsAvailable]);
+
+  useEffect(() => {
+    if (!open || !settingsLoaded || activeSection !== 'skins' || typeof desktop?.getSkins !== 'function') return;
+    let active = true;
+    void desktop.getSkins({ discover: true }).then((catalog) => {
+      const official = catalog.skins.filter((skin) => skin.origin === 'official');
+      if (!active || official.length === 0) return;
+      setSkinDefinitions([...getSkinDefinitions().filter((skin) => skin.origin !== 'official'), ...official]);
+      setSkinCatalog((current) => ({ ...current, skins: [...current.skins.filter((skin) => skin.origin !== 'official'), ...official] }));
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [open, settingsLoaded, activeSection, desktop]);
 
   useEffect(() => {
     if (!open || activeSection !== 'voice' || !voiceSupported || typeof getDesktopApiOptional()?.getSpeechStatus !== 'function') return;
@@ -695,7 +709,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
     setThemeCatalog(themes);
     const normalize = (current: AppSettings): AppSettings => ({
       ...(removed ? removePackFontPreferences(current, removed.id) : current),
-      skinId: catalog.skins.some((skin) => skin.id === current.skinId) ? current.skinId : 'default',
+      skinId: !current.skinId.startsWith('pack:') || catalog.skins.some((skin) => skin.id === current.skinId) ? current.skinId : 'default',
       themeId: removed && current.themeId === removedThemeId ? removed.settings.themeId : current.themeId,
     });
     setSettings(normalize);
@@ -755,7 +769,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                 <div className="settings-panel" role="tabpanel" id="settings-panel-skins" aria-labelledby="settings-tab-skins">
                   <div className="settings-title"><div><h3>Interface skin</h3></div></div>
                   <div className="settings-group">
-                    <div className="settings-theme-row"><div><strong>Skin</strong></div><SelectControl compact={appearance.compactMode} label="Interface skin" value={settings.skinId} className="settings-theme-select" options={skinCatalog.skins.map((skin) => ({ value: skin.id, label: skin.name, detail: skin.origin === 'pack' ? `Installed pack · ${builtInSkinName(skin.base)} · ${skin.version}` : skin.description }))} onValueChange={(skinId) => setSettings({ ...settings, skinId: skinId as SkinId })} /></div>
+                    <div className="settings-theme-row"><div><strong>Skin</strong></div><SelectControl compact={appearance.compactMode} label="Interface skin" value={settings.skinId} className="settings-theme-select" options={skinChoices.map((skin) => ({ value: skin.id, label: skin.name, detail: skin.origin === 'pack' ? `Installed pack · ${builtInSkinName(skin.base)} · ${skin.version}` : skin.origin === 'official' ? `Official preset · ${skin.description}` : skin.description }))} onValueChange={(skinId) => setSettings({ ...settings, skinId: skinId as SkinId })} /></div>
                   </div>
                   <SkinPackSettings catalog={skinCatalog} selectedId={settings.skinId} disabled={!settingsLoaded || saving} onSelect={(skinId) => setSettings((current) => ({ ...current, skinId }))} onCatalog={updateSkinCatalog} />
                   <div className="settings-title settings-title--spaced"><div><h3>Color theme</h3></div></div>

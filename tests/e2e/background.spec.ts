@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -8,6 +8,9 @@ test('local image backgrounds are really dithered, palette-independent, persiste
   const project = path.join(directory, 'project');
   const profile = path.join(directory, 'profile');
   await mkdir(project);
+  const cachedSkins = path.join(profile, 'fateGUI', 'official-skins');
+  await mkdir(cachedSkins, { recursive: true });
+  await copyFile(path.resolve('skins/angelcore.json'), path.join(cachedSkins, 'angelcore.json'));
   const launch = () => electron.launch({ args: [path.resolve('.test-dist/main/index.js')], env: {
     ...process.env, PI_DESKTOP_E2E_PROJECT: project, PI_DESKTOP_E2E_USER_DATA: profile, FATE_GUI_DATA_DIR: path.join(profile, 'fateGUI'), PI_OFFLINE: '1',
   } });

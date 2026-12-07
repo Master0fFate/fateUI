@@ -1,4 +1,5 @@
 import {
+  skinCatalogRequestSchema,
   skinCatalogSchema,
   skinExportResultSchema,
   skinImportResultSchema,
@@ -63,7 +64,7 @@ export const preferencesApi = {
   onUpdateState: (listener) => subscribe(ipcChannels.updatesState, updateStateSchema, listener),
   cancelUpdate: () => invoke(ipcChannels.updatesCancel, emptyInputSchema, updateStateSchema),
   installUpdate: () => invoke(ipcChannels.updatesInstall, emptyInputSchema, updateStateSchema),
-  getSkins: () => invoke(ipcChannels.skinsGet, emptyInputSchema, skinCatalogSchema),
+  getSkins: (input?: { discover?: boolean }) => invoke(ipcChannels.skinsGet, skinCatalogRequestSchema, skinCatalogSchema, input ?? {}),
   importSkinPack: () => invoke(ipcChannels.skinsImport, emptyInputSchema, skinImportResultSchema),
   removeSkinPack: (id) => invoke(ipcChannels.skinsRemove, skinPackRequestSchema, skinRemovalResultSchema, { id }),
   exportSkinPack: (id) => invoke(ipcChannels.skinsExport, skinPackRequestSchema, skinExportResultSchema, { id }),

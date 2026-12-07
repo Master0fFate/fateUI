@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "id": "m3-expressive",
+  "name": "M3 Expressive",
+  "version": "1.0.0",
+  "description": "A continuous tonal workspace, expressive shapes, and focused controls.",
+  "base": "m3-expressive",
+  "appearance": { "interfaceFont": "roboto-flex" }
+}

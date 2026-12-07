@@ -105,7 +105,7 @@ describe('skin pack filesystem boundary', () => {
     else await writeFile(path.join(input, name), 'untrusted');
     const packs = service();
     await expect(packs.importFolder(input)).rejects.toThrow('Unsupported skin file');
-    expect(await readdir(packs.storagePath)).toEqual([]);
+    await expect(readdir(packs.storagePath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('rejects oversized files and PNG impersonation before copying anything', async () => {
@@ -116,7 +116,7 @@ describe('skin pack filesystem boundary', () => {
     const imageInput = await source({ background: { file: 'background.png' } });
     await writeFile(path.join(imageInput, 'background.png'), '<svg><script/></svg>');
     await expect(packs.importFolder(imageInput)).rejects.toThrow('real PNG');
-    expect(await readdir(packs.storagePath)).toEqual([]);
+    await expect(readdir(packs.storagePath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('rejects hard-linked files and linked source directories', async () => {
@@ -141,7 +141,7 @@ describe('skin pack filesystem boundary', () => {
 
   it('reports malformed and mismatched installed folders instead of loading them', async () => {
     const packs = service();
-    await packs.list();
+    await packs.ensureStorage();
     const folder = path.join(packs.storagePath, 'wrong-pack');
     await mkdir(folder);
     await writeFile(path.join(folder, 'skin.json'), JSON.stringify(manifest));

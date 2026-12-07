@@ -1,4 +1,4 @@
-import { builtInSkins, type SkinDefinition } from './skins';
+import { resolveSkinDefinition, skinBaseDefaults, type SkinDefinition } from './skins';
 import { builtInCodeFontSchema, builtInInterfaceFontSchema } from './skinFonts';
 import type { SkinAppearance } from './skinStyles';
 
@@ -9,9 +9,9 @@ type AppearanceSettings = {
 };
 
 export function resolveSkinAppearance<T extends AppearanceSettings>(settings: T, catalog: readonly SkinDefinition[]): T {
-  const skin = catalog.find((entry) => entry.id === settings.skinId) ?? builtInSkins[0]!;
-  const base = builtInSkins.find((entry) => entry.id === skin.base);
-  const result = { ...settings, ...base?.appearance, ...skin.appearance, ...settings.skinAppearanceOverrides?.[skin.id] };
+  const skin = resolveSkinDefinition(settings.skinId, catalog);
+  const base = skinBaseDefaults[skin.base];
+  const result = { ...settings, ...base.appearance, ...skin.appearance, ...settings.skinAppearanceOverrides?.[skin.id] };
   const fonts = catalog.flatMap((entry) => entry.fonts ?? []);
   if (!builtInInterfaceFontSchema.safeParse(result.interfaceFont).success && !fonts.some((font) => font.id === result.interfaceFont)) {
     result.interfaceFont = skin.base === 'dreamcore' ? 'jetbrains-mono' : 'noto-sans';
