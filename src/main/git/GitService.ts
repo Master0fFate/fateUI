@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, promises as fs, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, promises as fs, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import type {
@@ -181,6 +181,46 @@ export async function readExecutionBranch(root: string): Promise<string | null> 
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(head)) throw new Error('Git checkout context is unavailable.');
     return `detached @ ${head}`;
   }
+}
+
+export function readHomeCheckout(root: string): { branch: string | null; head: string | null; identity: string } {
+  const executable = trustedGitExecutable();
+  const relative = path.relative(root, executable);
+  if (!relative || !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) throw new Error('Git is not outside the selected folder.');
+  const inspect = (args: string[]) => execFileSync(executable, [...SAFE_GIT_CONFIG, '--no-replace-objects', ...args], {
+    cwd: root, env: { ...gitEnvironment(), LC_ALL: 'C' }, encoding: 'utf8', maxBuffer: 96 * 1024, timeout: 2_000, windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).replace(/\r?\n$/u, '');
+  const identify = (directory: string) => {
+    if (!path.isAbsolute(directory)) throw new Error('Git worktree identity is unavailable.');
+    const canonical = path.normalize(realpathSync(directory));
+    const stat = lstatSync(canonical, { bigint: true });
+    if (!stat.isDirectory() || stat.ino <= 0n) throw new Error('Git worktree identity is unavailable.');
+    return [canonical, String(stat.dev), String(stat.ino)];
+  };
+  const optional = (args: string[]) => {
+    try { return inspect(args); }
+    catch (error) { if ((error as { status?: number }).status === 1) return null; throw error; }
+  };
+  let layout: string[];
+  try {
+    layout = inspect(['rev-parse', '--path-format=absolute', '--is-inside-work-tree', '--show-toplevel', '--absolute-git-dir', '--git-common-dir']).split(/\r?\n/u);
+  } catch (error) {
+    if ((error as { status?: number; stderr?: string }).status !== 128
+      || !/^fatal: not a git repository\b/u.test((error as { stderr?: string }).stderr ?? '')) throw error;
+    return { branch: null, head: null, identity: 'no-git' };
+  }
+  if (layout.length !== 4 || layout[0] !== 'true') throw new Error('Git worktree identity is unavailable.');
+  const worktree = identify(layout[1]!);
+  const metadata = identify(layout[2]!);
+  const common = identify(layout[3]!);
+  const directRef = optional(['symbolic-ref', '--quiet', '--no-recurse', 'HEAD']);
+  const ref = directRef ? optional(['symbolic-ref', '--quiet', 'HEAD']) : null;
+  const head = optional(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
+  if (ref !== null && (!ref.startsWith('refs/heads/') || /[\p{Cc}\p{Cf}]/u.test(ref))) throw new Error('Git branch context is unavailable.');
+  if (head !== null && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(head)) throw new Error('Git checkout context is unavailable.');
+  if (!ref && !head || directRef && !ref) throw new Error('Git checkout context is unavailable.');
+  return { branch: ref ? ref.slice('refs/heads/'.length) : `detached @ ${head}`, head, identity: JSON.stringify([worktree, metadata, common, directRef, ref, head]) };
 }
 
 export async function readGitReviewHead(root: string): Promise<string | null> {
