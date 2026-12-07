@@ -1,5 +1,5 @@
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Folder, FolderOpen, Laptop, Search, Server } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Folder, FolderOpen, Laptop, Search, Server } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import type { HomePickerStep } from '../../platform/desktopHome';
@@ -71,42 +71,41 @@ export function WorkInPicker({ label, folderLabel, folderTitle, disabled, busy, 
       <button type="button" className="execution-chip execution-work-in" disabled={disabled} aria-label={triggerLabel}
         title={folderTitle && folderTitle !== folderLabel ? `${triggerLabel}\n${folderTitle}` : triggerLabel}>
         <span className="execution-work-in-path">
-          <span><span className="execution-work-in-caption">Work in:</span><MiddleEllipsis value={label} /></span>
+          <MiddleEllipsis value={label} />
           <span><ChevronRight size={12} aria-hidden="true" /><MiddleEllipsis value={folderLabel} /></span>
         </span>
-        <ChevronDown size={12} aria-hidden="true" />
       </button>
     </Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content ref={content} className="work-in-picker" aria-label="Work in" align="start" side="bottom" sideOffset={8} collisionPadding={12}
+      <Popover.Content ref={content} className="work-in-picker" aria-label="Work in" align="start" side="bottom" sideOffset={4} collisionPadding={12}
         onKeyDown={onKeyDown} onOpenAutoFocus={(event) => { event.preventDefault(); search.current?.focus(); }}>
         {device && <div className="work-in-location">
           <button type="button" className="work-in-back" aria-label="Back to devices" onClick={() => goTo({ deviceId: null })}>
-            <ArrowLeft size={15} aria-hidden="true" /><span>Back</span>
+            <ArrowLeft size={14} aria-hidden="true" /><span>Back</span>
           </button>
           <span className="work-in-location-name" title={device.label}><MiddleEllipsis value={device.label} /></span>
         </div>}
-        <label className="work-in-search"><Search size={16} aria-hidden="true" /><input ref={search} value={query} type="search"
+        <label className="work-in-search"><Search size={14} aria-hidden="true" /><input ref={search} value={query} type="search"
           aria-label={searchLabel} placeholder={searchLabel} onChange={(event) => setQuery(event.target.value)} /></label>
         <div ref={list} className="work-in-list" role="group" aria-label={device ? `Folders on ${device.label}` : 'Devices'}>
           {choices.map((row) => {
             const Icon = row.kind === 'local' ? Laptop : row.kind === 'device' ? Server : Folder;
-            return <button key={row.id} type="button" className="work-in-option" data-work-in-option disabled={busy}
+            return <button key={row.id} type="button" className="work-in-option" data-work-in-option data-kind={row.kind} disabled={busy}
               aria-current={row.selected || undefined} onClick={() => {
                 if (selectingFolder) { row.onSelect(); close(); }
                 else { goTo({ deviceId: row.id }); row.onSelect(); }
               }}>
-              <Icon size={16} aria-hidden="true" />
+              <Icon size={14} aria-hidden="true" />
               <span className="work-in-option-copy"><strong title={row.label}><MiddleEllipsis value={row.label} /></strong>
                 {row.detail && <small title={row.detail}><MiddleEllipsis value={row.detail} /></small>}</span>
-              {row.selected && <Check size={15} className="work-in-checked" aria-hidden="true" />}
-              {!selectingFolder && <ChevronRight className="work-in-chevron" size={14} aria-hidden="true" />}
+              {row.selected && <Check size={13} className="work-in-checked" aria-hidden="true" />}
+              {!selectingFolder && <ChevronRight className="work-in-chevron" size={12} aria-hidden="true" />}
             </button>;
           })}
           {device && hint && <p className="work-in-empty" role="status">{hint}</p>}
           {device && actions}
           {device && !needle && browse && <button className="work-in-option" data-work-in-option type="button" disabled={busy} onClick={() => { close(); browse(); }}>
-            <FolderOpen size={16} aria-hidden="true" /><span>Choose a folder…</span>
+            <FolderOpen size={14} aria-hidden="true" /><span>Choose a folder…</span>
           </button>}
           {!choices.length && !hint && (!device || needle || !browse) && <p className="work-in-empty" role="status">
             {needle ? `No matching ${device ? 'folders' : 'devices'}` : device ? 'No folders available' : 'No devices available'}
