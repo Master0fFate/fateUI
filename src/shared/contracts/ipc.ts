@@ -1338,6 +1338,8 @@ export const monitorWatchesSnapshotSchema = z.object({
   }).transform(({ result, wakeStatus, ...status }) => ({ ...status, ...(result === undefined ? {} : { result }), ...(wakeStatus === undefined ? {} : { wakeStatus }) }))),
   subagents: z.array(z.object({
     handle: z.string().min(1).max(100),
+    teamId: z.string().min(1).max(500),
+    nodeId: z.string().min(1).max(500),
     watches: z.array(z.object({
       id: z.string().uuid(),
       source: monitorWatchSourceSchema,

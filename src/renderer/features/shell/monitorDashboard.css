@@ -58,6 +58,10 @@
 .monitor-watches p { margin: 0; }
 .monitor-watches-empty { display: grid; gap: 4px; line-height: 1.5; }
 .monitor-watches-note, .monitor-watches small { color: var(--theme-subtle); }
+.monitor-watch-groups { display: grid; gap: 12px; }
+.monitor-watch-group { display: grid; gap: 4px; }
+.monitor-watch-group h2 { margin: 0; color: var(--theme-text-soft); font-size: 10px; font-weight: 650; line-height: 1.4; }
+.monitor-watch-owner { width: fit-content; padding: 1px 4px; border-radius: 4px; color: var(--theme-text-soft); background: var(--theme-raised); font: 8px/1.4 var(--font-code); font-variant-numeric: tabular-nums; }
 .monitor-watch-list { margin: 0; padding: 0; list-style: none; }
 .monitor-watch-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 8px 0; }
 .monitor-watch-row + .monitor-watch-row { border-top: 1px solid var(--theme-border); }

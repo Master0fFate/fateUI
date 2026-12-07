@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MonitorWatchRequest, MonitorWatchSource, MonitorWatchStatus, MonitorWatchesSnapshot } from '../../../shared/contracts/monitorWatches';
 import { getMonitorWatchesApiOptional } from '../../platform/api';
 import { useRuntimeStore } from '../../stores/runtimeStore';
+import { useUiStore } from '../../stores/uiStore';
 
 type Scope = Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'>;
 type WatchesApi = NonNullable<ReturnType<typeof getMonitorWatchesApiOptional>>;
@@ -72,29 +73,40 @@ export function MonitorWatchesPanel({ api, workspaceRoot, sessionId, refresh }: 
     }
   };
 
+  const openAgentTeamNode = useUiStore((state) => state.openAgentTeamNode);
+  const watchList = (watches: MonitorWatchStatus[], label: string, owner?: { handle: string; teamId: string; nodeId: string }) => <ul className="monitor-watch-list" aria-label={label}>
+    {watches.map(({ id, source, state, result, expiresAt, wakeStatus }) => {
+      const canStop = !owner && (state === 'waiting' || state === 'backoff' || wakeStatus === 'queued' || wakeStatus === 'answering');
+      const reply = wakeStatus && { queued: 'Reply queued', answering: 'Preparing reply', reported: 'Reply saved in chat',
+        fallback: 'Status notice saved (no model reply)', failed: 'Reply not saved' }[wakeStatus];
+      const { label: sourceLabel, revision } = describeSource(source);
+      return <li key={id} className="monitor-watch-row">
+        <div><strong>{sourceLabel}</strong><small>{revision}</small>
+          {owner ? <span className="monitor-watch-owner">@{owner.handle}</span> : null}
+          <span>{stateLabels[state]}{result ? ` · ${result}` : ''}{reply ? ` · ${reply}` : ''}</span>
+          {canStop ? <small>Expires <time dateTime={new Date(expiresAt).toISOString()}>{new Date(expiresAt).toLocaleString()}</time></small> : null}
+        </div>
+        {canStop ? <button type="button" className="activity-refresh" aria-label={`Stop watch: ${sourceLabel}`} disabled={busy}
+          onClick={() => void stop(id)}>Stop</button> : owner ? <button type="button" className="activity-refresh" aria-label={`Open agent @${owner.handle}`}
+            onClick={() => openAgentTeamNode(owner.teamId, owner.nodeId)}>Open agent</button> : null}
+      </li>;
+    })}
+  </ul>;
+  const hasWatches = Boolean(snapshot && (snapshot.watches.length || snapshot.subagents.some(({ watches }) => watches.length)));
+
   return <section className="monitor-watches" aria-label="Completion watches">
     {stopError ? <p role="alert" className="monitor-dashboard-error">Could not confirm the watch stopped. Check its status.</p> : null}
     {readError ? <p role="alert" className="monitor-dashboard-error">Watch status unavailable. Refresh to retry.</p>
       : !snapshot ? <p role="status" className="monitor-watches-note">Loading watches…</p>
-        : snapshot.watches.length === 0 ? <div className="monitor-watches-empty">
+        : !hasWatches ? <div className="monitor-watches-empty">
             <strong>No watches</strong>
             <p className="monitor-watches-note">Ask in chat to be notified about this PR, a GitHub Actions run, or a named MCP event.</p>
           </div>
-          : <ul className="monitor-watch-list" aria-label="Session watches">
-            {snapshot.watches.map(({ id, source, state, result, expiresAt, wakeStatus }) => {
-              const canStop = state === 'waiting' || state === 'backoff' || wakeStatus === 'queued' || wakeStatus === 'answering';
-              const reply = wakeStatus && { queued: 'Reply queued', answering: 'Preparing reply', reported: 'Reply saved in chat',
-                fallback: 'Status notice saved (no model reply)', failed: 'Reply not saved' }[wakeStatus];
-              const { label, revision } = describeSource(source);
-              return <li key={id} className="monitor-watch-row">
-                <div><strong>{label}</strong><small>{revision}</small>
-                  <span>{stateLabels[state]}{result ? ` · ${result}` : ''}{reply ? ` · ${reply}` : ''}</span>
-                  {canStop ? <small>Expires <time dateTime={new Date(expiresAt).toISOString()}>{new Date(expiresAt).toLocaleString()}</time></small> : null}
-                </div>
-                {canStop ? <button type="button" className="activity-refresh" aria-label={`Stop watch: ${label}`} disabled={busy}
-                  onClick={() => void stop(id)}>Stop</button> : null}
-              </li>;
-            })}
-          </ul>}
+          : <div className="monitor-watch-groups">
+            {snapshot.watches.length ? <section className="monitor-watch-group" aria-label="Main agent watches"><h2>Main agent</h2>{watchList(snapshot.watches, 'Main agent watches')}</section> : null}
+            {snapshot.subagents.length ? <section className="monitor-watch-group" aria-label="Subagent watches"><h2>Subagents</h2>
+              {snapshot.subagents.map(({ handle, teamId, nodeId, watches }) => watchList(watches, `Watches for @${handle}`, { handle, teamId, nodeId }))}
+            </section> : null}
+          </div>}
   </section>;
 }

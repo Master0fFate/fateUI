@@ -43,6 +43,6 @@ export type MonitorWatchStatus = {
 export type MonitorWatchesSnapshot = {
   connectors: string[];
   watches: MonitorWatchStatus[];
-  subagents: Array<{ handle: string; watches: MonitorWatchStatus[] }>;
+  subagents: Array<{ handle: string; teamId: string; nodeId: string; watches: MonitorWatchStatus[] }>;
   wakeAvailable: boolean;
 };

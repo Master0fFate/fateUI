@@ -109,6 +109,8 @@ export class DesktopMonitorWatches {
     const owners = this.deps.subagentOwners?.({ workspaceRoot, sessionId }) ?? [];
     const subagents = owners.map((owner) => ({
       handle: owner.handle,
+      teamId: owner.teamId,
+      nodeId: owner.nodeId,
       watches: [...this.watches.values(), ...this.history].filter((entry) => entry.owner?.rootSessionId === owner.rootSessionId
         && entry.owner.teamId === owner.teamId && entry.owner.nodeId === owner.nodeId && entry.owner.sessionId === owner.sessionId && entry.owner.workspaceRoot === owner.workspaceRoot)
         .map(({ status }) => ({ ...status })),
@@ -204,7 +206,7 @@ export class DesktopMonitorWatches {
       || scope.workspaceRoot === workspaceRoot || scope.owner?.rootWorkspaceRoot === workspaceRoot)
       && (sessionId === undefined || scope.sessionId === sessionId);
     for (const admission of this.starting) if (matches(admission)) admission.controller.abort();
-    for (const watch of this.watches.values()) if (matches(watch.request)) this.finish(watch, 'stopped');
+    for (const watch of this.watches.values()) if (matches({ ...watch.request, ...(watch.owner ? { owner: watch.owner } : {}) })) this.finish(watch, 'stopped');
     for (let i = this.history.length - 1; i >= 0; i--) if (matches(this.history[i]!)) this.history.splice(i, 1);
   }
 
