@@ -13,19 +13,38 @@ export interface HomeRemoteBinding {
   serverEpoch: string;
 }
 
+export const MAX_HOME_REVIEWS = 8;
+
+interface HomeAttempt {
+  target: string;
+  status: 'sending' | 'unconfirmed';
+  requestId?: string;
+}
+
+interface HomeReview extends Omit<HomeAttempt, 'status'> {
+  text: string;
+}
+
 interface HomeDraft {
   view: 'home' | 'session';
   navigation: number;
   text: string;
   local: (HomeFolder & { generation: number }) | null;
   remote: (HomeRemoteBinding & { workspace: RegisteredWorkspace }) | null;
-  attempt: { target: string; status: 'sending' | 'unconfirmed'; requestId?: string } | null;
+  attempt: HomeAttempt | null;
+  reviews: readonly HomeReview[];
+  startSeparateDraft(): void;
   openHome(): void;
   openSession(origin?: number): void;
 }
 
 const createDesktopHomeStore = () => createStore<HomeDraft>((set) => ({
-  view: 'home', navigation: 0, text: '', local: null, remote: null, attempt: null,
+  view: 'home', navigation: 0, text: '', local: null, remote: null, attempt: null, reviews: [],
+  startSeparateDraft: () => set((state) => {
+    if (state.attempt?.status !== 'unconfirmed' || state.reviews.length >= MAX_HOME_REVIEWS) return state;
+    const { target, requestId } = state.attempt;
+    return { attempt: null, text: '', reviews: [{ target, text: state.text, ...(requestId ? { requestId } : {}) }, ...state.reviews] };
+  }),
   openHome: () => set((state) => ({ view: 'home', navigation: state.navigation + 1 })),
   openSession: (origin) => set((state) => origin === undefined || state.navigation === origin
     ? { view: 'session', navigation: state.navigation + 1 } : state),

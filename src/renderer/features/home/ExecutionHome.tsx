@@ -7,7 +7,7 @@ import type { AppSettings } from '../../../shared/contracts/ipc';
 import { enabledModelIdentity, modelIdentity } from '../../../shared/modelVisibility';
 import { permissionLabels } from '../../lib/permissionLabels';
 import { getDesktopApiOptional, getDesktopConnectionState, getFateApiOptional, getWebApiOptional } from '../../platform/api';
-import { useDesktopHomeStore, type HomeRemoteBinding } from '../../platform/desktopHome';
+import { MAX_HOME_REVIEWS, useDesktopHomeStore, type HomeRemoteBinding } from '../../platform/desktopHome';
 import { useExecutionHost } from '../../platform/executionHost';
 import { projectPathKey, useProjectStore } from '../../stores/projectStore';
 import { canMutateNetwork, currentNetworkScope, useRuntimeStore, type RegisteredWorkspace } from '../../stores/runtimeStore';
@@ -43,6 +43,8 @@ export function ExecutionHome() {
   const localDraft = useStore(store, (draft) => draft.local);
   const remoteDraft = useStore(store, (draft) => draft.remote);
   const attempt = useStore(store, (draft) => draft.attempt);
+  const reviews = useStore(store, (draft) => draft.reviews);
+  const archivedText = Boolean(text.trim() && reviews.some((review) => review.text.trim() === text.trim()));
   const knownFolders = useProjectStore((state) => state.projects);
   const remoteFolders = useRuntimeStore((state) => state.workspaces);
   const selected = useRuntimeStore((state) => state.selected);
@@ -194,7 +196,8 @@ export function ExecutionHome() {
   const send = async () => {
     const draft = store.getState();
     const current = getDesktopConnectionState();
-    if (!draft.text.trim() || draft.attempt || draft.view !== 'home' || !canStart) return;
+    if (!draft.text.trim() || draft.attempt || draft.view !== 'home' || !canStart
+      || draft.reviews.some((review) => review.text.trim() === draft.text.trim())) return;
     if (remoteReady) return startRemote(draft.text.trim(), draft.navigation);
     if (!localFolder || draft.local !== localFolder || current?.kind !== 'local' || current.generation !== localFolder.generation || getDesktopApiOptional() !== desktop || !desktop?.startHomeChat) return;
     const pending = { target: localFolder.path, status: 'sending' as const };
@@ -228,7 +231,8 @@ export function ExecutionHome() {
     : binding && !folders.length ? networkError ? 'Folders could not be loaded' : phase === 'observing' ? 'No registered folders' : 'Loading folders…'
       : undefined;
   const status = attempt?.status === 'unconfirmed' ? `Couldn’t confirm the send to ${attempt.target}. Check the original session. This draft won’t be sent again.`
-    : attempt ? 'Starting chat…' : error ?? host?.error ?? (choosing ? 'Checking folder…'
+    : attempt ? 'Starting chat…' : archivedText ? 'This message matches an unconfirmed draft. It will not be sent again.'
+      : error ?? host?.error ?? (choosing ? 'Checking folder…'
       : claiming ? 'Requesting control…'
       : offline ? 'Device is offline. Your draft is still here.'
         : text.trim() && localGeneration !== null && !desktop?.startHomeChat ? 'Starting a chat from home is unavailable in this build.'
@@ -252,7 +256,7 @@ export function ExecutionHome() {
           onChange={(event) => { if (!store.getState().attempt) { store.setState({ text: event.target.value }); setError(null); } }}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.shiftKey || event.altKey || Boolean(event.ctrlKey || event.metaKey) !== modifier) return;
-            if (canStart && text.trim() && !attempt) { event.preventDefault(); void send(); }
+            if (canStart && text.trim() && !attempt && !archivedText) { event.preventDefault(); void send(); }
           }} />
         <div className="execution-compose-tools">
           {localGeneration !== null
@@ -260,7 +264,7 @@ export function ExecutionHome() {
                 <Cpu size={15} aria-hidden="true" /><span>{model ?? 'Model settings'}</span>
               </button>
             : <span className="execution-tool" title="Model reported by the host"><Cpu size={15} aria-hidden="true" /><span>{model ?? 'Model unknown'}</span></span>}
-          <button type="submit" className="execution-send" aria-label="Send message" disabled={!canStart || !text.trim() || Boolean(attempt)}
+          <button type="submit" className="execution-send" aria-label="Send message" disabled={!canStart || !text.trim() || Boolean(attempt) || archivedText}
             title={modifier ? 'Send · Ctrl/⌘ Enter' : 'Send · Enter'}><ArrowUp size={19} aria-hidden="true" /></button>
         </div>
       </form>
@@ -278,10 +282,22 @@ export function ExecutionHome() {
       </div>
       <div className="execution-notice" role={error || attempt?.status === 'unconfirmed' ? 'alert' : 'status'}>{status}
         {attempt?.requestId && <span className="execution-request-id" title={attempt.requestId}>Request {attempt.requestId}</span>}
+        {attempt?.status === 'unconfirmed' && (reviews.length < MAX_HOME_REVIEWS
+          ? <button type="button" className="execution-separate" onClick={() => { store.getState().startSeparateDraft(); editor.current?.focus(); }}>Start a separate draft</button>
+          : <p>The review list is full. Check the original session before starting more work.</p>)}
         {text.trim() && !attempt && offline && <button type="button" disabled={host?.busy} onClick={() => host?.connect()}>Connect device</button>}
         {text.trim() && !attempt && !claiming && remoteScope && remoteControl === null && permission !== 'read-only' && remote?.supports('workspace.control')
           && <button type="button" onClick={() => void claimControl()}>Claim control</button>}
       </div>
+      {reviews.length > 0 && <details className="execution-reviews">
+        <summary>Unconfirmed drafts ({reviews.length})</summary>
+        <ul>{reviews.map((review, index) => <li key={`${review.requestId ?? review.target}:${reviews.length - index}`}>
+          <details><summary>{review.target}</summary>
+            {review.requestId && <span className="execution-request-id">Request {review.requestId}</span>}
+            <pre tabIndex={0} aria-label="Original draft">{review.text}</pre>
+          </details>
+        </li>)}</ul>
+      </details>}
     </div></div>
   </main>;
 }

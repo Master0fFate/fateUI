@@ -59,6 +59,11 @@ button.execution-chip:disabled { cursor: default; }
   border-radius: 6px; padding: 4px 8px; background: var(--theme-raised); color: var(--theme-text); cursor: pointer; font-size: 12px;
 }
 .execution-notice button { margin-inline-start: 4px; }
+.execution-notice .execution-separate { display: block; margin: 8px 0; }
+.execution-reviews { margin: 4px 8px 0; color: var(--theme-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.execution-reviews summary { cursor: pointer; }
+.execution-reviews ul { display: grid; gap: 4px; padding-inline-start: 16px; }
+.execution-reviews pre { max-height: 128px; overflow: auto; margin: 8px 0; padding: 8px; background: var(--theme-panel); color: var(--theme-text-soft); white-space: pre-wrap; }
 .work-in-picker {
   display: flex; flex-direction: column; z-index: 100;
   width: min(348px, calc(100vw - 24px), var(--radix-popover-content-available-width));
