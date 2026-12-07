@@ -1,5 +1,4 @@
-.app-shell.app-shell--execution-home { background: var(--theme-canvas); }
-.execution-home { background: var(--theme-canvas); }
+.app-shell.app-shell--execution-home { transition-property: none; }
 .execution-home-drag { z-index: 1; }
 .execution-home-scroll {
   display: flex;

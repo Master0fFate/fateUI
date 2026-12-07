@@ -5,6 +5,7 @@ import type { DesktopConnectionState } from '../../../shared/contracts/connectio
 import { UnconfirmedCommand } from '../../../client/HttpCommandTransport';
 import type { AppSettings } from '../../../shared/contracts/ipc';
 import { enabledModelIdentity, modelIdentity } from '../../../shared/modelVisibility';
+import { WorkspaceBackground } from '../../background/BackgroundProvider';
 import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import { permissionLabels } from '../../lib/permissionLabels';
 import { thinkingLabel } from '../../lib/thinkingLabel';
@@ -258,6 +259,7 @@ export function ExecutionHome() {
                     : 'This folder is not ready to start a chat. Check access and pending commands in the sidebar.' : null);
 
   return <main className="workspace execution-home" aria-labelledby="execution-home-title">
+    <WorkspaceBackground />
     <div className="window-drag-region execution-home-drag" />
     <div className="execution-home-scroll"><div className="execution-home-content">
       <header className="execution-home-heading">
