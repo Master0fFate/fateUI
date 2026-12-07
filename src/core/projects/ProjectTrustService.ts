@@ -244,9 +244,11 @@ export class ProjectTrustService {
   private async writeState(fileName: string, value: unknown, beforeReplace?: () => void): Promise<void> {
     const target = path.join(this.dataRoot, fileName);
     const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
+    const contents = `${JSON.stringify(value, null, 2)}\n`;
+    if (beforeReplace && fileName === 'trusted-projects.json' && Buffer.byteLength(contents) > MAX_TRUST_STATE_BYTES) throw new Error('Project trust state is full.');
     await fs.mkdir(this.dataRoot, { recursive: true });
     try {
-      await fs.writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+      await fs.writeFile(temporary, contents, { encoding: 'utf8', mode: 0o600 });
       if (beforeReplace) {
         beforeReplace();
         renameSync(temporary, target);

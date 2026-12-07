@@ -5990,13 +5990,14 @@ export class PiRuntimeService {
           if (!home.started || home.committing) throw home.failure ?? this.homeChoicesError('The Home draft is not authorized to start.');
           try {
             check(model);
-            if (home.forwarded) return await learningStream(model, context, guardedOptions);
-            home.committing = true;
-            await home.commit(model, options?.signal);
-            check(model);
-            home.promote();
-            home.forwarded = true;
-            home.markForwarded();
+            if (!home.forwarded) {
+              home.committing = true;
+              await home.commit(model, options?.signal);
+              check(model);
+              home.promote();
+              home.forwarded = true;
+              home.markForwarded();
+            }
             const stream = await learningStream(model, context, guardedOptions);
             return lazyStream(model, async () => stream, {
               onEvent: (event) => {
