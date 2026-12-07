@@ -217,9 +217,14 @@ export class RemoteDesktopFateApi implements NetworkWorkspaceApi {
     const outcome = await this.bridge.remoteConfirmPermission(scope, value.challengeId);
     return methodCatalog['permission.confirm'].wireResultSchema.parse(this.mutationResponse(outcome, 'permission.confirm', scope, lifecycle).result);
   }
-  private mutationResponse(outcome: RemoteMutation, method: MutationMethodName | 'permission.confirm', scope: RemoteScope, lifecycle: number) {
+  private mutationResponse(outcome: RemoteMutation, method: MutationMethodName | 'permission.confirm', scope: RemoteScope, lifecycle: number, home = false) {
     if (outcome.status === 'not-started') throw new Error(`Command ${outcome.requestId} was not started. Keep your draft.`);
-    if (outcome.status === 'outcome_unknown' || lifecycle !== this.lifecycle || !this.isConnected || !this.boundScope || !sameScope(scope, this.boundScope)) {
+    const current = this.state?.scope;
+    const routeCurrent = home ? current && current.generation === scope.generation && current.hostId === scope.hostId
+      && current.profileId === scope.profileId && current.serverEpoch === scope.serverEpoch
+      && current.workspaceId === scope.workspaceId && current.workspaceGeneration === scope.workspaceGeneration
+      : this.boundScope && sameScope(scope, this.boundScope);
+    if (outcome.status === 'outcome_unknown' || lifecycle !== this.lifecycle || !this.isConnected || !routeCurrent) {
       throw new UnconfirmedCommand(outcome.requestId, outcome.response);
     }
     if (!outcome.response?.ok || outcome.response.method !== method) {
@@ -230,7 +235,8 @@ export class RemoteDesktopFateApi implements NetworkWorkspaceApi {
   }
   private async operation(workspace: WebWorkspace, operation: RemoteOperation) {
     const scope = this.scope(workspace), lifecycle = this.lifecycle, outcome = await this.bridge.remoteApplyOperation(scope, operation);
-    const receipt = operationReceiptSchema.parse(this.mutationResponse(outcome, operation.method, scope, lifecycle).result);
+    const home = operation.method === 'session.create' && operation.input.expectedBranch !== undefined;
+    const receipt = operationReceiptSchema.parse(this.mutationResponse(outcome, operation.method, scope, lifecycle, home).result);
     if (receipt.operation !== operation.method) throw new UnconfirmedCommand(outcome.requestId, outcome.response);
     return receipt;
   }
@@ -260,7 +266,7 @@ export class RemoteDesktopFateApi implements NetworkWorkspaceApi {
   agentWorkspace(workspace: WebWorkspace, input: InputOf<'agent.workspace'>) { return this.operation(workspace, { method: 'agent.workspace', input }); }
   async sendPrompt(workspace: WebWorkspace, text: string, options: RemotePromptOptions = {}): Promise<WireResultOf<'runtime.prompt'>> {
     const scope = this.scope(workspace), lifecycle = this.lifecycle, outcome = await this.bridge.remoteSendPrompt(scope, text, options);
-    return methodCatalog['runtime.prompt'].wireResultSchema.parse(this.mutationResponse(outcome, 'runtime.prompt', scope, lifecycle).result);
+    return methodCatalog['runtime.prompt'].wireResultSchema.parse(this.mutationResponse(outcome, 'runtime.prompt', scope, lifecycle, options.expectedBranch !== undefined).result);
   }
   async abort(workspace: WebWorkspace): Promise<WireResultOf<'runtime.abort'>> {
     const scope = this.scope(workspace), lifecycle = this.lifecycle, outcome = await this.bridge.remoteAbort(scope);

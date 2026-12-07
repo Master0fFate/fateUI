@@ -411,6 +411,8 @@ export class RemoteCoreClient {
   private async effect(scope: RemoteScope, request: MutationRequest | RequestOf<'permission.confirm'>,
     captured: { header: SnapshotHeader | null; revision: number }, isCurrent: () => boolean): Promise<RemoteMutation> {
     const header = captured.header!, method = request.method;
+    const homeRequest = (request.method === 'session.create' || request.method === 'runtime.prompt') && request.input.expectedBranch !== undefined;
+    const workspaceRevision = this.workspaceRevision;
     if (this.outcomes.length >= 128) {
       const settled = this.outcomes.findIndex((item) => item.status === 'confirmed' || item.status === 'not-started');
       if (settled < 0) throw new Error('Pending command limit reached.');
@@ -439,7 +441,12 @@ export class RemoteCoreClient {
     try {
       response = request.method === 'permission.confirm' ? await this.commands.command(request)
         : await this.commands.commandWithStatus(request);
-      this.checkResponse(response, scope, captured.revision);
+      if (homeRequest) {
+        this.checkLive();
+        if (workspaceRevision !== this.workspaceRevision || this.selected?.workspaceId !== scope.workspaceId
+          || this.selected.workspaceGeneration !== scope.workspaceGeneration || response.serverEpoch !== scope.serverEpoch
+          || response.scope?.workspaceId !== scope.workspaceId || response.scope.workspaceGeneration !== scope.workspaceGeneration) throw unavailable();
+      } else this.checkResponse(response, scope, captured.revision);
       if (!response.ok) status = response.execution === 'not-started' ? 'not-started' : 'outcome_unknown';
       else if (request.method === 'permission.confirm') {
         const confirmation = safeResult(response, 'permission.confirm');
@@ -449,6 +456,7 @@ export class RemoteCoreClient {
         const receipt = safeResult(response, request.method);
         if (receipt.requestId !== request.requestId || receipt.durability !== 'journaled'
           || request.method !== 'session.create' && receipt.sessionId !== (request.method === 'session.select' ? request.input.sessionId : header.sessionId)
+          || request.method === 'session.create' && homeRequest && receipt.sessionId === header.sessionId
           || 'operation' in receipt && receipt.operation !== request.method) throw unavailable();
         status = 'confirmed';
       }

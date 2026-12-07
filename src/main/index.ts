@@ -462,7 +462,6 @@ app.whenReady().then(async () => {
     const profile = pendingConnectionProfile; pendingConnectionProfile = null;
     await openLaunchConnection(profile);
   }
-  if (!connections.isLocal) dispatcher.setPendingProjectPath(null);
   const google = new GoogleAccount({
     available: () => safeStorage.isEncryptionAvailable(),
     encrypt: (text) => safeStorage.encryptString(text),
