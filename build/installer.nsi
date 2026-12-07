@@ -43,6 +43,7 @@ Var FatePathCheckbox
 Var FateStage
 Var FateParent
 Var FatePromoted
+Var FateInstallSucceeded
 Var FateRegistered
 Var FateShortcutCreated
 Var FateError
@@ -76,7 +77,12 @@ Var FateLockScope
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom FatePathPage FatePathPageLeave
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TEXT "Open Fate UI from the Start menu."
+!define MUI_FINISHPAGE_TEXT "You can also open Fate UI from the Start menu."
+!define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_TEXT "Open fateUI"
+!define MUI_FINISHPAGE_RUN_NOTCHECKED
+!define MUI_FINISHPAGE_RUN_FUNCTION FateOpenOnFinish
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW FateConfigureFinishPage
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -262,6 +268,7 @@ Section "Install" FateInstallSection
       MessageBox MB_OK|MB_ICONEXCLAMATION "Fate UI was upgraded. Close any running Fate UI windows, then remove the remaining backup at $FateBackup." /SD IDOK
     ${EndIf}
   ${EndIf}
+  StrCpy $FateInstallSucceeded 1
   SetErrorLevel 0
   Goto done
 
@@ -352,6 +359,53 @@ Function .onInit
     SetErrorLevel 1
     Quit
   ${EndIf}
+FunctionEnd
+
+Function FateConfigureFinishPage
+  ${If} $mui.FinishPage.Run == ""
+    Return
+  ${EndIf}
+  ${If} $FateInstallSucceeded == 1
+    ${If} ${UAC_IsInnerInstance}
+      Return
+    ${EndIf}
+    !insertmacro UAC_GetIntegrityLevel $0
+    ${If} $0 >= 0x2000
+    ${AndIf} $0 < 0x3000
+      Return
+    ${EndIf}
+  ${EndIf}
+  ShowWindow $mui.FinishPage.Run ${SW_HIDE}
+  ${NSD_SetFocus} $mui.Button.Next
+FunctionEnd
+
+Function FateOpenOnFinish
+  ${If} ${Silent}
+  ${OrIf} $FateInstallSucceeded != 1
+    Return
+  ${EndIf}
+  ${If} ${UAC_IsInnerInstance}
+    !insertmacro UAC_AsUser_Call Function FateLaunchInstalledApp ${UAC_SYNCINSTDIR}
+  ${Else}
+    Call FateLaunchInstalledApp
+  ${EndIf}
+FunctionEnd
+
+Function FateLaunchInstalledApp
+  !insertmacro UAC_GetIntegrityLevel $0
+  ${If} $0 < 0x2000
+  ${OrIf} $0 >= 0x3000
+    Return
+  ${EndIf}
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i.r0'
+  IntOp $0 $0 & 0x410
+  StrCmp $0 16 0 done
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\${FATE_EXE}") i.r0'
+  IntOp $0 $0 & 0x410
+  StrCmp $0 0 0 done
+  SetOutPath "$INSTDIR"
+  Exec '$\"$INSTDIR\${FATE_EXE}$\"'
+  done:
 FunctionEnd
 
 Function FateSkipUpgradePage
