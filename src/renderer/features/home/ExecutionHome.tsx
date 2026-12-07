@@ -1,0 +1,219 @@
+import { ArrowUp, Cpu, GitBranch, Shield } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useStore } from 'zustand';
+import type { DesktopConnectionState } from '../../../shared/contracts/connections';
+import type { AppSettings } from '../../../shared/contracts/ipc';
+import { enabledModelIdentity, modelIdentity } from '../../../shared/modelVisibility';
+import { permissionLabels } from '../../lib/permissionLabels';
+import { getDesktopApiOptional, getDesktopConnectionState, getFateApiOptional, getWebApiOptional } from '../../platform/api';
+import { useDesktopHomeStore, type HomeRemoteBinding } from '../../platform/desktopHome';
+import { useExecutionHost } from '../../platform/executionHost';
+import { projectPathKey, useProjectStore } from '../../stores/projectStore';
+import { currentNetworkScope, useRuntimeStore, type RegisteredWorkspace } from '../../stores/runtimeStore';
+import { useUiStore } from '../../stores/uiStore';
+import { selectGitStatusView, useWorkspaceStore } from '../../stores/workspaceStore';
+import { WorkInPicker, type WorkInOption } from './WorkInPicker';
+import './execution-home.css';
+
+function bindingOf(host: DesktopConnectionState | null | undefined): HomeRemoteBinding | null {
+  return host?.kind === 'remote' && host.profile && host.serverEpoch && ['observing', 'controlling', 'synchronizing'].includes(host.status)
+    ? { generation: host.generation, profileId: host.profile.id, hostId: host.profile.hostId, serverEpoch: host.serverEpoch }
+    : null;
+}
+
+function sameBinding(a: HomeRemoteBinding | null, b: HomeRemoteBinding | null): boolean {
+  return Boolean(a && b && a.generation === b.generation && a.profileId === b.profileId && a.hostId === b.hostId && a.serverEpoch === b.serverEpoch);
+}
+
+function sameWorkspace(a: RegisteredWorkspace | null | undefined, b: RegisteredWorkspace | null | undefined): boolean {
+  return Boolean(a && b && a.workspaceId === b.workspaceId && a.workspaceGeneration === b.workspaceGeneration);
+}
+
+export function ExecutionHome() {
+  const store = useDesktopHomeStore()!;
+  const host = useExecutionHost();
+  const hostState = host?.state;
+  const localGeneration = hostState?.kind === 'local' ? hostState.generation : null;
+  const binding = bindingOf(hostState);
+  const api = getFateApiOptional();
+  const desktop = api?.desktop;
+  const remote = api?.remote;
+  const text = useStore(store, (draft) => draft.text);
+  const localDraft = useStore(store, (draft) => draft.local);
+  const remoteDraft = useStore(store, (draft) => draft.remote);
+  const attempt = useStore(store, (draft) => draft.attempt);
+  const knownFolders = useProjectStore((state) => state.projects);
+  const remoteFolders = useRuntimeStore((state) => state.workspaces);
+  const selected = useRuntimeStore((state) => state.selected);
+  const phase = useRuntimeStore((state) => state.phase);
+  const snapshot = useRuntimeStore((state) => state.snapshot);
+  const networkError = useRuntimeStore((state) => state.error);
+  const models = useRuntimeStore((state) => state.runtime.models);
+  const remoteGit = useWorkspaceStore((state) => selectGitStatusView(state, 'network'));
+  const modifier = useUiStore((state) => state.sendMessageWithModifier);
+  const settingsOpen = useUiStore((state) => state.settingsOpen);
+  const [defaults, setDefaults] = useState<Pick<AppSettings, 'defaultSessionPermission' | 'defaultModel' | 'disabledModels'> | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const choosingRef = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const localFolder = localDraft && localDraft.generation === localGeneration ? localDraft : null;
+  const remoteFolder = remoteDraft && sameBinding(binding, remoteDraft) ? remoteDraft.workspace : null;
+  const remoteHeader = remoteFolder && phase === 'observing' && sameWorkspace(selected, remoteFolder) && snapshot && snapshot.header.serverEpoch === binding?.serverEpoch
+    ? snapshot.header : null;
+
+  useEffect(() => { if (!settingsOpen && document.activeElement === document.body) editor.current?.focus(); }, [settingsOpen]);
+  useEffect(() => {
+    if (localGeneration === null || typeof desktop?.getSettings !== 'function' || settingsOpen) return;
+    let active = true;
+    void desktop.getSettings().then((settings) => { if (active) setDefaults(settings); }).catch(() => { if (active) setDefaults(null); });
+    return () => { active = false; };
+  }, [desktop, localGeneration, settingsOpen]);
+  useEffect(() => {
+    if (remote && remoteHeader) void useWorkspaceStore.getState().loadNetworkGit(remote);
+  }, [remote, remoteHeader]);
+
+  const providerId = defaults ? enabledModelIdentity(defaults.disabledModels, defaults.defaultModel) : null;
+  const localModel = providerId ? models.find((model) => modelIdentity(model.provider, model.id) === providerId)?.name ?? providerId : null;
+  const remoteModel = remoteHeader?.controls.model;
+  const model = localGeneration !== null ? localModel : remoteModel?.id;
+  const permission = localGeneration !== null ? defaults?.defaultSessionPermission : remoteHeader?.controls.permissionLevel;
+  const branch = localFolder ? localFolder.branch : remoteHeader && remoteGit ? remoteGit.branch || null : null;
+  const branchLabel = branch ?? (localFolder || remoteHeader && remoteGit ? 'No branch' : 'Branch unknown');
+  const hostLabel = localGeneration !== null ? 'You' : hostState?.profile?.label ?? 'Choose device';
+  const folderLabel = localFolder?.name ?? remoteFolder?.label ?? 'Choose folder';
+
+  const chooseLocalFolder = async (path?: string) => {
+    if (localGeneration === null || !desktop?.inspectHomeFolder || choosingRef.current || store.getState().attempt) return;
+    const generation = localGeneration;
+    const navigation = store.getState().navigation;
+    const current = () => {
+      const state = getDesktopConnectionState();
+      return state?.kind === 'local' && state.generation === generation && getDesktopApiOptional() === desktop
+        && store.getState().navigation === navigation && store.getState().view === 'home';
+    };
+    if (!current()) return;
+    choosingRef.current = true; setChoosing(true); setError(null);
+    try {
+      const folder = await desktop.inspectHomeFolder(path ? { path } : {});
+      if (!current() || !folder) return;
+      if (path && projectPathKey(path) !== projectPathKey(folder.path)) {
+        setError('That folder now resolves to a different location. Choose it again using the folder picker.');
+        return;
+      }
+      store.setState({ local: { ...folder, generation } });
+    } catch { if (current()) setError('The folder could not be verified. No session was started.'); }
+    finally { choosingRef.current = false; if (current()) setChoosing(false); }
+  };
+
+  const chooseRemoteFolder = (workspace: RegisteredWorkspace) => {
+    if (!binding || !remote?.isConnected || getWebApiOptional() !== remote || !sameBinding(binding, bindingOf(getDesktopConnectionState())) || store.getState().attempt) return;
+    const network = useRuntimeStore.getState();
+    if (!network.workspaces.some((row) => sameWorkspace(row, workspace))) return;
+    store.setState({ remote: { ...binding, workspace } });
+    setError(null);
+    if (!sameWorkspace(network.selected, workspace) || network.phase === 'error') {
+      if (sameWorkspace(network.selected, workspace)) void network.refresh(remote);
+      else network.select(workspace);
+    }
+  };
+
+  const devices: WorkInOption[] = host ? [
+    { id: 'you', kind: 'local', label: 'You', detail: 'This computer', selected: localGeneration !== null, onSelect: () => { if (localGeneration === null) host.select('local'); } },
+    ...host.profiles.map((profile): WorkInOption => ({ id: profile.id, kind: 'device', label: profile.label,
+      detail: 'transport' in profile && profile.transport === 'https' ? 'Private HTTPS' : 'SSH',
+      selected: hostState?.profile?.id === profile.id, onSelect: () => { if (hostState?.profile?.id !== profile.id) host.select(profile.id); } })),
+  ] : [];
+  const folders: WorkInOption[] = localGeneration !== null && desktop?.inspectHomeFolder ? knownFolders.map((folder) => ({
+    id: `local:${folder.path}`, label: folder.name, detail: folder.path, kind: 'folder',
+    selected: Boolean(localFolder && projectPathKey(localFolder.path) === projectPathKey(folder.path)), onSelect: () => void chooseLocalFolder(folder.path),
+  })) : binding ? remoteFolders.map((folder) => ({
+    id: `remote:${folder.workspaceId}:${folder.workspaceGeneration}`, label: folder.label,
+    ...(remoteFolders.some((row) => row.workspaceId !== folder.workspaceId && row.label === folder.label) ? { detail: folder.workspaceId } : {}), kind: 'folder',
+    selected: sameWorkspace(remoteFolder, folder), onSelect: () => chooseRemoteFolder(folder),
+  })) : [];
+  const offline = hostState?.kind === 'remote' && ['disconnected', 'error', 'incompatible'].includes(hostState.status);
+  const remoteScope = remoteHeader ? currentNetworkScope() : null;
+  const canStart = Boolean(localFolder && desktop?.startHomeChat && !choosing && !host?.busy);
+  const send = async () => {
+    const draft = store.getState();
+    const current = getDesktopConnectionState();
+    if (!draft.text.trim() || draft.attempt || draft.view !== 'home' || !canStart || !localFolder || draft.local !== localFolder
+      || current?.kind !== 'local' || current.generation !== localFolder.generation || getDesktopApiOptional() !== desktop || !desktop?.startHomeChat) return;
+    const pending = { target: localFolder.path, status: 'sending' as const };
+    store.setState({ attempt: pending }); setError(null);
+    try {
+      const result = await desktop.startHomeChat({ generation: localFolder.generation, projectPath: localFolder.path, branch: localFolder.branch, text: draft.text.trim() });
+      if (result.status === 'accepted' && result.sessionId) {
+        store.setState({ text: '', attempt: null });
+        const live = getDesktopConnectionState();
+        if (live?.kind === 'local' && live.generation === localFolder.generation) {
+          const runtime = await api!.getRuntimeState().catch(() => null);
+          const latest = getDesktopConnectionState();
+          if (runtime?.sessionId === result.sessionId && runtime.project?.trusted && projectPathKey(runtime.project.path) === projectPathKey(localFolder.path)
+            && latest?.kind === 'local' && latest.generation === localFolder.generation && getDesktopApiOptional() === desktop
+            && store.getState().navigation === draft.navigation) {
+            useRuntimeStore.getState().setRuntime(runtime);
+            store.getState().openSession(draft.navigation);
+          }
+        }
+        return;
+      }
+      if (result.status === 'not-started') {
+        store.setState({ attempt: null });
+        setError(result.message || 'The chat was not started. Your draft is still here.');
+      } else store.setState({ attempt: { ...pending, status: 'unconfirmed' } });
+    } catch { store.setState({ attempt: { ...pending, status: 'unconfirmed' } }); }
+  };
+
+  const hint = hostState?.kind === 'remote' && !binding ? offline ? 'This device is offline' : 'Waiting for the device…'
+    : binding && !folders.length ? networkError ? 'Folders could not be loaded' : phase === 'observing' ? 'No registered folders' : 'Loading folders…'
+      : undefined;
+  const status = attempt?.status === 'unconfirmed' ? `Couldn’t confirm the send to ${attempt.target}. Check the original session. This draft won’t be sent again.`
+    : attempt ? 'Starting chat…' : error ?? host?.error ?? (choosing ? 'Checking folder…'
+      : offline ? 'Device is offline. Your draft is still here.'
+        : text.trim() && localGeneration !== null && !desktop?.startHomeChat ? 'Starting a chat from home is unavailable in this build.'
+          : text.trim() && !localFolder && !remoteFolder ? 'Choose a folder to send this draft.'
+            : text.trim() && remoteFolder ? remoteScope ? 'Starting a chat remotely is unavailable in this build.' : 'The folder is not confirmed yet.' : null);
+
+  return <main className="workspace execution-home" aria-labelledby="execution-home-title">
+    <div className="window-drag-region execution-home-drag" />
+    <div className="execution-home-scroll"><div className="execution-home-content">
+      <header className="execution-home-heading">
+        <div className="execution-home-mark" aria-hidden="true">ƒ</div>
+        <h1 id="execution-home-title">Start a new chat</h1>
+      </header>
+      <form className="execution-compose" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+        <textarea id="pi-composer" ref={editor} aria-label="Message to Pi" placeholder="What would you like to work on?" rows={3}
+          value={text} readOnly={Boolean(attempt)} maxLength={200_000} spellCheck={false}
+          onChange={(event) => { if (!store.getState().attempt) { store.setState({ text: event.target.value }); setError(null); } }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.shiftKey || event.altKey || Boolean(event.ctrlKey || event.metaKey) !== modifier) return;
+            if (canStart && text.trim() && !attempt) { event.preventDefault(); void send(); }
+          }} />
+        <div className="execution-compose-tools">
+          {localGeneration !== null
+            ? <button className="execution-tool" type="button" title="AI settings for new chats" onClick={() => useUiStore.getState().openSettingsSection('ai')}>
+                <Cpu size={15} aria-hidden="true" /><span>{model ?? 'Model settings'}</span>
+              </button>
+            : <span className="execution-tool" title="Model reported by the host"><Cpu size={15} aria-hidden="true" /><span>{model ?? 'Model unknown'}</span></span>}
+          <button type="submit" className="execution-send" aria-label="Send message" disabled={!canStart || !text.trim() || Boolean(attempt)}
+            title={modifier ? 'Send · Ctrl/⌘ Enter' : 'Send · Enter'}><ArrowUp size={19} aria-hidden="true" /></button>
+        </div>
+      </form>
+      <div className="execution-rail" aria-label="Execution target">
+        <WorkInPicker label={hostLabel} folderLabel={folderLabel} {...(localFolder ? { folderTitle: localFolder.path } : {})} local={localGeneration !== null}
+          disabled={!host || Boolean(host.busy || choosing || attempt?.status === 'sending')} devices={devices} projects={folders}
+          {...(hint ? { hint } : {})} {...(localGeneration !== null && desktop?.inspectHomeFolder ? { browse: () => void chooseLocalFolder() } : {})}
+          actions={offline ? <button type="button" className="work-in-inline" onClick={() => host?.connect()} disabled={host?.busy}>Connect device</button> : null} />
+        <div className="execution-context">
+          <span className="execution-chip execution-fact" title={`Branch: ${branchLabel}`}><GitBranch size={15} aria-hidden="true" /><span>{branchLabel}</span></span>
+          <span className="execution-chip execution-fact" title={localGeneration !== null ? 'Default access for new local chats; host limits still apply' : 'Access reported by the host'}>
+            <Shield size={15} aria-hidden="true" /><span>{permission ? permissionLabels[permission] : 'Access unknown'}</span>
+          </span>
+        </div>
+      </div>
+      <div className="execution-notice" role={error || attempt?.status === 'unconfirmed' ? 'alert' : 'status'}>{status}</div>
+    </div></div>
+  </main>;
+}

@@ -48,6 +48,7 @@ import { useLearningStore } from '../features/learning/learningStore';
 const LearningPanel = lazy(() => import('../features/learning/LearningPanel').then((module) => ({ default: module.LearningPanel })));
 const SettingsDialog = lazy(() => import('../features/settings/SettingsDialog').then((module) => ({ default: module.SettingsDialog })));
 import { AppShell } from './AppShell';
+import { useDesktopHomeStore } from '../platform/desktopHome';
 
 function BrowserInitializer() {
   const projectPath = useRuntimeStore((state) => state.runtime.project?.path ?? null);
@@ -146,7 +147,7 @@ function WorkspaceInitializer() {
   return null;
 }
 
-function NetworkInitializer({ web }: { web: NetworkWorkspaceApi }) {
+function NetworkInitializer({ web, selectFirst }: { web: NetworkWorkspaceApi; selectFirst: boolean }) {
   const selected = useWebWorkspaceStore((state) => state.selected);
   const snapshot = useWebWorkspaceStore((state) => state.snapshot);
   const phase = useWebWorkspaceStore((state) => state.phase);
@@ -157,7 +158,7 @@ function NetworkInitializer({ web }: { web: NetworkWorkspaceApi }) {
   const reset = useWebWorkspaceStore((state) => state.reset);
   // Select the DTO source before paint; never flash a previous desktop conversation.
   useLayoutEffect(() => {
-    void initialize(web);
+    void initialize(web, selectFirst);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let invalidated = -1;
     const unsubscribe = web.onInvalidate(() => {
@@ -181,7 +182,7 @@ function NetworkInitializer({ web }: { web: NetworkWorkspaceApi }) {
       if (!timer) timer = setTimeout(() => settle(0), 250);
     });
     return () => { unsubscribe(); if (timer) clearTimeout(timer); reset(); };
-  }, [web, initialize, refresh, disconnect, invalidate, reset]);
+  }, [web, initialize, refresh, disconnect, invalidate, reset, selectFirst]);
   useEffect(() => { if (selected && web.isConnected) void refresh(web); }, [web, selected, refresh]);
   useEffect(() => {
     if (!snapshot || phase !== 'observing' || !web.isConnected) return;
@@ -197,10 +198,14 @@ function NetworkInitializer({ web }: { web: NetworkWorkspaceApi }) {
 
 export function App() {
   const web = getWebApiOptional();
-  return <>{web ? <NetworkInitializer web={web} /> : <DesktopInitializer />}<AppShell /><AppToast /></>;
+  const desktopHome = useDesktopHomeStore();
+  const settingsOpen = useUiStore((state) => state.settingsOpen);
+  return <>{web ? <NetworkInitializer web={web} selectFirst={!desktopHome} /> : <DesktopInitializer />}<AppShell /><AppToast />
+    {web && desktopHome && settingsOpen && <Suspense fallback={null}><SettingsDialog /></Suspense>}</>;
 }
 
 function DesktopInitializer() {
+  const home = useDesktopHomeStore();
   const update = useAppUpdate();
   const setRuntime = useRuntimeStore((state) => state.setRuntime);
   const hydrateRuntime = useRuntimeStore((state) => state.hydrateRuntime);
@@ -501,14 +506,19 @@ function DesktopInitializer() {
         kind: 'error', title, message: appCommandErrorMessage(error, fallback),
       });
       if (command === 'open-project') {
+        const navigation = home?.getState().navigation;
         if (!getDesktopApiOptional()) { unavailable('Project picker unavailable', 'Select a registered workspace on this host.'); return; }
         void getDesktopApi().selectProject().then((state) => {
           if (!active) return;
           setRuntime(state);
-          if (state.project) ui.setSidebarCollapsed(false);
+          if (state.project) {
+            home?.getState().openSession(navigation);
+            ui.setSidebarCollapsed(false);
+          }
         }).catch((error: unknown) => failed('Could not open project', error, 'The project could not be opened.'));
       }
       else if (command === 'new-session') {
+        if (home) { home.getState().openHome(); return; }
         if (!runtime.project) {
           unavailable('New session unavailable', 'Open a project before creating a session.');
           return;
@@ -665,7 +675,7 @@ function DesktopInitializer() {
       window.removeEventListener('keydown', onKeyDown);
       clearStopHint();
     };
-  }, [setRuntime]);
+  }, [home, setRuntime]);
 
   return (
     <>

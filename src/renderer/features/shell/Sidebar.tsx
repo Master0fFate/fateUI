@@ -42,6 +42,7 @@ import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { projectPathKey, useProjectStore, type KnownProject } from '../../stores/projectStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { useDesktopHomeStore, useDesktopHomeView } from '../../platform/desktopHome';
 import { openAgent, openAgentNotice, useAgentInboxReads, useAgentsStore } from '../../stores/agentsStore';
 import { SidebarResources } from '../resources/SidebarResources';
 import { ConversationPaths, conversationPathViews, type ForkAction } from './ConversationPaths';
@@ -105,6 +106,9 @@ export function Sidebar(props: SidebarProps) {
 }
 
 function WebSidebar({ collapsed, onToggle }: SidebarProps) {
+  const home = useDesktopHomeStore();
+  const view = useDesktopHomeView();
+  const openSettings = useUiStore((state) => state.openSettingsSection);
   const workspaces = useWebWorkspaceStore((state) => state.workspaces);
   const selected = useWebWorkspaceStore((state) => state.selected);
   const select = useWebWorkspaceStore((state) => state.select);
@@ -115,12 +119,16 @@ function WebSidebar({ collapsed, onToggle }: SidebarProps) {
         {collapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
       </IconButton>
     </div>
+    {home && <nav className="nav-list" aria-label="Desktop actions">
+      <IconButton label="New chat" terminalLabel="new" onClick={() => home.getState().openHome()}><MessageSquarePlus size={17} /></IconButton>
+      <IconButton label="Host settings" terminalLabel="cfg" onClick={() => openSettings('hosts')}><Settings size={17} /></IconButton>
+    </nav>}
     {!collapsed && <div className="sidebar-expanded-sections">
       <strong>Registered workspaces</strong>
       {workspaces.length === 0 ? <p>{phase === 'observing' ? 'No registered workspaces returned.' : 'Workspace list is not confirmed. Reconnect or refresh.'}</p> : <nav aria-label="Registered workspaces">
         {workspaces.map((workspace) => <button type="button" className="folder-open" key={`${workspace.workspaceId}:${workspace.workspaceGeneration}`}
-          aria-current={selected?.workspaceId === workspace.workspaceId ? 'page' : undefined}
-          onClick={() => select(workspace)}>{workspace.label}</button>)}
+          aria-current={view === 'session' && selected?.workspaceId === workspace.workspaceId ? 'page' : undefined}
+          onClick={() => { select(workspace); home?.getState().openSession(); }}>{workspace.label}</button>)}
       </nav>}
       <p>Workspaces are registered on the host. Select sessions in the shared conversation. Native project opening, provider login, saved routines and memory administration stay host-local.</p>
     </div>}
@@ -128,6 +136,8 @@ function WebSidebar({ collapsed, onToggle }: SidebarProps) {
 }
 
 function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
+  const home = useDesktopHomeStore();
+  const atHome = useDesktopHomeView() === 'home';
   const { ActionContent, Symbol, TabContent } = useSkinComponents();
   const runtime = useRuntimeStore(useShallow((state) => ({
     project: state.runtime.project,
@@ -321,6 +331,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     const busyRef = kind === 'navigation' ? navigationBusyRef : actionBusyRef;
     if (navigationBusyRef.current || actionBusyRef.current) return false;
     const origin = useRuntimeStore.getState().runtime;
+    const homeNavigation = home?.getState().navigation;
     const navigationGeneration = kind === 'navigation' ? projectNavigationGeneration.current : null;
     if (kind === 'action' && origin.sessionOperation) return false;
     busyRef.current = true;
@@ -339,6 +350,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
         // The successful bridge response is authoritative unless a newer
         // project selection has already landed while this request was pending.
         setRuntime(state);
+        if (kind === 'navigation' && state.project) home?.getState().openSession(homeNavigation);
       })
       .catch((error: unknown) => {
         if (mounted.current) showToast({
@@ -361,6 +373,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   const pendingFolderFocusRef = useRef<{ path: string; destination: string; generation: number } | null>(null);
   const runFolderFocus = (targetPath: string, operation: () => Promise<ReturnType<typeof useRuntimeStore.getState>['runtime'] | null>, destination = 'folder'): void => {
     const navigationGeneration = projectNavigationGeneration.current;
+    const homeNavigation = home?.getState().navigation;
     const current = pendingFolderFocusRef.current;
     if (current?.path === targetPath && current.destination === destination && current.generation === navigationGeneration) return;
     const request = { path: targetPath, destination, generation: navigationGeneration };
@@ -375,6 +388,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
         if (!state || !mounted.current) return;
         if (navigationGeneration !== projectNavigationGeneration.current) return;
         setRuntime(state);
+        if (state.project && projectPathKey(state.project.path) === projectPathKey(targetPath)) home?.getState().openSession(homeNavigation);
       })
       .catch((error: unknown) => {
         if (pendingFolderFocusRef.current !== request) return;
@@ -387,6 +401,11 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     if (!getFateApiOptional() || navigationBusyRef.current || actionBusyRef.current) return;
     const store = useRuntimeStore.getState();
     const origin = store.runtime;
+    const homeNavigation = home?.getState().navigation;
+    if (session.active && session.id === origin.sessionId && !pendingFolderFocusRef.current) {
+      home?.getState().openSession(homeNavigation);
+      return;
+    }
     if (pendingFolderFocusRef.current && origin.project) {
       const projectPath = origin.project.path;
       runFolderFocus(projectPath, () => getDesktopApi().openProject(projectPath, { sessionId: session.id }), `session:${session.id}`);
@@ -405,7 +424,8 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     void pending
       .then((state) => {
         const latest = useRuntimeStore.getState();
-        if (!latest.completeSessionSwitch(generation, state)) latest.cancelSessionSwitch(generation, state);
+        if (latest.completeSessionSwitch(generation, state)) home?.getState().openSession(homeNavigation);
+        else latest.cancelSessionSwitch(generation, state);
       })
       .catch(async (error: unknown) => {
         if (!mounted.current) return;
@@ -908,6 +928,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   const openFolder = (project: KnownProject) => {
     if (!folderExpanded(project.path)) toggleFolderExpanded(project.path);
     if (!isActiveProject(project.path)) switchToProject(project.path);
+    else home?.getState().openSession();
   };
   const createSessionInFolder = (project: KnownProject) => {
     if (isActiveProject(project.path) && runtime.status !== 'disconnected' && !pendingFolderFocusRef.current) {
@@ -1053,7 +1074,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
           onDrop={(event) => { event.preventDefault(); reorderSession(session.id); setDragOverSessionId(null); }}
         >
           <AppTooltip content={`${session.title}${!session.active && operationUnavailableReason ? `\n${operationUnavailableReason}` : ''}`} side="right" sideOffset={8} wrapTrigger triggerClassName="session-open-tooltip">
-            <button className="session-open session-open--compact" type="button" disabled={session.active || replacementBusy} onClick={() => switchSession(session)}>
+            <button className="session-open session-open--compact" type="button" disabled={session.active && !atHome || replacementBusy} onClick={() => switchSession(session)}>
               <span className="session-title-label">{session.parentSessionPath && <GitFork size={11} aria-label="Forked session" />}{session.title}</span>
             </button>
           </AppTooltip>
@@ -1097,7 +1118,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
           wrapTrigger
           triggerClassName="session-open-tooltip"
         >
-          <button className="session-open" type="button" disabled={session.active || replacementBusy} onClick={() => switchSession(session)}>
+          <button className="session-open" type="button" disabled={session.active && !atHome || replacementBusy} onClick={() => switchSession(session)}>
             <span>{session.parentSessionPath && <GitFork size={11} aria-label="Forked session" />}{session.parentSessionPath ? <span className="session-title-label icon-label">{session.title}</span> : session.title}</span>
             <small title={`Updated ${new Date(session.modifiedAt).toLocaleString()}`}>{session.parentSessionPath ? `Fork of ${sessionTitleByPath.get(session.parentSessionPath) ?? 'another session'} · ` : ''}{gitBranch ? `${gitBranch} · ` : ''}{session.messageCount} messages · updated <time dateTime={session.modifiedAt}>{formatRelativeTime(session.modifiedAt, relativeNow)}</time></small>
           </button>
@@ -1160,7 +1181,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     // even while the focused folder is starting/switching. Only the focused
     // folder's own sessions lock during a replacement to avoid conflicts in
     // the same runtime.
-    const disabled = (asActiveFolder && replacementBusy) || (localRuntimeReady && session.active);
+    const disabled = (asActiveFolder && replacementBusy) || (localRuntimeReady && session.active && !atHome);
     const openTitle = `${session.active && asActiveFolder ? 'Current: ' : 'Open '}“${session.title}” in ${project.name}`;
     return (
       <div
@@ -1372,6 +1393,8 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     );
   };
 
+  const openNewChat = home ? () => home.getState().openHome() : createSession;
+  const newChatDisabled = !home && (!runtime.project || Boolean(runtime.project.agentId) || replacementBusy);
   return (
     <aside className={`sidebar ${collapsed ? 'sidebar--collapsed' : ''} ${expandedVisible ? 'sidebar--expanded-visible' : ''}`} aria-label="Primary navigation" tabIndex={-1} data-dialog-return-focus>
       {confirmingDeleteAll ? <ConfirmDialog
@@ -1423,7 +1446,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
               <input className="icon-label" type="search" aria-label="Search sessions" placeholder="Search sessions" value={query} onChange={(event) => setQuery(event.target.value)} disabled={!runtime.project} />
             </label>
             <AppTooltip content="New session" wrapTrigger triggerClassName="sidebar-toolbar-action sidebar-toolbar-action--primary session-toolbar-action--new">
-              <button type="button" aria-label="New session" disabled={!runtime.project || Boolean(runtime.project.agentId) || replacementBusy} onClick={createSession}><ActionContent text="new"><Plus size={15} /></ActionContent></button>
+              <button type="button" aria-label={home ? 'New chat' : 'New session'} disabled={newChatDisabled} onClick={openNewChat}><ActionContent text="new"><Plus size={15} /></ActionContent></button>
             </AppTooltip>
             <AppTooltip content="Open project" wrapTrigger triggerClassName="sidebar-toolbar-action session-toolbar-action--open">
               <button type="button" aria-label="Open project" disabled={replacementBusy} onClick={selectProject}><ActionContent text="open"><FolderOpen size={15} /></ActionContent></button>
@@ -1473,7 +1496,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
           <button className="sidebar-settings-button sidebar-settings-rail-button" type="button" aria-label="Settings" onClick={() => openSettings(true)}><ActionContent text="cfg"><Settings size={18} /></ActionContent></button>
         </AppTooltip>
         <AppTooltip content="New session" wrapTrigger>
-          <button className="new-session icon-only" type="button" aria-label="New session" disabled={!runtime.project || Boolean(runtime.project.agentId) || replacementBusy} onClick={createSession}><ActionContent text="new"><MessageSquarePlus size={17} /></ActionContent></button>
+          <button className="new-session icon-only" type="button" aria-label={home ? 'New chat' : 'New session'} disabled={newChatDisabled} onClick={openNewChat}><ActionContent text="new"><MessageSquarePlus size={17} /></ActionContent></button>
         </AppTooltip>
         <AppTooltip content="Open project" wrapTrigger><button type="button" aria-label="Open project" disabled={replacementBusy} onClick={selectProject}><ActionContent text="dir"><FolderOpen size={18} /></ActionContent></button></AppTooltip>
       </nav>}

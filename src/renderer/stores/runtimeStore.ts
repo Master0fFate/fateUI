@@ -73,7 +73,7 @@ interface WorkspaceViewState {
   error: string | null;
   request: number;
   select: (workspace: RegisteredWorkspace | null) => void;
-  initialize: (api: WorkspaceViewApi) => Promise<void>;
+  initialize: (api: WorkspaceViewApi, selectFirst?: boolean) => Promise<void>;
   refresh: (api: WorkspaceViewApi) => Promise<void>;
   invalidate: () => void;
   disconnect: () => void;
@@ -564,7 +564,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
     error: activeViewApi?.reconnectError ?? null, request: current.request + 1 })),
   reset: () => { activeViewApi = null; networkMutationRequest++; set((current) => ({ ...emptyView, source: 'desktop', request: current.request + 1,
     networkViews: emptyNetworkViews(), networkBusy: false, networkError: null, pendingReview: null })); },
-  initialize: async (api) => {
+  initialize: async (api, selectFirst = true) => {
     get().reset();
     activeViewApi = api;
     set({ source: 'network' });
@@ -572,7 +572,8 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
     try {
       const workspaces = await api.listWorkspaces();
       if (activeViewApi !== api || get().request !== request || !api.isConnected) return;
-      set({ workspaces, selected: workspaces[0] ?? null, phase: workspaces.length ? 'synchronizing' : 'observing' });
+      const selected = selectFirst ? workspaces[0] ?? null : null;
+      set({ workspaces, selected, phase: selected ? 'synchronizing' : 'observing' });
     } catch (error) {
       if (activeViewApi === api && get().request === request) set({ phase: api.isConnected ? 'error' : 'disconnected',
         error: error instanceof Error ? error.message : 'Registered workspaces are unavailable.' });

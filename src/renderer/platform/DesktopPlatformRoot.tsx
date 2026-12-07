@@ -5,6 +5,7 @@ import { getDesktopConnectionsOptional, getDesktopConnectionRevision, getDesktop
   getFateApiOptional, initializeDesktopConnections, subscribeDesktopConnection } from './api';
 import type { ConnectionProfile } from '../../shared/contracts/connections';
 import { ExecutionHostContext, type ExecutionHost } from './executionHost';
+import { DesktopHomeProvider } from './desktopHome';
 
 /**
  * Native selection is resolved before local hydration. An unavailable remote remains remote.
@@ -48,7 +49,9 @@ export function DesktopPlatformRoot() {
   const key = state ? `${state.kind}:${state.generation}:${state.profile?.id ?? ''}:${state.serverEpoch ?? ''}` : 'selection-unconfirmed';
   return <ExecutionHostContext.Provider value={host}>
     <div className="desktop-platform-root">
-      {initialized ? <App key={key} /> : <p className="desktop-platform-status" role="status">Checking the saved execution host. Local execution has not started.</p>}
+      <DesktopHomeProvider>
+        {initialized ? <App key={key} /> : <p className="desktop-platform-status" role="status">Checking the saved execution host. Local execution has not started.</p>}
+      </DesktopHomeProvider>
     </div>
   </ExecutionHostContext.Provider>;
 }
