@@ -2996,9 +2996,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             {connected && <ContextWheel usage={runtime.contextUsage}
               {...(runtime.model ? { fallbackWindow: runtime.model.contextWindow } : {})}
               {...(stagedContextWindow ? { windowOverride: stagedContextWindow } : {})} />}
-            {(voiceState === 'recording' || voiceState === 'transcribing') && (
-              <div className="composer-voice-meter" aria-hidden="true" data-live={isLiveModel || undefined} data-lag={voiceLag || undefined}><i /><i /><i /><i /><i /></div>
-            )}
             {voiceAction}
             {voiceState !== 'idle' && <span id="voice-send-instructions" role="status" className="visually-hidden">{voiceSendReason}</span>}
             {sendButtonStops && <span id="streaming-send-instructions" className="visually-hidden">Click to {goalCancelable ? 'cancel the persistent goal and stop its work' : 'stop Pi'}.</span>}
