@@ -37,7 +37,7 @@ import { defaultAgentWorkspacePolicy } from '../../../shared/contracts/multiAgen
 import { defaultMemoryLearning, type LearningStorage } from '../../../shared/contracts/learning';
 import { useLearningStore } from '../learning/learningStore';
 import '../learning/learning.css';
-import { builtInSkins, builtInSkinName, legacySkinDefinition, skinPackThemeId, type SkinId, type SkinCatalog } from '../../../shared/skins';
+import { builtInSkins, builtInSkinName, legacySkinDefinition, skinPackThemeId, type SkinId, type SkinCatalog, type SkinDefinition } from '../../../shared/skins';
 import { getSkinDefinitions, persistAppliedSkin, setSkinDefinitions } from '../../skin';
 import { SkinPackSettings, type RemovedSkin } from './SkinPackSettings';
 import { McpSettings } from './McpSettings';
@@ -215,9 +215,13 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   const [settings, setSettings] = useState<AppSettings>(fallback);
   const [persistedSettings, setPersistedSettings] = useState<AppSettings>(fallback);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
-  const savedLegacySkin = !skinCatalog.skins.some((skin) => skin.id === persistedSettings.skinId) ? legacySkinDefinition(persistedSettings.skinId) : undefined;
-  const skinChoices = savedLegacySkin ? [...skinCatalog.skins, savedLegacySkin] : skinCatalog.skins;
-  const appearance = useMemo(() => resolveSkinAppearance(settings, skinCatalog.skins), [settings, skinCatalog]);
+  const [discoveredSkins, setDiscoveredSkins] = useState<SkinDefinition[]>([]);
+  const knownSkinIds = new Set(skinCatalog.skins.map((skin) => skin.id));
+  const savedLegacySkin = !knownSkinIds.has(persistedSettings.skinId) ? legacySkinDefinition(persistedSettings.skinId) : undefined;
+  const optionalSkins = discoveredSkins.filter((skin) => skin.id !== savedLegacySkin?.id && !knownSkinIds.has(skin.id));
+  const skinChoices = [...skinCatalog.skins, ...(savedLegacySkin ? [savedLegacySkin] : []), ...optionalSkins];
+  const previewSkin = optionalSkins.find((skin) => skin.id === settings.skinId);
+  const appearance = useMemo(() => resolveSkinAppearance(settings, previewSkin ? [previewSkin, ...skinCatalog.skins] : skinCatalog.skins), [settings, skinCatalog, previewSkin]);
   const fontStatus = useSyncExternalStore(subscribeFontStatus, getFontStatus, getFontStatus);
   const interfaceFontOptions = useMemo(() => getFontOptions(skinCatalog.skins, 'interface'), [skinCatalog]);
   const codeFontOptions = useMemo(() => getFontOptions(skinCatalog.skins, 'code'), [skinCatalog]);
@@ -289,6 +293,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
     if (!open || !desktopSettingsAvailable) return;
     let active = true;
     setSettingsLoaded(false);
+    setDiscoveredSkins([]);
     setDiagnostics(null); setDiagnosticsError(null);
     setLogs([]); setLogsError(null); setStatus(null); setToast(null);
     setUpdateResult(null);
@@ -339,10 +344,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
     if (!open || !settingsLoaded || activeSection !== 'skins' || typeof desktop?.getSkins !== 'function') return;
     let active = true;
     void desktop.getSkins({ discover: true }).then((catalog) => {
-      const official = catalog.skins.filter((skin) => skin.origin === 'official');
-      if (!active || official.length === 0) return;
-      setSkinDefinitions([...getSkinDefinitions().filter((skin) => skin.origin !== 'official'), ...official]);
-      setSkinCatalog((current) => ({ ...current, skins: [...current.skins.filter((skin) => skin.origin !== 'official'), ...official] }));
+      if (active) setDiscoveredSkins(catalog.skins.filter((skin) => skin.origin === 'official'));
     }).catch(() => undefined);
     return () => { active = false; };
   }, [open, settingsLoaded, activeSection, desktop]);
@@ -446,7 +448,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
 
   useEffect(() => {
     if (!open || !settingsLoaded) return;
-    applyVisualSettings(settings, themeCatalog, { persistSkin: false, persistTheme: false });
+    applyVisualSettings(settings, themeCatalog, { persistSkin: false, persistTheme: false, previewSkin });
     setCompactMode(appearance.compactMode);
     setCompactSessions(appearance.compactSessions);
   }, [
@@ -465,6 +467,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
     settingsLoaded,
     themeCatalog,
     skinCatalog,
+    previewSkin,
   ]);
 
   useEffect(() => {
@@ -479,14 +482,23 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
     setStatus('Saving changes…');
     setToast(null);
     try {
-      const saved = await getDesktopApi().setSettings(settings);
+      const desktop = getDesktopApi();
+      const saved = await desktop.setSettings(settings);
+      if (previewSkin && saved.skinId === previewSkin.id) {
+        const committed = await desktop.getSkins().catch(() => null);
+        if (committed) {
+          setSkinCatalog(committed);
+          setSkinDefinitions(committed.skins);
+        }
+      }
       setSettings(saved);
       setPersistedSettings(saved);
       applyVisualSettings(saved, themeCatalog);
       setMusicPlayerEnabled(saved.musicPlayerEnabled);
       setSendMessageWithModifier(saved.sendMessageWithModifier);
-      setCompactMode(resolveSkinAppearance(saved, skinCatalog.skins).compactMode);
-      setCompactSessions(resolveSkinAppearance(saved, skinCatalog.skins).compactSessions);
+      const savedAppearance = resolveSkinAppearance(saved, getSkinDefinitions());
+      setCompactMode(savedAppearance.compactMode);
+      setCompactSessions(savedAppearance.compactSessions);
       setAdvancedPromptImprovement(saved.advancedPromptImprovement);
       setDisabledModels(saved.disabledModels ?? []);
       setSpeech(saved.speech);
