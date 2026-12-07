@@ -1,7 +1,9 @@
 import { desktopConnectionStateSchema, connectionGenerationSchema, connectionSelectSchema,
   type ConnectionSelection, type DesktopConnectionState, type RemoteMutation, type RemoteScope } from '../../shared/contracts/connections';
 import { PiDesktopError } from '../pi/errors';
-import { ConnectionProfileStore, isSshConnectionProfile } from './ConnectionProfileStore';
+import { ConnectionProfileStore, isHttpsConnectionProfile, isSshConnectionProfile } from './ConnectionProfileStore';
+import { verifyPrivateHttpsIdentity } from './NativePrivateHttps';
+import { RemoteHandshakeError } from './RemoteHandshake';
 import type { MutationMethodName } from '../../shared/protocol/methods';
 import { RemoteCoreClient, type PendingRemoteOutcome, type RemoteClientOptions } from './RemoteCoreClient';
 import { SshTunnel, SshTunnelError, type SshTunnelOptions } from './SshTunnel';
@@ -127,6 +129,19 @@ export class DesktopConnectionRouter {
       await this.stopTunnel();
       if (!live()) return this.state;
       const profile = this.profiles.resolve(selection.profileId);
+      if (isHttpsConnectionProfile(profile)) {
+        await verifyPrivateHttpsIdentity(profile.baseUrl, profile.hostId, aborter.signal);
+        if (!live()) return this.state;
+        const credential = await this.profiles.credential(selection.profileId);
+        if (!live()) return this.state;
+        const client = new RemoteCoreClient(profile, credential, generation,
+          () => { if (this.client === client) this.notify(); }, this.outcomes, this.options,
+          () => this.remoteLost(client, null, generation));
+        this.client = client;
+        await client.connect(live);
+        if (!live()) { client.close(); if (this.client === client) this.client = null; }
+        return this.state;
+      }
       if (!isSshConnectionProfile(profile)) {
         this.connecting = false; this.connectionError = true; this.connectionMessage = 'direct-profile-unavailable'; return this.state;
       }
@@ -162,7 +177,7 @@ export class DesktopConnectionRouter {
             : error.code === 'authentication-failed' ? 'ssh-authentication-failed'
               : error.code === 'port-collision' ? 'ssh-port-collision' : error.code === 'ssh-unavailable' ? 'ssh-unavailable'
                 : error.code === 'unsupported-config' ? 'ssh-unsupported-config' : error.code === 'config-unavailable' ? 'ssh-config-unavailable' : 'connection-failed'
-          : 'connection-failed';
+          : error instanceof RemoteHandshakeError && error.code === 'identity-mismatch' ? 'identity-mismatch' : 'connection-failed';
       }
     } finally { if (this.generation === generation) { this.connecting = false; this.notify(); } }
     return this.state;
@@ -218,13 +233,14 @@ export class DesktopConnectionRouter {
     return this.tunnelStop = tunnel.close().then(() => { if (this.tunnel === tunnel) this.tunnel = null; })
       .finally(() => { this.tunnelStop = null; });
   }
-  private remoteLost(client: RemoteCoreClient, tunnel: SshTunnel, generation: number): void {
+  private remoteLost(client: RemoteCoreClient, tunnel: SshTunnel | null, generation: number): void {
     if (this.client !== client || this.tunnel !== tunnel || this.generation !== generation) return;
     const previous = client.state;
     this.attempt?.abort(); this.attempt = null; client.close(); this.client = null; this.generation++;
     this.connecting = false; this.connectionError = false;
     this.disconnectedState = { ...previous, generation: this.generation, scope: null, status: 'disconnected',
-      controlGeneration: null, permissionLevel: null, message: 'ssh-stop-pending' };
+      controlGeneration: null, permissionLevel: null, message: tunnel ? 'ssh-stop-pending' : 'disconnected' };
+    if (!tunnel) { this.notify(); return; }
     const disconnectedGeneration = this.generation;
     void this.stopTunnel(tunnel).then(() => {
       if (this.generation === disconnectedGeneration && this.disconnectedState) { this.disconnectedState.message = 'disconnected'; this.notify(); }

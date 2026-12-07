@@ -4,6 +4,7 @@ import { useExecutionHost } from '../../platform/executionHost';
 import { useUiStore } from '../../stores/uiStore';
 import { ConnectionFeedback } from './ConnectionFeedback';
 import { ConnectionProfileEditor } from './ConnectionProfileEditor';
+import { PrivateHttpsProfileEditor } from './PrivateHttpsProfileEditor';
 
 /** Settings → Hosts. Every host choice and connection action is here; none is in the window chrome. */
 export function HostSettings() {
@@ -32,7 +33,7 @@ export function HostSettings() {
             ? <SelectControl compact={compact} label="Execution host" className="settings-host-select" disabled={busy} value={listed}
               placeholder={`${state?.profile?.label ?? 'Selection unconfirmed'} — unavailable`}
               options={[{ value: 'local', label: 'This computer', detail: 'Local execution' },
-                ...profiles.map((profile) => ({ value: profile.id, label: profile.label, detail: 'Remote execution' }))]}
+                ...profiles.map((profile) => ({ value: profile.id, label: profile.label, detail: profile.transport === 'https' ? 'Private HTTPS' : 'Remote execution' }))]}
               // A change of host reloads the workbench. Ask Settings to open on this page again.
               onValueChange={(id) => { if (id && id !== listed) { openSettingsSection('hosts'); host.select(id); } }} />
             : <span className="settings-host-value">This computer</span>}
@@ -45,13 +46,14 @@ export function HostSettings() {
           </div>
         </div>}
       </div>
-      <div className="settings-title settings-title--spaced"><div><h3>Saved SSH hosts</h3><p>A Fate server that already runs on another machine, reached through your SSH configuration. A saved host does not connect or start work by itself.</p></div></div>
+      <div className="settings-title settings-title--spaced"><div><h3>Saved hosts</h3><p>Connect to a Fate server through verified SSH or private HTTPS. Saving a host does not connect or start work.</p></div></div>
       <div className="settings-group">
         {profiles.map((profile) => <div className="settings-select-row" key={profile.id}>
-          <div><strong>{profile.label}</strong><small className="settings-host-id">{profile.hostId}</small></div>
+          <div><strong>{profile.label}</strong><small className="settings-host-id">{profile.transport === 'https' ? 'Private HTTPS · ' : ''}{profile.hostId}</small></div>
           <div className="settings-host-actions">
             {state?.kind === 'remote' && state.profile?.id === profile.id ? <span className="settings-host-value" data-active="true">Active — select another host to change</span> : <>
-              <ConnectionProfileEditor api={host.api} onSaved={host.reloadProfiles} replace={profile} />
+              {profile.transport === 'https' ? <PrivateHttpsProfileEditor api={host.api} onSaved={host.reloadProfiles} replace={profile} />
+                : <ConnectionProfileEditor api={host.api} onSaved={host.reloadProfiles} replace={profile} />}
               {host.api.deleteSshConnectionProfile && (deleting === profile.id ? <>
                 <button type="button" className="settings-inline-action" disabled={busy || deletePending} onClick={() => {
                   setDeleteError(null); setDeletePending(true);
@@ -65,8 +67,11 @@ export function HostSettings() {
           </div>
         </div>)}
         <div className="settings-select-row">
-          <div><strong>{profiles.length > 0 ? 'Add another host' : 'No saved hosts'}</strong><small>You need the SSH alias, the server ID and the client credential file from the host.</small></div>
-          <ConnectionProfileEditor api={host.api} onSaved={host.reloadProfiles} triggerClassName="settings-inline-action settings-host-add" />
+          <div><strong>{profiles.length > 0 ? 'Add another host' : 'No saved hosts'}</strong><small>Get the server ID, workspace details and private client file from the host operator.</small></div>
+          <div className="settings-host-actions">
+            <ConnectionProfileEditor api={host.api} onSaved={host.reloadProfiles} triggerClassName="settings-inline-action settings-host-add" />
+            <PrivateHttpsProfileEditor api={host.api} onSaved={host.reloadProfiles} />
+          </div>
         </div>
       </div>
     </div>

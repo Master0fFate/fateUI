@@ -68,6 +68,7 @@ export const ipcChannels = {
   connectionProfiles: 'connections:list-profiles',
   connectionCredentialPick: 'connections:pick-private-credential',
   connectionProfileSave: 'connections:save-ssh-profile',
+  connectionPrivateHttpsProfileSave: 'connections:save-private-https-profile',
   connectionProfileDelete: 'connections:delete-ssh-profile',
   connectionState: 'connections:get-state',
   connectionSelect: 'connections:select',

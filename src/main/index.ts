@@ -446,6 +446,15 @@ app.whenReady().then(async () => {
     const result = await dialog.showOpenDialog(owner, { title: 'Choose the private Fate client credential',
       properties: ['openFile'], filters: [{ name: 'Client credential', extensions: ['json'] }] });
     return result.canceled ? null : result.filePaths[0] ?? null;
+  }, async (ownerId, { baseUrl, hostId, workspacePins }) => {
+    const owner = BrowserWindow.getAllWindows().find((window) => !window.isDestroyed() && window.webContents.id === ownerId);
+    if (!owner) throw new Error('The initiating window is unavailable.');
+    const workspaces = workspacePins.map((pin) => `${pin.workspaceId} (generation ${pin.workspaceGeneration})`).join('\n');
+    const result = await dialog.showMessageBox(owner, { type: 'question', title: 'Approve private HTTPS host',
+      message: 'Approve this destination for the selected Fate client credential?',
+      detail: `${baseUrl}\nServer ID: ${hostId}\nWorkspace:\n${workspaces}\n\nCompare these values with the execution host through a trusted channel. Saving does not connect.`,
+      buttons: ['Cancel', 'Save private HTTPS host'], cancelId: 0, defaultId: 0, noLink: true });
+    return result.response === 1;
   }) : undefined;
   connections = new DesktopConnectionRouter(approvedProfiles, { outcomeStorage, saveOutcomes: (outcomes) => outcomeStore.save(outcomes) }, {
     initialSelection: selectedTarget, initialOutcomes, persistSelection: (selection) => targetStore.save(selection),

@@ -12,11 +12,12 @@ import { desktopConnectionStateSchema, remoteScopeSchema, type DesktopConnection
   type RemoteSnapshot, type RemoteMutation, type pendingRemoteOutcomeSchema } from '../../shared/contracts/connections';
 import type { MonitorReadInput } from '../../shared/contracts/monitorDashboard';
 import { z } from 'zod';
-import type { ApprovedConnectionProfile } from './ConnectionProfileStore';
+import { isHttpsConnectionProfile, publicConnectionProfile, type ApprovedConnectionProfile, type ApprovedHttpsConnectionProfile } from './ConnectionProfileStore';
 import { NativeEventTransport, NativeProtocolMismatch, type NativeEvents } from './NativeEventTransport';
 import { forwardedHostSchema, remoteHandshakePinSchema, type RemoteHandshakePin } from '../../shared/protocol/connectionProfiles';
-import { RemoteHandshake, RemoteHandshakeError } from './RemoteHandshake';
+import { matchesWorkspacePin, pinnedWorkspaces, RemoteHandshake, RemoteHandshakeError } from './RemoteHandshake';
 import { createNativeForwardedFetch } from './NativeForwardedHttp';
+import { createNativePrivateHttpsFetch } from './NativePrivateHttps';
 
 type Workspace = WireResultOf<'workspace.list'>['workspaces'][number];
 export type PendingRemoteOutcome = z.infer<typeof pendingRemoteOutcomeSchema>;
@@ -69,18 +70,24 @@ export class RemoteCoreClient {
   private confirmedStatus: DesktopConnectionState['lastConfirmedStatus'] = 'unknown';
   private storageHealthy: boolean;
   private readonly privateValues: string[];
+  private readonly httpsProfile: ApprovedHttpsConnectionProfile | null;
   private readonly approvals = new Map<string, { scope: RemoteScope; control: number; challenge: WireResultOf<'permission.issue'> }>();
-  constructor(readonly profile: ApprovedConnectionProfile, private readonly credential: string, readonly generation: number,
+  constructor(readonly profile: ApprovedConnectionProfile | ApprovedHttpsConnectionProfile, private readonly credential: string, readonly generation: number,
     private readonly notify: () => void, private readonly outcomes: PendingRemoteOutcome[], private readonly options: RemoteClientOptions = {},
     private readonly onDisconnect: () => void = () => undefined) {
     this.storageHealthy = options.outcomeStorage !== false && typeof options.saveOutcomes === 'function';
     if (options.forwardedHost !== undefined) forwardedHostSchema.parse(options.forwardedHost);
     if (options.handshake !== undefined) remoteHandshakePinSchema.parse(options.handshake);
+    this.httpsProfile = isHttpsConnectionProfile(profile) ? profile : null;
+    if (this.httpsProfile && (options.forwardedHost !== undefined || options.tlsFingerprint !== undefined || options.handshake !== undefined)) throw unavailable();
     this.privateValues = [credential, profile.credentialRef, profile.baseUrl];
-    this.events = options.makeEvents?.((event) => this.invalidate(event), () => this.lost())
-      ?? new NativeEventTransport(profile.baseUrl, credential, (event) => this.invalidate(event), () => this.lost(), options.forwardedHost, options.tlsFingerprint);
-    const send = options.send ?? (options.forwardedHost === undefined ? ((input, init) => globalThis.fetch(input, init))
-      : createNativeForwardedFetch(profile.baseUrl, options.forwardedHost, options.tlsFingerprint ?? ''));
+    const makeEvents = this.httpsProfile ? undefined : options.makeEvents;
+    this.events = makeEvents?.((event) => this.invalidate(event), () => this.lost())
+      ?? new NativeEventTransport(profile.baseUrl, credential, (event) => this.invalidate(event), () => this.lost(),
+        options.forwardedHost, options.tlsFingerprint, this.httpsProfile !== null);
+    const send = this.httpsProfile ? createNativePrivateHttpsFetch(profile.baseUrl)
+      : options.send ?? (options.forwardedHost === undefined ? ((input, init) => globalThis.fetch(input, init))
+        : createNativeForwardedFetch(profile.baseUrl, options.forwardedHost, options.tlsFingerprint ?? ''));
     this.commands = new HttpCommandTransport(profile.baseUrl, () => ({ Authorization: `Bearer ${this.credential}`,
       ...(options.forwardedHost === undefined ? {} : { Host: options.forwardedHost }) }),
       () => this.events.connection?.ticket ?? null, async (input, init) => {
@@ -88,10 +95,10 @@ export class RemoteCoreClient {
           signal: AbortSignal.any([this.aborter.signal, AbortSignal.timeout(10_000)]) });
         if (response.status === 401 || response.status === 403) throw new Error('Remote authentication unavailable.');
         return response;
-      });
+      }, this.httpsProfile ? 'private-https' : 'loopback');
   }
   get scope(): RemoteScope | null {
-    return this.epoch && this.selected ? { generation: this.generation, profileId: this.profile.id, hostId: this.profile.hostId, serverEpoch: this.epoch,
+    return this.epoch && this.selected && (!this.httpsProfile || this.connected) ? { generation: this.generation, profileId: this.profile.id, hostId: this.profile.hostId, serverEpoch: this.epoch,
       workspaceId: this.selected.workspaceId, workspaceGeneration: this.selected.workspaceGeneration,
       sessionId: this.header?.sessionId ?? null, selectionRevision: this.header?.selectionRevision ?? null } : null;
   }
@@ -101,7 +108,7 @@ export class RemoteCoreClient {
   }
   get state(): DesktopConnectionState {
     return desktopConnectionStateSchema.parse({ kind: 'remote', generation: this.generation,
-      profile: { id: this.profile.id, label: this.profile.label, hostId: this.profile.hostId }, serverEpoch: this.epoch,
+      profile: publicConnectionProfile(this.profile), serverEpoch: this.epoch,
       hostName: this.hostName, serverTime: this.epoch && this.hostName !== null ? this.mutationTime() : null, takeoverAllowed: this.takeoverAllowed,
       providerStatus: this.providerStatus,
       scope: this.scope, status: this.connected && this.header ? this.control === null ? 'observing' : 'controlling' : this.status,
@@ -144,6 +151,7 @@ export class RemoteCoreClient {
     this.changed('authenticating', 'connecting');
     let connection: EventConnectionInfo;
     try {
+      if (this.httpsProfile && (!isCurrent() || this.closed)) { this.close(); return; }
       connection = await this.events.connect();
       if (!isCurrent() || this.closed || this.events.connection?.ticket !== connection.ticket
         || this.events.connection.serverEpoch !== connection.serverEpoch) { this.close(); return; }
@@ -152,13 +160,15 @@ export class RemoteCoreClient {
       const handshakeLive = () => isCurrent() && !this.closed && this.connected
         && this.events.connection?.ticket === connection.ticket && this.events.connection.serverEpoch === connection.serverEpoch;
       let info: WireResultOf<'host.info'>;
-      if (this.options.handshake) {
-        const verified = await this.handshake.verify(this.options.handshake, connection.serverEpoch, {
+      const pin = this.httpsProfile ? { hostId: this.httpsProfile.hostId, workspacePins: this.httpsProfile.workspacePins } : this.options.handshake;
+      if (pin) {
+        const verified = await this.handshake.verify(pin, connection.serverEpoch, {
           info: async () => this.publicResult(await this.command({ ...this.identity(), method: 'host.info', input: {} }), 'host.info'),
           workspaces: async () => this.publicResult(await this.command({ ...this.identity(), method: 'workspace.list', input: {} }), 'workspace.list'),
         }, handshakeLive);
         if (!handshakeLive()) { this.close(); return; }
-        info = verified.info; this.registered = verified.workspaces; this.selected = verified.workspace;
+        info = verified.info; this.registered = verified.workspaces;
+        this.selected = this.httpsProfile && verified.workspaces.length > 1 ? null : verified.workspace;
       } else {
         const response = await this.command({ ...this.identity(), method: 'host.info', input: {} });
         if (!handshakeLive()) { this.close(); return; }
@@ -199,8 +209,12 @@ export class RemoteCoreClient {
     this.requireCapability('workspace.list');
     const result = this.publicResult(await this.command({ ...this.identity(), method: 'workspace.list', input: {} }), 'workspace.list');
     this.checkLive();
+    if (this.httpsProfile) {
+      try { this.registered = pinnedWorkspaces(result.workspaces, this.httpsProfile.workspacePins); return this.registered; }
+      catch (error) { this.close(); this.changed('error', 'workspace-mismatch'); throw error; }
+    }
     const pin = this.options.handshake;
-    if (pin && !result.workspaces.some((item) => item.workspaceId === pin.workspaceId && item.workspaceGeneration === pin.workspaceGeneration)) {
+    if (pin && !result.workspaces.some((item) => matchesWorkspacePin(item, pin))) {
       this.close(); this.changed('error', 'workspace-mismatch'); throw new RemoteHandshakeError('workspace-mismatch');
     }
     this.registered = result.workspaces; return result.workspaces;
@@ -235,7 +249,10 @@ export class RemoteCoreClient {
     this.requireCapability('workspace.snapshot');
     const selected = publicWorkspaceSchema.parse(workspace);
     const pin = this.options.handshake;
-    if (pin && (selected.workspaceId !== pin.workspaceId || selected.workspaceGeneration !== pin.workspaceGeneration)) throw new RemoteHandshakeError('workspace-mismatch');
+    if (pin && !matchesWorkspacePin(selected, pin)
+      || this.httpsProfile && !this.httpsProfile.workspacePins.some((item) => matchesWorkspacePin(selected, item))) {
+      throw new RemoteHandshakeError('workspace-mismatch');
+    }
     if (!this.registered.some((item) => item.workspaceId === selected.workspaceId
       && item.workspaceGeneration === selected.workspaceGeneration && item.label === selected.label)) throw unavailable();
     if (this.selected?.workspaceId !== selected.workspaceId || this.selected.workspaceGeneration !== selected.workspaceGeneration) {

@@ -1,7 +1,20 @@
 import { z } from 'zod';
 import { methodCatalog, type WireResultOf } from '../../shared/protocol/methods';
 import { uuidSchema } from '../../shared/protocol/requestIds';
-import { remoteHandshakePinSchema, type RemoteHandshakePin } from '../../shared/protocol/connectionProfiles';
+import { remoteHandshakePinSchema, workspacePinsSchema, type RemoteHandshakePin } from '../../shared/protocol/connectionProfiles';
+
+const privateHttpsPin = z.object({ hostId: uuidSchema, workspacePins: workspacePinsSchema }).strict();
+type PrivateHttpsHandshakePin = z.infer<typeof privateHttpsPin>;
+type Workspace = WireResultOf<'workspace.list'>['workspaces'][number];
+export const matchesWorkspacePin = (workspace: Workspace, pin: Pick<Workspace, 'workspaceId' | 'workspaceGeneration'>): boolean =>
+  workspace.workspaceId === pin.workspaceId && workspace.workspaceGeneration === pin.workspaceGeneration;
+export function pinnedWorkspaces(workspaces: readonly Workspace[], pins: PrivateHttpsHandshakePin['workspacePins']): Workspace[] {
+  return pins.map((pin) => {
+    const matches = workspaces.filter((item) => matchesWorkspacePin(item, pin));
+    if (matches.length !== 1) throw new RemoteHandshakeError('workspace-mismatch');
+    return matches[0]!;
+  });
+}
 
 export type RemoteHandshakeFailure = 'identity-mismatch' | 'protocol-incompatible' | 'profile-unhealthy'
   | 'workspace-mismatch' | 'connection-canceled';
@@ -22,9 +35,10 @@ export interface VerifiedRemoteHandshake {
 export class RemoteHandshake {
   private revision = 0;
   private closed = false;
-  async verify(input: RemoteHandshakePin, eventEpoch: string, endpoint: RemoteHandshakeEndpoint,
+  async verify(input: RemoteHandshakePin | PrivateHttpsHandshakePin, eventEpoch: string, endpoint: RemoteHandshakeEndpoint,
     isCurrent: () => boolean): Promise<VerifiedRemoteHandshake> {
-    const pin = remoteHandshakePinSchema.parse(input), epoch = uuidSchema.parse(eventEpoch), revision = ++this.revision;
+    const pin = 'workspacePins' in input ? privateHttpsPin.parse(input) : remoteHandshakePinSchema.parse(input);
+    const epoch = uuidSchema.parse(eventEpoch), revision = ++this.revision;
     const live = () => {
       if (this.closed || this.revision !== revision || !isCurrent()) throw new RemoteHandshakeError('connection-canceled');
     };
@@ -40,7 +54,8 @@ export class RemoteHandshake {
     let workspaces: WireResultOf<'workspace.list'>['workspaces'];
     try { const value = await endpoint.workspaces(); live(); workspaces = methodCatalog['workspace.list'].wireResultSchema.parse(value).workspaces; }
     catch (error) { live(); if (error instanceof z.ZodError) throw new RemoteHandshakeError('protocol-incompatible'); throw error; }
-    const workspace = workspaces.find((item) => item.workspaceId === pin.workspaceId && item.workspaceGeneration === pin.workspaceGeneration);
+    if ('workspacePins' in pin) workspaces = pinnedWorkspaces(workspaces, pin.workspacePins);
+    const workspace = 'workspacePins' in pin ? workspaces[0] : workspaces.find((item) => matchesWorkspacePin(item, pin));
     if (!workspace) throw new RemoteHandshakeError('workspace-mismatch');
     live(); return { info, workspaces, workspace };
   }

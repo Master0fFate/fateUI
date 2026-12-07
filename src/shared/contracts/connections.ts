@@ -6,12 +6,12 @@ import { uuidSchema, mutationRequestIdSchema } from '../protocol/requestIds';
 import { snapshotHeaderSchema, snapshotItemSchema } from '../protocol/snapshots';
 import { responseEnvelopeSchema } from '../protocol/envelopes';
 import type { MonitorReadInput } from './monitorDashboard';
-import type { SaveSshProfile } from './connectionEditor';
+import type { SavePrivateHttpsProfile, SaveSshProfile } from './connectionEditor';
 
 const revision = z.number().int().nonnegative().safe();
 const label = z.string().min(1).max(128).refine((value) => !/[\\/:\u0000-\u001f\u007f]/u.test(value)
   && !/(?:fo1|fc1|fb1|fs1|ft1|fx1)_/u.test(value));
-export const connectionProfileSchema = z.object({ id: uuidSchema, label, hostId: uuidSchema }).strict();
+export const connectionProfileSchema = z.object({ id: uuidSchema, label, hostId: uuidSchema, transport: z.literal('https').optional() }).strict();
 export const connectionProfilesSchema = z.array(connectionProfileSchema).max(16);
 export const connectionSelectSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('local') }).strict(),
@@ -104,10 +104,11 @@ export type RemoteSnapshot = z.infer<typeof remoteSnapshotSchema>;
 export type RemoteMonitor = z.infer<typeof remoteMonitorSchema>;
 export type RemoteMutation = z.infer<typeof remoteMutationSchema>;
 
-/** A named, scoped bridge. No endpoint, credential, owner key, or host/config path is accepted. */
+/** A named, scoped bridge. No credential, owner key, or host/config path is accepted. */
 export interface DesktopConnectionApi {
   pickConnectionCredential?(): Promise<{ selectionId: string } | null>;
   saveSshConnectionProfile?(input: SaveSshProfile): Promise<ConnectionProfile>;
+  savePrivateHttpsConnectionProfile?(input: SavePrivateHttpsProfile): Promise<ConnectionProfile | null>;
   deleteSshConnectionProfile?(profileId: string): Promise<null>;
   listConnectionProfiles(): Promise<readonly ConnectionProfile[]>;
   getConnectionState(): Promise<DesktopConnectionState>;
@@ -153,6 +154,7 @@ export interface DesktopConnectionApi {
 export function selectConnectionMethods(api: DesktopConnectionApi): DesktopConnectionApi {
   return { ...(api.pickConnectionCredential ? { pickConnectionCredential: api.pickConnectionCredential } : {}),
     ...(api.saveSshConnectionProfile ? { saveSshConnectionProfile: api.saveSshConnectionProfile } : {}),
+    ...(api.savePrivateHttpsConnectionProfile ? { savePrivateHttpsConnectionProfile: api.savePrivateHttpsConnectionProfile } : {}),
     ...(api.deleteSshConnectionProfile ? { deleteSshConnectionProfile: api.deleteSshConnectionProfile } : {}),
     listConnectionProfiles: api.listConnectionProfiles, getConnectionState: api.getConnectionState,
     selectConnectionProfile: api.selectConnectionProfile, connectConnection: api.connectConnection,

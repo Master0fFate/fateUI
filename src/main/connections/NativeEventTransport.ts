@@ -2,6 +2,7 @@ import { WebSocket } from 'ws';
 import { z } from 'zod';
 import { eventCursorSchema, type EventCursor } from '../../shared/protocol/events';
 import { forwardedHostSchema } from '../../shared/protocol/connectionProfiles';
+import { tailscaleServeOriginSchema } from '../../shared/protocol/tailscaleServe';
 import { NetworkEventReplayGate, networkEventSchema, type NetworkEvent } from '../../shared/protocol/diagnostics';
 import type { EventConnectionInfo } from '../../client/EventTransport';
 import { createPinnedTlsAgent } from './PinnedTlsAgent';
@@ -31,9 +32,12 @@ export class NativeEventTransport implements NativeEvents {
     cursor: EventCursor } | null = null;
   constructor(private readonly origin: string, private readonly credential: string,
     private readonly onEvent: (event: NetworkEvent) => void, private readonly onDisconnect: () => void,
-    private readonly forwardedHost?: string, fingerprint?: string) {
+    private readonly forwardedHost?: string, fingerprint?: string, private readonly privateHttps = false) {
     if (!/^fc1_[A-Za-z0-9_-]{43}$/u.test(credential)) throw new Error('Invalid native connection.');
-    if (forwardedHost !== undefined) {
+    if (privateHttps) {
+      if (forwardedHost !== undefined || fingerprint !== undefined) throw new Error('Invalid native connection.');
+      tailscaleServeOriginSchema.parse(origin);
+    } else if (forwardedHost !== undefined) {
       forwardedHostSchema.parse(forwardedHost);
       if (fingerprint === undefined) throw new Error('Invalid native connection.');
       this.agent = createPinnedTlsAgent(origin, fingerprint);
@@ -48,7 +52,7 @@ export class NativeEventTransport implements NativeEvents {
   connect(): Promise<EventConnectionInfo> {
     if (this.socket) throw new Error('Remote event connection already active.');
     const socket = new WebSocket(`${this.origin.replace(/^http/u, 'ws')}/api/events`, {
-      ...(this.agent ? { agent: this.agent } : {}),
+      ...(this.agent ? { agent: this.agent } : this.privateHttps ? { agent: false, origin: this.origin, rejectUnauthorized: true } : {}),
       headers: { Authorization: `Bearer ${this.credential}`, ...(this.forwardedHost === undefined ? {} : { Host: this.forwardedHost }) }, handshakeTimeout: 5000,
       maxPayload: 1024 * 1024, perMessageDeflate: false, followRedirects: false,
     });

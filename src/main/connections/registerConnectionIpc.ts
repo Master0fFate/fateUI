@@ -9,7 +9,7 @@ import { connectionProfilesSchema, connectionSelectSchema, connectionGenerationS
   remoteOperationInputSchema, remoteIssuePermissionInputSchema, remoteConfirmPermissionInputSchema } from '../../shared/contracts/connections';
 import type { DesktopConnectionRouter } from './DesktopConnectionRouter';
 import type { ConnectionProfileEditor } from './ConnectionProfileEditor';
-import { credentialSelectionSchema, deleteSshProfileSchema, saveSshProfileSchema } from '../../shared/contracts/connectionEditor';
+import { credentialSelectionSchema, deleteSshProfileSchema, savePrivateHttpsProfileSchema, saveSshProfileSchema } from '../../shared/contracts/connectionEditor';
 import { connectionProfileSchema } from '../../shared/contracts/connections';
 
 type Register = (channel: string, handler: (event: Electron.IpcMainInvokeEvent, input: unknown) => unknown | Promise<unknown>) => void;
@@ -25,6 +25,11 @@ export function registerConnectionIpc(handle: Register, router: DesktopConnectio
       const input = saveSshProfileSchema.parse(value), live = trusted(event);
       const save = () => editor.save(event.sender.id, live, input);
       return connectionProfileSchema.parse(await (input.replaceProfileId ? router.editProfile(input.replaceProfileId, save) : save()));
+    });
+    handle(ipcChannels.connectionPrivateHttpsProfileSave, async (event, value) => {
+      const input = savePrivateHttpsProfileSchema.parse(value), live = trusted(event);
+      const save = () => editor.saveHttps(event.sender.id, live, input);
+      return connectionProfileSchema.nullable().parse(await (input.replaceProfileId ? router.editProfile(input.replaceProfileId, save) : save()));
     });
     handle(ipcChannels.connectionProfileDelete, async (event, value) => {
       const { profileId } = deleteSshProfileSchema.parse(value), live = trusted(event);

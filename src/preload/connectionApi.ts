@@ -9,13 +9,14 @@ import { connectionProfilesSchema, connectionSelectSchema, connectionGenerationS
   remoteOperationInputSchema, remoteIssuePermissionInputSchema, remoteConfirmPermissionInputSchema,
   type DesktopConnectionApi } from '../shared/contracts/connections';
 import { invoke, subscribe, discardResult } from './transport';
-import { credentialSelectionSchema, deleteSshProfileSchema, saveSshProfileSchema } from '../shared/contracts/connectionEditor';
+import { credentialSelectionSchema, deleteSshProfileSchema, savePrivateHttpsProfileSchema, saveSshProfileSchema } from '../shared/contracts/connectionEditor';
 import { connectionProfileSchema } from '../shared/contracts/connections';
 
 /** Strict named inputs and bounded public outputs. No raw network or credentials cross preload. */
 export const connectionApi = {
   pickConnectionCredential: () => invoke(ipcChannels.connectionCredentialPick, emptyInputSchema, credentialSelectionSchema),
   saveSshConnectionProfile: (input) => invoke(ipcChannels.connectionProfileSave, saveSshProfileSchema, connectionProfileSchema, input),
+  savePrivateHttpsConnectionProfile: (input) => invoke(ipcChannels.connectionPrivateHttpsProfileSave, savePrivateHttpsProfileSchema, connectionProfileSchema.nullable(), input),
   deleteSshConnectionProfile: (profileId) => invoke(ipcChannels.connectionProfileDelete, deleteSshProfileSchema, z.null(), { profileId }),
   listConnectionProfiles: () => invoke(ipcChannels.connectionProfiles, emptyInputSchema, connectionProfilesSchema),
   getConnectionState: () => invoke(ipcChannels.connectionState, emptyInputSchema, desktopConnectionStateSchema),

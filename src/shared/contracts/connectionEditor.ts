@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { connectionProfileSchema } from './connections';
+import { httpsConnectionProfileSchema } from '../protocol/connectionProfiles';
 const port = z.number().int().min(1).max(65535);
 export const credentialSelectionSchema = z.object({ selectionId: z.string().uuid() }).strict().nullable();
 /** Public fields only. Native main resolves the opaque credential choice. */
@@ -12,3 +13,7 @@ export const saveSshProfileSchema = z.object({
 }).strict();
 export const deleteSshProfileSchema = z.object({ profileId: z.string().uuid() }).strict();
 export type SaveSshProfile = z.infer<typeof saveSshProfileSchema>;
+export const savePrivateHttpsProfileSchema = httpsConnectionProfileSchema
+  .pick({ label: true, hostId: true, baseUrl: true, workspacePins: true })
+  .extend({ selectionId: z.string().uuid(), replaceProfileId: z.string().uuid().optional() });
+export type SavePrivateHttpsProfile = z.infer<typeof savePrivateHttpsProfileSchema>;
