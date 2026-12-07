@@ -2,6 +2,7 @@ import { ArrowUp, Cpu, GitBranch, Shield } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { DesktopConnectionState } from '../../../shared/contracts/connections';
+import { UnconfirmedCommand } from '../../../client/HttpCommandTransport';
 import type { AppSettings } from '../../../shared/contracts/ipc';
 import { enabledModelIdentity, modelIdentity } from '../../../shared/modelVisibility';
 import { permissionLabels } from '../../lib/permissionLabels';
@@ -9,7 +10,7 @@ import { getDesktopApiOptional, getDesktopConnectionState, getFateApiOptional, g
 import { useDesktopHomeStore, type HomeRemoteBinding } from '../../platform/desktopHome';
 import { useExecutionHost } from '../../platform/executionHost';
 import { projectPathKey, useProjectStore } from '../../stores/projectStore';
-import { currentNetworkScope, useRuntimeStore, type RegisteredWorkspace } from '../../stores/runtimeStore';
+import { canMutateNetwork, currentNetworkScope, useRuntimeStore, type RegisteredWorkspace } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { selectGitStatusView, useWorkspaceStore } from '../../stores/workspaceStore';
 import { WorkInPicker, type WorkInOption } from './WorkInPicker';
@@ -48,12 +49,15 @@ export function ExecutionHome() {
   const phase = useRuntimeStore((state) => state.phase);
   const snapshot = useRuntimeStore((state) => state.snapshot);
   const networkError = useRuntimeStore((state) => state.error);
+  const networkBusy = useRuntimeStore((state) => state.networkBusy);
   const models = useRuntimeStore((state) => state.runtime.models);
+  const remoteModels = useRuntimeStore((state) => state.networkViews.models);
   const remoteGit = useWorkspaceStore((state) => selectGitStatusView(state, 'network'));
   const modifier = useUiStore((state) => state.sendMessageWithModifier);
   const settingsOpen = useUiStore((state) => state.settingsOpen);
   const [defaults, setDefaults] = useState<Pick<AppSettings, 'defaultSessionPermission' | 'defaultModel' | 'disabledModels'> | null>(null);
   const [choosing, setChoosing] = useState(false);
+  const [claiming, setClaiming] = useState(false);
   const choosingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -76,7 +80,9 @@ export function ExecutionHome() {
   const providerId = defaults ? enabledModelIdentity(defaults.disabledModels, defaults.defaultModel) : null;
   const localModel = providerId ? models.find((model) => modelIdentity(model.provider, model.id) === providerId)?.name ?? providerId : null;
   const remoteModel = remoteHeader?.controls.model;
-  const model = localGeneration !== null ? localModel : remoteModel?.id;
+  const remoteModelName = remoteModel && remoteModels.status === 'ready'
+    ? remoteModels.value.models.find(({ id, provider }) => id === remoteModel.id && provider === remoteModel.provider)?.name : null;
+  const model = localGeneration !== null ? localModel : remoteModelName ?? remoteModel?.id;
   const permission = localGeneration !== null ? defaults?.defaultSessionPermission : remoteHeader?.controls.permissionLevel;
   const branch = localFolder ? localFolder.branch : remoteHeader && remoteGit ? remoteGit.branch || null : null;
   const branchLabel = branch ?? (localFolder || remoteHeader && remoteGit ? 'No branch' : 'Branch unknown');
@@ -121,7 +127,7 @@ export function ExecutionHome() {
   const devices: WorkInOption[] = host ? [
     { id: 'you', kind: 'local', label: 'You', detail: 'This computer', selected: localGeneration !== null, onSelect: () => { if (localGeneration === null) host.select('local'); } },
     ...host.profiles.map((profile): WorkInOption => ({ id: profile.id, kind: 'device', label: profile.label,
-      detail: 'transport' in profile && profile.transport === 'https' ? 'Private HTTPS' : 'SSH',
+      detail: profile.transport === 'https' ? 'Private HTTPS' : 'SSH',
       selected: hostState?.profile?.id === profile.id, onSelect: () => { if (hostState?.profile?.id !== profile.id) host.select(profile.id); } })),
   ] : [];
   const folders: WorkInOption[] = localGeneration !== null && desktop?.inspectHomeFolder ? knownFolders.map((folder) => ({
@@ -134,16 +140,68 @@ export function ExecutionHome() {
   })) : [];
   const offline = hostState?.kind === 'remote' && ['disconnected', 'error', 'incompatible'].includes(hostState.status);
   const remoteScope = remoteHeader ? currentNetworkScope() : null;
-  const canStart = Boolean(localFolder && desktop?.startHomeChat && !choosing && !host?.busy);
+  const remoteControl = remoteScope && remote ? remote.control : null;
+  const remoteReady = Boolean(remote && remoteScope && remoteGit && branch && permission !== 'read-only' && !networkBusy
+    && canMutateNetwork(remote, 'session.select') && canMutateNetwork(remote, 'runtime.prompt'));
+  const canStart = !choosing && !claiming && !host?.busy && Boolean(localFolder && desktop?.startHomeChat || remoteReady);
+  const claimControl = async () => {
+    if (!remote || !remoteScope || !binding || remoteControl !== null || !sameBinding(binding, bindingOf(getDesktopConnectionState()))) return;
+    setClaiming(true); setError(null);
+    try { await remote.claimControl(remoteScope.scope); }
+    catch { if (sameBinding(binding, bindingOf(getDesktopConnectionState()))) setError('Control could not be claimed. Your draft is still here.'); }
+    finally { setClaiming(false); }
+  };
+  const startRemote = async (prompt: string, navigation: number) => {
+    if (!binding || !remote || !remoteFolder || !remoteScope || remoteControl === null || !branch) return;
+    const sameRoute = () => {
+      const draft = store.getState();
+      return sameBinding(binding, draft.remote) && sameWorkspace(draft.remote?.workspace, remoteFolder) && draft.navigation === navigation
+        && sameBinding(binding, bindingOf(getDesktopConnectionState())) && getWebApiOptional() === remote && remote.isConnected;
+    };
+    if (!sameRoute() || remote.control !== remoteControl || currentNetworkScope()?.key !== remoteScope.key
+      || !canMutateNetwork(remote, 'session.select') || !canMutateNetwork(remote, 'runtime.prompt')) return;
+    const pending = { target: `${hostLabel} · ${remoteFolder.label}`, status: 'sending' as const };
+    const notStarted = (message: string) => { store.setState({ attempt: null }); if (sameRoute()) setError(message); };
+    store.setState({ attempt: pending }); setError(null);
+    try {
+      const created = await remote.createSession(remoteFolder, branch);
+      if (!sameRoute() || !sameWorkspace(useRuntimeStore.getState().selected, remoteFolder)) {
+        notStarted('The target changed before sending. Your draft is still here.');
+        return;
+      }
+      await useRuntimeStore.getState().refresh(remote);
+      const next = currentNetworkScope();
+      if (!sameRoute() || !next || !sameWorkspace(next.scope, remoteFolder) || next.header.serverEpoch !== binding.serverEpoch
+        || next.sessionId !== created.sessionId || next.sessionId === remoteScope.sessionId
+        || next.header.selectionRevision! <= remoteScope.header.selectionRevision! || remote.control !== remoteControl
+        || !canMutateNetwork(remote, 'runtime.prompt')) {
+        notStarted('The new remote session or control could not be verified. Your message was not sent.');
+        return;
+      }
+      const receipt = await remote.sendPrompt(remoteFolder, prompt, { expectedBranch: branch });
+      if (receipt.sessionId !== created.sessionId) throw new UnconfirmedCommand(receipt.requestId);
+      if (receipt.outcome !== 'accepted') { notStarted('The host did not accept the message. Your draft is still here.'); return; }
+      store.setState({ attempt: null, text: '' });
+      if (sameRoute() && currentNetworkScope()?.sessionId === created.sessionId) store.getState().openSession(navigation);
+    } catch (failure) {
+      if (failure instanceof Error && /^Command [^ ]+ was not started\. Keep your draft\.$/u.test(failure.message)) {
+        notStarted('The host did not start the chat or accept the message. Reselect the folder and check your access.');
+      } else {
+        store.setState({ attempt: { ...pending, status: 'unconfirmed', ...(failure instanceof UnconfirmedCommand ? { requestId: failure.requestId } : {}) } });
+      }
+    }
+  };
   const send = async () => {
     const draft = store.getState();
     const current = getDesktopConnectionState();
-    if (!draft.text.trim() || draft.attempt || draft.view !== 'home' || !canStart || !localFolder || draft.local !== localFolder
-      || current?.kind !== 'local' || current.generation !== localFolder.generation || getDesktopApiOptional() !== desktop || !desktop?.startHomeChat) return;
+    if (!draft.text.trim() || draft.attempt || draft.view !== 'home' || !canStart) return;
+    if (remoteReady) return startRemote(draft.text.trim(), draft.navigation);
+    if (!localFolder || draft.local !== localFolder || current?.kind !== 'local' || current.generation !== localFolder.generation || getDesktopApiOptional() !== desktop || !desktop?.startHomeChat) return;
     const pending = { target: localFolder.path, status: 'sending' as const };
     store.setState({ attempt: pending }); setError(null);
     try {
-      const result = await desktop.startHomeChat({ generation: localFolder.generation, projectPath: localFolder.path, branch: localFolder.branch, text: draft.text.trim() });
+      const result = await desktop.startHomeChat({ generation: localFolder.generation, projectPath: localFolder.path,
+        selectionId: localFolder.selectionId, branch: localFolder.branch, text: draft.text.trim() });
       if (result.status === 'accepted' && result.sessionId) {
         store.setState({ text: '', attempt: null });
         const live = getDesktopConnectionState();
@@ -160,7 +218,7 @@ export function ExecutionHome() {
         return;
       }
       if (result.status === 'not-started') {
-        store.setState({ attempt: null });
+        store.setState({ attempt: null, local: null });
         setError(result.message || 'The chat was not started. Your draft is still here.');
       } else store.setState({ attempt: { ...pending, status: 'unconfirmed' } });
     } catch { store.setState({ attempt: { ...pending, status: 'unconfirmed' } }); }
@@ -171,10 +229,15 @@ export function ExecutionHome() {
       : undefined;
   const status = attempt?.status === 'unconfirmed' ? `Couldn’t confirm the send to ${attempt.target}. Check the original session. This draft won’t be sent again.`
     : attempt ? 'Starting chat…' : error ?? host?.error ?? (choosing ? 'Checking folder…'
+      : claiming ? 'Requesting control…'
       : offline ? 'Device is offline. Your draft is still here.'
         : text.trim() && localGeneration !== null && !desktop?.startHomeChat ? 'Starting a chat from home is unavailable in this build.'
           : text.trim() && !localFolder && !remoteFolder ? 'Choose a folder to send this draft.'
-            : text.trim() && remoteFolder ? remoteScope ? 'Starting a chat remotely is unavailable in this build.' : 'The folder is not confirmed yet.' : null);
+            : text.trim() && remoteFolder && !remoteReady ? !remoteScope ? 'The folder is not confirmed yet.'
+              : permission === 'read-only' ? 'Host access is read-only. No chat will be started.'
+                : remoteControl === null ? 'Claim control before starting a chat.'
+                  : !branch ? 'A named branch must be verified before sending.'
+                    : 'This folder is not ready to start a chat. Check access and pending commands in the sidebar.' : null);
 
   return <main className="workspace execution-home" aria-labelledby="execution-home-title">
     <div className="window-drag-region execution-home-drag" />
@@ -213,7 +276,12 @@ export function ExecutionHome() {
           </span>
         </div>
       </div>
-      <div className="execution-notice" role={error || attempt?.status === 'unconfirmed' ? 'alert' : 'status'}>{status}</div>
+      <div className="execution-notice" role={error || attempt?.status === 'unconfirmed' ? 'alert' : 'status'}>{status}
+        {attempt?.requestId && <span className="execution-request-id" title={attempt.requestId}>Request {attempt.requestId}</span>}
+        {text.trim() && !attempt && offline && <button type="button" disabled={host?.busy} onClick={() => host?.connect()}>Connect device</button>}
+        {text.trim() && !attempt && !claiming && remoteScope && remoteControl === null && permission !== 'read-only' && remote?.supports('workspace.control')
+          && <button type="button" onClick={() => void claimControl()}>Claim control</button>}
+      </div>
     </div></div>
   </main>;
 }

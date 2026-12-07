@@ -1,5 +1,6 @@
 import { getFateApi, getFateApiOptional, getDesktopApi, getDesktopApiOptional } from '../../platform/api';
 import * as Dialog from '@radix-ui/react-dialog';
+import { useDesktopHomeStore, useDesktopHomeView } from '../../platform/desktopHome';
 import {
   Bot,
   Brain,
@@ -42,6 +43,8 @@ type PaletteEntry =
 
 export function CommandPalette() {
   const open = useUiStore((state) => state.paletteOpen);
+  const home = useDesktopHomeStore();
+  const atHome = useDesktopHomeView() === 'home';
   const setOpen = useUiStore((state) => state.setPaletteOpen);
   const disabledModels = useUiStore((state) => state.disabledModels);
   const actions = useUiStore(useShallow((ui) => ({
@@ -76,6 +79,7 @@ export function CommandPalette() {
       if (operationBusy.current) return;
       operationBusy.current = true;
       const origin = useRuntimeStore.getState().runtime;
+      const navigation = home?.getState().navigation;
       let pending: Promise<RuntimeState>;
       try {
         pending = operation();
@@ -89,6 +93,7 @@ export function CommandPalette() {
         if (!selectionMoved || resultIsCurrent) {
           setRuntime(state);
           if (revealSessions && state.project) {
+            home?.getState().openSession(navigation);
             actions.setSidebarCollapsed(false);
             actions.setSidebarTab('sessions');
           }
@@ -99,20 +104,23 @@ export function CommandPalette() {
     };
     const connected = runtime.status === 'ready';
     const effectiveModel = runtime.pendingModel ?? runtime.model;
-    const newSessionReason = !runtime.project
+    const newSessionReason = home ? undefined : !runtime.project
       ? 'Open a project before creating a session.'
       : runtime.project.agentId
         ? 'Agent chats keep a single conversation.'
         : runtime.sessionOperation
           ? 'Wait for the current session change to finish.'
           : undefined;
-    const focusReason = connected ? undefined : 'Open and trust a project before focusing the composer.';
+    const focusReason = connected || atHome ? undefined : 'Open and trust a project before focusing the composer.';
     const modelReason = !connected || !runtime.sessionId ? 'Start a session before changing its model.' : undefined;
     const thinkingReason = modelReason ?? (!effectiveModel?.reasoning ? 'The model selected for the next message does not support reasoning.' : undefined);
     const terminalReason = runtime.project?.trusted ? undefined : 'Open and trust a project before opening the terminal.';
     const base: Command[] = [
       { id: 'open-project', label: 'Open project', hint: 'Ctrl/⌘ O', icon: FolderOpen, run: () => { if (Boolean(getFateApiOptional())) invoke('Open project', () => getDesktopApi().selectProject(), true); } },
-      { id: 'new-session', label: 'New session', hint: 'Ctrl/⌘ N', icon: Bot, disabled: Boolean(newSessionReason), ...(newSessionReason ? { disabledReason: newSessionReason } : {}), run: () => { if (Boolean(getFateApiOptional())) invoke('New session', () => getFateApi().newSession(), true); } },
+      { id: 'new-session', label: home ? 'New chat' : 'New session', hint: 'Ctrl/⌘ N', icon: Bot, disabled: Boolean(newSessionReason), ...(newSessionReason ? { disabledReason: newSessionReason } : {}), run: () => {
+        if (home) home.getState().openHome();
+        else if (getFateApiOptional()) invoke('New session', () => getFateApi().newSession(), true);
+      } },
       { id: 'resources', label: 'Open resources', icon: Library, run: () => { actions.setSidebarCollapsed(false); actions.setSidebarTab('resources'); } },
       { id: 'focus-composer', label: 'Focus composer', icon: Search, disabled: Boolean(focusReason), ...(focusReason ? { disabledReason: focusReason } : {}), run: () => { pendingFocus.current = document.querySelector<HTMLTextAreaElement>('#pi-composer'); } },
       { id: 'stop', label: 'Stop generation', hint: 'Esc', icon: Square, disabled: !runtime.streaming, ...(!runtime.streaming ? { disabledReason: 'Nothing is currently generating.' } : {}), run: () => { if (Boolean(getFateApiOptional())) void getFateApi().abort().catch((error: unknown) => actions.showToast({ kind: 'error', title: 'Stop generation failed', message: commandErrorMessage(error) })); } },
@@ -180,7 +188,7 @@ export function CommandPalette() {
       run: () => { if (Boolean(getFateApiOptional())) invoke('Thinking level change', () => getFateApi().setThinkingLevel(level)); },
     });
     return base;
-  }, [actions, disabledModels, runtime, setRuntime]);
+  }, [actions, atHome, disabledModels, home, runtime, setRuntime]);
 
   const filteredCommands = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();

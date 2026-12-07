@@ -2,22 +2,9 @@ import { createContext, useContext, useState, useSyncExternalStore, type ReactNo
 import { createStore } from 'zustand/vanilla';
 import type { RegisteredWorkspace } from '../stores/runtimeStore';
 
-export interface HomeFolder {
-  path: string;
-  name: string;
-  branch: string | null;
-}
+import type { ExecutionHomeApi } from '../../shared/contracts/executionHome';
 
-export interface HomeAdmission {
-  status: 'accepted' | 'not-started' | 'unconfirmed';
-  message?: string;
-  sessionId?: string;
-}
-
-export interface ExecutionHomeDesktopApi {
-  inspectHomeFolder?(input: { path?: string }): Promise<HomeFolder | null>;
-  startHomeChat?(input: { generation: number; projectPath: string; branch: string | null; text: string }): Promise<HomeAdmission>;
-}
+type HomeFolder = NonNullable<Awaited<ReturnType<NonNullable<ExecutionHomeApi['inspectHomeFolder']>>>>;
 
 export interface HomeRemoteBinding {
   generation: number;
@@ -32,7 +19,7 @@ interface HomeDraft {
   text: string;
   local: (HomeFolder & { generation: number }) | null;
   remote: (HomeRemoteBinding & { workspace: RegisteredWorkspace }) | null;
-  attempt: { target: string; status: 'sending' | 'unconfirmed' } | null;
+  attempt: { target: string; status: 'sending' | 'unconfirmed'; requestId?: string } | null;
   openHome(): void;
   openSession(origin?: number): void;
 }

@@ -54,6 +54,7 @@ button.execution-chip:disabled { cursor: default; }
 .execution-fact:last-child { flex-shrink: 0; }
 .execution-notice { min-height: 32px; margin-top: 4px; padding: 2px 8px 0; color: var(--theme-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .execution-notice[role="alert"] { color: var(--theme-text-soft); }
+.execution-request-id { display: block; margin-top: 4px; font-family: var(--font-code); }
 .execution-notice button, .work-in-inline {
   border-radius: 6px; padding: 4px 8px; background: var(--theme-raised); color: var(--theme-text); cursor: pointer; font-size: 12px;
 }

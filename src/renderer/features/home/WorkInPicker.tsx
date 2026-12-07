@@ -30,6 +30,7 @@ export function WorkInPicker({ label, folderLabel, folderTitle, local, disabled,
   const search = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
+  const folderTrigger = useRef<HTMLButtonElement>(null);
   const filter = (option: WorkInOption) => `${option.label} ${option.detail ?? ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
   const matchingDevices = devices.filter(filter);
   const matchingProjects = projects.filter(filter);
@@ -64,7 +65,7 @@ export function WorkInPicker({ label, folderLabel, folderTitle, local, disabled,
         onClick={(event) => { opener.current = event.currentTarget; }}>
         <DeviceIcon size={15} aria-hidden="true" /><span className="execution-device-caption">Work in</span><strong>{label}</strong><ChevronDown size={12} aria-hidden="true" />
       </button></Popover.Trigger>
-      <button type="button" className="execution-chip execution-folder" disabled={disabled} title={folderTitle ?? folderLabel}
+      <button ref={folderTrigger} type="button" className="execution-chip execution-folder" disabled={disabled} title={folderTitle ?? folderLabel}
         aria-haspopup="dialog" aria-expanded={open} onClick={(event) => { opener.current = event.currentTarget; if (open) close(); else setOpen(true); }}>
         <Folder size={15} aria-hidden="true" /><span>{folderLabel}</span>
       </button>
@@ -72,6 +73,7 @@ export function WorkInPicker({ label, folderLabel, folderTitle, local, disabled,
     <Popover.Portal>
       <Popover.Content ref={content} className="work-in-picker" aria-label="Work in" align="start" side="bottom" sideOffset={8} collisionPadding={12}
         onKeyDown={onKeyDown} onOpenAutoFocus={(event) => { event.preventDefault(); search.current?.focus(); }}
+        onInteractOutside={(event) => { if (folderTrigger.current?.contains(event.target as Node)) event.preventDefault(); }}
         onCloseAutoFocus={(event) => {
           if (event.defaultPrevented || !opener.current || document.activeElement !== document.body) return;
           event.preventDefault(); opener.current.focus();
