@@ -6020,14 +6020,14 @@ export class PiRuntimeService {
     const originalPrepareRequest = agent.prepareRequest;
     const prepareRequest: NonNullable<typeof agent.prepareRequest> = async (request, signal) => {
       const home = this.homePrompts.get(slot);
-      if (!home) return originalPrepareRequest?.(request, signal);
+      if (!home) return await originalPrepareRequest?.(request, signal) ?? undefined;
       try {
         if (!home.started || home.failure || !ownsSession()) throw home.failure ?? this.replacementSuperseded();
         home.assertChoices(request.model);
         const prepared = await originalPrepareRequest?.(request, signal);
         home.assertChoices(prepared?.model ?? request.model);
         if ((prepared?.thinkingLevel ?? request.thinkingLevel) !== session.thinkingLevel) throw this.homeChoicesError('The reasoning level changed before sending.');
-        return prepared;
+        return prepared ?? undefined;
       } catch (error) { home.failure = error; throw error; }
     };
     agent.prepareRequest = prepareRequest;
