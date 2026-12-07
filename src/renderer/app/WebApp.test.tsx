@@ -25,6 +25,12 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); resetFateApi(); useWebWorkspaceStore.getState().reset(); Reflect.deleteProperty(window, 'piDesktop'); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+async function expectRetainedAlpha() {
+  await act(() => vi.dynamicImportSettled());
+  const excerpt = await screen.findByRole('article', { name: 'Message excerpt' });
+  expect(within(excerpt).getByText('Retained Alpha')).toBeInTheDocument();
+}
+
 function canonicalWork(f: ReturnType<typeof networkFixture>) {
   f.host.tasks = { schemaVersion: 1, revision: 2, goalId: null, currentTaskId: 'task-other', updatedAt: 1000,
     tasks: ['task-other', 'task-target'].map((id, order) => ({ id, title: id, detail: '', status: 'todo' as const, required: false,
@@ -86,7 +92,8 @@ describe('shared AppShell browser projection', () => {
     const f = networkFixture();
     const originalRuntime = useRuntimeStore.getState().runtime;
     installWebFateApi(f.api); render(<App />);
-    expect(await screen.findByText('Retained Alpha')).toBeInTheDocument();
+    await expectRetainedAlpha();
+    expect(f.api.readSnapshot).toHaveBeenCalledWith(alpha);
     expect(screen.getByRole('navigation', { name: 'Registered workspaces' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Inspector destinations' })).toBeInTheDocument();
     expect(screen.getByRole('main', { name: 'Fate web workspace' })).toBeInTheDocument();
@@ -98,7 +105,7 @@ describe('shared AppShell browser projection', () => {
     const dashboard = screen.getByRole('region', { name: 'Monitoring dashboard' });
     fireEvent.click(within(dashboard).getByRole('button', { name: /Runs/ }));
     await waitFor(() => expect(f.api.readMonitor).toHaveBeenCalledWith({ ...alpha, sessionId: hostSession, selectionRevision: 4 }, expect.objectContaining({ section: 'runs', offset: 0, limit: 25 })));
-    fireEvent.click(within(dashboard).getByRole('button', { name: 'Next' }));
+    fireEvent.click(await within(dashboard).findByRole('button', { name: 'Next' }));
     await waitFor(() => expect(f.api.readMonitor).toHaveBeenCalledWith({ ...alpha, sessionId: hostSession, selectionRevision: 4 }, expect.objectContaining({ section: 'runs', offset: 25, limit: 25 })));
     expect(useRuntimeStore.getState().runtime).toBe(originalRuntime);
   });
@@ -242,7 +249,7 @@ describe('shared AppShell browser projection', () => {
   });
   it('leaves runtime.prompt mutation and original-ID review exclusively with Composer', async () => {
     const f = networkFixture(undefined, true); installWebFateApi(f.api); render(<App />);
-    expect(await screen.findByText('Retained Alpha')).toBeInTheDocument();
+    await expectRetainedAlpha();
     const operation = vi.fn(async () => f.promptReceipt);
     await act(async () => { expect(await useRuntimeStore.getState().runNetworkMutation(f.api, 'runtime.prompt', operation)).toBe(false); });
     expect(operation).not.toHaveBeenCalled();
@@ -335,13 +342,13 @@ describe('shared AppShell browser projection', () => {
   });
   it('drops a late A→B→A snapshot and shows last-confirmed running as stale in the one host strip', async () => {
     const f = networkFixture(); installWebFateApi(f.api); render(<App />);
-    expect(await screen.findByText('Retained Alpha')).toBeInTheDocument();
+    await expectRetainedAlpha();
     let release!: (result: WebSnapshot) => void;
     f.api.readSnapshot.mockImplementationOnce(() => new Promise<WebSnapshot>((resolve) => { release = resolve; }));
     fireEvent.click(screen.getByRole('button', { name: 'Beta' }));
     await waitFor(() => expect(f.api.readSnapshot).toHaveBeenCalledWith(beta));
     fireEvent.click(screen.getByRole('button', { name: 'Alpha' }));
-    expect(await screen.findByText('Retained Alpha')).toBeInTheDocument();
+    await expectRetainedAlpha();
     await act(async () => { release(f.makeSnapshot(beta, 'Leaked Beta result')); });
     expect(screen.queryByText('Leaked Beta result')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Review controls' }));
