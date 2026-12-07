@@ -7,6 +7,7 @@ import type { LearningProvider } from '../learning/LearningGenerator';
 import { projectLearningKey } from '../learning/LearningRepository';
 import { createRememberTool } from '../learning/RememberTool';
 import { fateProviderStoragePaths } from './FateProviderStorage';
+import { createHomeCatalogRuntime } from './HomeModelCatalog';
 import { ProviderFileSync } from './ProviderFileSync';
 import { providerLoginDeviceId } from './ProviderLoginDeviceId';
 import { piPromptDisposition, type PiPromptDisposition } from './PiSdkCompatibility';
@@ -20,7 +21,8 @@ import { GitService } from '../git/GitService';
 import { FilesystemService } from '../files/FilesystemService';
 import { promises as fs, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { getSupportedThinkingLevels } from '@earendil-works/pi-ai';
+import { clampThinkingLevel, getSupportedThinkingLevels, type Api, type Model } from '@earendil-works/pi-ai';
+import type { HomeChatChoices, HomeChatOptions } from '../../shared/contracts/executionHome';
 import {
   type AgentSession,
   type AgentSessionEvent,
@@ -186,7 +188,8 @@ export interface PiSdkAdapter {
   /** The production adapter can construct a saved-session runtime directly, avoiding create-then-switch double initialization. */
   supportsDirectSessionRuntime?: boolean;
   createModelRuntime: () => Promise<ModelRuntime>;
-  createRuntime: (cwd: string, modelRuntime: ModelRuntime, projectTrusted?: boolean, customTools?: ToolDefinition[], getImageGenerationSettings?: ImageGenerationSettingsResolver, attestationSink?: AttestationSink, sessionPath?: string) => Promise<AgentSessionRuntime>;
+  createHomeCatalogRuntime?: (signal: AbortSignal) => Promise<ModelRuntime>;
+  createRuntime: (cwd: string, modelRuntime: ModelRuntime, projectTrusted?: boolean, customTools?: ToolDefinition[], getImageGenerationSettings?: ImageGenerationSettingsResolver, attestationSink?: AttestationSink, sessionPath?: string, initialModel?: { model: Model<Api>; thinkingLevel: ThinkingLevel }) => Promise<AgentSessionRuntime>;
 }
 
 /** Optional shared model-runtime provider used by the multi-project owner. */
@@ -778,9 +781,12 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
   supportsClone: true,
   supportsDirectSessionRuntime: true,
   createModelRuntime: () => createDefaultModelRuntime(paths),
-  async createRuntime(cwd, modelRuntime, projectTrusted, customTools = [], getImageGenerationSettings, attestationSink, sessionPath) {
+  createHomeCatalogRuntime: (signal) => createHomeCatalogRuntime(paths?.dataRoot, signal),
+  async createRuntime(cwd, modelRuntime, projectTrusted, customTools = [], getImageGenerationSettings, attestationSink, sessionPath, initialModel) {
     const agentDir = paths?.piAgentDir ?? getAgentDir();
     const factory: CreateAgentSessionRuntimeFactory = async ({ cwd: effectiveCwd, sessionManager, sessionStartEvent }) => {
+      const homeDefaults = initialModel;
+      initialModel = undefined;
       // Project trust is decided by Fate UI's main-process prompt before the SDK
       // runtime exists. Pass that decision through so global extensions observe
       // the same trusted state and project settings/resources follow Pi semantics.
@@ -861,7 +867,7 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
       const created = await createAgentSessionFromServices({
         services,
         sessionManager,
-        ...(preset && selectedModel && selectedThinking ? { model: selectedModel, thinkingLevel: selectedThinking, tools: allTools.map((tool) => tool.name) } : {}),
+        ...(preset && selectedModel && selectedThinking ? { model: selectedModel, thinkingLevel: selectedThinking, tools: allTools.map((tool) => tool.name) } : homeDefaults),
         // The SDK declares heterogeneous ToolDefinition arguments as
         // unknown, which is invariant under strictFunctionTypes. Each tool
         // still comes from the SDK's typed public factories.
@@ -1505,6 +1511,7 @@ export class PiRuntimeService {
   private readonly pendingModelOperations = new Set<Promise<unknown>>();
   private readonly monitorBusyPrompts = new Map<string, number>();
   private readonly pendingPermissionChanges = new Set<Promise<void>>();
+  private readonly pendingHomePrompts = new Map<string, { slot: RuntimeSlot; session: AgentSession; level: PermissionLevel; admitted: boolean }>();
   private providerLoginResponse: { id: string; resolve: (value: string) => void; reject: (error: Error) => void; detachAbort?: () => void } | null = null;
   private providerLoginRuntimeInitialization: Promise<ModelRuntime> | null = null;
   private readonly modelsDev: ModelsDevService;
@@ -2568,10 +2575,10 @@ export class PiRuntimeService {
 
   async prompt(input: PromptInput, skipCommandExpansion = false, preparedPrompt = false, replayedMessage?: QueuedMessageRecord,
     assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent,
-    verifyCheckout?: () => Promise<void>): Promise<PromptAcceptance> {
+    verifyCheckout?: () => Promise<void>, homeSessionId?: string): Promise<PromptAcceptance> {
     const sessionId = this.selectedSessionId;
     const release = sessionId ? this.holdMonitorPrompt(sessionId) : undefined;
-    try { return await this.promptSelected(input, skipCommandExpansion, preparedPrompt, replayedMessage, assertAdmission, localGoogleIntent, localChatWatch, verifyCheckout); }
+    try { return await this.promptSelected(input, skipCommandExpansion, preparedPrompt, replayedMessage, assertAdmission, localGoogleIntent, localChatWatch, verifyCheckout, homeSessionId); }
     finally { release?.(); }
   }
 
@@ -2586,7 +2593,7 @@ export class PiRuntimeService {
 
   private async promptSelected(input: PromptInput, skipCommandExpansion: boolean, preparedPrompt: boolean, replayedMessage: QueuedMessageRecord | undefined,
     assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent,
-    verifyCheckout?: () => Promise<void>): Promise<PromptAcceptance> {
+    verifyCheckout?: () => Promise<void>, homeSessionId?: string): Promise<PromptAcceptance> {
     if (this.hostStopping) throw new Error('The core is shutting down; prompts are closed.');
     const direct = !skipCommandExpansion && !preparedPrompt && !replayedMessage;
     const googleCommand = direct && this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server'
@@ -2620,7 +2627,7 @@ export class PiRuntimeService {
     await this.materializeColdSession();
     if ((hyp3rc0d3 || chatWatch) && this.selectedSessionId !== sessionId) throw this.replacementSuperseded();
     if (chatWatch && (selectionGeneration !== this.coldSelectionGeneration || initialization !== this.initialization)) throw this.replacementSuperseded();
-    this.requireSession();
+    this.requireSession(homeSessionId);
     this.cancelPromptOptimization();
     if (!skipCommandExpansion && !preparedPrompt && !replayedMessage) {
       const compact = parseCompactCommand(input.text);
@@ -2629,13 +2636,14 @@ export class PiRuntimeService {
           throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Send /compact without attachments.', retryable: true });
         }
         if (verifyCheckout) await verifyCheckout();
-        this.assertPermissionAdmission(this.selectedSlot!);
+        this.assertPermissionAdmission(this.selectedSlot!, false, homeSessionId);
         assertAdmission?.();
         return this.startCompactCommand(compact.instructions);
       }
     }
     return this.promptSlot(this.selectedSlot!, input, skipCommandExpansion, preparedPrompt, replayedMessage, {
       ...(assertAdmission ? { assertAdmission } : {}), ...(verifyCheckout ? { verifyCheckout } : {}), hyp3rc0d3,
+      ...(homeSessionId ? { homeSessionId } : {}),
       ...(direct && !assertAdmission && input.behavior === 'prompt' && this.selectedSessionId === sessionId
         && selectionGeneration === this.coldSelectionGeneration && initialization === this.initialization && foregroundRevision !== null
         ? { googleInteractiveSelection: selectionGeneration, foregroundRevision } : {}),
@@ -2699,7 +2707,7 @@ export class PiRuntimeService {
   }
 
   private async promptSlot(slot: RuntimeSlot, input: PromptInput, skipCommandExpansion: boolean, preparedPrompt: boolean, replayedMessage: QueuedMessageRecord | undefined,
-    options: { assertAdmission?: () => void; verifyCheckout?: () => Promise<void>; pinned?: boolean; hyp3rc0d3?: ReturnType<typeof prepareHyp3rc0d3Session> | null;
+    options: { assertAdmission?: () => void; verifyCheckout?: () => Promise<void>; pinned?: boolean; homeSessionId?: string; hyp3rc0d3?: ReturnType<typeof prepareHyp3rc0d3Session> | null;
       chatWatch?: LocalChatIntent; googleInteractiveSelection?: number; foregroundRevision?: string;
       googleWorkflow?: GoogleWorkflowAuthorization; googleGoalId?: string; localGoogleWorkflow?: GoogleWorkflowAuthorization; localGoogleIntent?: () => boolean }): Promise<PromptAcceptance> {
     if (this.hostStopping) throw new Error('The core is shutting down; prompts are closed.');
@@ -2776,7 +2784,7 @@ export class PiRuntimeService {
     ) throw this.replacementSuperseded();
     if (slot.promptEpoch !== promptEpoch) throw this.replacementSuperseded();
     assertPromptResources();
-    this.assertPermissionAdmission(slot);
+    this.assertPermissionAdmission(slot, false, options.homeSessionId);
     validatePromptImages(input.images);
     const images = input.images?.map(({ data, mimeType }) => ({ type: 'image' as const, data, mimeType }));
     // SDK input hooks can change streaming state before native admission. Reserve
@@ -2989,7 +2997,7 @@ export class PiRuntimeService {
         if (!ownsSlot() || !targeted()) throw this.replacementSuperseded();
       }
       assertPromptResources();
-      this.assertPermissionAdmission(slot);
+      this.assertPermissionAdmission(slot, false, options.homeSessionId);
       // Saved Agent preparation above can await disk after its outer gate.
       // Recheck immediately before the existing Pi SDK prompt admission.
       options.assertAdmission?.();
@@ -3483,6 +3491,7 @@ export class PiRuntimeService {
     }
     const increasing = permissionRank[level] > permissionRank[target.permissionLevel]
       || target.permissionError !== null && level !== 'read-only';
+    if (session && this.pendingHomePrompts.get(session.sessionId)?.admitted === false) throw this.activeOperationError('changing a Home chat before its first send');
     if (increasing && (target.permissionChange || this.replacementActive || session && (this.sessionHasActiveWork(session) || slot?.activeRunId))) throw this.activeOperationError('increasing the permission level');
     const sessionId = cold ? cold.snapshot.summary.id : session!.sessionId;
     const sessionGeneration = slot?.sessionGeneration;
@@ -3624,13 +3633,16 @@ export class PiRuntimeService {
     if (this.permissionStoreFailure) throw new PiDesktopError(this.permissionStoreFailure);
   }
 
-  private assertPermissionAdmission(target: ColdSessionState | RuntimeSlot, reloadRepair = false): void {
+  private assertPermissionAdmission(target: ColdSessionState | RuntimeSlot, reloadRepair = false, homeSessionId?: string): void {
     if (this.hostStopping) throw new Error('The core is shutting down; new admissions are closed.');
     this.executionAdmissionGuard();
     this.assertPermissionPublication();
     if ('reloadError' in target && target.reloadError && !reloadRepair) throw new PiDesktopError(target.reloadError);
     if (target.permissionError) throw new PiDesktopError(target.permissionError);
     if (target.permissionChange) throw this.activeOperationError('executing while permissions are being saved');
+    if ('runtime' in target && this.pendingHomePrompts.get(target.runtime.session.sessionId)?.admitted === false && homeSessionId !== target.runtime.session.sessionId) {
+      throw this.activeOperationError('executing while the Home draft is being sent');
+    }
     if ('sessionInvalidated' in target && target.sessionInvalidated) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Session permissions are not ready. Reopen the project before continuing.', retryable: true });
   }
 
@@ -4146,14 +4158,162 @@ export class PiRuntimeService {
     return this.createSession(defaults);
   }
 
-  newHomeSession(verify: () => Promise<void>): Promise<RuntimeState> {
+  homePermissionMaximum(): PermissionLevel {
+    return hostPermissionMaximum(this.permissionHost);
+  }
+
+  async readHomeChatModels(thinkingLevel: ThinkingLevel): Promise<HomeChatOptions['models']> {
+    const signal = AbortSignal.timeout(4_000);
+    const runtime = this.adapter.createHomeCatalogRuntime
+      ? await this.adapter.createHomeCatalogRuntime(signal) : this.modelRuntime ?? await this.adapter.createModelRuntime();
+    const available = await runtime.getAvailable(undefined, { signal });
+    signal.throwIfAborted();
+    const models = new Map<string, HomeChatOptions['models'][number]>();
+    const disabled = this.disabledModelsSource();
+    for (const model of available) {
+      if (isModelDisabled(disabled, model.provider, model.id) || !model.provider || !model.id
+        || model.provider.length > 200 || model.id.length > 300 || /\p{Cc}/u.test(model.provider + model.id)) continue;
+      models.set(`${model.provider}\0${model.id}`, { provider: model.provider, id: model.id, name: (model.name || model.id).replace(/\p{Cc}/gu, ' ').slice(0, 300),
+        reasoning: model.reasoning, thinkingLevel: clampThinkingLevel(model, thinkingLevel) });
+      if (models.size === 2_000) break;
+    }
+    return [...models.values()];
+  }
+
+  async newHomeSession(verify: () => Promise<void>, local?: {
+    choices: HomeChatChoices;
+    approve: (sessionId: string) => Promise<void>;
+    assertApproval: () => void;
+  }): Promise<RuntimeState> {
     if (this.hostStopping) return Promise.reject(new Error('The core is shutting down; session admission is closed.'));
-    if (this.coldSession) return this.createSessionFromCold(this.coldSession, undefined, false, verify);
-    return this.runReplacement(async () => {
-      const created = await this.createAdditionalSlot(true);
-      try { await verify(); await this.selectRuntimeSlot(created); }
-      catch (error) { await this.disposeSlot(created, true).catch(() => undefined); throw error; }
-    }, false);
+    const prepare = async (slot: RuntimeSlot) => {
+      await verify();
+      if (local) await this.applyHomeChatChoices(slot, local.choices, local.approve, local.assertApproval, verify);
+    };
+    const open = async () => {
+      if (!local) return this.createAdditionalSlot(true);
+      const model = await this.homeChatModel(local.choices);
+      await verify();
+      return this.openAdditionalSlot(undefined, undefined, undefined, undefined, false, { model, thinkingLevel: local.choices.thinkingLevel });
+    };
+    const create = () => this.coldSession
+      ? this.createSessionFromCold(this.coldSession, undefined, false, { open, prepare })
+      : this.runReplacement(async () => {
+        const created = await open();
+        try { await prepare(created); await this.selectRuntimeSlot(created); }
+        catch (error) {
+          try { await this.discardUnsentHomeChat(created.runtime.session.sessionId); }
+          finally { await this.disposeSlot(created, true).catch(() => undefined); }
+          throw error;
+        }
+      }, false);
+    if (!local) return create();
+    let settle!: () => void;
+    const pending = new Promise<void>((resolve) => { settle = resolve; });
+    this.pendingPermissionChanges.add(pending);
+    try { return await create(); }
+    finally { this.pendingPermissionChanges.delete(pending); settle(); }
+  }
+
+  private async homeChatModel(choices: HomeChatChoices): Promise<Model<Api>> {
+    const { provider, id } = choices.model;
+    const signal = AbortSignal.timeout(4_000);
+    const catalog = this.adapter.createHomeCatalogRuntime ? await this.adapter.createHomeCatalogRuntime(signal) : this.modelRuntime;
+    const available = await catalog?.getAvailable(provider, { signal });
+    const model = this.modelRuntime?.getModel(provider, id);
+    if (!model || !available?.some((candidate) => candidate.provider === provider && candidate.id === id)
+      || isModelDisabled(this.disabledModelsSource(), provider, id)) throw this.homeChoicesError('That model is unavailable on this PC. Choose an available model.');
+    if (clampThinkingLevel(model, choices.thinkingLevel) !== choices.thinkingLevel) throw this.homeChoicesError('The selected model no longer supports that reasoning level. Review the draft settings before sending.');
+    return model;
+  }
+
+  private homeChoicesError(message: string): PiDesktopError {
+    return new PiDesktopError({ code: 'INVALID_REQUEST', message, retryable: true });
+  }
+
+  private async applyHomeChatChoices(slot: RuntimeSlot, choices: HomeChatChoices, approve: (sessionId: string) => Promise<void>,
+    assertApproval: () => void, verify: () => Promise<void>): Promise<void> {
+    const session = slot.runtime.session;
+    const project = this.project;
+    const level = choices.level;
+    const assertTarget = () => {
+      if (this.hostStopping || !project?.trusted || project.agentId || this.project !== project || this.paths?.profileKind === 'server' || this.permissionHost.mode === 'network'
+        || slot.disposed || slot.runtime.session !== session || slot.boundSession !== session || this.selectedSlot === slot
+        || getAgentSessionPreset(session) || session.isStreaming || sessionHistory(session).length || slot.pendingModel || slot.pendingThinkingLevel) throw this.replacementSuperseded();
+      this.assertPermissionPublication();
+      this.executionAdmissionGuard();
+      if (this.resolveHealthyPermission(undefined, level) !== level) throw this.homeChoicesError('That access level exceeds the local host limit.');
+    };
+    assertTarget();
+    if (!project || slot.permissionLevel !== 'read-only' || await this.sessionPermissions.get(project.path, session.sessionId) !== undefined) throw this.replacementSuperseded();
+    slot.permissionChange = Symbol('home-permission-change');
+    let saved = false;
+    try {
+      if (session.model?.provider !== choices.model.provider || session.model.id !== choices.model.id || session.thinkingLevel !== choices.thinkingLevel) {
+        throw this.homeChoicesError('The selected model or reasoning changed. Review the draft settings before sending.');
+      }
+      assertTarget();
+      session.setActiveToolsByName(filterAgentSessionTools(session, activeToolsForPermission(session.getActiveToolNames(), level)));
+      await verify();
+      await approve(session.sessionId);
+      await verify();
+      await this.homeChatModel(choices);
+      await verify();
+      await this.sessionPermissions.set(project.path, session.sessionId, level, (stored) => {
+        assertTarget();
+        assertApproval();
+        if (stored !== undefined) throw this.replacementSuperseded();
+      });
+      saved = true;
+      await verify();
+      assertTarget();
+      this.pendingHomePrompts.set(session.sessionId, { slot, session, level, admitted: false });
+    } catch (error) {
+      if (saved) await this.sessionPermissions.delete(project.path, session.sessionId);
+      throw error;
+    } finally { slot.permissionChange = null; }
+  }
+
+  async verifyHomePrompt(sessionId: string, choices: HomeChatChoices): Promise<void> {
+    await this.homeChatModel(choices);
+    this.assertHomePromptChoices(sessionId, choices);
+  }
+
+  assertHomePromptChoices(sessionId: string, choices: HomeChatChoices): void {
+    const slot = this.selectedSlot;
+    const session = slot?.runtime.session;
+    const pending = this.pendingHomePrompts.get(sessionId);
+    if (!pending || !slot || pending.slot !== slot || pending.session !== session || pending.level !== choices.level
+      || slot.disposed || !session || session.sessionId !== sessionId || slot.permissionLevel !== (pending.admitted ? choices.level : 'read-only')
+      || this.resolveHealthyPermission(undefined, choices.level) !== choices.level || session.model?.provider !== choices.model.provider || session.model.id !== choices.model.id
+      || isModelDisabled(this.disabledModelsSource(), choices.model.provider, choices.model.id) || session.thinkingLevel !== choices.thinkingLevel
+      || slot.pendingModel || slot.pendingThinkingLevel || this.sessionHasActiveWork(session) || sessionHistory(session).length) {
+      throw this.homeChoicesError('The new chat settings changed. The draft was kept.');
+    }
+    this.assertPermissionAdmission(slot, false, sessionId);
+  }
+
+  admitHomePrompt(sessionId: string): void {
+    const pending = this.pendingHomePrompts.get(sessionId);
+    if (!pending) throw this.replacementSuperseded();
+    if (!pending.admitted) this.publishPermissionAuthority(pending.slot, pending.session, pending.level);
+    pending.admitted = true;
+  }
+
+  releaseHomePrompt(sessionId: string): void {
+    this.pendingHomePrompts.delete(sessionId);
+  }
+
+  async discardUnsentHomeChat(sessionId: string): Promise<void> {
+    const pending = this.pendingHomePrompts.get(sessionId);
+    if (!pending) return;
+    const { slot, session } = pending;
+    try {
+      if (!slot.disposed && slot.runtime.session === session) this.applyPermissionLevel(slot, session, 'read-only');
+    } finally {
+      await this.sessionPermissions.delete(slot.projectPath, sessionId);
+      this.pendingHomePrompts.delete(sessionId);
+    }
   }
 
   private createSession(defaults?: SessionDefaults): Promise<RuntimeState> {
@@ -4203,7 +4363,7 @@ export class PiRuntimeService {
   }
 
   private createSessionFromCold(source: ColdSessionState, defaults?: SessionDefaults, inheritChoices = true,
-    verify?: () => Promise<void>): Promise<RuntimeState> {
+    home?: { open(): Promise<RuntimeSlot>; prepare(slot: RuntimeSlot): Promise<void> }): Promise<RuntimeState> {
     const projectPath = this.project?.path;
     if (!projectPath) return Promise.reject(new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Open a project before creating a session.', retryable: true }));
     const selectionGeneration = ++this.coldSelectionGeneration;
@@ -4214,14 +4374,14 @@ export class PiRuntimeService {
     };
     return this.runColdSessionOperation(async () => {
       if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath || this.coldSession !== source) throw this.replacementSuperseded();
-      const created = await this.createAdditionalSlot(!inheritChoices || !source.snapshot.entries.some((entry) => entry.type === 'custom' && entry.customType === SAVED_AGENT_SESSION_TYPE));
+      const created = await (home ? home.open() : this.createAdditionalSlot(!source.snapshot.entries.some((entry) => entry.type === 'custom' && entry.customType === SAVED_AGENT_SESSION_TYPE)));
       if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath || this.coldSession !== source) {
         await this.disposeSlot(created, true).catch(() => undefined);
         throw this.replacementSuperseded();
       }
       try {
         if (inheritChoices) await this.applySessionDefaults(created.runtime.session, nextDefaults, created);
-        if (verify) await verify();
+        if (home) await home.prepare(created);
         if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath || this.coldSession !== source) throw this.replacementSuperseded();
         this.clearColdSession(created.runtime.session.sessionId);
         await this.selectRuntimeSlot(created);
@@ -4230,7 +4390,8 @@ export class PiRuntimeService {
           this.coldPendingThinkingLevels.delete(source.snapshot.summary.id);
         }
       } catch (error) {
-        await this.disposeSlot(created, true).catch(() => undefined);
+        try { await this.discardUnsentHomeChat(created.runtime.session.sessionId); }
+        finally { await this.disposeSlot(created, true).catch(() => undefined); }
         throw error;
       }
     });
@@ -6267,10 +6428,10 @@ export class PiRuntimeService {
     return session;
   }
 
-  private requireSession(): AgentSession {
+  private requireSession(homeSessionId?: string): AgentSession {
     if (this.status === 'auth-required') throw new PiDesktopError(this.stateError ?? authRequiredError());
     const session = this.requireRuntimeSession();
-    this.assertPermissionAdmission(this.selectedSlot!);
+    this.assertPermissionAdmission(this.selectedSlot!, false, homeSessionId);
     return session;
   }
 
@@ -6667,7 +6828,8 @@ export class PiRuntimeService {
     }
   }
 
-  private async openAdditionalSlot(sessionPath?: string, expectedSessionId?: string, writerKey?: string, beforePublish?: () => void, fresh = false): Promise<RuntimeSlot> {
+  private async openAdditionalSlot(sessionPath?: string, expectedSessionId?: string, writerKey?: string, beforePublish?: () => void, fresh = false,
+    initialModel?: { model: Model<Api>; thinkingLevel: ThinkingLevel }): Promise<RuntimeSlot> {
     if (!this.project?.trusted || !this.modelRuntime) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Open and trust a project before using Pi.', retryable: true });
     const project = this.project;
     const modelRuntime = this.modelRuntime;
@@ -6697,6 +6859,7 @@ export class PiRuntimeService {
       this.getImageGenerationSettings,
       rootSink,
       sessionPath && this.adapter.supportsDirectSessionRuntime ? sessionPath : undefined,
+      ...(initialModel ? [initialModel] as const : []),
     );
     const disposeUnattachedRuntime = () => runtime.dispose().catch(() => {
       if (writerKey) this.unsettledSessionWriters.add(writerKey);

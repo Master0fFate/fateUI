@@ -2,7 +2,7 @@ import { createContext, useContext, useState, useSyncExternalStore, type ReactNo
 import { createStore } from 'zustand/vanilla';
 import type { RegisteredWorkspace } from '../stores/runtimeStore';
 
-import type { ExecutionHomeApi } from '../../shared/contracts/executionHome';
+import type { ExecutionHomeApi, HomeChatChoices } from '../../shared/contracts/executionHome';
 
 type HomeFolder = NonNullable<Awaited<ReturnType<NonNullable<ExecutionHomeApi['inspectHomeFolder']>>>>;
 
@@ -34,6 +34,7 @@ interface HomeDraft {
   text: string;
   local: (HomeFolder & { generation: number }) | null;
   remote: (HomeRemoteBinding & { workspace: RegisteredWorkspace }) | null;
+  localChoices: ({ generation: number } & Partial<Pick<HomeChatChoices, 'model' | 'level'>>) | null;
   attempt: HomeAttempt | null;
   reviews: readonly HomeReview[];
   startSeparateDraft(): void;
@@ -42,11 +43,11 @@ interface HomeDraft {
 }
 
 const createDesktopHomeStore = () => createStore<HomeDraft>((set) => ({
-  view: 'home', picker: null, navigation: 0, text: '', local: null, remote: null, attempt: null, reviews: [],
+  view: 'home', picker: null, navigation: 0, text: '', local: null, remote: null, localChoices: null, attempt: null, reviews: [],
   startSeparateDraft: () => set((state) => {
     if (state.attempt?.status !== 'unconfirmed' || state.reviews.length >= MAX_HOME_REVIEWS) return state;
     const { target, requestId } = state.attempt;
-    return { attempt: null, text: '', reviews: [{ target, text: state.text, ...(requestId ? { requestId } : {}) }, ...state.reviews] };
+    return { attempt: null, text: '', localChoices: null, reviews: [{ target, text: state.text, ...(requestId ? { requestId } : {}) }, ...state.reviews] };
   }),
   openHome: () => set((state) => ({ view: 'home', picker: null, navigation: state.navigation + 1 })),
   openSession: (origin) => set((state) => origin === undefined || state.navigation === origin

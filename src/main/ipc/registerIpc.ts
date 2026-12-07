@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, webContent
 import { isElevated, relaunchElevated } from '../computer/elevation';
 import { registerLearningIpc } from '../learning/registerLearningIpc';
 import { createRuntimeHandlers, createScopedRuntimeHandlers } from '../../core/handlers/runtimeHandlers';
-import { permissionRank } from '../../core/security/PermissionPolicy';
+import { effectivePermission, permissionRank } from '../../core/security/PermissionPolicy';
 import { createSessionHandlers, createScopedSessionHandlers } from '../../core/handlers/sessionHandlers';
 import { createGoalHandlers, createScopedGoalHandlers } from '../../core/handlers/goalHandlers';
 import { createTaskHandlers, createScopedTaskHandlers } from '../../core/handlers/taskHandlers';
@@ -137,6 +137,7 @@ import {
   windowStateSchema,
   type AppInfo,
   type ProjectState,
+  type AppSettings,
   type RuntimeImage,
   type RuntimeState,
 } from '../../shared/contracts/ipc';
@@ -155,7 +156,7 @@ import { enabledModelIdentity } from '../../shared/modelVisibility';
 import { encodedImageSize, MAX_PROMPT_IMAGE_BYTES, MAX_PROMPT_IMAGE_DIMENSION, MAX_PROMPT_IMAGE_TOTAL_PIXELS } from '../pi/PiPromptImages';
 import type { FilesystemService } from '../files/FilesystemService';
 import { readExecutionBranch, type GitService } from '../git/GitService';
-import { executionHomeChannels, inspectHomeFolderInputSchema, inspectHomeFolderResultSchema,
+import { executionHomeChannels, homeChatOptionsInputSchema, homeChatOptionsSchema, inspectHomeFolderInputSchema, inspectHomeFolderResultSchema,
   startHomeChatInputSchema, startHomeChatResultSchema } from '../../shared/contracts/executionHome';
 import { canonicalizeProjectPath } from '../projects/ProjectService';
 import { readPullRequestReview } from '../git/PullRequestReview';
@@ -1045,6 +1046,28 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     homeSelections.set(selectionId, { root, branch, generation, ownerId: event.sender.id, dev: after.dev, ino: after.ino, current });
     return inspectHomeFolderResultSchema.parse({ path: root, name: path.basename(root) || root, branch, selectionId });
   });
+  const homeOptionsError = (message: string) => new PiDesktopError({ code: 'INVALID_REQUEST', message, retryable: true });
+  let pendingHomeModels: { thinking: AppSettings['thinkingLevel']; promise: ReturnType<PiRuntimeService['readHomeChatModels']> } | undefined;
+  const readHomeModels = (thinking: AppSettings['thinkingLevel']): ReturnType<PiRuntimeService['readHomeChatModels']> => {
+    if (pendingHomeModels?.thinking === thinking) return pendingHomeModels.promise;
+    if (pendingHomeModels) return pendingHomeModels.promise.catch(() => undefined).then(() => readHomeModels(thinking));
+    const promise: ReturnType<PiRuntimeService['readHomeChatModels']> = runtime.readHomeChatModels(thinking).finally(() => { pendingHomeModels = undefined; });
+    pendingHomeModels = { thinking, promise };
+    return promise;
+  };
+  handle(executionHomeChannels.chatOptions, async (event, input) => {
+    const request = homeChatOptionsInputSchema.parse(input);
+    const current = invocationGuards.get(event);
+    const isCurrent = () => current?.() === true && (connections ? connections.localTargetGeneration === request.generation : request.generation === 0);
+    if (!isCurrent()) throw homeOptionsError('The local device is no longer selected.');
+    const defaults = settings.get();
+    const models = await readHomeModels(defaults.thinkingLevel).catch(() => []);
+    const latest = settings.get();
+    if (!isCurrent() || latest.thinkingLevel !== defaults.thinkingLevel) throw homeOptionsError('The device or defaults changed. Reopen the model picker.');
+    const maximumPermission = runtime.homePermissionMaximum();
+    return homeChatOptionsSchema.parse({ models: models.filter((model) => enabledModelIdentity(latest.disabledModels, `${model.provider}/${model.id}`)),
+      defaultModel: latest.defaultModel, defaultPermission: effectivePermission(latest.defaultSessionPermission, maximumPermission), maximumPermission });
+  });
   handle(executionHomeChannels.startChat, (event, input) => {
     const request = startHomeChatInputSchema.parse(input);
     const current = invocationGuards.get(event);
@@ -1052,9 +1075,23 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
       startHomeChatResultSchema.parse({ status, message, sessionId });
     return queueProjectActivation.run(async () => {
       let promptInvoked = false;
+      let promptRejected = false;
       let sessionId: string | undefined;
+      let prepared: { runtime: PiRuntimeService; sessionId: string } | undefined;
       const selection = homeSelections.get(request.selectionId);
-      const targetIsCurrent = () => current?.() === true && selection?.current() === true
+      const owner = BrowserWindow.fromWebContents(event.sender);
+      const { choices } = request;
+      const defaults = settings.get();
+      const increasing = permissionRank[choices.level] > permissionRank[defaults.defaultSessionPermission];
+      const assertChoicesCurrent = () => {
+        const latest = settings.get();
+        if (latest.defaultSessionPermission !== defaults.defaultSessionPermission
+          || !enabledModelIdentity(latest.disabledModels, `${choices.model.provider}/${choices.model.id}`)) {
+          throw homeOptionsError('Local access or model settings changed. Review the draft settings before sending.');
+        }
+      };
+      const targetIsCurrent = () => current?.() === true && selection?.current() === true && Boolean(owner && !owner.isDestroyed())
+        && BrowserWindow.fromWebContents(event.sender) === owner
         && (connections ? connections.localTargetGeneration === request.generation : request.generation === 0);
       const branchIsCurrent = async () => {
         if (!selection || !targetIsCurrent() || await canonicalizeProjectPath(request.projectPath) !== request.projectPath
@@ -1065,12 +1102,19 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
         if (stat.ino !== selection.ino || stat.dev !== selection.dev || !targetIsCurrent()) throw new Error('The selected folder changed.');
       };
       try {
-        if (!selection || selection.root !== request.projectPath || selection.branch !== request.branch
+        if (!owner || !selection || selection.root !== request.projectPath || selection.branch !== request.branch
           || selection.ownerId !== event.sender.id || selection.generation !== request.generation || !targetIsCurrent()) {
           return result('not-started', 'Choose the folder again before sending. The draft was kept.');
         }
         await branchIsCurrent();
-        const activation = await projects.prepareOpenPath(request.projectPath, ownerWindow(event));
+        if (permissionRank[choices.level] > permissionRank[runtime.homePermissionMaximum()]) return result('not-started', 'That access level exceeds the local host limit.');
+        const models = await readHomeModels(defaults.thinkingLevel).catch(() => []);
+        if (!models.some((model) => model.provider === choices.model.provider && model.id === choices.model.id)) {
+          return result('not-started', 'That model is unavailable on this PC. Choose an available model.');
+        }
+        await branchIsCurrent();
+        assertChoicesCurrent();
+        const activation = await projects.prepareOpenPath(request.projectPath, owner);
         if (!activation?.project.trusted) return result('not-started', 'The folder must be trusted before starting a chat.');
         if (activation.project.path !== request.projectPath) return result('not-started', 'The folder changed. Choose it again.');
         await branchIsCurrent();
@@ -1091,9 +1135,38 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
               await workspace.files.assertBoundRootIdentity();
               workspace.admission.assertCurrent(command, authorize);
               projects.assertTrustedProject(request.projectPath);
+              assertChoicesCurrent();
             };
+            const permissionGeneration = workspace.runtime.getPermissionGeneration();
+            let approved = false;
             await verify();
-            return workspace.runtime.newHomeSession(verify);
+            return workspace.runtime.newHomeSession(verify, {
+              choices,
+              approve: async (newSessionId) => {
+                prepared = { runtime: workspace.runtime, sessionId: newSessionId };
+                if (!increasing) return;
+                const response = await dialog.showMessageBox(owner, {
+                  type: 'warning', title: 'Allow access for the new chat?',
+                  message: `Allow ${choices.level === 'full-access' ? 'Full access' : 'Edit files'} for this new chat?`,
+                  detail: `${choices.level === 'full-access'
+                    ? 'Full access can run commands and access files outside the project. It is not sandboxed.'
+                    : 'Edit files can change files in the project.'}\n\nProject: ${request.projectPath}\nBranch: ${request.branch ?? '(none)'}\nNew chat: ${newSessionId}\nModel: ${choices.model.provider}/${choices.model.id}\nSaved default: ${defaults.defaultSessionPermission}\nRequested: ${choices.level}`,
+                  buttons: ['Cancel', 'Allow'], defaultId: 0, cancelId: 0, noLink: true,
+                });
+                if (response.response !== 1) throw homeOptionsError('Access was not approved. The draft was kept.');
+                approved = true;
+              },
+              assertApproval: () => {
+                if (!targetIsCurrent()) throw homeOptionsError('The initiating window or device changed. The draft was kept.');
+                workspace.admission.assertCurrent(command, authorize);
+                projects.assertTrustedProject(request.projectPath);
+                assertChoicesCurrent();
+                if (increasing && (!approved || workspace.runtime.getPermissionGeneration() !== permissionGeneration)) {
+                  throw homeOptionsError('The access approval is no longer current. The draft was kept.');
+                }
+                approved = false;
+              },
+            });
           }, true);
         });
         if (created.status === 'error' || !created.sessionId || created.sessionId === state.sessionId
@@ -1111,18 +1184,29 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
             false, false, undefined, () => {
               workspace.admission.assertCurrent(command, authorize);
               projects.assertTrustedProject(request.projectPath);
+              if (!targetIsCurrent()) throw homeOptionsError('The initiating device or window changed. The draft was kept.');
+              assertChoicesCurrent();
+              workspace.runtime.assertHomePromptChoices(sessionId!, choices);
+              workspace.runtime.admitHomePrompt(sessionId!);
               promptInvoked = true;
             }, undefined, undefined, async () => {
+              await workspace.runtime.verifyHomePrompt(sessionId!, choices);
               await branchIsCurrent();
               await workspace.files.assertBoundRootIdentity();
-            }));
+            }, sessionId));
         });
+        promptRejected = !accepted.accepted;
         return accepted.accepted ? result('accepted', undefined, sessionId)
           : result('not-started', 'The host did not accept the prompt. The draft was kept.', sessionId);
       } catch (error) {
         return promptInvoked ? result('unconfirmed', 'Delivery could not be confirmed. Review the chat before sending again.', sessionId)
           : result('not-started', error instanceof PiDesktopError ? error.normalized.message
             : 'Could not verify or open the selected folder and checkout. The draft was kept.', sessionId);
+      } finally {
+        if (prepared) {
+          if (promptInvoked && !promptRejected) prepared.runtime.releaseHomePrompt(prepared.sessionId);
+          else await prepared.runtime.discardUnsentHomeChat(prepared.sessionId);
+        }
       }
     });
   });
