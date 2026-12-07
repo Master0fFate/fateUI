@@ -310,6 +310,7 @@ test('M3 Expressive independent preview, save, compact layout and restart', asyn
     await page.getByRole('option', { name: /M3 Expressive/u }).click();
     await expect(palette).toHaveText(originalTheme);
     await expect(page.locator('html')).toHaveAttribute('data-skin', 'm3-expressive');
+    await expect(settings).toHaveCSS('border-radius', '24px');
     await expectLoadedFontFace(page, 'Roboto Flex Variable');
     await settings.getByRole('button', { name: 'Close settings' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-skin', 'default');
@@ -375,7 +376,7 @@ test('M3 Expressive independent preview, save, compact layout and restart', asyn
     await page.getByRole('button', { name: 'Expand task list' }).click();
     await expect(page.locator('.goalmax-task-strip')).toBeVisible();
     await page.getByRole('button', { name: 'Model and reasoning settings' }).click();
-    await expect(page.getByRole('dialog', { name: 'Model settings' })).toHaveCSS('border-radius', '24px');
+    await expect(page.getByRole('dialog', { name: 'Model settings' })).toHaveCSS('border-radius', '16px');
     await page.screenshot({ path: await evidenceOutputPath('m3-expressive', 'tasks-model-picker.png'), animations: 'disabled' });
     await page.keyboard.press('Escape');
     await page.getByRole('tablist', { name: 'Run views' }).getByRole('tab', { name: 'Activity', exact: true }).click();
