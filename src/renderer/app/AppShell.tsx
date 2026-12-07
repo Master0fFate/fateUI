@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { getDesktopApiOptional, getWebApiOptional } from '../platform/api';
 import { ResizeHandle } from '../components/ResizeHandle';
@@ -31,12 +32,23 @@ export function AppShell() {
   const desktop = getDesktopApiOptional();
   const pureBrowser = !desktop && Boolean(getWebApiOptional());
   const home = useDesktopHomeView() === 'home';
+  const shell = useRef<HTMLDivElement>(null);
+  const previousHome = useRef(home);
+  useLayoutEffect(() => {
+    const element = shell.current;
+    if (!element || previousHome.current === home) return;
+    previousHome.current = home;
+    element.style.transitionProperty = 'none';
+    element.getBoundingClientRect();
+    element.style.removeProperty('transition-property');
+  }, [home]);
   const inspectorCollapsed = home || state.inspectorCollapsed;
   const leftTrack = state.sidebarCollapsed ? '64px' : `min(${state.leftWidth}px, ${home ? 30 : 27}vw)`;
   const rightTrack = inspectorCollapsed ? '0px' : `min(${state.rightWidth}px, ${INSPECTOR_VIEWPORT_CAP}vw)`;
 
   return (
     <div
+      ref={shell}
       className={`app-shell app-shell--sidebar-${state.sidebarCollapsed ? 'collapsed' : 'open'} app-shell--inspector-${inspectorCollapsed ? 'collapsed' : 'open'}${pureBrowser ? ' app-shell--web' : ''}${home ? ' app-shell--execution-home' : ''}`}
       style={{
         gridTemplateColumns: `${leftTrack} ${state.sidebarCollapsed ? 0 : 6}px minmax(${home ? '0' : 'min(340px, 40vw)'}, 1fr) ${inspectorCollapsed ? 0 : 6}px ${rightTrack}`,

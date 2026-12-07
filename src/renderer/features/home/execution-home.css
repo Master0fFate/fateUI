@@ -1,4 +1,3 @@
-.app-shell.app-shell--execution-home { transition-property: none; }
 .execution-home-drag { z-index: 1; }
 .execution-home-scroll {
   display: flex;
