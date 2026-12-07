@@ -58,6 +58,7 @@ async function launchProduction(fixture: Awaited<ReturnType<typeof projectFixtur
     await expect(page.locator('[data-bridge-status="ready"]')).toBeVisible(READY);
     await page.evaluate((project) => window.piDesktop.openProject(project), fixture.project);
     await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.project?.path)), READY).toBe(fixture.project);
+    await page.locator('.folder-open[aria-current="true"]').click();
     return { application, page };
   } catch (error) {
     await closeOrExplain(application);
