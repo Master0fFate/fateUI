@@ -8,7 +8,7 @@ import { LearningDraftsRail } from '../learning/LearningDraftsRail';
 import { LearningIndicator } from '../learning/LearningIndicator';
 import { learningDraftKey, useLearningStore } from '../learning/learningStore';
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowRight, ArrowUp, AtSign, ChevronDown, ChevronRight, CornerUpLeft, FileText, FolderOpen, GitFork, Globe2, Hash, History, ImagePlus, LoaderCircle, MessageSquarePlus, Mic, Pencil, Plug, Plus, Shield, ShieldCheck, Sparkles, Square, Target, Trash2, TriangleAlert, X, Zap } from 'lucide-react';
+import { ArrowRight, ArrowUp, AtSign, Check, ChevronDown, ChevronRight, CornerUpLeft, FileText, FolderOpen, GitFork, Globe2, Hash, History, ImagePlus, LoaderCircle, MessageSquarePlus, Mic, Pencil, Plug, Plus, Shield, ShieldCheck, Sparkles, Square, Target, Trash2, TriangleAlert, X, Zap } from 'lucide-react';
 import { type ChangeEvent, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { sessionMessagingCommand, type BrowserAnnotation, type FileEntry, type PromptInput, type QueueMutationInput, type SpeechStreamUpdate } from '../../../shared/contracts/ipc';
@@ -719,6 +719,16 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const [thinkingDraft, setThinkingDraft] = useState<typeof thinkingLevels[number] | null>(null);
   const [hyp3rc0d3Busy, setHyp3rc0d3Busy] = useState(false);
   const [permissionBusy, setPermissionBusy] = useState(false);
+  const fullAccessOption = useRef<HTMLButtonElement>(null);
+  const fullAccessCancel = useRef<HTMLButtonElement>(null);
+  const returnToFullAccess = useRef(false);
+  useLayoutEffect(() => {
+    if (confirmFullAccess) fullAccessCancel.current?.focus();
+    else if (returnToFullAccess.current) {
+      returnToFullAccess.current = false;
+      fullAccessOption.current?.focus();
+    }
+  }, [confirmFullAccess]);
   const computerUse = useComputerUseSwitch();
   const [queueBusyId, setQueueBusyId] = useState<string | null>(null);
   const [goalUpdateBusyId, setGoalUpdateBusyId] = useState<string | null>(null);
@@ -3032,28 +3042,31 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                 </Popover.Trigger>
               </AppTooltip>
               <Popover.Portal>
-                <Popover.Content className="permission-popover" role="dialog" aria-label="Permission level" side="top" align="start" sideOffset={9} collisionPadding={12}>
+                <Popover.Content className="context-picker permission-popover" role="dialog" aria-label="Permission level" side="top" align="start" sideOffset={4} collisionPadding={12}>
                   {confirmFullAccess ? (
                     <div className="permission-confirm">
                       <TriangleAlert size={17} aria-hidden="true" />
                       <div><strong>Enable Full access?</strong><span>{runtime.project?.agentId ? 'Saved to this agent' : 'Saved for this session'} · no sandbox</span></div>
                       <p>Pi can read and modify host files outside this project and run shell commands with your user account.</p>
                       <div className="permission-confirm-actions">
-                        <button type="button" onClick={() => setConfirmFullAccess(false)}>Cancel</button>
+                        <button type="button" ref={fullAccessCancel} onClick={() => { returnToFullAccess.current = true; setConfirmFullAccess(false); }}>Cancel</button>
                         <button type="button" disabled={permissionBusy} onClick={() => void changePermissionLevel('full-access')}>Enable full access</button>
                       </div>
                     </div>
                   ) : (
                     <>
                       <div className="permission-options">
-                        <button type="button" data-active={permissionLevel === 'read-only'} disabled={permissionBusy} onClick={() => void changePermissionLevel('read-only')}>
-                          <Shield size={15} aria-hidden="true" /><strong>{permissionLabels['read-only']}</strong>
+                        <button type="button" aria-pressed={permissionLevel === 'read-only'} disabled={permissionBusy} onClick={() => void changePermissionLevel('read-only')}>
+                          <Shield size={14} aria-hidden="true" /><strong>{permissionLabels['read-only']}</strong>
+                          {permissionLevel === 'read-only' && <Check size={13} className="context-picker-check" aria-hidden="true" />}
                         </button>
-                        <button type="button" data-active={permissionLevel === 'edit'} disabled={permissionBusy} onClick={() => void changePermissionLevel('edit')}>
-                          <ShieldCheck size={15} aria-hidden="true" /><strong>{permissionLabels.edit}</strong>
+                        <button type="button" aria-pressed={permissionLevel === 'edit'} disabled={permissionBusy} onClick={() => void changePermissionLevel('edit')}>
+                          <ShieldCheck size={14} aria-hidden="true" /><strong>{permissionLabels.edit}</strong>
+                          {permissionLevel === 'edit' && <Check size={13} className="context-picker-check" aria-hidden="true" />}
                         </button>
-                        <button type="button" className="permission-option--danger" data-active={permissionLevel === 'full-access'} disabled={permissionBusy} onClick={() => runtime.project?.agentId && permissionLevel !== 'full-access' ? setConfirmFullAccess(true) : void changePermissionLevel('full-access')}>
-                          <Zap size={15} aria-hidden="true" /><strong>{permissionLabels['full-access']}</strong>
+                        <button type="button" ref={fullAccessOption} className="permission-option--danger" aria-pressed={permissionLevel === 'full-access'} disabled={permissionBusy} onClick={() => runtime.project?.agentId && permissionLevel !== 'full-access' ? setConfirmFullAccess(true) : void changePermissionLevel('full-access')}>
+                          <Zap size={14} aria-hidden="true" /><strong>{permissionLabels['full-access']}</strong>
+                          {permissionLevel === 'full-access' && <Check size={13} className="context-picker-check" aria-hidden="true" />}
                         </button>
                       </div>
                       {computerUse.supported && (
@@ -3074,8 +3087,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                 </Popover.Content>
               </Popover.Portal>
             </Popover.Root>
-            <div className="composer-location">
-              {runtime.project && <span className="composer-device">You</span>}
+            <div className="composer-location" role="group" aria-label="Work in">
+              {runtime.project && <span className="composer-device">This PC</span>}
               <AppTooltip content={runtime.project?.name ?? 'Open project'}>
                 <button className="composer-project-button" type="button" onClick={onOpenProject}>
                   {runtime.project && <ChevronRight className="composer-crumb" size={12} aria-hidden="true" />}
@@ -3099,7 +3112,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                     </Popover.Trigger>
                   </AppTooltip>
                   <Popover.Portal>
-                    <Popover.Content className="model-popover" role="dialog" aria-label="Model settings" side="top" align="end" sideOffset={10} collisionPadding={12}>
+                    <Popover.Content className="context-picker model-popover" role="dialog" aria-label="Model settings" side="top" align="end" sideOffset={4} collisionPadding={12}>
                       {activeSessionRunning && currentModelName !== nextModelName && (
                         <div className="model-transition-copy" aria-label={`Current model: ${currentModelName}. Next model: ${nextModelName}.`}>
                           <span>{currentModelName}</span><ArrowRight size={12} aria-hidden="true" /><span>{nextModelName}</span>
@@ -3112,7 +3125,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                           disabled={!connected || modelBusy}
                           value={nextModel ? `${nextModel.provider}/${nextModel.id}` : ''}
                           options={modelOptions}
-                          contentClassName="model-select-content"
+                          contentClassName="context-picker model-select-content"
                           side="top"
                           searchable
                           searchPlaceholder="Filter by name or provider"
@@ -3144,7 +3157,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                             disabled={!reasoningCapable || modelBusy}
                             value={reasoningCapable ? nextThinkingLevel : 'off'}
                             options={(reasoningCapable ? thinkingLevels : ['off'] as const).map((level) => ({ value: level, label: reasoningCapable ? thinkingLabel(level) : 'Not supported' }))}
-                            contentClassName="model-select-content"
+                            contentClassName="context-picker model-select-content"
                             onValueChange={(value) => void changeThinking(value as typeof thinkingLevels[number])}
                           />
                         ) : (

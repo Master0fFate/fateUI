@@ -220,10 +220,7 @@
 :root[data-skin="dreamcore"] .settings-dialog,
 :root[data-skin="dreamcore"] .learning-dialog,
 :root[data-skin="dreamcore"] .automation-editor,
-:root[data-skin="dreamcore"] .model-popover,
-:root[data-skin="dreamcore"] .permission-popover,
-:root[data-skin="dreamcore"] .composer-tools-popover,
-:root[data-skin="dreamcore"] .branch-popover {
+:root[data-skin="dreamcore"] .composer-tools-popover {
   border-color: var(--dreamcore-hairline);
   border-radius: 0;
   background: var(--theme-canvas);
