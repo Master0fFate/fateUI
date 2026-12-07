@@ -40,9 +40,10 @@ interface MonitorDependencies {
   connectors(): Promise<readonly McpServerDefinition[]>;
   withConnectors?<T>(use: (servers: readonly McpServerDefinition[]) => T): Promise<T>;
   selectedTarget(scope: Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'>): MonitorWatchTarget | null;
+  autonomousTarget?(scope: Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'>): MonitorWatchTarget | null;
   confirmModelReply?(source: Exclude<MonitorWatchRequest['source'], { kind: 'mcp' }>, modelLabel: string, signal: AbortSignal): Promise<boolean>;
 }
-type WatchOrigin = 'monitor' | 'watch_ci';
+type WatchOrigin = 'monitor' | 'watch_ci' | 'autonomous';
 type WatchScope = Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'>;
 interface Watch {
   request: MonitorWatchRequest;
@@ -123,12 +124,21 @@ export class DesktopMonitorWatches {
         followUp: 'Tell me how the watched work finished.' }), scopeIsCurrent, signal);
   }
 
+  startAutonomous(scope: WatchScope, resolve: (signal: AbortSignal) => Promise<MonitorWatchRequest['source']>,
+    scopeIsCurrent: () => boolean, signal: AbortSignal): Promise<MonitorWatchStatus> {
+    return this.register(monitorWatchScopeSchema.parse(scope), true, 'autonomous', async (pending) => {
+      const source = await resolve(pending);
+      if (source.kind === 'mcp') throw new Error('Autonomous watches only support GitHub.');
+      return monitorWatchRequestSchema.parse({ ...scope, source, wake: true, followUp: 'Tell me how the watched work finished.' });
+    }, scopeIsCurrent, signal);
+  }
+
   private async register(scope: WatchScope, wake: boolean, origin: WatchOrigin,
     prepare: (signal: AbortSignal) => MonitorWatchRequest | Promise<MonitorWatchRequest>, scopeIsCurrent?: () => boolean, callerSignal?: AbortSignal): Promise<MonitorWatchStatus> {
     if (!this.deps.isLocal() || this.disposed) throw new Error('Monitor watches require the local desktop.');
     if (this.watches.size + this.starting.size >= MAX_WATCHES || this.working.size + this.starting.size >= MAX_WATCHES) throw new Error('Stop a watch before adding another.');
     if (this.consumed.size + this.watches.size + this.starting.size >= MAX_COMPLETIONS) throw new Error('The desktop watch limit for this process has been reached.');
-    const target = this.deps.selectedTarget(scope);
+    const target = origin === 'autonomous' ? this.deps.autonomousTarget?.(scope) : this.deps.selectedTarget(scope);
     if (!target) throw new Error('Open the original trusted saved chat before starting a watch.');
     if (wake && !target.report) throw new Error('The original chat is unavailable for Monitor updates.');
     if (wake && origin === 'monitor' && !target.answer) throw new Error('A configured chat model is required for an automatic Monitor reply.');
@@ -145,7 +155,7 @@ export class DesktopMonitorWatches {
       const roots = await this.deps.trustedRoots();
       if (!roots.includes(scope.workspaceRoot)) throw new Error('The original trusted chat is unavailable.');
       const saved = await target.isSaved();
-      if (!saved && origin !== 'watch_ci') throw new Error('The original trusted saved chat is unavailable.');
+      if (!saved && origin === 'monitor') throw new Error('The original trusted saved chat is unavailable.');
       assertCurrent();
       const request = await prepare(signal);
       assertCurrent();

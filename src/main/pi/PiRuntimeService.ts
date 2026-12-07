@@ -1583,6 +1583,22 @@ export class PiRuntimeService {
     const turn = slot && this.chatWatchTurns.get(slot);
     const starter = this.chatWatchStarter;
     if (!starter) throw new Error('CI watching is unavailable in this session.');
+    if (starter.autonomousEnabled?.() && input.target !== 'mcp_event' && slot && this.project?.trusted && !this.project.agentId
+      && slot.permissionLevel === 'full-access' && this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server') {
+      const project = this.project;
+      const session = slot.runtime.session;
+      const generation = slot.sessionGeneration;
+      const current = () => {
+        if (!starter.autonomousEnabled?.() || this.chatWatchStarter !== starter || this.hostStopping || this.project !== project
+          || !project.trusted || this.findLiveSlot(sessionId) !== slot || slot.disposed || slot.sessionInvalidated
+          || slot.sessionGeneration !== generation || slot.runtime.session !== session || slot.permissionLevel !== 'full-access'
+          || !session.isStreaming || signal?.aborted) return false;
+        try { this.executionAdmissionGuard(); this.assertPermissionAdmission(slot); return true; } catch { return false; }
+      };
+      if (!current()) throw new Error('The autonomous watch admission is no longer current.');
+      const combined = AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]);
+      return starter({ workspaceRoot: project.path, sessionId }, input, () => !combined.aborted && current(), combined, true);
+    }
     if (turn?.phase !== 'bound' || this.project?.agentId) throw new Error('A watch can only start from a direct prompt in an idle, trusted local desktop chat.');
     if (!turn.current() || signal?.aborted) throw new Error('The watch request is no longer current.');
     if (turn.registration === 'pending') throw new Error('A watch registration is already in progress for this prompt.');

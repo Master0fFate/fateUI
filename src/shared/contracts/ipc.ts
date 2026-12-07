@@ -1530,7 +1530,6 @@ export const appSettingsSchema = z.object({
   agentTeamMode: z.enum(['legacy', 'v2']).default('v2').transform((): 'legacy' | 'v2' => 'v2'),
   agentWorkspace: agentWorkspacePolicySchema,
   unlimitedProjectAgentRuns: z.boolean().optional(),
-  /** Local desktop opt-in for bounded, read-only autonomous GitHub watches. */
   autonomousGitHubWatches: z.boolean().optional(),
   memoryLearning: memoryLearningSettingsSchema,
   confirmRiskyCommands: z.boolean(),
