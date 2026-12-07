@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { themeColorsSchema, themeDefinitionSchema } from './themes';
 import { skinFontManifestSchema, skinFontDefinitionSchema } from './skinFonts';
-import { skinAppearanceManifestSchema, skinAppearanceSchema, skinStylesSchema } from './skinStyles';
+import { bundledSkinAppearanceSchema, skinAppearanceManifestSchema, skinAppearanceSchema, skinStylesSchema } from './skinStyles';
 
 export const MAX_SKIN_PACKS = 16;
 export const MAX_SKIN_MANIFEST_BYTES = 32 * 1024;
@@ -28,14 +28,15 @@ const backgroundManifest = z.union([
   z.object({ file: z.literal('background.png'), opacity: backgroundOpacity }).strict(),
   z.object({ data: z.string().min(1).max(Math.ceil(MAX_SKIN_IMAGE_BYTES / 3) * 4).regex(/^[A-Za-z0-9+/]+={0,2}$/u), opacity: backgroundOpacity }).strict(),
 ]);
+const skinVersion = z.string().regex(/^\d{1,3}\.\d{1,3}\.\d{1,3}(?:-[a-z0-9.-]{1,20})?$/u);
 export const skinPackManifestSchema = z.object({
   schemaVersion: z.union([z.literal(1), z.literal(2)]),
   id: skinPackFolderIdSchema,
   name: safeText(48),
-  version: z.string().regex(/^\d{1,3}\.\d{1,3}\.\d{1,3}(?:-[a-z0-9.-]{1,20})?$/u),
+  version: skinVersion,
   description: safeText(240),
   author: safeText(80).optional(),
-  base: z.enum(['default', 'dreamcore']),
+  base: builtInSkinIdSchema,
   layout: skinLayoutSchema.optional(),
   palette: z.object({ tone: z.enum(['dark', 'light']), colors: themeColorsSchema }).strict().optional(),
   background: backgroundManifest.optional(),
@@ -43,8 +44,8 @@ export const skinPackManifestSchema = z.object({
   appearance: skinAppearanceManifestSchema.optional(),
   styles: skinStylesSchema.optional(),
 }).strict().superRefine((pack, context) => {
-  if (pack.schemaVersion === 1 && (pack.fonts || pack.appearance || pack.styles || (pack.background && 'data' in pack.background))) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Fonts, embedded images, and appearance presets require schemaVersion 2.' });
+  if (pack.schemaVersion === 1 && (pack.base === 'm3-expressive' || pack.fonts || pack.appearance || pack.styles || (pack.background && 'data' in pack.background))) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: 'The M3 Expressive base, fonts, embedded images, and appearance presets require schemaVersion 2.' });
   }
   const fonts = pack.fonts ?? [];
   if (new Set(fonts.map((font) => font.id)).size !== fonts.length || new Set(fonts.map((font) => font.file)).size !== fonts.length) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Font IDs and filenames must be unique.' });
@@ -55,12 +56,35 @@ export const skinPackManifestSchema = z.object({
 });
 export type SkinPackManifest = z.infer<typeof skinPackManifestSchema>;
 
+export const officialSkinSlugSchema = z.enum(['angelcore', 'm3-expressive']);
+const officialSkinIdentities = {
+  angelcore: { id: 'dreamcore', name: 'Angelcore' },
+  'm3-expressive': { id: 'm3-expressive', name: 'M3 Expressive' },
+} as const;
+export const officialSkinIndexSchema = z.object({
+  schemaVersion: z.literal(1),
+  skins: z.array(officialSkinSlugSchema).max(officialSkinSlugSchema.options.length).refine((slugs) => new Set(slugs).size === slugs.length),
+}).strict();
+export const officialSkinManifestSchema = z.object({
+  schemaVersion: z.literal(2),
+  id: officialSkinSlugSchema,
+  name: safeText(48),
+  version: skinVersion,
+  description: safeText(240),
+  base: z.enum(['dreamcore', 'm3-expressive']),
+  layout: skinLayoutSchema.optional(),
+  appearance: bundledSkinAppearanceSchema.optional(),
+  styles: skinStylesSchema.optional(),
+}).strict().refine((preset) => preset.base === officialSkinIdentities[preset.id].id && preset.name === officialSkinIdentities[preset.id].name, 'Unexpected official skin identity.');
+export type OfficialSkinManifest = z.infer<typeof officialSkinManifestSchema>;
+export type OfficialSkinSlug = z.infer<typeof officialSkinSlugSchema>;
+
 export const skinDefinitionSchema = z.object({
   id: strictSkinIdSchema,
   name: safeText(48),
   description: safeText(240),
   base: builtInSkinIdSchema,
-  origin: z.enum(['built-in', 'pack']),
+  origin: z.enum(['built-in', 'legacy', 'official', 'pack']),
   version: z.string().max(32).optional(),
   author: safeText(80).optional(),
   layout: skinLayoutSchema.optional(),
@@ -72,23 +96,44 @@ export const skinDefinitionSchema = z.object({
     data: z.string().min(1).max(Math.ceil(MAX_SKIN_MASK_BYTES / 3) * 4).regex(/^[A-Za-z0-9+/]+={0,2}$/u),
     opacity: z.union([z.literal(0.06), z.literal(0.1), z.literal(0.16)]),
   }).strict().optional(),
-}).strict().refine((skin) => skin.origin === 'built-in' ? skin.id === skin.base : skin.id.startsWith('pack:'), 'Skin origin and ID must agree.');
+}).strict().refine((skin) => {
+  if (skin.origin === 'pack') return skin.id.startsWith('pack:');
+  if (skin.origin === 'built-in') return skin.id === 'default' && skin.base === 'default';
+  return skin.id !== 'default' && skin.id === skin.base && !skin.fonts && !skin.palette && !skin.background;
+}, 'Skin origin and ID must agree.');
 export type SkinDefinition = z.infer<typeof skinDefinitionSchema>;
 export const skinCatalogSchema = z.object({
-  skins: z.array(skinDefinitionSchema).min(2).max(MAX_SKIN_PACKS + 3),
+  skins: z.array(skinDefinitionSchema).min(1).max(MAX_SKIN_PACKS + 1 + officialSkinSlugSchema.options.length),
   storagePath: z.string().max(4096),
   diagnostics: z.array(z.string().max(500)).max(MAX_SKIN_PACKS + 1),
 }).strict();
 export type SkinCatalog = z.infer<typeof skinCatalogSchema>;
+export const skinCatalogRequestSchema = z.object({ discover: z.boolean().optional() }).strict();
 export const skinPackRequestSchema = z.object({ id: skinPackIdSchema }).strict();
 export const skinImportResultSchema = z.object({ catalog: skinCatalogSchema, importedId: skinPackIdSchema }).strict().nullable();
 export const skinExportResultSchema = z.object({ path: z.string().max(4096) }).strict().nullable();
 
 export const builtInSkins: readonly SkinDefinition[] = [
   { id: 'default', base: 'default', origin: 'built-in', name: 'Default', description: 'The focused, continuous Fate UI workbench.' },
-  { id: 'dreamcore', base: 'dreamcore', origin: 'built-in', name: 'Angelcore', description: 'Terminal-style controls, command input, and an open transcript.', appearance: { interfaceFont: 'jetbrains-mono' }, styles: { normal: { sidebar: { padding: 14 }, settings: { padding: 18 }, music: { padding: 12 }, tooltips: { padding: 8 } }, compact: { sidebar: { padding: 8 }, settings: { padding: 12 }, music: { padding: 8 } } } },
-  { id: 'm3-expressive', base: 'm3-expressive', origin: 'built-in', name: 'M3 Expressive', description: 'A continuous tonal workspace, expressive shapes, and focused controls.', appearance: { interfaceFont: 'roboto-flex' } },
 ];
-export function builtInSkinName(id: BuiltInSkinId): string { return builtInSkins.find((skin) => skin.id === id)!.name; }
+export const skinBaseDefaults: Record<BuiltInSkinId, Pick<SkinDefinition, 'appearance' | 'styles'>> = {
+  default: {},
+  dreamcore: { appearance: { interfaceFont: 'jetbrains-mono' }, styles: { normal: { sidebar: { padding: 14 }, settings: { padding: 18 }, music: { padding: 12 }, tooltips: { padding: 8 } }, compact: { sidebar: { padding: 8 }, settings: { padding: 12 }, music: { padding: 8 } } } },
+  'm3-expressive': { appearance: { interfaceFont: 'roboto-flex' } },
+};
+export function builtInSkinName(id: BuiltInSkinId): string {
+  return id === 'default' ? 'Default' : id === 'dreamcore' ? officialSkinIdentities.angelcore.name : officialSkinIdentities['m3-expressive'].name;
+}
+export function legacySkinDefinition(id: string): SkinDefinition | undefined {
+  if (id !== 'dreamcore' && id !== 'm3-expressive') return undefined;
+  return { id, base: id, name: builtInSkinName(id), origin: 'legacy', description: 'Previously selected skin.' };
+}
+export function resolveSkinDefinition(id: string, catalog: readonly SkinDefinition[]): SkinDefinition {
+  return catalog.find((skin) => skin.id === id) ?? legacySkinDefinition(id) ?? builtInSkins[0]!;
+}
+export function officialSkinDefinition(manifest: OfficialSkinManifest): SkinDefinition {
+  const { schemaVersion: _schemaVersion, ...preset } = manifest;
+  return skinDefinitionSchema.parse({ ...preset, id: preset.base, origin: 'official' });
+}
 export function resolveSkinId(value: unknown): SkinId { return skinIdSchema.parse(value); }
 export function skinPackThemeId(id: string): string { return `pack-${skinPackIdSchema.parse(id).slice(5)}`; }

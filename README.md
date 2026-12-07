@@ -78,7 +78,7 @@ GoalMax pairs an objective with completion criteria, progress evidence, and veri
 
 ### Restyle the workspace
 
-**Default**, **Angelcore**, or **M3 Expressive**. Independent palettes and fonts. Import a skin pack, or drop in an image that Fate dithers locally behind the conversation.
+**Default**, optional **Angelcore** and **M3 Expressive** presets, independent palettes and fonts, and [local skin packs](docs/skins.md). Drop in an image that Fate dithers locally behind the conversation.
 
 [Skins and themes →](#skins-and-themes)
 

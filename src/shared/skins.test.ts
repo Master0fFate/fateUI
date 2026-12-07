@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { builtInSkins, skinDefinitionSchema, skinPackManifestSchema, skinPackIdSchema, skinIdSchema } from './skins';
+import { builtInSkinName, builtInSkins, skinDefinitionSchema, skinPackManifestSchema, skinPackIdSchema, skinIdSchema } from './skins';
 
 const pack = { schemaVersion: 1, id: 'test-pack', name: 'Test pack', version: '1.0.0', description: 'An inert test pack.', base: 'dreamcore' };
 describe('declarative skin contracts', () => {
   it('accepts known presets and bounded layout options', () => {
     expect(skinPackManifestSchema.parse({ ...pack, layout: { contentWidth: 840, contentPadding: 32, controlRadius: 0, ruleContrast: 'strong' } }).base).toBe('dreamcore');
     for (const skin of builtInSkins) expect(skinDefinitionSchema.parse(skin)).toEqual(skin);
-    expect(builtInSkins.find((skin) => skin.id === 'dreamcore')?.name).toBe('Angelcore');
-    expect(builtInSkins.find((skin) => skin.id === 'm3-expressive')?.name).toBe('M3 Expressive');
+    expect(builtInSkinName('dreamcore')).toBe('Angelcore');
+    expect(builtInSkinName('m3-expressive')).toBe('M3 Expressive');
     expect(skinIdSchema.parse('m3-expressive')).toBe('m3-expressive');
-    expect(builtInSkins[0]?.id).toBe('default');
+    expect(builtInSkins.map((skin) => skin.id)).toEqual(['default']);
     expect(skinIdSchema.parse('pack:test-pack')).toBe('pack:test-pack');
     expect(skinIdSchema.parse('legacy-missing')).toBe('default');
   });

@@ -9,6 +9,7 @@ import { builtInThemes, customThemeFileSchema, themeCatalogSchema, type ThemeDef
 import type { AppLogService } from '../logging/AppLogService';
 import { PiThemeService } from './PiThemeService';
 import { SkinPackService, type SkinImagePreparer } from './SkinPackService';
+import type { SkinCatalogFetch } from './OfficialSkinCatalog';
 import { skinPackIdSchema, skinPackThemeId, type SkinCatalog } from '../../shared/skins';
 import { removePackFontPreferences } from '../../shared/skinAppearance';
 
@@ -49,6 +50,7 @@ export interface SettingsHostOptions {
   /** Desktop host supplies its legacy Electron userData path; Node has no implicit migration. */
   readonly legacySettingsPath?: () => string;
   readonly prepareImage?: SkinImagePreparer;
+  readonly fetchOfficialSkins?: SkinCatalogFetch;
 }
 
 async function readSettingsFile(filePath: string): Promise<AppSettings> {
@@ -70,7 +72,7 @@ export class SettingsService {
     private readonly piThemes: Pick<PiThemeService, 'discover'> = new PiThemeService(),
     private readonly piAgentDir = getAgentDir(),
     private readonly host: SettingsHostOptions = {},
-  ) { this.skinPacks = new SkinPackService(this.dataRoot, host.prepareImage); }
+  ) { this.skinPacks = new SkinPackService(this.dataRoot, host.prepareImage, host.fetchOfficialSkins); }
 
   async load(): Promise<AppSettings> {
     if (this.loaded) return this.get();
@@ -155,6 +157,7 @@ export class SettingsService {
       if (snapshot.skinId.startsWith('pack:') && !(await this.skinPacks.list()).skins.some((skin) => skin.id === snapshot.skinId)) {
         throw new Error('The selected skin pack is unavailable. Choose Default or reimport it.');
       }
+      await this.skinPacks.rememberOfficial(snapshot.skinId);
       await this.persist(snapshot);
       this.settings = snapshot;
       this.logs.write('info', 'settings', 'Application settings saved.');

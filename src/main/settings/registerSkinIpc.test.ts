@@ -10,7 +10,7 @@ beforeEach(() => vi.clearAllMocks());
 function fixture() {
   const handlers = new Map<string, (event: never, input: unknown) => unknown>();
   const catalog = { skins: [...builtInSkins], storagePath: '/user/fateGUI/skins', diagnostics: [] };
-  const packs = { list: vi.fn(async () => catalog), importFolder: vi.fn(async () => ({ catalog, importedId: 'pack:test-pack' })), exportFolder: vi.fn(async () => '/export/test-pack') };
+  const packs = { list: vi.fn(async () => catalog), ensureStorage: vi.fn(async () => catalog.storagePath), importFolder: vi.fn(async () => ({ catalog, importedId: 'pack:test-pack' })), exportFolder: vi.fn(async () => '/export/test-pack') };
   const remove = vi.fn();
   const owner = {} as never;
   registerSkinIpc((channel, handler) => handlers.set(channel, handler), { skinPacks: packs, removeSkinPack: remove } as unknown as SettingsService, () => owner);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { builtInSkins, type SkinDefinition } from '../../shared/skins';
+import { builtInSkins, legacySkinDefinition, type SkinDefinition } from '../../shared/skins';
 import { skinStylesSchema, skinSurfaceNames } from '../../shared/skinStyles';
 import { applySurfaceStyles } from './surfaceStyles';
 import { skinSurfaceSelectors, surfaceRules } from './surfaces';
@@ -13,7 +13,7 @@ describe('whole-UI surface style contract', () => {
   });
   it('accepts an independent questionnaire field in custom skin styles', () => {
     const styles = skinStylesSchema.parse({ normal: { questionnaire: { surface: 'raised', surfaceRadius: 6 } }, compact: { questionnaire: { padding: 4 } } });
-    const skin: SkinDefinition = { ...builtInSkins[1]!, styles };
+    const skin: SkinDefinition = { ...legacySkinDefinition('dreamcore')!, styles };
     applySurfaceStyles(skin, false, false);
     expect(document.documentElement.style.getPropertyValue('--skin-questionnaire-background')).toBe('var(--theme-raised)');
     expect(surfaceRules()).toContain('.question-card');
@@ -23,7 +23,7 @@ describe('whole-UI surface style contract', () => {
   });
 
   it('layers normal, compact and compact-session styles and clears them for Default', () => {
-    const skin: SkinDefinition = { ...builtInSkins[1]!, styles: { normal: { music: { controlRadius: 3 } }, compact: { music: { controlRadius: 1 } }, compactSessions: { sidebar: { rowHeight: 28 } } } };
+    const skin: SkinDefinition = { ...legacySkinDefinition('dreamcore')!, styles: { normal: { music: { controlRadius: 3 } }, compact: { music: { controlRadius: 1 } }, compactSessions: { sidebar: { rowHeight: 28 } } } };
     applySurfaceStyles(skin, false, false);
     expect(document.documentElement.style.getPropertyValue('--skin-music-control-radius')).toBe('3px');
     applySurfaceStyles(skin, true, true);

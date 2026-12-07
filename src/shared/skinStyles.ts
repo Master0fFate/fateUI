@@ -18,6 +18,7 @@ export type SkinStyles = z.infer<typeof skinStylesSchema>;
 export type SkinSurfaceStyle = z.infer<typeof skinSurfaceStyleSchema>;
 const visualFlags = { compactMode: z.boolean().optional(), compactSessions: z.boolean().optional(), performanceMode: z.boolean().optional(), reduceMotion: z.boolean().optional(), holyShitMode: z.boolean().optional() };
 export const skinAppearanceSchema = z.object({ interfaceFont: interfaceFontSchema.optional(), codeFont: codeFontSchema.optional(), ...visualFlags }).strict();
+export const bundledSkinAppearanceSchema = z.object({ interfaceFont: builtInInterfaceFontSchema.optional(), codeFont: builtInCodeFontSchema.optional(), ...visualFlags }).strict();
 export const skinAppearanceManifestSchema = z.object({
   interfaceFont: z.union([builtInInterfaceFontSchema, localFontReferenceSchema]).optional(),
   codeFont: z.union([builtInCodeFontSchema, localFontReferenceSchema]).optional(),

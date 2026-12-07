@@ -1,4 +1,4 @@
-import { builtInSkins, resolveSkinId, skinDefinitionSchema, type SkinDefinition, type SkinId } from '../shared/skins';
+import { builtInSkins, resolveSkinDefinition, resolveSkinId, skinDefinitionSchema, type SkinDefinition, type SkinId } from '../shared/skins';
 
 export const SKIN_STORAGE_KEY = 'fate:skin:last-applied';
 export const SKIN_SNAPSHOT_STORAGE_KEY = 'fate:skin:pack-snapshot';
@@ -17,14 +17,14 @@ export function setSkinDefinitions(skins: readonly SkinDefinition[]): void {
 
 function resolveSkin(value: unknown): SkinDefinition {
   const id = resolveSkinId(value);
-  return catalog.find((skin) => skin.id === id) ?? builtInSkins[0]!;
+  return resolveSkinDefinition(id, catalog);
 }
 
 export function persistAppliedSkin(skinId: SkinId): void {
   const skin = resolveSkin(skinId);
   try {
     if (localStorage.getItem(SKIN_STORAGE_KEY) !== skin.id) localStorage.setItem(SKIN_STORAGE_KEY, skin.id);
-    if (skin.origin === 'pack') {
+    if (skin.origin === 'pack' || skin.origin === 'official') {
       const snapshot = JSON.stringify(skin);
       if (localStorage.getItem(SKIN_SNAPSHOT_STORAGE_KEY) !== snapshot) localStorage.setItem(SKIN_SNAPSHOT_STORAGE_KEY, snapshot);
     } else if (localStorage.getItem(SKIN_SNAPSHOT_STORAGE_KEY) !== null) localStorage.removeItem(SKIN_SNAPSHOT_STORAGE_KEY);
@@ -43,13 +43,15 @@ export function readStoredSkin(): SkinId | null {
 export function readStoredSkinDefinition(): SkinDefinition | null {
   const id = readStoredSkin();
   if (id === null) return null;
-  if (!id.startsWith('pack:')) return builtInSkins.find((skin) => skin.id === id) ?? builtInSkins[0]!;
+  const fromPack = id.startsWith('pack:');
+  const fallback = fromPack ? null : resolveSkinDefinition(id, builtInSkins);
+  if (id === 'default') return fallback;
   try {
     const raw = localStorage.getItem(SKIN_SNAPSHOT_STORAGE_KEY);
-    if (!raw || raw.length > 1536 * 1024) return null;
+    if (!raw || raw.length > (fromPack ? 1536 * 1024 : 16 * 1024)) return fallback;
     const skin = skinDefinitionSchema.parse(JSON.parse(raw));
-    return skin.id === id ? skin : null;
-  } catch { return null; }
+    return skin.id === id && skin.origin === (fromPack ? 'pack' : 'official') ? skin : fallback;
+  } catch { return fallback; }
 }
 
 export function applySkinDefinition(skin: SkinDefinition, options: { persist?: boolean | undefined } = {}): SkinId {

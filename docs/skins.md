@@ -2,7 +2,15 @@
 
 Use **Settings → Skins** to select a component skin, choose colors and fonts, import/export packs, and configure a personal background.
 
-**Default** keeps the established workbench. **Angelcore** uses terminal-style text actions, selected-row markers, a command composer, labeled transcript entries, ASCII tool status, and a numeric context gauge. **M3 Expressive** uses a continuous tonal shell with square pane junctions, shaped navigation, and an outlined floating composer. All three remain clickable GUIs with the same state, keyboard controls, browser, Monaco, trust controls, and manual terminal. Its matching **M3 Expressive** color theme is a separate selection; choose both for the reference appearance. See [M3 Expressive design and verification](m3-expressive.md).
+**Default** is the only built-in selection. **Angelcore** and **M3 Expressive** are optional official presets. Angelcore uses terminal-style controls and a command composer; M3 Expressive uses a continuous tonal shell, shaped navigation, and an outlined floating composer. The app still ships the trusted component implementations so older profiles and local packs render offline. No UI code is downloaded. The matching **M3 Expressive** color theme is an independent selection. See [M3 Expressive design and verification](m3-expressive.md).
+
+## Official presets (`.json`)
+
+Fate UI desktop looks in this repository's [`skins/`](../skins) catalog once per app run when you open **Settings → Skins**. The first-party GitHub index points only to supported preset names. This is a read-only request for bounded JSON, with no account, credentials, project information, or tracking ID attached. Presets can set documented appearance, layout, and style values. They cannot carry scripts, stylesheets, fonts, images, remote URLs, or other executable content.
+
+Select a preset to preview it. **Save changes** makes it current and stores its validated JSON in the separate `fateGUI/official-skins/` cache for future offline use. Closing Settings without saving leaves the previous selection and does not cache a preview. Saved presets keep their local copy; discovery does not overwrite it or touch managed packs. If GitHub is unreachable or `PI_OFFLINE` is set, you see Default and any usable local or cached choices without a network warning. Profiles already using `dreamcore` (Angelcore) or `m3-expressive` retain their selection and overrides even without a cached preset.
+
+For a manual offline install, download [`angelcore.json`](../skins/angelcore.json) or [`m3-expressive.json`](../skins/m3-expressive.json) from this repository. Save it as `skin.json` in an empty folder, change its `id` to a new ID such as `my-angelcore` or `my-m3`, then import that folder as described below. It becomes a separate local pack; it does not replace the official preset or its saved preferences.
 
 ## Import a pack
 
@@ -61,7 +69,7 @@ Allowed layout values:
 - `controlRadius`: integer 0–8 pixels.
 - `ruleContrast`: `subtle` or `strong`, derived from the active palette.
 
-`base` is `default` (Default) or `dreamcore` (Angelcore). The `dreamcore` identifier is retained for settings and pack compatibility; the skin is named Angelcore in the app. Packs select existing component implementations; they cannot introduce React components, arbitrary layout trees, CSS selectors, hidden controls, scripts, or new font loaders.
+`base` is `default` (Default) or `dreamcore` (Angelcore). Version 2 also supports `m3-expressive` (M3 Expressive). The `dreamcore` identifier is retained for settings and pack compatibility; the skin is named Angelcore in the app. Packs select existing component implementations; they cannot introduce React components, arbitrary layout trees, CSS selectors, hidden controls, scripts, or new font loaders.
 
 ### Optional palette
 
