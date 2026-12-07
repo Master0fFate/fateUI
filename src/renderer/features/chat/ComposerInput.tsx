@@ -1,6 +1,63 @@
+import { useLayoutEffect } from 'react';
 import type {
-  ButtonHTMLAttributes, ChangeEventHandler, FormHTMLAttributes, KeyboardEvent, ReactNode, Ref, TextareaHTMLAttributes,
+  ButtonHTMLAttributes, ChangeEventHandler, FormHTMLAttributes, KeyboardEvent, ReactNode, Ref, RefObject, TextareaHTMLAttributes,
 } from 'react';
+
+function measureDraft(input: HTMLTextAreaElement): number {
+  if (!input.value) {
+    input.removeAttribute('data-composer-multiline');
+    return 0;
+  }
+  const computed = getComputedStyle(input);
+  const singleLineHeight = parseFloat(computed.lineHeight) + parseFloat(computed.paddingTop) + parseFloat(computed.paddingBottom);
+  const { scrollTop, scrollLeft, style } = input;
+  const { height, minHeight, overflowY } = style;
+  style.height = '0px';
+  style.minHeight = '0px';
+  style.overflowY = 'hidden';
+  const contentHeight = input.scrollHeight;
+  style.height = height;
+  style.minHeight = minHeight;
+  style.overflowY = overflowY;
+  if (scrollTop) input.scrollTop = scrollTop;
+  if (scrollLeft) input.scrollLeft = scrollLeft;
+  input.toggleAttribute('data-composer-multiline', contentHeight > Math.ceil(singleLineHeight));
+  return contentHeight;
+}
+
+export function useComposerMetrics(inputRef: RefObject<HTMLTextAreaElement>, value: string,
+  onMeasure?: (contentHeight: number, layoutChanged: boolean) => void): void {
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    const height = measureDraft(input);
+    onMeasure?.(height, false);
+  }, [inputRef, value, onMeasure]);
+
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    const measure = () => {
+      const height = measureDraft(input);
+      onMeasure?.(height, true);
+    };
+    let width: number | undefined;
+    const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(([entry]) => {
+      if (!entry || entry.contentRect.width === width) return;
+      width = entry.contentRect.width;
+      measure();
+    }) : null;
+    resize?.observe(input);
+    const appearance = new MutationObserver(measure);
+    appearance.observe(document.documentElement, { attributeFilter: ['data-skin-id', 'data-compact-mode', 'data-interface-font', 'data-code-font'] });
+    document.fonts?.addEventListener('loadingdone', measure);
+    return () => {
+      resize?.disconnect();
+      appearance.disconnect();
+      document.fonts?.removeEventListener('loadingdone', measure);
+    };
+  }, [inputRef, onMeasure]);
+}
 
 export type ComposerSubmitKey = 'enter' | 'modifier-enter' | 'button-only';
 export interface ComposerPresentationProps {

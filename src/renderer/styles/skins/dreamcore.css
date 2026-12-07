@@ -171,7 +171,7 @@
 :root[data-skin="dreamcore"] .composer-surface { border-color: var(--dreamcore-hairline); border-inline: 0; border-radius: 0; }
 :root[data-skin="dreamcore"] .composer-surface:focus-within { border-color: var(--theme-text-soft); }
 :root[data-skin="dreamcore"] .composer[data-session-drop="true"] .composer-surface { border-color: var(--theme-accent); }
-:root[data-skin="dreamcore"] .composer textarea {
+:root[data-skin="dreamcore"] :is(.composer, .execution-compose) textarea {
   font-family: var(--font-code);
   font-size: 13px;
   line-height: 1.65;
@@ -300,7 +300,7 @@
 :root[data-skin="dreamcore"][data-platform="darwin"][data-compact-mode="true"] .sidebar { padding-top: 40px; }
 :root[data-skin="dreamcore"][data-platform="darwin"][data-compact-mode="true"] .window-drag-region { left: 76px; }
 :root[data-skin="dreamcore"][data-compact-mode="true"] .brand-row { margin-bottom: 4px; }
-:root[data-skin="dreamcore"][data-compact-mode="true"] .composer textarea { font-size: 12px; }
+:root[data-skin="dreamcore"][data-compact-mode="true"] :is(.composer, .execution-compose) textarea { font-size: 12px; }
 :root[data-skin="dreamcore"][data-compact-mode="true"] .inspector-secondary-tabs { flex-basis: 28px; }
 :root[data-skin="dreamcore"][data-compact-mode="true"] .inspector-secondary-trigger { height: 27px; }
 

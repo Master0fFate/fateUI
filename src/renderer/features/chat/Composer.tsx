@@ -32,7 +32,7 @@ import { BranchChip } from './BranchChip';
 import { useComputerUseSwitch } from '../computerUseSwitch';
 import { ContextWheel } from './ContextWheel';
 import { EffortSlider } from './EffortSlider';
-import { ComposerPresentation } from './ComposerInput';
+import { ComposerPresentation, useComposerMetrics } from './ComposerInput';
 import { QuestionCard } from './QuestionCard';
 import { agentMentionContext, findLiveAgentMentions, parseAgentStopCommand, sessionMentionHandle, type LiveAgentMention } from './agentMentions';
 import { fileTagContext, fileTagText, findFileTags } from './fileTags';
@@ -336,6 +336,7 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   const [projectReference, setProjectReference] = useState('');
   const [contextOpen, setContextOpen] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  const networkInput = useRef<HTMLTextAreaElement>(null);
   const contextFieldset = useRef<HTMLFieldSetElement>(null);
   const contextToggle = useRef<HTMLButtonElement>(null);
   useComposerOverlay(form);
@@ -620,7 +621,8 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
     : branchFact && branchFact.key === confirmedScope ? branchFact.branch : null;
   const contextCount = attachments.length + projectFiles.length;
   const hasExpiredContext = attachments.some((item) => item.expiresAt <= web.estimatedHostTime);
-  return <div className="composer-wrap composer-wrap--network"><ComposerPresentation source="network" formRef={form}
+  useComposerMetrics(networkInput, draft);
+  return <div className="composer-wrap composer-wrap--network"><ComposerPresentation source="network" formRef={form} inputRef={networkInput}
     formProps={{ 'aria-label': 'Browser prompt composer', onKeyDown: (event) => {
       if (event.key !== 'Escape' || !contextOpen || !(contextFieldset.current?.contains(event.target as Node) || event.target === contextToggle.current)) return;
       event.preventDefault();
@@ -1304,17 +1306,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     return Math.max(minComposerInputHeight, Math.floor(workspaceHeight * 0.5 - fixedHeight));
   }, [compactMode, minComposerInputHeight]);
 
-  const autoSizeInput = useCallback((widthChanged = false) => {
-    const input = textarea.current;
-    if (!input) return;
-    const previousInlineHeight = input.style.height;
-    input.style.height = '0px';
-    const contentHeight = input.value ? input.scrollHeight : minComposerInputHeight;
-    input.style.height = previousInlineHeight;
-    if (!widthChanged) manualInputHeight.current = null;
-    setInputHeight(clampComposerInputHeight(widthChanged ? manualInputHeight.current ?? contentHeight : contentHeight, maxInputHeight(), minComposerInputHeight));
-  }, [maxInputHeight, minComposerInputHeight]);
-
   const syncInputFades = useCallback(() => {
     const input = textarea.current;
     const shell = inputShell.current;
@@ -1323,27 +1314,16 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     shell.dataset.overflowBottom = String(input.scrollTop + input.clientHeight < input.scrollHeight - 1);
   }, []);
 
-  useLayoutEffect(() => {
-    autoSizeInput();
-  }, [autoSizeInput, editorDraft]);
+  const autoSizeInput = useCallback((contentHeight: number, layoutChanged: boolean) => {
+    if (!layoutChanged) manualInputHeight.current = null;
+    setInputHeight(clampComposerInputHeight(manualInputHeight.current ?? contentHeight, maxInputHeight(), minComposerInputHeight));
+    if (layoutChanged) syncInputFades();
+  }, [maxInputHeight, minComposerInputHeight, syncInputFades]);
 
+  useComposerMetrics(textarea, editorDraft, autoSizeInput);
   useLayoutEffect(() => {
     syncInputFades();
   }, [editorDraft, inputHeight, syncInputFades]);
-
-  useLayoutEffect(() => {
-    const shell = inputShell.current;
-    if (!shell) return;
-    let width = shell.getBoundingClientRect().width;
-    const observer = new ResizeObserver(([entry]) => {
-      if (!entry || entry.contentRect.width === width) return;
-      width = entry.contentRect.width;
-      if (textarea.current?.value) autoSizeInput(true);
-      syncInputFades();
-    });
-    observer.observe(shell);
-    return () => observer.disconnect();
-  }, [autoSizeInput, syncInputFades]);
 
   useEffect(() => {
     const workspace = composer.current?.closest<HTMLElement>('.welcome');
@@ -2889,7 +2869,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
           disabled: (voiceState !== 'idle' && !sendButtonStops) || agentTurnedOff || (!connected && runtime.status !== 'auth-required') || liveAgentBusy || (!runtime.streaming && submitting) || (!liveAgentMessageTarget && !runtime.streaming && !activeSessionRunning && !goalCancelable && !childWorkActive && !hasPendingPrompt),
           attributes: { className: 'send-button', 'data-mode': sendButtonStops ? 'stop' : 'send',
             'aria-describedby': sendButtonStops ? 'streaming-send-instructions' : voiceState !== 'idle' ? 'voice-send-instructions' : undefined, 'aria-busy': submitting || liveAgentBusy },
-          content: <ActionContent text={submitting && !runtime.streaming ? 'sending' : liveAgentMessageTarget ? 'send' : sendButtonStops ? 'stop' : activeSessionRunning ? 'queue' : 'send'}>{submitting && !runtime.streaming ? <LoaderCircle className="tool-spinner" size={16} /> : sendButtonStops ? <Square size={16} strokeWidth={2.5} aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}</ActionContent>,
+          content: <ActionContent text={submitting && !runtime.streaming ? 'sending' : liveAgentMessageTarget ? 'send' : sendButtonStops ? 'stop' : activeSessionRunning ? 'queue' : 'send'} {...(submitting && !runtime.streaming ? { shortText: '…' } : sendButtonStops ? { shortText: '■' } : {})}>{submitting && !runtime.streaming ? <LoaderCircle className="tool-spinner" size={16} /> : sendButtonStops ? <Square size={16} strokeWidth={2.5} aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}</ActionContent>,
         }}
         submitKey={sendMessageWithModifier ? 'modifier-enter' : 'enter'}
         onAction={() => {

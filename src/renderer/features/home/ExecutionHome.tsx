@@ -15,6 +15,7 @@ import { projectPathKey, useProjectStore } from '../../stores/projectStore';
 import { canMutateNetwork, currentNetworkScope, useRuntimeStore, type RegisteredWorkspace } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { selectGitStatusView, useWorkspaceStore } from '../../stores/workspaceStore';
+import { useComposerMetrics } from '../chat/ComposerInput';
 import { WorkInPicker, type WorkInOption } from './WorkInPicker';
 import './execution-home.css';
 
@@ -65,6 +66,7 @@ export function ExecutionHome() {
   const choosingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
+  useComposerMetrics(editor, text);
   const localFolder = localDraft && localDraft.generation === localGeneration ? localDraft : null;
   const remoteFolder = remoteDraft && sameBinding(binding, remoteDraft) ? remoteDraft.workspace : null;
   const remoteHeader = remoteFolder && phase === 'observing' && sameWorkspace(selected, remoteFolder) && snapshot && snapshot.header.serverEpoch === binding?.serverEpoch

@@ -111,7 +111,10 @@
   width: auto; min-width: 28px; height: 28px; flex: none; padding: 0 3px; border: 0; border-radius: 0;
   background: transparent; font: 11px/1.4 var(--font-code); box-shadow: none; transform: none;
 }
-:root[data-skin="dreamcore"] .composer-entry-row .send-button { color: var(--theme-accent); }
+:root[data-skin="dreamcore"] .composer-entry-row .send-button[data-composer-action] { --composer-send-radius: 6px; width: 28px; padding: 0; border: 1px solid var(--dreamcore-hairline); color: var(--theme-accent); }
+:root[data-skin="dreamcore"] .composer-entry-row .send-button .terminal-action { font-size: 10px; gap: 0; }
+:root[data-skin="dreamcore"] .composer-entry-row .send-button .terminal-action-long { display: none; }
+:root[data-skin="dreamcore"] .composer-entry-row .send-button .terminal-action-short { display: inline; color: inherit; }
 :root[data-skin="dreamcore"] .composer-entry-row .send-button:disabled { color: var(--theme-subtle); }
 :root[data-skin="dreamcore"] .composer-session-context .learning-indicator { flex: none; width: 24px; height: 24px; padding: 0; }
 @container composer (max-width: 640px) {
