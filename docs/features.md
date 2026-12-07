@@ -2,6 +2,12 @@
 
 What Fate UI adds beyond the terminal Pi agent: transparent observability, first-class Git and files, a manual terminal and browser, native media, and themeable presentation.
 
+## Start a chat from Home
+
+On **This PC**, Home starts with your configured model and access defaults. Choose a folder, then use **Access** and **Model** to change the next chat only. Sending applies the displayed choices before the first message; it does not change global defaults or the choices in an open chat. Increasing access above the saved default requires a native confirmation for that chat and folder. If approval is canceled or the selection can’t be verified, Home keeps the draft.
+
+For a paired device, Home shows the host-reported access and indicates that the host chooses the model. It does not change those settings remotely: starting a remote chat still requires control and a verified checkout, and the remote start flow has no native approval for an access increase.
+
 ## Flight Deck: see what your agents are doing
 
 The Flight Deck is Fate UI's observability surface. It shows real Pi runtime state, not inferred or mocked activity.
