@@ -879,6 +879,11 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                     <input type="checkbox" aria-label="Enable web search" checked={settings.webSearchEnabled} onChange={(event) => setSettings({ ...settings, webSearchEnabled: event.target.checked })} />
                     <span aria-hidden="true" />
                   </label>
+                  <label className="settings-toggle">
+                    <div><strong>Autonomous GitHub watches</strong><small>Allow eligible Full-access agents in trusted local projects to register bounded, read-only watches without asking each time. Results appear in the owning chat; this does not authorize actions or model replies.</small></div>
+                    <input type="checkbox" aria-label="Allow autonomous GitHub watches" checked={settings.autonomousGitHubWatches === true} onChange={(event) => setSettings({ ...settings, autonomousGitHubWatches: event.target.checked })} />
+                    <span aria-hidden="true" />
+                  </label>
                   <label className="settings-input-row"><span>Daily budget (USD)</span><input aria-label="Daily budget in USD" inputMode="decimal" value={settings.dailyBudgetUsd ?? ''} placeholder="No limit" onChange={(event) => { const value = Number(event.target.value); setSettings({ ...settings, dailyBudgetUsd: event.target.value.trim() === '' || !Number.isFinite(value) || value < 0 ? null : value }); }} /></label>
                   <label className="settings-toggle">
                     <div><strong>No time limit for project Agent runs</strong><small>After saving, removes the default 30-minute cutoff for new local project Agent runs only. Other limits still apply.</small></div>
