@@ -1,5 +1,6 @@
 /.agents/
 /Advancements_Temp/
+/tmp/
 /docs/chat-watchers-plan.md
 /docs/v2/M5-Windows-verification-prompt.md
 /docs/v2/M5-linux-handoff.md

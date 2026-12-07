@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSettings, PiDesktopApi, SpeechDownloadProgress, SpeechStatus, UpdateCheckResult, UpdateState } from '../../../shared/contracts/ipc';
 import { builtInThemes, type ThemeDefinition } from '../../../shared/themes';
+import { builtInSkins, skinBaseDefaults } from '../../../shared/skins';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { SettingsDialog } from './SettingsDialog';
@@ -248,14 +249,15 @@ describe('SettingsDialog feedback', () => {
 
   it('previews, cancels, and saves skins without changing palette or font preferences', async () => {
     const setSettings = vi.fn(async (value: AppSettings) => value);
-    installBridge(setSettings);
+    const bridge = installBridge(setSettings);
+    Object.assign(bridge, { getSkins: vi.fn(async () => ({ skins: [...builtInSkins, { id: 'dreamcore', base: 'dreamcore', origin: 'official', name: 'Angelcore', description: 'Angelcore', ...skinBaseDefaults.dreamcore }], storagePath: '', diagnostics: [] })) });
     const user = userEvent.setup();
     render(<SettingsDialog />);
 
     await user.click(await screen.findByRole('tab', { name: /Skins/u }));
     const skin = screen.getByRole('combobox', { name: 'Interface skin' });
     await user.click(skin);
-    await user.click(screen.getByRole('option', { name: /Angelcore/u }));
+    await user.click(await screen.findByRole('option', { name: /Angelcore/u }));
     await waitFor(() => expect(document.documentElement.dataset.skin).toBe('dreamcore'));
     expect(document.documentElement.dataset.theme).toBe('catppuccin-mocha');
     expect(document.documentElement.dataset.interfaceFont).toBe('jetbrains-mono');

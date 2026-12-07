@@ -43,7 +43,7 @@ describe('initial protocol preparation', () => {
     }
     expectTypeOf<keyof HandlerMap>().toEqualTypeOf<Exclude<MethodName,
       'command.status' | 'control.claim' | 'control.renew' | 'control.release' | 'control.takeover' | 'permission.issue' | 'permission.confirm'>>();
-    expectTypeOf<InputOf<'runtime.prompt'>>().toEqualTypeOf<{ text: string; attachments?: string[] | undefined; projectFiles?: string[] | undefined }>();
+    expectTypeOf<InputOf<'runtime.prompt'>>().toEqualTypeOf<{ text: string; attachments?: string[] | undefined; projectFiles?: string[] | undefined; expectedBranch?: string | undefined }>();
     expectTypeOf<DomainResultOf<'runtime.abort'>>().toEqualTypeOf<{ aborted: boolean; sessionId: string; viewRevision: number }>();
     expectTypeOf<DomainResultOf<'runtime.setModel'>>().toEqualTypeOf<{ sessionId: string; viewRevision: number }>();
     expectTypeOf<DomainResultOf<'agent.workspace'>>().toEqualTypeOf<{ sessionId: string; viewRevision: number }>();

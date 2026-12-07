@@ -6,7 +6,8 @@ describe('application release metadata', () => {
   it('exposes the manifest machine version and display title', () => {
     expect(releaseMetadata).toStrictEqual({
       version: manifest.version,
-      displayVersion: `V${manifest.version}`,
+      releaseName: manifest.releaseName,
+      displayVersion: `V${manifest.version} - ${manifest.releaseName}`,
     });
   });
 });
