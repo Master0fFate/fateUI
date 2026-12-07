@@ -455,6 +455,8 @@ export class FakePiRuntimeService {
     };
   }
   async setModel(): Promise<RuntimeState> { return this.getState(); }
+  async readHomeChatModels(_thinkingLevel: ThinkingLevel) { return [model]; }
+  homePermissionMaximum(): PermissionLevel { return 'full-access'; }
   setThinkingLevel(_level: ThinkingLevel): RuntimeState { return this.getState(); }
   setHyp3rc0d3(enabled: boolean): RuntimeState { this.hyp3rc0d3 = enabled; this.emitState(); return this.getState(); }
   getPermissionGeneration(): number { return this.permissionGeneration; }

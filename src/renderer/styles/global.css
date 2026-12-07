@@ -838,7 +838,7 @@ body.is-resizing-composer { cursor: ns-resize; user-select: none; }
 .extension-status-popover-arrow { fill: var(--theme-border-strong); }
 .composer-toolbar { display: flex; min-width: 0; align-items: center; }
 .composer-entry-row { gap: 6px; }
-.composer-entry-actions { display: flex; flex: none; align-self: end; align-items: center; gap: 4px; }
+.composer-entry-actions { display: flex; flex: none; align-self: center; align-items: center; gap: 4px; }
 .composer-session-context {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min-content, max-content);
   justify-content: space-between; align-items: center; min-width: 0; gap: 12px; padding-inline: var(--context-rail-gutter, 8px); color: var(--theme-muted);
@@ -923,9 +923,9 @@ body.is-resizing-composer { cursor: ns-resize; user-select: none; }
   .composer-surface { padding-inline: 5px; }
 }
 @container composer (max-width: 216px) {
-  .composer-entry-row { flex-wrap: wrap; }
-  .composer-input-shell { flex: 0 0 100%; order: -1; }
-  .composer-entry-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; margin-inline-start: auto; }
+  .composer-entry-row { flex-wrap: nowrap; }
+  .composer-input-shell { flex: 1 1 0; order: 0; }
+  .composer-entry-actions { flex-wrap: nowrap; }
 }
 @container composer (max-width: 168px) {
   .composer-location { grid-auto-flow: row; grid-auto-columns: minmax(0, max-content); justify-items: start; }

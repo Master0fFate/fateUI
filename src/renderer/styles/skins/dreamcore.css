@@ -167,12 +167,12 @@
 :root[data-skin="dreamcore"] .timeline-notice,
 :root[data-skin="dreamcore"] .tool-card { border-radius: 0; }
 
-:root[data-skin="dreamcore"] .composer { --composer-surface: var(--theme-canvas); font-family: var(--font-code); }
+:root[data-skin="dreamcore"] .composer { --composer-surface: var(--theme-canvas); }
 :root[data-skin="dreamcore"] .composer-surface { border-color: var(--dreamcore-hairline); border-inline: 0; border-radius: 0; }
 :root[data-skin="dreamcore"] .composer-surface:focus-within { border-color: var(--theme-text-soft); }
 :root[data-skin="dreamcore"] .composer[data-session-drop="true"] .composer-surface { border-color: var(--theme-accent); }
 :root[data-skin="dreamcore"] :is(.composer, .execution-compose) textarea {
-  font-family: var(--font-code);
+  font-family: var(--font-interface);
   font-size: var(--dreamcore-prompt-font-size, 13px);
   line-height: 1.65;
 }

@@ -2982,7 +2982,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                     </div>
                   </details>
                   {runtime.sessionCapabilities?.fork && forkPoint && (
-                    <button type="button" aria-label="Create new session from latest prompt" title={forkTooltip} disabled={!canFork || forking} onClick={() => { setAttachMenuOpen(false); void forkConversation(); }}>
+                    <button type="button" aria-label="Create new session from latest prompt" title={forkTooltip} disabled={!canFork || forking} onClick={() => { focusEditorAfterAttach.current = true; setAttachMenuOpen(false); void forkConversation(); }}>
                       {forking ? <LoaderCircle className="tool-spinner" size={14} /> : <GitFork size={14} aria-hidden="true" />}<span>New session from prompt</span>
                     </button>
                   )}

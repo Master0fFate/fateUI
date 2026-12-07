@@ -724,13 +724,10 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
   });
   try {
     const page = await application.firstWindow();
-    await expect(page.getByRole('heading', { name: 'Start with your AI connection' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Start a new chat' })).toBeVisible();
     await expect(page.locator('.brand-mark')).toHaveText('ƒ');
-    await expect(page.locator('.welcome-symbol')).toHaveText('ƒ');
-    await expect(page.locator('.action-card')).toHaveCount(4);
-    await expect(page.getByRole('button', { name: /Connect your AI/ })).toBeEnabled();
-    await expect(page.getByRole('button', { name: /Inspect codebase/ })).toBeEnabled();
-    await expect(page.getByRole('button', { name: /Ship a change/ })).toBeEnabled();
+    await expect(page.getByPlaceholder('What would you like to work on?')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Choose folder' })).toBeEnabled();
     await page.screenshot({ path: await evidenceOutputPath('pi-desktop-welcome.png') });
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.platform)).toBe(process.platform);
     expect(await page.evaluate(() => ({ process: 'process' in window, require: 'require' in window, bridge: 'piDesktop' in window }))).toEqual({ process: false, require: false, bridge: true });

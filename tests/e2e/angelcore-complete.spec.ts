@@ -288,6 +288,7 @@ test('v2 pack fonts, embedded image, density styles and user font overrides surv
   let app = await data.launch();
   try {
     const page = await app.firstWindow();
+    await page.getByRole('button', { name: /Open project/ }).first().click();
     await app.evaluate(({ dialog }, selected) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] }); }, pack);
     let dialog = await settings(page);
     await expect(dialog.getByRole('combobox', { name: 'Interface font' })).toContainText('JetBrains Mono');
@@ -329,6 +330,7 @@ test('v2 pack fonts, embedded image, density styles and user font overrides surv
     await expect.poll(() => page.locator('.music-play').evaluate((element) => getComputedStyle(element).fontFamily)).toContain('Poppins');
     await app.close(); app = await data.launch();
     const restored = await app.firstWindow();
+    await restored.getByRole('button', { name: /Open project/ }).first().click();
     dialog = await settings(restored);
     await expect(dialog.getByRole('combobox', { name: 'Interface font' })).toContainText('Poppins');
     await expect(dialog.getByRole('combobox', { name: 'Code and terminal font' })).toContainText('Studio Mono');

@@ -197,6 +197,13 @@ browser = new BrowserHost({
     if (!owner.isDestroyed()) owner.webContents.send(ipcChannels.appCommand, appCommandSchema.parse(command));
   },
 });
+let computerUseEnabled = false;
+const computerUse = {
+  getState: () => ({ supported: false, enabled: computerUseEnabled, active: false, elevated: false, issue: 'Computer use is unavailable in the E2E harness.', stopShortcut: 'Escape' }),
+  setEnabled: async (enabled: boolean) => { computerUseEnabled = enabled; return computerUse.getState(); },
+  onState: () => () => undefined,
+};
+
 const terminal = {
   setEventSink: (_sink: (ownerId: number, event: TerminalEvent) => void) => undefined,
   create: () => ({ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', shell: 'test-shell', cwd: projectPath }),
@@ -221,6 +228,7 @@ app.whenReady().then(() => {
     terminal,
     logs,
     music,
+    computerUse,
     speech,
     hotkey: { getStatus: () => ({ pushToTalkAvailable: true }), applySpeechSettings: async () => ({ pushToTalkAvailable: true }), register: async () => ({ pushToTalkAvailable: true }), unregister() {}, resetActive() {}, dispose() {} } as never,
     updates,

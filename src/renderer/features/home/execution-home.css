@@ -1,4 +1,4 @@
-.execution-home-drag { z-index: 1; }
+.execution-home .execution-home-drag { z-index: 1; right: var(--window-controls-reserve); }
 .execution-home-scroll {
   display: flex;
   flex: 1;
