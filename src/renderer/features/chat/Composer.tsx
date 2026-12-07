@@ -15,6 +15,7 @@ import { sessionMessagingCommand, type BrowserAnnotation, type FileEntry, type P
 import { readSessionReference, type SessionReferenceAttachment } from '../../../shared/sessionReferences';
 import { permissionLabels } from '../../lib/permissionLabels';
 import { AppTooltip } from '../../components/AppTooltip';
+import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { SelectControl } from '../../components/SelectControl';
 import { useRuntimeStore } from '../../stores/runtimeStore';
@@ -2929,7 +2930,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
               </Popover.Root>
             )}
             {!compactToolbar && (
-              <AppTooltip content={runtime.project?.name ?? 'Open project'}><button className="composer-project-button" type="button" onClick={onOpenProject}>{runtime.project?.name ?? 'Project'}</button></AppTooltip>
+              <AppTooltip content={runtime.project?.name ?? 'Open project'}><button className="composer-project-button" type="button" onClick={onOpenProject}><MiddleEllipsis value={runtime.project?.name ?? 'Project'} /></button></AppTooltip>
             )}
             <BranchChip locked={branchLocked} />
             <Popover.Root

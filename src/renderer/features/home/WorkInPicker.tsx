@@ -1,6 +1,7 @@
 import * as Popover from '@radix-ui/react-popover';
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Folder, FolderOpen, Laptop, Search, Server } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import type { HomePickerStep } from '../../platform/desktopHome';
 
 export interface WorkInOption {
@@ -71,13 +72,13 @@ export function WorkInPicker({ label, folderLabel, folderTitle, local, disabled,
 
   return <Popover.Root open={open} onOpenChange={(next) => next ? goTo({ deviceId: null }) : close()}>
     <Popover.Anchor asChild><div className="execution-location">
-      <Popover.Trigger asChild><button ref={deviceTrigger} type="button" className="execution-chip execution-device" disabled={disabled} title={`Work in ${label}`}
+      <Popover.Trigger asChild><button ref={deviceTrigger} type="button" className="execution-chip execution-device" disabled={disabled} aria-label={`Work in ${label}`} title={`Work in ${label}`}
         onClick={() => { opener.current = 'device'; }}>
-        <DeviceIcon size={15} aria-hidden="true" /><span className="execution-device-caption">Work in</span><strong>{label}</strong><ChevronDown size={12} aria-hidden="true" />
+        <DeviceIcon size={15} aria-hidden="true" /><span className="execution-device-caption">Work in</span><MiddleEllipsis className="execution-device-label" value={label} /><ChevronDown size={12} aria-hidden="true" />
       </button></Popover.Trigger>
       <button ref={folderTrigger} type="button" className="execution-chip execution-folder" disabled={disabled} title={folderTitle ?? folderLabel}
         aria-haspopup="dialog" aria-expanded={open} onClick={() => { opener.current = 'folder'; if (open) close(); else goTo({ deviceId: null }); }}>
-        <Folder size={15} aria-hidden="true" /><span>{folderLabel}</span>
+        <Folder size={15} aria-hidden="true" /><MiddleEllipsis value={folderLabel} />
       </button>
     </div></Popover.Anchor>
     <Popover.Portal>
@@ -93,7 +94,7 @@ export function WorkInPicker({ label, folderLabel, folderTitle, local, disabled,
           <button type="button" className="work-in-back" aria-label="Back to devices" onClick={() => goTo({ deviceId: null })}>
             <ArrowLeft size={15} aria-hidden="true" /><span>Back</span>
           </button>
-          <span className="work-in-location-name" title={device.label}>{device.label}</span>
+          <span className="work-in-location-name" title={device.label}><MiddleEllipsis value={device.label} /></span>
         </div>}
         <label className="work-in-search"><Search size={16} aria-hidden="true" /><input ref={search} value={query} type="search"
           aria-label={searchLabel} placeholder={searchLabel} onChange={(event) => setQuery(event.target.value)} /></label>
@@ -106,7 +107,8 @@ export function WorkInPicker({ label, folderLabel, folderTitle, local, disabled,
                 else { goTo({ deviceId: row.id }); row.onSelect(); }
               }}>
               <Icon size={16} aria-hidden="true" />
-              <span className="work-in-option-copy"><strong>{row.label}</strong>{row.detail && <small title={row.detail}>{row.detail}</small>}</span>
+              <span className="work-in-option-copy"><strong title={row.label}><MiddleEllipsis value={row.label} /></strong>
+                {row.detail && <small title={row.detail}><MiddleEllipsis value={row.detail} /></small>}</span>
               {row.selected && <Check size={15} className="work-in-checked" aria-hidden="true" />}
               {!selectingFolder && <ChevronRight className="work-in-chevron" size={14} aria-hidden="true" />}
             </button>;

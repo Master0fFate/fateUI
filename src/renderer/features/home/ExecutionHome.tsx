@@ -5,6 +5,7 @@ import type { DesktopConnectionState } from '../../../shared/contracts/connectio
 import { UnconfirmedCommand } from '../../../client/HttpCommandTransport';
 import type { AppSettings } from '../../../shared/contracts/ipc';
 import { enabledModelIdentity, modelIdentity } from '../../../shared/modelVisibility';
+import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import { permissionLabels } from '../../lib/permissionLabels';
 import { getDesktopApiOptional, getDesktopConnectionState, getFateApiOptional, getWebApiOptional } from '../../platform/api';
 import { MAX_HOME_REVIEWS, useDesktopHomeStore, type HomeRemoteBinding } from '../../platform/desktopHome';
@@ -288,7 +289,7 @@ export function ExecutionHome() {
           {...(hint ? { hint } : {})} {...(canBrowseLocal ? { browse: () => void chooseLocalFolder() } : {})}
           actions={browsingActiveDevice && offline ? <button type="button" className="work-in-inline" onClick={() => host?.connect()}>Connect device</button> : null} />
         <div className="execution-context">
-          <span className="execution-chip execution-fact" title={`Branch: ${branchLabel}`}><GitBranch size={15} aria-hidden="true" /><span>{branchLabel}</span></span>
+          <span className="execution-chip execution-fact" title={`Branch: ${branchLabel}`}><GitBranch size={15} aria-hidden="true" /><MiddleEllipsis value={branchLabel} /></span>
           <span className="execution-chip execution-fact" title={localGeneration !== null ? 'Default access for new local chats; host limits still apply' : 'Access reported by the host'}>
             <Shield size={15} aria-hidden="true" /><span>{permission ? permissionLabels[permission] : 'Access unknown'}</span>
           </span>

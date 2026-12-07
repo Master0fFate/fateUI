@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { GitBranchRef, RuntimeState } from '../../../shared/contracts/ipc';
 import { AppTooltip } from '../../components/AppTooltip';
+import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import { getDesktopApiOptional, getFateApi } from '../../platform/api';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { useRuntimeStore } from '../../stores/runtimeStore';
@@ -87,11 +88,11 @@ export function BranchChip({ locked }: { locked: boolean }) {
   };
   return (
     <Popover.Root open={open} onOpenChange={(next) => { setOpen(next); if (next) { setQuery(''); setConfirmingDelete(null); void loadBranches(); } }}>
-      <AppTooltip content={locked ? 'Branch fixed · ask Pi to switch' : 'Switch branch'}>
+      <AppTooltip content={`${locked ? 'Branch fixed · ask Pi to switch' : 'Switch branch'} · ${branch}`}>
         <Popover.Trigger asChild>
           <button className="composer-branch" type="button" aria-label={`Branch: ${branch}`} aria-haspopup="dialog" data-locked={locked || undefined}>
             <Symbol text="@"><GitBranch size={14} aria-hidden="true" /></Symbol>
-            <span className="icon-label">{branch}</span>
+            <MiddleEllipsis className="icon-label" value={branch} />
           </button>
         </Popover.Trigger>
       </AppTooltip>
@@ -109,7 +110,7 @@ export function BranchChip({ locked }: { locked: boolean }) {
             <div className="branch-option" key={`${ref.kind}:${ref.name}`}>
               <button className="branch-pick" type="button" data-active={ref.current} disabled={locked || busy || ref.current} onClick={() => void pick(ref)}>
                 <GitBranch size={13} aria-hidden="true" />
-                <span><strong><span>{ref.name}</span>{ref.kind === 'remote' && <em>remote</em>}{ref.worktreePath && <em>worktree</em>}</strong><small>{ref.worktreePath ?? ref.upstream ?? ''}</small></span>
+                <span><strong title={ref.name}><MiddleEllipsis value={ref.name} />{ref.kind === 'remote' && <em>remote</em>}{ref.worktreePath && <em>worktree</em>}</strong><small>{ref.worktreePath ?? ref.upstream ?? ''}</small></span>
                 {ref.current && <Check size={12} aria-hidden="true" />}
               </button>
               {ref.kind === 'local' && !locked && (

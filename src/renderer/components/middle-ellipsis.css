@@ -1,0 +1,14 @@
+.middle-ellipsis {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.middle-ellipsis > :is(.middle-ellipsis-sizer, .middle-ellipsis-label) { grid-area: 1 / 1; }
+.middle-ellipsis-sizer { width: max-content; visibility: hidden; }
+.middle-ellipsis-sizer::before { content: attr(data-value); }
+.middle-ellipsis-label { overflow: hidden; }

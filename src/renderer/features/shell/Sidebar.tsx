@@ -32,6 +32,7 @@ import type { SessionBranch, SessionSummary } from '../../../shared/contracts/ip
 import { serializeSessionReference, SESSION_REFERENCE_TRANSFER_TYPE } from '../../../shared/sessionReferences';
 import { AppTooltip } from '../../components/AppTooltip';
 import { IconButton } from '../../components/IconButton';
+import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useMinuteNow } from '../../components/useMinuteNow';
 import { DeferredPanel } from '../../components/DeferredPanel';
@@ -128,7 +129,7 @@ function WebSidebar({ collapsed, onToggle }: SidebarProps) {
       {workspaces.length === 0 ? <p>{phase === 'observing' ? 'No registered workspaces returned.' : 'Workspace list is not confirmed. Reconnect or refresh.'}</p> : <nav aria-label="Registered workspaces">
         {workspaces.map((workspace) => <button type="button" className="folder-open" key={`${workspace.workspaceId}:${workspace.workspaceGeneration}`}
           aria-current={view === 'session' && selected?.workspaceId === workspace.workspaceId ? 'page' : undefined}
-          onClick={() => { select(workspace); home?.getState().openSession(); }}>{workspace.label}</button>)}
+          title={workspace.label} onClick={() => { select(workspace); home?.getState().openSession(); }}><MiddleEllipsis value={workspace.label} /></button>)}
       </nav>}
       <p>Workspaces are registered on the host. Select sessions in the shared conversation. Native project opening, provider login, saved routines and memory administration stay host-local.</p>
     </div>}
@@ -1277,7 +1278,8 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
         </AppTooltip>
         <button className="folder-open" type="button" disabled={replacementBusy} onClick={() => openFolder(project)} title={project.path} aria-current={isActive ? 'true' : undefined}>
           <Symbol text="/"><Folder size={14} aria-hidden="true" /></Symbol>
-          <span className="folder-name">{matchIndex < 0 ? project.name : <>{project.name.slice(0, matchIndex)}<mark>{project.name.slice(matchIndex, matchIndex + normalizedQuery.length)}</mark>{project.name.slice(matchIndex + normalizedQuery.length)}</>}</span>
+          {matchIndex < 0 ? <MiddleEllipsis className="folder-name" value={project.name} />
+             : <span className="folder-name">{project.name.slice(0, matchIndex)}<mark>{project.name.slice(matchIndex, matchIndex + normalizedQuery.length)}</mark>{project.name.slice(matchIndex + normalizedQuery.length)}</span>}
           {count !== undefined && <span className="folder-count">{count}</span>}
         </button>
         <div className="folder-header-actions">

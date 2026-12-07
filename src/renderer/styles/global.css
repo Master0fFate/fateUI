@@ -847,9 +847,9 @@ body.is-resizing-composer { cursor: ns-resize; user-select: none; }
 .composer-toolbar button:not(.send-button) { display: flex; align-items: center; gap: 6px; padding: 4px; color: var(--theme-muted); background: transparent; font-size: 11px; cursor: pointer; transition: color 130ms ease; }
 .composer-toolbar button:not(.send-button):hover:not(:disabled) { color: var(--theme-text); }
 .composer-toolbar button:not(.send-button):disabled { color: var(--theme-subtle); cursor: not-allowed; }
-.composer-toolbar button.composer-project-button { display: block; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer-toolbar button.composer-branch { display: flex; min-width: 0; max-width: 140px; gap: 5px; padding: 4px 6px; color: var(--theme-text-soft); }
-.composer-branch > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-toolbar button.composer-project-button { min-width: 0; max-width: 180px; }
+.composer-toolbar button.composer-branch { display: flex; min-width: 0; max-width: 220px; gap: 5px; padding: 4px 6px; color: var(--theme-text-soft); }
+.composer-branch > svg { flex: none; }
 .composer-toolbar button.composer-branch[data-locked="true"] { color: var(--theme-subtle); }
 .composer-toolbar button.composer-branch[data-state="open"] { color: var(--theme-text); }
 .composer[data-compact-toolbar="true"] .composer-branch > .icon-label { display: none; }
