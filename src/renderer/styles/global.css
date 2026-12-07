@@ -873,7 +873,7 @@ body.is-resizing-composer { cursor: ns-resize; user-select: none; }
 .composer-toolbar button.voice-button:disabled { color: var(--theme-subtle); cursor: wait; }
 .send-button { --composer-send-radius: 10px; display: grid; place-items: center; width: 34px; height: 34px; color: var(--theme-on-accent); background: var(--theme-accent); cursor: pointer; user-select: none; transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, transform var(--motion-fast) var(--ease-standard); }
 :is(.composer, .execution-compose):not(:has(textarea[data-composer-multiline])) { --composer-send-round: 50%; }
-:root .composer .composer-entry-row .send-button[data-composer-action], :root .execution-compose .execution-compose-tools .execution-send[type="submit"] { border-radius: var(--composer-send-round, var(--composer-send-radius)); }
+:root .composer .composer-entry-row .send-button[data-composer-action], :root .execution-compose .execution-compose-tools .execution-send[type="submit"] { --composer-action-radius: var(--composer-send-round, var(--composer-send-radius)); border-radius: var(--composer-action-radius); }
 .send-button:hover:not(:disabled) { background: var(--theme-accent-hover); box-shadow: 0 5px 16px color-mix(in srgb, var(--theme-accent) 24%, transparent); }
 .send-button:disabled { color: var(--theme-muted); background: var(--theme-border); }
 .send-tooltip-trigger { display: inline-grid; }

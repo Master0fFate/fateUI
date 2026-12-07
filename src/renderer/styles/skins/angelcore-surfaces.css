@@ -1,7 +1,7 @@
 /* Shared appearance tokens cover owned UI, including portals outside the shell. */
 :root[data-skin][data-skin-styled] { font-family: var(--font-interface); }
 :root[data-skin][data-skin-styled] body :is(button:not(.window-control), input, textarea, select, h1, h2, h3, h4, strong, label, [role="option"], .terminal-action, .terminal-symbol, .terminal-tab, .terminal-context, .terminal-message-heading, .terminal-prompt-heading, .terminal-prompt-prefix, .composer, .workspace-header-identity, .markdown-content, .message-plain, .tooltip, .custom-select-content) { font-family: var(--font-interface); }
-:root[data-skin][data-skin-styled] body :is(button:not(.window-control), input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select, .custom-select-trigger, [role="option"]) { border-radius: var(--surface-control-radius); box-shadow: none; }
+:root[data-skin][data-skin-styled] body :is(button:not(.window-control), input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select, .custom-select-trigger, [role="option"]) { border-radius: var(--composer-action-radius, var(--surface-control-radius)); box-shadow: none; }
 :root[data-skin][data-skin-styled] body :is(button:not(.window-control), [role="tab"], .custom-select-trigger) { white-space: nowrap; }
 :root[data-skin][data-skin-styled] body :is(button, input, textarea, select, [tabindex]):focus-visible { outline: 1px solid var(--theme-accent); outline-offset: 2px; }
 :root[data-skin][data-skin-styled] .composer textarea:focus-visible { outline: none; }
