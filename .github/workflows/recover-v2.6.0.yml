@@ -1,0 +1,59 @@
+name: Recover v2.6.0 update proofs without publishing
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  recover-proofs:
+    if: github.repository == 'Master0fFate/fateUI' && github.ref == 'refs/heads/main'
+    environment: update-signing
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.19.0
+          package-manager-cache: false
+      - name: Validate the historic tag against the signing checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --verify 'refs/tags/v2.6.0^{commit}')" = 88e1451350dd3b9000704f84da991c17280fe825
+          bash .github/scripts/check-release-source.sh v2.6.0
+      - name: Retrieve the pinned archive from the verified native run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          bash .github/scripts/verified-installers.sh 47876681483 repair-finale-ci-matrix v2.6.0 \
+            16088770938 sha256:d36590e70d24cd72653b8ea2ac02a60fed0ad8aa8cc7022242fb566329928815 2341711079
+      - name: Match the retained bytes to the nine original draft assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/check-finale-draft.sh
+      - name: Sign the verified installers
+        env:
+          FATE_UPDATE_PRIVATE_KEY: ${{ secrets.FATE_UPDATE_PRIVATE_KEY }}
+          FATE_UPDATE_PUBLIC_KEY: ${{ vars.FATE_UPDATE_PUBLIC_KEY }}
+        run: node scripts/release-artifacts.mjs manifest --source artifacts
+      - name: Verify the recovered proof pair
+        env:
+          FATE_UPDATE_PUBLIC_KEY: ${{ vars.FATE_UPDATE_PUBLIC_KEY }}
+        run: node scripts/release-artifacts.mjs verify-manifest --source artifacts
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: v2.6.0-update-proofs
+          path: |
+            artifacts/UPDATE-MANIFEST.json
+            artifacts/UPDATE-MANIFEST.sig
+          if-no-files-found: error
+          retention-days: 14
