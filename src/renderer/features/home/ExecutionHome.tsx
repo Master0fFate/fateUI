@@ -184,7 +184,11 @@ export function ExecutionHome() {
       if (receipt.sessionId !== created.sessionId) throw new UnconfirmedCommand(receipt.requestId);
       if (receipt.outcome !== 'accepted') { notStarted('The host did not accept the message. Your draft is still here.'); return; }
       store.setState({ attempt: null, text: '' });
-      if (sameRoute() && currentNetworkScope()?.sessionId === created.sessionId) store.getState().openSession(navigation);
+      if (!sameRoute() || !sameWorkspace(useRuntimeStore.getState().selected, remoteFolder)) return;
+      await useRuntimeStore.getState().refresh(remote).catch(() => undefined);
+      const refreshed = currentNetworkScope();
+      if (sameRoute() && sameWorkspace(refreshed?.scope, remoteFolder) && refreshed?.sessionId === created.sessionId
+        && !store.getState().text) store.getState().openSession(navigation);
     } catch (failure) {
       if (failure instanceof Error && /^Command [^ ]+ was not started\. Keep your draft\.$/u.test(failure.message)) {
         notStarted('The host did not start the chat or accept the message. Reselect the folder and check your access.');
