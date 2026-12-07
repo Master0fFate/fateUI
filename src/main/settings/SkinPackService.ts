@@ -127,8 +127,8 @@ export class SkinPackService {
     return definition;
   }
 
-  private async catalog(): Promise<SkinCatalog> {
-    const skins = [...builtInSkins, ...await this.official.list()];
+  private async catalog(discover = false): Promise<SkinCatalog> {
+    const skins = [...builtInSkins, ...await this.official.list(discover)];
     const diagnostics: string[] = [];
     let count = 0;
     const entries = await directory(this.storagePath).then((root) => fs.opendir(root)).catch((error: NodeJS.ErrnoException) => {
@@ -152,7 +152,7 @@ export class SkinPackService {
 
   async list(discover = false): Promise<SkinCatalog> {
     if (discover) await this.official.discover();
-    return this.run(() => this.catalog());
+    return this.run(() => this.catalog(discover));
   }
 
   rememberOfficial(id: string): Promise<void> { return this.official.remember(id); }

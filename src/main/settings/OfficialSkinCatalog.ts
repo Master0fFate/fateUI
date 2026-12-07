@@ -84,9 +84,9 @@ export class OfficialSkinCatalog {
     } catch { return null; }
   }
 
-  async list(): Promise<SkinDefinition[]> {
+  async list(includeDiscovered: boolean): Promise<SkinDefinition[]> {
     const cached = await Promise.all(officialSkinSlugSchema.options.map((slug) => this.cached(slug)));
-    const available = new Map(this.discovered.map((preset) => [preset.id, preset]));
+    const available = new Map(includeDiscovered ? this.discovered.map((preset) => [preset.id, preset]) : []);
     for (const preset of cached) if (preset) available.set(preset.id, preset);
     return [...available.values()].map(officialSkinDefinition);
   }

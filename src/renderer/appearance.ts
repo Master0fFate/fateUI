@@ -1,7 +1,8 @@
 import type { AppSettings } from '../shared/contracts/ipc';
 import type { ThemeDefinition } from '../shared/themes';
+import type { SkinDefinition } from '../shared/skins';
 import { applyFonts } from './fonts';
-import { applySkin, getAppliedSkin, getSkinDefinitions } from './skin';
+import { applySkin, applySkinDefinition, getAppliedSkin, getSkinDefinitions } from './skin';
 import { resolveSkinAppearance } from '../shared/skinAppearance';
 import { applySurfaceStyles } from './skins/surfaceStyles';
 import { applyTheme, resolveTheme } from './theme';
@@ -17,9 +18,10 @@ function setDatasetValue(root: HTMLElement, key: string, value: string): void {
 
 export function applyNonThemeVisualSettings(
   settings: VisualSettings,
-  options: { persistSkin?: boolean | undefined } = {},
+  options: { persistSkin?: boolean | undefined; previewSkin?: SkinDefinition | undefined } = {},
 ): void {
-  settings = resolveSkinAppearance(settings, getSkinDefinitions());
+  const skins = getSkinDefinitions();
+  settings = resolveSkinAppearance(settings, options.previewSkin ? [options.previewSkin, ...skins] : skins);
   const root = document.documentElement;
   const performanceMode = settings.performanceMode || settings.reduceMotion || settings.holyShitMode;
   setDatasetValue(root, 'reduceMotion', String(performanceMode));
@@ -28,7 +30,8 @@ export function applyNonThemeVisualSettings(
   setDatasetValue(root, 'compactMode', String(settings.compactMode));
   setDatasetValue(root, 'compactSessions', String(settings.compactSessions ?? false));
   setDatasetValue(root, 'appearance', settings.appearance);
-  applySkin(settings.skinId, { persist: options.persistSkin });
+  if (options.previewSkin) applySkinDefinition(options.previewSkin, { persist: false });
+  else applySkin(settings.skinId, { persist: options.persistSkin });
   applySurfaceStyles(getAppliedSkin(), settings.compactMode, settings.compactSessions ?? false);
   applyFonts(settings.interfaceFont, settings.codeFont);
 }
@@ -36,8 +39,8 @@ export function applyNonThemeVisualSettings(
 export function applyVisualSettings(
   settings: VisualSettings,
   themes: readonly ThemeDefinition[],
-  options: { persistSkin?: boolean | undefined; persistTheme?: boolean | undefined } = {},
+  options: { persistSkin?: boolean | undefined; persistTheme?: boolean | undefined; previewSkin?: SkinDefinition | undefined } = {},
 ): void {
-  applyNonThemeVisualSettings(settings, { persistSkin: options.persistSkin });
+  applyNonThemeVisualSettings(settings, options);
   applyTheme(resolveTheme(themes, settings.themeId), { persist: options.persistTheme });
 }

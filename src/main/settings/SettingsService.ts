@@ -157,7 +157,7 @@ export class SettingsService {
       if (snapshot.skinId.startsWith('pack:') && !(await this.skinPacks.list()).skins.some((skin) => skin.id === snapshot.skinId)) {
         throw new Error('The selected skin pack is unavailable. Choose Default or reimport it.');
       }
-      await this.skinPacks.rememberOfficial(snapshot.skinId);
+      if (snapshot.skinId !== this.settings.skinId) await this.skinPacks.rememberOfficial(snapshot.skinId);
       await this.persist(snapshot);
       this.settings = snapshot;
       this.logs.write('info', 'settings', 'Application settings saved.');
