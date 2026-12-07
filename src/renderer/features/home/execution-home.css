@@ -29,7 +29,7 @@
 .execution-compose-tools { display: flex; min-width: 0; justify-content: flex-end; }
 .execution-chip {
   display: inline-flex; min-width: 0; max-width: 100%; min-height: 32px; align-items: center; gap: 6px; padding: 0 8px;
-  border-radius: 8px; background: transparent; color: var(--theme-muted); font-size: 12px; line-height: 1.3;
+  border-radius: 8px; background: transparent; color: var(--theme-muted); line-height: inherit;
 }
 .execution-chip > :is(span, strong) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .execution-chip > svg { flex: 0 0 auto; }
@@ -43,14 +43,15 @@ button.execution-chip:disabled { cursor: default; }
 }
 .execution-send:enabled:hover { background: var(--theme-text-soft); }
 .execution-send:disabled { background: var(--theme-raised); color: var(--theme-muted); }
-.execution-rail { display: flex; width: max-content; max-width: 100%; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; margin: 8px auto 0; }
-.execution-context { display: flex; min-width: 0; max-width: 100%; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; }
+.execution-rail-container { container: composer / inline-size; }
+.execution-rail { display: flex; width: max-content; max-width: 100%; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 8px auto 0; }
+.execution-context { display: flex; min-width: 0; max-width: 100%; flex-wrap: wrap; align-items: center; gap: 2px; }
 .execution-work-in { background: var(--theme-panel); color: var(--theme-text-soft); text-align: start; }
 .execution-work-in-path { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding-block: 4px; }
 .execution-work-in-path > span { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 4px; }
 .execution-work-in-caption, .execution-work-in-path svg { flex: none; color: var(--theme-muted); }
 .execution-access { flex-shrink: 0; }
-.execution-model { display: flex; min-width: 0; max-width: 100%; min-height: 32px; align-items: center; gap: 10px; padding-inline: 8px; color: var(--theme-text-soft); font-size: 12px; }
+.execution-model { display: flex; min-width: 0; max-width: 100%; min-height: 32px; align-items: center; gap: 10px; padding-inline: 8px; color: var(--theme-text-soft); }
 .execution-effort { flex: none; color: var(--theme-muted); white-space: nowrap; }
 .execution-notice { min-height: 32px; margin-top: 4px; padding: 2px 8px 0; color: var(--theme-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .execution-notice[role="alert"] { color: var(--theme-text-soft); }
@@ -106,7 +107,7 @@ button.execution-chip:disabled { cursor: default; }
 :root[data-compact-mode="true"] .execution-compose textarea { min-height: 64px; padding-block: 8px 2px; }
 :root[data-compact-mode="true"] .execution-send { --composer-send-radius: 7px; flex-basis: 30px; width: 30px; height: 30px; }
 :root[data-compact-mode="true"] .execution-rail { margin-top: 4px; }
-:root[data-compact-mode="true"] .execution-rail :is(.execution-chip, .execution-model) { min-height: 28px; font-size: 11px; }
+:root[data-compact-mode="true"] .execution-rail :is(.execution-chip, .execution-model) { min-height: 28px; }
 @media (max-height: 480px) {
   .execution-home-scroll { padding-block: 48px 16px; }
 }

@@ -850,8 +850,9 @@ body.is-resizing-composer { cursor: ns-resize; user-select: none; }
 @media (prefers-reduced-motion: reduce) { .composer-voice-meter i { animation-duration: 1.6s; } }
 .composer-session-context {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min-content, max-content);
-  justify-content: space-between; align-items: center; min-width: 0; gap: 12px; padding-inline: 8px; color: var(--theme-muted); font-size: 12px; line-height: 1.35;
+  justify-content: space-between; align-items: center; min-width: 0; gap: 12px; padding-inline: 8px; color: var(--theme-muted);
 }
+:is(.composer-session-context, .execution-rail) { font-size: 12px; line-height: 1.35; }
 .composer-context-leading, .composer-location { min-width: 0; align-items: center; }
 .composer-context-leading { display: flex; gap: 8px; }
 .composer-location { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min-content, max-content); gap: 2px; }
@@ -901,7 +902,8 @@ body.is-resizing-composer { cursor: ns-resize; user-select: none; }
 .composer-network-note { margin: 2px 8px; color: var(--theme-muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 @container composer (max-width: 430px) {
   .composer-session-context, .composer-context-leading { gap: 4px; }
-  .composer-session-context { padding-inline: 4px; font-size: 11px; }
+  .composer-session-context { padding-inline: 4px; }
+  :is(.composer-session-context, .execution-rail) { font-size: 11px; }
   .composer-session-context button.model-pill, .composer-model-fact { gap: 4px; }
 }
 @container composer (max-width: 360px) {
@@ -3070,7 +3072,7 @@ body.is-resizing-horizontal-pane { cursor: row-resize; user-select: none; }
 :root[data-compact-mode="true"] .workspace-status-row { top: 40px; right: 12px; left: 12px; height: 16px; }
 :root[data-compact-mode="true"] .extension-status-rail { max-width: min(220px, 65%); height: 16px; font-size: 8px; }
 :root[data-compact-mode="true"] .conversation-detail-toggle { height: 16px; font-size: 8px; }
-:root[data-compact-mode="true"] .composer-session-context { font-size: 11px; }
+:root[data-compact-mode="true"] :is(.composer-session-context, .execution-rail) { font-size: 11px; }
 :root[data-compact-mode="true"] .send-button { --composer-send-radius: 8px; }
 :root[data-compact-mode="true"] .send-button,
 :root[data-compact-mode="true"] .composer-toolbar :is(button.voice-button, button.composer-tools-toggle) { width: 28px; min-width: 28px; height: 28px; flex-basis: 28px; border-radius: 8px; }

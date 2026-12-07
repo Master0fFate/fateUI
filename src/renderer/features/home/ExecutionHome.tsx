@@ -286,7 +286,7 @@ export function ExecutionHome() {
             title={modifier ? 'Send · Ctrl/⌘ Enter' : 'Send · Enter'}><ArrowUp size={19} aria-hidden="true" /></button>
         </div>
       </form>
-      <div className="execution-rail" aria-label="Execution target">
+      <div className="execution-rail-container"><div className="execution-rail" aria-label="Execution target">
         <WorkInPicker label={visibleTarget.hostLabel} folderLabel={visibleTarget.folderLabel} {...(visibleTarget.folderTitle ? { folderTitle: visibleTarget.folderTitle } : {})}
           disabled={!host || Boolean(choosing || attempt?.status === 'sending')} busy={Boolean(host?.busy)} devices={devices} projects={folders}
           step={picker} onStepChange={(next) => {
@@ -306,7 +306,7 @@ export function ExecutionHome() {
           <MiddleEllipsis value={visibleTarget.modelLabel} />
           {visibleTarget.effortLabel && <span className="execution-effort">{visibleTarget.effortLabel}</span>}
         </div>}
-      </div>
+      </div></div>
       <div className="execution-notice" role={error || attempt?.status === 'unconfirmed' ? 'alert' : 'status'}>{status}
         {attempt?.requestId && <span className="execution-request-id" title={attempt.requestId}>Request {attempt.requestId}</span>}
         {attempt?.status === 'unconfirmed' && (reviews.length < MAX_HOME_REVIEWS
