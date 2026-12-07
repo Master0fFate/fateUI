@@ -172,9 +172,9 @@ export async function readExecutionBranch(root: string): Promise<string | null> 
     throw error;
   }
   try {
-    const ref = (await inspect(['symbolic-ref', '--quiet', '--short', 'HEAD'])).toString('utf8').trimEnd();
-    if (!ref || /[\p{Cc}\p{Cf}]/u.test(ref)) throw new Error('Git branch context is unavailable.');
-    return ref;
+    const ref = (await inspect(['symbolic-ref', '--quiet', 'HEAD'])).toString('utf8').trimEnd();
+    if (!ref.startsWith('refs/heads/') || /[\p{Cc}\p{Cf}]/u.test(ref)) throw new Error('Git branch context is unavailable.');
+    return ref.slice('refs/heads/'.length);
   } catch (error) {
     if ((error as ExecFailure).code !== 1) throw error;
     const head = (await inspect(['rev-parse', '--verify', 'HEAD^{commit}'])).toString('utf8').trim();

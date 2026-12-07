@@ -29,6 +29,7 @@ import type { DesktopMonitorWatches } from '../pi/DesktopMonitorWatches';
 import { monitorWatchRequestSchema, monitorWatchScopeSchema, monitorWatchStopSchema } from '../../shared/contracts/monitorWatches';
 import packageManifest from '../../../package.json';
 import { promises as fs } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
   abortResultSchema,
@@ -1019,16 +1020,29 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     const ok = browser.respondToConfirmation(ownerWindow(event), response.id, response.approved);
     return browserOperationResultSchema.parse({ ok });
   });
+  const homeSelections = new Map<string, { root: string; branch: string | null; generation: number; ownerId: number;
+    dev: bigint; ino: bigint; current: () => boolean }>();
+  const readHomeFolderIdentity = async (root: string) => {
+    const stat = await fs.lstat(root, { bigint: true });
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.ino <= 0n) throw new Error('Folder identity is unavailable.');
+    return stat;
+  };
   handle(executionHomeChannels.inspectFolder, async (event, input) => {
     const request = inspectHomeFolderInputSchema.parse(input);
     const current = invocationGuards.get(event);
+    const generation = connections ? connections.localTargetGeneration : 0;
     const root = request.path ? await projects.prepareSessionListPath(request.path)
       : await projects.pickHomeFolder(ownerWindow(event));
-    if (!current?.()) throw new Error('The initiating window is unavailable.');
+    if (!current?.() || generation === null) throw new Error('The initiating window is unavailable.');
     if (!root) return null;
+    const before = await readHomeFolderIdentity(root);
     const branch = await readExecutionBranch(root);
-    if (!current()) throw new Error('The initiating window is unavailable.');
-    return inspectHomeFolderResultSchema.parse({ path: root, name: path.basename(root) || root, branch });
+    const after = await readHomeFolderIdentity(root);
+    if (!current() || before.ino !== after.ino || before.dev !== after.dev) throw new Error('The initiating window or folder changed.');
+    while (homeSelections.size >= 64) homeSelections.delete(homeSelections.keys().next().value!);
+    const selectionId = randomUUID();
+    homeSelections.set(selectionId, { root, branch, generation, ownerId: event.sender.id, dev: after.dev, ino: after.ino, current });
+    return inspectHomeFolderResultSchema.parse({ path: root, name: path.basename(root) || root, branch, selectionId });
   });
   handle(executionHomeChannels.startChat, (event, input) => {
     const request = startHomeChatInputSchema.parse(input);
@@ -1038,15 +1052,23 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     return queueProjectActivation.run(async () => {
       let promptInvoked = false;
       let sessionId: string | undefined;
-      const targetIsCurrent = () => current?.() === true && (connections ? connections.localTargetGeneration === request.generation : request.generation === 0);
+      const selection = homeSelections.get(request.selectionId);
+      const targetIsCurrent = () => current?.() === true && selection?.current() === true
+        && (connections ? connections.localTargetGeneration === request.generation : request.generation === 0);
       const branchIsCurrent = async () => {
-        if (!targetIsCurrent() || await canonicalizeProjectPath(request.projectPath) !== request.projectPath
-          || await readExecutionBranch(request.projectPath) !== request.branch || !targetIsCurrent()) {
+        if (!selection || !targetIsCurrent() || await canonicalizeProjectPath(request.projectPath) !== request.projectPath
+          || await readExecutionBranch(request.projectPath) !== request.branch) {
           throw new Error('The device, project or checkout changed. Choose the folder again before sending.');
         }
+        const stat = await readHomeFolderIdentity(request.projectPath);
+        if (stat.ino !== selection.ino || stat.dev !== selection.dev || !targetIsCurrent()) throw new Error('The selected folder changed.');
       };
       try {
-        if (!targetIsCurrent()) return result('not-started', 'Select this device again before sending.');
+        if (!selection || selection.root !== request.projectPath || selection.branch !== request.branch
+          || selection.ownerId !== event.sender.id || selection.generation !== request.generation || !targetIsCurrent()) {
+          return result('not-started', 'Choose the folder again before sending. The draft was kept.');
+        }
+        await branchIsCurrent();
         const activation = await projects.prepareOpenPath(request.projectPath, ownerWindow(event));
         if (!activation?.project.trusted) return result('not-started', 'The folder must be trusted before starting a chat.');
         if (activation.project.path !== request.projectPath) return result('not-started', 'The folder changed. Choose it again.');
@@ -1063,9 +1085,14 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
         const created = await adapter.scoped(({ handle: workspace, authorize, command }) => {
           if (workspace.root !== request.projectPath || !targetIsCurrent()) throw new Error('Project selection changed.');
           return workspace.admission.run(command, authorize, async () => {
-            await branchIsCurrent();
-            workspace.admission.assertCurrent(command, authorize);
-            return workspace.runtime.newHomeSession();
+            const verify = async () => {
+              await branchIsCurrent();
+              await workspace.files.assertBoundRootIdentity();
+              workspace.admission.assertCurrent(command, authorize);
+              projects.assertTrustedProject(request.projectPath);
+            };
+            await verify();
+            return workspace.runtime.newHomeSession(verify);
           }, true);
         });
         if (created.status === 'error' || !created.sessionId || created.sessionId === state.sessionId
@@ -1084,7 +1111,10 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
               workspace.admission.assertCurrent(command, authorize);
               projects.assertTrustedProject(request.projectPath);
               promptInvoked = true;
-            }, undefined, undefined, branchIsCurrent));
+            }, undefined, undefined, async () => {
+              await branchIsCurrent();
+              await workspace.files.assertBoundRootIdentity();
+            }));
         });
         return accepted.accepted ? result('accepted', undefined, sessionId)
           : result('not-started', 'The host did not accept the prompt. The draft was kept.', sessionId);

@@ -159,7 +159,8 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
   };
   const control = new WorkspaceControl({ isMember: (identity, id) => current(identity, id) !== null,
     ...(options.mayTakeOver ? { mayTakeOver: options.mayTakeOver } : {}), ...(options.now ? { now: options.now } : {}) });
-  const permission = (identity: RequestContext, workspace: WorkspaceBinding, operation: 'read' | 'prompt' | 'abort' | 'select'): boolean => {
+  const permission = (identity: RequestContext, workspace: WorkspaceBinding, operation: 'read' | 'prompt' | 'abort' | 'select',
+    ownReplacement = false): boolean => {
     const handle = current(identity, workspace.workspaceId);
     if (!handle || handle !== workspace.handle) return false;
     if (operation === 'abort') return true; // Stop attempts survive permission-store failure.
@@ -170,7 +171,7 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
     const level = state.permissionLevel;
     return state.project !== null && state.project.trusted === true && state.project.path === handle.root
       && state.sessionId === handle.admission.snapshot().selectedSessionId
-      && state.error === null && state.sessionOperation !== true
+      && state.error === null && (ownReplacement || state.sessionOperation !== true)
       && level !== undefined && permissionRank[level] <= permissionRank[hostMaximum];
   };
   const mayApprove = (identity: RequestContext, target: ApprovalTarget): boolean => {
@@ -590,7 +591,11 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
           try { await assertExecutionBranch(handle, input.expectedBranch); }
           catch { throw new JournalRejected('STALE_WORKSPACE'); }
           handle.admission.assertCurrent(command, authorize);
-          return handle.runtime.newHomeSession();
+          return handle.runtime.newHomeSession(async () => {
+            await assertExecutionBranch(handle, input.expectedBranch);
+            handle.admission.assertCurrent(command, () => ({ ...authorize(),
+              permission: permission(context.identity, context.workspace, 'prompt', true) }));
+          });
         }, true);
       if (created.status === 'error' || !created.sessionId || created.sessionId === command.expectedSessionId) {
         throw new ProtocolFault('OUTCOME_UNKNOWN');

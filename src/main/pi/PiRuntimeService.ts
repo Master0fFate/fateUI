@@ -4146,12 +4146,12 @@ export class PiRuntimeService {
     return this.createSession(defaults);
   }
 
-  newHomeSession(): Promise<RuntimeState> {
+  newHomeSession(verify: () => Promise<void>): Promise<RuntimeState> {
     if (this.hostStopping) return Promise.reject(new Error('The core is shutting down; session admission is closed.'));
-    if (this.coldSession) return this.createSessionFromCold(this.coldSession, undefined, false);
+    if (this.coldSession) return this.createSessionFromCold(this.coldSession, undefined, false, verify);
     return this.runReplacement(async () => {
       const created = await this.createAdditionalSlot(true);
-      try { await this.selectRuntimeSlot(created); }
+      try { await verify(); await this.selectRuntimeSlot(created); }
       catch (error) { await this.disposeSlot(created, true).catch(() => undefined); throw error; }
     }, false);
   }
@@ -4202,7 +4202,8 @@ export class PiRuntimeService {
     }, false);
   }
 
-  private createSessionFromCold(source: ColdSessionState, defaults?: SessionDefaults, inheritChoices = true): Promise<RuntimeState> {
+  private createSessionFromCold(source: ColdSessionState, defaults?: SessionDefaults, inheritChoices = true,
+    verify?: () => Promise<void>): Promise<RuntimeState> {
     const projectPath = this.project?.path;
     if (!projectPath) return Promise.reject(new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Open a project before creating a session.', retryable: true }));
     const selectionGeneration = ++this.coldSelectionGeneration;
@@ -4220,6 +4221,7 @@ export class PiRuntimeService {
       }
       try {
         if (inheritChoices) await this.applySessionDefaults(created.runtime.session, nextDefaults, created);
+        if (verify) await verify();
         if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath || this.coldSession !== source) throw this.replacementSuperseded();
         this.clearColdSession(created.runtime.session.sessionId);
         await this.selectRuntimeSlot(created);
