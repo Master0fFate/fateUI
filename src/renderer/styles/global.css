@@ -1376,8 +1376,7 @@ body .context-picker {
 .composer-fork-notice button { display: grid; width: 22px; height: 22px; place-items: center; border-radius: 5px; color: var(--theme-muted); background: transparent; cursor: pointer; }
 .composer-fork-notice button:hover { color: var(--theme-text); background: var(--theme-raised); }
 .composer-fork-notice button:focus-visible { outline: 1px solid var(--theme-accent); outline-offset: 1px; }
-.composer-live-agent-target, .composer-session-references, .composer-attachments { display: flex; gap: 7px; margin: -3px 0 10px; overflow-x: auto; }
-.composer-attachments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(100%, 360px); overflow: visible; }
+.composer-live-agent-target, .composer-session-references { display: flex; gap: 7px; margin: -3px 0 10px; overflow-x: auto; }
 .composer-live-agent-target { align-items: center; min-width: 0; padding: 6px 7px; border: 1px solid color-mix(in srgb, var(--theme-success) 38%, var(--theme-border)); border-radius: 8px; color: var(--theme-text-soft); background: color-mix(in srgb, var(--theme-success) 9%, var(--theme-raised)); }
 .composer-live-agent-target > svg { flex: none; color: var(--theme-success); }
 .composer-live-agent-target > span { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
@@ -1388,13 +1387,34 @@ body .context-picker {
 .composer-live-agent-target > button:hover { color: var(--theme-text); background: var(--theme-raised); }
 .composer-live-agent-target > .composer-live-agent-delivery { width: auto; padding: 0 6px; color: var(--theme-text-soft); background: color-mix(in srgb, var(--theme-accent) 14%, var(--theme-raised)); font-size: 9px; }
 .composer-live-agent-target > .composer-live-agent-delivery:hover { color: var(--theme-text); background: var(--theme-accent-soft); }
-.composer-session-references > span, .composer-attachments > span { position: relative; display: flex; align-items: center; gap: 6px; max-width: 180px; padding: 4px 23px 4px 4px; border: 1px solid var(--theme-border-strong); border-radius: 7px; background: var(--theme-raised); }
-.composer-attachments > span > .composer-attachment-preview { position: static; display: block; width: 25px; height: 25px; padding: 0; overflow: hidden; border-radius: 4px; background: transparent; cursor: zoom-in; }
-.composer-attachment-preview:focus-visible { outline: 1px solid var(--theme-accent); outline-offset: 1px; }
-.composer-attachments img { display: block; width: 25px; height: 25px; object-fit: cover; }
+.composer-attachments {
+  display: grid; width: min(100%, 360px); grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  gap: 8px; margin: 2px 0 8px;
+}
+.composer-attachments > span {
+  --attachment-size: 24px;
+  --attachment-padding: 4px;
+  --attachment-border: 1px;
+  --attachment-radius: var(--skin-control-radius, var(--attachment-base-radius, 10px));
+  --attachment-inner-radius: max(0px, calc(var(--attachment-radius) - var(--attachment-padding) - var(--attachment-border)));
+  display: grid; align-items: center; grid-template-columns: var(--attachment-size) minmax(0, 1fr) var(--attachment-size);
+  gap: 4px; min-width: 0; max-width: 180px; padding: var(--attachment-padding);
+  border: var(--attachment-border) solid var(--theme-border-strong); border-radius: var(--attachment-radius); background: var(--theme-raised);
+}
+:root .composer-attachments > span > button {
+  --composer-action-radius: var(--attachment-inner-radius);
+  display: grid; place-items: center; width: var(--attachment-size); height: var(--attachment-size); padding: 0;
+  border-radius: var(--composer-action-radius); color: var(--theme-muted); background: transparent; cursor: pointer;
+}
+.composer-attachments > span > .composer-attachment-preview { display: block; cursor: zoom-in; }
+.composer-attachments > span > button:focus-visible { outline: 1px solid var(--theme-accent); outline-offset: 1px; }
+.composer-attachment-preview > img { display: block; width: 100%; height: 100%; object-fit: cover; clip-path: inset(0 round var(--attachment-inner-radius)); }
 .composer-attachments em { overflow: hidden; color: var(--theme-muted); font-size: 10px; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
-.composer-attachments > span > button:not(.composer-attachment-preview), .composer-session-references > span > button { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 4px; color: var(--theme-muted); background: transparent; cursor: pointer; }
-.composer-session-references > span { min-width: 0; max-width: 235px; padding: 5px 24px 5px 7px; border-color: color-mix(in srgb, var(--theme-accent) 34%, var(--theme-border)); background: color-mix(in srgb, var(--theme-accent-soft) 46%, var(--theme-raised)); }
+.composer-session-references > span {
+  position: relative; display: flex; min-width: 0; max-width: 235px; align-items: center; gap: 6px; padding: 5px 24px 5px 7px;
+  border: 1px solid color-mix(in srgb, var(--theme-accent) 34%, var(--theme-border)); border-radius: 7px; background: color-mix(in srgb, var(--theme-accent-soft) 46%, var(--theme-raised));
+}
+.composer-session-references > span > button { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 4px; color: var(--theme-muted); background: transparent; cursor: pointer; }
 .composer-session-references > span > svg { flex: none; color: var(--theme-accent); }
 .composer-session-references > span > span { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
 .composer-session-references strong, .composer-session-references small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
