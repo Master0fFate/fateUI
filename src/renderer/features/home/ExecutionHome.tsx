@@ -341,7 +341,6 @@ export function ExecutionHome() {
                   {permission === level && <Check size={13} className="context-picker-check" aria-hidden="true" />}
                 </button>;
               })}</div>
-              <p className="execution-settings-note">Only for this chat. Increases over your default require confirmation when you send.</p>
             </Popover.Content></Popover.Portal>
           </Popover.Root> : <span className="execution-chip execution-access" data-level={visibleTarget.permission} title={visibleTarget.accessTitle}>
             <Shield size={15} aria-hidden="true" /><span>{visibleTarget.accessLabel}</span>

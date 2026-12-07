@@ -64,9 +64,7 @@ button.execution-work-in { border: 0; font: inherit; text-align: start; }
   overflow: auto; transform-origin: var(--radix-popover-content-transform-origin);
 }
 .execution-model-picker { width: min(300px, calc(100vw - 24px)); }
-.execution-settings-heading, .execution-settings-note { margin: 0; padding: 6px var(--context-picker-gutter); font-size: 12px; }
-.execution-settings-heading { color: var(--theme-text); font-weight: 600; }
-.execution-settings-note { max-width: 24ch; color: var(--theme-muted); }
+.execution-settings-heading { margin: 0; padding: 6px var(--context-picker-gutter); color: var(--theme-text); font-size: 12px; font-weight: 600; }
 .execution-model-filter {
   min-width: 0; min-height: var(--context-picker-row); margin: 2px var(--context-picker-gutter) 4px; padding: 4px var(--context-picker-gutter);
   border: 1px solid var(--theme-border); border-radius: var(--context-picker-radius); background: var(--theme-panel); color: var(--theme-text);
