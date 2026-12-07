@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, screen, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, type IpcMainEvent } from 'electron';
 import { AppLogService } from '../logging/AppLogService';
 import { secureWebPreferences } from '../security/windowOptions';
 import { createTrustedRendererPolicy, isExternalHttpsUrl, isTrustedRendererUrl } from '../security/trustedRenderer';
@@ -181,9 +181,15 @@ export function createAppWindowFactory(deps: AppWindowFactoryDeps): AppWindowFac
     window.webContents.once('did-finish-load', () => {
       loaded = true;
       if (shown) readyWindows.add(window);
-      if (options.initial) deps.dispatcher.runInitialLaunch(deps.consumeLaunchError);
     });
 
+    const onRendererReady = (event: IpcMainEvent) => {
+      if (window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
+        || !isTrustedRendererUrl(event.senderFrame.url, deps.rendererPolicy)) return;
+      ipcMain.removeListener(ipcChannels.rendererReady, onRendererReady);
+      deps.dispatcher.runInitialLaunch(deps.consumeLaunchError);
+    };
+    if (options.initial) ipcMain.on(ipcChannels.rendererReady, onRendererReady);
     if (options.initial && deps.installSmoke) deps.installSmoke(window);
 
     if (deps.developmentUrl) void window.loadURL(deps.developmentUrl);
@@ -199,6 +205,7 @@ export function createAppWindowFactory(deps: AppWindowFactoryDeps): AppWindowFac
       parkWindow(window);
     });
     window.on('closed', () => {
+      ipcMain.removeListener(ipcChannels.rendererReady, onRendererReady);
       readyWindows.delete(window);
       parkedWindows.delete(window);
       removeWindowZoomShortcuts();

@@ -13,6 +13,8 @@ Private HTTPS connects a desktop to a Fate server already shared through **priva
 4. Open **Settings → Hosts → Add private HTTPS host**. Enter the exact lowercase HTTPS address without a port, path, slash, query or fragment. Enter the verified server UUID and workspace UUID/generation. Choose the private client credential in the native file picker, then choose **Review and save**. Compare the destination and pins in the native approval dialog before saving. Fate keeps a private reference to the original credential file; it does not copy the token or give it to the renderer.
 5. Select the saved host and explicitly connect. Fate verifies standard CA HTTPS and checks the public host UUID before opening an authenticated event connection. Before exposing the workspace, it also verifies the authenticated server identity, epoch, readiness and exact workspace pin.
 
+The credential trust boundary is the approved TLS authority and the operator who controls its Serve configuration. The public Fate UUID is a routing check, not a cryptographic pin to the backend on the authenticated socket. The identity probe and the authenticated requests use separate TLS connections. Do not repoint a saved authority to another backend while keys are active; revoke the old keys before changing that route. Backend-bound credential delivery is a separate rollout gate.
+
 If the credential file moves or is replaced with a different token, replace the saved profile and explicitly choose the new file. If the workspace generation changes, verify the new workspace pin with the operator before replacing the profile. To withdraw access, revoke the issued `clientId` on the execution host:
 
 ```bash

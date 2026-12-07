@@ -200,6 +200,9 @@ export function App() {
   const web = getWebApiOptional();
   const desktopHome = useDesktopHomeStore();
   const settingsOpen = useUiStore((state) => state.settingsOpen);
+  useEffect(() => {
+    if (web && desktopHome) getDesktopApiOptional()?.reportRendererReady?.();
+  }, [web, desktopHome]);
   return <>{web ? <NetworkInitializer web={web} selectFirst={!desktopHome} /> : <DesktopInitializer />}<AppShell /><AppToast />
     {web && desktopHome && settingsOpen && <Suspense fallback={null}><SettingsDialog /></Suspense>}</>;
 }
