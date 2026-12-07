@@ -46,7 +46,8 @@ export function DesktopPlatformRoot() {
       reloadProfiles: async () => setProfiles(await connections.listConnectionProfiles()),
     };
   }, [connections, state, profiles, busy, error]);
-  const key = state ? `${state.kind}:${state.generation}:${state.profile?.id ?? ''}:${state.serverEpoch ?? ''}` : 'selection-unconfirmed';
+  const ready = state?.kind === 'remote' && ['observing', 'controlling', 'synchronizing'].includes(state.status);
+  const key = state ? `${state.kind}:${state.generation}:${state.profile?.id ?? ''}:${state.serverEpoch ?? ''}:${ready}` : 'selection-unconfirmed';
   return <ExecutionHostContext.Provider value={host}>
     <div className="desktop-platform-root">
       <DesktopHomeProvider>

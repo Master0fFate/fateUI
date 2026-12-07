@@ -111,7 +111,7 @@ export function ExecutionHome() {
       }
       store.setState({ local: { ...folder, generation } });
     } catch { if (current()) setError('The folder could not be verified. No session was started.'); }
-    finally { choosingRef.current = false; if (current()) setChoosing(false); }
+    finally { choosingRef.current = false; setChoosing(false); }
   };
 
   const chooseRemoteFolder = (workspace: RegisteredWorkspace) => {
