@@ -88,6 +88,7 @@ test('interactive answers work and remain isolated in regular and saved Agent ch
     await page.locator('.session-open').filter({ hasText: 'First session' }).click();
     await expectControlsPersist(page);
     await page.reload();
+    await page.locator('.session-open').filter({ hasText: 'First session' }).click();
     await expectControlsPersist(page);
     await expectDraftOnly(page, async () => { await page.locator('.intelligent-answer').first().getByRole('button', { name: 'Review release' }).click(); }, 'Review this release assessment');
     await expect(page.getByLabel('Message Pi')).toHaveValue(/Rollback verified/);
