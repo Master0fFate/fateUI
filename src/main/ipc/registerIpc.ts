@@ -152,7 +152,10 @@ import { browserActionMessage } from '../../shared/browserActionError';
 import { enabledModelIdentity } from '../../shared/modelVisibility';
 import { encodedImageSize, MAX_PROMPT_IMAGE_BYTES, MAX_PROMPT_IMAGE_DIMENSION, MAX_PROMPT_IMAGE_TOTAL_PIXELS } from '../pi/PiPromptImages';
 import type { FilesystemService } from '../files/FilesystemService';
-import type { GitService } from '../git/GitService';
+import { readExecutionBranch, type GitService } from '../git/GitService';
+import { executionHomeChannels, inspectHomeFolderInputSchema, inspectHomeFolderResultSchema,
+  startHomeChatInputSchema, startHomeChatResultSchema } from '../../shared/contracts/executionHome';
+import { canonicalizeProjectPath } from '../projects/ProjectService';
 import { readPullRequestReview } from '../git/PullRequestReview';
 import { pullRequestReviewChannels, pullRequestReviewInputSchema, pullRequestReviewStatusSchema } from '../../shared/contracts/pullRequestReview';
 import type { PiRuntimeService } from '../pi/PiRuntimeService';
@@ -1015,6 +1018,72 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     const response = browserConfirmationResponseSchema.parse(input);
     const ok = browser.respondToConfirmation(ownerWindow(event), response.id, response.approved);
     return browserOperationResultSchema.parse({ ok });
+  });
+  handle(executionHomeChannels.inspectFolder, async (event, input) => {
+    const request = inspectHomeFolderInputSchema.parse(input);
+    const current = invocationGuards.get(event);
+    const root = request.path ? await projects.prepareSessionListPath(request.path)
+      : await projects.pickHomeFolder(ownerWindow(event));
+    if (!current?.()) throw new Error('The initiating window is unavailable.');
+    if (!root) return null;
+    const branch = await readExecutionBranch(root);
+    if (!current()) throw new Error('The initiating window is unavailable.');
+    return inspectHomeFolderResultSchema.parse({ path: root, name: path.basename(root) || root, branch });
+  });
+  handle(executionHomeChannels.startChat, (event, input) => {
+    const request = startHomeChatInputSchema.parse(input);
+    const current = invocationGuards.get(event);
+    const result = (status: 'accepted' | 'not-started' | 'unconfirmed', message?: string, sessionId?: string) =>
+      startHomeChatResultSchema.parse({ status, message, sessionId });
+    return queueProjectActivation.run(async () => {
+      let promptInvoked = false;
+      let sessionId: string | undefined;
+      const targetIsCurrent = () => current?.() === true && (connections ? connections.localTargetGeneration === request.generation : request.generation === 0);
+      const branchIsCurrent = async () => {
+        if (!targetIsCurrent() || await canonicalizeProjectPath(request.projectPath) !== request.projectPath
+          || await readExecutionBranch(request.projectPath) !== request.branch || !targetIsCurrent()) {
+          throw new Error('The device, project or checkout changed. Choose the folder again before sending.');
+        }
+      };
+      try {
+        if (!targetIsCurrent()) return result('not-started', 'Select this device again before sending.');
+        const activation = await projects.prepareOpenPath(request.projectPath, ownerWindow(event));
+        if (!activation?.project.trusted) return result('not-started', 'The folder must be trusted before starting a chat.');
+        if (activation.project.path !== request.projectPath) return result('not-started', 'The folder changed. Choose it again.');
+        await branchIsCurrent();
+        const state = await activatePreparedProject(activation, activationServices, 'changing projects');
+        if (state.project?.path !== request.projectPath || !state.project.trusted || state.project.agentId) {
+          return result('not-started', 'The selected folder is no longer available for a new chat.');
+        }
+        await branchIsCurrent();
+        projects.assertTrustedProject(request.projectPath);
+        const adapter = coreAdapter(event, core ?? monitorCore);
+        const created = await adapter.scoped(({ handle: workspace, authorize, command }) => {
+          if (workspace.root !== request.projectPath || !targetIsCurrent()) throw new Error('Project selection changed.');
+          return createScopedSessionHandlers(workspace, authorize).newSession(command, {});
+        });
+        if (created.status === 'error' || !created.sessionId || created.sessionId === state.sessionId
+          || created.project?.path !== request.projectPath || !created.project.trusted) {
+          return result('not-started', 'A new chat was not confirmed. The draft was kept.');
+        }
+        sessionId = created.sessionId;
+        await branchIsCurrent();
+        projects.assertTrustedProject(request.projectPath);
+        const accepted = await adapter.scoped(({ handle: workspace, authorize, command }) => {
+          if (workspace.root !== request.projectPath || command.expectedSessionId !== sessionId || !targetIsCurrent()) {
+            throw new Error('The new chat selection changed before sending.');
+          }
+          promptInvoked = true;
+          return createScopedRuntimeHandlers(workspace, authorize).prompt(command, { text: request.text });
+        });
+        return accepted.accepted ? result('accepted', undefined, sessionId)
+          : result('not-started', 'The host did not accept the prompt. The draft was kept.', sessionId);
+      } catch (error) {
+        return promptInvoked ? result('unconfirmed', 'Delivery could not be confirmed. Review the chat before sending again.', sessionId)
+          : result('not-started', error instanceof PiDesktopError ? error.normalized.message
+            : 'Could not verify or open the selected folder and checkout. The draft was kept.', sessionId);
+      }
+    });
   });
   handle(ipcChannels.projectSelect, async (event, input) => {
     emptyInputSchema.parse(input);

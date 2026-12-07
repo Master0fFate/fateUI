@@ -79,6 +79,8 @@ export function selectDesktopMethods(bridge: DesktopOnlyApi): DesktopOnlyApi {
     getWindowState: bridge.getWindowState,
     highlightBrowserAnnotation: bridge.highlightBrowserAnnotation,
     importPiMigration: bridge.importPiMigration,
+    ...(bridge.inspectHomeFolder ? { inspectHomeFolder: bridge.inspectHomeFolder } : {}),
+    ...(bridge.startHomeChat ? { startHomeChat: bridge.startHomeChat } : {}),
     importSession: bridge.importSession,
     importSkinPack: bridge.importSkinPack,
     initializeBrowser: bridge.initializeBrowser,

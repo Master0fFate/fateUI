@@ -163,6 +163,25 @@ function execute(root: string, args: string[], maxBuffer = MAX_GIT_OUTPUT, addit
 
 export { execute as executeGitInWorktree, executeWithoutWorkTree as executeGitAtPath };
 
+export async function readExecutionBranch(root: string): Promise<string | null> {
+  try { await validateSelectedRoot(root); }
+  catch (error) {
+    if (error instanceof Error && (error.message.includes('not a git repository')
+      || error.message.startsWith('The selected project is not the Git worktree root.'))) return null;
+    throw error;
+  }
+  try {
+    const ref = (await execute(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 1_024)).toString('utf8').trimEnd();
+    if (!ref || /[\p{Cc}\p{Cf}]/u.test(ref)) throw new Error('Git branch context is unavailable.');
+    return ref;
+  } catch (error) {
+    if ((error as ExecFailure).code !== 1) throw error;
+    const head = await readGitReviewHead(root);
+    if (!head) throw new Error('Git checkout context is unavailable.');
+    return `detached @ ${head}`;
+  }
+}
+
 export async function readGitReviewHead(root: string): Promise<string | null> {
   try {
     const head = (await execute(root, ['--no-replace-objects', 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], 1_024)).toString('utf8').trim();

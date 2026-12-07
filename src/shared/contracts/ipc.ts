@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ExecutionHomeApi } from './executionHome';
 import type { DesktopConnectionApi } from './connections';
 import type { WordReviewApi } from './wordReview';
 import { gitReviewHeadSchema, pullRequestReviewChannels, type PullRequestReviewStatus } from './pullRequestReview';
@@ -1742,7 +1743,7 @@ export type ModelsDevAddInput = z.infer<typeof modelsDevAddInputSchema>;
 export type ModelsDevRemoveInput = z.infer<typeof modelsDevRemoveInputSchema>;
 export type ModelsDevMutationResult = z.infer<typeof modelsDevMutationResultSchema>;
 
-export interface PiDesktopApi extends LearningApi, AgentsApi, DesktopConnectionApi, WordReviewApi {
+export interface PiDesktopApi extends LearningApi, AgentsApi, DesktopConnectionApi, WordReviewApi, ExecutionHomeApi {
   reportRendererReady?: () => void;
   getPullRequestStatus(projectPath: string, head: string, branch: string): Promise<PullRequestReviewStatus>;
   getAppInfo: () => Promise<AppInfo>;

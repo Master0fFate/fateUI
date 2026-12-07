@@ -62,7 +62,12 @@ import { wordReviewChannels, wordReviewReadInputSchema, wordReviewSaveNoteInputS
 import { invoke, subscribe, ignoreResult, discardResult } from './transport';
 import { pullRequestReviewChannels, pullRequestReviewInputSchema, pullRequestReviewStatusSchema } from '../shared/contracts/pullRequestReview';
 
+import { executionHomeChannels, inspectHomeFolderInputSchema, inspectHomeFolderResultSchema,
+  startHomeChatInputSchema, startHomeChatResultSchema } from '../shared/contracts/executionHome';
+
 export const workspaceApi = {
+  inspectHomeFolder: (input) => invoke(executionHomeChannels.inspectFolder, inspectHomeFolderInputSchema, inspectHomeFolderResultSchema, input),
+  startHomeChat: (input) => invoke(executionHomeChannels.startChat, startHomeChatInputSchema, startHomeChatResultSchema, input),
   selectProject: () => invoke(ipcChannels.projectSelect, emptyInputSchema, runtimeStateSchema),
   openProject: (projectPath, target) => invoke(ipcChannels.projectOpenPath, projectOpenInputSchema, runtimeStateSchema, { projectPath, target }),
   focusProject: (projectPath) => invoke(ipcChannels.projectFocusPath, projectPathInputSchema, runtimeStateSchema, { projectPath }),

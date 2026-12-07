@@ -26,8 +26,6 @@ function makeDispatcher(isLive: (handle: FakeWindow) => boolean): {
   return { dispatcher, opener, reportLaunchError, onLastWindowClosed, bindOpener };
 }
 
-const flushMicrotasks = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
 describe('LaunchDispatcher', () => {
   it('keeps a forwarded project path pending until the renderer, opener, and an owner are ready', () => {
     const { dispatcher, opener, bindOpener } = makeDispatcher(() => true);
@@ -85,7 +83,7 @@ describe('LaunchDispatcher', () => {
     expect(dispatcher.getPendingProjectPath()).toBe('/y');
   });
 
-  it('initial restore prioritizes an explicit pending path over the last trusted project', () => {
+  it('initial launch dispatches the explicit pending path', () => {
     const { dispatcher, opener, bindOpener } = makeDispatcher(() => true);
     const owner = { id: 1 };
     dispatcher.register(owner);
@@ -93,79 +91,41 @@ describe('LaunchDispatcher', () => {
     bindOpener();
     dispatcher.setPendingProjectPath('/explicit');
 
-    const restore = vi.fn(async () => '/recent');
-    dispatcher.runInitialRestore({ restoreLastTrustedProject: restore, consumeLaunchError: () => null });
+    dispatcher.runInitialLaunch(() => null);
 
-    expect(restore).not.toHaveBeenCalled();
     expect(opener).toHaveBeenCalledWith('/explicit', owner);
     expect(dispatcher.getPendingProjectPath()).toBeNull();
   });
 
-  it('initial restore falls back to the last trusted project when no path is pending', async () => {
+  it('initial launch without an explicit pending path leaves the workspace unopened', () => {
     const { dispatcher, opener, bindOpener } = makeDispatcher(() => true);
-    const owner = { id: 1 };
-    dispatcher.register(owner);
-    dispatcher.markRendererReady();
+    dispatcher.register({ id: 1 });
     bindOpener();
 
-    const restore = vi.fn(async () => '/recent');
-    dispatcher.runInitialRestore({ restoreLastTrustedProject: restore, consumeLaunchError: () => null });
+    dispatcher.runInitialLaunch(() => null);
 
-    await flushMicrotasks();
-    expect(restore).toHaveBeenCalledTimes(1);
-    expect(opener).toHaveBeenCalledWith('/recent', owner);
+    expect(dispatcher.isRendererReady()).toBe(true);
+    expect(opener).not.toHaveBeenCalled();
   });
 
-  it('an intervening explicit dispatch invalidates a pending initial restore so it does not override the forwarded path', async () => {
-    const { dispatcher, opener, bindOpener } = makeDispatcher(() => true);
-    const owner = { id: 1 };
-    dispatcher.register(owner);
-    dispatcher.markRendererReady();
-    bindOpener();
-
-    // A restore that resolves only when we release it, returning a stale recent project.
-    let releaseRestore!: (value: string | null) => void;
-    const restore = vi.fn(() => new Promise<string | null>((resolve) => { releaseRestore = resolve; }));
-    dispatcher.runInitialRestore({ restoreLastTrustedProject: restore, consumeLaunchError: () => null });
-    await flushMicrotasks();
-    expect(restore).toHaveBeenCalledTimes(1);
-
-    // A second instance forwards a path while restore is still pending; it opens immediately.
-    expect(dispatcher.dispatch('/forwarded')).toBe(true);
-    expect(opener).toHaveBeenCalledWith('/forwarded', owner);
-
-    // Restore later resolves with the stale last-trusted project; it must NOT override the forwarded path.
-    releaseRestore('/stale-recent');
-    await flushMicrotasks();
-
-    expect(opener).toHaveBeenCalledTimes(1);
-    expect(opener).not.toHaveBeenCalledWith('/stale-recent', owner);
-  });
-
-  it('reports a launch-time argv error during initial restore', () => {
+  it('reports a launch-time argv error during initial launch', () => {
     const { dispatcher, reportLaunchError } = makeDispatcher(() => true);
     dispatcher.register({ id: 1 });
     dispatcher.setOpener(async () => undefined);
 
-    dispatcher.runInitialRestore({
-      restoreLastTrustedProject: async () => null,
-      consumeLaunchError: () => new Error('Invalid project path'),
-    });
+    dispatcher.runInitialLaunch(() => new Error('Invalid project path'));
 
     expect(reportLaunchError).toHaveBeenCalledWith(expect.objectContaining({ message: 'Invalid project path' }));
   });
 
-  it('only initial windows own restore: pending is consumed once and a forwarded path still routes after', () => {
-    // Ownership is enforced by the factory only calling runInitialRestore for
-    // initial windows. Here we verify the dispatcher consumes pending exactly
-    // once during restore, and a later second-instance dispatch still routes.
+  it('a late forwarded path still routes after initial launch', () => {
     const { dispatcher, opener, bindOpener } = makeDispatcher(() => true);
     const owner = { id: 1 };
     dispatcher.register(owner);
     dispatcher.markRendererReady();
     bindOpener();
 
-    dispatcher.runInitialRestore({ restoreLastTrustedProject: async () => null, consumeLaunchError: () => null });
+    dispatcher.runInitialLaunch(() => null);
     expect(dispatcher.getPendingProjectPath()).toBeNull();
 
     opener.mockClear();

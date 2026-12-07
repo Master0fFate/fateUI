@@ -41,7 +41,7 @@ import { ConnectionProfileStore } from './connections/ConnectionProfileStore';
 import { ConnectionProfileEditor } from './connections/ConnectionProfileEditor';
 import { ConnectionSelectionStore } from './connections/ConnectionSelectionStore';
 import { DesktopConnectionRouter } from './connections/DesktopConnectionRouter';
-import { TargetProjectService } from './connections/TargetProjectService';
+import { ProjectService } from './projects/ProjectService';
 import { RemoteOutcomeStore } from './connections/RemoteOutcomeStore';
 import type { PendingRemoteOutcome } from './connections/RemoteCoreClient';
 import type { ConnectionSelection } from '../shared/contracts/connections';
@@ -178,7 +178,7 @@ let connections: DesktopConnectionRouter | null = null;
 let remoteOutcomes: RemoteOutcomeStore | null = null;
 let monitorWatches: DesktopMonitorWatches | null = null;
 let monitorShutdown: Promise<void> | null = null;
-const projects = new TargetProjectService(() => connections?.isLocal !== false);
+const projects = new ProjectService();
 const files = new FilesystemService(undefined, new DesktopFileActions());
 const git = new GitService(files, undefined, undefined, hostCheckoutOwnership());
 const updateInstaller = createProductionUpdateInstaller({
@@ -252,7 +252,6 @@ const dispatcher = new LaunchDispatcher<BrowserWindow>({
       logs.write('warn', 'browser', `Browser shutdown failed: ${error instanceof Error ? error.message : String(error)}`);
     });
   },
-  onRestoreError: (error) => logs.write('warn', 'launcher', `The last project could not be restored: ${error instanceof Error ? error.message : String(error)}`),
 });
 dispatcher.setPendingProjectPath(initialProjectPath);
 
@@ -496,7 +495,7 @@ app.whenReady().then(async () => {
   runtime = core.runtime.asRouter();
   terminal = new TerminalService(files, runtime, settings, logs);
   windows = createAppWindowFactory({
-    logs, windowState, terminal, projects, dispatcher, reportLaunchError, consumeLaunchError, rendererPolicy,
+    logs, windowState, terminal, dispatcher, reportLaunchError, consumeLaunchError, rendererPolicy,
     canCloseToTray: () => !hostStopping && !startupFailed && canParkOnDesktopTray(desktopTray),
     preloadPath: path.join(currentDirectory, '../preload/index.cjs'), rendererPath,
     ...(process.env.PI_DESKTOP_SMOKE === '1' ? { installSmoke: wireSmoke } : {}),

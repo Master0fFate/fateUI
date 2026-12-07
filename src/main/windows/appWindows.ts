@@ -1,6 +1,5 @@
 import { app, BrowserWindow, dialog, Menu, screen, shell } from 'electron';
 import { AppLogService } from '../logging/AppLogService';
-import { ProjectService } from '../projects/ProjectService';
 import { secureWebPreferences } from '../security/windowOptions';
 import { createTrustedRendererPolicy, isExternalHttpsUrl, isTrustedRendererUrl } from '../security/trustedRenderer';
 import { TerminalService } from '../terminal/TerminalService';
@@ -14,7 +13,6 @@ export interface AppWindowFactoryDeps {
   logs: AppLogService;
   windowState: WindowStateService;
   terminal: TerminalService;
-  projects: ProjectService;
   dispatcher: LaunchDispatcher<BrowserWindow>;
   reportLaunchError: (error: unknown) => void;
   canCloseToTray: () => boolean;
@@ -183,13 +181,7 @@ export function createAppWindowFactory(deps: AppWindowFactoryDeps): AppWindowFac
     window.webContents.once('did-finish-load', () => {
       loaded = true;
       if (shown) readyWindows.add(window);
-      // Only the first window owns launch-time restore. Extra windows simply
-      // hydrate from the shared runtime like any reconnecting renderer.
-      if (!options.initial) return;
-      deps.dispatcher.runInitialRestore({
-        restoreLastTrustedProject: () => deps.projects.lastTrustedProjectPath(),
-        consumeLaunchError: deps.consumeLaunchError,
-      });
+      if (options.initial) deps.dispatcher.runInitialLaunch(deps.consumeLaunchError);
     });
 
     if (options.initial && deps.installSmoke) deps.installSmoke(window);

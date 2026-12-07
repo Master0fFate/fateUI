@@ -1,7 +1,7 @@
 import type { BrowserWindow } from 'electron';
 import type { ProjectState } from '../../shared/contracts/ipc';
 import { desktopFateDataRoot } from '../../core/FatePaths';
-import { ProjectTrustService, type ProjectActivation } from '../../core/projects/ProjectTrustService';
+import { canonicalizeProjectPath, ProjectTrustService, type ProjectActivation } from '../../core/projects/ProjectTrustService';
 import { PiDesktopError } from '../pi/errors';
 import { DesktopProjectAdapter } from './DesktopProjectAdapter';
 
@@ -21,6 +21,11 @@ export class ProjectService extends ProjectTrustService {
   async prepareSelect(owner?: BrowserWindow): Promise<ProjectActivation | null> {
     const selected = await this.desktop.selectProject(await this.lastProjectPath(), owner);
     return selected ? this.prepareOpenPath(selected, owner) : null;
+  }
+
+  async pickHomeFolder(owner?: BrowserWindow): Promise<string | null> {
+    const selected = await this.desktop.selectProject(await this.lastProjectPath(), owner);
+    return selected ? canonicalizeProjectPath(selected) : null;
   }
 
   async openPath(projectPath: string, owner?: BrowserWindow): Promise<ProjectState | null> {
