@@ -48,7 +48,7 @@ import { useLearningStore } from '../features/learning/learningStore';
 const LearningPanel = lazy(() => import('../features/learning/LearningPanel').then((module) => ({ default: module.LearningPanel })));
 const SettingsDialog = lazy(() => import('../features/settings/SettingsDialog').then((module) => ({ default: module.SettingsDialog })));
 import { AppShell } from './AppShell';
-import { useDesktopHomeStore } from '../platform/desktopHome';
+import { toggleWorkspaceInspector, useDesktopHomeStore } from '../platform/desktopHome';
 
 function BrowserInitializer() {
   const projectPath = useRuntimeStore((state) => state.runtime.project?.path ?? null);
@@ -591,7 +591,7 @@ function DesktopInitializer() {
         void getFateApi().abort().catch((error: unknown) => failed('Could not stop generation', error, 'The active response could not be stopped.'));
       }
       else if (command === 'toggle-sidebar') ui.toggleSidebar();
-      else if (command === 'toggle-inspector') ui.toggleInspector();
+      else if (command === 'toggle-inspector') toggleWorkspaceInspector(home);
       else if (command === 'open-settings') ui.setSettingsOpen(true);
       else if (command === 'open-terminal') {
         if (!hasCapability('manualTerminal')) { unavailable('Terminal unavailable', unavailableExplanation.manualTerminal); return; }

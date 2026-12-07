@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createStore } from 'zustand/vanilla';
 import type { RegisteredWorkspace } from '../stores/runtimeStore';
+import { useUiStore } from '../stores/uiStore';
 
 import type { ExecutionHomeApi, HomeChatChoices } from '../../shared/contracts/executionHome';
 
@@ -62,6 +63,13 @@ export function DesktopHomeProvider({ children }: { children: ReactNode }) {
 }
 
 export function useDesktopHomeStore() { return useContext(DesktopHomeContext); }
+
+export function toggleWorkspaceInspector(home: ReturnType<typeof useDesktopHomeStore>) {
+  const ui = useUiStore.getState();
+  if (home?.getState().view !== 'home') return ui.toggleInspector();
+  ui.openInspectorTab(ui.inspectorTab);
+  home.getState().openSession();
+}
 
 const noSubscription = () => () => undefined;
 const sessionView = () => 'session' as const;

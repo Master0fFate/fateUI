@@ -1,6 +1,6 @@
 import { getFateApi, getFateApiOptional, getDesktopApi, getDesktopApiOptional } from '../../platform/api';
 import * as Dialog from '@radix-ui/react-dialog';
-import { useDesktopHomeStore, useDesktopHomeView } from '../../platform/desktopHome';
+import { toggleWorkspaceInspector, useDesktopHomeStore, useDesktopHomeView } from '../../platform/desktopHome';
 import {
   Bot,
   Brain,
@@ -49,7 +49,6 @@ export function CommandPalette() {
   const disabledModels = useUiStore((state) => state.disabledModels);
   const actions = useUiStore(useShallow((ui) => ({
     toggleSidebar: ui.toggleSidebar,
-    toggleInspector: ui.toggleInspector,
     toggleTerminal: ui.toggleTerminal,
     setSettingsOpen: ui.setSettingsOpen,
     setSidebarCollapsed: ui.setSidebarCollapsed,
@@ -125,7 +124,7 @@ export function CommandPalette() {
       { id: 'focus-composer', label: 'Focus composer', icon: Search, disabled: Boolean(focusReason), ...(focusReason ? { disabledReason: focusReason } : {}), run: () => { pendingFocus.current = document.querySelector<HTMLTextAreaElement>('#pi-composer'); } },
       { id: 'stop', label: 'Stop generation', hint: 'Esc', icon: Square, disabled: !runtime.streaming, ...(!runtime.streaming ? { disabledReason: 'Nothing is currently generating.' } : {}), run: () => { if (Boolean(getFateApiOptional())) void getFateApi().abort().catch((error: unknown) => actions.showToast({ kind: 'error', title: 'Stop generation failed', message: commandErrorMessage(error) })); } },
       { id: 'sidebar', label: 'Toggle sidebar', hint: 'Ctrl/⌘ B', icon: PanelLeft, run: actions.toggleSidebar },
-      { id: 'inspector', label: 'Toggle inspector', icon: PanelRight, run: actions.toggleInspector },
+      { id: 'inspector', label: 'Toggle inspector', icon: PanelRight, run: () => toggleWorkspaceInspector(home) },
       { id: 'terminal', label: 'Toggle manual terminal', hint: 'Ctrl/⌘ `', icon: TerminalSquare, disabled: Boolean(terminalReason), ...(terminalReason ? { disabledReason: terminalReason } : {}), run: actions.toggleTerminal },
       { id: 'settings', label: 'Open settings', hint: 'Ctrl/⌘ ,', icon: Settings, run: () => actions.setSettingsOpen(true) },
       {
