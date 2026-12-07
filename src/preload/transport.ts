@@ -3,9 +3,11 @@ import { z } from 'zod';
 import { ipcChannels } from '../shared/contracts/ipc';
 import { browserActionMessage } from '../shared/browserActionError';
 import type { wordReviewChannels } from '../shared/contracts/wordReview';
+import type { executionHomeChannels } from '../shared/contracts/executionHome';
 
 type Channel = typeof ipcChannels[keyof typeof ipcChannels];
-type InvokeChannel = Channel | typeof wordReviewChannels[keyof typeof wordReviewChannels];
+type InvokeChannel = Channel | typeof wordReviewChannels[keyof typeof wordReviewChannels]
+  | typeof executionHomeChannels[keyof typeof executionHomeChannels];
 
 export const ignoreResult = z.unknown().transform(() => undefined);
 export const discardResult = <S extends z.ZodTypeAny>(schema: S) => schema.transform(() => undefined);

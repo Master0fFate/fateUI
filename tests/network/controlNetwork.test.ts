@@ -87,7 +87,7 @@ describe('T36 control through the authenticated command route', () => {
       if (!list.ok || list.method !== 'workspace.list') throw new Error('Expected authenticated workspace metadata.');
       const workspaceScope = list.result.workspaces[0];
       if (!workspaceScope) throw new Error('No registered workspace.');
-      expect(workspaceScope.label).toBe('Workspace 1');
+      expect(workspaceScope.label).toBe(path.basename(f.workspace));
       expect(JSON.stringify(list)).not.toContain(f.workspace);
       const scoped = (method: string, input: object = {}) => ({ protocol: 1, method, input,
         workspaceId: workspaceScope.workspaceId, workspaceGeneration: workspaceScope.workspaceGeneration,

@@ -98,7 +98,10 @@ export async function runHostCommand(command: HostCommand): Promise<void> {
     if (portText && Number(portText) !== profile.config.port) throw new Error('The selected port does not match the host profile.');
     const origin = option(command, 'tailscale-serve-origin');
     const servePort = option(command, 'tailscale-serve-port');
-    const input = origin === undefined ? profile.input : { ...profile.input, tailscaleServe: { origin, port: Number(servePort) } };
+    const defaultSessionPermission = option(command, 'default-session-permission');
+    const input = { ...profile.input,
+      ...(origin === undefined ? {} : { tailscaleServe: { origin, port: Number(servePort) } }),
+      ...(defaultSessionPermission === undefined ? {} : { defaultSessionPermission }) };
     await runForegroundHost(() => command.mode === 'web' ? startProductionWebNodeServer(input) : startAuthenticatedNodeServer(input),
       process, (text) => { process.stderr.write(text); }, (server) => {
         const url = `http://127.0.0.1:${server.http.port}/`;

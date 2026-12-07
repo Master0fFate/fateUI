@@ -4,6 +4,7 @@ import type { PermissionLevel } from '../../shared/contracts/ipc';
 export interface PermissionHostPolicy {
   mode?: 'local' | 'network';
   maximumLevel?: PermissionLevel;
+  newSessionDefault?: 'read-only' | 'edit';
 }
 
 export type PermissionStoreState =

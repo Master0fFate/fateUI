@@ -17,7 +17,7 @@ const fail = (): never => { throw new CliUsageError(); };
 const flags: Record<CliMode | 'desktop' | 'connect', readonly string[]> = {
   desktop: ['project', 'new-instance'], connect: [], init: ['profile', 'workspace', 'trust-workspace', 'port',
     'state-persistence', 'max-permission', 'manual-terminal', 'accept-unsandboxed-shell'],
-  serve: ['profile', 'tailscale-serve-origin', 'tailscale-serve-port'],
+  serve: ['profile', 'tailscale-serve-origin', 'tailscale-serve-port', 'default-session-permission'],
   web: ['profile', 'workspace', 'port', 'trust-workspace', 'tailscale-serve-origin', 'tailscale-serve-port'], doctor: ['profile'],
   provider: ['profile', 'provider-id', 'method'], 'auth-code': ['profile', 'out-file'],
   'access-key': ['profile', 'workspace', 'out-file', 'client-id'],
@@ -84,6 +84,7 @@ export function parseCliArgs(argv: readonly string[], entry: 'desktop' | 'server
   const serveOrigin = options['tailscale-serve-origin'];
   if (Boolean(serveOrigin) !== Boolean(options['tailscale-serve-port'])
     || serveOrigin && !tailscaleServeOriginSchema.safeParse(serveOrigin).success) fail();
+  if (options['default-session-permission'] && !['read-only', 'edit'].includes(String(options['default-session-permission']))) fail();
   if (mode === 'tls' && (verb === 'provision' ? !options.port : Boolean(options.port))) fail();
   if (mode === 'init') {
     if (options['state-persistence'] && !['legacy-json', 'native-durable'].includes(String(options['state-persistence']))) fail();

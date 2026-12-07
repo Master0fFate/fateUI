@@ -1051,7 +1051,9 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
         if (!activation?.project.trusted) return result('not-started', 'The folder must be trusted before starting a chat.');
         if (activation.project.path !== request.projectPath) return result('not-started', 'The folder changed. Choose it again.');
         await branchIsCurrent();
-        const state = await activatePreparedProject(activation, activationServices, 'changing projects');
+        const previous = runtime.getState(false);
+        const state = previous.project?.path === request.projectPath && previous.project.trusted && !previous.project.agentId
+          ? previous : await activatePreparedProject(activation, activationServices, 'changing projects');
         if (state.project?.path !== request.projectPath || !state.project.trusted || state.project.agentId) {
           return result('not-started', 'The selected folder is no longer available for a new chat.');
         }
@@ -1060,7 +1062,11 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
         const adapter = coreAdapter(event, core ?? monitorCore);
         const created = await adapter.scoped(({ handle: workspace, authorize, command }) => {
           if (workspace.root !== request.projectPath || !targetIsCurrent()) throw new Error('Project selection changed.');
-          return createScopedSessionHandlers(workspace, authorize).newSession(command, {});
+          return workspace.admission.run(command, authorize, async () => {
+            await branchIsCurrent();
+            workspace.admission.assertCurrent(command, authorize);
+            return workspace.runtime.newHomeSession();
+          }, true);
         });
         if (created.status === 'error' || !created.sessionId || created.sessionId === state.sessionId
           || created.project?.path !== request.projectPath || !created.project.trusted) {
@@ -1073,8 +1079,12 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
           if (workspace.root !== request.projectPath || command.expectedSessionId !== sessionId || !targetIsCurrent()) {
             throw new Error('The new chat selection changed before sending.');
           }
-          promptInvoked = true;
-          return createScopedRuntimeHandlers(workspace, authorize).prompt(command, { text: request.text });
+          return workspace.admission.run(command, authorize, () => workspace.runtime.prompt({ text: request.text, behavior: 'prompt' },
+            false, false, undefined, () => {
+              workspace.admission.assertCurrent(command, authorize);
+              projects.assertTrustedProject(request.projectPath);
+              promptInvoked = true;
+            }, undefined, undefined, branchIsCurrent));
         });
         return accepted.accepted ? result('accepted', undefined, sessionId)
           : result('not-started', 'The host did not accept the prompt. The draft was kept.', sessionId);

@@ -6,7 +6,7 @@ import { goalMaxCreateInputSchema, goalMaxControlInputSchema, goalMaxUpdateInput
 import { taskCreateInputSchema, taskUpdateInputSchema, taskReorderInputSchema, taskDeleteInputSchema } from '../contracts/tasks';
 import { agentTeamControlInputSchema, agentTeamNodeStatusSchema, workspaceReviewSchema } from '../contracts/multiAgent';
 import { uuidSchema, mutationRequestIdSchema } from './requestIds';
-import { textAttachmentInputSchema, textAttachmentIdSchema, textAttachmentReceiptSchema } from './attachments';
+import { expectedExecutionBranchSchema, textAttachmentInputSchema, textAttachmentIdSchema, textAttachmentReceiptSchema } from './attachments';
 import { historyPageSchema, SNAPSHOT_PAGE_BYTES } from './snapshots';
 
 const revision = z.number().int().nonnegative().safe();
@@ -100,7 +100,7 @@ export const hostMethodCatalog = {
   'workspace.monitorDetail': read('workspace.monitorDetail', z.object({ id: z.string().regex(/^[a-f0-9]{32}$/u) }).strict(), monitorDetailSchema, 'workspace.monitor', 16 * 1024),
   'text.upload': read('text.upload', textAttachmentInputSchema, textAttachmentReceiptSchema, 'text.context', 2048),
   'text.cancel': read('text.cancel', z.object({ attachmentId: textAttachmentIdSchema }).strict(), z.object({ canceled: z.literal(true) }).strict(), 'text.context', 2048),
-  'session.create': mutation('session.create', emptyInputSchema, 'session.select'),
+  'session.create': mutation('session.create', z.object({ expectedBranch: expectedExecutionBranchSchema.optional() }).strict(), 'session.select'),
   'runtime.setModel': mutation('runtime.setModel', z.object({ provider: z.string().min(1).max(200), id: z.string().min(1).max(500) }).strict(), 'runtime.configure'),
   'runtime.setThinking': mutation('runtime.setThinking', z.object({ level: thinkingLevelSchema }).strict(), 'runtime.configure'),
   'runtime.queue': mutation('runtime.queue', queueMutationInputSchema, 'queue.control'),

@@ -2567,10 +2567,11 @@ export class PiRuntimeService {
   }
 
   async prompt(input: PromptInput, skipCommandExpansion = false, preparedPrompt = false, replayedMessage?: QueuedMessageRecord,
-    assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent): Promise<PromptAcceptance> {
+    assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent,
+    verifyCheckout?: () => Promise<void>): Promise<PromptAcceptance> {
     const sessionId = this.selectedSessionId;
     const release = sessionId ? this.holdMonitorPrompt(sessionId) : undefined;
-    try { return await this.promptSelected(input, skipCommandExpansion, preparedPrompt, replayedMessage, assertAdmission, localGoogleIntent, localChatWatch); }
+    try { return await this.promptSelected(input, skipCommandExpansion, preparedPrompt, replayedMessage, assertAdmission, localGoogleIntent, localChatWatch, verifyCheckout); }
     finally { release?.(); }
   }
 
@@ -2584,7 +2585,8 @@ export class PiRuntimeService {
   }
 
   private async promptSelected(input: PromptInput, skipCommandExpansion: boolean, preparedPrompt: boolean, replayedMessage: QueuedMessageRecord | undefined,
-    assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent): Promise<PromptAcceptance> {
+    assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent,
+    verifyCheckout?: () => Promise<void>): Promise<PromptAcceptance> {
     if (this.hostStopping) throw new Error('The core is shutting down; prompts are closed.');
     const direct = !skipCommandExpansion && !preparedPrompt && !replayedMessage;
     const googleCommand = direct && this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server'
@@ -2599,6 +2601,7 @@ export class PiRuntimeService {
       const sessionId = this.selectedSessionId;
       const initialization = this.initialization;
       const selectionGeneration = this.coldSelectionGeneration;
+      if (verifyCheckout) await verifyCheckout();
       assertAdmission?.();
       await this.materializeColdSession();
       if (initialization !== this.initialization || selectionGeneration !== this.coldSelectionGeneration || sessionId !== this.selectedSessionId) throw this.replacementSuperseded();
@@ -2625,13 +2628,14 @@ export class PiRuntimeService {
         if (input.images?.length || input.browserAnnotations?.length || input.sessionReferences?.length || input.learning?.pins.length) {
           throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Send /compact without attachments.', retryable: true });
         }
+        if (verifyCheckout) await verifyCheckout();
         this.assertPermissionAdmission(this.selectedSlot!);
         assertAdmission?.();
         return this.startCompactCommand(compact.instructions);
       }
     }
     return this.promptSlot(this.selectedSlot!, input, skipCommandExpansion, preparedPrompt, replayedMessage, {
-      ...(assertAdmission ? { assertAdmission } : {}), hyp3rc0d3,
+      ...(assertAdmission ? { assertAdmission } : {}), ...(verifyCheckout ? { verifyCheckout } : {}), hyp3rc0d3,
       ...(direct && !assertAdmission && input.behavior === 'prompt' && this.selectedSessionId === sessionId
         && selectionGeneration === this.coldSelectionGeneration && initialization === this.initialization && foregroundRevision !== null
         ? { googleInteractiveSelection: selectionGeneration, foregroundRevision } : {}),
@@ -2695,7 +2699,7 @@ export class PiRuntimeService {
   }
 
   private async promptSlot(slot: RuntimeSlot, input: PromptInput, skipCommandExpansion: boolean, preparedPrompt: boolean, replayedMessage: QueuedMessageRecord | undefined,
-    options: { assertAdmission?: () => void; pinned?: boolean; hyp3rc0d3?: ReturnType<typeof prepareHyp3rc0d3Session> | null;
+    options: { assertAdmission?: () => void; verifyCheckout?: () => Promise<void>; pinned?: boolean; hyp3rc0d3?: ReturnType<typeof prepareHyp3rc0d3Session> | null;
       chatWatch?: LocalChatIntent; googleInteractiveSelection?: number; foregroundRevision?: string;
       googleWorkflow?: GoogleWorkflowAuthorization; googleGoalId?: string; localGoogleWorkflow?: GoogleWorkflowAuthorization; localGoogleIntent?: () => boolean }): Promise<PromptAcceptance> {
     if (this.hostStopping) throw new Error('The core is shutting down; prompts are closed.');
@@ -2793,6 +2797,7 @@ export class PiRuntimeService {
     // message into Fate's bounded queue and replay it after compaction ends so
     // the composer never loses a draft or reports a false send failure.
     if (session.isCompacting) {
+      if (options.verifyCheckout) throw this.activeOperationError('starting this chat');
       options.assertAdmission?.();
       if (slot.heldCompactionMessages.length + slot.queuedMessages.length + slot.recoveredMessages.length >= MAX_QUEUED_MESSAGES) {
         throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The message queue is full. Cancel or wait for a queued message before adding another.', retryable: true });
@@ -2979,6 +2984,10 @@ export class PiRuntimeService {
       }
     }
     try {
+      if (options.verifyCheckout) {
+        await options.verifyCheckout();
+        if (!ownsSlot() || !targeted()) throw this.replacementSuperseded();
+      }
       assertPromptResources();
       this.assertPermissionAdmission(slot);
       // Saved Agent preparation above can await disk after its outer gate.
@@ -4137,6 +4146,16 @@ export class PiRuntimeService {
     return this.createSession(defaults);
   }
 
+  newHomeSession(): Promise<RuntimeState> {
+    if (this.hostStopping) return Promise.reject(new Error('The core is shutting down; session admission is closed.'));
+    if (this.coldSession) return this.createSessionFromCold(this.coldSession, undefined, false);
+    return this.runReplacement(async () => {
+      const created = await this.createAdditionalSlot(true);
+      try { await this.selectRuntimeSlot(created); }
+      catch (error) { await this.disposeSlot(created, true).catch(() => undefined); throw error; }
+    }, false);
+  }
+
   private createSession(defaults?: SessionDefaults): Promise<RuntimeState> {
     if (this.hostStopping) return Promise.reject(new Error('The core is shutting down; session admission is closed.'));
     const cold = this.coldSession;
@@ -4183,7 +4202,7 @@ export class PiRuntimeService {
     }, false);
   }
 
-  private createSessionFromCold(source: ColdSessionState, defaults?: SessionDefaults): Promise<RuntimeState> {
+  private createSessionFromCold(source: ColdSessionState, defaults?: SessionDefaults, inheritChoices = true): Promise<RuntimeState> {
     const projectPath = this.project?.path;
     if (!projectPath) return Promise.reject(new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Open a project before creating a session.', retryable: true }));
     const selectionGeneration = ++this.coldSelectionGeneration;
@@ -4194,18 +4213,20 @@ export class PiRuntimeService {
     };
     return this.runColdSessionOperation(async () => {
       if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath || this.coldSession !== source) throw this.replacementSuperseded();
-      const created = await this.createAdditionalSlot(!source.snapshot.entries.some((entry) => entry.type === 'custom' && entry.customType === SAVED_AGENT_SESSION_TYPE));
+      const created = await this.createAdditionalSlot(!inheritChoices || !source.snapshot.entries.some((entry) => entry.type === 'custom' && entry.customType === SAVED_AGENT_SESSION_TYPE));
       if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath || this.coldSession !== source) {
         await this.disposeSlot(created, true).catch(() => undefined);
         throw this.replacementSuperseded();
       }
       try {
-        await this.applySessionDefaults(created.runtime.session, nextDefaults, created);
+        if (inheritChoices) await this.applySessionDefaults(created.runtime.session, nextDefaults, created);
         if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath || this.coldSession !== source) throw this.replacementSuperseded();
         this.clearColdSession(created.runtime.session.sessionId);
         await this.selectRuntimeSlot(created);
-        this.coldPendingModels.delete(source.snapshot.summary.id);
-        this.coldPendingThinkingLevels.delete(source.snapshot.summary.id);
+        if (inheritChoices) {
+          this.coldPendingModels.delete(source.snapshot.summary.id);
+          this.coldPendingThinkingLevels.delete(source.snapshot.summary.id);
+        }
       } catch (error) {
         await this.disposeSlot(created, true).catch(() => undefined);
         throw error;
@@ -7703,9 +7724,11 @@ export class PiRuntimeService {
 
   private async pinFreshSessionPermission(session: AgentSession, isCurrent: () => boolean): Promise<void> {
     const project = this.project;
-    if (!project?.trusted || !this.defaultSessionPermissionSource || this.permissionHost.mode === 'network'
-      || this.paths?.profileKind === 'server' || getAgentSessionPreset(session)) return;
-    const level = this.resolveHealthyPermission(undefined, this.defaultSessionPermissionSource());
+    if (!project?.trusted || getAgentSessionPreset(session)) return;
+    const requested = this.permissionHost.mode === 'network' ? this.permissionHost.newSessionDefault
+      : this.paths?.profileKind !== 'server' ? this.defaultSessionPermissionSource?.() : undefined;
+    if (requested === undefined) return;
+    const level = this.resolveHealthyPermission(undefined, requested);
     const saved = await this.permissionForFreshSession(project.path, session.sessionId, isCurrent);
     if (saved !== undefined || level === 'read-only') return;
     const alreadySaved = Symbol('already saved');

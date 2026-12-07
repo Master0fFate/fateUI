@@ -58,7 +58,8 @@ export async function startNodeServerWithFactory(
       // supply a live credential-to-workspace resolver; request JSON never can.
       workspaceMembership,
       browserIntegration: null,
-      permissionHost: { mode: 'network', maximumLevel: config.maxPermission },
+      permissionHost: { mode: 'network', maximumLevel: config.maxPermission,
+        ...(config.defaultSessionPermission === undefined ? {} : { newSessionDefault: config.defaultSessionPermission }) },
     });
     if (!core.workspaces) throw new Error('The host workspace registry was not created.');
     // The profile lock is still held while validating both durable stores.

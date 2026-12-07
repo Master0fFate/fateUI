@@ -52,7 +52,10 @@ export const projectFileReferenceSchema = z.string().min(1).max(4096).refine((va
   && !value.startsWith('/') && !value.includes(':') && !/[\u0000-\u001f\u007f]/u.test(value)
   && value.split('/').every((part) => part !== '' && part !== '.' && part !== '..')).refine(isStrictUnicode).refine(isSupportedProjectTextReference);
 const unique = (values: readonly string[]) => new Set(values).size === values.length;
+export const expectedExecutionBranchSchema = z.string().min(1).max(1_000).refine(isStrictUnicode)
+  .refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value));
 export const networkPromptInputSchema = z.object({
+  expectedBranch: expectedExecutionBranchSchema.optional(),
   text: z.string().trim().min(1).max(200_000).refine(isStrictUnicode),
   attachments: z.array(textAttachmentIdSchema).max(TEXT_ATTACHMENT_COUNT).refine(unique).optional(),
   projectFiles: z.array(projectFileReferenceSchema).max(TEXT_ATTACHMENT_COUNT).refine(unique).optional(),

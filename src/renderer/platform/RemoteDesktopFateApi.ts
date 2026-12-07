@@ -234,7 +234,9 @@ export class RemoteDesktopFateApi implements NetworkWorkspaceApi {
     if (receipt.operation !== operation.method) throw new UnconfirmedCommand(outcome.requestId, outcome.response);
     return receipt;
   }
-  createSession(workspace: WebWorkspace) { return this.operation(workspace, { method: 'session.create', input: {} }); }
+  createSession(workspace: WebWorkspace, expectedBranch?: string) {
+    return this.operation(workspace, { method: 'session.create', input: expectedBranch === undefined ? {} : { expectedBranch } });
+  }
   setModel(workspace: WebWorkspace, provider: string, id: string) { return this.operation(workspace, { method: 'runtime.setModel', input: { provider, id } }); }
   setThinking(workspace: WebWorkspace, level: InputOf<'runtime.setThinking'>['level']) { return this.operation(workspace, { method: 'runtime.setThinking', input: { level } }); }
   mutateQueue(workspace: WebWorkspace, input: InputOf<'runtime.queue'>) { return this.operation(workspace, { method: 'runtime.queue', input }); }

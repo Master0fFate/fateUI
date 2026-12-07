@@ -164,20 +164,21 @@ function execute(root: string, args: string[], maxBuffer = MAX_GIT_OUTPUT, addit
 export { execute as executeGitInWorktree, executeWithoutWorkTree as executeGitAtPath };
 
 export async function readExecutionBranch(root: string): Promise<string | null> {
-  try { await validateSelectedRoot(root); }
-  catch (error) {
-    if (error instanceof Error && (error.message.includes('not a git repository')
-      || error.message.startsWith('The selected project is not the Git worktree root.'))) return null;
+  const inspect = (args: string[]) => executeWithoutWorkTree(root, [...SAFE_GIT_CONFIG, '--no-replace-objects', ...args], 1_024);
+  try {
+    if ((await inspect(['rev-parse', '--is-inside-work-tree'])).toString('utf8').trim() !== 'true') return null;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('not a git repository')) return null;
     throw error;
   }
   try {
-    const ref = (await execute(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 1_024)).toString('utf8').trimEnd();
+    const ref = (await inspect(['symbolic-ref', '--quiet', '--short', 'HEAD'])).toString('utf8').trimEnd();
     if (!ref || /[\p{Cc}\p{Cf}]/u.test(ref)) throw new Error('Git branch context is unavailable.');
     return ref;
   } catch (error) {
     if ((error as ExecFailure).code !== 1) throw error;
-    const head = await readGitReviewHead(root);
-    if (!head) throw new Error('Git checkout context is unavailable.');
+    const head = (await inspect(['rev-parse', '--verify', 'HEAD^{commit}'])).toString('utf8').trim();
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(head)) throw new Error('Git checkout context is unavailable.');
     return `detached @ ${head}`;
   }
 }

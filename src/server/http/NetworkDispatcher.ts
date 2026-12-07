@@ -29,6 +29,7 @@ import { utf8Bytes } from '../../shared/protocol/envelopes';
 import { WorkspaceSnapshotService } from '../../core/views/WorkspaceSnapshotService';
 import { HistoryPageService } from '../../core/views/HistoryPageService';
 import { PiSessionRepository } from '../../main/pi/PiSessionRepository';
+import { readExecutionBranch } from '../../main/git/GitService';
 import { parseCompactCommand } from '../../main/pi/PiInlineCommands';
 import { type SnapshotPage, type SnapshotScope, type HistoryPage } from '../../shared/protocol/snapshots';
 import { monitorDashboardSchema, monitorReadInputSchema, type MonitorItem } from '../../shared/contracts/monitorDashboard';
@@ -293,6 +294,13 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
     if (!state.sessionId) throw new ProtocolFault('OUTCOME_UNKNOWN');
     return { sessionId: state.sessionId, viewRevision: state.eventCursor ?? 0 };
   };
+  const assertExecutionBranch = async (handle: WorkspaceHandle, expected: string | undefined) => {
+    if (expected === undefined) return;
+    await handle.files.assertBoundRootIdentity();
+    const branch = await readExecutionBranch(handle.root);
+    await handle.files.assertBoundRootIdentity();
+    if (branch !== expected) throw new ProtocolFault('STALE_WORKSPACE');
+  };
   const rootTeam = (handle: WorkspaceHandle, sessionId: string, teamId: string) => {
     const team = handle.runtime.getState(false).agentTeams?.find((entry) => entry.id === teamId);
     if (!team || team.rootSessionId !== sessionId || team.projectPath !== handle.root) throw new ProtocolFault('FORBIDDEN');
@@ -347,7 +355,8 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
       if (!origin) return [];
       const handle = current(context.identity, origin.workspaceId);
       if (!handle) return [];
-      return [{ workspaceId: handle.id, workspaceGeneration: handle.generation, label: `Workspace ${index + 1}` }];
+      const name = path.basename(root).replace(/[\\/:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').trim().slice(0, 128);
+      return [{ workspaceId: handle.id, workspaceGeneration: handle.generation, label: name || `Workspace ${index + 1}` }];
     }) }),
     'session.history': async (input, context) => {
       const scope = { ...readScope(context), selectionRevision: context.workspace.selectionRevision };
@@ -575,8 +584,18 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
       readScope(context);
       return { canceled: true as const };
     },
-    'session.create': (_input, context) => applyOperation(context, ({ handle, command, authorize }) =>
-      createScopedSessionHandlers(handle, authorize).newSession(command, {}), true),
+    'session.create': (input, context) => applyOperation(context, async ({ handle, command, authorize }) => {
+      const created = input.expectedBranch === undefined ? await createScopedSessionHandlers(handle, authorize).newSession(command, {})
+        : await handle.admission.run(command, authorize, async () => {
+          try { await assertExecutionBranch(handle, input.expectedBranch); }
+          catch { throw new JournalRejected('STALE_WORKSPACE'); }
+          handle.admission.assertCurrent(command, authorize);
+          return handle.runtime.newHomeSession();
+        }, true);
+      if (created.status === 'error' || !created.sessionId || created.sessionId === command.expectedSessionId) {
+        throw new ProtocolFault('OUTCOME_UNKNOWN');
+      }
+    }, true),
     'runtime.setModel': (input, context) => applyOperation(context, ({ handle, command, authorize }) => {
       const models = handle.runtime.getState(false).models;
       if (!models.some((model) => model.provider === input.provider && model.id === input.id)) throw new ProtocolFault('INVALID_REQUEST');
@@ -714,6 +733,7 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
         }
         const owner = attachmentScopeSchema.parse((({ projectPath: _root, ...scope }) => scope)(readScope(context)));
         const admit = async (uploaded: readonly string[], assertAttachmentCurrent: () => void) => {
+          await assertExecutionBranch(handle, parsed.expectedBranch);
           handle.admission.assertCurrent(command, authorize); readScope(context); assertAttachmentCurrent();
           const contexts = [...uploaded.map((text, index) => ({ name: `Uploaded text ${index + 1}`, text })),
             ...projectTexts.map((text, index) => ({ name: `Project file: ${paths[index]!}`, text }))];
@@ -722,9 +742,10 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
             `--- ${item.name} ---\n${item.text}\n--- End text context ---`).join('\n')}` : parsed.text;
           // Non-consuming preparation + combined validation precede any attachment destruction.
           if (text.length > 200_000 || utf8Bytes(text) > 1024 * 1024 || !isStrictUnicode(text)) throw new ProtocolFault('INVALID_REQUEST');
-          runtimeEntered = true;
+          runtimeEntered = parsed.expectedBranch === undefined;
           const result = await handle.runtime.prompt({ text, behavior: 'prompt' }, false, false, undefined,
-            () => { handle.admission.assertCurrent(command, authorize); readScope(context); assertAttachmentCurrent(); });
+            () => { handle.admission.assertCurrent(command, authorize); readScope(context); assertAttachmentCurrent(); runtimeEntered = true; },
+            undefined, undefined, parsed.expectedBranch === undefined ? undefined : () => assertExecutionBranch(handle, parsed.expectedBranch));
           return result;
         };
         // The store transaction preserves every ID on preparation/SDK refusal or exception,

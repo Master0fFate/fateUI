@@ -29,7 +29,9 @@ const serverConfigSchema = z.object({
     .strict().refine((flags) => !flags.terminal || flags.terminalWarningAccepted === true,
       'Enabling the host manual terminal requires terminalWarningAccepted: true.'),
   maxPermission: z.enum(['read-only', 'edit', 'full-access']).default('edit'),
-}).strict();
+  defaultSessionPermission: z.enum(['read-only', 'edit']).optional(),
+}).strict().refine((value) => value.defaultSessionPermission !== 'edit' || value.maxPermission !== 'read-only',
+  'An edit default requires an edit or full-access host ceiling.');
 
 export interface ServerConfig {
   readonly paths: FatePaths;
@@ -42,6 +44,7 @@ export interface ServerConfig {
   readonly browserOrigins: readonly string[];
   readonly flags: Readonly<{ terminal: boolean; terminalWarningAccepted?: true | undefined; browser: false }>;
   readonly maxPermission: PermissionLevel;
+  readonly defaultSessionPermission?: 'read-only' | 'edit';
 }
 
 /** Trusted host-local configuration, never a request body or project file. */
@@ -82,5 +85,6 @@ export async function parseServerConfig(input: unknown): Promise<ServerConfig> {
   return Object.freeze({ paths, ...(parsed.statePersistence === undefined ? {} : { statePersistence: parsed.statePersistence }), workspaces: Object.freeze(workspaces), host: parsed.host, port: parsed.port,
     ...(parsed.tlsPort === undefined ? {} : { tlsPort: parsed.tlsPort }),
     ...(parsed.tailscaleServe === undefined ? {} : { tailscaleServe: Object.freeze(parsed.tailscaleServe) }),
-    browserOrigins: Object.freeze(browserOrigins), flags: Object.freeze(parsed.flags), maxPermission: parsed.maxPermission });
+    browserOrigins: Object.freeze(browserOrigins), flags: Object.freeze(parsed.flags), maxPermission: parsed.maxPermission,
+    ...(parsed.defaultSessionPermission === undefined ? {} : { defaultSessionPermission: parsed.defaultSessionPermission }) });
 }
