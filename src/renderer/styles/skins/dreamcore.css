@@ -173,9 +173,10 @@
 :root[data-skin="dreamcore"] .composer[data-session-drop="true"] .composer-surface { border-color: var(--theme-accent); }
 :root[data-skin="dreamcore"] :is(.composer, .execution-compose) textarea {
   font-family: var(--font-code);
-  font-size: 13px;
+  font-size: var(--dreamcore-prompt-font-size, 13px);
   line-height: 1.65;
 }
+:root[data-skin="dreamcore"] .execution-compose { --dreamcore-prompt-font-size: var(--skin-home-font-size); }
 :root[data-skin="dreamcore"] .composer textarea::placeholder { color: var(--theme-muted); }
 :root[data-skin="dreamcore"] .composer-toolbar button:not(.send-button),
 :root[data-skin="dreamcore"] .send-button { border-radius: 0; }
@@ -297,7 +298,7 @@
 :root[data-skin="dreamcore"][data-platform="darwin"][data-compact-mode="true"] .sidebar { padding-top: 40px; }
 :root[data-skin="dreamcore"][data-platform="darwin"][data-compact-mode="true"] .window-drag-region { left: 76px; }
 :root[data-skin="dreamcore"][data-compact-mode="true"] .brand-row { margin-bottom: 4px; }
-:root[data-skin="dreamcore"][data-compact-mode="true"] :is(.composer, .execution-compose) textarea { font-size: 12px; }
+:root[data-skin="dreamcore"][data-compact-mode="true"] :is(.composer, .execution-compose) textarea { font-size: var(--dreamcore-prompt-font-size, 12px); }
 :root[data-skin="dreamcore"][data-compact-mode="true"] .inspector-secondary-tabs { flex-basis: 28px; }
 :root[data-skin="dreamcore"][data-compact-mode="true"] .inspector-secondary-trigger { height: 27px; }
 

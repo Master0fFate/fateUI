@@ -2,8 +2,9 @@
   "schemaVersion": 2,
   "id": "m3-expressive",
   "name": "M3 Expressive",
-  "version": "1.0.0",
-  "description": "A continuous tonal workspace, expressive shapes, and focused controls.",
+  "version": "1.1.0",
+  "description": "A continuous tonal workspace with a rounded Start composer and a separate, quiet execution rail.",
   "base": "m3-expressive",
-  "appearance": { "interfaceFont": "roboto-flex" }
+  "appearance": { "interfaceFont": "roboto-flex" },
+  "layout": { "contentWidth": 760, "contentPadding": 32 }
 }

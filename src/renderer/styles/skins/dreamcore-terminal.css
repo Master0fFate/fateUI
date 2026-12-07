@@ -133,7 +133,22 @@
 :root[data-skin="dreamcore"] .context-wheel[data-level="critical"] { color: var(--theme-danger); }
 
 :root[data-skin="dreamcore"] :is(.settings-dialog, .learning-dialog, .command-palette, .custom-select-content:not(.context-picker), .extension-status-popover, .folder-action-menu, .tooltip) { border-radius: 0; box-shadow: none; background: var(--theme-panel); font-family: var(--font-code); }
-:root[data-skin="dreamcore"] .context-picker { --context-picker-hairline: var(--dreamcore-hairline); --context-picker-radius: 0px; border-radius: 0; box-shadow: none; }
+:root[data-skin="dreamcore"] .context-picker {
+  --context-picker-base-border: var(--dreamcore-hairline);
+  --context-picker-base-radius: 0px;
+  --context-picker-base-surface-radius: 0px;
+  --context-picker-shadow: none;
+}
+:root[data-skin="dreamcore"] .execution-home {
+  --execution-input-radius: 0px;
+  --execution-input-compact-radius: 0px;
+  --execution-input-border: var(--dreamcore-hairline);
+  --execution-input-background: var(--theme-canvas);
+  --context-rail-base-radius: 0px;
+}
+:root[data-skin="dreamcore"] .execution-home-heading h1 { font-weight: 400; letter-spacing: -.055em; }
+:root[data-skin="dreamcore"] .execution-compose:not(:focus-within) { border-inline-color: var(--skin-home-border, transparent); }
+:root[data-skin="dreamcore"] .execution-send:enabled { color: var(--theme-accent); background: var(--theme-raised); }
 :root[data-skin="dreamcore"] .settings-header { flex-basis: 56px; }
 :root[data-skin="dreamcore"] :is(.settings-header, .agent-workspace-dialog-header) > button { width: auto; font: 11px var(--font-code); }
 :root[data-skin="dreamcore"] :is(.settings-dialog, .learning-dialog) h2 { font-size: 15px; }
@@ -180,8 +195,8 @@
   :root[data-skin="dreamcore"] .settings-nav button strong { font-size: 10px; }
 }
 
-:root[data-skin="dreamcore"] .chat-image-grid .chat-image-trigger { border-color: var(--theme-border-strong); border-radius: 0; }
-:root[data-skin="dreamcore"] .chat-image-grid .chat-image-trigger > span { border-radius: 0; font-family: var(--font-code); text-transform: lowercase; }
+:root[data-skin="dreamcore"] .chat-image-grid { --chat-image-base-border: var(--theme-border-strong); --chat-image-base-radius: 0px; --chat-image-badge-radius: 0px; }
+:root[data-skin="dreamcore"] .chat-image-grid .chat-image-trigger > span { font-family: var(--font-interface); text-transform: lowercase; }
 :root[data-skin="dreamcore"] .composer-attachments { --attachment-base-radius: 0px; }
 
 :root[data-skin="dreamcore"] :is(.permission-cu-row, .permission-cu-row > span:last-child, .permission-cu-row > span:last-child::after) { border-radius: 0; }

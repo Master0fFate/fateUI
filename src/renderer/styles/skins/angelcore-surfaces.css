@@ -1,10 +1,10 @@
 /* Shared appearance tokens cover owned UI, including portals outside the shell. */
 :root[data-skin][data-skin-styled] { font-family: var(--font-interface); }
 :root[data-skin][data-skin-styled] body :is(button:not(.window-control), input, textarea, select, h1, h2, h3, h4, strong, label, [role="option"], .terminal-action, .terminal-symbol, .terminal-tab, .terminal-context, .terminal-message-heading, .terminal-prompt-heading, .terminal-prompt-prefix, .composer, .workspace-header-identity, .markdown-content, .message-plain, .tooltip, .custom-select-content) { font-family: var(--font-interface); }
-:root[data-skin][data-skin-styled] body :is(button:not(.window-control), input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select, .custom-select-trigger, [role="option"]) { border-radius: var(--composer-action-radius, var(--surface-control-radius)); box-shadow: none; }
+:root[data-skin][data-skin-styled] body :is(button:not(.window-control), input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select, .custom-select-trigger, [role="option"]) { border-radius: var(--composer-action-radius, var(--scoped-control-radius, var(--surface-control-radius))); box-shadow: none; }
 :root[data-skin][data-skin-styled] body :is(button:not(.window-control), [role="tab"], .custom-select-trigger) { white-space: nowrap; }
 :root[data-skin][data-skin-styled] body :is(button, input, textarea, select, [tabindex]):focus-visible { outline: 1px solid var(--theme-accent); outline-offset: 2px; }
-:root[data-skin][data-skin-styled] .composer textarea:focus-visible { outline: none; }
+:root[data-skin][data-skin-styled] :is(.composer, .execution-compose) textarea:focus-visible { outline: none; }
 :root[data-skin][data-skin-styled] body :is(.tool-details pre, .reasoning-row pre, .markdown-content pre, .markdown-content code) { font-family: var(--font-code); }
 
 :root[data-skin][data-skin-styled] :is([role="dialog"], [role="alertdialog"], [role="menu"], .custom-select-content, .tooltip, .music-player-panel, .music-queue-panel):not(.context-picker) {
@@ -25,11 +25,11 @@
 /* The model picker is a form, not a collection of floating cards. */
 :root[data-skin][data-skin-styled] .model-setting :is(strong, span, input, button) { font-family: var(--font-interface); }
 :root[data-skin][data-skin-styled] .model-transition-copy span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:root[data-skin][data-skin-styled] .model-setting-toggle { border-radius: var(--surface-control-radius); }
+:root[data-skin][data-skin-styled] .model-setting-toggle { border-radius: var(--context-picker-radius, var(--surface-control-radius)); }
 :root[data-skin][data-skin-styled] .hyp3rc0d3-toggle { padding-inline-start: var(--surface-padding); }
 :root[data-skin][data-skin-styled] .effort-slider-track, :root[data-skin][data-skin-styled] .effort-slider-fill { inset: 9px 0; clip-path: polygon(0 calc(50% - .5px), 100% 0, 100% 100%, 0 calc(50% + .5px)); }
 :root[data-skin][data-skin-styled] .effort-slider-fill { background: var(--theme-accent); filter: none; }
-:root[data-skin][data-skin-styled] .effort-slider-thumb { width: calc(8px + var(--heat) * 4px); height: calc(8px + var(--heat) * 4px); border: 1px solid var(--surface-background); border-radius: var(--surface-control-radius); background: var(--theme-accent); box-shadow: 0 0 0 1px var(--surface-border); animation: none; }
+:root[data-skin][data-skin-styled] .effort-slider-thumb { width: calc(8px + var(--heat) * 4px); height: calc(8px + var(--heat) * 4px); border: 1px solid var(--surface-background); border-radius: var(--context-picker-control-override, var(--surface-control-radius)); background: var(--theme-accent); box-shadow: 0 0 0 1px var(--context-picker-hairline, var(--surface-border)); animation: none; }
 :root[data-skin][data-skin-styled] .effort-slider:hover .effort-slider-thumb, :root[data-skin][data-skin-styled] .effort-slider:focus-visible .effort-slider-thumb { transform: translate(-50%, -50%); box-shadow: 0 0 0 1px var(--theme-accent); }
 :root[data-skin][data-skin-styled] .effort-slider-value { color: var(--theme-text); font: 10px var(--font-code); letter-spacing: 0; text-transform: none; }
 :root[data-skin][data-skin-styled] .custom-select-copy { min-width: 0; }

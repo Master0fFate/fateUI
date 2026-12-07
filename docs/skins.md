@@ -2,7 +2,7 @@
 
 Use **Settings → Skins** to select a component skin, choose colors and fonts, import/export packs, and configure a personal background.
 
-**Default** is the only built-in selection. **Angelcore** and **M3 Expressive** are optional official presets. Angelcore uses terminal-style controls and a command composer; M3 Expressive uses a continuous tonal shell, shaped navigation, and an outlined floating composer. The app still ships the trusted component implementations so older profiles and local packs render offline. No UI code is downloaded. The matching **M3 Expressive** color theme is an independent selection. See [M3 Expressive design and verification](m3-expressive.md).
+**Default** is the only built-in selection. **Angelcore** and **M3 Expressive** are optional official presets. Angelcore keeps its ruled command field and open terminal transcript; M3 Expressive brings its outlined, rounded composer and tonal controls to Start as well as the workspace. Both keep the execution controls separate from the prompt and use the same selected backdrop across Start and the workspace. The app still ships the trusted component implementations so older profiles and local packs render offline. No UI code is downloaded. The matching **M3 Expressive** color theme is an independent selection. See [M3 Expressive design and verification](m3-expressive.md).
 
 ## Official presets (`.json`)
 
@@ -64,8 +64,8 @@ Required fields are shown above except `layout`, which is optional. `author` is 
 
 Allowed layout values:
 
-- `contentWidth`: integer 720–1120 pixels.
-- `contentPadding`: integer 16–48 pixels; compact mode caps padding at 16 pixels.
+- `contentWidth`: integer 720–1120 pixels. Caps the Start content column, and for local packs also the conversation and empty-workspace composer.
+- `contentPadding`: integer 16–48 pixels for the Start and empty-workspace gutters; compact mode caps the Start gutter at 16 pixels.
 - `controlRadius`: integer 0–8 pixels.
 - `ruleContrast`: `subtle` or `strong`, derived from the active palette.
 
@@ -113,7 +113,7 @@ All installed pack fonts appear in Interface font; those marked `monospace` also
 
 The only supported `appearance` keys are `interfaceFont`, `codeFont`, `compactMode`, `compactSessions`, `reduceMotion`, `performanceMode`, and `holyShitMode`. Unknown keys are rejected.
 
-### Every owned UI surface has a style entry
+### Surface styles
 
 ```json
 "styles": {
@@ -128,12 +128,14 @@ The only supported `appearance` keys are `interfaceFont`, `codeFont`, `compactMo
 }
 ```
 
-`global` supplies fallbacks. Surface-specific values take precedence. Normal styles are overlaid with compact styles when Compact mode is on, then compact-session styles when Compact sessions is on. Component-base styles are inherited, so old Angelcore-based packs also receive complete surface coverage.
+`global` supplies fallbacks. Surface-specific values take precedence. Normal styles are overlaid with compact styles when Compact mode is on, then compact-session styles when Compact sessions is on. Component-base styles are inherited. The newer Start, execution rail, picker and attachment entries below override their own base design directly rather than taking the generic `global` fallback. Packs that omit them still work.
 
 | Entry | UI covered |
 | --- | --- |
 | `shell`, `sidebar` | Workspace chrome, navigation, project/session rows, compact sessions |
 | `conversation`, `composer`, `queue` | Transcript, input, tools menu, queued/held messages, goal steering |
+| `home`, `contextRail`, `contextPicker` | Start prompt and recovery controls, execution metadata below Start/chat input, shared portal pickers |
+| `attachments` | Draft image chips and message image tiles |
 | `questionnaire` | Current question card, answer options, and custom answer field |
 | `tasks`, `goal` | Ordinary tasks, GoalMax criteria, flight deck, goal editor and confirmation |
 | `agents` | Agent library/editor, teams, child sessions, controls, transcripts, workspace review dialog |
@@ -149,11 +151,36 @@ The only supported `appearance` keys are `interfaceFont`, `codeFont`, `compactMo
 
 Allowed properties are `controlRadius` (0–12 px), `surfaceRadius` (0–16 px), `padding` (4–24 px), `rowHeight` (24–48 px minimum), `fontSize` (11–16 px base), `surface` (`canvas`, `panel`, `raised`), and `border` (`border`, `borderStrong`, `textSoft`). Colors always come from the selected palette. Controls and metadata retain their no-wrap/truncation rules; compact action labels may stay smaller than body text. Long messages, code, descriptions, and warnings remain readable rather than being forced onto one line.
 
-The composer keeps Memory, its tools menu, model selection, and send/stop controls on one line. Secondary actions move into the tools menu and labels shorten as space shrinks. Skin options cannot disable these layout protections or remove controls.
+The chat input groups the tools, dictation, prompt improvement, and send/stop actions separately from execution metadata. The metadata can truncate long names in the middle and wrap at narrow widths. Skins cannot remove actions, change Send into a different shape, or disable these layout protections.
+
+### Start, execution controls, and pickers
+
+Add these entries to a version 2 manifest. They work with each component base; the example changes the Start field without painting over its shared workspace backdrop. For an older app that predates these entries, omit them: older validators reject unknown surface names.
+
+```json
+"styles": {
+  "normal": {
+    "home": { "surface": "raised", "border": "borderStrong", "surfaceRadius": 12, "padding": 12, "fontSize": 14 },
+    "contextRail": { "fontSize": 12, "rowHeight": 28, "controlRadius": 6 },
+    "contextPicker": { "surface": "panel", "border": "borderStrong", "surfaceRadius": 12, "controlRadius": 6, "padding": 8, "rowHeight": 32, "fontSize": 12 },
+    "attachments": { "surface": "panel", "border": "borderStrong", "surfaceRadius": 12, "controlRadius": 6 }
+  },
+  "compact": {
+    "home": { "padding": 8, "surfaceRadius": 8 },
+    "contextRail": { "rowHeight": 24, "fontSize": 11 },
+    "contextPicker": { "padding": 6, "rowHeight": 28 },
+    "attachments": { "surfaceRadius": 8 }
+  }
+}
+```
+
+- `home` styles `.execution-compose` (fill, outline, corner radius and padding), its prompt text (`fontSize`), and the recovery buttons in `.execution-notice` (`controlRadius`). `layout.contentWidth` sets the column cap. The Start mark, notices, review copy, backdrop, and round Send keep their own presentation. `rowHeight` does not apply to the prompt.
+- `contextRail` covers `.execution-rail` on Start and `.composer-session-context` in chat, including Work in, folder/branch, model, and access controls. Use `fontSize`, `rowHeight` (control minimum), `padding` (horizontal spacing, capped at narrow widths), and `controlRadius`. The rail has no separate background, border, or outer radius. Status colors and access warnings still come from the palette.
+- `contextPicker` styles the shared `.context-picker` used by Work in (`.work-in-picker`), Start access/model (`.execution-settings-picker`), and chat branch, permission, and model/reasoning popovers. `padding` controls the row/search gutters, `rowHeight` the option minimums, and `controlRadius` the options and controls. `surface`, `border`, `surfaceRadius`, and `fontSize` apply to the popover. The pickers are portaled outside the rail; setting `contextRail` does not style them. Explicit `contextPicker` properties take precedence over `modelPicker` on shared model popovers. `modelPicker` still applies independently to the provider dialog.
 
 ### Reasoning effort slider
 
-The model popover shows reasoning as a slider by default; the arrow on the `Reasoning` row switches to the dropdown menu and back, and that choice persists. The slider is a pointer-driven control, not a native range input: the thumb follows the pointer, snaps to the nearest level on release, and the keyboard moves one level per arrow key. Hooks: `.effort-slider` (the `role="slider"` element; `data-dragging` while the pointer is down, `data-level` with the selected index, `data-max` at the top level, `aria-disabled` when the next model has no reasoning), `.effort-slider-rail`, `.effort-slider-track` (the empty wedge), `.effort-slider-fill` (the filled wedge, masked to `--effort`), `.effort-slider-thumb`, `.effort-slider-value` (the level name floating above the thumb), and `.model-setting-toggle` (the arrow, `aria-expanded` when the menu is shown). Two registered custom properties drive the look and animate between levels: `--effort` (percentage along the rail) and `--heat` (0 to 1), so a skin can scale size, glow, or colour with the selected level. Version 2 packs get `controlRadius` applied to the thumb and toggle through `--surface-control-radius`, and colours always come from the palette.
+The model popover shows reasoning as a slider by default; the arrow on the `Reasoning` row switches to the dropdown menu and back, and that choice persists. The slider is a pointer-driven control, not a native range input: the thumb steps between levels as you drag and commits the last selected step on release. The keyboard moves one level per arrow key. Hooks: `.effort-slider` (the `role="slider"` element; `data-dragging` while the pointer is down, `data-level` with the selected index, `data-max` at the top level, `aria-disabled` when the next model has no reasoning), `.effort-slider-rail`, `.effort-slider-track` (the empty wedge), `.effort-slider-fill` (the filled wedge, masked to `--effort`), `.effort-slider-thumb`, `.effort-slider-value` (the level name floating above the thumb), and `.model-setting-toggle` (the arrow, `aria-expanded` when the menu is shown). Two registered custom properties drive the look and animate between levels: `--effort` (percentage along the rail) and `--heat` (0 to 1), so a skin can scale size, glow, or colour with the selected level. Version 2 packs get `controlRadius` applied to the thumb and toggle through `--surface-control-radius`, and colours always come from the palette.
 
 ### Hyp3rc0d3 chip
 
@@ -182,7 +209,7 @@ The field inherits the active palette and interface font. The `questionnaire` su
 
 ### Image attachments
 
-Pasted or attached images in the composer and images in sent or received messages (not tool calls) are grouped into two-per-row pill tiles that open the full-size viewer on click. Hooks: `.composer-attachments` (draft chips), `.chat-image-grid` (message grid), `.chat-image-trigger` (a tile; click opens `.cinematic-image-viewer`), and its `> span` View badge. Each skin shapes them: Default uses rounded tiles, Angelcore square bordered tiles with a lowercase monospace badge, and M3 Expressive large-radius tonal pills. Packs inherit the shape of their `base` skin and cannot restyle tiles beyond the `composer` and `conversation` surface entries, with colors from the palette. The viewer stays full-size in every skin.
+Pasted or attached images use draft chips in `.composer-attachments`; the chip grid wraps as available space changes. Images grouped in sent or received messages use `.chat-image-grid` with `.chat-image-trigger` tiles and a View badge. Set `attachments.surface`, `border`, and `surfaceRadius` to style both. `controlRadius` shapes the message badge and caps the thumbnail and remove-button corners in the draft; the preview image is clipped to the same inner radius. Draft-only controls are `padding` for chip inset, `rowHeight` for preview/action size, and `fontSize` for the clipped filename. Without a draft `surfaceRadius` override, `layout.controlRadius` continues to work. Tool-output image geometry and the full-size viewer are not affected.
 
 ### Embedded image
 
@@ -203,7 +230,7 @@ Older app versions do not understand these v2 fields or per-skin overrides. Keep
 - `src/main/settings/registerSkinIpc.ts`: native folder pickers behind the existing trusted-main-frame IPC guard. Renderer requests cannot supply filesystem paths.
 - `src/renderer/skin.ts`: active identity, approved CSS variables, base selection, and bounded prepaint snapshot.
 - `src/renderer/skins/`: typed component slots with Default/Angelcore/M3 Expressive implementations.
-- `src/renderer/skins/surfaces.ts`: the complete, typed surface-to-DOM inventory used by the renderer.
+- `src/renderer/skins/surfaces.ts`: typed selector inventory for generic surface fallbacks. Start, execution controls, pickers, and attachments read their scoped tokens directly.
 - `src/renderer/skins/NativeTitleTooltips.tsx`: styled hover/focus hints for owned native titles, restored on cleanup.
 - `src/renderer/styles/skins/`: frame geometry, terminal components, whole-surface styling, and constrained pack overrides.
 

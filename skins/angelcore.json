@@ -2,12 +2,24 @@
   "schemaVersion": 2,
   "id": "angelcore",
   "name": "Angelcore",
-  "version": "1.0.0",
-  "description": "Terminal-style controls, command input, and an open transcript.",
+  "version": "1.1.0",
+  "description": "A ruled command field, quiet execution controls, and an open terminal-style transcript.",
   "base": "dreamcore",
   "appearance": { "interfaceFont": "jetbrains-mono" },
+  "layout": { "contentWidth": 720, "contentPadding": 24 },
   "styles": {
-    "normal": { "sidebar": { "padding": 14 }, "settings": { "padding": 18 }, "music": { "padding": 12 }, "tooltips": { "padding": 8 } },
-    "compact": { "sidebar": { "padding": 8 }, "settings": { "padding": 12 }, "music": { "padding": 8 } }
+    "normal": {
+      "sidebar": { "padding": 14 },
+      "settings": { "padding": 18 },
+      "music": { "padding": 12 },
+      "tooltips": { "padding": 8 },
+      "modelPicker": { "surface": "canvas", "border": "borderStrong", "padding": 8, "rowHeight": 30 }
+    },
+    "compact": {
+      "sidebar": { "padding": 8 },
+      "settings": { "padding": 12 },
+      "music": { "padding": 8 },
+      "modelPicker": { "padding": 6, "rowHeight": 28 }
+    }
   }
 }

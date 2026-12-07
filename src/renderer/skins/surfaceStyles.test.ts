@@ -1,15 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { builtInSkins, legacySkinDefinition, type SkinDefinition } from '../../shared/skins';
-import { skinStylesSchema, skinSurfaceNames } from '../../shared/skinStyles';
+import { scopedSkinSurfaceNames, skinStylesSchema, skinSurfaceNames, type SkinSurfaceName } from '../../shared/skinStyles';
 import { applySurfaceStyles } from './surfaceStyles';
 import { skinSurfaceSelectors, surfaceRules } from './surfaces';
 
 afterEach(() => { document.documentElement.style.cssText = ''; delete document.documentElement.dataset.skinStyled; });
 describe('whole-UI surface style contract', () => {
   it('maps every creator surface, including tooltips, model picker, tasks, queue and music', () => {
-    expect(Object.keys(skinSurfaceSelectors).sort()).toEqual(skinSurfaceNames.filter((name) => name !== 'global').sort());
+    const scoped = new Set<SkinSurfaceName>(scopedSkinSurfaceNames);
+    const shared = skinSurfaceNames.filter((name) => !scoped.has(name));
+    expect(Object.keys(skinSurfaceSelectors).sort()).toEqual(shared.filter((name) => name !== 'global').sort());
     const rules = surfaceRules();
-    for (const name of skinSurfaceNames) expect(rules).toContain(`--skin-${name}-control-radius`);
+    for (const name of shared) expect(rules).toContain(`--skin-${name}-control-radius`);
   });
   it('accepts an independent questionnaire field in custom skin styles', () => {
     const styles = skinStylesSchema.parse({ normal: { questionnaire: { surface: 'raised', surfaceRadius: 6 } }, compact: { questionnaire: { padding: 4 } } });

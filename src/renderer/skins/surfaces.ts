@@ -1,6 +1,6 @@
-import type { SkinSurfaceName } from '../../shared/skinStyles';
+import type { scopedSkinSurfaceNames, SkinSurfaceName } from '../../shared/skinStyles';
 
-export const skinSurfaceSelectors: Record<Exclude<SkinSurfaceName, 'global'>, string> = {
+export const skinSurfaceSelectors: Record<Exclude<SkinSurfaceName, 'global' | typeof scopedSkinSurfaceNames[number]>, string> = {
   shell: '.app-shell',
   sidebar: '.sidebar',
   conversation: '.conversation',
@@ -18,7 +18,7 @@ export const skinSurfaceSelectors: Record<Exclude<SkinSurfaceName, 'global'>, st
   music: '.music-dock',
   settings: '.settings-dialog',
   dialogs: ':where([role="dialog"], [role="alertdialog"], [role="menu"], .custom-select-content)',
-  modelPicker: '.model-popover, .model-select-content, .provider-dialog-content',
+  modelPicker: '.model-popover, .model-select-content, .execution-model-picker, .provider-dialog-content',
   hyp3rc0d3: '.hyp3rc0d3-toggle',
   tooltips: '.tooltip, [role="tooltip"]',
   files: '.files-panel',
