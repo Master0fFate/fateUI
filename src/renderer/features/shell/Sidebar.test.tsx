@@ -7,6 +7,7 @@ import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { DesktopHomeProvider } from '../../platform/desktopHome';
 import { Sidebar } from './Sidebar';
 
 const session = (id: string, title: string, active: boolean, attention?: SessionSummary['attention']): SessionSummary => ({
@@ -60,13 +61,17 @@ describe('Sidebar sessions', () => {
     const state = ready({ streaming: true, activeSessionRunning: true, runningSessionCount: 1 });
     useRuntimeStore.getState().setRuntime(state);
     const newSession = vi.fn(async () => state);
-    const switchSession = vi.fn(async () => state);
+    const switchSession = vi.fn(async () => {
+      const target = { ...state, sessionId: 's2', sessions: [session('s1', 'First', false), session('s2', 'Second', true)] };
+      useRuntimeStore.getState().applyEvents([{ type: 'state.changed', state: { ...target, thinkingLevel: 'high' }, messagesIncluded: true, timestamp: Date.now() }]);
+      return target;
+    });
     Object.defineProperty(window, 'piDesktop', {
       configurable: true,
       value: { newSession, switchSession } as unknown as PiDesktopApi,
     });
     const user = userEvent.setup();
-    render(<Sidebar collapsed={false} onToggle={vi.fn()} />);
+    render(<DesktopHomeProvider><Sidebar collapsed={false} onToggle={vi.fn()} /></DesktopHomeProvider>);
 
     const create = screen.getByRole('button', { name: 'New session in project' });
     const openSecond = screen.getByRole('button', { name: /^Second/u });
@@ -83,6 +88,8 @@ describe('Sidebar sessions', () => {
     await user.click(openSecond);
     await waitFor(() => expect(switchSession).toHaveBeenCalledWith('s2'));
     await waitFor(() => expect(create).toBeEnabled());
+    expect(screen.getByRole('button', { name: /^Second/u })).toBeDisabled();
+    expect(useRuntimeStore.getState().runtime.thinkingLevel).toBe('high');
     await user.click(create);
     await waitFor(() => expect(newSession).toHaveBeenCalledOnce());
   });
@@ -903,15 +910,19 @@ describe('Sidebar sessions', () => {
     const other = { path: '/other', name: 'other' };
     useProjectStore.setState({ projects: [{ path: '/project', name: 'project' }, other], expandedByPath: { '/project': true, '/other': true } });
     const created = ready({ project: { ...other, trusted: true }, sessionId: 'other-new', sessions: [session('other-new', 'New session', true)] });
-    const openProject = vi.fn(async () => created);
+    let finish!: (state: RuntimeState) => void;
+    const openProject = vi.fn(() => new Promise<RuntimeState>((resolve) => { finish = resolve; }));
     const newSession = vi.fn();
     const listProjectSessions = vi.fn(async () => []);
     Object.defineProperty(window, 'piDesktop', { configurable: true, value: { openProject, newSession, listProjectSessions } as unknown as PiDesktopApi });
     const user = userEvent.setup();
-    render(<Sidebar collapsed={false} onToggle={vi.fn()} />);
+    render(<DesktopHomeProvider><Sidebar collapsed={false} onToggle={vi.fn()} /></DesktopHomeProvider>);
 
     await user.click(screen.getByRole('button', { name: 'New session in other' }));
     await waitFor(() => expect(openProject).toHaveBeenCalledWith('/other', { newSession: true }));
+    act(() => useRuntimeStore.getState().setRuntime(ready({ project: created.project, status: 'disconnected', sessionId: null, sessions: [] })));
+    await act(async () => { finish(created); });
+    expect(screen.getByRole('button', { name: /^New session 2 messages/u })).toBeDisabled();
     expect(newSession).not.toHaveBeenCalled();
     expect(useRuntimeStore.getState().runtime.project?.path).toBe('/other');
     expect(useRuntimeStore.getState().runtime.sessionId).toBe('other-new');

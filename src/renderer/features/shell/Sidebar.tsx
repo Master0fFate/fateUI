@@ -200,6 +200,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   const actionBusyRef = useRef(false);
   const sessionsProjectPath = useRef(runtime.project?.path ?? null);
   const projectNavigationGeneration = useRef(0);
+  const navigationIntent = useRef(0);
   const wasSidebarCollapsed = useRef(collapsed);
   const capabilities = runtime.sessionCapabilities;
   const activeSessionRunning = runtime.activeSessionRunning ?? runtime.streaming;
@@ -327,9 +328,9 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   const acceptNavigationResult = (state: RuntimeState, generation: number | null): boolean => {
     if (generation !== null && generation !== projectNavigationGeneration.current) {
       const current = useRuntimeStore.getState().runtime;
-      return projectNavigationGeneration.current === generation + 1
-        && state.project !== null && current.project !== null
-        && projectPathKey(state.project.path) === projectPathKey(current.project.path) && state.sessionId === current.sessionId;
+      if (!current.project || !state.project || projectPathKey(current.project.path) !== projectPathKey(state.project.path)) return false;
+      if (current.sessionId === state.sessionId) return true;
+      if (current.status !== 'disconnected' || current.sessionId !== null) return false;
     }
     setRuntime(state);
     return true;
@@ -344,6 +345,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     const origin = useRuntimeStore.getState().runtime;
     const homeNavigation = home?.getState().navigation;
     const navigationGeneration = kind === 'navigation' ? projectNavigationGeneration.current : null;
+    const intent = kind === 'navigation' ? ++navigationIntent.current : null;
     if (kind === 'action' && origin.sessionOperation) return false;
     busyRef.current = true;
     const setBusy = kind === 'navigation' ? setNavigationBusy : setActionBusy;
@@ -356,7 +358,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     }
     void pending
       .then((state) => {
-        if (!state || !mounted.current) return;
+        if (!state || !mounted.current || (intent !== null && intent !== navigationIntent.current)) return;
         if (!acceptNavigationResult(state, navigationGeneration)) return;
         if (kind === 'navigation' && state.project) home?.getState().openSession(homeNavigation);
       })
@@ -384,6 +386,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     const homeNavigation = home?.getState().navigation;
     const current = pendingFolderFocusRef.current;
     if (current?.path === targetPath && current.destination === destination && current.generation === navigationGeneration) return;
+    const intent = ++navigationIntent.current;
     const request = { path: targetPath, destination, generation: navigationGeneration };
     pendingFolderFocusRef.current = request;
     let pending: ReturnType<typeof operation>;
@@ -393,7 +396,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
       .then((state) => {
         if (pendingFolderFocusRef.current !== request) return;
         pendingFolderFocusRef.current = null;
-        if (!state || !mounted.current) return;
+        if (!state || !mounted.current || intent !== navigationIntent.current) return;
         if (!acceptNavigationResult(state, navigationGeneration)) return;
         if (state.project && projectPathKey(state.project.path) === projectPathKey(targetPath)) home?.getState().openSession(homeNavigation);
       })
@@ -420,6 +423,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     }
     const generation = store.beginSessionSwitch(session.id);
     if (generation === null) return;
+    const intent = ++navigationIntent.current;
     navigationBusyRef.current = true;
     setNavigationBusy(true);
     let pending: Promise<typeof origin>;
@@ -431,8 +435,12 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     void pending
       .then((state) => {
         const latest = useRuntimeStore.getState();
-        if (latest.completeSessionSwitch(generation, state)) home?.getState().openSession(homeNavigation);
-        else latest.cancelSessionSwitch(generation, state);
+        const confirmedByEvent = latest.pendingSessionSwitch === null && latest.sessionSwitchGeneration === generation
+          && state.project?.path === origin.project?.path && state.sessionId === session.id
+          && latest.runtime.project?.path === state.project?.path && latest.runtime.sessionId === session.id;
+        if (latest.completeSessionSwitch(generation, state) || confirmedByEvent) {
+          if (mounted.current && intent === navigationIntent.current) home?.getState().openSession(homeNavigation);
+        } else latest.cancelSessionSwitch(generation, state);
       })
       .catch(async (error: unknown) => {
         if (!mounted.current) return;
@@ -746,7 +754,11 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
 
   const activeProjectPath = runtime.project?.path ?? null;
   const activeProjectKey = projectPathKey(activeProjectPath ?? '');
-  useEffect(() => { projectNavigationGeneration.current += 1; }, [activeProjectKey]);
+  useEffect(() => useRuntimeStore.subscribe((next, prev) => {
+    const path = next.runtime.project?.path;
+    const previous = prev.runtime.project?.path;
+    if (path !== previous && projectPathKey(path ?? '') !== projectPathKey(previous ?? '')) projectNavigationGeneration.current += 1;
+  }), []);
   const previousSessionRef = useRef({ projectKey: activeProjectKey, sessionId: runtime.sessionId });
   useEffect(() => {
     const previous = previousSessionRef.current;
