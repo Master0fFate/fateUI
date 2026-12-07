@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronRight, GitBranch, LoaderCircle, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { Check, ChevronRight, GitBranch, LoaderCircle, Plus, Search, Trash2 } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { GitBranchRef, RuntimeState } from '../../../shared/contracts/ipc';
 import { AppTooltip } from '../../components/AppTooltip';
@@ -25,6 +25,19 @@ export function BranchChip({ locked }: { locked: boolean }) {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
+  const filterInput = useRef<HTMLInputElement>(null);
+  const cancelDelete = useRef<HTMLButtonElement>(null);
+  const deleteOption = useRef<HTMLButtonElement>(null);
+  const returnToDelete = useRef<string | null>(null);
+  const wasConfirmingDelete = useRef(false);
+  useLayoutEffect(() => {
+    if (open && confirmingDelete) cancelDelete.current?.focus();
+    else if (open && wasConfirmingDelete.current) {
+      (returnToDelete.current ? deleteOption.current ?? filterInput.current : filterInput.current)?.focus();
+    }
+    wasConfirmingDelete.current = open && confirmingDelete !== null;
+    if (!open || !confirmingDelete) returnToDelete.current = null;
+  }, [confirmingDelete, open]);
   if (!git?.repository) return null;
   const branch = git.branch || 'HEAD';
   const filter = query.trim();
@@ -97,24 +110,24 @@ export function BranchChip({ locked }: { locked: boolean }) {
         </Popover.Trigger>
       </AppTooltip>
       <Popover.Portal>
-        <Popover.Content className="branch-popover" role="dialog" aria-label="Branch" side="top" align="start" sideOffset={9} collisionPadding={12}>
-          <div className="branch-popover-search"><input aria-label="Filter branches" placeholder="Filter" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
-          {branchesLoading && branches.length === 0 && <div className="branch-popover-loading"><LoaderCircle className="tool-spinner" size={13} /><span className="icon-label">Reading branches…</span></div>}
+        <Popover.Content className="context-picker branch-popover" role="dialog" aria-label="Branch" side="top" align="start" sideOffset={4} collisionPadding={12}>
+          <label className="context-picker-search"><Search size={14} aria-hidden="true" /><input ref={filterInput} aria-label="Filter branches" placeholder="Filter branches" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+          {branchesLoading && branches.length === 0 && <div className="branch-popover-loading" role="status"><LoaderCircle className="tool-spinner" size={13} aria-hidden="true" /><span>Reading branches…</span></div>}
           {visible.map((ref) => confirmingDelete === ref.name ? (
-            <div className="branch-delete-confirm" key={`${ref.kind}:${ref.name}`}>
+            <div className="branch-delete-confirm" key={`delete:${ref.kind}:${ref.name}`}>
               <span>Delete {ref.name}{ref.worktreePath || ref.current ? ' and its worktree' : ''}?</span>
               <button type="button" data-danger="true" disabled={busy} onClick={() => void remove(ref)}>Delete</button>
-              <button type="button" disabled={busy} onClick={() => setConfirmingDelete(null)}>Cancel</button>
+              <button type="button" ref={cancelDelete} disabled={busy} onClick={() => { returnToDelete.current = ref.name; setConfirmingDelete(null); }}>Cancel</button>
             </div>
           ) : (
             <div className="branch-option" key={`${ref.kind}:${ref.name}`}>
-              <button className="branch-pick" type="button" data-active={ref.current} disabled={locked || busy || ref.current} onClick={() => void pick(ref)}>
+              <button className="branch-pick" type="button" aria-current={ref.current || undefined} disabled={locked || busy || ref.current} onClick={() => void pick(ref)}>
                 <GitBranch size={13} aria-hidden="true" />
-                <span><strong title={ref.name}><MiddleEllipsis value={ref.name} />{ref.kind === 'remote' && <em>remote</em>}{ref.worktreePath && <em>worktree</em>}</strong><small>{ref.worktreePath ?? ref.upstream ?? ''}</small></span>
-                {ref.current && <Check size={12} aria-hidden="true" />}
+                <span><strong title={ref.name}><MiddleEllipsis value={ref.name} />{ref.kind === 'remote' && <em>remote</em>}{ref.worktreePath && <em>worktree</em>}</strong>{(ref.worktreePath || ref.upstream) && <small title={ref.worktreePath ?? ref.upstream ?? undefined}><MiddleEllipsis value={ref.worktreePath ?? ref.upstream ?? ''} /></small>}</span>
+                {ref.current && <Check size={13} className="context-picker-check" aria-hidden="true" />}
               </button>
               {ref.kind === 'local' && !locked && (
-                <button className="branch-delete" type="button" aria-label={`Delete ${ref.name}`} disabled={busy} onClick={() => setConfirmingDelete(ref.name)}>
+                <button ref={returnToDelete.current === ref.name ? deleteOption : undefined} className="branch-delete" type="button" aria-label={`Delete ${ref.name}`} disabled={busy} onClick={() => setConfirmingDelete(ref.name)}>
                   <Trash2 size={12} aria-hidden="true" />
                 </button>
               )}

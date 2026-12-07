@@ -77,7 +77,7 @@ export function WorkInPicker({ label, folderLabel, folderTitle, disabled, busy, 
       </button>
     </Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content ref={content} className="work-in-picker" aria-label="Work in" align="start" side="bottom" sideOffset={4} collisionPadding={12}
+      <Popover.Content ref={content} className="context-picker work-in-picker" aria-label="Work in" align="start" side="bottom" sideOffset={4} collisionPadding={12}
         onKeyDown={onKeyDown} onOpenAutoFocus={(event) => { event.preventDefault(); search.current?.focus(); }}>
         {device && <div className="work-in-location">
           <button type="button" className="work-in-back" aria-label="Back to devices" onClick={() => goTo({ deviceId: null })}>
@@ -85,7 +85,7 @@ export function WorkInPicker({ label, folderLabel, folderTitle, disabled, busy, 
           </button>
           <span className="work-in-location-name" title={device.label}><MiddleEllipsis value={device.label} /></span>
         </div>}
-        <label className="work-in-search"><Search size={14} aria-hidden="true" /><input ref={search} value={query} type="search"
+        <label className="context-picker-search"><Search size={14} aria-hidden="true" /><input ref={search} value={query} type="search"
           aria-label={searchLabel} placeholder={searchLabel} onChange={(event) => setQuery(event.target.value)} /></label>
         <div ref={list} className="work-in-list" role="group" aria-label={device ? `Folders on ${device.label}` : 'Devices'}>
           {choices.map((row) => {

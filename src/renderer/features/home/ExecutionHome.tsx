@@ -91,11 +91,12 @@ export function ExecutionHome() {
   const permission = localGeneration !== null ? defaults?.defaultSessionPermission : remoteHeader?.controls.permissionLevel;
   const branch = localFolder ? localFolder.branch : remoteHeader && remoteGit ? remoteGit.branch || null : null;
   const branchLabel = branch ?? (localFolder || remoteHeader && remoteGit ? 'No branch' : 'Branch unknown');
-  const hostLabel = localGeneration !== null ? 'You' : hostState?.profile?.label ?? 'Choose device';
+  const hostLabel = localGeneration !== null ? 'This PC' : hostState?.profile?.label ?? 'Choose device';
   const folderLabel = localFolder?.name ?? remoteFolder?.label ?? 'Choose folder';
   const executionTarget = {
     hostLabel, folderLabel, folderTitle: localFolder?.path, branchLabel, modelLabel, effortLabel,
     accessLabel: permission ? permissionLabels[permission] : 'Access unknown',
+    permission,
     accessTitle: localGeneration !== null ? 'Default access for new local chats; host limits still apply' : 'Access reported by the host',
   };
   const [pickerTarget, setPickerTarget] = useState<typeof executionTarget | null>(null);
@@ -140,7 +141,7 @@ export function ExecutionHome() {
   const browsingActiveDevice = Boolean(picker?.deviceId && picker.deviceId === activeDeviceId && !host?.busy);
   const canBrowseLocal = browsingActiveDevice && localGeneration !== null && Boolean(desktop?.inspectHomeFolder);
   const devices: WorkInOption[] = host ? [
-    { id: 'local', kind: 'local', label: 'You', detail: 'This computer', selected: localGeneration !== null, onSelect: () => { if (localGeneration === null) host.select('local'); } },
+    { id: 'local', kind: 'local', label: 'This PC', selected: localGeneration !== null, onSelect: () => { if (localGeneration === null) host.select('local'); } },
     ...host.profiles.map((profile): WorkInOption => ({ id: profile.id, kind: 'device', label: profile.label,
       detail: profile.transport === 'https' ? 'Private HTTPS' : 'SSH',
       selected: hostState?.profile?.id === profile.id, onSelect: () => {
@@ -298,7 +299,7 @@ export function ExecutionHome() {
           actions={browsingActiveDevice && offline ? <button type="button" className="work-in-inline" onClick={() => host?.connect()}>Connect device</button> : null} />
         <div className="execution-context">
           <span className="execution-chip" title={`Branch: ${visibleTarget.branchLabel}`}><GitBranch size={15} aria-hidden="true" /><MiddleEllipsis value={visibleTarget.branchLabel} /></span>
-          <span className="execution-chip execution-access" title={visibleTarget.accessTitle}>
+          <span className="execution-chip execution-access" data-level={visibleTarget.permission} title={visibleTarget.accessTitle}>
             <Shield size={15} aria-hidden="true" /><span>{visibleTarget.accessLabel}</span>
           </span>
         </div>

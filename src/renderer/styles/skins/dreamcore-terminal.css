@@ -131,7 +131,8 @@
 :root[data-skin="dreamcore"] .context-wheel[data-level="warning"] { color: var(--theme-warning); }
 :root[data-skin="dreamcore"] .context-wheel[data-level="critical"] { color: var(--theme-danger); }
 
-:root[data-skin="dreamcore"] :is(.settings-dialog, .learning-dialog, .command-palette, .custom-select-content, .model-popover, .permission-popover, .extension-status-popover, .branch-popover, .folder-action-menu, .tooltip) { border-radius: 0; box-shadow: none; background: var(--theme-panel); font-family: var(--font-code); }
+:root[data-skin="dreamcore"] :is(.settings-dialog, .learning-dialog, .command-palette, .custom-select-content:not(.context-picker), .extension-status-popover, .folder-action-menu, .tooltip) { border-radius: 0; box-shadow: none; background: var(--theme-panel); font-family: var(--font-code); }
+:root[data-skin="dreamcore"] .context-picker { --context-picker-hairline: var(--dreamcore-hairline); --context-picker-radius: 0px; border-radius: 0; box-shadow: none; }
 :root[data-skin="dreamcore"] .settings-header { flex-basis: 56px; }
 :root[data-skin="dreamcore"] :is(.settings-header, .agent-workspace-dialog-header) > button { width: auto; font: 11px var(--font-code); }
 :root[data-skin="dreamcore"] :is(.settings-dialog, .learning-dialog) h2 { font-size: 15px; }
