@@ -28,7 +28,7 @@ import {
 import { type DragEvent as ReactDragEvent, type KeyboardEvent, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import { useShallow } from 'zustand/react/shallow';
-import type { SessionBranch, SessionSummary } from '../../../shared/contracts/ipc';
+import type { RuntimeState, SessionBranch, SessionSummary } from '../../../shared/contracts/ipc';
 import { serializeSessionReference, SESSION_REFERENCE_TRANSFER_TYPE } from '../../../shared/sessionReferences';
 import { AppTooltip } from '../../components/AppTooltip';
 import { IconButton } from '../../components/IconButton';
@@ -324,6 +324,16 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     return () => { active = false; clearTimeout(timer); };
   }, [collapsed, query, runtime.project?.path, runtime.sessions, runtime.status, showToast]);
 
+  const acceptNavigationResult = (state: RuntimeState, generation: number | null): boolean => {
+    if (generation !== null && generation !== projectNavigationGeneration.current) {
+      const current = useRuntimeStore.getState().runtime;
+      return projectNavigationGeneration.current === generation + 1
+        && state.project !== null && current.project !== null
+        && projectPathKey(state.project.path) === projectPathKey(current.project.path) && state.sessionId === current.sessionId;
+    }
+    setRuntime(state);
+    return true;
+  };
   const invokeState = (
     label: string,
     operation: () => Promise<ReturnType<typeof useRuntimeStore.getState>['runtime'] | null>,
@@ -347,10 +357,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     void pending
       .then((state) => {
         if (!state || !mounted.current) return;
-        if (navigationGeneration !== null && navigationGeneration !== projectNavigationGeneration.current) return;
-        // The successful bridge response is authoritative unless a newer
-        // project selection has already landed while this request was pending.
-        setRuntime(state);
+        if (!acceptNavigationResult(state, navigationGeneration)) return;
         if (kind === 'navigation' && state.project) home?.getState().openSession(homeNavigation);
       })
       .catch((error: unknown) => {
@@ -387,8 +394,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
         if (pendingFolderFocusRef.current !== request) return;
         pendingFolderFocusRef.current = null;
         if (!state || !mounted.current) return;
-        if (navigationGeneration !== projectNavigationGeneration.current) return;
-        setRuntime(state);
+        if (!acceptNavigationResult(state, navigationGeneration)) return;
         if (state.project && projectPathKey(state.project.path) === projectPathKey(targetPath)) home?.getState().openSession(homeNavigation);
       })
       .catch((error: unknown) => {

@@ -105,7 +105,9 @@ test('Settings owns workspace policy while Run Agents reviews and retains work',
     await expect(workspace).toContainText('/e2e/worktrees/reviewer');
     await expect(workspace).toContainText('not a security sandbox');
     await expect(workspace.getByRole('button', { name: 'Review changes' })).toBeDisabled();
-    await page.keyboard.press('Escape');
+    const closeWorkspace = page.getByRole('dialog', { name: 'Reviewer workspace' }).getByRole('button', { name: 'Close workspace' });
+    await expect(closeWorkspace).toBeFocused();
+    await closeWorkspace.press('Escape');
     await expect(trigger).toBeFocused();
     await agents.getByRole('button', { name: 'Workspace for Verifier', exact: true }).hover();
     await expect(page.getByRole('tooltip', { name: 'Shared workspace' })).toBeVisible();
