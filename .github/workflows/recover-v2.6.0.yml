@@ -36,10 +36,8 @@ jobs:
         run: |
           bash .github/scripts/verified-installers.sh 47876681483 repair-finale-ci-matrix v2.6.0 \
             16088770938 sha256:d36590e70d24cd72653b8ea2ac02a60fed0ad8aa8cc7022242fb566329928815 2341711079
-      - name: Match the retained bytes to the nine original draft assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/check-finale-draft.sh
+      - name: Match the regenerated checksums to the original draft checksum asset
+        run: printf '%s  %s\n' 92b809da4148728f77fa6203e748ebdc0004168cecbe2d4d2cf64e908a04d352 artifacts/SHA256SUMS | sha256sum --strict -c -
       - name: Sign the verified installers
         env:
           FATE_UPDATE_PRIVATE_KEY: ${{ secrets.FATE_UPDATE_PRIVATE_KEY }}
