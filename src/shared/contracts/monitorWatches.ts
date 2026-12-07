@@ -22,6 +22,15 @@ export const monitorWatchRequestSchema = z.discriminatedUnion('wake', [
 export const monitorWakeStatusSchema = z.enum(['queued', 'answering', 'reported', 'fallback', 'failed']);
 export const monitorWatchStopSchema = monitorWatchScopeSchema.extend({ id: z.string().uuid() }).strict();
 export type MonitorWatchRequest = z.infer<typeof monitorWatchRequestSchema>;
+export type MonitorWatchOwner = {
+  rootSessionId: string;
+  teamId: string;
+  nodeId: string;
+  sessionId: string;
+  workspaceRoot: string;
+  rootWorkspaceRoot: string;
+  handle: string;
+};
 export type MonitorWatchStatus = {
   id: string;
   source: MonitorWatchSource;
@@ -31,4 +40,9 @@ export type MonitorWatchStatus = {
   wakeStatus?: z.infer<typeof monitorWakeStatusSchema>;
   expiresAt: number;
 };
-export type MonitorWatchesSnapshot = { connectors: string[]; watches: MonitorWatchStatus[]; wakeAvailable: boolean };
+export type MonitorWatchesSnapshot = {
+  connectors: string[];
+  watches: MonitorWatchStatus[];
+  subagents: Array<{ handle: string; watches: MonitorWatchStatus[] }>;
+  wakeAvailable: boolean;
+};

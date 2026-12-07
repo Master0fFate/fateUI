@@ -51,6 +51,7 @@ const toolMinimumPermission: Record<ChildToolName | 'computer', PermissionLevel>
   git_push: 'full-access',
   pr_create: 'full-access',
   pr_status: 'read-only',
+  watch_ci: 'full-access',
   web_search: 'read-only',
   web_fetch: 'read-only',
   lsp_diagnostics: 'read-only',

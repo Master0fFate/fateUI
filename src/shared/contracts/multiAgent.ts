@@ -69,7 +69,7 @@ export const workspaceMetadataSchema = z.object({
 export const legacyChildToolNames = ['read', 'grep', 'find', 'ls', 'pdf_read', 'write', 'edit', 'pdf_fill', 'pdf_create', 'bash', 'generate_image'] as const;
 export const childToolNames = [
   ...legacyChildToolNames,
-  'fate_mcp', 'git_branch', 'git_push', 'pr_create', 'pr_status', 'web_search', 'web_fetch',
+  'fate_mcp', 'git_branch', 'git_push', 'pr_create', 'pr_status', 'watch_ci', 'web_search', 'web_fetch',
   'lsp_diagnostics', 'lsp_definition', 'lsp_references', 'lsp_symbols',
 ] as const;
 export const childToolNameSchema = z.enum(childToolNames);

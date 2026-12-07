@@ -1336,6 +1336,18 @@ export const monitorWatchesSnapshotSchema = z.object({
     wakeStatus: monitorWakeStatusSchema.optional(),
     expiresAt: z.number().int().nonnegative().max(8_640_000_000_000_000),
   }).transform(({ result, wakeStatus, ...status }) => ({ ...status, ...(result === undefined ? {} : { result }), ...(wakeStatus === undefined ? {} : { wakeStatus }) }))),
+  subagents: z.array(z.object({
+    handle: z.string().min(1).max(100),
+    watches: z.array(z.object({
+      id: z.string().uuid(),
+      source: monitorWatchSourceSchema,
+      state: z.enum(['waiting', 'backoff', 'completed', 'stopped', 'expired', 'failed']),
+      result: monitorWatchResultSchema.optional(),
+      wake: z.boolean(),
+      wakeStatus: monitorWakeStatusSchema.optional(),
+      expiresAt: z.number().int().nonnegative().max(8_640_000_000_000_000),
+    }).transform(({ result, wakeStatus, ...status }) => ({ ...status, ...(result === undefined ? {} : { result }), ...(wakeStatus === undefined ? {} : { wakeStatus }) }))),
+  }).strict()),
   wakeAvailable: z.boolean(),
 }) satisfies z.ZodType<MonitorWatchesSnapshot, z.ZodTypeDef, unknown>;
 export const sessionDeleteInputSchema = z.object({ sessionId: z.string().min(1).max(500), projectPath: z.string().min(1).max(32_768).optional() }).strict();

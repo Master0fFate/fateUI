@@ -417,6 +417,19 @@ export class MultiProjectPiRuntime {
     return this.bootService.setProjectPreview(project, sessions);
   }
 
+  setChildMonitorTargetInvalidation(listener: Parameters<PiRuntimeService['setChildMonitorTargetInvalidation']>[0]): void {
+    this.bootService.setChildMonitorTargetInvalidation(listener);
+    this.manager.forEach((_path, service) => service.setChildMonitorTargetInvalidation(listener));
+  }
+
+  childMonitorWatchOwners(sessionId: string, workspaceRoot: string) {
+    return this.manager.get(workspaceRoot)?.childMonitorWatchOwners(sessionId, workspaceRoot) ?? [];
+  }
+
+  createChildMonitorWatchTarget(owner: Parameters<PiRuntimeService['createChildMonitorWatchTarget']>[0]) {
+    return this.manager.get(owner.rootWorkspaceRoot)?.createChildMonitorWatchTarget(owner) ?? null;
+  }
+
   setChatWatchStarter(starter: ChatWatchStarter | null): void {
     this.chatWatchStarter = starter;
     this.bootService.setChatWatchStarter(starter);

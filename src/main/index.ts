@@ -602,13 +602,16 @@ app.whenReady().then(async () => {
       });
       return !signal.aborted && !owner.isDestroyed() && response === 1;
     },
-    autonomousTarget: ({ workspaceRoot, sessionId }) => {
-      const service = desktopRuntime.peekWorkspace(workspaceRoot);
+    autonomousTarget: ({ workspaceRoot, sessionId }, owner) => {
+      const service = desktopRuntime.peekWorkspace(owner?.rootWorkspaceRoot ?? workspaceRoot);
       if (!service) return null;
       const { project } = service.getState(false);
-      if (project?.path !== workspaceRoot || !project.trusted || project.agentId) return null;
+      if (project?.path !== (owner?.rootWorkspaceRoot ?? workspaceRoot) || !project.trusted) return null;
+      if (owner) return owner.workspaceRoot === workspaceRoot && owner.sessionId === sessionId ? service.createChildMonitorWatchTarget(owner) : null;
+      if (project.agentId) return null;
       return service.createMonitorWatchTarget(sessionId, () => desktopRuntime.hasQueuedWorkspaceWork(workspaceRoot));
     },
+    subagentOwners: ({ workspaceRoot, sessionId }) => desktopRuntime.peekWorkspace(workspaceRoot)?.childMonitorWatchOwners(sessionId, workspaceRoot) ?? [],
     selectedTarget: ({ workspaceRoot, sessionId }) => {
       const service = desktopRuntime.getFocused();
       const { project, sessionId: selected } = service.getState(false);
@@ -618,7 +621,7 @@ app.whenReady().then(async () => {
     },
   });
   monitorWatches = desktopWatches;
-  const chatWatchStarter: import('./pi/monitor/ChatWatchTool').ChatWatchStarter = (scope, input, current, signal, autonomous) => {
+  const chatWatchStarter: import('./pi/monitor/ChatWatchTool').ChatWatchStarter = (scope, input, current, signal, autonomous, owner) => {
     const resolve = async (pending: AbortSignal) => {
       if (input.target === 'mcp_event') {
         const { connector, eventId, revision } = input;
@@ -626,10 +629,11 @@ app.whenReady().then(async () => {
       }
       return resolveGitHubWatch(scope.workspaceRoot, input.target === 'github_url' ? { url: input.url } : {}, pending);
     };
-    return autonomous ? desktopWatches.startAutonomous(scope, resolve, current, signal) : desktopWatches.startChat(scope, resolve, current, signal);
+    return autonomous ? desktopWatches.startAutonomous(scope, resolve, current, signal, owner) : desktopWatches.startChat(scope, resolve, current, signal);
   };
   chatWatchStarter.autonomousEnabled = () => settings.get().autonomousGitHubWatches === true;
   desktopRuntime.setChatWatchStarter(chatWatchStarter);
+  desktopRuntime.setChildMonitorTargetInvalidation((owner) => desktopWatches.clearOwner(owner));
   desktopRuntime.setMonitorWorkspacePins((root) => desktopWatches.hasActiveWork(root));
   desktopRuntime.subscribeMonitorTargetInvalidation((root, sessionId) => desktopWatches.clear(root, sessionId));
   const mainCommands = registerIpc({ runtime, ...(useCoreIpcAdapter ? { core } : { monitorCore: core }), connections, ...(connectionEditor ? { connectionEditor } : {}), projects, files, git, settings, learning: core.learning, ...(core.savedAgents ? { agents: core.savedAgents } : {}), google, terminal, logs, music, computerUse, speech, hotkey, updates, ...(recovery ? { recovery } : {}), browser: browserHost, attestations: core.attestations, checkpoints: new CheckpointRestoreService(core.attestations, core.checkpoints), newWindow: () => windows.createWindow(), rendererPolicy, monitorWatches: desktopWatches });

@@ -5,6 +5,7 @@ import type { ToolProvenance } from '../../../shared/contracts/provenance';
 import type { ChildToolName } from '../SubagentProtocol';
 import type { SelectedSubagentSkill } from '../SubagentSkills';
 import type { TurnLease } from './AgentTeamScheduler';
+import type { MonitorWatchOwner } from '../../../shared/contracts/monitorWatches';
 
 export interface LiveMessageReply {
   sourceEnvelopeId: string;
@@ -103,6 +104,8 @@ export interface AgentTeamCoordinatorHost {
   delegationFence?(rootSessionId: string): import('../SessionPermissionStore').DelegationFence | undefined;
   rootToolAvailable?(session: AgentSession, name: string): boolean;
   createChildOrchestrationTools?(owner: { rootSessionId: string; teamId: string; ownerNodeId: string; cwd: string }, modelRuntime: ModelRuntime, resolveCaller: () => AgentSession | null): ToolDefinition[];
+  createChildWatchTool?(owner: { rootSessionId: string; teamId: string; ownerNodeId: string; cwd: string }, resolveCaller: () => AgentSession | null, canUse: () => boolean): ToolDefinition | undefined;
+  invalidateChildMonitorTarget?(owner: MonitorWatchOwner): void;
   hasActiveChildWorkflow?(owner: { rootSessionId: string; teamId: string; ownerNodeId: string }): boolean;
   cancelChildWorkflows?(owner: { rootSessionId: string; teamId: string; ownerNodeId: string }): Promise<void>;
   /** Checked at actual SDK child turn/provider admission, including already queued work. */

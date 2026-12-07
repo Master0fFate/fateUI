@@ -147,6 +147,7 @@ import { buildMonitorDashboard, type MonitorRunsSource } from './monitor/Monitor
 import { createMonitorDashboardTool, MONITOR_DASHBOARD_TOOL_NAME } from './monitor/MonitorDashboardTool';
 import { createChatWatchTool, type ChatWatchInput, type ChatWatchStarter } from './monitor/ChatWatchTool';
 import type { MonitorDashboard, MonitorReadInput } from '../../shared/contracts/monitorDashboard';
+import type { MonitorWatchOwner } from '../../shared/contracts/monitorWatches';
 import { SAVED_AGENT_SESSION_TYPE, agentSessionPermission, bindAgentSessionPreset, filterAgentSessionTools, getAgentSessionPreset, presetPermission, readAgentSessionPreset, validateAgentSkills } from '../agents/AgentSessionPreset';
 import { AGENT_HOME_TOOL_NAMES, createRunInProjectTool, type AgentMessage, type AgentRunHandle, type AgentRunOutcome, type AgentRunPermissionCommit, type AgentRunStarter, type AgentRunTarget, type LocalChatIntent } from '../agents/AgentRunTool';
 import { createCapabilitiesTool, type CapabilityState } from '../agents/AgentCapabilities';
@@ -1505,6 +1506,7 @@ export class PiRuntimeService {
   private readonly tasks: TaskService;
   private monitorRunsSource: ((projectPath: string) => Promise<MonitorRunsSource>) | null = null;
   private chatWatchStarter: ChatWatchStarter | null = null;
+  private childMonitorTargetInvalidation: ((owner: MonitorWatchOwner) => void) | null = null;
   private readonly chatWatchTurns = new Map<RuntimeSlot, {
     runId: string;
     workspaceRoot: string;
@@ -1565,6 +1567,30 @@ export class PiRuntimeService {
   setDefaultSessionPermissionSource(source: () => PermissionLevel): void { this.defaultSessionPermissionSource = source; }
   setLearningService(service: LearningService): void { this.learningService = service; }
   setMonitorRunsSource(source: ((projectPath: string) => Promise<MonitorRunsSource>) | null): void { this.monitorRunsSource = source; }
+  setChildMonitorTargetInvalidation(listener: ((owner: MonitorWatchOwner) => void) | null): void {
+    this.childMonitorTargetInvalidation = listener;
+  }
+
+  childMonitorWatchOwners(sessionId: string, workspaceRoot: string): MonitorWatchOwner[] {
+    return this.agentTeams.monitorWatchOwners(sessionId, workspaceRoot);
+  }
+
+  createChildMonitorWatchTarget(owner: MonitorWatchOwner): MonitorWatchTarget | null {
+    const session = this.agentTeams.monitorWatchSession(owner);
+    if (!session) return null;
+    const valid = () => this.agentTeams.monitorWatchSession(owner) === session && !this.hostStopping && this.project?.trusted === true
+      && this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server';
+    return {
+      isSaved: async () => valid() && Boolean(session.sessionFile),
+      report: async (id, text, fence, onCommit) => {
+        if (!valid() || !fence.current() || fence.signal.aborted) return;
+        await session.sendCustomMessage({ customType: 'fate-monitor-watch', content: [{ type: 'text', text }], display: true,
+          details: { id, owner: { teamId: owner.teamId, nodeId: owner.nodeId, handle: owner.handle }, origin: 'monitor' } }, { triggerTurn: false });
+        if (valid() && fence.current() && !fence.signal.aborted) onCommit();
+      },
+    };
+  }
+
   setChatWatchStarter(starter: ChatWatchStarter | null): void {
     if (this.chatWatchStarter === starter) return;
     this.chatWatchStarter = starter;
@@ -1576,6 +1602,25 @@ export class PiRuntimeService {
     if (!turn || runId !== undefined && turn.runId !== runId) return;
     this.chatWatchTurns.delete(slot);
     turn.controller.abort();
+  }
+
+  private createChildChatWatchTool(owner: { rootSessionId: string; teamId: string; ownerNodeId: string; cwd: string }, resolveCaller: () => AgentSession | null, canUse: () => boolean) {
+    return createChatWatchTool(async (sessionId, input, signal) => {
+      const session = resolveCaller();
+      const starter = this.chatWatchStarter;
+      const root = this.findLiveSlot(owner.rootSessionId);
+      const watchOwner = session ? this.agentTeams.monitorWatchOwner(owner, session) : null;
+      if (!session || session.sessionId !== sessionId || !starter?.autonomousEnabled?.() || !root || !watchOwner
+        || !this.project?.trusted || root.permissionLevel !== 'full-access' || this.permissionHost.mode === 'network' || this.paths?.profileKind === 'server' || !canUse()) {
+        throw new Error('Autonomous child GitHub watches are unavailable for this session.');
+      }
+      const current = () => starter.autonomousEnabled?.() === true && this.chatWatchStarter === starter && !this.hostStopping
+        && this.project?.trusted === true && root.permissionLevel === 'full-access' && resolveCaller() === session
+        && this.agentTeams.monitorWatchSession(watchOwner) === session && canUse() && !signal?.aborted;
+      if (!current()) throw new Error('The autonomous child watch admission is no longer current.');
+      const combined = AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]);
+      return starter({ workspaceRoot: watchOwner.workspaceRoot, sessionId }, input, () => !combined.aborted && current(), combined, true, watchOwner);
+    }, true);
   }
 
   private async startChatWatch(sessionId: string, input: ChatWatchInput, signal?: AbortSignal) {
@@ -1833,6 +1878,8 @@ export class PiRuntimeService {
         this.agentWorkflows.createChildTool(modelRuntime, owner, resolveCaller),
         this.subagents.createCatalogTool(modelRuntime, { ...owner, resolveCaller }),
       ],
+      createChildWatchTool: (owner, resolveCaller, canUse) => this.createChildChatWatchTool(owner, resolveCaller, canUse),
+      invalidateChildMonitorTarget: (owner) => this.childMonitorTargetInvalidation?.(owner),
       hasActiveChildWorkflow: (owner) => this.agentWorkflows.hasActiveChildWorkflow(owner),
       cancelChildWorkflows: (owner) => this.agentWorkflows.cancelChildWorkflows(owner),
       assertExecutionAdmission: (sessionId) => {

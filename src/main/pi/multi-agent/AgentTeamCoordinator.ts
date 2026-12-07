@@ -6,6 +6,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { AgentSession, AgentSessionEvent, ModelRuntime, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import type { ModelInfo, PermissionLevel, SubagentUsage, ThinkingLevel } from '../../../shared/contracts/ipc';
+import type { MonitorWatchOwner } from '../../../shared/contracts/monitorWatches';
 import { AGENT_TEAM_MAX_WAIT_MS, defaultAgentWorkspacePolicy, type AgentTeam, type AgentTeamControlInput, type AgentTeamEnvelope, type AgentTeamEnvelopeDelivery, type AgentTeamNode, type AgentTeamTask, type AgentWorkspacePolicy, type AgentWorkspaceRequest } from '../../../shared/contracts/multiAgent';
 import type { ToolActor } from '../../../shared/contracts/provenance';
 import { addUsage, createSdkChildSession, installChildExecutionAdmission, emptyUsage, finalAssistant, usageFromMessages, type SubagentChildSessionFactory } from '../SubagentSessionFactory';
@@ -124,6 +125,35 @@ export class AgentTeamCoordinator {
 
   getTeams(rootSessionId: string): AgentTeam[] {
     return this.runtimesForRoot(rootSessionId).map(projectTeam);
+  }
+
+  monitorWatchOwner(owner: { rootSessionId: string; teamId: string; ownerNodeId: string; cwd: string }, session: AgentSession): MonitorWatchOwner | null {
+    const runtime = this.teamsById.get(owner.teamId);
+    const node = runtime?.nodes.get(owner.ownerNodeId);
+    const resources = node && runtime?.nodeRuntime.get(node.id);
+    if (!runtime || runtime.state.rootSessionId !== owner.rootSessionId || !node || node.depth === 0
+      || node.status === 'closed' || node.status === 'released' || resources?.session !== session
+      || session.sessionId.length === 0 || this.checkoutForNode(runtime, node) !== owner.cwd) return null;
+    return { rootSessionId: runtime.state.rootSessionId, teamId: runtime.state.id, nodeId: node.id, sessionId: session.sessionId,
+      workspaceRoot: owner.cwd, rootWorkspaceRoot: runtime.state.projectPath, handle: node.handle };
+  }
+
+  monitorWatchOwners(rootSessionId: string, rootWorkspaceRoot: string): MonitorWatchOwner[] {
+    return this.runtimesForRoot(rootSessionId).filter((runtime) => runtime.state.projectPath === rootWorkspaceRoot)
+      .flatMap((runtime) => [...runtime.nodes.values()].flatMap((node) => {
+        const session = runtime.nodeRuntime.get(node.id)?.session;
+        return session ? [this.monitorWatchOwner({ rootSessionId, teamId: runtime.state.id, ownerNodeId: node.id, cwd: this.checkoutForNode(runtime, node) }, session)] : [];
+      }).filter((owner): owner is MonitorWatchOwner => owner !== null));
+  }
+
+  monitorWatchSession(owner: MonitorWatchOwner): AgentSession | null {
+    const runtime = this.teamsById.get(owner.teamId);
+    const node = runtime?.nodes.get(owner.nodeId);
+    const session = node && runtime?.nodeRuntime.get(node.id)?.session;
+    if (!runtime || runtime.state.rootSessionId !== owner.rootSessionId || runtime.state.projectPath !== owner.rootWorkspaceRoot
+      || !node || node.handle !== owner.handle || node.status === 'closed' || node.status === 'released'
+      || !session || session.sessionId !== owner.sessionId || this.checkoutForNode(runtime, node) !== owner.workspaceRoot) return null;
+    return session;
   }
 
   teamUsage(rootSessionId: string): SubagentUsage[] {
@@ -937,6 +967,7 @@ export class AgentTeamCoordinator {
     }
     if (queuedTask && this.pendingAdmissions.has(queuedTask)) {
       node.status = 'interrupted';
+      this.invalidateChildMonitorTarget(runtime, node);
       node.lastError = reason;
       node.updatedAt = Date.now();
       this.interruptQueuedTask(runtime, node, queuedTask, reason);
@@ -953,6 +984,7 @@ export class AgentTeamCoordinator {
       task.endedAt = now;
     }
     node.status = 'interrupted';
+    this.invalidateChildMonitorTarget(runtime, node);
     node.lastError = reason;
     node.updatedAt = now;
     appendTimeline(runtime, 'node.interrupted', `${node.path} interrupted; its captured turn remains leased until settlement.`, { nodeId: node.id, taskId: task?.id });
@@ -988,6 +1020,7 @@ export class AgentTeamCoordinator {
       if (node.status !== 'standby') {
         if ((node.status !== 'ready' && node.status !== 'interrupted') || this.isNodeBusy(runtime, node)) throw new Error('Standby requires a settled, reusable agent with no outstanding work.');
         const resources = runtime.nodeRuntime.get(node.id);
+        this.invalidateChildMonitorTarget(runtime, node);
         if (resources) this.unloadNodeSession(resources);
         node.status = 'standby';
         node.updatedAt = Date.now();
@@ -1991,6 +2024,13 @@ export class AgentTeamCoordinator {
     return { rootSessionId: runtime.state.rootSessionId, teamId: runtime.state.id, ownerNodeId: node.id };
   }
 
+  private invalidateChildMonitorTarget(runtime: AgentTeamRuntime, node: AgentTeamNode): void {
+    const session = runtime.nodeRuntime.get(node.id)?.session;
+    if (!session) return;
+    const owner = this.monitorWatchOwner({ ...this.childWorkflowIdentity(runtime, node), cwd: this.checkoutForNode(runtime, node) }, session);
+    if (owner) this.host.invalidateChildMonitorTarget?.(owner);
+  }
+
   childWorkflowSettled(owner: { teamId: string; ownerNodeId: string; rootSessionId: string }): void {
     const runtime = this.teamsById.get(owner.teamId);
     if (runtime?.state.rootSessionId === owner.rootSessionId) void this.resumeWaitingParent(runtime, owner.ownerNodeId).catch(() => undefined);
@@ -2008,7 +2048,9 @@ export class AgentTeamCoordinator {
     const owner = { ...this.childWorkflowIdentity(runtime, node), cwd };
     let session: AgentSession | null = null;
     const resolve = () => runtime.nodeRuntime.get(node.id)?.session === session ? session : null;
-    const tools = allowDelegation ? [...createAgentCollaborationTools(this, node.id, modelRuntime), ...this.host.createChildOrchestrationTools?.(owner, modelRuntime, resolve) ?? []] : [];
+    const watch = node.enabledTools.includes('watch_ci')
+      ? this.host.createChildWatchTool?.(owner, resolve, () => this.canUseChildTool(runtime, node, 'watch_ci')) : undefined;
+    const tools = allowDelegation ? [...createAgentCollaborationTools(this, node.id, modelRuntime), ...this.host.createChildOrchestrationTools?.(owner, modelRuntime, resolve) ?? [], ...(watch ? [watch] : [])] : watch ? [watch] : [];
     return { tools, resolve, bind: (current: AgentSession) => { session = current; } };
   }
 
@@ -2903,8 +2945,10 @@ export class AgentTeamCoordinator {
       delete nodeRuntime.retentionTimer;
       const acceptedQueuedTask = [...runtime.tasks.values()].some((task) => task.assigneeNodeId === node.id && task.status === 'queued');
       if (activeNodeStatuses.has(node.status) || nodeRuntime.session?.isStreaming || this.hasLiveCurrentTask(runtime, node) || acceptedQueuedTask) return;
-      try { this.unloadNodeSession(nodeRuntime); }
-      catch (error) {
+      try {
+        this.invalidateChildMonitorTarget(runtime, node);
+        this.unloadNodeSession(nodeRuntime);
+      } catch (error) {
         node.lastError = `Idle session unload failed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 4_000);
         this.armRetention(runtime, node, nodeRuntime);
       }
@@ -2920,6 +2964,7 @@ export class AgentTeamCoordinator {
     if (activeSubtree.length && !force) throw new Error(`Cannot close ${node.path} in team ${runtime.state.id} while ${activeSubtree.length} subtree turn(s) are active. Use force to abort them.`);
     this.cancelIdleRelease(runtime, node);
     node.status = 'closing';
+    this.invalidateChildMonitorTarget(runtime, node);
     node.updatedAt = Date.now();
     void this.host.cancelChildWorkflows?.(this.childWorkflowIdentity(runtime, node)).catch(() => undefined);
     const failures: unknown[] = [];

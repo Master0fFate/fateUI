@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { McpServerDefinition } from '../../shared/contracts/ipc';
-import { monitorWatchRequestSchema, monitorWatchScopeSchema, type MonitorWatchRequest, type MonitorWatchResult, type MonitorWatchesSnapshot, type MonitorWatchStatus } from '../../shared/contracts/monitorWatches';
+import { monitorWatchRequestSchema, monitorWatchScopeSchema, type MonitorWatchOwner, type MonitorWatchRequest, type MonitorWatchResult, type MonitorWatchesSnapshot, type MonitorWatchStatus } from '../../shared/contracts/monitorWatches';
 import { MonitorConnectorExitError, pollGitHub, waitForMcp } from './monitorSources';
 
 const TTL_MS = 60 * 60_000;
@@ -40,7 +40,8 @@ interface MonitorDependencies {
   connectors(): Promise<readonly McpServerDefinition[]>;
   withConnectors?<T>(use: (servers: readonly McpServerDefinition[]) => T): Promise<T>;
   selectedTarget(scope: Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'>): MonitorWatchTarget | null;
-  autonomousTarget?(scope: Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'>): MonitorWatchTarget | null;
+  autonomousTarget?(scope: Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'>, owner?: MonitorWatchOwner): MonitorWatchTarget | null;
+  subagentOwners?(scope: Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'>): readonly MonitorWatchOwner[];
   confirmModelReply?(source: Exclude<MonitorWatchRequest['source'], { kind: 'mcp' }>, modelLabel: string, signal: AbortSignal): Promise<boolean>;
 }
 type WatchOrigin = 'monitor' | 'watch_ci' | 'autonomous';
@@ -52,6 +53,7 @@ interface Watch {
   status: MonitorWatchStatus;
   controller: AbortController;
   target: MonitorWatchTarget;
+  owner?: MonitorWatchOwner;
   modelReplyAllowed: boolean;
   reply?: { text: string; wakeStatus: 'reported' | 'fallback' };
   connector?: Connector;
@@ -78,7 +80,7 @@ function sameConnector(left: Connector, right: Connector): boolean {
 
 export class DesktopMonitorWatches {
   private readonly watches = new Map<string, Watch>();
-  private readonly history: { workspaceRoot: string; sessionId: string; status: MonitorWatchStatus }[] = [];
+  private readonly history: { workspaceRoot: string; sessionId: string; status: MonitorWatchStatus; owner?: MonitorWatchOwner }[] = [];
   private readonly starting = new Set<WatchScope & { controller: AbortController }>();
   private readonly consumed = new Set<string>();
   private readonly working = new Set<Watch>();
@@ -102,9 +104,16 @@ export class DesktopMonitorWatches {
     if (!this.deps.isLocal() || this.disposed) throw new Error('Monitor watches require the local desktop.');
     const matches = (scope: { workspaceRoot: string; sessionId: string }) => scope.workspaceRoot === workspaceRoot && scope.sessionId === sessionId;
     const target = this.deps.selectedTarget({ workspaceRoot, sessionId });
-    const current = [...this.watches.values()].filter(({ request }) => matches(request));
-    return { connectors: connectors.map(({ name }) => name), wakeAvailable: Boolean(target?.answer && target.report),
-      watches: [...current, ...this.history.filter(matches)].map(({ status }) => ({ ...status })) };
+    const current = [...this.watches.values()].filter(({ request, owner }) => !owner && matches(request));
+    const rootWatches = [...current, ...this.history.filter((entry) => !entry.owner && matches(entry))].map(({ status }) => ({ ...status }));
+    const owners = this.deps.subagentOwners?.({ workspaceRoot, sessionId }) ?? [];
+    const subagents = owners.map((owner) => ({
+      handle: owner.handle,
+      watches: [...this.watches.values(), ...this.history].filter((entry) => entry.owner?.rootSessionId === owner.rootSessionId
+        && entry.owner.teamId === owner.teamId && entry.owner.nodeId === owner.nodeId && entry.owner.sessionId === owner.sessionId && entry.owner.workspaceRoot === owner.workspaceRoot)
+        .map(({ status }) => ({ ...status })),
+    })).filter(({ watches }) => watches.length > 0);
+    return { connectors: connectors.map(({ name }) => name), wakeAvailable: Boolean(target?.answer && target.report), watches: rootWatches, subagents };
   }
 
   hasActiveWork(workspaceRoot: string): boolean {
@@ -125,20 +134,20 @@ export class DesktopMonitorWatches {
   }
 
   startAutonomous(scope: WatchScope, resolve: (signal: AbortSignal) => Promise<MonitorWatchRequest['source']>,
-    scopeIsCurrent: () => boolean, signal: AbortSignal): Promise<MonitorWatchStatus> {
+    scopeIsCurrent: () => boolean, signal: AbortSignal, owner?: MonitorWatchOwner): Promise<MonitorWatchStatus> {
     return this.register(monitorWatchScopeSchema.parse(scope), true, 'autonomous', async (pending) => {
       const source = await resolve(pending);
       if (source.kind === 'mcp') throw new Error('Autonomous watches only support GitHub.');
       return monitorWatchRequestSchema.parse({ ...scope, source, wake: true, followUp: 'Tell me how the watched work finished.' });
-    }, scopeIsCurrent, signal);
+    }, scopeIsCurrent, signal, owner);
   }
 
   private async register(scope: WatchScope, wake: boolean, origin: WatchOrigin,
-    prepare: (signal: AbortSignal) => MonitorWatchRequest | Promise<MonitorWatchRequest>, scopeIsCurrent?: () => boolean, callerSignal?: AbortSignal): Promise<MonitorWatchStatus> {
+    prepare: (signal: AbortSignal) => MonitorWatchRequest | Promise<MonitorWatchRequest>, scopeIsCurrent?: () => boolean, callerSignal?: AbortSignal, owner?: MonitorWatchOwner): Promise<MonitorWatchStatus> {
     if (!this.deps.isLocal() || this.disposed) throw new Error('Monitor watches require the local desktop.');
     if (this.watches.size + this.starting.size >= MAX_WATCHES || this.working.size + this.starting.size >= MAX_WATCHES) throw new Error('Stop a watch before adding another.');
     if (this.consumed.size + this.watches.size + this.starting.size >= MAX_COMPLETIONS) throw new Error('The desktop watch limit for this process has been reached.');
-    const target = origin === 'autonomous' ? this.deps.autonomousTarget?.(scope) : this.deps.selectedTarget(scope);
+    const target = origin === 'autonomous' ? this.deps.autonomousTarget?.(scope, owner) : this.deps.selectedTarget(scope);
     if (!target) throw new Error('Open the original trusted saved chat before starting a watch.');
     if (wake && !target.report) throw new Error('The original chat is unavailable for Monitor updates.');
     if (wake && origin === 'monitor' && !target.answer) throw new Error('A configured chat model is required for an automatic Monitor reply.');
@@ -153,7 +162,7 @@ export class DesktopMonitorWatches {
     this.starting.add(admission);
     try {
       const roots = await this.deps.trustedRoots();
-      if (!roots.includes(scope.workspaceRoot)) throw new Error('The original trusted chat is unavailable.');
+      if (!roots.includes(owner?.rootWorkspaceRoot ?? scope.workspaceRoot)) throw new Error('The original trusted chat is unavailable.');
       const saved = await target.isSaved();
       if (!saved && origin === 'monitor') throw new Error('The original trusted saved chat is unavailable.');
       assertCurrent();
@@ -176,7 +185,7 @@ export class DesktopMonitorWatches {
       assertCurrent();
       assertUnique();
       const id = randomUUID();
-      const watch: Watch = { request, origin, key, target, modelReplyAllowed, controller: new AbortController(), ...(connector ? { connector } : {}),
+      const watch: Watch = { request, origin, key, target, modelReplyAllowed, controller: new AbortController(), ...(owner ? { owner } : {}), ...(connector ? { connector } : {}),
         status: { id, source, state: 'waiting', wake: request.wake, expiresAt: Date.now() + TTL_MS },
         nextCheck: 0, ...(!saved ? { saveDeadline: Date.now() + FIRST_SAVE_GRACE_MS } : {}), failures: 0, deliveryFailures: 0 };
       this.watches.set(id, watch);
@@ -191,10 +200,18 @@ export class DesktopMonitorWatches {
   }
 
   clear(workspaceRoot?: string, sessionId?: string): void {
-    const matches = (scope: { workspaceRoot: string; sessionId: string }) => (workspaceRoot === undefined || scope.workspaceRoot === workspaceRoot)
+    const matches = (scope: { workspaceRoot: string; sessionId: string; owner?: MonitorWatchOwner }) => (workspaceRoot === undefined
+      || scope.workspaceRoot === workspaceRoot || scope.owner?.rootWorkspaceRoot === workspaceRoot)
       && (sessionId === undefined || scope.sessionId === sessionId);
     for (const admission of this.starting) if (matches(admission)) admission.controller.abort();
     for (const watch of this.watches.values()) if (matches(watch.request)) this.finish(watch, 'stopped');
+    for (let i = this.history.length - 1; i >= 0; i--) if (matches(this.history[i]!)) this.history.splice(i, 1);
+  }
+
+  clearOwner(owner: Pick<MonitorWatchOwner, 'rootSessionId' | 'teamId' | 'nodeId' | 'sessionId' | 'workspaceRoot'>): void {
+    const matches = (watch: Watch | { owner?: MonitorWatchOwner }) => watch.owner?.rootSessionId === owner.rootSessionId
+      && watch.owner.teamId === owner.teamId && watch.owner.nodeId === owner.nodeId && watch.owner.sessionId === owner.sessionId && watch.owner.workspaceRoot === owner.workspaceRoot;
+    for (const watch of this.watches.values()) if (matches(watch)) this.finish(watch, 'stopped');
     for (let i = this.history.length - 1; i >= 0; i--) if (matches(this.history[i]!)) this.history.splice(i, 1);
   }
 
@@ -228,7 +245,7 @@ export class DesktopMonitorWatches {
     delete watch.reply;
     watch.controller.abort();
     const { workspaceRoot, sessionId } = watch.request;
-    this.history.unshift({ workspaceRoot, sessionId, status: { ...watch.status } });
+    this.history.unshift({ workspaceRoot, sessionId, status: { ...watch.status }, ...(watch.owner ? { owner: watch.owner } : {}) });
     this.history.length = Math.min(this.history.length, MAX_HISTORY);
     if (!this.watches.size && this.timer) { clearTimeout(this.timer); this.timer = undefined; }
   }
@@ -248,7 +265,7 @@ export class DesktopMonitorWatches {
     const [roots, configs] = await Promise.all([this.deps.trustedRoots().catch((): string[] => []), this.connectors()]);
     for (const watch of pending) {
       if (!this.live(watch)) continue;
-      if (!roots.includes(watch.request.workspaceRoot)) { this.clear(watch.request.workspaceRoot); continue; }
+      if (!roots.includes(watch.owner?.rootWorkspaceRoot ?? watch.request.workspaceRoot)) { this.clear(watch.owner?.rootWorkspaceRoot ?? watch.request.workspaceRoot); continue; }
       const pinned = watch.connector;
       if (pinned && !configs.some((item) => sameConnector(pinned, item))) { this.finish(watch, 'stopped'); continue; }
       const saved = await watch.target.isSaved();
@@ -315,7 +332,7 @@ export class DesktopMonitorWatches {
       watch.status.result = result;
       if (watch.origin === 'monitor' || !watch.request.wake) this.consumed.add(watch.key);
     }
-    if (!watch.request.wake || (result === undefined && watch.origin !== 'watch_ci')) {
+    if (!watch.request.wake || (result === undefined && watch.origin === 'monitor')) {
       this.finish(watch, state);
       return;
     }
@@ -331,7 +348,7 @@ export class DesktopMonitorWatches {
       this.deps.trustedRoots(), watch.connector ? this.connectors() : Promise.resolve([]), watch.target.isSaved(),
     ]);
     if (this.live(watch)) {
-      if (!roots.includes(workspaceRoot)) this.clear(workspaceRoot);
+      if (!roots.includes(watch.owner?.rootWorkspaceRoot ?? workspaceRoot)) this.clear(watch.owner?.rootWorkspaceRoot ?? workspaceRoot);
       else if (!saved) this.clear(workspaceRoot, sessionId);
       else if (watch.connector && !configs.some((item) => sameConnector(watch.connector!, item))) this.finish(watch, 'stopped');
     }
@@ -354,7 +371,7 @@ export class DesktopMonitorWatches {
     };
     try {
       if (!watch.reply) {
-        const noticeOnly = watch.origin === 'watch_ci' && source.kind === 'mcp';
+        const noticeOnly = watch.origin === 'autonomous' || watch.origin === 'watch_ci' && source.kind === 'mcp';
         const verifyResult = watch.origin === 'watch_ci' && !noticeOnly;
         const text = result === undefined || noticeOnly || (verifyResult && !watch.modelReplyAllowed) ? undefined
           : await watch.target.answer?.({ id, source, result, followUp, verifyResult }, fence, () => {
@@ -363,7 +380,7 @@ export class DesktopMonitorWatches {
           });
         if (text === null || !fence.current()) return;
         if (text !== undefined) watch.reply = { text: verifyResult ? `${statusNotice(source, result)}\n\nModel reply (not independently verified): ${text}` : text, wakeStatus: 'reported' };
-        else if (watch.origin === 'watch_ci') watch.reply = { text: statusNotice(source, result), wakeStatus: noticeOnly ? 'reported' : 'fallback' };
+        else if (watch.origin === 'watch_ci' || watch.origin === 'autonomous') watch.reply = { text: statusNotice(source, result), wakeStatus: noticeOnly ? 'reported' : 'fallback' };
         else { this.finish(watch, state); return; }
         watch.status.wakeStatus = 'queued';
       }
