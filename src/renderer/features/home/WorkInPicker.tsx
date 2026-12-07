@@ -17,7 +17,6 @@ interface WorkInPickerProps {
   label: string;
   folderLabel: string;
   folderTitle?: string;
-  local: boolean;
   disabled: boolean;
   busy: boolean;
   step: HomePickerStep;
@@ -29,14 +28,11 @@ interface WorkInPickerProps {
   actions?: ReactNode;
 }
 
-export function WorkInPicker({ label, folderLabel, folderTitle, local, disabled, busy, step, onStepChange, devices, projects, hint, browse, actions }: WorkInPickerProps) {
+export function WorkInPicker({ label, folderLabel, folderTitle, disabled, busy, step, onStepChange, devices, projects, hint, browse, actions }: WorkInPickerProps) {
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const opener = useRef<'device' | 'folder'>('device');
-  const deviceTrigger = useRef<HTMLButtonElement>(null);
-  const folderTrigger = useRef<HTMLButtonElement>(null);
   const open = step !== null;
   const deviceId = step?.deviceId;
   const device = devices.find((row) => row.id === deviceId);
@@ -45,7 +41,7 @@ export function WorkInPicker({ label, folderLabel, folderTitle, local, disabled,
   const needle = query.trim().toLocaleLowerCase();
   const rows = selectingFolder ? projects : devices;
   const choices = needle ? rows.filter((row) => `${row.label} ${row.detail ?? ''}`.toLocaleLowerCase().includes(needle)) : rows;
-  const DeviceIcon = local ? Laptop : Server;
+  const triggerLabel = `Work in: ${label} > ${folderLabel}`;
   const goTo = (next: HomePickerStep) => { setQuery(''); onStepChange(next); };
   const close = () => goTo(null);
 
@@ -71,25 +67,19 @@ export function WorkInPicker({ label, folderLabel, folderTitle, local, disabled,
   };
 
   return <Popover.Root open={open} onOpenChange={(next) => next ? goTo({ deviceId: null }) : close()}>
-    <Popover.Anchor asChild><div className="execution-location">
-      <Popover.Trigger asChild><button ref={deviceTrigger} type="button" className="execution-chip execution-device" disabled={disabled} aria-label={`Work in ${label}`} title={`Work in ${label}`}
-        onClick={() => { opener.current = 'device'; }}>
-        <DeviceIcon size={15} aria-hidden="true" /><span className="execution-device-caption">Work in</span><MiddleEllipsis className="execution-device-label" value={label} /><ChevronDown size={12} aria-hidden="true" />
-      </button></Popover.Trigger>
-      <button ref={folderTrigger} type="button" className="execution-chip execution-folder" disabled={disabled} title={folderTitle ?? folderLabel}
-        aria-haspopup="dialog" aria-expanded={open} onClick={() => { opener.current = 'folder'; if (open) close(); else goTo({ deviceId: null }); }}>
-        <Folder size={15} aria-hidden="true" /><MiddleEllipsis value={folderLabel} />
+    <Popover.Trigger asChild>
+      <button type="button" className="execution-chip execution-work-in" disabled={disabled} aria-label={triggerLabel}
+        title={folderTitle && folderTitle !== folderLabel ? `${triggerLabel}\n${folderTitle}` : triggerLabel}>
+        <span className="execution-work-in-path">
+          <span><span className="execution-work-in-caption">Work in:</span><MiddleEllipsis value={label} /></span>
+          <span><ChevronRight size={12} aria-hidden="true" /><MiddleEllipsis value={folderLabel} /></span>
+        </span>
+        <ChevronDown size={12} aria-hidden="true" />
       </button>
-    </div></Popover.Anchor>
+    </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content ref={content} className="work-in-picker" aria-label="Work in" align="start" side="bottom" sideOffset={8} collisionPadding={12}
-        onKeyDown={onKeyDown} onOpenAutoFocus={(event) => { event.preventDefault(); search.current?.focus(); }}
-        onInteractOutside={(event) => { if (folderTrigger.current?.contains(event.target as Node)) event.preventDefault(); }}
-        onCloseAutoFocus={(event) => {
-          if (event.defaultPrevented || document.activeElement !== document.body) return;
-          event.preventDefault();
-          (opener.current === 'folder' ? folderTrigger : deviceTrigger).current?.focus();
-        }}>
+        onKeyDown={onKeyDown} onOpenAutoFocus={(event) => { event.preventDefault(); search.current?.focus(); }}>
         {device && <div className="work-in-location">
           <button type="button" className="work-in-back" aria-label="Back to devices" onClick={() => goTo({ deviceId: null })}>
             <ArrowLeft size={15} aria-hidden="true" /><span>Back</span>
