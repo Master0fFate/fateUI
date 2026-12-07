@@ -5,6 +5,7 @@ import { canonicalizeProjectPath } from '../core/projects/ProjectTrustService';
 import { createServerProfile } from '../core/storage/ServerProfile';
 import type { FatePaths } from '../core/FatePaths';
 import type { PermissionLevel } from '../shared/contracts/ipc';
+import { tailscaleServeOriginSchema } from '../shared/protocol/tailscaleServe';
 
 const profileSchema = z.object({
   profileId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/u),
@@ -19,6 +20,7 @@ const serverConfigSchema = z.object({
   host: z.literal('127.0.0.1'),
   port: z.number().int().safe().min(1).max(65_535),
   tlsPort: z.number().int().safe().min(1).max(65_535).optional(),
+  tailscaleServe: z.object({ origin: tailscaleServeOriginSchema, port: z.number().int().safe().min(1).max(65_535) }).strict().optional(),
   // Exact approved browser origins, including a future explicitly configured SSH local forward.
   browserOrigins: z.array(z.string().regex(/^http:\/\/(?:127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$/u)).max(8).optional(),
   // Terminal enablement is host-local and requires a second explicit acknowledgement
@@ -36,6 +38,7 @@ export interface ServerConfig {
   readonly host: '127.0.0.1';
   readonly port: number;
   readonly tlsPort?: number;
+  readonly tailscaleServe?: Readonly<{ origin: string; port: number }>;
   readonly browserOrigins: readonly string[];
   readonly flags: Readonly<{ terminal: boolean; terminalWarningAccepted?: true | undefined; browser: false }>;
   readonly maxPermission: PermissionLevel;
@@ -44,6 +47,10 @@ export interface ServerConfig {
 /** Trusted host-local configuration, never a request body or project file. */
 export async function parseServerConfig(input: unknown): Promise<ServerConfig> {
   const parsed = serverConfigSchema.parse(input);
+  if (parsed.tlsPort === parsed.port) throw new Error('Companion TLS and browser ports must differ.');
+  if (parsed.tailscaleServe && (parsed.tailscaleServe.port === parsed.port || parsed.tailscaleServe.port === parsed.tlsPort)) {
+    throw new Error('Tailscale Serve requires a separate loopback backend port.');
+  }
   if (parsed.profile.home && (!path.isAbsolute(parsed.profile.home) || parsed.profile.home.includes('\0'))) {
     throw new Error('Server home must be an absolute host path.');
   }
@@ -67,12 +74,13 @@ export async function parseServerConfig(input: unknown): Promise<ServerConfig> {
     throw new Error('Registered workspaces must not overlap server profile or ownership storage.');
   }
   if (new Set(workspaces.map(key)).size !== workspaces.length) throw new Error('Duplicate registered workspace path or alias.');
-  if (parsed.tlsPort === parsed.port) throw new Error('Companion TLS and browser ports must differ.');
   const browserOrigins = parsed.browserOrigins ?? [`http://${parsed.host}:${parsed.port}`];
   if (!browserOrigins.length || new Set(browserOrigins).size !== browserOrigins.length
     || browserOrigins.some((origin) => { const port = Number(origin.slice(origin.lastIndexOf(':') + 1)); return port < 1 || port > 65_535; })) {
     throw new Error('Browser origins must be unique numeric-loopback HTTP origins with valid ports.');
   }
   return Object.freeze({ paths, ...(parsed.statePersistence === undefined ? {} : { statePersistence: parsed.statePersistence }), workspaces: Object.freeze(workspaces), host: parsed.host, port: parsed.port,
-    ...(parsed.tlsPort === undefined ? {} : { tlsPort: parsed.tlsPort }), browserOrigins: Object.freeze(browserOrigins), flags: Object.freeze(parsed.flags), maxPermission: parsed.maxPermission });
+    ...(parsed.tlsPort === undefined ? {} : { tlsPort: parsed.tlsPort }),
+    ...(parsed.tailscaleServe === undefined ? {} : { tailscaleServe: Object.freeze(parsed.tailscaleServe) }),
+    browserOrigins: Object.freeze(browserOrigins), flags: Object.freeze(parsed.flags), maxPermission: parsed.maxPermission });
 }

@@ -96,7 +96,10 @@ export async function runHostCommand(command: HostCommand): Promise<void> {
       throw new Error('The web workspace is not registered in this host profile.');
     }
     if (portText && Number(portText) !== profile.config.port) throw new Error('The selected port does not match the host profile.');
-    await runForegroundHost(() => command.mode === 'web' ? startProductionWebNodeServer(profile.input) : startAuthenticatedNodeServer(profile.input),
+    const origin = option(command, 'tailscale-serve-origin');
+    const servePort = option(command, 'tailscale-serve-port');
+    const input = origin === undefined ? profile.input : { ...profile.input, tailscaleServe: { origin, port: Number(servePort) } };
+    await runForegroundHost(() => command.mode === 'web' ? startProductionWebNodeServer(input) : startAuthenticatedNodeServer(input),
       process, (text) => { process.stderr.write(text); }, (server) => {
         const url = `http://127.0.0.1:${server.http.port}/`;
         const workspaces = profile.config.workspaces.flatMap((root) => {
@@ -104,7 +107,9 @@ export async function runHostCommand(command: HostCommand): Promise<void> {
           return origin ? [{ workspaceId: origin.workspaceId, workspaceGeneration: origin.workspaceGeneration }] : [];
         });
         process.stdout.write(`${JSON.stringify({ ready: true, host: '127.0.0.1', port: server.http.port, profile: command.profile,
-          hostId: server.hostId, serverEpoch: server.serverEpoch, workspaces, ...(server.companion ? { tlsPort: server.companion.port, tlsFingerprint: server.companion.fingerprint } : {}) })}\n`);
+          hostId: server.hostId, serverEpoch: server.serverEpoch, workspaces,
+          ...(server.tailscaleServe ? { tailscaleServe: server.tailscaleServe } : {}),
+          ...(server.companion ? { tlsPort: server.companion.port, tlsFingerprint: server.companion.fingerprint } : {}) })}\n`);
         if (command.mode === 'web') { process.stderr.write(`Open the login page: ${url}\n`); openLoginPage(url); }
       });
     return;

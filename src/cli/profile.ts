@@ -22,7 +22,7 @@ const descriptorSchema = z.object({ version: z.literal(1), profileId: z.string()
   .refine((descriptor) => !descriptor.flags.terminal || descriptor.maxPermission !== 'read-only',
     'Manual terminal requires an explicit edit or full-access host maximum.');
 type HostDescriptor = z.output<typeof descriptorSchema>;
-export interface HostProfile { readonly paths: FatePaths; readonly config: ServerConfig; readonly input: unknown }
+export interface HostProfile { readonly paths: FatePaths; readonly config: ServerConfig; readonly input: ReturnType<typeof serverInput> }
 const unavailable = (): never => { throw new Error('Host profile is unavailable. Run explicit init and check private host storage.'); };
 function profileOptions(profileId: string, home?: string) { return { profileId, ...(home === undefined ? {} : { home }) }; }
 function descriptorPath(paths: FatePaths): string { return path.join(path.dirname(paths.dataRoot), 'server.json'); }
@@ -55,7 +55,7 @@ export async function writePrivateHostOutput(target: string, value: string): Pro
   await assertPrivateWindowsAcl(target);
   await syncDirectory(path.dirname(target));
 }
-function serverInput(descriptor: HostDescriptor, home?: string): unknown {
+function serverInput(descriptor: HostDescriptor, home?: string) {
   return { profile: profileOptions(descriptor.profileId, home), workspaces: descriptor.workspaces, host: descriptor.host,
     port: descriptor.port, ...(descriptor.tlsPort === undefined ? {} : { tlsPort: descriptor.tlsPort }), flags: descriptor.flags, maxPermission: descriptor.maxPermission,
     ...(descriptor.statePersistence === undefined ? {} : { statePersistence: descriptor.statePersistence }) };

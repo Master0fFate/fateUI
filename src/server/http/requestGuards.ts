@@ -12,7 +12,8 @@ export interface HttpGuardConfig {
 /** Reject ambiguous Host and Origin fields before reading a request body or upgrading a socket. */
 export function guardRequest(request: IncomingMessage, config: HttpGuardConfig, options: {
   readonly browserMutation?: boolean;
-  readonly websocket?: boolean;
+  readonly requireOrigin?: boolean;
+  readonly forbidCookie?: boolean;
   readonly ownerAdmin?: boolean;
 } = {}): string | null {
   const fields = new Map<string, string[]>();
@@ -27,8 +28,8 @@ export function guardRequest(request: IncomingMessage, config: HttpGuardConfig, 
   if (host?.length !== 1 || !allowedHosts.has(host[0]!)) throw new ProtocolFault('FORBIDDEN');
   const origins = fields.get('origin');
   if (origins && (origins.length !== 1 || !config.allowedOrigins.has(origins[0]!))) throw new ProtocolFault('FORBIDDEN');
-  if ((options.browserMutation || options.websocket) && !origins) throw new ProtocolFault('FORBIDDEN');
-  if (options.ownerAdmin && origins) throw new ProtocolFault('FORBIDDEN');
+  if ((options.browserMutation || options.requireOrigin) && !origins) throw new ProtocolFault('FORBIDDEN');
+  if ((options.forbidCookie && fields.has('cookie')) || (options.ownerAdmin && origins)) throw new ProtocolFault('FORBIDDEN');
   return origins?.[0] ?? null;
 }
 

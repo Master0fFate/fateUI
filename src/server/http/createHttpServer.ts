@@ -6,6 +6,7 @@ import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { ProtocolFault, safeError, type ErrorCode } from '../../shared/protocol/errors';
 import { responseEnvelopeSchema, type ProtocolResponse } from '../../shared/protocol/envelopes';
+import { tailscaleServeIdentitySchema, tailscaleServeOriginSchema } from '../../shared/protocol/tailscaleServe';
 import { executeAdminMethod } from '../admin/adminMethods';
 import type { ProviderAdminPort } from '../admin/providerMethods';
 import type { RedactedLog } from '../logging/RedactedLog';
@@ -24,6 +25,7 @@ export interface HttpServiceOptions {
   readonly host: '127.0.0.1';
   readonly port: number;
   readonly tls?: Readonly<{ key: string; cert: string }>;
+  readonly tailscaleServe?: Readonly<{ origin: string; hostId: string }>;
   readonly profileId: string;
   readonly allowedOrigins?: readonly string[];
   readonly serverEpoch: string;
@@ -92,10 +94,17 @@ export function authenticate(request: IncomingMessage, auth: AuthService, cookie
 /** Bind only loopback after ownership, auth-store health, and request guards are ready. */
 export async function createHttpServer(options: HttpServiceOptions): Promise<HttpService> {
   if (options.host !== '127.0.0.1' || !Number.isSafeInteger(options.port) || options.port < 1 || options.port > 65535) throw new ProtocolFault('INVALID_REQUEST');
-  const allowed = options.allowedOrigins ?? [`http://${options.host}:${options.port}`];
-  if (!allowed.length || allowed.length > 8 || allowed.some((origin) => !/^http:\/\/(?:127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$/u.test(origin)
-    || Number(origin.slice(origin.lastIndexOf(':') + 1)) > 65_535)) throw new ProtocolFault('INVALID_REQUEST');
-  const allowedHosts = new Set([`${options.host}:${options.port}`, ...allowed.map((origin) => new URL(origin).host)]);
+  const serve = options.tailscaleServe;
+  if (serve && (options.tls || options.providerAdmin || options.staticDirectory !== undefined || options.allowedOrigins !== undefined)) {
+    throw new ProtocolFault('INVALID_REQUEST');
+  }
+  const identity = serve ? tailscaleServeIdentitySchema.parse({ hostId: serve.hostId }) : null;
+  const allowed = serve ? [tailscaleServeOriginSchema.parse(serve.origin)]
+    : options.allowedOrigins ?? [`http://${options.host}:${options.port}`];
+  if (!serve && (!allowed.length || allowed.length > 8 || allowed.some((origin) => !/^http:\/\/(?:127\.0\.0\.1|localhost):[1-9][0-9]{0,4}$/u.test(origin)
+    || Number(origin.slice(origin.lastIndexOf(':') + 1)) > 65_535))) throw new ProtocolFault('INVALID_REQUEST');
+  const allowedHosts = new Set(allowed.map((origin) => new URL(origin).host));
+  if (!serve) allowedHosts.add(`${options.host}:${options.port}`);
   const config: HttpGuardConfig = { host: options.host, port: options.port, allowedOrigins: new Set(allowed), allowedHosts };
   const cookieName = `fate_${createHash('sha256').update(options.profileId).digest('hex').slice(0, 16)}_session`;
   const staticAssets = options.staticDirectory === undefined ? null : await createStaticAssetHandler(options.staticDirectory);
@@ -127,10 +136,12 @@ export async function createHttpServer(options: HttpServiceOptions): Promise<Htt
       durationMs: Math.max(0, Date.now() - started), count: 1 }); });
     const processing = (async () => {
       const path = apiPath(request);
+      if (serve && !(request.method === 'GET' && (path === '/api/identity' || path === '/api/info')
+        || request.method === 'POST' && path === '/api/command')) throw new ProtocolFault('FORBIDDEN');
       if (options.tls && path !== '/api/command' && path !== '/api/info' && path !== '/healthz') throw new ProtocolFault('FORBIDDEN');
-      const origin = guardRequest(request, config, { browserMutation: path === '/api/auth/exchange' || path === '/api/auth/logout'
-        || path === '/api/command' && oneHeader(request, 'cookie') !== null,
-        ownerAdmin: path === '/api/admin' });
+      const origin = guardRequest(request, config, serve ? { requireOrigin: request.method === 'POST', forbidCookie: true }
+        : { browserMutation: path === '/api/auth/exchange' || path === '/api/auth/logout'
+          || path === '/api/command' && oneHeader(request, 'cookie') !== null, ownerAdmin: path === '/api/admin' });
       if (path === '/healthz' && request.method === 'GET') {
         respond(response, 200, { ready: options.ready() });
         return;
@@ -143,6 +154,11 @@ export async function createHttpServer(options: HttpServiceOptions): Promise<Htt
         return;
       }
       if (!options.ready()) throw new ProtocolFault('BUSY');
+      if (identity && path === '/api/identity') {
+        if (oneHeader(request, 'authorization') !== null) throw new ProtocolFault('FORBIDDEN');
+        respond(response, 200, identity);
+        return;
+      }
       if (path === '/api/auth/exchange' && request.method === 'POST') {
         if (oneHeader(request, 'cookie') || oneHeader(request, 'authorization')) throw new ProtocolFault('FORBIDDEN');
         const body = await boundedJsonBody(request, MAX_JSON_BYTES);
@@ -210,8 +226,13 @@ export async function createHttpServer(options: HttpServiceOptions): Promise<Htt
   const server = options.tls ? createHttpsServer({ ...options.tls, minVersion: 'TLSv1.2' }, handleRequest) : createServer(handleRequest);
   server.on('upgrade', (request, socket, head) => {
     if (stopping || !options.onUpgrade) { socket.destroy(); return; }
-    try { options.onUpgrade(request, socket, head, config, cookieName); }
-    catch { socket.destroy(); }
+    try {
+      if (serve) {
+        if (request.method !== 'GET' || apiPath(request) !== '/api/events') throw new ProtocolFault('FORBIDDEN');
+        guardRequest(request, config, { requireOrigin: true, forbidCookie: true });
+      }
+      options.onUpgrade(request, socket, head, config, cookieName);
+    } catch { socket.destroy(); }
   });
   server.maxConnections = MAX_CONNECTIONS;
   server.headersTimeout = 10_000;
