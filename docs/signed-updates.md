@@ -1,33 +1,49 @@
-# Release verification and updater migration
+# Verifying desktop updates
 
-Download installers only from the official [Fate UI GitHub Releases](https://github.com/Master0fFate/fateUI/releases). Current releases use `SHA256SUMS` to verify downloads. The Windows `-Setup.exe` compatibility download contains the same installer as the plain `.exe`. The trust boundary is the official GitHub repository and its release permissions. A checksum from the same release detects changed or mismatched bytes; it is not an independent publisher signature and cannot protect against someone who can replace both assets. Installers are still unsigned, and macOS packages are not notarized.
+Use the official [Fate UI releases](https://github.com/Master0fFate/fateUI/releases). There are three different checks:
 
-## Upgrade from an older client
+- `SHA256SUMS` detects a mismatched download. Someone who can replace both the installer and that checksum list can replace both consistently.
+- `UPDATE-MANIFEST.sig` authenticates the **exact bytes** of `UPDATE-MANIFEST.json` with Ed25519. The signature is 64 bytes, base64-encoded. The manifest binds the version (without `v`), channel (`stable` or `beta`), Node platform, architecture, exact asset filename and lowercase SHA-256. A verifier must already trust the public key independently of this download.
+- Neither is Windows Authenticode, Apple Developer ID signing or macOS notarization. Do not bypass SmartScreen or Gatekeeper on the strength of a checksum or update manifest.
 
-Clients that require a signed manifest cannot install the first release published without one through the in-app updater. Back up your work, quit Fate UI, then download and verify the installer for your platform and architecture from the official Releases page. Install it manually using the platform guidance below. Do not copy a manifest from an older release or disable verification. Existing signed releases and their assets are unchanged; use the documentation at their tag for historical verification and recovery instructions.
+## Which updater do I have?
 
-## Verify a manual download
+The published v2.5.1–v2.5.4 tags use `SHA256SUMS`. Windows v2.5.1 needs the plain `.exe`; the original v2.5.2 needs `-Setup.exe`. The [refreshed Windows v2.5.2](https://github.com/Master0fFate/fateUI/releases/tag/v2.5.2), v2.5.3 and v2.5.4 use the plain name. Both Windows names must resolve to identical bytes. On macOS the in-app asset is the architecture-specific DMG; on Linux it is the x64 AppImage. The PKGs and DEB remain manual downloads.
 
-Download the installer and `SHA256SUMS` from the same release tag. Compute the SHA-256 of your download. Replace `DOWNLOADED_FILENAME` below with the installer’s exact filename:
+The [historical signed updater](https://github.com/Master0fFate/fateUI/tree/f13cf45789dcda69fc01a3af12ccad2fe8b8505b/src/main/updates) existed between v2.5.1 and v2.5.2. It embeds its trust anchor at build time and requires both manifest assets. Its protected automatic installation was limited to eligible Linux AppImages. A missing manifest, missing anchor or wrong signature is a refusal, **not** a reason to try checksums instead. No signed release or production key fingerprint was found in the public release inventory during v2.6.0 recovery. A private or independently distributed build must be identified from its actual package, not just its version number.
 
-- Windows (PowerShell): `Get-FileHash -Algorithm SHA256 -LiteralPath 'DOWNLOADED_FILENAME'`
-- macOS: `shasum -a 256 'DOWNLOADED_FILENAME'`
-- Linux: `sha256sum 'DOWNLOADED_FILENAME'`
+Stable clients compare their installed version with `main/PRODVER`, then require a public release for that version. If a release is withdrawn to draft, a newer `PRODVER` can produce “release not ready” even for checksum clients. A draft hidden from clients cannot be used for a live upgrade acceptance test.
 
-Compare the result with the digest on the `SHA256SUMS` line for that exact filename (hexadecimal letter case does not matter). If the entry is missing or the digest differs, do not run the file. Do not bypass SmartScreen or Gatekeeper warnings based on a checksum alone.
+## Verify a download
 
-## Platform installation and recovery
+For checksum verification, download `SHA256SUMS` from the same tag and compare the line for the **exact filename** with `Get-FileHash -Algorithm SHA256 -LiteralPath 'DOWNLOADED_FILENAME'` (Windows), `shasum -a 256 'DOWNLOADED_FILENAME'` (macOS), or `sha256sum 'DOWNLOADED_FILENAME'` (Linux). Stop on a missing or mismatched entry.
 
-For in-app downloads, Fate UI checks the installer’s byte count against the uploaded GitHub asset size and its SHA-256 against `SHA256SUMS` before handing it off. This checks download integrity, not publisher identity.
+To verify a signed release set, check out the reviewed commit used by the signing job, **not** the unmodified v2.6.0 tag, which has no `verify-manifest` command. The tooling reads `package.json`, `PRODVER` and `build/update-signing-key.sha256` from its own checkout; `--source` selects the downloaded assets, not the version or pin. Confirm the checkout identifies the intended version and the fingerprint is independently authenticated. Supply the matching public PEM in `FATE_UPDATE_PUBLIC_KEY`. Place the eight installers, `SHA256SUMS` and both manifest files in `artifacts` and run:
 
-- **Windows:** Quit Fate UI from the tray, then run `Fate-UI-<version>-Windows-x64.exe`. Setup upgrades the registered installation in its existing folder. All-users upgrades can require administrator approval. If Setup finds multiple copies, use Installed Apps to remove the extra entries before retrying. The `-Setup.exe` download serves clients such as v2.5.2 that expect that filename.
+```sh
+node scripts/release-artifacts.mjs verify-manifest --source artifacts
+```
+
+This command needs **no private key**. It verifies the signature, version, channel, filenames, hashes of every installer (including the Windows alias), and the checksum list. It does not execute any installer.
+
+## Installation and recovery
+
+- **Windows:** Quit Fate UI from the tray, then run `Fate-UI-<version>-Windows-x64.exe`. Setup upgrades the registered installation in its existing folder. All-users upgrades can require administrator approval. If Setup finds multiple copies, use Installed Apps to remove extra entries before retrying.
 - **macOS:** Open the DMG and use Finder to copy the new app separately. If Finder asks to replace the existing app, cancel and use a separate location or name.
-- **Linux:** Protected replacement requires an eligible packaged AppImage running from its own FUSE mount, a user-owned writable installation with safe ancestors, and supported system helper tools. If it is unavailable, the updater reveals the downloaded AppImage. Move it next to the existing one under a different name, mark it executable, and launch it manually. Update DEB installs using the package manager.
+- **Linux:** Protected replacement requires an eligible packaged AppImage running from its own FUSE mount, a user-owned writable installation with safe ancestors, and supported helper tools. Otherwise the checksum updater reveals the downloaded AppImage. Move it next to the existing one under a different name, mark it executable and launch it manually. Update DEB installs using the package manager.
 
-If a protected AppImage update is interrupted, keep the backup, journal and recovery script beside the AppImage. Use the generated recovery instructions with all Fate UI processes stopped. Restoring the previous AppImage does not undo data migrations.
+If a protected AppImage update is interrupted, keep the backup, journal and recovery script beside it. Use the generated recovery instructions with all Fate UI processes stopped. Restoring the previous AppImage does not undo data migrations.
 
-## Release operator cutover
+## Release operator: custody and publication
 
-1. Start with a new verified cross-platform build from the migration commit. Do not reuse a pre-migration run or rename an old installer to match a new release asset name.
-2. Follow the [release process](development.md#release-process). Tag publication and verified-run promotion require seven installers, the byte-identical Windows compatibility download, and `SHA256SUMS`. The draft’s asset names must match, every asset is downloaded and compared byte for byte with the staged copy, and the downloaded installers must pass `sha256sum -c SHA256SUMS` before publication.
-3. Before pushing a version tag or running promotion, confirm that the GitHub Actions environment `update-signing` has the required reviewers and deployment restrictions configured. If they are missing, stop: referencing the environment in the workflow does not itself require approval. The environment is for publication approval only; it no longer reads its `FATE_UPDATE_PRIVATE_KEY` secret or the repository’s `FATE_UPDATE_PUBLIC_KEY` variable. Retire those settings under your key custody policy after the older workflows that need them have been retired. Do not delete the approval gate or modify previously published assets as part of this migration.
+1. Authenticate the **original** public key using an independently trusted custody record or known-good signed-client package and verify its provenance. The historical workflow used the SHA-256 of DER-encoded SubjectPublicKeyInfo, not a hash of the PEM text. For an authenticated `public.pem`, use `openssl pkey -pubin -in public.pem -outform DER | openssl dgst -sha256` (with `pipefail`). Review and commit only the 64 lowercase hex digits and a newline in `build/update-signing-key.sha256`. There is deliberately no substitute pin in the recovery patch.
+2. Restore the matching public PEM in the repository variable `FATE_UPDATE_PUBLIC_KEY`. The custodian must restore the matching private key **only** to `FATE_UPDATE_PRIVATE_KEY` in the protected `update-signing` environment, never at repository scope, in a worktree, in a chat or in logs. The signer checks the public pin and the private/public match. If the original anchor cannot be authenticated, or the private key is lost or compromised, **stop**. A new key requires an explicitly authorized, independently distributed trust bootstrap; it cannot repair an existing signed client.
+3. Confirm required reviewers and deployment ref restrictions on `update-signing`. A job's `environment:` line alone does not require approval. Approve only reviewed source and the expected artifact provenance; do not bypass the reviewer. Tag publication and promotion sign after checksum validation, then re-download the draft and verify both byte identity and the signed proof before publishing. See [release process](development.md#release-process).
+
+### Retained v2.6.0 draft
+
+Keep the original tag at `88e1451350dd3b9000704f84da991c17280fe825`, all nine original assets and the exact existing release body (including the video). Never rebuild or replace a v2.6.0 binary under the same name. The successful [four-target verification run](https://github.com/Master0fFate/fateUI/actions/runs/47876681483) produced `verified-release-installers` (artifact ID `16088770938`, archive SHA-256 `d36590e70d24cd72653b8ea2ac02a60fed0ad8aa8cc7022242fb566329928815`). The [promotion](https://github.com/Master0fFate/fateUI/actions/runs/47893035088) used that run. If that source is expired or differs, stop rather than signing a rebuild or trusting replacement checksums.
+
+The recovery workflow is **proof only**. Use it from reviewed `main` after custody is restored. It does not publish or edit the release. Before publication the release owner must separately compare the nine original assets and the untouched body with the pre-withdrawal backup, add **only** `UPDATE-MANIFEST.json` and `UPDATE-MANIFEST.sig`, download the complete draft and run `verify-manifest` against those bytes. Stop on any difference. Keep the existing notes when taking it out of draft, and check the public feed and client again afterward.
+
+A proof over the retained binary authenticates an **incoming** download. It cannot change what the installed v2.6.0 binary trusts for its **next** update: that updater still uses checksums. Do not present this as continuous signed-update protection or use it to migrate signed-only installations that require such protection. That requires an independently verified successor binary with the correct embedded anchor and a new version/tag. Already installed v2.6.0 copies will not update to another v2.6.0.
