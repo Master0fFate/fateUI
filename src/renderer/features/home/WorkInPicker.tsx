@@ -1,6 +1,7 @@
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronDown, Folder, FolderOpen, Laptop, Search, Server } from 'lucide-react';
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Folder, FolderOpen, Laptop, Search, Server } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import type { HomePickerStep } from '../../platform/desktopHome';
 
 export interface WorkInOption {
   id: string;
@@ -17,6 +18,9 @@ interface WorkInPickerProps {
   folderTitle?: string;
   local: boolean;
   disabled: boolean;
+  busy: boolean;
+  step: HomePickerStep;
+  onStepChange(step: HomePickerStep): void;
   devices: readonly WorkInOption[];
   projects: readonly WorkInOption[];
   hint?: string;
@@ -24,23 +28,37 @@ interface WorkInPickerProps {
   actions?: ReactNode;
 }
 
-export function WorkInPicker({ label, folderLabel, folderTitle, local, disabled, devices, projects, hint, browse, actions }: WorkInPickerProps) {
-  const [open, setOpen] = useState(false);
+export function WorkInPicker({ label, folderLabel, folderTitle, local, disabled, busy, step, onStepChange, devices, projects, hint, browse, actions }: WorkInPickerProps) {
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLButtonElement | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const opener = useRef<'device' | 'folder'>('device');
+  const deviceTrigger = useRef<HTMLButtonElement>(null);
   const folderTrigger = useRef<HTMLButtonElement>(null);
-  const filter = (option: WorkInOption) => `${option.label} ${option.detail ?? ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
-  const matchingDevices = devices.filter(filter);
-  const matchingProjects = projects.filter(filter);
+  const open = step !== null;
+  const deviceId = step?.deviceId;
+  const device = devices.find((row) => row.id === deviceId);
+  const selectingFolder = Boolean(device);
+  const searchLabel = selectingFolder ? 'Search folders' : 'Search devices';
+  const needle = query.trim().toLocaleLowerCase();
+  const rows = selectingFolder ? projects : devices;
+  const choices = needle ? rows.filter((row) => `${row.label} ${row.detail ?? ''}`.toLocaleLowerCase().includes(needle)) : rows;
   const DeviceIcon = local ? Laptop : Server;
-  const close = () => { setOpen(false); setQuery(''); };
+  const goTo = (next: HomePickerStep) => { setQuery(''); onStepChange(next); };
+  const close = () => goTo(null);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (list.current) list.current.scrollTop = 0;
+    search.current?.focus();
+  }, [open, deviceId]);
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
     const nodes = [...(content.current?.querySelectorAll<HTMLButtonElement>('button[data-work-in-option]:not(:disabled)') ?? [])];
     const index = nodes.findIndex((node) => node === event.target);
-    if (event.target === search.current && event.key === 'Enter' && query.trim()) {
+    if (event.target === search.current && event.key === 'Enter' && needle) {
       event.preventDefault();
       nodes[0]?.click();
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -50,23 +68,15 @@ export function WorkInPicker({ label, folderLabel, folderTitle, local, disabled,
       else nodes[event.key === 'ArrowDown' ? Math.min(index + 1, nodes.length - 1) : index === -1 ? nodes.length - 1 : index - 1]?.focus();
     }
   };
-  const choices = (rows: readonly WorkInOption[]) => rows.map((row) => {
-    const Icon = row.kind === 'local' ? Laptop : row.kind === 'device' ? Server : Folder;
-    return <button key={row.id} type="button" className="work-in-option" data-work-in-option aria-pressed={Boolean(row.selected)}
-      onClick={() => { row.onSelect(); close(); }}>
-      <Icon size={16} aria-hidden="true" />
-      <span className="work-in-option-copy"><strong>{row.label}</strong>{row.detail && <small title={row.detail}>{row.detail}</small>}</span>
-      {row.selected && <Check size={15} className="work-in-checked" aria-hidden="true" />}
-    </button>;
-  });
-  return <Popover.Root open={open} onOpenChange={(next) => next ? setOpen(true) : close()}>
+
+  return <Popover.Root open={open} onOpenChange={(next) => next ? goTo({ deviceId: null }) : close()}>
     <Popover.Anchor asChild><div className="execution-location">
-      <Popover.Trigger asChild><button type="button" className="execution-chip execution-device" disabled={disabled} title={`Work in ${label}`}
-        onClick={(event) => { opener.current = event.currentTarget; }}>
+      <Popover.Trigger asChild><button ref={deviceTrigger} type="button" className="execution-chip execution-device" disabled={disabled} title={`Work in ${label}`}
+        onClick={() => { opener.current = 'device'; }}>
         <DeviceIcon size={15} aria-hidden="true" /><span className="execution-device-caption">Work in</span><strong>{label}</strong><ChevronDown size={12} aria-hidden="true" />
       </button></Popover.Trigger>
       <button ref={folderTrigger} type="button" className="execution-chip execution-folder" disabled={disabled} title={folderTitle ?? folderLabel}
-        aria-haspopup="dialog" aria-expanded={open} onClick={(event) => { opener.current = event.currentTarget; if (open) close(); else setOpen(true); }}>
+        aria-haspopup="dialog" aria-expanded={open} onClick={() => { opener.current = 'folder'; if (open) close(); else goTo({ deviceId: null }); }}>
         <Folder size={15} aria-hidden="true" /><span>{folderLabel}</span>
       </button>
     </div></Popover.Anchor>
@@ -75,22 +85,40 @@ export function WorkInPicker({ label, folderLabel, folderTitle, local, disabled,
         onKeyDown={onKeyDown} onOpenAutoFocus={(event) => { event.preventDefault(); search.current?.focus(); }}
         onInteractOutside={(event) => { if (folderTrigger.current?.contains(event.target as Node)) event.preventDefault(); }}
         onCloseAutoFocus={(event) => {
-          if (event.defaultPrevented || !opener.current || document.activeElement !== document.body) return;
-          event.preventDefault(); opener.current.focus();
+          if (event.defaultPrevented || document.activeElement !== document.body) return;
+          event.preventDefault();
+          (opener.current === 'folder' ? folderTrigger : deviceTrigger).current?.focus();
         }}>
+        {device && <div className="work-in-location">
+          <button type="button" className="work-in-back" aria-label="Back to devices" onClick={() => goTo({ deviceId: null })}>
+            <ArrowLeft size={15} aria-hidden="true" /><span>Back</span>
+          </button>
+          <span className="work-in-location-name" title={device.label}>{device.label}</span>
+        </div>}
         <label className="work-in-search"><Search size={16} aria-hidden="true" /><input ref={search} value={query} type="search"
-          aria-label="Filter devices and folders" placeholder="Filter devices and folders" onChange={(event) => setQuery(event.target.value)} /></label>
-        <div className="work-in-groups">
-          {matchingDevices.length > 0 && <section aria-label="Devices"><h2>Devices</h2>{choices(matchingDevices)}</section>}
-          {(matchingProjects.length > 0 || !query.trim() && (hint || browse || actions)) && <section aria-label="Folders"><h2>Folders</h2>
-            {choices(matchingProjects)}
-            {!query.trim() && hint && <p className="work-in-empty" role="status">{hint}</p>}
-            {!query.trim() && actions}
-            {!query.trim() && browse && <button className="work-in-option" data-work-in-option type="button" onClick={() => { close(); browse(); }}>
-              <FolderOpen size={16} aria-hidden="true" /><span>Choose a folder…</span>
-            </button>}
-          </section>}
-          {query.trim() && !matchingDevices.length && !matchingProjects.length && <p className="work-in-empty" role="status">No matching devices or folders</p>}
+          aria-label={searchLabel} placeholder={searchLabel} onChange={(event) => setQuery(event.target.value)} /></label>
+        <div ref={list} className="work-in-list" role="group" aria-label={device ? `Folders on ${device.label}` : 'Devices'}>
+          {choices.map((row) => {
+            const Icon = row.kind === 'local' ? Laptop : row.kind === 'device' ? Server : Folder;
+            return <button key={row.id} type="button" className="work-in-option" data-work-in-option disabled={busy}
+              aria-current={row.selected || undefined} onClick={() => {
+                if (selectingFolder) { row.onSelect(); close(); }
+                else { goTo({ deviceId: row.id }); row.onSelect(); }
+              }}>
+              <Icon size={16} aria-hidden="true" />
+              <span className="work-in-option-copy"><strong>{row.label}</strong>{row.detail && <small title={row.detail}>{row.detail}</small>}</span>
+              {row.selected && <Check size={15} className="work-in-checked" aria-hidden="true" />}
+              {!selectingFolder && <ChevronRight className="work-in-chevron" size={14} aria-hidden="true" />}
+            </button>;
+          })}
+          {device && hint && <p className="work-in-empty" role="status">{hint}</p>}
+          {device && actions}
+          {device && !needle && browse && <button className="work-in-option" data-work-in-option type="button" disabled={busy} onClick={() => { close(); browse(); }}>
+            <FolderOpen size={16} aria-hidden="true" /><span>Choose a folder…</span>
+          </button>}
+          {!choices.length && !hint && (!device || needle || !browse) && <p className="work-in-empty" role="status">
+            {needle ? `No matching ${device ? 'folders' : 'devices'}` : device ? 'No folders available' : 'No devices available'}
+          </p>}
         </div>
       </Popover.Content>
     </Popover.Portal>

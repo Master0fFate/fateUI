@@ -75,21 +75,25 @@ button.execution-chip:disabled { cursor: default; }
 .work-in-search:focus-within { outline: 1px solid var(--theme-accent); }
 .work-in-search input { width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--theme-text); font-size: 13px; }
 .work-in-search input:focus-visible { outline: none; }
-.work-in-groups { min-height: 0; overflow: auto; padding: 2px; }
-.work-in-groups section + section { margin-top: 8px; }
-.work-in-groups h2 { margin: 0; padding: 6px 8px; color: var(--theme-muted); font-size: 11px; font-weight: 550; }
+.work-in-location { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; margin-bottom: 4px; }
+.work-in-back { display: inline-flex; flex: 0 0 auto; min-height: 32px; align-items: center; gap: 6px; padding: 0 8px; border-radius: 6px; color: var(--theme-text-soft); font-size: 13px; cursor: pointer; }
+.work-in-back:is(:hover, :focus-visible) { background: var(--theme-raised); color: var(--theme-text); }
+.work-in-location-name { min-width: 0; overflow: hidden; color: var(--theme-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.work-in-list { min-height: 0; overflow: auto; padding: 2px; }
 .work-in-option {
   display: flex; width: 100%; min-height: 36px; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px;
   background: transparent; color: var(--theme-text-soft); text-align: start; font-size: 13px; cursor: pointer;
 }
 .work-in-option > svg { flex: 0 0 auto; }
-.work-in-option:hover, .work-in-option:focus-visible { background: var(--theme-raised); color: var(--theme-text); }
+.work-in-option:enabled:is(:hover, :focus-visible) { background: var(--theme-raised); color: var(--theme-text); }
+.work-in-option:disabled { cursor: default; opacity: .65; }
 .work-in-option:focus-visible { outline-offset: -2px; }
 .work-in-option-copy { display: grid; flex: 1; min-width: 0; gap: 2px; }
 .work-in-option-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-in-option-copy strong { font-weight: 550; }
 .work-in-option-copy small, .work-in-empty { color: var(--theme-muted); font-size: 12px; }
 .work-in-checked { color: var(--theme-accent); }
+.work-in-chevron { color: var(--theme-muted); }
 .work-in-empty { margin: 0; padding: 6px 8px; overflow-wrap: anywhere; }
 .work-in-inline { margin: 4px 8px; }
 @container workspace (max-width: 480px) {

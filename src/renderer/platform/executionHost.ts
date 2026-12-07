@@ -10,7 +10,7 @@ export interface ExecutionHost {
   readonly busy: boolean;
   readonly error: string | null;
   /** 'local' or the ID of a saved profile. */
-  select(id: string): void;
+  select(id: string, connect?: boolean): void;
   connect(): void;
   disconnect(): void;
   reloadProfiles(): Promise<void>;

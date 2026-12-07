@@ -25,8 +25,11 @@ interface HomeReview extends Omit<HomeAttempt, 'status'> {
   text: string;
 }
 
+export type HomePickerStep = { deviceId: string | null } | null;
+
 interface HomeDraft {
   view: 'home' | 'session';
+  picker: HomePickerStep;
   navigation: number;
   text: string;
   local: (HomeFolder & { generation: number }) | null;
@@ -39,15 +42,15 @@ interface HomeDraft {
 }
 
 const createDesktopHomeStore = () => createStore<HomeDraft>((set) => ({
-  view: 'home', navigation: 0, text: '', local: null, remote: null, attempt: null, reviews: [],
+  view: 'home', picker: null, navigation: 0, text: '', local: null, remote: null, attempt: null, reviews: [],
   startSeparateDraft: () => set((state) => {
     if (state.attempt?.status !== 'unconfirmed' || state.reviews.length >= MAX_HOME_REVIEWS) return state;
     const { target, requestId } = state.attempt;
     return { attempt: null, text: '', reviews: [{ target, text: state.text, ...(requestId ? { requestId } : {}) }, ...state.reviews] };
   }),
-  openHome: () => set((state) => ({ view: 'home', navigation: state.navigation + 1 })),
+  openHome: () => set((state) => ({ view: 'home', picker: null, navigation: state.navigation + 1 })),
   openSession: (origin) => set((state) => origin === undefined || state.navigation === origin
-    ? { view: 'session', navigation: state.navigation + 1 } : state),
+    ? { view: 'session', picker: null, navigation: state.navigation + 1 } : state),
 }));
 
 const DesktopHomeContext = createContext<ReturnType<typeof createDesktopHomeStore> | null>(null);

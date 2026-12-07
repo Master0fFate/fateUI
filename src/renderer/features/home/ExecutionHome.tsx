@@ -40,6 +40,7 @@ export function ExecutionHome() {
   const desktop = api?.desktop;
   const remote = api?.remote;
   const text = useStore(store, (draft) => draft.text);
+  const picker = useStore(store, (draft) => draft.picker);
   const localDraft = useStore(store, (draft) => draft.local);
   const remoteDraft = useStore(store, (draft) => draft.remote);
   const attempt = useStore(store, (draft) => draft.attempt);
@@ -126,16 +127,21 @@ export function ExecutionHome() {
     }
   };
 
+  const activeDeviceId = localGeneration !== null ? 'local' : hostState?.profile?.id;
+  const browsingActiveDevice = Boolean(picker?.deviceId && picker.deviceId === activeDeviceId && !host?.busy);
+  const canBrowseLocal = browsingActiveDevice && localGeneration !== null && Boolean(desktop?.inspectHomeFolder);
   const devices: WorkInOption[] = host ? [
-    { id: 'you', kind: 'local', label: 'You', detail: 'This computer', selected: localGeneration !== null, onSelect: () => { if (localGeneration === null) host.select('local'); } },
+    { id: 'local', kind: 'local', label: 'You', detail: 'This computer', selected: localGeneration !== null, onSelect: () => { if (localGeneration === null) host.select('local'); } },
     ...host.profiles.map((profile): WorkInOption => ({ id: profile.id, kind: 'device', label: profile.label,
       detail: profile.transport === 'https' ? 'Private HTTPS' : 'SSH',
-      selected: hostState?.profile?.id === profile.id, onSelect: () => { if (hostState?.profile?.id !== profile.id) host.select(profile.id); } })),
+      selected: hostState?.profile?.id === profile.id, onSelect: () => {
+        if (binding?.profileId !== profile.id) host.select(profile.id, true);
+      } })),
   ] : [];
-  const folders: WorkInOption[] = localGeneration !== null && desktop?.inspectHomeFolder ? knownFolders.map((folder) => ({
+  const folders: WorkInOption[] = canBrowseLocal ? knownFolders.map((folder) => ({
     id: `local:${folder.path}`, label: folder.name, detail: folder.path, kind: 'folder',
     selected: Boolean(localFolder && projectPathKey(localFolder.path) === projectPathKey(folder.path)), onSelect: () => void chooseLocalFolder(folder.path),
-  })) : binding ? remoteFolders.map((folder) => ({
+  })) : browsingActiveDevice && binding ? remoteFolders.map((folder) => ({
     id: `remote:${folder.workspaceId}:${folder.workspaceGeneration}`, label: folder.label,
     ...(remoteFolders.some((row) => row.workspaceId !== folder.workspaceId && row.label === folder.label) ? { detail: folder.workspaceId } : {}), kind: 'folder',
     selected: sameWorkspace(remoteFolder, folder), onSelect: () => chooseRemoteFolder(folder),
@@ -231,9 +237,12 @@ export function ExecutionHome() {
     } catch { store.setState({ attempt: { ...pending, status: 'unconfirmed' } }); }
   };
 
-  const hint = hostState?.kind === 'remote' && !binding ? offline ? 'This device is offline' : 'Waiting for the device…'
-    : binding && !folders.length ? networkError ? 'Folders could not be loaded' : phase === 'observing' ? 'No registered folders' : 'Loading folders…'
-      : undefined;
+  const hint = !picker?.deviceId ? undefined
+    : host?.busy ? 'Waiting for the device…'
+      : !browsingActiveDevice ? host?.error ?? 'This device is unavailable'
+        : hostState?.kind === 'remote' && !binding ? offline ? 'This device is offline' : 'Waiting for the device…'
+          : binding && !folders.length ? networkError ? 'Folders could not be loaded' : phase === 'observing' ? 'No registered folders' : 'Loading folders…'
+            : undefined;
   const status = attempt?.status === 'unconfirmed' ? `Couldn’t confirm the send to ${attempt.target}. Check the original session. This draft won’t be sent again.`
     : attempt ? 'Starting chat…' : archivedText ? 'This message matches an unconfirmed draft. It will not be sent again.'
       : error ?? host?.error ?? (choosing ? 'Checking folder…'
@@ -274,9 +283,10 @@ export function ExecutionHome() {
       </form>
       <div className="execution-rail" aria-label="Execution target">
         <WorkInPicker label={hostLabel} folderLabel={folderLabel} {...(localFolder ? { folderTitle: localFolder.path } : {})} local={localGeneration !== null}
-          disabled={!host || Boolean(host.busy || choosing || attempt?.status === 'sending')} devices={devices} projects={folders}
-          {...(hint ? { hint } : {})} {...(localGeneration !== null && desktop?.inspectHomeFolder ? { browse: () => void chooseLocalFolder() } : {})}
-          actions={offline ? <button type="button" className="work-in-inline" onClick={() => host?.connect()} disabled={host?.busy}>Connect device</button> : null} />
+          disabled={!host || Boolean(choosing || attempt?.status === 'sending')} busy={Boolean(host?.busy)} devices={devices} projects={folders}
+          step={picker} onStepChange={(next) => store.setState({ picker: next })}
+          {...(hint ? { hint } : {})} {...(canBrowseLocal ? { browse: () => void chooseLocalFolder() } : {})}
+          actions={browsingActiveDevice && offline ? <button type="button" className="work-in-inline" onClick={() => host?.connect()}>Connect device</button> : null} />
         <div className="execution-context">
           <span className="execution-chip execution-fact" title={`Branch: ${branchLabel}`}><GitBranch size={15} aria-hidden="true" /><span>{branchLabel}</span></span>
           <span className="execution-chip execution-fact" title={localGeneration !== null ? 'Default access for new local chats; host limits still apply' : 'Access reported by the host'}>

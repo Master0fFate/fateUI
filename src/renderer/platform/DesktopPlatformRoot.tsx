@@ -40,7 +40,14 @@ export function DesktopPlatformRoot() {
     };
     return {
       api: connections, state, profiles, busy, error,
-      select: (id) => void run(() => connections.selectConnectionProfile(id === 'local' ? { kind: 'local' } : { kind: 'remote', profileId: id })),
+      select: (id, connect = false) => void run(async () => {
+        const current = getDesktopConnectionState();
+        const selection = id === 'local' ? { kind: 'local' as const } : { kind: 'remote' as const, profileId: id };
+        const selected = connect && current?.kind === 'remote' && current.profile?.id === id
+          ? current : await connections.selectConnectionProfile(selection);
+        if (connect && selected.kind === 'remote' && selected.profile?.id === id
+          && ['disconnected', 'error', 'incompatible'].includes(selected.status)) await connections.connectConnection(selected.generation);
+      }),
       connect: () => void run(() => getFateApiOptional()!.remote!.connect()),
       disconnect: () => void run(() => getFateApiOptional()!.remote!.disconnect()),
       reloadProfiles: async () => setProfiles(await connections.listConnectionProfiles()),
