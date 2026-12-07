@@ -563,7 +563,6 @@ describe('conversation components', () => {
     render(<Composer onOpenProject={vi.fn()} />);
 
     await user.type(screen.getByLabelText('Message Pi'), 'make it better');
-    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
     await user.click(screen.getByRole('button', { name: 'Improve prompt' }));
 
     expect(optimizePrompt).toHaveBeenCalledWith('make it better', { advanced: false });
@@ -590,7 +589,6 @@ describe('conversation components', () => {
 
     const textarea = screen.getByLabelText('Message Pi');
     await user.type(textarea, 'keep this draft');
-    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
     await user.click(screen.getByRole('button', { name: 'Improve prompt' }));
     await user.click(screen.getByRole('button', { name: 'Cancel prompt improvement' }));
 
@@ -609,7 +607,6 @@ describe('conversation components', () => {
     render(<Composer onOpenProject={vi.fn()} />);
 
     await user.type(screen.getByLabelText('Message Pi'), 'keep this draft');
-    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
     await user.click(screen.getByRole('button', { name: 'Improve prompt' }));
     expect(screen.getByRole('button', { name: 'Cancel prompt improvement' })).toHaveAttribute('aria-busy', 'true');
     await user.click(screen.getByRole('button', { name: 'Send message' }));
@@ -634,7 +631,6 @@ describe('conversation components', () => {
 
     const textarea = screen.getByLabelText('Message Pi');
     await user.type(textarea, 'original prompt');
-    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
     await user.click(screen.getByRole('button', { name: 'Improve prompt' }));
     await waitFor(() => expect(textarea).toHaveValue('rewritten prompt'));
 
@@ -652,7 +648,6 @@ describe('conversation components', () => {
     render(<Composer onOpenProject={vi.fn()} />);
 
     await user.type(screen.getByLabelText('Message Pi'), 'change the title to blue');
-    await user.click(screen.getByRole('button', { name: 'Open composer tools' }));
     const button = screen.getByRole('button', { name: 'Improve prompt' });
     expect(button).toHaveAttribute('data-advanced', 'true');
     await user.click(button);

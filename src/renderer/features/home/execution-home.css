@@ -38,7 +38,6 @@ button.execution-work-in { border: 0; font: inherit; text-align: start; }
 .execution-work-in:enabled:is(:hover, [aria-expanded="true"]) { color: var(--theme-text); }
 .execution-work-in:focus-visible { outline-offset: -2px; }
 .execution-send {
-  --composer-send-radius: 9px;
   display: grid; flex: 0 0 36px; width: 36px; height: 36px; place-items: center;
   background: var(--theme-text); color: var(--theme-canvas); cursor: pointer;
 }
@@ -116,7 +115,7 @@ button.execution-work-in { border: 0; font: inherit; text-align: start; }
 :root[data-compact-mode="true"] .execution-home-heading { margin-bottom: 16px; }
 :root[data-compact-mode="true"] .execution-compose { gap: 2px; padding: 6px; border-radius: 12px; }
 :root[data-compact-mode="true"] .execution-compose textarea { min-height: 64px; padding-block: 8px 2px; }
-:root[data-compact-mode="true"] .execution-send { --composer-send-radius: 7px; flex-basis: 30px; width: 30px; height: 30px; }
+:root[data-compact-mode="true"] .execution-send { flex-basis: 30px; width: 30px; height: 30px; }
 :root[data-compact-mode="true"] .execution-rail { margin-top: 4px; }
 :root[data-compact-mode="true"] .execution-rail :is(.execution-chip, .execution-model) { min-height: 28px; }
 @media (max-height: 480px) {

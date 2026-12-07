@@ -873,9 +873,10 @@ body.is-resizing-composer { cursor: ns-resize; user-select: none; }
 .composer-toolbar button.voice-button:active:not(:disabled), .composer-toolbar button.voice-button[data-state="recording"] { color: var(--theme-accent); background: transparent; }
 .send-button:active:not(:disabled) { transform: scale(.93); }
 .composer-toolbar button.voice-button:disabled { color: var(--theme-subtle); cursor: wait; }
-.send-button { --composer-send-radius: 10px; display: grid; place-items: center; width: 34px; height: 34px; color: var(--theme-on-accent); background: var(--theme-accent); cursor: pointer; user-select: none; transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, transform var(--motion-fast) var(--ease-standard); }
-:is(.composer, .execution-compose):not(:has(textarea[data-composer-multiline])) { --composer-send-round: 50%; }
-:root .composer .composer-entry-row .send-button[data-composer-action], :root .execution-compose .execution-compose-tools .execution-send[type="submit"] { --composer-action-radius: var(--composer-send-round, var(--composer-send-radius)); border-radius: var(--composer-action-radius); }
+.composer-toolbar button.prompt-optimize-button:disabled { cursor: not-allowed; }
+.composer-toolbar button.prompt-optimize-button[data-advanced="true"]:enabled { color: var(--theme-accent); }
+.send-button { display: grid; place-items: center; width: 34px; height: 34px; color: var(--theme-on-accent); background: var(--theme-accent); cursor: pointer; user-select: none; transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, transform var(--motion-fast) var(--ease-standard); }
+:root .composer .composer-entry-row .send-button[data-composer-action], :root .execution-compose .execution-compose-tools .execution-send[type="submit"] { --composer-action-radius: 50%; border-radius: var(--composer-action-radius); }
 .send-button:hover:not(:disabled) { background: var(--theme-accent-hover); box-shadow: 0 5px 16px color-mix(in srgb, var(--theme-accent) 24%, transparent); }
 .send-button:disabled { color: var(--theme-muted); background: var(--theme-border); }
 .send-tooltip-trigger { display: inline-grid; }
@@ -914,11 +915,13 @@ body.is-resizing-composer { cursor: ns-resize; user-select: none; }
   .composer-location { flex-basis: 100%; }
   .composer-surface { padding-inline: 5px; }
 }
+@container composer (max-width: 216px) {
+  .composer-entry-row { flex-wrap: wrap; }
+  .composer-input-shell { flex: 0 0 100%; order: -1; }
+  .composer-entry-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; margin-inline-start: auto; }
+}
 @container composer (max-width: 168px) {
   .composer-location { grid-auto-flow: row; grid-auto-columns: minmax(0, max-content); justify-items: start; }
-  .composer-entry-row { display: grid; grid-template-columns: auto minmax(0, 1fr); }
-  .composer-input-shell { grid-column: 1 / -1; grid-row: 1; }
-  .composer-entry-actions { grid-column: 2; grid-row: 2; justify-self: end; }
 }
 body .context-picker {
   --context-picker-width: 280px;
@@ -3122,9 +3125,9 @@ body.is-resizing-horizontal-pane { cursor: row-resize; user-select: none; }
 :root[data-compact-mode="true"] .extension-status-rail { max-width: min(220px, 65%); height: 16px; font-size: 8px; }
 :root[data-compact-mode="true"] .conversation-detail-toggle { height: 16px; font-size: 8px; }
 :root[data-compact-mode="true"] :is(.composer-session-context, .execution-rail) { font-size: 11px; }
-:root[data-compact-mode="true"] .send-button { --composer-send-radius: 8px; }
 :root[data-compact-mode="true"] .send-button,
-:root[data-compact-mode="true"] .composer-toolbar :is(button.voice-button, button.composer-tools-toggle) { width: 28px; min-width: 28px; height: 28px; flex-basis: 28px; border-radius: 8px; }
+:root[data-compact-mode="true"] .composer-toolbar :is(button.voice-button, button.composer-tools-toggle) { width: 28px; min-width: 28px; height: 28px; flex-basis: 28px; }
+:root[data-compact-mode="true"] .composer-toolbar :is(button.voice-button, button.composer-tools-toggle) { border-radius: 8px; }
 :root[data-compact-mode="true"] .conversation { width: min(100%, 780px); }
 :root[data-compact-mode="true"] .timeline-row { padding: 5px 8px; }
 :root[data-compact-mode="true"] .timeline-row[data-follows-message="true"] { padding-top: 14px; }

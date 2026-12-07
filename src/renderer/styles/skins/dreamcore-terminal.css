@@ -111,7 +111,7 @@
   width: auto; min-width: 28px; height: 28px; flex: none; padding: 0 3px; border: 0; border-radius: 0;
   background: transparent; font: 11px/1.4 var(--font-code); box-shadow: none; transform: none;
 }
-:root[data-skin="dreamcore"] .composer-entry-row .send-button[data-composer-action] { --composer-send-radius: 6px; width: 28px; padding: 0; border: 1px solid var(--dreamcore-hairline); color: var(--theme-accent); }
+:root[data-skin="dreamcore"] .composer-entry-row .send-button[data-composer-action] { width: 28px; padding: 0; border: 1px solid var(--dreamcore-hairline); color: var(--theme-accent); }
 :root[data-skin="dreamcore"] .composer-entry-row .send-button .terminal-action { font-size: 10px; gap: 0; }
 :root[data-skin="dreamcore"] .composer-entry-row .send-button .terminal-action-long { display: none; }
 :root[data-skin="dreamcore"] .composer-entry-row .send-button .terminal-action-short { display: inline; color: inherit; }
@@ -121,6 +121,7 @@
   .composer-entry-row .terminal-action-long { display: none; }
   .composer-entry-row .terminal-action-short { display: inline; color: inherit; }
   .composer-entry-row .terminal-action { font-size: 10px; gap: 0; }
+  :root[data-skin="dreamcore"] .composer-entry-row .prompt-optimize-button .terminal-action-short { min-inline-size: 2ch; text-align: center; }
 }
 :root[data-skin="dreamcore"] .context-wheel { width: auto; min-width: 6ch; height: 24px; flex: none; }
 @container composer (max-width: 360px) {

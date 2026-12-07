@@ -336,7 +336,6 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   const [projectReference, setProjectReference] = useState('');
   const [contextOpen, setContextOpen] = useState(false);
   const form = useRef<HTMLFormElement>(null);
-  const networkInput = useRef<HTMLTextAreaElement>(null);
   const contextFieldset = useRef<HTMLFieldSetElement>(null);
   const contextToggle = useRef<HTMLButtonElement>(null);
   useComposerOverlay(form);
@@ -621,8 +620,7 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
     : branchFact && branchFact.key === confirmedScope ? branchFact.branch : null;
   const contextCount = attachments.length + projectFiles.length;
   const hasExpiredContext = attachments.some((item) => item.expiresAt <= web.estimatedHostTime);
-  useComposerMetrics(networkInput, draft);
-  return <div className="composer-wrap composer-wrap--network"><ComposerPresentation source="network" formRef={form} inputRef={networkInput}
+  return <div className="composer-wrap composer-wrap--network"><ComposerPresentation source="network" formRef={form}
     formProps={{ 'aria-label': 'Browser prompt composer', onKeyDown: (event) => {
       if (event.key !== 'Escape' || !contextOpen || !(contextFieldset.current?.contains(event.target as Node) || event.target === contextToggle.current)) return;
       event.preventDefault();
@@ -2983,10 +2981,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                       {attachableSessions.length ? attachableSessions.map((session) => <button key={session.id} type="button" title={session.title} onClick={() => { setAttachMenuOpen(false); attachSessionReference(session); }}>{session.title}</button>) : <p>No other saved sessions are available.</p>}
                     </div>
                   </details>
-                  <button type="button" title={improveTooltip} data-advanced={advancedPromptImprovement || undefined} aria-busy={optimizingPrompt} disabled={improveDisabled || optimizingPrompt}
-                    onClick={() => { setAttachMenuOpen(false); void optimizePrompt(); }}>
-                    <Sparkles size={14} aria-hidden="true" /><span>Improve prompt</span>
-                  </button>
                   {runtime.sessionCapabilities?.fork && forkPoint && (
                     <button type="button" aria-label="Create new session from latest prompt" title={forkTooltip} disabled={!canFork || forking} onClick={() => { setAttachMenuOpen(false); void forkConversation(); }}>
                       {forking ? <LoaderCircle className="tool-spinner" size={14} /> : <GitFork size={14} aria-hidden="true" />}<span>New session from prompt</span>
@@ -2998,14 +2992,18 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
           </Popover.Root>
           {input}
           <div className="composer-entry-actions">
-            {optimizingPrompt && <AppTooltip content="Cancel prompt improvement">
-              <button className="voice-button" type="button" aria-label="Cancel prompt improvement" aria-busy="true" onClick={() => void cancelOptimizePrompt()}>
-                <ActionContent text="cancel" shortText="x"><X size={16} aria-hidden="true" /></ActionContent>
-              </button>
-            </AppTooltip>}
             {connected && <ContextWheel usage={runtime.contextUsage}
               {...(runtime.model ? { fallbackWindow: runtime.model.contextWindow } : {})}
               {...(stagedContextWindow ? { windowOverride: stagedContextWindow } : {})} />}
+            <AppTooltip content={optimizingPrompt ? 'Cancel prompt improvement' : improveTooltip} wrapTrigger>
+              <button className="voice-button prompt-optimize-button" type="button" data-advanced={advancedPromptImprovement || undefined}
+                aria-label={optimizingPrompt ? 'Cancel prompt improvement' : 'Improve prompt'} aria-busy={optimizingPrompt}
+                disabled={!optimizingPrompt && improveDisabled} onClick={() => void (optimizingPrompt ? cancelOptimizePrompt() : optimizePrompt())}>
+                <ActionContent text={optimizingPrompt ? 'stop' : 'tune'} shortText={optimizingPrompt ? 'x' : 'fx'}>
+                  {optimizingPrompt ? <X size={16} aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
+                </ActionContent>
+              </button>
+            </AppTooltip>
             {voiceAction}
             {voiceState !== 'idle' && <span id="voice-send-instructions" role="status" className="visually-hidden">{voiceSendReason}</span>}
             {sendButtonStops && <span id="streaming-send-instructions" className="visually-hidden">Click to {goalCancelable ? 'cancel the persistent goal and stop its work' : 'stop Pi'}.</span>}

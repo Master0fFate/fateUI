@@ -4,12 +4,7 @@ import type {
 } from 'react';
 
 function measureDraft(input: HTMLTextAreaElement): number {
-  if (!input.value) {
-    input.removeAttribute('data-composer-multiline');
-    return 0;
-  }
-  const computed = getComputedStyle(input);
-  const singleLineHeight = parseFloat(computed.lineHeight) + parseFloat(computed.paddingTop) + parseFloat(computed.paddingBottom);
+  if (!input.value) return 0;
   const { scrollTop, scrollLeft, style } = input;
   const { height, minHeight, overflowY } = style;
   style.height = '0px';
@@ -21,17 +16,16 @@ function measureDraft(input: HTMLTextAreaElement): number {
   style.overflowY = overflowY;
   if (scrollTop) input.scrollTop = scrollTop;
   if (scrollLeft) input.scrollLeft = scrollLeft;
-  input.toggleAttribute('data-composer-multiline', contentHeight > Math.ceil(singleLineHeight));
   return contentHeight;
 }
 
 export function useComposerMetrics(inputRef: RefObject<HTMLTextAreaElement>, value: string,
-  onMeasure?: (contentHeight: number, layoutChanged: boolean) => void): void {
+  onMeasure: (contentHeight: number, layoutChanged: boolean) => void): void {
   useLayoutEffect(() => {
     const input = inputRef.current;
     if (!input) return;
     const height = measureDraft(input);
-    onMeasure?.(height, false);
+    onMeasure(height, false);
   }, [inputRef, value, onMeasure]);
 
   useLayoutEffect(() => {
@@ -39,7 +33,7 @@ export function useComposerMetrics(inputRef: RefObject<HTMLTextAreaElement>, val
     if (!input) return;
     const measure = () => {
       const height = measureDraft(input);
-      onMeasure?.(height, true);
+      onMeasure(height, true);
     };
     let width: number | undefined;
     const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(([entry]) => {

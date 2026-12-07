@@ -104,7 +104,7 @@
 :root[data-skin="m3-expressive"] .composer-surface:focus-within { border-color: var(--theme-accent); }
 :root[data-skin="m3-expressive"] :is(.composer, .execution-compose) textarea { font-size: 14px; }
 :root[data-skin="m3-expressive"] .composer-rails { --surface-surface-radius: 16px; --surface-control-radius: 12px; }
-:root[data-skin="m3-expressive"] .composer .send-button { --composer-send-radius: var(--m3-control-radius); flex: none; width: 48px; height: 48px; }
+:root[data-skin="m3-expressive"] .composer .send-button { flex: none; width: 48px; height: 48px; }
 :root[data-skin="m3-expressive"] .composer .send-button svg { width: 22px; height: 22px; }
 :root[data-skin="m3-expressive"] .effort-slider-track, :root[data-skin="m3-expressive"] .effort-slider-fill { inset: 5px 0; clip-path: polygon(0 calc(50% - 2px), 100% 0, 100% 100%, 0 calc(50% + 2px)); border-radius: 8px; }
 :root[data-skin="m3-expressive"] .effort-slider-thumb { width: calc(5px + var(--heat) * 2px); height: calc(18px + var(--heat) * 6px); border: 0; border-radius: 4px; background: var(--theme-accent); box-shadow: 0 0 0 2px var(--theme-panel); }
