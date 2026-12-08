@@ -388,7 +388,7 @@ describe('IPC contracts', () => {
     expect(defaults.disabledModels).toEqual([]);
     expect(appSettingsSchema.parse({ ...defaults, disabledModels: ['crof/kimi-k3'] }).disabledModels).toEqual(['crof/kimi-k3']);
     expect(() => appSettingsSchema.parse({ ...defaults, disabledModels: ['x'.repeat(701)] })).toThrow();
-    expect(speechModelInputSchema.parse({ modelId: 'cohere-transcribe' })).toEqual({ modelId: 'cohere-transcribe' });
+    expect(speechModelInputSchema.parse({ modelId: 'cohere-transcribe-2' })).toEqual({ modelId: 'cohere-transcribe-2' });
     expect(() => speechModelInputSchema.parse({ modelId: 'huge' })).toThrow();
     const attemptId = '4c3d3418-a1a9-44ed-8bd1-8c9490add6f9';
     expect(speechTranscribeInputSchema.parse({ attemptId, modelId: 'canary-flash', audio: new ArrayBuffer(16) }).audio.byteLength).toBe(16);

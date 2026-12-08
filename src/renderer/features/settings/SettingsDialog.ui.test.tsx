@@ -50,7 +50,7 @@ const speechStatus: SpeechStatus = {
   models: [
     { id: 'canary-flash', tier: 'mini', name: 'Mini', model: 'Canary 180M', description: 'Light', detail: '101 MB', bytes: 101, installed: true, downloadedBytes: 101, streaming: false },
     { id: 'parakeet-unified', tier: 'balanced', name: 'English Live', model: 'Parakeet Unified', description: 'Balanced', detail: '475 MB', bytes: 475, installed: false, downloadedBytes: 0, streaming: true },
-    { id: 'cohere-transcribe', tier: 'max', name: 'Max Accuracy', model: 'Cohere Transcribe', description: 'Maximum', detail: '536 MB', bytes: 536, installed: false, downloadedBytes: 0, streaming: false },
+    { id: 'cohere-transcribe-2', tier: 'max', name: 'Max Accuracy', model: 'Cohere Transcribe 2', description: 'Maximum', detail: '1.40 GB', bytes: 1_404_711_296, installed: false, downloadedBytes: 0, streaming: false },
   ],
 };
 

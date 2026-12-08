@@ -355,16 +355,18 @@ export const speechTierSchema = z.enum(['mini', 'balanced', 'max']);
 export const speechModelIdSchema = z.enum([
   'canary-flash',
   'parakeet-unified',
-  'nemotron-stream',
+  'cohere-transcribe-nano',
   'parakeet-tdt-v3',
-  'cohere-transcribe',
+  'cohere-transcribe-2',
   'whisper-turbo',
 ]);
 /** Map settings saved before model ids were decoupled from tiers. */
 const legacySpeechModelIds: Record<string, z.infer<typeof speechModelIdSchema>> = {
   mini: 'canary-flash',
   balanced: 'parakeet-unified',
-  max: 'cohere-transcribe',
+  max: 'cohere-transcribe-2',
+  'nemotron-stream': 'cohere-transcribe-nano',
+  'cohere-transcribe': 'cohere-transcribe-2',
 };
 export function migrateSpeechModelId(value: string): z.infer<typeof speechModelIdSchema> {
   return legacySpeechModelIds[value] ?? (value as z.infer<typeof speechModelIdSchema>);

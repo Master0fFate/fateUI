@@ -20,18 +20,20 @@ describe('speech model catalog', () => {
     }
   });
 
-  it('keeps the three current models on their existing files so installed downloads stay valid', () => {
+  it('keeps existing models on their files and selects the updated Cohere files', () => {
     const unified = speechModels.find((model) => model.id === 'parakeet-unified');
     expect(unified?.fileName).toBe('parakeet-unified-en-0.6b-Q5_K_M.gguf');
     const canary = speechModels.find((model) => model.id === 'canary-flash');
     expect(canary?.fileName).toBe('canary-180m-flash-Q5_K_M.gguf');
-    const cohere = speechModels.find((model) => model.id === 'cohere-transcribe');
-    expect(cohere?.fileName).toBe('cohere-transcribe-03-2026-Q4_K_M.gguf');
+    const cohere = speechModels.find((model) => model.id === 'cohere-transcribe-2');
+    expect(cohere?.fileName).toBe('cohere-transcribe-2.0-Q4_K_M.gguf');
+    const nano = speechModels.find((model) => model.id === 'cohere-transcribe-nano');
+    expect(nano?.fileName).toBe('cohere-transcribe-2.0-nano-Q5_K_M.gguf');
   });
 
   it('exposes at least one streaming model in the balanced tier', () => {
     const streaming = speechModels.filter((model) => model.tier === 'balanced' && model.streaming);
-    expect(streaming.length).toBeGreaterThanOrEqual(2);
+    expect(streaming.length).toBeGreaterThanOrEqual(1);
     for (const model of streaming) {
       // Parakeet-class streamers need their buffered menu; others use the default slot.
       if (model.id === 'parakeet-unified') expect(model.streamFamily).toEqual({ kind: 'parakeet_buffered' });
@@ -40,19 +42,19 @@ describe('speech model catalog', () => {
 });
 
 describe('resolveModelLanguage', () => {
-  it('maps short codes through the model language map', () => {
-    const nemotron = speechModels.find((model) => model.id === 'nemotron-stream')!;
-    expect(resolveModelLanguage(nemotron, 'en')).toBe('en-US');
-    expect(resolveModelLanguage(nemotron, 'pt')).toBe('pt-BR');
+  it('passes short language codes to Cohere models', () => {
+    const nano = speechModels.find((model) => model.id === 'cohere-transcribe-nano')!;
+    expect(resolveModelLanguage(nano, 'en')).toBe('en');
+    expect(resolveModelLanguage(nano, 'pt')).toBe('pt');
   });
 
   it('passes auto through only for detecting models and falls back to en otherwise', () => {
-    const nemotron = speechModels.find((model) => model.id === 'nemotron-stream')!;
+    const nano = speechModels.find((model) => model.id === 'cohere-transcribe-nano')!;
+    const cohere = speechModels.find((model) => model.id === 'cohere-transcribe-2')!;
     const canary = speechModels.find((model) => model.id === 'canary-flash')!;
-    // Nemotron's stream rejects the literal "auto" tag: auto means omitting the
-    // language so the engine detects it.
-    expect(resolveModelLanguage(nemotron, 'auto')).toBeUndefined();
-    expect(resolveModelLanguage(nemotron, undefined)).toBeUndefined();
+    expect(resolveModelLanguage(nano, 'auto')).toBeUndefined();
+    expect(resolveModelLanguage(nano, undefined)).toBeUndefined();
+    expect(resolveModelLanguage(cohere, 'auto')).toBeUndefined();
     expect(resolveModelLanguage(canary, 'auto')).toBe('en');
     expect(resolveModelLanguage(canary, 'en')).toBe('en');
     expect(resolveModelLanguage(canary, undefined)).toBe('en');
@@ -63,12 +65,14 @@ describe('speech settings migration', () => {
   it('maps legacy tier ids to their model ids', () => {
     expect(speechSettingsSchema.parse({ modelId: 'mini' }).modelId).toBe('canary-flash');
     expect(speechSettingsSchema.parse({ modelId: 'balanced' }).modelId).toBe('parakeet-unified');
-    expect(speechSettingsSchema.parse({ modelId: 'max' }).modelId).toBe('cohere-transcribe');
+    expect(speechSettingsSchema.parse({ modelId: 'max' }).modelId).toBe('cohere-transcribe-2');
+    expect(speechSettingsSchema.parse({ modelId: 'nemotron-stream' }).modelId).toBe('cohere-transcribe-nano');
+    expect(speechSettingsSchema.parse({ modelId: 'cohere-transcribe' }).modelId).toBe('cohere-transcribe-2');
   });
 
   it('accepts new model ids and defaults the accuracy pass to off', () => {
-    const parsed = speechSettingsSchema.parse({ modelId: 'nemotron-stream' });
-    expect(parsed.modelId).toBe('nemotron-stream');
+    const parsed = speechSettingsSchema.parse({ modelId: 'cohere-transcribe-nano' });
+    expect(parsed.modelId).toBe('cohere-transcribe-nano');
     expect(parsed.finalAccuracyPass).toBe(false);
   });
 });

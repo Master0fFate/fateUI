@@ -59,25 +59,17 @@ export const speechModels: readonly SpeechModelDefinition[] = [
     sha256: 'f9def6f9b4e83ab7d006df3e1b676dfa1f973a3b6da232a9c99fcaa66bcd2836',
   },
   {
-    id: 'nemotron-stream',
+    id: 'cohere-transcribe-nano',
     tier: 'balanced',
-    name: 'Multilingual Live',
-    model: 'Nemotron 3.5 ASR Streaming 0.6B',
-    description: 'Live transcription in 28 languages with automatic language detection. Native punctuation and casing.',
-    detail: '560 MB · 3.10% WER · 28 languages · live · auto-detect · RTF 7.5×',
-    bytes: 559_647_200,
-    streaming: true,
-    fileName: 'nemotron-3.5-asr-streaming-0.6b-Q5_K_M.gguf',
-    url: 'https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf/resolve/6d44e540bc31b0de1dbe174a3cea87f53a7f22fb/nemotron-3.5-asr-streaming-0.6b-Q5_K_M.gguf',
-    sha256: '86429e8c4f7fdcf9b3312269ad1ca6669478ba7805331c4aea7a2e33e9910d65',
-    // Nemotron speaks BCP-47 locales; our settings store short codes.
-    languageMap: {
-      en: 'en-US', es: 'es-ES', fr: 'fr-FR', it: 'it-IT', pt: 'pt-BR', nl: 'nl-NL',
-      de: 'de-DE', tr: 'tr-TR', ru: 'ru-RU', ar: 'ar-SA', hi: 'hi-IN', ja: 'ja-JP',
-      ko: 'ko-KR', vi: 'vi-VN', uk: 'uk-UA', pl: 'pl-PL', sv: 'sv-SE', cs: 'cs-CZ',
-      no: 'nb-NO', da: 'da-DK', bg: 'bg-BG', fi: 'fi-FI', hr: 'hr-HR', sk: 'sk-SK',
-      zh: 'zh-CN', hu: 'hu-HU', ro: 'ro-RO', et: 'et-EE',
-    },
+    name: 'Multilingual Nano',
+    model: 'Cohere Transcribe 2 Nano',
+    description: 'Fast multilingual batch transcription in 14 languages with automatic language detection.',
+    detail: '386 MB · 1.59% WER · 14 languages · auto-detect · RTF 18.93×',
+    bytes: 385_788_960,
+    streaming: false,
+    fileName: 'cohere-transcribe-2.0-nano-Q5_K_M.gguf',
+    url: 'https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q5_K_M.gguf',
+    sha256: 'b4777c482d026ef4f9b9df26692e41abf0a214cf4324ebbee86756e97c16286f',
   },
   {
     id: 'parakeet-tdt-v3',
@@ -93,18 +85,17 @@ export const speechModels: readonly SpeechModelDefinition[] = [
     sha256: 'cc722e76adc1a629fc0b2535de879d99b8160d07ad4c0215e2ca7d7ea0ae4b8f',
   },
   {
-    id: 'cohere-transcribe',
+    id: 'cohere-transcribe-2',
     tier: 'max',
     name: 'Max Accuracy',
-    model: 'Cohere Transcribe 03-2026',
-    description: 'The lowest measured error rate available locally, for users who prioritize transcript quality over speed.',
-    detail: '1.56 GB · 1.25% WER · 14 languages · slowest',
-    bytes: 1_558_162_944,
+    model: 'Cohere Transcribe 2',
+    description: 'High-accuracy batch transcription in 14 languages with automatic language detection.',
+    detail: '1.40 GB · 1.38% WER · 14 languages · auto-detect · RTF 5.08×',
+    bytes: 1_404_711_296,
     streaming: false,
-    defaultLanguage: 'en',
-    fileName: 'cohere-transcribe-03-2026-Q4_K_M.gguf',
-    url: 'https://huggingface.co/handy-computer/cohere-transcribe-03-2026-gguf/resolve/dfa4adebb64f3076b7b6b90b721275cc069cb421/cohere-transcribe-03-2026-Q4_K_M.gguf',
-    sha256: '0ea56826d8bd5d74b7143a4a04e022dc1bb75452cfae49d98b6acb0c1d16a1fb',
+    fileName: 'cohere-transcribe-2.0-Q4_K_M.gguf',
+    url: 'https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/cohere-transcribe-2.0-Q4_K_M.gguf',
+    sha256: '27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890',
   },
   {
     id: 'whisper-turbo',
@@ -127,10 +118,6 @@ export function speechModel(modelId: SpeechModelId): SpeechModelDefinition {
   return model;
 }
 
-/** Resolve a settings language for a model definition.
- *  Returns undefined when the call must omit the language so the engine's own
- *  default applies (Nemotron's auto-detect mode); short codes map through
- *  languageMap (Nemotron needs BCP-47 locales like en-US). */
 export function resolveModelLanguage(definition: SpeechModelDefinition, language: string | undefined): string | undefined {
   if (!language || language === 'auto') {
     return definition.defaultLanguage;
