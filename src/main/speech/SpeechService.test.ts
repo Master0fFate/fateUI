@@ -18,7 +18,7 @@ const model: SpeechModelDefinition = {
 const definitions: readonly SpeechModelDefinition[] = [
   model,
   { ...model, id: 'parakeet-unified', tier: 'balanced', name: 'Medium', fileName: 'medium.gguf' },
-  { ...model, id: 'cohere-transcribe', tier: 'max', name: 'Max', fileName: 'max.gguf' },
+  { ...model, id: 'cohere-transcribe-2', tier: 'max', name: 'Max', fileName: 'max.gguf' },
 ];
 
 beforeEach(async () => { directory = await mkdtemp(path.join(os.tmpdir(), 'fate-speech-')); });

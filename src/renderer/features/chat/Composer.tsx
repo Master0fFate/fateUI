@@ -38,6 +38,7 @@ import { agentMentionContext, findLiveAgentMentions, parseAgentStopCommand, sess
 import { fileTagContext, fileTagText, findFileTags } from './fileTags';
 import { findSlashCommands, slashCommandContext, slashCommandDescription, slashCommandLabel, type SlashCommand } from './slashCommands';
 import { trimSpeechPcm } from '../../../shared/speechGate';
+import { validateSpeechModelLanguage } from '../../../shared/speech';
 import { VoiceDraftRange } from './voiceDraft';
 import { VoiceStreamFeedQueue, startVoiceStream, type VoiceStreamController } from './voiceStream';
 import { ProviderConnectDialog } from '../../components/ProviderConnectDialog';
@@ -2203,6 +2204,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     setComposerError(null);
     let acquiredStream: MediaStream | null = null;
     try {
+      validateSpeechModelLanguage(speech.modelId, speech.language);
       const desktop = getDesktopApi();
       await desktop.claimSpeechAttempt?.(attempt.id);
       if (!isCurrentVoiceAttempt(attempt)) {

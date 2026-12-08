@@ -1,4 +1,5 @@
 import type { SpeechModelId, SpeechModelInfo } from '../../shared/contracts/ipc';
+import { validateSpeechModelLanguage } from '../../shared/speech';
 
 export interface SpeechModelDefinition extends Omit<SpeechModelInfo, 'installed' | 'downloadedBytes'> {
   readonly fileName: string;
@@ -64,7 +65,7 @@ export const speechModels: readonly SpeechModelDefinition[] = [
     name: 'Multilingual Nano',
     model: 'Cohere Transcribe 2 Nano',
     description: 'Fast multilingual batch transcription in 14 languages with automatic language detection.',
-    detail: '386 MB · 1.59% WER · 14 languages · auto-detect · RTF 18.93×',
+    detail: '386 MB · 1.59% WER · 14 languages · auto-detect',
     bytes: 385_788_960,
     streaming: false,
     fileName: 'cohere-transcribe-2.0-nano-Q5_K_M.gguf',
@@ -90,7 +91,7 @@ export const speechModels: readonly SpeechModelDefinition[] = [
     name: 'Max Accuracy',
     model: 'Cohere Transcribe 2',
     description: 'High-accuracy batch transcription in 14 languages with automatic language detection.',
-    detail: '1.40 GB · 1.38% WER · 14 languages · auto-detect · RTF 5.08×',
+    detail: '1.40 GB · 1.38% WER · 14 languages · auto-detect',
     bytes: 1_404_711_296,
     streaming: false,
     fileName: 'cohere-transcribe-2.0-Q4_K_M.gguf',
@@ -122,5 +123,6 @@ export function resolveModelLanguage(definition: SpeechModelDefinition, language
   if (!language || language === 'auto') {
     return definition.defaultLanguage;
   }
+  validateSpeechModelLanguage(definition.id, language);
   return definition.languageMap?.[language] ?? language;
 }

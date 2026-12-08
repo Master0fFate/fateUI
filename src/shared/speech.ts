@@ -2,6 +2,14 @@
 export const SPEECH_SAMPLE_RATE = 16_000;
 export const SPEECH_PCM_BYTES_PER_SAMPLE = Float32Array.BYTES_PER_ELEMENT;
 
+export function validateSpeechModelLanguage(modelId: string, language: string | undefined): void {
+  if ((modelId === 'cohere-transcribe-nano' || modelId === 'cohere-transcribe-2')
+    && language && language !== 'auto'
+    && !['en', 'fr', 'de', 'it', 'es', 'pt', 'el', 'nl', 'pl', 'zh', 'ja', 'ko', 'vi', 'ar'].includes(language)) {
+    throw new Error(`The selected Cohere voice model does not support the selected language (${language}). Choose a supported language or another voice model in settings.`);
+  }
+}
+
 /** One IPC/native stream feed can contain at most two seconds of PCM. */
 export const MAX_SPEECH_STREAM_FEED_SAMPLES = SPEECH_SAMPLE_RATE * 2;
 

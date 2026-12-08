@@ -33,6 +33,8 @@ const LEGACY_MODEL_FILES = [
   'parakeet-tdt_ctc-110m-Q5_K_M.gguf',
   'parakeet-tdt-0.6b-v2-Q4_K_M.gguf',
   'whisper-large-v3-turbo-Q4_K_M.gguf',
+  'nemotron-3.5-asr-streaming-0.6b-Q5_K_M.gguf',
+  'cohere-transcribe-03-2026-Q4_K_M.gguf',
 ] as const;
 type TranscribeModule = typeof import('transcribe-cpp');
 type LoadedModel = Awaited<ReturnType<TranscribeModule['TranscribeModel']['load']>>;
@@ -178,6 +180,7 @@ export class SpeechService {
     const pcm = new Float32Array(audio);
     if (pcm.length > MAX_AUDIO_SAMPLES) throw new Error('Voice recordings are limited to three minutes.');
     const definition = this.definition(modelId);
+    const runLanguage = resolveModelLanguage(definition, language);
     const slot = this.reserve('batch', modelId);
     const { signal } = slot.controller;
     try {
@@ -188,7 +191,6 @@ export class SpeechService {
       const model = await this.load(definition, signal);
       signal.throwIfAborted();
       const loadMs = performance.now() - startedAt;
-      const runLanguage = resolveModelLanguage(definition, language);
       const session = model.createSession({ nThreads: CPU_THREADS });
       let result: Awaited<ReturnType<typeof session.run>>;
       try {
