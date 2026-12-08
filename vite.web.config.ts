@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { bundleMonacoFallbackWorker, verifyEmittedRendererModules } from './scripts/renderer-build-plugins';
+import { bundleMonacoFallbackWorker, verifyEmittedRendererModules } from './scripts/renderer-build-plugins.js';
 
 const outDir = path.resolve('dist/web');
 

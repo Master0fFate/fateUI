@@ -1,3 +1,5 @@
+packages:
+  - packages/openui
 overrides:
   'react-remove-scroll@2.7.2>react-remove-scroll-bar': '-'
   'ws@>=8.0.0 <8.21.0': 8.21.0

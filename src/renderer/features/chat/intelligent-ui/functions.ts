@@ -1,5 +1,5 @@
-import { defineFunction } from '@openuidev/react-lang';
-import { z } from 'zod/v4';
+import { defineFunction } from '@fate-ui/openui/react';
+import { z } from '@fate-ui/openui/zod';
 import { guardActionPlan, INTERNAL_ACTION_FUNCTION, isRuntimeData } from './safety';
 
 const MAX_ITEMS = 512;

@@ -1,8 +1,8 @@
-import { action, createLibrary, defineComponent, FormNameContext, reactive, useFormName, useIsStreaming, useStateField, useTriggerAction } from '@openuidev/react-lang';
+import { action, createLibrary, defineComponent, FormNameContext, reactive, useFormName, useIsStreaming, useStateField, useTriggerAction } from '@fate-ui/openui/react';
 import { cloneElement, createContext, useContext, useId, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { z } from 'zod/v4';
+import { z } from '@fate-ui/openui/zod';
 import { normalizeBrowserWebUrl } from '../../../../shared/contracts/browser';
 import { openBrowserLink } from '../../browser/browserLink';
 import { intelligentFunctions } from './functions';

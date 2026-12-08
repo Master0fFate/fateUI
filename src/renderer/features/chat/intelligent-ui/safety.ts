@@ -1,4 +1,4 @@
-import { autoClose, parseExpression, split, tokenize, type ActionPlan, type ASTNode } from '@openuidev/lang-core';
+import { autoClose, parseExpression, split, tokenize, type ActionPlan, type ASTNode } from '@fate-ui/openui/core';
 
 export const MAX_PROGRAM_LENGTH = 48_000;
 const MAX_WORK = 12_000;

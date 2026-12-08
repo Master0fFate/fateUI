@@ -201,6 +201,9 @@ importers:
       '@earendil-works/pi-durable':
         specifier: 1.5.0
         version: 1.5.0(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@3.25.76))(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(supports-color@10.2.2)(undici@8.12.3)(ws@8.22.0)(zod@3.25.76)
+      '@fate-ui/openui':
+        specifier: workspace:*
+        version: link:packages/openui
       '@fontsource-variable/inter':
         specifier: ^5.3.0
         version: 5.3.0
@@ -234,12 +237,6 @@ importers:
       '@monaco-editor/react':
         specifier: ^4.7.0
         version: 4.7.0(monaco-editor@0.56.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@openuidev/lang-core':
-        specifier: 1.1.1
-        version: 1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@3.25.76))(zod@3.25.76)
-      '@openuidev/react-lang':
-        specifier: 1.1.1
-        version: 1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@3.25.76))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod@3.25.76)
       '@radix-ui/react-dialog':
         specifier: 1.1.23
         version: 1.1.23(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -397,6 +394,24 @@ importers:
       wait-on:
         specifier: ^9.1.0
         version: 9.1.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
+
+  packages/openui:
+    dependencies:
+      '@openuidev/lang-core':
+        specifier: 1.1.1
+        version: 1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@4.1.13))(zod@4.1.13)
+      '@openuidev/react-lang':
+        specifier: 1.1.1
+        version: 1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@4.1.13))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod@4.1.13)
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
+      zod:
+        specifier: 4.1.13
+        version: 4.1.13
 
 packages:
 
@@ -1922,11 +1937,6 @@ packages:
 
   ajv-formats@3.0.1:
     resolution: {integrity: sha512-8iUql50EUR+uUcdRQ3HDqa6EVyo3docL8g5WJ3FNcWmu62IbkGUue/pEyLBW8VGKKucTPgqeks4fIU1DA4yowQ==}
-    peerDependencies:
-      ajv: ^8.0.0
-    peerDependenciesMeta:
-      ajv:
-        optional: true
 
   ajv@8.20.0:
     resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
@@ -4743,6 +4753,9 @@ packages:
   zod@3.25.76:
     resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
 
+  zod@4.1.13:
+    resolution: {integrity: sha512-AvvthqfqrAhNH9dnfmrfKzX5upOdjUVJYFqNSlkmGf64gRaTzlPwz99IHYnVs28qYAybvAlBV+H7pn0saFY4Ig==}
+
   zustand@5.0.15:
     resolution: {integrity: sha512-MpSEjRiBkA9crSYeOUH32rJC7SVqAbm0Fqcqge/bUi2PPoLcBWKOsG+C8mevmpr8TwXHBVkChbbJiyvkE+i/3A==}
     engines: {node: '>=12.20.0'}
@@ -5474,7 +5487,7 @@ snapshots:
     dependencies:
       '@hono/node-server': 1.19.17(hono@4.13.9)
       ajv: 8.20.0
-      ajv-formats: 3.0.1(ajv@8.20.0)
+      ajv-formats: 3.0.1
       content-type: 1.0.5
       cors: 2.8.6
       cross-spawn: 7.0.6
@@ -5491,6 +5504,29 @@ snapshots:
     transitivePeerDependencies:
       - hono
       - supports-color
+
+  '@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@4.1.13)':
+    dependencies:
+      '@hono/node-server': 1.19.17(hono@4.13.9)
+      ajv: 8.20.0
+      ajv-formats: 3.0.1
+      content-type: 1.0.5
+      cors: 2.8.6
+      cross-spawn: 7.0.6
+      eventsource: 3.0.7
+      eventsource-parser: 3.1.1
+      express: 5.2.1(supports-color@10.2.2)
+      express-rate-limit: 7.5.1(express@5.2.1(supports-color@10.2.2))
+      jose: 6.2.12
+      json-schema-typed: 8.0.2
+      pkce-challenge: 5.0.1
+      raw-body: 3.0.2
+      zod: 4.1.13
+      zod-to-json-schema: 3.25.2(zod@4.1.13)
+    transitivePeerDependencies:
+      - hono
+      - supports-color
+    optional: true
 
   '@monaco-editor/loader@1.7.0':
     dependencies:
@@ -5522,33 +5558,33 @@ snapshots:
   '@opentelemetry/api@1.9.0':
     optional: true
 
-  '@openuidev/devtools@0.3.1(@openuidev/observability@0.0.4)(@openuidev/react-lang@1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@3.25.76))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod@3.25.76))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@openuidev/devtools@0.3.1(@openuidev/observability@0.0.4)(@openuidev/react-lang@1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@4.1.13))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod@4.1.13))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@openuidev/observability': 0.0.4
       lucide-react: 0.575.0(react@18.3.1)
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
     optionalDependencies:
-      '@openuidev/react-lang': 1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@3.25.76))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod@3.25.76)
+      '@openuidev/react-lang': 1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@4.1.13))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod@4.1.13)
 
-  '@openuidev/lang-core@1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@3.25.76))(zod@3.25.76)':
+  '@openuidev/lang-core@1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@4.1.13))(zod@4.1.13)':
     dependencies:
       ci-info: 4.4.0
-      zod: 3.25.76
+      zod: 4.1.13
     optionalDependencies:
-      '@modelcontextprotocol/sdk': 1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@3.25.76)
+      '@modelcontextprotocol/sdk': 1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@4.1.13)
 
   '@openuidev/observability@0.0.4': {}
 
-  '@openuidev/react-lang@1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@3.25.76))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod@3.25.76)':
+  '@openuidev/react-lang@1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@4.1.13))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod@4.1.13)':
     dependencies:
-      '@openuidev/devtools': 0.3.1(@openuidev/observability@0.0.4)(@openuidev/react-lang@1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@3.25.76))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod@3.25.76))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@openuidev/lang-core': 1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@3.25.76))(zod@3.25.76)
+      '@openuidev/devtools': 0.3.1(@openuidev/observability@0.0.4)(@openuidev/react-lang@1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@4.1.13))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod@4.1.13))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@openuidev/lang-core': 1.1.1(@modelcontextprotocol/sdk@1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@4.1.13))(zod@4.1.13)
       '@openuidev/observability': 0.0.4
       react: 18.3.1
-      zod: 3.25.76
+      zod: 4.1.13
     optionalDependencies:
-      '@modelcontextprotocol/sdk': 1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@3.25.76)
+      '@modelcontextprotocol/sdk': 1.25.2(hono@4.13.9)(supports-color@10.2.2)(zod@4.1.13)
       react-dom: 18.3.1(react@18.3.1)
 
   '@oxc-project/types@0.144.0': {}
@@ -6361,8 +6397,8 @@ snapshots:
 
   agent-base@9.0.0: {}
 
-  ajv-formats@3.0.1(ajv@8.20.0):
-    optionalDependencies:
+  ajv-formats@3.0.1:
+    dependencies:
       ajv: 8.20.0
 
   ajv@8.20.0:
@@ -7453,7 +7489,7 @@ snapshots:
       es6-error: 4.1.1
       matcher: 3.0.0
       roarr: 2.15.4
-      semver: 7.8.5
+      semver: 7.7.4
       serialize-error: 7.0.1
     optional: true
 
@@ -8383,13 +8419,13 @@ snapshots:
 
   node-abi@4.33.0:
     dependencies:
-      semver: 7.8.5
+      semver: 7.7.4
 
   node-addon-api@7.1.1: {}
 
   node-api-version@0.2.1:
     dependencies:
-      semver: 7.8.5
+      semver: 7.7.4
 
   node-domexception@1.0.0: {}
 
@@ -8408,7 +8444,7 @@ snapshots:
       graceful-fs: 4.2.11
       nopt: 9.0.0
       proc-log: 6.1.0
-      semver: 7.8.5
+      semver: 7.7.4
       tar: 7.5.21
       tinyglobby: 0.2.17
       undici: 6.28.0
@@ -9514,7 +9550,14 @@ snapshots:
     dependencies:
       zod: 3.25.76
 
+  zod-to-json-schema@3.25.2(zod@4.1.13):
+    dependencies:
+      zod: 4.1.13
+    optional: true
+
   zod@3.25.76: {}
+
+  zod@4.1.13: {}
 
   zustand@5.0.15(@types/react@18.3.28)(react@18.3.1):
     optionalDependencies:

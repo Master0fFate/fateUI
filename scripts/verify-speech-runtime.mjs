@@ -2,6 +2,8 @@ import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { artifactDir, version } from 'transcribe-cpp';
 
+delete process.env.TRANSCRIBE_LIBRARY;
+
 const directory = artifactDir();
 const library = process.platform === 'win32' ? 'transcribe.dll' : process.platform === 'darwin' ? 'libtranscribe.dylib' : 'libtranscribe.so';
 const target = path.join(directory, library);

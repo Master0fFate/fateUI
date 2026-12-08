@@ -1,4 +1,4 @@
-import { Renderer, type ActionEvent, type OpenUIError, type ParseResult } from '@openuidev/react-lang';
+import { Renderer, type ActionEvent, type OpenUIError, type ParseResult } from '@fate-ui/openui/react';
 import { Component, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnswerActionsContext, intelligentComponentNames, intelligentFunctionNames, intelligentLibrary } from './library';
 import { MAX_PROGRAM_LENGTH, normalizeProgram, programIssue, restoreAnswerState, saveAnswerState } from './safety';
