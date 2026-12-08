@@ -756,7 +756,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const [voiceLag, setVoiceLag] = useState(false);
   const composer = useRef<HTMLFormElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const inputShell = useRef<HTMLDivElement>(null);
   const resizeCleanup = useRef<(() => void) | null>(null);
   const slashList = useRef<HTMLDivElement>(null);
   const agentList = useRef<HTMLDivElement>(null);
@@ -1315,24 +1314,12 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     return Math.max(minComposerInputHeight, Math.floor(workspaceHeight * 0.5 - fixedHeight));
   }, [compactMode, minComposerInputHeight]);
 
-  const syncInputFades = useCallback(() => {
-    const input = textarea.current;
-    const shell = inputShell.current;
-    if (!input || !shell) return;
-    shell.dataset.overflowTop = String(input.scrollTop > 1);
-    shell.dataset.overflowBottom = String(input.scrollTop + input.clientHeight < input.scrollHeight - 1);
-  }, []);
-
   const autoSizeInput = useCallback((contentHeight: number, layoutChanged: boolean) => {
     if (!layoutChanged) manualInputHeight.current = null;
     setInputHeight(clampComposerInputHeight(manualInputHeight.current ?? contentHeight, maxInputHeight(), minComposerInputHeight));
-    if (layoutChanged) syncInputFades();
-  }, [maxInputHeight, minComposerInputHeight, syncInputFades]);
+  }, [maxInputHeight, minComposerInputHeight]);
 
   useComposerMetrics(textarea, editorDraft, autoSizeInput);
-  useLayoutEffect(() => {
-    syncInputFades();
-  }, [editorDraft, inputHeight, syncInputFades]);
 
   useEffect(() => {
     const workspace = composer.current?.closest<HTMLElement>('.welcome');
@@ -2837,7 +2824,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             event.preventDefault(); setSessionDropActive(false); attachSessionReference(reference);
           },
         }}
-        inputRef={textarea} inputShellRef={inputShell} inputPrefix={<PromptPrefix />}
+        inputRef={textarea} inputPrefix={<PromptPrefix />}
         input={{
           id: 'pi-composer', 'aria-label': 'Message Pi', 'aria-describedby': voiceState !== 'idle' ? 'voice-send-instructions' : undefined,
           'aria-controls': resourceMenuOpen ? 'file-tag-suggestions' : mentionMenuOpen ? 'agent-suggestions' : slashMenuOpen ? 'slash-suggestions' : undefined,
@@ -2864,14 +2851,14 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             setCaretPosition(event.currentTarget.selectionStart);
           },
           onScroll: (event) => {
-            draftScrollTopRef.current = Math.max(0, event.currentTarget.scrollTop); syncInputFades();
+            draftScrollTopRef.current = Math.max(0, event.currentTarget.scrollTop);
           },
           onKeyDown,
           onPaste: (event) => {
             if (optimizingPromptRef.current) { event.preventDefault(); return; }
             pasteImages(event);
           },
-          placeholder: agentTurnedOff ? 'This Agent is turned off. Turn it back on to continue the conversation…' : connected ? runtime.streaming ? 'Ask for follow-up changes…' : 'Ask Pi about your project…' : runtime.status === 'auth-required' ? 'Type /login to connect a provider…' : 'Open and trust a project to begin…',
+          placeholder: agentTurnedOff ? 'This Agent is turned off. Turn it back on to continue the conversation…' : connected ? runtime.streaming ? 'Ask for follow-up changes…' : 'Message the agent, @ to mention' : runtime.status === 'auth-required' ? 'Type /login to connect a provider…' : 'Open and trust a project to begin…',
           rows: 1, disabled: agentTurnedOff || (!connected && runtime.status !== 'auth-required'),
         }}
         action={{

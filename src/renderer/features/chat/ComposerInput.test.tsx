@@ -57,16 +57,14 @@ describe('actual shared Composer entry/action presentation', () => {
   it('keeps real DOM refs and desktop keyboard versus stop-click action mapping', () => {
     const formRef = createRef<HTMLFormElement>();
     const inputRef = createRef<HTMLTextAreaElement>();
-    const shellRef = createRef<HTMLDivElement>();
     const stop = vi.fn(); const queue = vi.fn();
-    render(<ComposerPresentation source="desktop" formRef={formRef} inputRef={inputRef} inputShellRef={shellRef}
+    render(<ComposerPresentation source="desktop" formRef={formRef} inputRef={inputRef}
       input={{ 'aria-label': 'Shared message', value: 'draft', onChange: vi.fn(), onSelect: vi.fn(), onScroll: vi.fn(), onPaste: vi.fn() }}
       action={{ label: 'Stop Pi', content: 'stop', disabled: false, attributes: { 'data-mode': 'stop' } }}
       submitKey="enter" onAction={stop} onKeyboardAction={queue}>
       {({ input, sendAction }) => <>{input}{sendAction}</>}
     </ComposerPresentation>);
     expect(formRef.current).toBe(inputRef.current?.closest('form'));
-    expect(shellRef.current).toContainElement(inputRef.current);
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Shared message' }), { key: 'Enter' });
     expect(queue).toHaveBeenCalledTimes(1); expect(stop).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Stop Pi' }));

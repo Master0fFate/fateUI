@@ -1226,7 +1226,7 @@ describe('conversation components', () => {
     await waitFor(() => expect(prompt).toHaveBeenLastCalledWith({ text: 'keep editing', behavior: 'prompt' }));
   });
 
-  it('resizes only from the upper composer separator and exposes themed overflow fades', async () => {
+  it('resizes from the upper composer separator', async () => {
     Object.defineProperty(window, 'piDesktop', { configurable: true, value: {} as PiDesktopApi });
     const user = userEvent.setup();
     render(<div className="welcome" style={{ height: 600 }}><Composer onOpenProject={vi.fn()} /></div>);
@@ -1235,17 +1235,6 @@ describe('conversation components', () => {
     handle.focus();
     await user.keyboard('{ArrowUp}');
     expect(handle).toHaveAttribute('aria-valuenow', '48');
-
-    const input = screen.getByLabelText('Message Pi');
-    Object.defineProperties(input, {
-      clientHeight: { configurable: true, value: 53 },
-      scrollHeight: { configurable: true, value: 180 },
-    });
-    input.scrollTop = 10;
-    fireEvent.scroll(input);
-    const shell = input.closest('.composer-input-shell');
-    expect(shell).toHaveAttribute('data-overflow-top', 'true');
-    expect(shell).toHaveAttribute('data-overflow-bottom', 'true');
   });
 
   it('shows every command at prompt start and only skills or prompts for an inline slash', async () => {
@@ -1721,7 +1710,6 @@ describe('conversation components', () => {
     render(<div className="welcome"><Composer onOpenProject={vi.fn()} /></div>);
     const input = screen.getByLabelText('Message Pi');
     const form = input.closest('form');
-    const shell = input.parentElement;
     let contentHeight = 120;
     Object.defineProperty(input, 'scrollHeight', { configurable: true, get: () => contentHeight });
 
@@ -1731,7 +1719,6 @@ describe('conversation components', () => {
     contentHeight = 2_000;
     fireEvent.change(input, { target: { value: Array.from({ length: 100 }, () => 'line').join('\n') } });
     await waitFor(() => expect(form?.style.getPropertyValue('--composer-input-height')).toBe(`${clampComposerInputHeight(2_000, Math.floor(window.innerHeight * 0.5 - 71))}px`));
-    expect(shell).toHaveAttribute('data-overflow-bottom', 'true');
 
     contentHeight = 20;
     fireEvent.change(input, { target: { value: 'short' } });

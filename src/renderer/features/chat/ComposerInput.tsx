@@ -62,7 +62,6 @@ export interface ComposerPresentationProps {
     'data-session-drop'?: boolean | undefined;
   };
   inputRef?: Ref<HTMLTextAreaElement>;
-  inputShellRef?: Ref<HTMLDivElement>;
   inputPrefix?: ReactNode;
   input: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
     value: string;
@@ -87,7 +86,7 @@ export interface ComposerPresentationProps {
 
 /** The actual shared input/action presentation, independent of desktop RuntimeState or wire DTOs.
  * Source controllers supply captured, authorized actions; this component never resolves a target. */
-export function ComposerPresentation({ source, formRef, formProps, inputRef, inputShellRef, inputPrefix,
+export function ComposerPresentation({ source, formRef, formProps, inputRef, inputPrefix,
   input, action, submitKey, onAction, onKeyboardAction, children }: ComposerPresentationProps) {
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
@@ -98,7 +97,7 @@ export function ComposerPresentation({ source, formRef, formProps, inputRef, inp
     event.preventDefault();
     if (!action.disabled && !input.disabled && !input.readOnly) (onKeyboardAction ?? onAction)();
   };
-  const entry = <div ref={inputShellRef} className="composer-input-shell" data-overflow-top="false" data-overflow-bottom="false">
+  const entry = <div className="composer-input-shell">
     {inputPrefix}
     <textarea {...input} ref={inputRef} data-composer-entry={source} onKeyDown={onKeyDown} />
   </div>;
