@@ -3,6 +3,7 @@ import { watch, type FSWatcher } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent';
+import { withModelRuntimeRefresh } from './ModelRuntimeRefreshQueue';
 
 /** Provider config exactly as Fate writes it into models.json. */
 export type ProviderConfigInputLike = Parameters<ModelRuntime['registerProvider']>[1];
@@ -205,7 +206,7 @@ export class ProviderFileSync {
       } catch { /* Wait for the next completed file write. */ }
     }
     const diskKeys = authValid && authContent !== null ? parseAuthApiKeys(authContent) : new Map<string, string>();
-    const modelsChanged = this.lastModelsContent !== null && this.lastModelsContent !== modelsContent;
+    const modelsChanged = this.lastModelsContent !== modelsContent;
 
     const runtimeIds = new Set(this.runtime.getProviders().map((provider) => provider.id));
     const diskIds = new Set(Object.keys(diskProviders));
@@ -296,7 +297,7 @@ export class ProviderFileSync {
     this.lastModelsContent = modelsContent;
     if (!changed) return EMPTY_RESULT;
     try {
-      await this.runtime.refresh({ allowNetwork: false });
+      await withModelRuntimeRefresh(this.runtime, () => this.runtime.refresh({ allowNetwork: false }));
     } catch (error) {
       this.log(`Model refresh after provider sync failed: ${error instanceof Error ? error.message : String(error)}`);
     }

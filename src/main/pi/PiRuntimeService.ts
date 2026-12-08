@@ -9,6 +9,7 @@ import { createRememberTool } from '../learning/RememberTool';
 import { fateProviderStoragePaths } from './FateProviderStorage';
 import { createHomeCatalogRuntime } from './HomeModelCatalog';
 import { ProviderFileSync } from './ProviderFileSync';
+import { withModelRuntimeRefresh } from './ModelRuntimeRefreshQueue';
 import { providerLoginDeviceId } from './ProviderLoginDeviceId';
 import { piPromptDisposition, type PiPromptDisposition } from './PiSdkCompatibility';
 import { McpConfigService } from './McpConfigService';
@@ -3866,7 +3867,10 @@ export class PiRuntimeService {
       credentialSaved = true;
       if (controller.signal.aborted || this.providerLoginAbort !== controller) return;
       try {
-        const refresh = await runtime.refresh({ allowNetwork: true, force: true, signal: controller.signal });
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(MODEL_CATALOG_REFRESH_TIMEOUT_MS)]);
+        const refresh = await withModelRuntimeRefresh(runtime, () => runtime.refresh({
+          allowNetwork: true, force: true, signal,
+        }), signal);
         catalogRefreshFailed ||= refresh.aborted || refresh.errors.size > 0;
       } catch {
         catalogRefreshFailed = true;
@@ -4060,8 +4064,9 @@ export class PiRuntimeService {
     if (this.modelRuntime) {
       await this.modelRuntime.removeRuntimeApiKey(providerId);
       this.modelRuntime.unregisterProvider(providerId);
-      await this.modelRuntime.refresh({ allowNetwork: false });
-      this.publishModelCatalog(await this.modelRuntime.getAvailable());
+      const runtime = this.modelRuntime;
+      await withModelRuntimeRefresh(runtime, () => runtime.refresh({ allowNetwork: false }));
+      this.publishModelCatalog(await runtime.getAvailable());
     }
     await this.refreshModelsDevManagedCache();
     this.emitState(true);
@@ -4098,7 +4103,7 @@ export class PiRuntimeService {
     const runtime = this.modelRuntime;
     if (!runtime) { this.emitState(); return; }
     // Reload models.json so a runtime built during the fetch picks up Crof's new list.
-    try { await runtime.refresh({ allowNetwork: false }); } catch { /* Keep the previous composition. */ }
+    try { await withModelRuntimeRefresh(runtime, () => runtime.refresh({ allowNetwork: false })); } catch { /* Keep the previous composition. */ }
     for (const { id, config } of updated) {
       try { runtime.registerProvider(id, config as unknown as Parameters<ModelRuntime['registerProvider']>[1]); } catch { /* Composition failures surface as diagnostics; the disk file stays correct. */ }
     }
