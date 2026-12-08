@@ -103,7 +103,7 @@
     "react-virtuoso": "^4.18.12",
     "remark-gfm": "^4.0.1",
     "saxes": "6.0.0",
-    "transcribe-cpp": "0.2.3",
+    "transcribe-cpp": "0.6.0",
     "typebox": "1.3.25",
     "uiohook-napi": "^1.5.5",
     "unpdf": "1.8.1",

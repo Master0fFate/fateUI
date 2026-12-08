@@ -42,7 +42,7 @@ function fakeRuntime() {
     createSession: vi.fn(() => ({ run, dispose: disposeSession })), dispose: disposeModel,
   };
   const runtime = {
-    getAvailableBackends: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
+    getAvailableBackendsAsync: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
     TranscribeModel: { load: vi.fn(async () => loaded) },
   };
   return { runtime: runtime as unknown as typeof import('transcribe-cpp'), loaded, run, disposeModel, disposeSession };
@@ -140,7 +140,7 @@ describe('SpeechService backend selection', () => {
       dispose: vi.fn(),
     };
     const runtime = {
-      getAvailableBackends: vi.fn(() => [
+      getAvailableBackendsAsync: vi.fn(() => [
         { name: 'Apple M2', description: 'Metal', kind: 'metal', deviceType: 'gpu' },
         { name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' },
       ]),
@@ -165,7 +165,7 @@ describe('SpeechService model lifecycle', () => {
     await service.getStatus();
     await service.getStatus();
 
-    expect(fake.runtime.getAvailableBackends).toHaveBeenCalledOnce();
+    expect(fake.runtime.getAvailableBackendsAsync).toHaveBeenCalledOnce();
     await service.dispose();
   });
 
@@ -240,7 +240,7 @@ describe('SpeechService live streaming', () => {
       dispose: vi.fn(),
     };
     const runtime = {
-      getAvailableBackends: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
+      getAvailableBackendsAsync: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
       TranscribeModel: { load: vi.fn(async () => loaded) },
     } as unknown as typeof import('transcribe-cpp');
 
@@ -274,7 +274,7 @@ describe('SpeechService live streaming', () => {
     await installTestModel();
     const batchModel: SpeechModelDefinition = { ...model, id: 'canary-flash', fileName: 'mini.gguf', streaming: false };
     const service = new SpeechService(new AppLogService(), directory, fetch, [batchModel], async () => ({
-      getAvailableBackends: () => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }],
+      getAvailableBackendsAsync: () => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }],
       TranscribeModel: { load: vi.fn() },
     } as unknown as typeof import('transcribe-cpp')));
     await expect(service.streamStart('canary-flash', 'en')).rejects.toThrow('streaming');
@@ -315,7 +315,7 @@ describe('SpeechService live streaming', () => {
       dispose: vi.fn(),
     };
     const runtime = {
-      getAvailableBackends: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
+      getAvailableBackendsAsync: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
       TranscribeModel: { load: vi.fn(async () => loaded) },
     } as unknown as typeof import('transcribe-cpp');
 
@@ -368,7 +368,7 @@ describe('SpeechService live streaming', () => {
       dispose: vi.fn(),
     };
     const runtime = {
-      getAvailableBackends: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
+      getAvailableBackendsAsync: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
       TranscribeModel: { load: vi.fn(async () => loaded) },
     } as unknown as typeof import('transcribe-cpp');
     const updates: { state: string; error: string | undefined }[] = [];
@@ -425,7 +425,7 @@ describe('SpeechService live streaming', () => {
       dispose: vi.fn(),
     };
     const runtime = {
-      getAvailableBackends: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
+      getAvailableBackendsAsync: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
       TranscribeModel: { load: vi.fn(async () => loaded) },
     } as unknown as typeof import('transcribe-cpp');
     const service = new SpeechService(new AppLogService(), directory, fetch, definitions, async () => runtime);
@@ -477,7 +477,7 @@ describe('SpeechService live streaming', () => {
       createSession: vi.fn(() => session), dispose: vi.fn(),
     };
     const runtime = {
-      getAvailableBackends: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
+      getAvailableBackendsAsync: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
       TranscribeModel: { load: vi.fn(async () => loaded) },
     } as unknown as typeof import('transcribe-cpp');
     const updates: { state: string; committed: string }[] = [];
@@ -525,7 +525,7 @@ describe('SpeechService live streaming', () => {
       createSession: vi.fn(() => session), dispose: vi.fn(),
     };
     const runtime = {
-      getAvailableBackends: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
+      getAvailableBackendsAsync: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
       TranscribeModel: { load: vi.fn(async () => loaded) },
     } as unknown as typeof import('transcribe-cpp');
     const updates: { state: string; committed: string }[] = [];
@@ -567,7 +567,7 @@ describe('SpeechService live streaming', () => {
       createSession: vi.fn(() => session), dispose: vi.fn(),
     };
     const runtime = {
-      getAvailableBackends: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
+      getAvailableBackendsAsync: vi.fn(() => [{ name: 'CPU', description: 'CPU', kind: 'cpu', deviceType: 'cpu' }]),
       TranscribeModel: { load: vi.fn(async () => loaded) },
     } as unknown as typeof import('transcribe-cpp');
     const updates: { state: string; committed: string; error?: string | undefined }[] = [];

@@ -269,8 +269,6 @@ export class SpeechService {
       stream = await session.stream({
         timestamps: 'none',
         commitPolicy: 'stable_prefix',
-        // Undefined language (auto) is omitted so the engine's own detection
-        // applies — Nemotron's stream rejects the literal "auto" tag.
         ...(streamLanguage ? { language: streamLanguage } : {}),
         // Parakeet RNN-T/TDT models use their trained buffered stream menu: it
         // batches audio at a stable cadence, keeping CPU decode real-time and
@@ -703,8 +701,8 @@ export class SpeechService {
   }
 
   private getBackendStatus(): Promise<Pick<SpeechStatus, 'backend' | 'accelerated'>> {
-    this.backendProbe ??= this.runtime().then((runtime) => {
-      const available = runtime.getAvailableBackends();
+    this.backendProbe ??= this.runtime().then(async (runtime) => {
+      const available = await runtime.getAvailableBackendsAsync();
       const gpu = available.find((candidate) => candidate.deviceType === 'gpu' || candidate.deviceType === 'igpu' || candidate.deviceType === 'accel');
       if (!available.length) throw new Error('No speech devices were detected.');
       if (!gpu) return { backend: 'CPU', accelerated: false };
@@ -728,7 +726,8 @@ export class SpeechService {
     const runtime = await this.runtime();
     signal.throwIfAborted();
     try {
-      const backend = this.selectBackend(runtime, definition);
+      const backend = await this.selectBackend(runtime, definition);
+      signal.throwIfAborted();
       const model = await runtime.TranscribeModel.load(this.modelPath(definition), { backend });
       this.loaded = { id: definition.id, model };
       this.logs.write('info', 'speech', `${definition.model} loaded on ${model.device.name || model.backend}.`);
@@ -748,8 +747,8 @@ export class SpeechService {
    *    - Streaming-family models (Parakeet RNN-T/TDT) abort inside the Metal
    *      decode graph on macOS, while CPU is stable. Batch models (Canary,
    *      Cohere Transcribe) run fine on Metal, so they keep the accelerator. */
-  private selectBackend(runtime: TranscribeModule, definition: SpeechModelDefinition): Backend {
-    const available = runtime.getAvailableBackends();
+  private async selectBackend(runtime: TranscribeModule, definition: SpeechModelDefinition): Promise<Backend> {
+    const available = await runtime.getAvailableBackendsAsync();
     if (available.some((candidate) => candidate.kind === 'vulkan')) {
       this.logs.write('warn', 'speech', `${definition.model} is using CPU because the transcribe.cpp Vulkan model loader is unstable on this platform.`);
       return 'cpu';
