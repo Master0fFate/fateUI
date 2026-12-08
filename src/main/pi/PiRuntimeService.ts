@@ -748,6 +748,7 @@ async function boundedContextPrompts(directory: string, label: string): Promise<
 }
 
 const MODEL_CATALOG_REFRESH_TIMEOUT_MS = 15_000;
+const fileBackedModelRuntimes = new WeakSet<ModelRuntime>();
 
 function isPiOffline(): boolean {
   return process.env.PI_OFFLINE !== undefined;
@@ -770,11 +771,12 @@ export const createDefaultModelRuntime = async (paths?: FatePaths): Promise<Mode
     allowModelNetwork: !isPiOffline(),
     refreshOnCreate: false,
   });
-  if (isPiOffline()) return runtime;
+  fileBackedModelRuntimes.add(runtime);
+  const allowNetwork = !isPiOffline();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), MODEL_CATALOG_REFRESH_TIMEOUT_MS);
   try {
-    await runtime.refresh({ allowNetwork: true, force: true, signal: controller.signal });
+    await runtime.refresh({ allowNetwork, force: allowNetwork, signal: controller.signal });
   } catch {
     // Failed or timed-out catalog fetches keep the cached model lists.
   } finally {
@@ -4033,7 +4035,11 @@ export class PiRuntimeService {
     }
     const { config, entry } = await this.modelsDev.addProvider(input.providerId, { apiKey: input.apiKey });
     const runtime = await this.providerLoginRuntime();
-    runtime.registerProvider(config.id, config as unknown as Parameters<ModelRuntime['registerProvider']>[1]);
+    if (fileBackedModelRuntimes.has(runtime)) {
+      await withModelRuntimeRefresh(runtime, () => runtime.refresh({ allowNetwork: false }));
+    } else {
+      runtime.registerProvider(config.id, config as unknown as Parameters<ModelRuntime['registerProvider']>[1]);
+    }
     const apiKey = input.apiKey?.trim();
     if (apiKey) await runtime.setRuntimeApiKey(config.id, apiKey);
     const available = await runtime.getAvailable();
@@ -4062,9 +4068,9 @@ export class PiRuntimeService {
     const modelCount = entry?.modelCount ?? 0;
     await this.modelsDev.removeProvider(providerId);
     if (this.modelRuntime) {
-      await this.modelRuntime.removeRuntimeApiKey(providerId);
-      this.modelRuntime.unregisterProvider(providerId);
       const runtime = this.modelRuntime;
+      await runtime.removeRuntimeApiKey(providerId);
+      if (!fileBackedModelRuntimes.has(runtime)) runtime.unregisterProvider(providerId);
       await withModelRuntimeRefresh(runtime, () => runtime.refresh({ allowNetwork: false }));
       this.publishModelCatalog(await runtime.getAvailable());
     }
@@ -4104,8 +4110,10 @@ export class PiRuntimeService {
     if (!runtime) { this.emitState(); return; }
     // Reload models.json so a runtime built during the fetch picks up Crof's new list.
     try { await withModelRuntimeRefresh(runtime, () => runtime.refresh({ allowNetwork: false })); } catch { /* Keep the previous composition. */ }
-    for (const { id, config } of updated) {
-      try { runtime.registerProvider(id, config as unknown as Parameters<ModelRuntime['registerProvider']>[1]); } catch { /* Composition failures surface as diagnostics; the disk file stays correct. */ }
+    if (!fileBackedModelRuntimes.has(runtime)) {
+      for (const { id, config } of updated) {
+        try { runtime.registerProvider(id, config as unknown as Parameters<ModelRuntime['registerProvider']>[1]); } catch { /* Composition failures surface as diagnostics; the disk file stays correct. */ }
+      }
     }
     try {
       const available = await runtime.getAvailable();
@@ -4130,6 +4138,7 @@ export class PiRuntimeService {
     this.providerFileSync?.stop();
     const storagePaths = fateProviderStoragePaths(this.paths?.dataRoot);
     this.providerFileSync = new ProviderFileSync(runtime, { modelsPath: storagePaths.modelsPath, authPath: storagePaths.authPath }, {
+      reloadOnly: fileBackedModelRuntimes.has(runtime),
       onSync: () => this.republishCatalogAfterFileSync(),
     });
     this.providerFileSync.start();

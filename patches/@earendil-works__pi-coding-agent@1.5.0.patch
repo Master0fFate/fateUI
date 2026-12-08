@@ -292,3 +292,147 @@ index ccbb5a9..7e2a18c 100644
          this.agent.abort();
          await this.waitForIdle();
      }
+diff --git a/dist/core/model-config.js b/dist/core/model-config.js
+--- a/dist/core/model-config.js
++++ b/dist/core/model-config.js
+@@ -126,5 +126,8 @@ export class ModelConfig {
+             return new ModelConfig(new Map(), `Failed to load models.json: ${error instanceof Error ? error.message : error}\n\nFile: ${path}`);
+         }
++        return ModelConfig.parse(content, path);
++    }
++    static parse(content, path, includeProvider) {
+         let parsed;
+         try {
+             parsed = JSON.parse(stripJsonComments(stripBom(content)));
+@@ -142,6 +145,7 @@ export class ModelConfig {
+         }
+         const providers = new Map();
+         for (const [providerId, provider] of Object.entries(parsed.providers)) {
++            if (includeProvider && !includeProvider(providerId, provider)) continue;
+             providers.set(providerId, deepFreeze(structuredClone(provider)));
+         }
+         return new ModelConfig(providers);
+diff --git a/dist/core/model-runtime.d.ts b/dist/core/model-runtime.d.ts
+--- a/dist/core/model-runtime.d.ts
++++ b/dist/core/model-runtime.d.ts
+@@ -1,4 +1,5 @@
+ import { type AnyModel, type Api, type AssistantImages, type AssistantMessage, type AssistantMessageEventStream, type AuthCheck, type AuthInteraction, type AuthOperationOptions, type AuthResult, type AuthType, type ClassifierApi, type ClassifierContext, type ClassifierModel, type ClassifierResult, type Context, type Credential, type CredentialInfo, type CredentialStore, type DeferredHandle, type ImageApi, type ImageModel, type ImagesContext, type LoginOptions, type Message, type Model, type Models, type ModelsApiStreamOptions, type ModelsClassifierOptions, type ModelsDeferredCancelOptions, type ModelsDeferredFetchOptions, type ModelsImagesOptions, type ModelsRefreshOptions, type ModelsRefreshResult, type ModelsSimpleStreamOptions, type ModelsStore, type ModelThinkingLevel, type ModelType, type ModelTypeMap, type Provider } from "@earendil-works/pi-ai";
++import { type ModelsJsonProvider } from "./model-config.ts";
+ import { type AuthStatus, type CompatibilityRequestConfig, type ProviderConfigInput } from "./provider-composer.ts";
+ import { type ModelRoute, type ModelRouteReason, type VirtualModelDefinition } from "./virtual-models.ts";
+ export interface CreateModelRuntimeOptions {
+@@ -7,5 +8,9 @@ export interface CreateModelRuntimeOptions {
+     authPath?: string;
+     modelsPath?: string | null;
++    modelsJson?: {
++        content: string;
++        includeProvider?: (id: string, provider: Readonly<ModelsJsonProvider>) => boolean;
++    };
+     modelsStore?: ModelsStore;
+     modelsStorePath?: string;
+     /** Allow create() to refresh model catalogs over the network. Defaults to false. */
+diff --git a/dist/core/model-runtime.js b/dist/core/model-runtime.js
+--- a/dist/core/model-runtime.js
++++ b/dist/core/model-runtime.js
+@@ -76,6 +76,8 @@ export class ModelRuntime {
+     static async create(options = {}) {
+         const credentials = new RuntimeCredentials(options.credentials ?? DefaultAuthStorage.create(options.authPath));
+-        const modelsPath = options.modelsPath === null ? undefined : (options.modelsPath ?? join(getAgentDir(), "models.json"));
+-        const config = await ModelConfig.load(modelsPath);
++        const modelsPath = options.modelsJson || options.modelsPath === null ? undefined : (options.modelsPath ?? join(getAgentDir(), "models.json"));
++        const config = options.modelsJson
++            ? ModelConfig.parse(options.modelsJson.content, "models.json snapshot", options.modelsJson.includeProvider)
++            : await ModelConfig.load(modelsPath);
+         const modelsStore = options.modelsStore ??
+             (modelsPath
+@@ -574,6 +576,7 @@ export class ModelRuntime {
+     }
+     async refresh(options = {}) {
+-        this.config = await ModelConfig.load(this.modelsPath);
++        if (this.modelsPath)
++            this.config = await ModelConfig.load(this.modelsPath);
+         this.configureRadiusProviders();
+         if (options.providers) {
+             for (const providerId of new Set(options.providers))
+diff --git a/dist/core/provider-composer.js b/dist/core/provider-composer.js
+--- a/dist/core/provider-composer.js
++++ b/dist/core/provider-composer.js
+@@ -162,5 +162,5 @@ function extensionModelFromDefinition(providerId, models, config, definition) {
+     return { ...definition, api: api, provider: providerId, baseUrl, headers: undefined };
+ }
+-function applyModelsJson(providerId, baseModels, config) {
++function applyModelsJson(providerId, baseModels, config, extension) {
+     if (!config)
+         return [...baseModels];
+@@ -190,8 +190,12 @@ function applyModelsJson(providerId, baseModels, config) {
+     });
+     for (const definition of config.models ?? []) {
+         const existingIndex = models.findIndex((model) => isModelType(model, "chat") && model.id === definition.id);
+-        const defaults = findModelDefaults(models, definition.id, definition.api ?? config.api);
+-        const model = modelFromJson(providerId, definition, config, defaults);
++        const defaults = findModelDefaults(models, definition.id, definition.api ?? config.api);
++        const extensionModel = extension?.models?.find((model) => (model.type ?? "chat") === "chat" && model.id === definition.id);
++        const model = modelFromJson(providerId, definition, config, {
++            api: defaults?.api ?? extensionModel?.api ?? extension?.api,
++            baseUrl: defaults?.baseUrl ?? extensionModel?.baseUrl ?? extension?.baseUrl,
++        });
+         if (existingIndex >= 0)
+             models[existingIndex] = model;
+         else
+@@ -338,7 +342,7 @@ export function validateExtensionProvider(providerId, base, modelsConfig, extension) {
+     if (extension.streamSimple && !extension.api) {
+         throw new Error(`Provider ${providerId}: "api" is required when registering streamSimple.`);
+     }
+-    applyExtension(providerId, applyModelsJson(providerId, getAllProviderModels(base), modelsConfig), extension);
++    applyExtension(providerId, applyModelsJson(providerId, getAllProviderModels(base), modelsConfig, extension), extension);
+ }
+ /** Compose built-in, models.json, and extension layers without reading credentials. */
+ export function composeModelProvider(providerId, base, modelConfig, extension) {
+@@ -348,10 +352,35 @@ export function composeModelProvider(providerId, base, modelConfig, extension) {
+     let extensionOAuthCredential;
+     let refreshedExtensionModels;
+     const currentExtension = () => extension && refreshedExtensionModels ? { ...extension, models: refreshedExtensionModels } : extension;
+-    // models.json modelOverrides are the topmost user-config layer: they apply once,
+-    // after custom-model upserts, extension model replacement, and legacy OAuth projection.
++    const definitions = new Map((config?.models ?? []).map((model) => [model.id, model]));
+     const getAllModels = () => {
+-        let models = applyExtension(providerId, applyModelsJson(providerId, getAllProviderModels(base), config), currentExtension());
++        const legacy = currentExtension();
++        const baseWithConfig = applyModelsJson(providerId, getAllProviderModels(base), config, legacy);
++        let models = applyExtension(providerId, baseWithConfig, legacy);
++        if (legacy?.models && definitions.size > 0) {
++            const localModels = new Map(baseWithConfig.filter((model) => isModelType(model, "chat") && definitions.has(model.id)).map((model) => [model.id, model]));
++            const curatedModels = models;
++            const replaced = new Set();
++            models = curatedModels.flatMap((model) => {
++                const local = isModelType(model, "chat") && localModels.get(model.id);
++                if (!local) return [model];
++                if (replaced.has(model.id)) return [];
++                replaced.add(model.id);
++                const definition = definitions.get(model.id);
++                if ((definition.api && definition.api !== model.api) || (definition.baseUrl && definition.baseUrl !== model.baseUrl)) return [model];
++                return [{ ...local, api: model.api, baseUrl: model.baseUrl }];
++            });
++            const perModelRoutes = !legacy.baseUrl && legacy.models.some((model) => model.baseUrl);
++            for (const model of localModels.values()) {
++                if (replaced.has(model.id)) continue;
++                const definition = definitions.get(model.id);
++                const api = legacy.api ?? model.api;
++                const baseUrl = legacy.baseUrl ?? model.baseUrl;
++                if ((definition.api && definition.api !== api) || (definition.baseUrl && definition.baseUrl !== baseUrl)) continue;
++                if (perModelRoutes && !curatedModels.some((entry) => isModelType(entry, "chat") && entry.api === api && entry.baseUrl === baseUrl)) continue;
++                models.push({ ...model, api, baseUrl });
++            }
++        }
+         if (extensionOAuthCredential && extension?.oauth?.modifyModels) {
+             // The extension hook is chat-only; other model types pass through untouched.
+             models = [
+@@ -425,7 +454,7 @@ export function composeModelProvider(providerId, base, modelConfig, extension) {
+                     update: () => {
+                         if (refreshed) {
+                             // Validate before publishing the new synchronous list.
+-                            applyExtension(providerId, applyModelsJson(providerId, getAllProviderModels(base), config), {
++                            validateExtensionProvider(providerId, base, config, {
+                                 ...extension,
+                                 models: refreshed,
+                             });

@@ -27,6 +27,7 @@ export interface ProviderFileSyncPaths {
 }
 
 export interface ProviderFileSyncOptions {
+  reloadOnly?: boolean;
   debounceMs?: number;
   onSync?: (result: ProviderFileSyncResult) => void | Promise<void>;
   log?: (message: string) => void;
@@ -93,6 +94,7 @@ export function parseAuthApiKeys(content: string): Map<string, string> {
 export class ProviderFileSync {
   private readonly runtime: FileSyncRuntime;
   private readonly paths: ProviderFileSyncPaths;
+  private readonly reloadOnly: boolean;
   private readonly debounceMs: number;
   private readonly onSync: ProviderFileSyncOptions['onSync'];
   private readonly log: (message: string) => void;
@@ -110,6 +112,7 @@ export class ProviderFileSync {
   constructor(runtime: FileSyncRuntime, paths: ProviderFileSyncPaths, options: ProviderFileSyncOptions = {}) {
     this.runtime = runtime;
     this.paths = paths;
+    this.reloadOnly = options.reloadOnly === true;
     this.debounceMs = options.debounceMs ?? 250;
     this.onSync = options.onSync;
     this.log = options.log ?? (() => undefined);
@@ -185,6 +188,13 @@ export class ProviderFileSync {
   private async reconcile(): Promise<ProviderFileSyncResult> {
     const hash = await this.contentHash();
     if (hash === null || hash === this.lastContentHash) return EMPTY_RESULT;
+    if (this.reloadOnly) {
+      await withModelRuntimeRefresh(this.runtime, () => this.runtime.refresh({ allowNetwork: false }));
+      this.lastContentHash = hash;
+      const result = { ...EMPTY_RESULT, changed: true };
+      await this.onSync?.(result);
+      return result;
+    }
     const [modelsContent, authContent] = await Promise.all([
       fs.readFile(this.paths.modelsPath, 'utf8').then((content) => content, () => null),
       fs.readFile(this.paths.authPath, 'utf8').then((content) => content, () => null),

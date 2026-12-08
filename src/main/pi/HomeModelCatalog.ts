@@ -2,9 +2,9 @@ import { promises as fs } from 'node:fs';
 import { InMemoryCredentialStore, InMemoryModelsStore, type Credential, type ModelsStoreEntry } from '@earendil-works/pi-ai';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { fateProviderStoragePaths } from './FateProviderStorage';
-import { parseProvidersJson } from './ProviderFileSync';
 
 const commandValue = (value: unknown) => typeof value === 'string' && value.trimStart().startsWith('!');
+const commandHeader = (headers: Record<string, string> | undefined) => Object.values(headers ?? {}).some(commandValue);
 
 async function readProfileFile(file: string, limit: number, signal: AbortSignal): Promise<Buffer | null> {
   signal.throwIfAborted();
@@ -40,28 +40,37 @@ export async function createHomeCatalogRuntime(dataRoot: string | undefined, sig
   ]);
   const credentials = new InMemoryCredentialStore(), modelsStore = new InMemoryModelsStore();
   const excluded = new Set<string>();
-  const providers = Object.entries(config ? parseProvidersJson(config.toString('utf8').replace(/^\uFEFF/u, '')) ?? {} : {});
-  if (providers.length > 64) throw new Error('Model catalog has too many configured providers.');
-  for (const [provider, configEntry] of providers) {
-    if (commandValue(configEntry.apiKey) || Object.values(configEntry.headers ?? {}).some(commandValue) || typeof configEntry.oauth === 'string') excluded.add(provider);
-  }
   for (const [provider, value] of entries(auth)) {
     if (!value || typeof value !== 'object' || !('type' in value)) continue;
     if (value.type !== 'api_key' && value.type !== 'oauth') continue;
     if (value.type === 'api_key' && 'key' in value && commandValue(value.key)) { excluded.add(provider); continue; }
     await credentials.modify(provider, async () => value as Credential, { signal });
   }
+  let cachedModelCount = 0;
   for (const [provider, value] of entries(cache)) {
     if (!value || typeof value !== 'object' || !('models' in value) || !Array.isArray(value.models)) continue;
+    cachedModelCount += value.models.length;
+    if (cachedModelCount > 16_000) throw new Error('Model catalog cache has too many models.');
     await modelsStore.write(provider, value as ModelsStoreEntry, { signal });
   }
-  const catalog = await ModelRuntime.create({ credentials, modelsStore, modelsPath: null, allowModelNetwork: false, refreshOnCreate: false, signal });
-  for (const [provider, entry] of providers) {
-    signal.throwIfAborted();
-    if (excluded.has(provider)) continue;
-    try { catalog.registerProvider(provider, entry); }
-    catch { excluded.add(provider); }
-  }
+  let providerCount = 0, configuredModelCount = 0;
+  const catalog = await ModelRuntime.create({
+    credentials, modelsStore, modelsPath: null, allowModelNetwork: false, refreshOnCreate: false, signal,
+    modelsJson: {
+      content: config?.toString('utf8') ?? '{"providers":{}}',
+      includeProvider(provider, entry) {
+        signal.throwIfAborted();
+        const overrides = Object.values(entry.modelOverrides ?? {});
+        if (++providerCount > 64) throw new Error('Model catalog has too many configured providers.');
+        configuredModelCount += (entry.models?.length ?? 0) + overrides.length;
+        if (configuredModelCount > 2_000) throw new Error('Model catalog has too many configured models.');
+        if (entry.oauth || commandValue(entry.apiKey) || commandHeader(entry.headers)
+          || entry.models?.some((model) => commandHeader(model.headers))
+          || overrides.some((model) => commandHeader(model.headers))) excluded.add(provider);
+        return !excluded.has(provider);
+      },
+    },
+  });
   await catalog.refresh({ allowNetwork: false, signal });
   signal.throwIfAborted();
   const available = catalog.getAvailable.bind(catalog);
