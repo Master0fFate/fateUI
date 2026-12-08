@@ -213,16 +213,17 @@ describe('ProviderFileSync', () => {
   it('refreshes live models when an existing provider configuration changes', async () => {
     const root = await fixtureRoot();
     const runtime = new RecordingRuntime(['15bai']);
-    const sync = new ProviderFileSync(runtime, { modelsPath: path.join(root, 'models.json'), authPath: path.join(root, 'auth.json') });
+    const sync = new ProviderFileSync(runtime, { modelsPath: path.join(root, 'models.json'), authPath: path.join(root, 'auth.json') }, { reloadOnly: true });
     await writeModels(root, { '15bai': SAMPLE_PROVIDER });
     await writeAuth(root, {});
     await sync.syncNow();
+    const before = runtime.state.refreshes;
 
     await writeModels(root, { '15bai': { ...SAMPLE_PROVIDER, baseUrl: 'https://new.example/v1' } });
     const result = await sync.syncNow();
     expect(result.changed).toBe(true);
     expect(result.registered).toEqual([]);
-    expect(runtime.state.refreshes).toBe(1);
+    expect(runtime.state.refreshes).toBe(before + 1);
     sync.stop();
   });
 
