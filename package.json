@@ -57,6 +57,7 @@
     "package": "pnpm verify:speech-runtime && pnpm prepare:yt-dlp && pnpm build && pnpm clean:release && electron-builder --dir && pnpm smoke:packaged",
     "dist:artifacts": "pnpm prepare:yt-dlp && pnpm clean:release && electron-builder --publish never",
     "dist": "pnpm verify:speech-runtime && pnpm prepare:yt-dlp && pnpm build && pnpm clean:release && electron-builder --publish never",
+    "dist:portable": "pnpm verify:speech-runtime && pnpm prepare:yt-dlp && pnpm build && pnpm clean:release && electron-builder --publish never --win --config.win.target=portable",
     "build:cli": "vite build --config vite.cli.config.ts",
     "test:remote": "node scripts/test-remote.mjs",
     "check:windows-launcher": "node scripts/check-windows-launcher.mjs",
@@ -214,6 +215,12 @@
           "to": "fate.cmd"
         }
       ]
+    },
+    "portable": {
+      "artifactName": "Fate-UI-${version}-Windows-x64-Portable.${ext}",
+      "requestExecutionLevel": "user",
+      "useZip": true,
+      "buildUniversalInstaller": false
     },
     "nsis": {
       "oneClick": false,

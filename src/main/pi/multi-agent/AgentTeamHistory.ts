@@ -81,7 +81,7 @@ export function agentTeamStorageRoots(dataRoot?: string): string[] {
   const legacy = path.join(os.homedir(), '.pi', 'fateGUI', 'agent-teams');
   const configured = process.env.FATE_GUI_DATA_DIR?.trim();
   const primary = dataRoot ?? (configured ? path.join(path.resolve(configured), 'agent-teams') : legacy);
-  return dataRoot === undefined && configured ? [...new Set([primary, legacy])] : [primary];
+  return dataRoot === undefined && configured && process.env.FATE_PORTABLE !== '1' ? [...new Set([primary, legacy])] : [primary];
 }
 
 /** A missing child transcript is not recoverable from the parent's metadata snapshot.

@@ -5,9 +5,11 @@ import { performance } from 'node:perf_hooks';
 import { executeGitInWorktree } from '../../main/git/GitService';
 import { OwnerLock, OwnershipConflict } from './OwnerLock';
 
-/** Process-start user namespace, independent of profile lockRoot/custom profileRoot. */
-const userCheckoutRoot = path.join(os.homedir(), '.pi', 'fate-v2-checkouts');
-export function hostCheckoutLockRoot(): string { return userCheckoutRoot; }
+function defaultCheckoutRoot(): string {
+  const configured = process.env.FATE_CHECKOUTS_DIR?.trim();
+  return configured ? path.resolve(configured) : path.join(os.homedir(), '.pi', 'fate-v2-checkouts');
+}
+export function hostCheckoutLockRoot(): string { return defaultCheckoutRoot(); }
 export class CheckoutOwnership {
   constructor(readonly namespace: string) {}
 
@@ -41,5 +43,8 @@ export class CheckoutOwnership {
   }
 }
 
-const sharedHostOwnership = new CheckoutOwnership(userCheckoutRoot);
-export function hostCheckoutOwnership(): CheckoutOwnership { return sharedHostOwnership; }
+let sharedHostOwnership: CheckoutOwnership | undefined;
+export function hostCheckoutOwnership(): CheckoutOwnership {
+  sharedHostOwnership ??= new CheckoutOwnership(defaultCheckoutRoot());
+  return sharedHostOwnership;
+}

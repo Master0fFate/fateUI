@@ -24,6 +24,7 @@ import { registerIpc } from './ipc/registerIpc';
 import { CheckpointRestoreService } from './pi/provenance/CheckpointRestore';
 import { parseLaunchProjectPath, parseForwardedProjectPath, hasNewInstanceFlag, parseConnectionProfile } from './launchProject';
 import { acquireInstanceProfile, isMultiInstanceProbe } from './instanceProfile';
+import { isPortableRun, preparePortableRun, type PortableRun } from './portable/portableMode';
 import { AppLogService } from './logging/AppLogService';
 import { CrashTelemetryService } from './logging/CrashTelemetry';
 import { LegacyAutomations } from './automations/LegacyAutomations';
@@ -100,7 +101,10 @@ try {
 // This does not isolate canonical Fate/SDK data: the core must still refuse a
 // second writable owner. Use New Window for another view of the existing owner.
 const newInstanceRequested = process.env.FATE_NEW_INSTANCE === '1' || hasNewInstanceFlag(process.argv);
-const instanceProfile = acquireInstanceProfile(app, newInstanceRequested ? 'multi' : 'single', undefined, initialProjectPath);
+const portableModeActive = isPortableRun(process.env, app.isPackaged);
+const portableRun: PortableRun | null = portableModeActive ? preparePortableRun(process.env) : null;
+if (portableRun) app.setPath('userData', portableRun.userDataPath);
+const instanceProfile = acquireInstanceProfile(app, portableRun || !newInstanceRequested ? 'single' : 'multi', undefined, initialProjectPath);
 // True for the running app (the primary single-instance lock holder, or any
 // multi-instance process). A secondary single-instance launch is false and must
 // never create a window — its project path was forwarded to the primary.
@@ -306,6 +310,7 @@ const shutdown = new ShutdownCoordinator({
   onExit: (status) => {
     if (status === 'incomplete') logs.write('error', 'app', 'Shutdown incomplete; recovery status is uncertain.');
     void (connections?.closeForShutdown() ?? Promise.resolve()).then(() => {
+      portableRun?.cleanup();
       shutdownExitReady = true;
       app.exit(desktopStartupExitCode(startupFailed, status));
     }, (error: unknown) => {
@@ -392,7 +397,7 @@ if (instanceProfile.mode === 'single' && instancePrimaryApp) {
 app.whenReady().then(async () => {
   if (!instancePrimaryApp) return;
   let cancelledWindowsElevation = false;
-  if (process.platform === 'win32' && elevationParentPid === null && await settings.readStartupElevationPreference() && !isElevated()) {
+  if (process.platform === 'win32' && !portableRun && elevationParentPid === null && await settings.readStartupElevationPreference() && !isElevated()) {
     if (hostStopping || await relaunchElevated({
       projectPath: dispatcher.getPendingProjectPath(),
       connectionProfile: pendingConnectionProfile,
@@ -661,7 +666,7 @@ app.whenReady().then(async () => {
   if (hostStopping) return;
   windows.installMenu();
   const initialWindow = windows.createWindow({ initial: true });
-  if (app.isPackaged && process.env.PI_DESKTOP_SMOKE !== '1') {
+  if (app.isPackaged && !portableRun && process.env.PI_DESKTOP_SMOKE !== '1') {
     void settings.load().then((saved) => updates.setChannel(saved.betaUpdates)).catch((error: unknown) => {
       logs.write('warn', 'updates', error instanceof Error ? error.message : String(error));
     });
@@ -687,7 +692,7 @@ app.whenReady().then(async () => {
   openAppWindow = () => {
     if (!hostStopping && !startupFailed) windows.openWindow();
   };
-  try {
+  if (!portableRun) try {
     desktopTray = createDesktopTray({
       openWindow: openAppWindow,
       newWindow: () => { if (!hostStopping && !startupFailed) windows.createWindow(); },
