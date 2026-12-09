@@ -4837,7 +4837,7 @@ export class PiRuntimeService {
     if (target.answer && model && supportsVerifiedReply) target.modelLabel = `${model.provider}/${model.id}`.replace(/[^\p{L}\p{N}\p{P}\p{S} ]/gu, '?').slice(0, 160);
     target.report = async (id, text, fence, onCommit) => {
       const streamingSlot = this.findLiveSlot(sessionId);
-      if (streamingSlot && !streamingSlot.disposed && !streamingSlot.sessionInvalidated && streamingSlot.runtime.session.isStreaming) {
+      if (streamingSlot && !streamingSlot.disposed && !streamingSlot.sessionInvalidated && streamingSlot.runtime.session.isStreaming && streamingSlot.sessionTurnPhase !== 'ending') {
         try {
           admit(fence);
           if (streamingSlot.permissionLevel !== permission) return;
@@ -4845,10 +4845,19 @@ export class PiRuntimeService {
           if (!fence.current() || fence.signal.aborted) return;
           await streamingSlot.runtime.session.sendCustomMessage({ customType: 'fate-monitor-watch', content: [{ type: 'text', text }], display: true, details: { id } }, { deliverAs: 'steer' });
         } catch { return; }
-        if (fence.current() && !fence.signal.aborted) onCommit();
+        onCommit();
         return;
       }
       if (!await ready(fence)) return;
+      if (!this.findLiveSlot(sessionId)) {
+        try {
+          admit(fence);
+          if (!fence.current() || fence.signal.aborted || !original) return;
+          if (this.coldSession?.snapshot.summary.id === sessionId) await this.materializeColdSession();
+          else await this.createAdditionalSlot(original.path, sessionId);
+        } catch { return; }
+        if (!fence.current() || fence.signal.aborted) return;
+      }
       const commit = async (): Promise<void> => {
         if (!await ready(fence)) return;
         admit(fence);
@@ -4859,14 +4868,15 @@ export class PiRuntimeService {
           try {
             await live.runtime.session.sendCustomMessage({ customType: 'fate-monitor-watch', content: [{ type: 'text', text }], display: true, details: { id } }, { triggerTurn: true });
           } catch { return; }
+          onCommit();
           if (!fence.current() || fence.signal.aborted) return;
         } else {
           this.sessionRepository.appendMonitorReply(project.path, sessionId, original!, undefined, { id, text }, () => {
             admit(fence);
             if (!idle()) throw new Error('Monitor chat is no longer idle.');
           });
+          onCommit();
         }
-        onCommit();
         if (live) live.modifiedAt = new Date().toISOString();
         if (cold) {
           const snapshot = await this.loadColdSession(project.path, cold.snapshot.summary).catch(() => null);

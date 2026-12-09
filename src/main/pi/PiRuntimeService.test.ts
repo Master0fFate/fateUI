@@ -17,7 +17,7 @@ import { activeToolsForPermission, assertOwnedToolDefinitions, PiRuntimeService,
 import type { SubagentChildSessionFactory } from './SubagentSessionFactory';
 import type { PiEvent, SubagentRun } from '../../shared/contracts/ipc';
 import { runtimeStateSchema } from '../../shared/contracts/ipc';
-import { defaultSessionsRoot, PiSessionRepository } from './PiSessionRepository';
+import { defaultSessionsRoot, PiSessionRepository, projectSessionDirectory } from './PiSessionRepository';
 import type { SessionTitleGenerator } from './PiSessionTitleGenerator';
 import { InMemorySessionPermissionStore, SessionPermissionStore, type SessionPermissionPersistence } from './SessionPermissionStore';
 import type { PermissionHostPolicy } from '../../core/security/PermissionPolicy';
@@ -717,6 +717,72 @@ describe('PiRuntimeService', () => {
     await rejected;
     expect(service.getState(false)).toMatchObject({ project: null, permissionLevel: 'read-only', error: null });
     await service.dispose();
+  });
+
+  it('wakes a live chat from a monitor watch: triggerTurn when idle, steer while streaming', async () => {
+    const fake = fixture();
+    const permissions = new InMemorySessionPermissionStore();
+    await permissions.set('/project', 'session-1', 'full-access');
+    const service = new PiRuntimeService(fake.adapter, undefined, permissions);
+    await service.openProject({ path: '/project', name: 'project', trusted: true });
+    const dir = projectSessionDirectory('/project');
+    mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `monitor-wake-${Date.now()}.jsonl`);
+    writeFileSync(file, `${JSON.stringify({ type: 'session', id: 'session-1', cwd: '/project', timestamp: '2026-01-01T00:00:00.000Z' })}\n${JSON.stringify({ type: 'message', id: 'm1', message: { role: 'user', content: 'hi', timestamp: 1 } })}\n`);
+    fake.session.sessionFile = file;
+    try {
+      const target = service.createMonitorWatchTarget('session-1', () => false);
+      expect(await target.isSaved()).toBe(true);
+      const fence = { signal: new AbortController().signal, current: () => true, revalidate: async () => undefined };
+      let committed = false;
+      await target.report!('watch-idle', 'CI result: success', fence, () => { committed = true; });
+      expect(committed).toBe(true);
+      expect(fake.session.sendCustomMessage).toHaveBeenCalledWith(expect.objectContaining({ customType: 'fate-monitor-watch', content: [{ type: 'text', text: 'CI result: success' }] }), { triggerTurn: true });
+      fake.setStreaming(true);
+      committed = false;
+      await target.report!('watch-streaming', 'CI result: failure', fence, () => { committed = true; });
+      expect(committed).toBe(true);
+      expect(fake.session.sendCustomMessage).toHaveBeenLastCalledWith(expect.objectContaining({ customType: 'fate-monitor-watch', content: [{ type: 'text', text: 'CI result: failure' }] }), { deliverAs: 'steer' });
+      fake.setStreaming(false);
+    } finally {
+      await service.dispose();
+      rmSync(file, { force: true });
+    }
+  });
+
+  it('materializes a background slot to wake a chat whose live session was replaced', async () => {
+    const permissions = new InMemorySessionPermissionStore();
+    const { service, fake, saved } = coldPermissionFixture(permissions);
+    await permissions.set('/project', 'session-1', 'full-access');
+    await permissions.set('/project', saved.id, 'full-access');
+    const dir = projectSessionDirectory('/project');
+    mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `monitor-wake-cold-${Date.now()}.jsonl`);
+    writeFileSync(file, `${JSON.stringify({ type: 'session', id: 'session-1', cwd: '/project', timestamp: '2026-01-01T00:00:00.000Z' })}\n${JSON.stringify({ type: 'message', id: 'm1', message: { role: 'user', content: 'hi', timestamp: 1 } })}\n`);
+    fake.session.sessionFile = file;
+    const resumed = fixture();
+    resumed.session.sessionId = 'session-1';
+    resumed.session.sessionFile = file;
+    vi.mocked(fake.adapter.createRuntime).mockResolvedValueOnce(resumed.runtime as unknown as AgentSessionRuntime);
+    try {
+      await service.openProject({ path: '/project', name: 'project', trusted: true });
+      const target = service.createMonitorWatchTarget('session-1', () => false);
+      expect(await target.isSaved()).toBe(true);
+      await service.switchSession(saved.id);
+      expect(fake.session.sendCustomMessage).not.toHaveBeenCalled();
+      const fence = { signal: new AbortController().signal, current: () => true, revalidate: async () => undefined };
+      let committed = false;
+      for (let attempt = 0; attempt < 30 && !committed; attempt++) {
+        await target.report!('watch-cold', 'CI result: failure', fence, () => { committed = true; });
+        if (!committed) await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(committed).toBe(true);
+      expect(resumed.session.sendCustomMessage).toHaveBeenCalledWith(expect.objectContaining({ customType: 'fate-monitor-watch', content: [{ type: 'text', text: 'CI result: failure' }] }), { triggerTurn: true });
+      resumed.settle();
+    } finally {
+      await service.dispose();
+      rmSync(file, { force: true });
+    }
   });
 
   it.each([
