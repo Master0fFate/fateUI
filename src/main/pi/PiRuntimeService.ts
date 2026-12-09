@@ -585,6 +585,19 @@ const SAVED_AGENT_CONDUCTOR_INSTRUCTIONS = 'You are the Conductor for a saved Ag
 
 const conductorStopWords = new Set(['that', 'this', 'with', 'from', 'have', 'will', 'your', 'yours', 'about', 'into', 'over', 'after', 'before', 'when', 'what', 'which', 'while', 'there', 'their', 'them', 'then', 'than', 'please', 'make', 'need', 'want', 'just', 'also', 'like', 'work', 'task', 'chat']);
 
+function isTrivialAgentPrompt(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 200 || /\n/gu.test(trimmed) || /```/u.test(trimmed) || /https?:\/\//iu.test(trimmed)) return false;
+  if (/(?:[a-z]:[\\/]|^\.?\/[\w.-]+\/|\b[\w-]+\.(?:ts|tsx|js|jsx|mjs|cjs|md|json|py|rs|go|css|html)\b)/iu.test(trimmed)) return false;
+  if (trimmed.split(/\s+/u).filter(Boolean).length > 24) return false;
+  if (/^(hi|hello|hey|thanks|thank you|ok|okay|sounds good|got it|bye)\b[\s.!]*$/iu.test(trimmed)) return true;
+  return trimmed.endsWith('?') || /^(what|how|why|when|where|who|whom|which|whose|can|could|would|should|do|does|did|is|are|was|were|will|may)\b/iu.test(trimmed);
+}
+
+function requestsInlineWork(text: string): boolean {
+  return /\b(do (?:it|this|that) yourself|handle (?:it|this) (?:inline|here|directly)|work inline|inline please|don't delegate|do not delegate|no delegation|you (?:do|handle) it)\b/iu.test(text);
+}
+
 function conductorTaskTokens(text: string): Set<string> {
   return new Set((text.toLocaleLowerCase().match(/[a-z0-9][a-z0-9_-]{3,}/gu) ?? []).filter((word) => !conductorStopWords.has(word)));
 }
@@ -595,12 +608,16 @@ interface SavedAgentConductorRecord {
   lastRoutedAt: number;
 }
 
-function agentHomePrompt(homePath: string, permission: PermissionLevel, webSearch: boolean): string {
+function agentHomePrompt(homePath: string, permission: PermissionLevel, webSearch: boolean, conductorRouting: boolean): string {
   return [
     `This chat runs in your own folder, ${homePath}, which holds your notes and scratch files.${permission === 'full-access' ? '' : ' Your file tools reach only that folder.'}`,
-    'You are the orchestrator of this chat: delegate every task instead of doing it yourself, so you always answer fast and can juggle several unrelated requests at once.',
-    'Work in the user\'s projects goes through run_in_project with the project folder name or absolute path and a self-contained request. Anything else, including work in your own folder, goes to a child agent with spawn_agent. Omit model and thinkingLevel so the child inherits your own model and effort; set them only when the user asks. Spawn one child per task, and spawn several at once when the requests are unrelated.',
-    'When you delegate, reply immediately with one short line, for example "Let me get that task started for you." Never wait for a child before replying unless the user needs its result in the same reply; then use wait_agent and report the result in your own words. Child replies and run results arrive as messages in this chat; report them to the user in your own words.',
+    ...(conductorRouting
+      ? ['Fate UI routes tasks from this chat to a background conductor and appends a short acknowledgement; you do not need to delegate them yourself. Conductor results arrive as messages in this chat; report them in your own words. Ordinary questions and prompts asking you to work inline are handled here directly.']
+      : [
+        'You are the orchestrator of this chat: delegate every task instead of doing it yourself, so you always answer fast and can juggle several unrelated requests at once.',
+        'Work in the user\'s projects goes through run_in_project with the project folder name or absolute path and a self-contained request. Anything else, including work in your own folder, goes to a child agent with spawn_agent. Omit model and thinkingLevel so the child inherits your own model and effort; set them only when the user asks. Spawn one child per task, and spawn several at once when the requests are unrelated.',
+        'When you delegate, reply immediately with one short line, for example "Let me get that task started for you." Never wait for a child before replying unless the user needs its result in the same reply; then use wait_agent and report the result in your own words. Child replies and run results arrive as messages in this chat; report them to the user in your own words.',
+      ]),
     `For quick lookups, ${webSearch ? 'use web_search to find pages and web_fetch to read one' : 'use web_fetch to read a public URL'} instead of the browser. Open the browser only for pages that need clicks or sign-in.`,
     'Fate UI also has Gmail and Google Calendar, memory, MCP servers, a shell, PDFs, images and scheduled Routines and Watches, some of which the user may not have turned on yet. When the user asks what you can do, or wants something you lack, call fate_capabilities. It lists what is on right now and the exact setup steps for the rest; walk the user through them one step at a time instead of saying you cannot.',
   ].join('\n');
@@ -845,7 +862,7 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
         ...await boundedContextPrompts(effectiveCwd, 'Project'),
         ...(preset ? [`Saved Agent ${preset.name}, revision ${preset.revision}.\n${preset.instructions}`] : []),
         ...(preset?.tone ? [`Speak in this tone: ${preset.tone}`] : []),
-        ...(preset && !preset.runId ? [agentHomePrompt(effectiveCwd, preset.defaults.permission, webTools.some((tool) => tool.name === 'web_search'))] : []),
+        ...(preset && !preset.runId ? [agentHomePrompt(effectiveCwd, preset.defaults.permission, webTools.some((tool) => tool.name === 'web_search'), preset.defaults.conductorRouting !== false)] : []),
       ];
       // Every root has a live tool-call ceiling, including retained tool handles
       // offered before a reduction. Slot binding grants authority after restore.
@@ -3011,6 +3028,7 @@ export class PiRuntimeService {
       && !stagedModel && !stagedThinkingLevel && !pendingHyp3rc0d3 && !hyp3rc0d3Match
       && !options.localGoogleWorkflow && !options.localGoogleIntent && options.googleInteractiveSelection === undefined && !options.chatWatch
       && !options.assertAdmission && !options.verifyCheckout
+      && !isTrivialAgentPrompt(input.text) && !requestsInlineWork(input.text)
       && !this.goalMax.hasRunnableGoal(session.sessionId)) {
       const routed = await this.routeSavedAgentPrompt(slot, session, agentPreset, promptText);
       if (routed) {

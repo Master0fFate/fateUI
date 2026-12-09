@@ -35,6 +35,7 @@ function agentStatus(agent: AgentDefinition, library: AgentLibrary, unread: Agen
 export function SidebarAgents() {
   const { ActionContent, Symbol } = useSkinComponents();
   const currentAgentId = useRuntimeStore((state) => state.runtime.project?.agentId ?? null);
+  const subagentWorkflows = useRuntimeStore((state) => state.runtime.subagentWorkflows);
   const compactSessions = useUiStore((state) => state.compactSessions);
   const library = useAgentsStore((state) => state.library);
   const inbox = useAgentsStore((state) => state.inbox);
@@ -97,7 +98,9 @@ export function SidebarAgents() {
       );
     }
     const current = agent.id === currentAgentId;
-    const { attention, detail } = agentStatus(agent, library, latestUnread.get(agent.id), now);
+    const baseStatus = agentStatus(agent, library, latestUnread.get(agent.id), now);
+    const conductor = current ? subagentWorkflows?.find((workflow) => workflow.status === 'running')?.nodes.find((node) => node.id === 'conductor' && (node.status === 'running' || node.status === 'pending')) : undefined;
+    const { attention, detail } = conductor ? { attention: 'running' as Attention, detail: `Conductor working · ${conductor.task}` } : baseStatus;
     const label = attention === 'running' ? 'Agent working' : `${inbox.unread[agent.id] ?? 1} unread${attention === 'error' ? ' · failed' : ''}`;
     const dot = !current && attention && (
       <AppTooltip content={label} side="right" sideOffset={6}>
