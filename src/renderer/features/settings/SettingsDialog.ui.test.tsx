@@ -39,6 +39,7 @@ const settings: AppSettings = {
   imageGeneration: { provider: 'auto', model: null, customProvider: null },
   speech: { enabled: true, modelId: 'canary-flash', language: 'auto', inputDeviceId: null, liveTranscription: true, finalAccuracyPass: false, voiceHotkey: null, voiceHotkeyMode: 'toggle' },
   computerUseElevated: false,
+  autonomousGitHubWatches: true,
 };
 
 let speechListener: ((progress: SpeechDownloadProgress) => void) | null = null;

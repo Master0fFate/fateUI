@@ -591,17 +591,6 @@ app.whenReady().then(async () => {
     trustedRoots: () => projects.trustedProjectPaths(),
     connectors: () => monitorConnectors.list(),
     withConnectors: (use) => monitorConnectors.withCurrent(use),
-    confirmModelReply: async (source, modelLabel, signal) => {
-      const owner = BrowserWindow.getFocusedWindow();
-      if (!owner || owner.isDestroyed() || signal.aborted) return false;
-      const target = source.kind === 'github-pr' ? `pull request #${source.prNumber}` : `Actions run ${source.runId}`;
-      const { response } = await dialog.showMessageBox(owner, {
-        type: 'question', title: 'Monitor reply', message: 'Let the chat model reply when CI finishes?',
-        detail: `${source.repo} · ${target}\nCommit: ${source.sha}\nModel: ${modelLabel}\n\nOnly this pinned target and its result will be sent in one no-tools request. No chat history or logs are sent.`,
-        buttons: ['Status only', 'Allow model reply'], defaultId: 0, cancelId: 0, noLink: true, signal,
-      });
-      return !signal.aborted && !owner.isDestroyed() && response === 1;
-    },
     autonomousTarget: ({ workspaceRoot, sessionId }, owner) => {
       const service = desktopRuntime.peekWorkspace(owner?.rootWorkspaceRoot ?? workspaceRoot);
       if (!service) return null;
@@ -629,7 +618,8 @@ app.whenReady().then(async () => {
       }
       return resolveGitHubWatch(scope.workspaceRoot, input.target === 'github_url' ? { url: input.url } : {}, pending);
     };
-    return autonomous ? desktopWatches.startAutonomous(scope, resolve, current, signal, owner) : desktopWatches.startChat(scope, resolve, current, signal);
+    const ttlMs = input.expiresInMinutes ? input.expiresInMinutes * 60_000 : undefined;
+    return autonomous ? desktopWatches.startAutonomous(scope, resolve, current, signal, owner, ttlMs) : desktopWatches.startChat(scope, resolve, current, signal, ttlMs);
   };
   chatWatchStarter.autonomousEnabled = () => settings.get().autonomousGitHubWatches === true;
   desktopRuntime.setChatWatchStarter(chatWatchStarter);

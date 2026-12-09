@@ -21,7 +21,7 @@ const defaults: AppSettings = {
   defaultSessionPermission: 'full-access',
   agentTeamMode: 'v2',
   agentWorkspace: defaultAgentWorkspacePolicy,
-  autonomousGitHubWatches: false,
+  autonomousGitHubWatches: true,
   memoryLearning: { enabled: false, global: true, project: true },
   confirmRiskyCommands: true,
   piCodemode: false,

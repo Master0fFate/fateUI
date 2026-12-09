@@ -1587,8 +1587,11 @@ export class PiRuntimeService {
       isSaved: async () => valid() && Boolean(session.sessionFile),
       report: async (id, text, fence, onCommit) => {
         if (!valid() || !fence.current() || fence.signal.aborted) return;
-        await session.sendCustomMessage({ customType: 'fate-monitor-watch', content: [{ type: 'text', text }], display: true,
-          details: { id, owner: { teamId: owner.teamId, nodeId: owner.nodeId, handle: owner.handle }, origin: 'monitor' } }, { triggerTurn: false });
+        try {
+          await session.sendCustomMessage({ customType: 'fate-monitor-watch', content: [{ type: 'text', text }], display: true,
+            details: { id, owner: { teamId: owner.teamId, nodeId: owner.nodeId, handle: owner.handle }, origin: 'monitor' } },
+          session.isStreaming ? { deliverAs: 'steer' } : { triggerTurn: true });
+        } catch { return; }
         if (valid() && fence.current() && !fence.signal.aborted) onCommit();
       },
     };
@@ -4833,16 +4836,36 @@ export class PiRuntimeService {
     };
     if (target.answer && model && supportsVerifiedReply) target.modelLabel = `${model.provider}/${model.id}`.replace(/[^\p{L}\p{N}\p{P}\p{S} ]/gu, '?').slice(0, 160);
     target.report = async (id, text, fence, onCommit) => {
+      const streamingSlot = this.findLiveSlot(sessionId);
+      if (streamingSlot && !streamingSlot.disposed && !streamingSlot.sessionInvalidated && streamingSlot.runtime.session.isStreaming) {
+        try {
+          admit(fence);
+          if (streamingSlot.permissionLevel !== permission) return;
+          this.assertPermissionAdmission(streamingSlot);
+          if (!fence.current() || fence.signal.aborted) return;
+          await streamingSlot.runtime.session.sendCustomMessage({ customType: 'fate-monitor-watch', content: [{ type: 'text', text }], display: true, details: { id } }, { deliverAs: 'steer' });
+        } catch { return; }
+        if (fence.current() && !fence.signal.aborted) onCommit();
+        return;
+      }
       if (!await ready(fence)) return;
       const commit = async (): Promise<void> => {
         if (!await ready(fence)) return;
         admit(fence);
         if (!idle()) return;
         const { live, cold } = scope();
-        this.sessionRepository.appendMonitorReply(project.path, sessionId, original!, live?.runtime.session.sessionManager, { id, text }, () => {
-          admit(fence);
-          if (!idle()) throw new Error('Monitor chat is no longer idle.');
-        });
+        if (live) {
+          if (live.runtime.session.isStreaming) return;
+          try {
+            await live.runtime.session.sendCustomMessage({ customType: 'fate-monitor-watch', content: [{ type: 'text', text }], display: true, details: { id } }, { triggerTurn: true });
+          } catch { return; }
+          if (!fence.current() || fence.signal.aborted) return;
+        } else {
+          this.sessionRepository.appendMonitorReply(project.path, sessionId, original!, undefined, { id, text }, () => {
+            admit(fence);
+            if (!idle()) throw new Error('Monitor chat is no longer idle.');
+          });
+        }
         onCommit();
         if (live) live.modifiedAt = new Date().toISOString();
         if (cold) {

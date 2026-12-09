@@ -1546,7 +1546,7 @@ export const appSettingsSchema = z.object({
   agentTeamMode: z.enum(['legacy', 'v2']).default('v2').transform((): 'legacy' | 'v2' => 'v2'),
   agentWorkspace: agentWorkspacePolicySchema,
   unlimitedProjectAgentRuns: z.boolean().optional(),
-  autonomousGitHubWatches: z.boolean().optional(),
+  autonomousGitHubWatches: z.boolean().default(true),
   memoryLearning: memoryLearningSettingsSchema,
   confirmRiskyCommands: z.boolean(),
   piCodemode: z.boolean().default(false),

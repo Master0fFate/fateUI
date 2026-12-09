@@ -83,6 +83,7 @@ const fallback: AppSettings = {
   speech: defaultSpeechSettings,
   memoryLearning: defaultMemoryLearning,
   computerUseElevated: false,
+  autonomousGitHubWatches: true,
 };
 
 type SettingsToast = { kind: 'success' | 'error'; title: string; message: string };
@@ -880,7 +881,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                     <span aria-hidden="true" />
                   </label>
                   <label className="settings-toggle">
-                    <div><strong>Autonomous GitHub watches</strong><small>Allow eligible Full-access agents in trusted local projects to register bounded, read-only watches without asking each time. Results appear in the owning chat; this does not authorize actions or model replies.</small></div>
+                    <div><strong>Autonomous GitHub watches</strong><small>On by default. Eligible Full-access agents in trusted local projects can register bounded, read-only watches on their own, set the expiry, and are woken in the owning chat when CI finishes. Turn off to only allow watches started from your own prompt. This does not authorize actions on CI.</small></div>
                     <input type="checkbox" aria-label="Allow autonomous GitHub watches" checked={settings.autonomousGitHubWatches === true} onChange={(event) => setSettings({ ...settings, autonomousGitHubWatches: event.target.checked })} />
                     <span aria-hidden="true" />
                   </label>

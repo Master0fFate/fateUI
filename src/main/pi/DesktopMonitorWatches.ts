@@ -4,6 +4,7 @@ import { monitorWatchRequestSchema, monitorWatchScopeSchema, type MonitorWatchOw
 import { MonitorConnectorExitError, pollGitHub, waitForMcp } from './monitorSources';
 
 const TTL_MS = 60 * 60_000;
+const MAX_TTL_MS = 24 * 60 * 60_000;
 const CHECK_MS = 5_000;
 const POLL_MS = 20_000;
 const MAX_WATCHES = 8;
@@ -42,7 +43,6 @@ interface MonitorDependencies {
   selectedTarget(scope: Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'>): MonitorWatchTarget | null;
   autonomousTarget?(scope: Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'>, owner?: MonitorWatchOwner): MonitorWatchTarget | null;
   subagentOwners?(scope: Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'>): readonly MonitorWatchOwner[];
-  confirmModelReply?(source: Exclude<MonitorWatchRequest['source'], { kind: 'mcp' }>, modelLabel: string, signal: AbortSignal): Promise<boolean>;
 }
 type WatchOrigin = 'monitor' | 'watch_ci' | 'autonomous';
 type WatchScope = Pick<MonitorWatchRequest, 'workspaceRoot' | 'sessionId'>;
@@ -54,7 +54,6 @@ interface Watch {
   controller: AbortController;
   target: MonitorWatchTarget;
   owner?: MonitorWatchOwner;
-  modelReplyAllowed: boolean;
   reply?: { text: string; wakeStatus: 'reported' | 'fallback' };
   connector?: Connector;
   nextCheck: number;
@@ -129,23 +128,23 @@ export class DesktopMonitorWatches {
   }
 
   startChat(scope: WatchScope, resolve: (signal: AbortSignal) => Promise<MonitorWatchRequest['source']>,
-    scopeIsCurrent: () => boolean, signal: AbortSignal): Promise<MonitorWatchStatus> {
+    scopeIsCurrent: () => boolean, signal: AbortSignal, ttlMs?: number): Promise<MonitorWatchStatus> {
     return this.register(monitorWatchScopeSchema.parse(scope), true, 'watch_ci', async (pending) =>
       monitorWatchRequestSchema.parse({ ...scope, source: await resolve(pending), wake: true,
-        followUp: 'Tell me how the watched work finished.' }), scopeIsCurrent, signal);
+        followUp: 'Tell me how the watched work finished.' }), scopeIsCurrent, signal, undefined, ttlMs);
   }
 
   startAutonomous(scope: WatchScope, resolve: (signal: AbortSignal) => Promise<MonitorWatchRequest['source']>,
-    scopeIsCurrent: () => boolean, signal: AbortSignal, owner?: MonitorWatchOwner): Promise<MonitorWatchStatus> {
+    scopeIsCurrent: () => boolean, signal: AbortSignal, owner?: MonitorWatchOwner, ttlMs?: number): Promise<MonitorWatchStatus> {
     return this.register(monitorWatchScopeSchema.parse(scope), true, 'autonomous', async (pending) => {
       const source = await resolve(pending);
       if (source.kind === 'mcp') throw new Error('Autonomous watches only support GitHub.');
       return monitorWatchRequestSchema.parse({ ...scope, source, wake: true, followUp: 'Tell me how the watched work finished.' });
-    }, scopeIsCurrent, signal, owner);
+    }, scopeIsCurrent, signal, owner, ttlMs);
   }
 
   private async register(scope: WatchScope, wake: boolean, origin: WatchOrigin,
-    prepare: (signal: AbortSignal) => MonitorWatchRequest | Promise<MonitorWatchRequest>, scopeIsCurrent?: () => boolean, callerSignal?: AbortSignal, owner?: MonitorWatchOwner): Promise<MonitorWatchStatus> {
+    prepare: (signal: AbortSignal) => MonitorWatchRequest | Promise<MonitorWatchRequest>, scopeIsCurrent?: () => boolean, callerSignal?: AbortSignal, owner?: MonitorWatchOwner, ttlMs?: number): Promise<MonitorWatchStatus> {
     if (!this.deps.isLocal() || this.disposed) throw new Error('Monitor watches require the local desktop.');
     if (this.watches.size + this.starting.size >= MAX_WATCHES || this.working.size + this.starting.size >= MAX_WATCHES) throw new Error('Stop a watch before adding another.');
     if (this.consumed.size + this.watches.size + this.starting.size >= MAX_COMPLETIONS) throw new Error('The desktop watch limit for this process has been reached.');
@@ -182,13 +181,10 @@ export class DesktopMonitorWatches {
         if (this.consumed.has(key) || [...this.watches.values()].some((watch) => watch.key === key)) throw new Error('This completion is already watched or was already recorded for this chat.');
       };
       assertUnique();
-      const modelReplyAllowed = origin === 'watch_ci' && source.kind !== 'mcp' && target.answer && target.modelLabel && this.deps.confirmModelReply
-        ? await this.deps.confirmModelReply({ ...source }, target.modelLabel, signal).catch(() => false) : false;
-      assertCurrent();
-      assertUnique();
+      const ttl = Math.min(Math.max(ttlMs ?? TTL_MS, 60_000), MAX_TTL_MS);
       const id = randomUUID();
-      const watch: Watch = { request, origin, key, target, modelReplyAllowed, controller: new AbortController(), ...(owner ? { owner } : {}), ...(connector ? { connector } : {}),
-        status: { id, source, state: 'waiting', wake: request.wake, expiresAt: Date.now() + TTL_MS },
+      const watch: Watch = { request, origin, key, target, controller: new AbortController(), ...(owner ? { owner } : {}), ...(connector ? { connector } : {}),
+        status: { id, source, state: 'waiting', wake: request.wake, expiresAt: Date.now() + ttl },
         nextCheck: 0, ...(!saved ? { saveDeadline: Date.now() + FIRST_SAVE_GRACE_MS } : {}), failures: 0, deliveryFailures: 0 };
       this.watches.set(id, watch);
       this.schedule(0);
@@ -373,16 +369,14 @@ export class DesktopMonitorWatches {
     };
     try {
       if (!watch.reply) {
-        const noticeOnly = watch.origin === 'autonomous' || watch.origin === 'watch_ci' && source.kind === 'mcp';
-        const verifyResult = watch.origin === 'watch_ci' && !noticeOnly;
-        const text = result === undefined || noticeOnly || (verifyResult && !watch.modelReplyAllowed) ? undefined
-          : await watch.target.answer?.({ id, source, result, followUp, verifyResult }, fence, () => {
-            if (verifyResult) this.consumed.add(watch.key);
+        const noticeOnly = watch.origin !== 'monitor';
+        const text = result === undefined || noticeOnly ? undefined
+          : await watch.target.answer?.({ id, source, result, followUp, verifyResult: false }, fence, () => {
             watch.status.wakeStatus = 'answering';
           });
         if (text === null || !fence.current()) return;
-        if (text !== undefined) watch.reply = { text: verifyResult ? `${statusNotice(source, result)}\n\nModel reply (not independently verified): ${text}` : text, wakeStatus: 'reported' };
-        else if (watch.origin === 'watch_ci' || watch.origin === 'autonomous') watch.reply = { text: statusNotice(source, result), wakeStatus: noticeOnly ? 'reported' : 'fallback' };
+        if (text !== undefined) watch.reply = { text, wakeStatus: 'reported' };
+        else if (watch.origin === 'watch_ci' || watch.origin === 'autonomous') watch.reply = { text: statusNotice(source, result), wakeStatus: 'reported' };
         else { this.finish(watch, state); return; }
         watch.status.wakeStatus = 'queued';
       }
