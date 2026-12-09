@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserState, PiDesktopApi } from '../../../shared/contracts/ipc';
 import { useBrowserStore } from '../../stores/browserStore';
@@ -98,7 +98,7 @@ describe('Workspace built-in browser', () => {
 
     render(<Workspace inspectorCollapsed={false} onToggleInspector={vi.fn()} />);
     expect(await screen.findByTestId('conversation-timeline')).toBeInTheDocument();
-    expect(timelineMounts.count).toBe(1);
+    await waitFor(() => expect(timelineMounts.count).toBe(1));
 
     fireEvent.click(screen.getByRole('button', { name: 'Open browser' }));
     expect(screen.getByTestId('browser-thread-layout')).toBeInTheDocument();
