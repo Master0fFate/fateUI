@@ -25,6 +25,7 @@ import { CheckpointRestoreService } from './pi/provenance/CheckpointRestore';
 import { parseLaunchProjectPath, parseForwardedProjectPath, hasNewInstanceFlag, parseConnectionProfile } from './launchProject';
 import { acquireInstanceProfile, isMultiInstanceProbe } from './instanceProfile';
 import { isPortableRun, preparePortableRun, type PortableRun } from './portable/portableMode';
+import { importPortableFolder } from './portable/portableImport';
 import { AppLogService } from './logging/AppLogService';
 import { CrashTelemetryService } from './logging/CrashTelemetry';
 import { LegacyAutomations } from './automations/LegacyAutomations';
@@ -182,7 +183,7 @@ let connections: DesktopConnectionRouter | null = null;
 let remoteOutcomes: RemoteOutcomeStore | null = null;
 let monitorWatches: DesktopMonitorWatches | null = null;
 let monitorShutdown: Promise<void> | null = null;
-const projects = new ProjectService();
+const projects = new ProjectService(undefined, undefined, Boolean(portableRun));
 const files = new FilesystemService(undefined, new DesktopFileActions());
 const git = new GitService(files, undefined, undefined, hostCheckoutOwnership());
 const updateInstaller = createProductionUpdateInstaller({
@@ -472,6 +473,33 @@ app.whenReady().then(async () => {
     encrypt: (text) => safeStorage.encryptString(text),
     decrypt: (data) => safeStorage.decryptString(data),
   }, (url) => shell.openExternal(url));
+  if (portableRun && process.env.PI_DESKTOP_SMOKE !== '1' && process.env.FATE_PORTABLE_NO_PROMPT !== '1') {
+    const importFrom = async (folder: string) => {
+      const summary = await importPortableFolder(folder, portableRun.dataRoot);
+      logs.write('info', 'portable', `Imported from selected folder: auth=${summary.auth} models=${summary.models} mcpServers=${summary.mcpServers}`);
+    };
+    if (process.env.FATE_PORTABLE_IMPORT_DIR?.trim()) {
+      await importFrom(path.resolve(process.env.FATE_PORTABLE_IMPORT_DIR.trim()));
+    } else {
+      const choice = await dialog.showMessageBox({
+        type: 'question',
+        title: 'Fate UI Portable',
+        message: 'Start fresh, or load credentials and MCP from a folder?',
+        detail: 'This run keeps everything in memory-local scratch and starts clean next time. Loading reads auth.json, models.json, mcp-servers.json, or mcp.json from one folder you pick; nothing is written back to that folder.',
+        buttons: ['Start fresh', 'Load from a folder…'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (choice.response === 1) {
+        const picked = await dialog.showOpenDialog({
+          title: 'Choose a folder with credentials or MCP config',
+          properties: ['openDirectory'],
+        });
+        if (!picked.canceled && picked.filePaths[0]) await importFrom(picked.filePaths[0]);
+      }
+    }
+  }
   coreStartup = createFateCore({
     paths: createDesktopFatePaths({ piAgentDir: getAgentDir() }),
     ...(process.env.FATE_STATE_PERSISTENCE === undefined ? {} : { statePersistence: resolveStatePersistenceBackend(process.env.FATE_STATE_PERSISTENCE) }),
