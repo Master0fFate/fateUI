@@ -43,7 +43,7 @@ import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { projectPathKey, useProjectStore, type KnownProject } from '../../stores/projectStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
-import { useDesktopHomeStore, useDesktopHomeView } from '../../platform/desktopHome';
+import { homeSeedFromRuntime, useDesktopHomeStore, useDesktopHomeView } from '../../platform/desktopHome';
 import { openAgent, openAgentNotice, useAgentInboxReads, useAgentsStore } from '../../stores/agentsStore';
 import { SidebarResources } from '../resources/SidebarResources';
 import { ConversationPaths, conversationPathViews, type ForkAction } from './ConversationPaths';
@@ -757,7 +757,10 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   useEffect(() => useRuntimeStore.subscribe((next, prev) => {
     const path = next.runtime.project?.path;
     const previous = prev.runtime.project?.path;
-    if (path !== previous && projectPathKey(path ?? '') !== projectPathKey(previous ?? '')) projectNavigationGeneration.current += 1;
+    if (path !== previous && projectPathKey(path ?? '') !== projectPathKey(previous ?? '')) {
+      const pending = pendingFolderFocusRef.current;
+      if (!pending || !path || projectPathKey(path) !== projectPathKey(pending.path)) projectNavigationGeneration.current += 1;
+    }
   }), []);
   const previousSessionRef = useRef({ projectKey: activeProjectKey, sessionId: runtime.sessionId });
   useEffect(() => {
@@ -1413,7 +1416,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     );
   };
 
-  const openNewChat = home ? () => home.getState().openHome() : createSession;
+  const openNewChat = home ? () => home.getState().openHomeForNewChat(homeSeedFromRuntime(runtime)) : createSession;
   const newChatDisabled = !home && (!runtime.project || Boolean(runtime.project.agentId) || replacementBusy);
   return (
     <aside className={`sidebar ${collapsed ? 'sidebar--collapsed' : ''} ${expandedVisible ? 'sidebar--expanded-visible' : ''}`} aria-label="Primary navigation" tabIndex={-1} data-dialog-return-focus>

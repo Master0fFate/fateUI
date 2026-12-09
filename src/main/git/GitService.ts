@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, promises as fs, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, promises as fs, realpathSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import type {
@@ -183,7 +183,7 @@ export async function readExecutionBranch(root: string): Promise<string | null> 
   }
 }
 
-export function readHomeCheckout(root: string): { branch: string | null; head: string | null; identity: string } {
+export function readHomeCheckout(root: string): { branch: string | null; head: string | null; identity: string; branches: string[] } {
   const executable = trustedGitExecutable();
   const relative = path.relative(root, executable);
   if (!relative || !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) throw new Error('Git is not outside the selected folder.');
@@ -208,7 +208,7 @@ export function readHomeCheckout(root: string): { branch: string | null; head: s
   } catch (error) {
     if ((error as { status?: number; stderr?: string }).status !== 128
       || !/^fatal: not a git repository\b/u.test((error as { stderr?: string }).stderr ?? '')) throw error;
-    return { branch: null, head: null, identity: 'no-git' };
+    return { branch: null, head: null, identity: 'no-git', branches: [] };
   }
   if (layout.length !== 4 || layout[0] !== 'true') throw new Error('Git worktree identity is unavailable.');
   const worktree = identify(layout[1]!);
@@ -220,7 +220,50 @@ export function readHomeCheckout(root: string): { branch: string | null; head: s
   if (ref !== null && (!ref.startsWith('refs/heads/') || /[\p{Cc}\p{Cf}]/u.test(ref))) throw new Error('Git branch context is unavailable.');
   if (head !== null && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(head)) throw new Error('Git checkout context is unavailable.');
   if (!ref && !head || directRef && !ref) throw new Error('Git checkout context is unavailable.');
-  return { branch: ref ? ref.slice('refs/heads/'.length) : `detached @ ${head}`, head, identity: JSON.stringify([worktree, metadata, common, directRef, ref, head]) };
+  let branches: string[] = [];
+  try {
+    const listed = execFileSync(executable, [...SAFE_GIT_CONFIG, '--no-replace-objects', 'for-each-ref', '--format=%(refname:short)', 'refs/heads'], {
+      cwd: root, env: { ...gitEnvironment(), LC_ALL: 'C' }, encoding: 'utf8', maxBuffer: 1_000_000, timeout: 2_000, windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    branches = listed.split(/\r?\n/u).filter((name) => name && !/[\p{Cc}\p{Cf}]/u.test(name)).slice(0, 1_000);
+  } catch {
+    branches = [];
+  }
+  return { branch: ref ? ref.slice('refs/heads/'.length) : `detached @ ${head}`, head, identity: JSON.stringify([worktree, metadata, common, directRef, ref, head]), branches };
+}
+
+export function switchHomeBranch(root: string, name: string): ReturnType<typeof readHomeCheckout> {
+  if (!name || name.startsWith('-') || name.includes('..') || /[\p{Cc}\p{Cf}]/u.test(name)) throw new Error('That branch name is unavailable.');
+  const executable = trustedGitExecutable();
+  const before = readHomeCheckout(root);
+  if (before.identity === 'no-git') throw new Error('Branch controls require a repository.');
+  if (!before.branches.includes(name)) {
+    let remoteMatch = false;
+    try {
+      const remotes = execFileSync(executable, [...SAFE_GIT_CONFIG, '--no-replace-objects', 'for-each-ref', '--format=%(refname:short)', 'refs/remotes'], {
+        cwd: root, env: { ...gitEnvironment(), LC_ALL: 'C' }, encoding: 'utf8', maxBuffer: 1_000_000, timeout: 2_000, windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      remoteMatch = remotes.split(/\r?\n/u).some((ref) => ref.endsWith(`/${name}`));
+    } catch {
+      remoteMatch = false;
+    }
+    if (!remoteMatch) throw new Error(`Branch does not exist: ${name}`);
+  }
+  const hooksDirectory = mkdtempSync(path.join(tmpdir(), 'fate-home-hooks-'));
+  try {
+    execFileSync(executable, [...SAFE_GIT_CONFIG, '-c', `core.hooksPath=${hooksDirectory}`, '-c', 'protocol.allow=never', '-c', 'protocol.file.allow=never', '-c', 'protocol.ext.allow=never', 'switch', '--guess', '--', name], {
+      cwd: root, env: { ...gitEnvironment(), LC_ALL: 'C' }, encoding: 'utf8', maxBuffer: 1_000_000, timeout: MAX_GIT_RUNTIME_MS, windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (error) {
+    const stderr = ((error as { stderr?: Buffer | string }).stderr ?? '').toString().trim().split(/\r?\n/u)[0] ?? '';
+    throw new Error(stderr ? `Branch could not be switched: ${stderr.slice(0, 300)}` : 'Branch could not be switched.');
+  } finally {
+    rmSync(hooksDirectory, { recursive: true, force: true });
+  }
+  return readHomeCheckout(root);
 }
 
 export async function readGitReviewHead(root: string): Promise<string | null> {

@@ -7,13 +7,15 @@ const generation = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
 export const executionHomeChannels = {
   inspectFolder: 'project:inspect-home-folder',
+  selectBranch: 'project:select-home-branch',
   chatOptions: 'project:home-chat-options',
   startChat: 'project:start-home-chat',
 } as const;
 
 export const inspectHomeFolderInputSchema = z.object({ path: folderPath.optional() }).strict();
-export const homeFolderSchema = z.object({ path: folderPath, name: z.string().min(1), branch, selectionId: z.string().uuid() }).strict();
+export const homeFolderSchema = z.object({ path: folderPath, name: z.string().min(1), branch, branches: z.array(z.string().min(1).max(1_024)).max(1_000), selectionId: z.string().uuid() }).strict();
 export const inspectHomeFolderResultSchema = homeFolderSchema.nullable();
+export const selectHomeBranchInputSchema = z.object({ selectionId: z.string().uuid(), branch: z.string().min(1).max(1_024) }).strict();
 const modelPart = (max: number) => z.string().min(1).max(max).regex(/^[^\p{Cc}]+$/u);
 const homeModelSchema = z.object({ provider: modelPart(200), id: modelPart(300) }).strict();
 const homeChatModelSchema = homeModelSchema.extend({ name: modelPart(300), reasoning: z.boolean(), thinkingLevel: thinkingLevelSchema });
@@ -33,5 +35,6 @@ export const startHomeChatResultSchema = z.object({ status: z.enum(['accepted', 
 export interface ExecutionHomeApi {
   getHomeChatOptions?: (input: z.infer<typeof homeChatOptionsInputSchema>) => Promise<HomeChatOptions>;
   inspectHomeFolder?: (input: z.infer<typeof inspectHomeFolderInputSchema>) => Promise<z.infer<typeof inspectHomeFolderResultSchema>>;
+  selectHomeBranch?: (input: z.infer<typeof selectHomeBranchInputSchema>) => Promise<z.infer<typeof homeFolderSchema>>;
   startHomeChat?: (input: z.infer<typeof startHomeChatInputSchema>) => Promise<z.infer<typeof startHomeChatResultSchema>>;
 }

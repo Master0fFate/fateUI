@@ -12,7 +12,6 @@ import type { GoogleAccount } from '../google/GoogleAccount';
 import type { AgentGooglePolicy } from '../agents/AgentsService';
 import type { PiBrowserRuntimeIntegration } from './BrowserRuntimeBridge';
 import type { GoalMaxPersistence } from './goalmaxxing/GoalMaxRepository';
-import type { ImageGenerationSettingsResolver } from './PiImageTool';
 import { MultiProjectRuntimeManager } from './MultiProjectRuntimeManager';
 import { createDefaultModelRuntime, PiRuntimeService, type ModelRuntimeProvider, type PiSdkAdapter, type SessionDefaults } from './PiRuntimeService';
 import type { FatePaths } from '../../core/FatePaths';
@@ -122,7 +121,6 @@ export interface MultiProjectPiRuntimeDeps {
   /** Immutable host-owned maximum, shared by focused and background runtimes. */
   permissionHost?: PermissionHostPolicy;
   getDefaultSessionPermission?: () => PermissionLevel;
-  getImageGenerationSettings: ImageGenerationSettingsResolver;
   createGoalPersistence: () => GoalMaxPersistence;
   createQueuePersistence?: () => SessionQueuePersistence;
   createSessionRepository?: () => PiSessionRepository;
@@ -615,7 +613,6 @@ export class MultiProjectPiRuntime {
       this.deps.createSessionRepository?.(),
       this.deps.sessionPermissions,
       this.deps.createSessionTitleGenerator?.(),
-      this.deps.getImageGenerationSettings,
       this.deps.createGoalPersistence(),
       this.deps.browserIntegration,
       modelRuntimeProvider,

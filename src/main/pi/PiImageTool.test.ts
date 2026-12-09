@@ -45,12 +45,12 @@ function oversizedStreamResponse() {
   return { response, pulls: () => pulls, cancelled: () => cancelled };
 }
 
-function providerContext(provider: string, baseUrl: string, apiKey = 'provider-key', api = 'openai-responses') {
-  const driver = { provider, id: 'driver-model', api, baseUrl, headers: {} };
+function providerContext(provider: string, baseUrl: string, apiKey = 'provider-key', api = 'openai-responses', driverId = 'driver-model', active = false) {
+  const driver = { provider, id: driverId, api, baseUrl, headers: {} };
   return {
     cwd: '/project',
     sessionManager: { getSessionId: () => 'session-1' },
-    model: { provider: 'anthropic', id: 'claude', api: 'anthropic-messages', baseUrl: 'https://api.anthropic.com', headers: {} },
+    model: active ? driver : { provider: 'anthropic', id: 'claude', api: 'anthropic-messages', baseUrl: 'https://api.anthropic.com', headers: {} },
     modelRegistry: {
       getAvailable: vi.fn(() => [driver]),
       getProvider: vi.fn(() => ({ id: provider, name: provider, baseUrl, headers: {} })),
@@ -146,7 +146,6 @@ describe('generate_image tool', () => {
       return sse({ type: 'response.output_item.done', item: { type: 'image_generation_call', result: png, output_format: 'png' } });
     });
     const generator = createConfiguredImageGenerator(
-      () => ({ provider: 'openai-codex', model: 'gpt-image-2', customProvider: null }),
       fetchImage as unknown as typeof fetch,
     );
     const context = providerContext('openai-codex', 'https://chatgpt.com/backend-api', `e30.${payload}.signature`, 'openai-codex-responses');
@@ -157,16 +156,17 @@ describe('generate_image tool', () => {
     expect(generated).toMatchObject({ provider: 'openai-codex', imageModel: 'gpt-image-2', data: png });
   });
 
-  it('keeps automatic image routing on its fixed provider priority instead of following the chat model', async () => {
+  it('routes through the active chat provider before other configured providers', async () => {
     const openAI = { provider: 'openai', id: 'gpt-5.6', api: 'openai-responses', baseUrl: 'https://api.openai.com/v1', headers: {} };
     const openRouter = { provider: 'openrouter', id: 'openrouter-chat', api: 'openai-completions', baseUrl: 'https://openrouter.ai/api/v1', headers: {} };
     let requestedUrl = '';
     const fetchImage = vi.fn(async (input: string | URL | Request) => {
       requestedUrl = String(input);
-      return new Response(JSON.stringify({ data: [{ b64_json: png }] }), { status: 200 });
+      return new Response(JSON.stringify({
+        choices: [{ message: { images: [{ image_url: { url: `data:image/png;base64,${png}` } }] } }],
+      }), { status: 200 });
     });
     const generator = createConfiguredImageGenerator(
-      () => ({ provider: 'auto', model: null, customProvider: null }),
       fetchImage as unknown as typeof fetch,
     );
     const context = {
@@ -183,8 +183,8 @@ describe('generate_image tool', () => {
 
     const generated = await generator({ prompt: 'A fox', size: 'auto', quality: 'auto', outputFormat: 'png', signal: undefined, context: context as never });
 
-    expect(requestedUrl).toBe('https://api.openai.com/v1/images/generations');
-    expect(generated).toMatchObject({ provider: 'openai', imageModel: 'gpt-image-2' });
+    expect(requestedUrl).toBe('https://openrouter.ai/api/v1/chat/completions');
+    expect(generated).toMatchObject({ provider: 'openrouter', imageModel: 'openai/gpt-image-2' });
   });
 
   it('routes Gemini generation through the authenticated Pi provider instead of the active chat model', async () => {
@@ -196,7 +196,6 @@ describe('generate_image tool', () => {
       return new Response(JSON.stringify({ id: 'interaction-1', outputs: [{ type: 'image', data: png, mime_type: 'image/png' }] }), { status: 200 });
     });
     const generator = createConfiguredImageGenerator(
-      () => ({ provider: 'google', model: 'gemini-3.1-flash-image', customProvider: null }),
       fetchImage as unknown as typeof fetch,
     );
     const context = providerContext('google', 'https://generativelanguage.googleapis.com/v1beta');
@@ -222,10 +221,9 @@ describe('generate_image tool', () => {
       return new Response(JSON.stringify({ data: [{ b64_json: png }] }), { status: 200 });
     });
     const generator = createConfiguredImageGenerator(
-      () => ({ provider: 'custom', model: 'local-image-model', customProvider: 'local-images' }),
       fetchImage as unknown as typeof fetch,
     );
-    const context = providerContext('local-images', 'http://127.0.0.1:8000/v1', 'local');
+    const context = providerContext('local-images', 'http://127.0.0.1:8000/v1', 'local', 'openai-completions', 'local-image-model', true);
 
     const generated = await generator({ prompt: 'A fox', size: 'auto', quality: 'high', outputFormat: 'jpeg', signal: undefined, context: context as never });
 
@@ -245,10 +243,9 @@ describe('generate_image tool', () => {
       return new Response(JSON.stringify({ data: [{ b64_json: png }] }), { status: 200 });
     });
     const generator = createConfiguredImageGenerator(
-      () => ({ provider: 'custom', model: 'private-image', customProvider: 'private-images' }),
       fetchImage as unknown as typeof fetch,
     );
-    const context = providerContext('private-images', 'https://images.example/v1', 'secret');
+    const context = providerContext('private-images', 'https://images.example/v1', 'secret', 'openai-completions', 'private-image', true);
     context.modelRegistry.getApiKeyAndHeaders.mockResolvedValue({
       ok: true as const,
       apiKey: 'secret',
@@ -259,16 +256,15 @@ describe('generate_image tool', () => {
 
     expect(requestedHeaders?.get('x-api-key')).toBe('secret');
     expect(requestedHeaders?.has('authorization')).toBe(false);
-    expect(context.modelRegistry.getApiKeyAndHeaders).toHaveBeenCalledWith(expect.objectContaining({ id: 'driver-model' }));
+    expect(context.modelRegistry.getApiKeyAndHeaders).toHaveBeenCalledWith(expect.objectContaining({ id: 'private-image' }));
     expect(context.modelRegistry.getProviderAuth).not.toHaveBeenCalled();
   });
 
   it('selects an OpenAI-compatible model when the active model on the custom provider uses another API', async () => {
     const incompatible = { provider: 'mixed', id: 'chat', api: 'anthropic-messages', baseUrl: 'https://mixed.example/v1', headers: {} };
-    const compatible = { provider: 'mixed', id: 'image-driver', api: 'openai-responses', baseUrl: 'https://mixed.example/v1', headers: {} };
+    const compatible = { provider: 'mixed', id: 'gpt-image-1', api: 'openai-responses', baseUrl: 'https://mixed.example/v1', headers: {} };
     const fetchImage = vi.fn(async () => new Response(JSON.stringify({ data: [{ b64_json: png }] }), { status: 200 }));
     const generator = createConfiguredImageGenerator(
-      () => ({ provider: 'custom', model: 'deployed-image', customProvider: 'mixed' }),
       fetchImage as unknown as typeof fetch,
     );
     const context = providerContext('mixed', 'https://mixed.example/v1');
@@ -277,7 +273,7 @@ describe('generate_image tool', () => {
 
     const generated = await generator({ prompt: 'A fox', size: 'auto', quality: 'auto', outputFormat: 'png', signal: undefined, context: context as never });
 
-    expect(generated).toMatchObject({ provider: 'mixed', model: 'deployed-image' });
+    expect(generated).toMatchObject({ provider: 'mixed', model: 'gpt-image-1' });
     expect(context.modelRegistry.getApiKeyAndHeaders).toHaveBeenCalledWith(compatible);
     expect(context.modelRegistry.getProviderAuth).not.toHaveBeenCalled();
   });
@@ -285,26 +281,24 @@ describe('generate_image tool', () => {
   it('rejects credentialed plain HTTP image providers outside loopback before network egress', async () => {
     const fetchImage = vi.fn();
     const generator = createConfiguredImageGenerator(
-      () => ({ provider: 'custom', model: 'remote-image', customProvider: 'remote-images' }),
       fetchImage as unknown as typeof fetch,
     );
-    const context = providerContext('remote-images', 'http://images.example/v1', 'secret');
+    const context = providerContext('remote-images', 'http://images.example/v1', 'secret', 'openai-completions', 'remote-image', true);
 
     await expect(generator({ prompt: 'A fox', size: 'auto', quality: 'auto', outputFormat: 'png', signal: undefined, context: context as never }))
       .rejects.toThrow(/require HTTPS/iu);
     expect(fetchImage).not.toHaveBeenCalled();
   });
 
-  it('rejects a custom provider that is not configured with an OpenAI-compatible API before network egress', async () => {
+  it('fails gracefully without network egress when no configured provider can generate images', async () => {
     const fetchImage = vi.fn();
     const generator = createConfiguredImageGenerator(
-      () => ({ provider: 'custom', model: 'not-an-image-model', customProvider: 'anthropic' }),
       fetchImage as unknown as typeof fetch,
     );
     const context = providerContext('anthropic', 'https://api.anthropic.com', 'anthropic-key', 'anthropic-messages');
 
     await expect(generator({ prompt: 'A fox', size: 'auto', quality: 'auto', outputFormat: 'png', signal: undefined, context: context as never }))
-      .rejects.toThrow(/not configured with an OpenAI-compatible API/iu);
+      .rejects.toThrow(/Image generation is not available/iu);
     expect(fetchImage).not.toHaveBeenCalled();
   });
 
@@ -320,7 +314,6 @@ describe('generate_image tool', () => {
       }), { status: 200 });
     });
     const generator = createConfiguredImageGenerator(
-      () => ({ provider: 'openrouter', model: 'openai/gpt-image-2', customProvider: null }),
       fetchImage as unknown as typeof fetch,
     );
     const context = providerContext('openrouter', 'https://openrouter.ai/api/v1', 'oauth-minted-key');
@@ -348,7 +341,6 @@ describe('generate_image tool', () => {
       }), { status: 200 });
     });
     const generator = createConfiguredImageGenerator(
-      () => ({ provider: 'openrouter', model: 'openai/gpt-image-2', customProvider: null }),
       fetchImage as unknown as typeof fetch,
     );
     const context = providerContext('openrouter', 'https://openrouter.ai/api/v1', 'fallback-key');
@@ -392,13 +384,12 @@ describe('generate_image tool', () => {
     const oversized = oversizedStreamResponse();
     const fetchImage = vi.fn(async () => oversized.response);
     const generator = createConfiguredImageGenerator(
-      () => ({ provider: 'custom', model: 'local-image-model', customProvider: 'local-images' }),
       fetchImage as unknown as typeof fetch,
     );
 
     await expect(generator({
       prompt: 'A fox', size: 'auto', quality: 'auto', outputFormat: 'png', signal: undefined,
-      context: providerContext('local-images', 'http://127.0.0.1:8000/v1') as never,
+      context: providerContext('local-images', 'http://127.0.0.1:8000/v1', 'local', 'openai-completions', 'local-image-model', true) as never,
     })).rejects.toThrow(/oversized image response/iu);
 
     expect(oversized.cancelled()).toBe(true);
@@ -455,17 +446,15 @@ describe('generate_image tool', () => {
 
     const fetchAnimated = vi.fn(async () => new Response(JSON.stringify({ data: [{ b64_json: animatedPng.toString('base64') }] }), { status: 200 }));
     const generatorAnimated = createConfiguredImageGenerator(
-      () => ({ provider: 'custom', model: 'local-image-model', customProvider: 'local-images' }),
       fetchAnimated as unknown as typeof fetch,
     );
-    const context = providerContext('local-images', 'http://127.0.0.1:8000/v1', 'local');
+    const context = providerContext('local-images', 'http://127.0.0.1:8000/v1', 'local', 'openai-completions', 'local-image-model', true);
 
     const generatedAnimated = await generatorAnimated({ prompt: 'A fox', size: 'auto', quality: 'high', outputFormat: 'jpeg', signal: undefined, context: context as never });
     expect(generatedAnimated.mimeType).toBe('image/jpeg');
 
     const fetchXr = vi.fn(async () => new Response(JSON.stringify({ data: [{ b64_json: jpegXr.toString('base64') }] }), { status: 200 }));
     const generatorXr = createConfiguredImageGenerator(
-      () => ({ provider: 'custom', model: 'local-image-model', customProvider: 'local-images' }),
       fetchXr as unknown as typeof fetch,
     );
     const generatedXr = await generatorXr({ prompt: 'A fox', size: 'auto', quality: 'high', outputFormat: 'webp', signal: undefined, context: context as never });

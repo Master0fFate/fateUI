@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentSessionRuntime, ModelRuntime } from '@earendil-works/pi-coding-agent';
 import type { PiEvent, ProjectState } from '../../shared/contracts/ipc';
-import { defaultImageGenerationSettings } from '../../shared/imageGeneration';
 import { InMemorySessionPermissionStore } from './SessionPermissionStore';
 import { InMemoryGoalMaxRepository } from './goalmaxxing/GoalMaxRepository';
 import { MultiProjectPiRuntime, backgroundAttentionUpdate } from './MultiProjectPiRuntime';
@@ -81,7 +80,6 @@ function makeMulti(getAgentWorkspacePolicy: () => { preferredMode: 'shared' | 'w
     adapter,
     sessionPermissions,
     permissionHost,
-    getImageGenerationSettings: () => defaultImageGenerationSettings,
     getAgentWorkspacePolicy,
     createGoalPersistence: () => new InMemoryGoalMaxRepository(),
     browserIntegration: null,

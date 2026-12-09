@@ -48,7 +48,7 @@ import { useLearningStore } from '../features/learning/learningStore';
 const LearningPanel = lazy(() => import('../features/learning/LearningPanel').then((module) => ({ default: module.LearningPanel })));
 const SettingsDialog = lazy(() => import('../features/settings/SettingsDialog').then((module) => ({ default: module.SettingsDialog })));
 import { AppShell } from './AppShell';
-import { toggleWorkspaceInspector, useDesktopHomeStore } from '../platform/desktopHome';
+import { homeSeedFromRuntime, toggleWorkspaceInspector, useDesktopHomeStore } from '../platform/desktopHome';
 
 function BrowserInitializer() {
   const projectPath = useRuntimeStore((state) => state.runtime.project?.path ?? null);
@@ -524,7 +524,7 @@ function DesktopInitializer() {
         }).catch((error: unknown) => failed('Could not open project', error, 'The project could not be opened.'));
       }
       else if (command === 'new-session') {
-        if (home) { home.getState().openHome(); return; }
+        if (home) { home.getState().openHomeForNewChat(homeSeedFromRuntime(runtime)); return; }
         if (!runtime.project) {
           unavailable('New session unavailable', 'Open a project before creating a session.');
           return;

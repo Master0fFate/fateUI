@@ -19,6 +19,9 @@ import { canMutateNetwork, currentNetworkScope, useRuntimeStore, type Registered
 import { useUiStore } from '../../stores/uiStore';
 import { selectGitStatusView, useWorkspaceStore } from '../../stores/workspaceStore';
 import { WorkInPicker, type WorkInOption } from './WorkInPicker';
+import { EffortSlider } from '../chat/EffortSlider';
+
+const homeThinkingLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 import './execution-home.css';
 
 function bindingOf(host: DesktopConnectionState | null | undefined): HomeRemoteBinding | null {
@@ -64,7 +67,10 @@ export function ExecutionHome() {
   const settingsOpen = useUiStore((state) => state.settingsOpen);
   const [optionsResult, setOptions] = useState<{ generation: number; options: HomeChatOptions | null } | null>(null);
   const [retryOptions, setRetryOptions] = useState(0);
-  const [pick, setPick] = useState<'access' | 'model' | null>(null);
+  const [pick, setPick] = useState<'access' | 'model' | 'branch' | null>(null);
+  const [branchBusy, setBranchBusy] = useState(false);
+  const branchBusyRef = useRef(false);
+  const newChatSeed = useStore(store, (draft) => draft.newChatSeed);
   const [modelQuery, setModelQuery] = useState('');
   const [choosing, setChoosing] = useState(false);
   const [claiming, setClaiming] = useState(false);
@@ -91,6 +97,7 @@ export function ExecutionHome() {
     if (remote && remoteHeader) void useWorkspaceStore.getState().loadNetworkGit(remote);
   }, [remote, remoteHeader]);
 
+
   const options = optionsResult?.generation === localGeneration ? optionsResult.options : null;
   const draftChoices = storedChoices?.generation === localGeneration ? storedChoices : null;
   const requestedModel = draftChoices?.model;
@@ -98,12 +105,13 @@ export function ExecutionHome() {
     ? options?.models.find((model) => model.provider === requestedModel.provider && model.id === requestedModel.id)
     : options?.defaultModel ? options.models.find((model) => modelIdentity(model.provider, model.id) === options.defaultModel) : options?.models[0];
   const modelLabel = localGeneration !== null ? selectedModel?.name ?? (requestedModel || options?.defaultModel ? 'Model unavailable' : 'Choose model') : 'Model set by host';
-  const effortLabel = selectedModel?.reasoning ? thinkingLabel(selectedModel.thinkingLevel) : null;
+  const stagedThinking = draftChoices?.thinkingLevel;
+  const effortLabel = selectedModel?.reasoning ? thinkingLabel(stagedThinking ?? selectedModel.thinkingLevel) : null;
   const permission = localGeneration !== null ? draftChoices?.level ?? options?.defaultPermission : remoteHeader?.controls.permissionLevel;
   const availableLevels = options ? permissionLevelSchema.options.slice(0, permissionLevelSchema.options.indexOf(options.maximumPermission) + 1) : [];
   const localChoices: HomeChatChoices | null = selectedModel && permission && availableLevels.includes(permission)
-    ? { model: { provider: selectedModel.provider, id: selectedModel.id }, thinkingLevel: selectedModel.thinkingLevel, level: permission } : null;
-  const stageChoices = (changes: Partial<Pick<HomeChatChoices, 'model' | 'level'>>) => {
+    ? { model: { provider: selectedModel.provider, id: selectedModel.id }, thinkingLevel: selectedModel.reasoning ? stagedThinking ?? selectedModel.thinkingLevel : 'off', level: permission } : null;
+  const stageChoices = (changes: Partial<Pick<HomeChatChoices, 'model' | 'level' | 'thinkingLevel'>>) => {
     const live = getDesktopConnectionState();
     if (live?.kind !== 'local' || live.generation !== localGeneration || getDesktopApiOptional() !== desktop || store.getState().attempt) return;
     store.setState({ localChoices: { ...draftChoices, ...changes, generation: live.generation } });
@@ -146,6 +154,36 @@ export function ExecutionHome() {
       store.setState({ local: { ...folder, generation } });
     } catch { if (current()) setError('The folder could not be verified. No session was started.'); }
     finally { choosingRef.current = false; setChoosing(false); }
+  };
+
+  useEffect(() => {
+    if (!newChatSeed || localGeneration === null) return;
+    const seed = newChatSeed;
+    store.setState({ newChatSeed: null });
+    if (seed.model || seed.level || seed.thinkingLevel) {
+      store.setState({ localChoices: { generation: localGeneration,
+        ...(seed.model ? { model: seed.model } : {}),
+        ...(seed.thinkingLevel ? { thinkingLevel: seed.thinkingLevel } : {}),
+        ...(seed.level ? { level: seed.level } : {}) } });
+    }
+    if (seed.path && desktop?.inspectHomeFolder) void chooseLocalFolder(seed.path);
+  }, [newChatSeed, localGeneration, desktop]);
+
+  const chooseBranch = async (name: string) => {
+    if (!localFolder || localGeneration === null || !desktop?.selectHomeBranch || branchBusyRef.current || store.getState().attempt) return;
+    const selectionId = localFolder.selectionId;
+    branchBusyRef.current = true;
+    setBranchBusy(true); setError(null);
+    try {
+      const folder = await desktop.selectHomeBranch({ selectionId, branch: name });
+      const current = store.getState().local;
+      const connection = getDesktopConnectionState();
+      if (current?.selectionId !== selectionId || current?.generation !== localGeneration || connection?.kind !== 'local' || connection.generation !== localGeneration) return;
+      store.setState({ local: { ...folder, generation: localGeneration } });
+      setPick(null);
+    } catch {
+      setError('That branch could not be selected. Your draft is still here.');
+    } finally { branchBusyRef.current = false; setBranchBusy(false); }
   };
 
   const chooseRemoteFolder = (workspace: RegisteredWorkspace) => {
@@ -308,7 +346,7 @@ export function ExecutionHome() {
             if (canStart && text.trim() && !attempt && !archivedText) { event.preventDefault(); void send(); }
           }} />
         <div className="execution-compose-tools">
-          <button type="submit" className="execution-send" aria-label="Send message" disabled={!canStart || !text.trim() || Boolean(attempt) || archivedText}
+          <button type="submit" className="execution-send send-button" aria-label="Send message" disabled={!canStart || !text.trim() || Boolean(attempt) || archivedText}
             title={modifier ? 'Send · Ctrl/⌘ Enter' : 'Send · Enter'}><ArrowUp size={19} aria-hidden="true" /></button>
         </div>
       </form>
@@ -323,7 +361,22 @@ export function ExecutionHome() {
           {...(hint ? { hint } : {})} {...(canBrowseLocal ? { browse: () => void chooseLocalFolder() } : {})}
           actions={browsingActiveDevice && offline ? <button type="button" className="work-in-inline" onClick={() => host?.connect()}>Connect device</button> : null} />
         <div className="execution-context">
-          <span className="execution-chip" title={`Branch: ${visibleTarget.branchLabel}`}><GitBranch size={15} aria-hidden="true" /><MiddleEllipsis value={visibleTarget.branchLabel} /></span>
+          {localFolder && desktop?.selectHomeBranch && localFolder.branches.length > 0 ? <Popover.Root open={pick === 'branch' && !picker} onOpenChange={(open) => setPick(open ? 'branch' : null)}>
+            <Popover.Trigger asChild><button type="button" className="execution-chip execution-setting" title={`Branch: ${branchLabel}. Select a branch`} aria-label={`Branch: ${branchLabel}`} disabled={branchBusy || choosing || Boolean(attempt)}>
+              <GitBranch size={15} aria-hidden="true" /><MiddleEllipsis value={branchLabel} /><ChevronDown size={11} aria-hidden="true" />
+            </button></Popover.Trigger>
+            <Popover.Portal><Popover.Content className="context-picker execution-settings-picker" aria-label="Branch for the next chat" side="top" align="start" sideOffset={4} collisionPadding={12}>
+              <p className="execution-settings-heading">Branch</p>
+              <div className="work-in-list">{localFolder.branches.map((name) => {
+                const chosen = name === localFolder.branch;
+                return <button type="button" className="work-in-option" key={name} aria-pressed={chosen} disabled={branchBusy || chosen}
+                  onClick={() => void chooseBranch(name)}>
+                  <GitBranch size={13} aria-hidden="true" /><span className="work-in-option-copy"><strong><MiddleEllipsis value={name} /></strong></span>
+                  {chosen && <Check size={13} className="work-in-checked" aria-hidden="true" />}
+                </button>;
+              })}</div>
+            </Popover.Content></Popover.Portal>
+          </Popover.Root> : <span className="execution-chip" title={`Branch: ${visibleTarget.branchLabel}`}><GitBranch size={15} aria-hidden="true" /><MiddleEllipsis value={visibleTarget.branchLabel} /></span>}
           {localGeneration !== null ? <Popover.Root open={pick === 'access' && !picker} onOpenChange={(open) => setPick(open ? 'access' : null)}>
             <Popover.Trigger asChild><button type="button" className="execution-chip execution-access execution-setting" data-level={permission}
               aria-label={`Access: ${executionTarget.accessLabel}`} title={executionTarget.accessTitle} disabled={!options || Boolean(attempt || host?.busy || picker)}>
@@ -357,12 +410,16 @@ export function ExecutionHome() {
               <div className="work-in-list">{visibleModels.length ? visibleModels.map((model) => {
                 const chosen = model.provider === selectedModel?.provider && model.id === selectedModel.id;
                 return <button type="button" className="work-in-option" key={modelIdentity(model.provider, model.id)} aria-pressed={chosen}
-                  onClick={() => stageChoices({ model: { provider: model.provider, id: model.id } })}>
+                  onClick={() => stageChoices({ model: { provider: model.provider, id: model.id }, thinkingLevel: model.reasoning ? draftChoices?.thinkingLevel ?? model.thinkingLevel : 'off' })}>
                   <span className="work-in-option-copy"><strong><MiddleEllipsis value={model.name} /></strong><small><MiddleEllipsis value={model.provider} /></small></span>
                   {chosen && <Check size={13} className="work-in-checked" aria-hidden="true" />}
                 </button>;
               }) : <p className="work-in-empty">No matching models</p>}</div>
             </> : <p className="work-in-empty" role="status">{optionsResult ? 'No models available. Check your providers in Settings.' : 'Checking available models…'}</p>}
+            {selectedModel?.reasoning && <div className="execution-effort-row">
+              <span className="execution-effort-label">Reasoning level</span>
+              <EffortSlider levels={homeThinkingLevels} value={stagedThinking ?? selectedModel.thinkingLevel} label="Reasoning level" disabled={false} format={(level) => thinkingLabel(level)} onChange={(level) => stageChoices({ thinkingLevel: level })} />
+            </div>}
             {optionsResult && !options?.models.length && <button type="button" className="work-in-inline" onClick={() => setRetryOptions((value) => value + 1)}>Refresh models</button>}
           </Popover.Content></Popover.Portal>
         </Popover.Root> : <span className="execution-model" title="The remote host chooses the model for new chats">{visibleTarget.modelLabel}</span>}

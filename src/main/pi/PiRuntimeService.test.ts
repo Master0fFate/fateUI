@@ -179,7 +179,7 @@ function permissionBarrier() {
 }
 
 function permissionRuntime(fake: ReturnType<typeof fixture>, permissions: SessionPermissionPersistence, host?: PermissionHostPolicy, repository?: PiSessionRepository) {
-  return new PiRuntimeService(fake.adapter, repository, permissions, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, host);
+  return new PiRuntimeService(fake.adapter, repository, permissions, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, host);
 }
 
 function coldPermissionFixture(permissions: SessionPermissionPersistence, host?: PermissionHostPolicy) {
@@ -326,7 +326,7 @@ describe('PiRuntimeService', () => {
       const load = queue.load.bind(queue);
       vi.spyOn(queue, 'load').mockImplementationOnce(async (...args) => { entered(); await barrier.promise; return load(...args); });
     }
-    const a = new PiRuntimeService(first.adapter, undefined, permissions, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, queue);
+    const a = new PiRuntimeService(first.adapter, undefined, permissions, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, queue);
     const b = permissionRuntime(second, permissions);
     try {
       const opening = a.openProject({ path: '/project-a', name: 'A', trusted: true });
@@ -860,7 +860,7 @@ describe('PiRuntimeService', () => {
   it('uses an injected shared model runtime provider instead of creating a per-service runtime', async () => {
     const fake = fixture();
     const provider = vi.fn(async () => fake.modelRuntime as unknown as ModelRuntime);
-    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, provider);
+    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, provider);
     await expect(service.openProject({ path: '/project', name: 'project', trusted: true })).resolves.toMatchObject({ status: 'ready' });
     expect(provider).toHaveBeenCalledOnce();
     expect(fake.adapter.createModelRuntime).not.toHaveBeenCalled();
@@ -1073,7 +1073,7 @@ describe('PiRuntimeService', () => {
       messages: [{ role: 'assistant', content: '## Facts\n- src/app/Header.tsx line 12: <h1> site title' }],
     };
     const researchSessionFactory = vi.fn(async () => researchSession) as unknown as SubagentChildSessionFactory;
-    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, researchSessionFactory);
+    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, researchSessionFactory);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
 
     await expect(service.optimizePrompt('change the title to blue', true)).resolves.toEqual({ text: 'Change the <h1> title color in src/app/Header.tsx to blue.' });
@@ -1107,7 +1107,7 @@ describe('PiRuntimeService', () => {
     const researchSessionFactory = vi.fn(async () => {
       throw new Error('child session unavailable');
     }) as unknown as SubagentChildSessionFactory;
-    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, researchSessionFactory);
+    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, researchSessionFactory);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
 
     await expect(service.optimizePrompt('change the title to blue', true)).resolves.toEqual({ text: 'Rewritten without research.' });
@@ -1134,7 +1134,7 @@ describe('PiRuntimeService', () => {
       messages: [],
     };
     const researchSessionFactory = vi.fn(async () => researchSession) as unknown as SubagentChildSessionFactory;
-    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, researchSessionFactory);
+    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, researchSessionFactory);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
 
     const pending = service.optimizePrompt('change the title to blue', true);
@@ -1210,7 +1210,7 @@ describe('PiRuntimeService', () => {
       messages: [{ role: 'assistant', content: '## Facts\n- src/app/Header.tsx line 12: <h1> site title' }],
     };
     const researchSessionFactory = vi.fn(async () => researchSession) as unknown as SubagentChildSessionFactory;
-    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, researchSessionFactory);
+    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, researchSessionFactory);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
 
     await expect(service.optimizePrompt('change the title to blue', true)).resolves.toEqual({ text: 'Change the <h1> title color in src/app/Header.tsx to blue.' });
@@ -1284,7 +1284,7 @@ describe('PiRuntimeService', () => {
       messages: [{ role: 'assistant', content: '## Facts\n- src/app/Header.tsx line 12: <h1> site title' }],
     };
     const researchSessionFactory = vi.fn(async () => researchSession) as unknown as SubagentChildSessionFactory;
-    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, researchSessionFactory);
+    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, researchSessionFactory);
     await service.openProject({ path: root, name: 'fate-gui', trusted: true });
 
     await expect(service.optimizePrompt('change the title to blue', true)).resolves.toEqual({ text: 'Change the <h1> title color in src/app/Header.tsx to blue.' });
@@ -1795,7 +1795,7 @@ describe('PiRuntimeService', () => {
       currentRoot: vi.fn(() => null), setActiveRoot: vi.fn(),
       readTaggedBrowserContext: vi.fn(async () => '<tagged-session-browser>Read-only source page</tagged-session-browser>'),
     };
-    const service = new PiRuntimeService(fake.adapter, new PiSessionRepository(source), undefined, undefined, undefined, undefined, browserIntegration as never);
+    const service = new PiRuntimeService(fake.adapter, new PiSessionRepository(source), undefined, undefined, undefined, browserIntegration as never);
     try {
       await service.openProject({ path: '/project', name: 'project', trusted: true });
       await expect(service.prompt({
@@ -2208,7 +2208,7 @@ describe('PiRuntimeService', () => {
 
   it('persists before SDK delivery and restores uncertain drafts without replaying them', async () => {
     const persistence = new InMemorySessionQueueRepository();
-    const create = (fake: ReturnType<typeof fixture>, store: SessionQueuePersistence = persistence) => new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, store);
+    const create = (fake: ReturnType<typeof fixture>, store: SessionQueuePersistence = persistence) => new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, store);
     const fake = fixture();
     const service = create(fake);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
@@ -2236,7 +2236,7 @@ describe('PiRuntimeService', () => {
 
   it('discards a recovered draft without sending it', async () => {
     const persistence = new InMemorySessionQueueRepository();
-    const create = (fake: ReturnType<typeof fixture>, store: SessionQueuePersistence = persistence) => new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, store);
+    const create = (fake: ReturnType<typeof fixture>, store: SessionQueuePersistence = persistence) => new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, store);
     const fake = fixture();
     const service = create(fake);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
@@ -2263,7 +2263,7 @@ describe('PiRuntimeService', () => {
     let release!: () => void;
     const barrier = new Promise<void>((resolve) => { release = resolve; });
     vi.spyOn(persistence, 'save').mockImplementationOnce(async (...args) => { await save(...args); await barrier; });
-    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, persistence);
+    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, persistence);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     await service.prompt({ text: 'work', behavior: 'prompt' });
     const queued = service.prompt({ text: 'cancelled before delivery', behavior: 'followUp' });
@@ -2280,7 +2280,7 @@ describe('PiRuntimeService', () => {
   it('single-flights held compaction delivery and keeps original draft text', async () => {
     const fake = fixture();
     const persistence = new InMemorySessionQueueRepository();
-    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, persistence);
+    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, persistence);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     fake.setStreaming(true);
     fake.setCompacting(true);
@@ -2308,7 +2308,7 @@ describe('PiRuntimeService', () => {
     const fake = fixture();
     const persistence = new InMemorySessionQueueRepository();
     vi.spyOn(persistence, 'save').mockRejectedValue(new Error('Disk full'));
-    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, persistence);
+    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, persistence);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     await service.prompt({ text: 'work', behavior: 'prompt' });
     await expect(service.prompt({ text: 'must not vanish', behavior: 'followUp' })).rejects.toThrow('Disk full');
@@ -2321,7 +2321,7 @@ describe('PiRuntimeService', () => {
   it('acknowledges one duplicate queue identity only when the user message is consumed', async () => {
     const fake = fixture();
     const persistence = new InMemorySessionQueueRepository();
-    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, persistence);
+    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, persistence);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     await service.prompt({ text: 'work', behavior: 'prompt' });
     await service.prompt({ text: 'same', behavior: 'followUp' });
@@ -2816,7 +2816,6 @@ describe('PiRuntimeService', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       browserIntegration as never,
     );
     await service.openProject({ path: '/project', name: 'project', trusted: true });
@@ -2885,7 +2884,6 @@ describe('PiRuntimeService', () => {
     };
     const service = new PiRuntimeService(
       fake.adapter,
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -3000,7 +2998,6 @@ describe('PiRuntimeService', () => {
         expect.objectContaining({ name: 'agent_workflow' }),
         expect.objectContaining({ name: 'subagent_catalog' }),
       ]),
-      expect.any(Function),
     );
 
     const rebind = fake.runtime.setRebindSession.mock.calls[0]?.[0] as ((session: typeof fake.session) => Promise<void>) | undefined;
@@ -3388,7 +3385,7 @@ describe('PiRuntimeService', () => {
   it('keeps Stop fail-closed after pause persistence fails while still attempting every cancellation backend', async () => {
     const fake = fixture();
     const goalPersistence = new InMemoryGoalMaxRepository();
-    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, goalPersistence);
+    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, goalPersistence);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     await service.createGoalMax({ objective: 'Stop every execution owner safely', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     const internals = service as unknown as {
@@ -3674,7 +3671,7 @@ describe('PiRuntimeService', () => {
       login,
     });
     const service = new PiRuntimeService(
-      fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined,
+      fake.adapter, undefined, undefined, undefined, undefined, undefined,
       undefined, undefined, undefined, undefined, undefined, undefined, undefined,
       { present: shellOpenExternal },
     );
@@ -3923,7 +3920,7 @@ describe('PiRuntimeService', () => {
     await expect(service.prompt({ text: 'Continue directly', behavior: 'prompt' })).resolves.toMatchObject({ accepted: true });
 
     expect(createRuntime).toHaveBeenCalledTimes(2);
-    expect(createRuntime.mock.calls[1]?.[6]).toBe(saved.path);
+    expect(createRuntime.mock.calls[1]?.[5]).toBe(saved.path);
     expect(resumed.runtime.switchSession).not.toHaveBeenCalled();
     expect(resumed.session.prompt).toHaveBeenCalledWith('Continue directly', expect.anything());
     resumed.settle();
@@ -5369,11 +5366,11 @@ describe('PiRuntimeService', () => {
       list: vi.fn(async () => [saved]), resolve: vi.fn(async () => saved), branches: vi.fn(() => []),
     } as unknown as PiSessionRepository;
     const record = vi.fn();
-    const service = new PiRuntimeService(fake.adapter, repository, undefined, undefined, undefined, undefined, undefined, undefined, record);
+    const service = new PiRuntimeService(fake.adapter, repository, undefined, undefined, undefined, undefined, undefined, record);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
 
     const createRuntime = fake.adapter.createRuntime as ReturnType<typeof vi.fn>;
-    const sink = createRuntime.mock.calls[0]?.[5];
+    const sink = createRuntime.mock.calls[0]?.[4];
     expect(sink).toBeDefined();
     expect(sink.record).toBe(record);
     expect(sink.resolveContext()).toMatchObject({ actor: { kind: 'root' }, sessionId: 'session-1' });
@@ -5389,11 +5386,11 @@ describe('PiRuntimeService', () => {
   it('clears the root attestation slot handle on disposal so a late write is not attributed to a disposed run', async () => {
     const fake = fixture();
     const record = vi.fn();
-    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, record);
+    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, record);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
 
     const createRuntime = fake.adapter.createRuntime as ReturnType<typeof vi.fn>;
-    const sink = createRuntime.mock.calls[0]?.[5];
+    const sink = createRuntime.mock.calls[0]?.[4];
     expect(sink).toBeDefined();
     expect(sink.resolveContext()).toMatchObject({ actor: { kind: 'root' }, sessionId: 'session-1' });
 
@@ -5446,7 +5443,7 @@ describe('models.dev managed providers', () => {
 
   it('lists live providers with managed and configured statuses', async () => {
     const { fake, service } = modelsDevFixture();
-    const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+    const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
     const result = await runtime.listModelsDevProviders();
     expect(result.providers).toHaveLength(1);
     expect(result.providers[0]).toMatchObject({ id: 'crof', status: 'configured' });
@@ -5455,7 +5452,7 @@ describe('models.dev managed providers', () => {
 
   it('adds a provider: writes storage, registers on the live runtime, stores the key', async () => {
     const { fake, dataRoot, service } = modelsDevFixture();
-    const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+    const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
     const result = await runtime.addModelsDevProvider({ providerId: 'crof', apiKey: 'sk-live' });
     expect(result).toMatchObject({ providerId: 'crof', providerName: 'CrofAI', modelCount: 1 });
     expect((fake.modelRuntime as unknown as { registerProvider: ReturnType<typeof vi.fn> }).registerProvider).toHaveBeenCalledWith('crof', expect.objectContaining({ baseUrl: 'https://crof.ai/v1', apiKey: '$CROF_API_KEY' }));
@@ -5471,7 +5468,7 @@ describe('models.dev managed providers', () => {
 
   it('adds without a key when none is supplied', async () => {
     const { fake, service } = modelsDevFixture();
-    const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+    const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
     await runtime.addModelsDevProvider({ providerId: 'crof' });
     expect((fake.modelRuntime as unknown as { setRuntimeApiKey: ReturnType<typeof vi.fn> }).setRuntimeApiKey).not.toHaveBeenCalled();
     await runtime.dispose();
@@ -5479,7 +5476,7 @@ describe('models.dev managed providers', () => {
 
   it('removes a managed provider from storage and the live runtime', async () => {
     const { fake, service } = modelsDevFixture();
-    const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+    const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
     await runtime.addModelsDevProvider({ providerId: 'crof' });
     const result = await runtime.removeModelsDevProvider('crof');
     expect(result).toMatchObject({ providerId: 'crof', providerName: 'CrofAI' });
@@ -5492,7 +5489,7 @@ describe('models.dev managed providers', () => {
 
   it('refuses to remove a provider the active session is using', async () => {
     const { fake, service } = modelsDevFixture();
-    const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+    const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
     await runtime.openProject({ path: '/project', name: 'project', trusted: true });
     fake.session.model = { ...model, provider: 'crof' };
     await expect(runtime.removeModelsDevProvider('crof')).rejects.toThrow(/Switch to another model/);
@@ -5501,7 +5498,7 @@ describe('models.dev managed providers', () => {
 
   it('refreshes managed providers from the catalog at GUI start without throwing offline', async () => {
     const { fake, dataRoot, service } = modelsDevFixture();
-    const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+    const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
     await runtime.addModelsDevProvider({ providerId: 'crof' });
     // A second service with a dead network keeps the cached models.
     const offline = new ModelsDevService({
@@ -5509,7 +5506,7 @@ describe('models.dev managed providers', () => {
       fetchImpl: (async () => { throw new Error('down'); }) as never,
       now: () => 43_000,
     });
-    const offlineRuntime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, offline);
+    const offlineRuntime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, offline);
     await expect(offlineRuntime.refreshManagedModelsDevProviders()).resolves.toBeUndefined();
     const store = new ModelsDevStore(dataRoot);
     const provider = (await store.readModelsJson()).providers.crof as { models?: unknown[] };
@@ -5521,7 +5518,7 @@ describe('models.dev managed providers', () => {
   it('reloads the live runtime from disk after a models.dev catalog refresh',
     async () => {
       const { fake, service } = modelsDevFixture();
-      const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+      const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
       await runtime.addModelsDevProvider({ providerId: 'crof' });
       fake.modelRuntime.refresh.mockClear();
       await runtime.refreshManagedModelsDevProviders();

@@ -40,7 +40,6 @@ import {
   type BrowserUiMode,
   type SemanticPageSnapshot,
 } from './browser';
-import { imageGenerationProviderIds } from '../imageGeneration';
 
 export * from './browser';
 import type {
@@ -1530,13 +1529,14 @@ export const piMigrationResultSchema = z.object({
 }).strict();
 export type PiMigrationReport = z.infer<typeof piMigrationReportSchema>;
 
-export const imageGenerationSettingsSchema = z.object({
-  provider: z.enum(imageGenerationProviderIds),
-  model: z.string().trim().min(1).max(500).nullable(),
-  customProvider: z.string().trim().min(1).max(200).nullable().default(null),
-}).strict();
+const dropLegacyImageGeneration = (value: unknown): unknown => {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !('imageGeneration' in value)) return value;
+  const copy = { ...value } as Record<string, unknown>;
+  delete copy.imageGeneration;
+  return copy;
+};
 
-export const appSettingsSchema = z.object({
+const appSettingsObjectSchema = z.object({
   appearance: z.enum(['dark', 'system']),
   defaultModel: z.string().max(500).nullable(),
   /** Hidden `provider/id` keys. Disabled models stay loaded but leave the picker. */
@@ -1568,10 +1568,10 @@ export const appSettingsSchema = z.object({
   themeId: z.string().regex(/^[a-z0-9][a-z0-9-]{1,47}$/).default('catppuccin-mocha'),
   interfaceFont: interfaceFontSchema.default('noto-sans'),
   codeFont: codeFontSchema.default('jetbrains-mono'),
-  imageGeneration: imageGenerationSettingsSchema.default({ provider: 'auto', model: null, customProvider: null }),
   speech: speechSettingsSchema.default(defaultSpeechSettings),
   computerUseElevated: z.boolean().default(false),
 }).strict();
+export const appSettingsSchema = z.preprocess(dropLegacyImageGeneration, appSettingsObjectSchema);
 export const musicStatusSchema = z.object({
   available: z.boolean(),
   version: z.string().min(1).max(100).nullable(),
@@ -1733,7 +1733,6 @@ export type GitRevertPathResult = z.infer<typeof gitRevertPathResultSchema>;
 export type GitHunk = z.infer<typeof gitHunkSchema>;
 export type GitHunksResult = z.infer<typeof gitHunksResultSchema>;
 export type TerminalEvent = z.infer<typeof terminalEventSchema>;
-export type ImageGenerationSettings = z.infer<typeof imageGenerationSettingsSchema>;
 export type AppSettings = z.infer<typeof appSettingsSchema>;
 export type UpdateCheckResult = z.infer<typeof updateCheckResultSchema>;
 export type UpdateCheckInput = z.infer<typeof updateCheckInputSchema>;

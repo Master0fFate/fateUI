@@ -58,7 +58,7 @@ export interface UpdateAssetDownload {
 }
 
 type FetchUpdateAsset = (url: string, init: { signal: AbortSignal }) => Promise<UpdateAssetDownload>;
-type FetchVersion = (url: string, init: { signal: AbortSignal; headers: Record<string, string> }) => Promise<{ ok: boolean; text: () => Promise<string> }>;
+type FetchVersion = (url: string, init: { signal: AbortSignal; headers: Record<string, string> }) => Promise<{ ok: boolean; status?: number; text: () => Promise<string> }>; 
 type LaunchUpdateInstaller = (filePath: string, version: string, digest: string, action: UpdateAction, stillAuthorized: () => boolean) => Promise<void>;
 type ConfirmInstall = (version: string, action: UpdateAction) => Promise<boolean>;
 
@@ -201,6 +201,10 @@ export function compareSemanticVersions(left: SemanticVersion, right: SemanticVe
 }
 
 class UpdateFailure extends Error {}
+
+function metadataStatus(error: unknown): number | undefined {
+  return isRecord(error) && typeof error.status === 'number' ? error.status : undefined;
+}
 
 interface ReleaseCandidate {
   version: string;
@@ -456,7 +460,10 @@ export class UpdateService {
     if (!local) return { result: { status: 'local-invalid', message: updateMessages.localInvalid } };
     let remoteText: string;
     try { remoteText = await this.readPublishedText(beta ? RELEASE_LIST_URL : REMOTE_VERSION_URL, signal); }
-    catch { return { result: { status: 'remote-unavailable', message: updateMessages.remoteUnavailable } }; }
+    catch (error) {
+      if (!signal.aborted) this.options.warn?.(new Error(`Update version check failed for ${beta ? RELEASE_LIST_URL : REMOTE_VERSION_URL}: ${error instanceof Error ? error.message : String(error)}`));
+      return { result: { status: 'remote-unavailable', message: updateMessages.remoteUnavailable } };
+    }
     const remote = beta ? newestPublishedVersion(remoteText) : parseSemanticVersion(remoteText);
     if (!remote || (!beta && remote.prerelease !== null)) return { result: { status: 'remote-invalid', message: updateMessages.remoteInvalid } };
     const versions = { installedVersion: local.normalized, productionVersion: remote.normalized };
@@ -472,11 +479,19 @@ export class UpdateService {
     const asset = platformAssetName(version, this.platform, this.arch);
     let size: number | null;
     try { size = publishedAssetSize(await this.readPublishedText(releaseApiUrl(version), signal), version, asset, remote.prerelease !== null); }
-    catch { size = null; }
+    catch (error) {
+      if (metadataStatus(error) === 404) return { result: { status: 'release-not-ready', message: updateMessages.releaseNotReady, ...versions } };
+      if (!signal.aborted) this.options.warn?.(new Error(`Update release check failed for version ${version}: ${error instanceof Error ? error.message : String(error)}`));
+      return { result: { status: 'remote-unavailable', message: updateMessages.remoteUnavailable, ...versions } };
+    }
     if (!size) return { result: { status: 'release-not-ready', message: updateMessages.releaseNotReady, ...versions } };
     let sums: string;
     try { sums = await this.readPublishedText(releaseChecksumsUrl(version), signal); }
-    catch { return { result: { status: 'release-not-ready', message: updateVerifyMessages.checksumsUnavailable, ...versions } }; }
+    catch (error) {
+      if (metadataStatus(error) === 404) return { result: { status: 'release-not-ready', message: updateVerifyMessages.checksumsUnavailable, ...versions } };
+      if (!signal.aborted) this.options.warn?.(new Error(`Update checksum check failed for version ${version}: ${error instanceof Error ? error.message : String(error)}`));
+      return { result: { status: 'remote-unavailable', message: updateMessages.remoteUnavailable, ...versions } };
+    }
     let digest: string | null;
     try { digest = digestForAsset(parseSha256Sums(sums), asset); }
     catch { return { result: { status: 'release-not-ready', message: updateVerifyMessages.checksumsInvalid, ...versions } }; }
@@ -487,7 +502,11 @@ export class UpdateService {
   private async readPublishedText(url: string, signal: AbortSignal): Promise<string> {
     signal.throwIfAborted();
     const response = await this.fetchVersion(url, { signal, headers: updateHeaders });
-    if (!response.ok) throw new Error('Update metadata is not available.');
+    if (!response.ok) {
+      const failure = new Error(`Update metadata request failed${response.status ? ` (HTTP ${response.status})` : ''} for ${url}.`) as Error & { status?: number };
+      if (response.status) failure.status = response.status;
+      throw failure;
+    }
     const content = await response.text();
     signal.throwIfAborted();
     return content;
@@ -541,7 +560,7 @@ async function updateFetch(url: string, init: RequestInit): Promise<Response> {
 async function fetchVersionText(url: string, init: Parameters<FetchVersion>[1]): ReturnType<FetchVersion> {
   const response = await updateFetch(url, init);
   if (!response.ok) await response.body?.cancel();
-  return { ok: response.ok, text: async () => {
+  return { ok: response.ok, status: response.status, text: async () => {
     const reader = response.body?.getReader();
     if (!reader) throw new Error('Empty update metadata.');
     const chunks: Uint8Array[] = [];

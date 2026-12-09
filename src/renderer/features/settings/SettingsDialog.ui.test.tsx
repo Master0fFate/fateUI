@@ -36,7 +36,6 @@ const settings: AppSettings = {
   themeId: 'catppuccin-mocha',
   interfaceFont: 'noto-sans',
   codeFont: 'jetbrains-mono',
-  imageGeneration: { provider: 'auto', model: null, customProvider: null },
   speech: { enabled: true, modelId: 'canary-flash', language: 'auto', inputDeviceId: null, liveTranscription: true, finalAccuracyPass: false, voiceHotkey: null, voiceHotkeyMode: 'toggle' },
   computerUseElevated: false,
   autonomousGitHubWatches: true,
@@ -398,47 +397,18 @@ describe('SettingsDialog feedback', () => {
     expect(screen.queryByText('Sets the default reasoning effort for new sessions.')).not.toBeInTheDocument();
   });
 
-  it('configures a custom image route only when a compatible driver and model ID are present', async () => {
-    useRuntimeStore.getState().setRuntime({
-      status: 'ready', project: { path: '/project', name: 'project', trusted: true }, sessionId: 's1', sessionFile: null, streaming: false,
-      model: null,
-      models: [
-        { provider: 'mixed-images', id: 'chat', name: 'Chat', api: 'anthropic-messages', reasoning: false, contextWindow: 10_000 },
-        { provider: 'mixed-images', id: 'driver', name: 'Driver', api: 'openai-responses', reasoning: false, contextWindow: 10_000 },
-      ],
-      thinkingLevel: 'medium', messages: [], commands: [], error: null,
-    });
-    installBridge(vi.fn(async (value) => value), {
-      ...settings,
-      imageGeneration: { provider: 'custom', model: null, customProvider: 'mixed-images' },
-    });
-    const user = userEvent.setup();
-    render(<SettingsDialog />);
-
-    await user.click(await screen.findByRole('tab', { name: 'AI settings' }));
-    expect(screen.getByRole('combobox', { name: 'Custom image provider' })).toHaveTextContent('Mixed Images');
-    expect(screen.getByText('Choose an image model ID')).toBeInTheDocument();
-    await user.type(screen.getByRole('textbox', { name: 'Image model ID' }), 'deployed-image');
-    expect(screen.getByText('Ready through Fate UI')).toBeInTheDocument();
-  });
-
-  it('configures a dedicated Gemini image route without exposing credential inputs', async () => {
-    installBridge(vi.fn(async (value) => value), {
-      ...settings,
-      imageGeneration: { provider: 'google', model: 'gemini-3.1-flash-image', customProvider: null },
-    });
+  it('shows automatic image detection and explains an empty default model catalog', async () => {
+    installBridge(vi.fn(async (value) => value));
     const user = userEvent.setup();
     render(<SettingsDialog />);
 
     await user.click(await screen.findByRole('tab', { name: 'AI settings' }));
 
-    expect(screen.getByRole('combobox', { name: 'Image generation provider' })).toHaveTextContent('Google Gemini');
-    expect(screen.getByRole('combobox', { name: 'Image generation model' })).toHaveTextContent('Nano Banana 2');
-    expect(screen.getByText('generativelanguage.googleapis.com/v1beta/interactions')).toBeInTheDocument();
-    expect(screen.getByText(/Fate UI never displays the credential/)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/API key/iu)).not.toBeInTheDocument();
+    expect(screen.getByText('Detected automatically from the active provider.')).toBeInTheDocument();
+    expect(screen.getByText('Fate UI chooses at generation time')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Image generation provider' })).not.toBeInTheDocument();
+    expect(await screen.findByText(/Models could not load here/iu)).toBeInTheDocument();
   });
-
 
   it('checks for updates only on click and reports the installed version', async () => {
     const bridge = installBridge(vi.fn(async (value) => value));

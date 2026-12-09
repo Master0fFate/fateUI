@@ -3,13 +3,13 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { defineTool, getAgentDir, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
-import type { ImageGenerationSettings } from '../../shared/contracts/ipc';
+import type { ImageModel } from '@earendil-works/pi-ai';
 import {
   defaultImageGenerationModel,
-  defaultImageGenerationSettings,
   imageGenerationPreset,
+  isKnownImageModelId,
   isOpenAICompatibleImageApi,
-  type ImageGenerationProviderId,
+  type ImageGenerationRouteId,
 } from '../../shared/imageGeneration';
 import {
   MAX_PROMPT_IMAGE_BYTES,
@@ -31,8 +31,6 @@ type ImageQuality = 'auto' | 'low' | 'medium' | 'high';
 type ImageSize = 'auto' | '1024x1024' | '1536x1024' | '1024x1536';
 type ImageToolContext = Pick<ExtensionContext, 'cwd' | 'model' | 'modelRegistry' | 'sessionManager'>;
 type ImageDriverModel = NonNullable<ImageToolContext['model']>;
-export type ImageGenerationSettingsResolver = () => ImageGenerationSettings;
-
 export interface ImageGenerationRequest {
   prompt: string;
   size: ImageSize;
@@ -377,11 +375,11 @@ export function createOpenAIImageGenerator(fetchImage: typeof fetch = fetch, ima
   return async ({ prompt, size, quality, outputFormat, signal, context }) => {
     const model = context.model;
     if (!model || (model.api !== 'openai-codex-responses' && model.api !== 'openai-responses')) {
-      throw new Error('Image generation requires an active OpenAI Responses or OpenAI Codex model. Select a supported OpenAI model, then retry.');
+      throw new ImagePreEgressError('Image generation requires an active OpenAI Responses or OpenAI Codex model. Select a supported OpenAI model, then retry.');
     }
     const auth = await context.modelRegistry.getApiKeyAndHeaders(model);
-    if (!auth.ok) throw new Error(`OpenAI image generation is unavailable: ${auth.error}`);
-    if (!auth.apiKey) throw new Error('OpenAI image generation requires an authenticated OpenAI account. Sign in, then retry.');
+    if (!auth.ok) throw new ImagePreEgressError(`OpenAI image generation is unavailable: ${auth.error}`);
+    if (!auth.apiKey) throw new ImagePreEgressError('OpenAI image generation requires an authenticated OpenAI account. Sign in, then retry.');
 
     const codex = model.api === 'openai-codex-responses';
     const headers = new Headers();
@@ -449,41 +447,88 @@ export function createOpenAIImageGenerator(fetchImage: typeof fetch = fetch, ima
 }
 
 interface ResolvedImageProvider {
-  source: Exclude<ImageGenerationProviderId, 'auto'>;
+  source: ImageGenerationRouteId | 'custom' | 'sdk';
   providerId: string;
   imageModel: string;
-  driver: ImageDriverModel;
+  driver?: ImageDriverModel | undefined;
+  sdkModel?: ImageModel<string> | undefined;
 }
 
-function resolveImageProvider(settings: ImageGenerationSettings, context: ImageToolContext): ResolvedImageProvider {
-  const available = context.modelRegistry.getAvailable();
-  let source = settings.provider;
-  if (source === 'auto') {
-    source = (['openai-codex', 'openai', 'google', 'openrouter'] as const)
-      .find((candidate) => available.some((model) => model.provider === candidate))
-      ?? 'openai-codex';
+const imageRoutePriority = ['openai-codex', 'openai', 'google', 'openrouter'] as const;
+
+class ImagePreEgressError extends Error {}
+
+async function sdkImageModels(context: ImageToolContext, providerId?: string): Promise<readonly ImageModel<string>[]> {
+  const registry = context.modelRegistry as unknown as {
+    getAvailableOfType?: (type: 'image', provider?: string) => Promise<readonly ImageModel<string>[]>;
+    generateImages?: unknown;
+  };
+  if (typeof registry.getAvailableOfType !== 'function' || typeof registry.generateImages !== 'function') return [];
+  try {
+    const models = await registry.getAvailableOfType('image', providerId);
+    return Array.isArray(models) ? models : [];
+  } catch {
+    return [];
   }
-  const preset = imageGenerationPreset(source);
-  const providerId = source === 'custom' ? settings.customProvider : preset?.providerId;
-  if (!providerId) throw new Error('Choose a Pi provider for custom image generation in Settings → AI settings.');
+}
+
+function presetSelection(source: ImageGenerationRouteId, context: ImageToolContext, available: ImageDriverModel[]): ResolvedImageProvider | undefined {
+  const driver = context.model?.provider === source ? context.model : available.find((model) => model.provider === source);
+  if (source === 'openai-codex' && driver && driver.api !== 'openai-codex-responses' && driver.api !== 'openai-responses') return undefined;
+  const imageModel = defaultImageGenerationModel(source);
+  return driver && imageModel ? { source, providerId: source, imageModel, driver } : undefined;
+}
+
+function customSelection(providerId: string, context: ImageToolContext, available: ImageDriverModel[]): ResolvedImageProvider | undefined {
   const providerModels = available.filter((model) => model.provider === providerId);
-  if (source === 'custom' && providerModels.length > 0 && !providerModels.some((model) => isOpenAICompatibleImageApi(model.api))) {
-    throw new Error(`Provider ${providerId} is not configured with an OpenAI-compatible API. Use openai-completions or openai-responses in ~/.pi/fateGUI/models.json.`);
+  const imageModel = providerModels.find((model) => isKnownImageModelId(model.id))?.id;
+  if (!imageModel) return undefined;
+  const driver = (context.model?.provider === providerId && isOpenAICompatibleImageApi(context.model.api) ? context.model : undefined)
+    ?? providerModels.find((model) => isOpenAICompatibleImageApi(model.api));
+  if (!driver) return undefined;
+  const hasBaseUrl = Boolean(driver.baseUrl?.trim() || context.modelRegistry.getProvider(providerId)?.baseUrl?.trim());
+  return hasBaseUrl ? { source: 'custom', providerId, imageModel, driver } : undefined;
+}
+
+async function resolveImageCandidates(context: ImageToolContext): Promise<ResolvedImageProvider[]> {
+  const available = context.modelRegistry.getAvailable();
+  const currentProvider = context.model?.provider;
+  const candidates: ResolvedImageProvider[] = [];
+  const add = (selection: ResolvedImageProvider | undefined) => {
+    if (selection && !candidates.some((candidate) => candidate.source === selection.source && candidate.providerId === selection.providerId && candidate.imageModel === selection.imageModel)) candidates.push(selection);
+  };
+  if (currentProvider) {
+    const sdkModel = (await sdkImageModels(context, currentProvider))[0];
+    if (sdkModel) add({ source: 'sdk', providerId: currentProvider, imageModel: sdkModel.id, driver: context.model, sdkModel });
+    const preset = imageGenerationPreset(currentProvider);
+    if (preset) add(presetSelection(preset.id, context, available));
+    else add(customSelection(currentProvider, context, available));
   }
-  const compatibleDriver = (model: ImageDriverModel) => source !== 'custom' || isOpenAICompatibleImageApi(model.api);
-  const driver = (context.model?.provider === providerId && compatibleDriver(context.model) ? context.model : undefined)
-    ?? providerModels.find(compatibleDriver);
-  if (!driver) {
-    throw new Error(`Image generation needs an authenticated ${providerId} provider. Use Fate UI /login or configure it in ~/.pi/fateGUI/models.json, then retry.`);
+  const anySdk = (await sdkImageModels(context))[0];
+  if (anySdk) add({ source: 'sdk', providerId: anySdk.provider, imageModel: anySdk.id, sdkModel: anySdk });
+  for (const source of imageRoutePriority) add(presetSelection(source, context, available));
+  for (const providerId of new Set(available.map((model) => model.provider))) add(customSelection(providerId, context, available));
+  const usable: ResolvedImageProvider[] = [];
+  let firstAuthError: string | undefined;
+  for (const candidate of candidates) {
+    if (candidate.source === 'sdk' || !candidate.driver) { usable.push(candidate); continue; }
+    const auth = await context.modelRegistry.getApiKeyAndHeaders(candidate.driver).catch(() => null);
+    if (!auth?.ok) {
+      firstAuthError ??= `${candidate.providerId} image generation is unavailable: ${auth && !auth.ok ? auth.error : 'credential resolution failed'}`;
+      continue;
+    }
+    if (!auth.apiKey && candidate.source !== 'custom') {
+      firstAuthError ??= `${candidate.providerId} image generation is not authenticated. Use Fate UI /login, then retry.`;
+      continue;
+    }
+    usable.push(candidate);
   }
-  const requestedModel = settings.provider === source ? settings.model : null;
-  const imageModel = source === 'custom'
-    ? requestedModel
-    : preset?.models.some((model) => model.id === requestedModel)
-      ? requestedModel
-      : defaultImageGenerationModel(source);
-  if (!imageModel) throw new Error('Choose an image model in Settings → AI settings, then retry.');
-  return { source, providerId, imageModel, driver };
+  if (!usable.length) {
+    if (firstAuthError) throw new Error(firstAuthError);
+    const active = currentProvider ? `the active provider "${currentProvider}"` : 'no active model';
+    throw new Error(`Image generation is not available: ${active} has no image model and no other configured provider can generate images. Sign in to OpenRouter, OpenAI, or Google, or add an image model (such as gpt-image-1) to an OpenAI-compatible provider in ~/.pi/fateGUI/models.json.`);
+  }
+  return usable;
 }
 
 function imageBaseUrl(selection: ResolvedImageProvider, context: ImageToolContext): string {
@@ -497,7 +542,7 @@ function imageBaseUrl(selection: ResolvedImageProvider, context: ImageToolContex
         : selection.source === 'openrouter'
           ? 'https://openrouter.ai/api/v1'
           : undefined;
-  const value = selection.driver.baseUrl?.trim() || providerBaseUrl?.trim() || fallback;
+  const value = selection.driver?.baseUrl?.trim() || providerBaseUrl?.trim() || fallback;
   if (!value) throw new Error(`Provider ${selection.providerId} does not define a base URL.`);
   return secureImageBaseUrl(value);
 }
@@ -508,10 +553,11 @@ function endpointUrl(baseUrl: string, suffix: string): string {
 }
 
 async function resolvedProviderHeaders(selection: ResolvedImageProvider, context: ImageToolContext): Promise<{ headers: Headers; apiKey?: string }> {
+  if (!selection.driver) throw new ImagePreEgressError(`${selection.providerId} image generation is unavailable.`);
   const auth = await context.modelRegistry.getApiKeyAndHeaders(selection.driver);
-  if (!auth.ok) throw new Error(`${selection.providerId} image generation is unavailable: ${auth.error}`);
+  if (!auth.ok) throw new ImagePreEgressError(`${selection.providerId} image generation is unavailable: ${auth.error}`);
   if (!auth.apiKey && selection.source !== 'custom') {
-    throw new Error(`${selection.providerId} image generation is not authenticated. Use Fate UI /login, then retry.`);
+    throw new ImagePreEgressError(`${selection.providerId} image generation is not authenticated. Use Fate UI /login, then retry.`);
   }
   const headers = new Headers();
   applyHeaders(headers, selection.driver.headers);
@@ -650,20 +696,60 @@ function googleImageSize(quality: ImageQuality, maxResolution: '1K' | '2K' | '4K
 }
 
 export function createConfiguredImageGenerator(
-  getSettings: ImageGenerationSettingsResolver = () => defaultImageGenerationSettings,
   fetchImage: typeof fetch = fetch,
 ): RasterImageGenerator {
   return async (request) => {
-    const settings = getSettings();
-    const selection = resolveImageProvider(settings, request.context);
+    const candidates = await resolveImageCandidates(request.context);
+    let lastPreEgress: Error | undefined;
+    for (const selection of candidates) {
+      try {
+        return await attemptImageCandidate(request, selection, fetchImage);
+      } catch (error) {
+        if (error instanceof ImagePreEgressError) { lastPreEgress = error; continue; }
+        throw error;
+      }
+    }
+    throw lastPreEgress ?? new Error('Image generation is not available from any configured provider.');
+  };
+}
+
+async function attemptImageCandidate(request: ImageGenerationRequest, selection: ResolvedImageProvider, fetchImage: typeof fetch): Promise<GeneratedRasterImage> {
+    if (selection.sdkModel) {
+      const registry = request.context.modelRegistry as unknown as {
+        generateImages?: (model: ImageModel<string>, context: { input: { type: 'text'; text: string }[] }, options?: Record<string, unknown>) => Promise<{ stopReason: string; errorMessage?: string; output: { type: string; data?: string; mimeType?: string }[]; responseId?: string }>;
+      };
+      if (typeof registry.generateImages !== 'function') throw new Error(`${selection.providerId} image generation is unavailable in this runtime.`);
+      return withProviderTimeout(request, selection.providerId, async (signal) => {
+        const result = await registry.generateImages!(selection.sdkModel!, { input: [{ type: 'text', text: request.prompt }] }, { signal, timeoutMs: IMAGE_GENERATION_TIMEOUT_MS, fetch: fetchImage });
+        if (result.stopReason !== 'stop') throw new Error(result.errorMessage || `${selection.providerId} image generation failed.`);
+        const image = result.output.find((item) => item.type === 'image' && typeof item.data === 'string');
+        if (!image?.data) throw new Error(`${selection.providerId} completed without returning an image.`);
+        return {
+          data: image.data,
+          mimeType: rasterMimeFromBase64(image.data, image.mimeType, request.outputFormat),
+          provider: selection.providerId,
+          model: selection.imageModel,
+          imageModel: selection.imageModel,
+          ...(result.responseId ? { requestId: result.responseId } : {}),
+        };
+      });
+    }
+    if (!selection.driver) throw new Error(`${selection.providerId} image generation is unavailable.`);
     if (selection.source === 'openai-codex') {
       return createOpenAIImageGenerator(fetchImage, selection.imageModel)({
         ...request,
         context: { ...request.context, model: selection.driver },
       });
     }
-    const { headers, apiKey } = await resolvedProviderHeaders(selection, request.context);
-    const baseUrl = imageBaseUrl(selection, request.context);
+    let headers: Headers;
+    let apiKey: string | undefined;
+    let baseUrl: string;
+    try {
+      ({ headers, apiKey } = await resolvedProviderHeaders(selection, request.context));
+      baseUrl = imageBaseUrl(selection, request.context);
+    } catch (error) {
+      throw error instanceof ImagePreEgressError ? error : new ImagePreEgressError(error instanceof Error ? error.message : String(error));
+    }
     if (selection.source === 'google') {
       if (apiKey && !headers.has('x-goog-api-key')) headers.set('x-goog-api-key', apiKey);
       const presetModel = imageGenerationPreset('google')?.models.find((model) => model.id === selection.imageModel);
@@ -756,7 +842,6 @@ export function createConfiguredImageGenerator(
         ...(response.headers.get('x-request-id') ? { requestId: response.headers.get('x-request-id')! } : {}),
       };
     });
-  };
 }
 
 export function createGenerateImageTool(
@@ -766,7 +851,7 @@ export function createGenerateImageTool(
   return defineTool({
     name: 'generate_image',
     label: 'Generate image',
-    description: 'Generate a real raster image with the image provider configured in Fate UI and return it directly in chat. Uses Pi-managed authentication and produces PNG, JPEG, or WebP—not SVG or code.',
+    description: 'Generate a real raster image with the active provider (or another configured provider that can generate images) and return it directly in chat. Uses Pi-managed authentication and produces PNG, JPEG, or WebP—not SVG or code.',
     promptSnippet: 'Generate a real PNG, JPEG, or WebP image with the configured Pi-authenticated image provider',
     promptGuidelines: [
       'When the user directly asks for an image, call generate_image immediately instead of searching skills, websites, browsers, or MCP tools.',

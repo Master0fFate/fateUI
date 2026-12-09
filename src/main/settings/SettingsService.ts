@@ -42,7 +42,6 @@ const defaults: AppSettings = {
   themeId: 'catppuccin-mocha',
   interfaceFont: 'noto-sans',
   codeFont: 'jetbrains-mono',
-  imageGeneration: { provider: 'auto', model: null, customProvider: null },
   speech: defaultSpeechSettings,
   computerUseElevated: false,
 };

@@ -17,7 +17,7 @@ import { permissionRank } from '../../core/security/PermissionPolicy';
 import { BASH_TIMEOUT_GUIDELINE, BASH_TIMEOUT_HINT, createBoundedBashOperations, DEFAULT_BASH_TIMEOUT_SECONDS } from './BoundedBashOperations';
 import { rasterImageMimeType } from '../files/FilesystemService';
 import { PiDesktopError } from './errors';
-import { createConfiguredImageGenerator, createGenerateImageTool, createGeneratedImageStore, type ImageGenerationSettingsResolver } from './PiImageTool';
+import { createConfiguredImageGenerator, createGenerateImageTool, createGeneratedImageStore } from './PiImageTool';
 import { createPdfTools, MAX_PDF_BYTES } from './PiPdfTools';
 import { passiveGitStatusArgs, readGitStatus } from './goalmaxxing/GoalMaxProgressEngine';
 import { captureMarkdownRead, withMarkdownReadback } from './goalmaxxing/GoalMaxArtifactRead';
@@ -455,7 +455,6 @@ export function createSecureWriteFile(deps: SecureWriteDeps): (filePath: string,
 
 export interface ProjectConfinedToolsOptions {
   searchTools?: boolean;
-  getImageGenerationSettings?: ImageGenerationSettingsResolver;
   imageAgentDir?: string;
   /** When provided, successful controlled write/edit operations are attested. */
   attestations?: AttestationSink;
@@ -615,7 +614,7 @@ export async function createProjectConfinedTools(
     withMarkdownReadback(createReadToolDefinition(canonicalCwd, { operations: readOperations })),
     createWriteToolDefinition(canonicalCwd, { operations: writeOperations }),
     createEditToolDefinition(canonicalCwd, { operations: { ...readOperations, writeFile: (filePath: string, content: string) => secureWriteFile(filePath, content, 'edit') } }),
-    createGenerateImageTool(createConfiguredImageGenerator(options.getImageGenerationSettings, guardedImageFetch), options.imageAgentDir ? createGeneratedImageStore(options.imageAgentDir) : undefined),
+    createGenerateImageTool(createConfiguredImageGenerator(guardedImageFetch), options.imageAgentDir ? createGeneratedImageStore(options.imageAgentDir) : undefined),
     ...createPdfTools({
       read: async (filePath) => (await withReadable(filePath, true, undefined, MAX_PDF_BYTES))!,
       sameFile: async (source, output) => {

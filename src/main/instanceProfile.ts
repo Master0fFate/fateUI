@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { hasNewInstanceFlag } from './launchProject';
 
@@ -60,8 +61,16 @@ export function acquireInstanceProfile(
   mode: InstanceAcquisitionMode = 'single',
   ensureDirectory: (directory: string) => void = (directory) => mkdirSync(directory, { recursive: true }),
   launchProjectPath: string | null = null,
+  userDataOverride?: string,
 ): InstanceProfile {
-  const primaryUserDataPath = path.resolve(electronApp.getPath('userData'));
+  if (userDataOverride) electronApp.setPath('userData', path.resolve(userDataOverride));
+  let primaryUserDataPath: string;
+  try {
+    primaryUserDataPath = path.resolve(electronApp.getPath('userData'));
+  } catch {
+    primaryUserDataPath = path.join(tmpdir(), 'fate-ui', 'profile');
+    electronApp.setPath('userData', primaryUserDataPath);
+  }
   if (mode === 'single') {
     electronApp.setPath('userData', primaryUserDataPath);
     ensureDirectory(primaryUserDataPath);

@@ -109,7 +109,7 @@ describe('large saved-session cold-to-live resume', () => {
     const adapter: PiSdkAdapter = {
       supportsDirectSessionRuntime: true,
       createModelRuntime: async () => modelRuntime,
-      createRuntime: async (cwd, runtime, _trusted, _tools, _images, _attestation, savedPath): Promise<AgentSessionRuntime> => {
+      createRuntime: async (cwd, runtime, _trusted, _tools, _attestation, savedPath): Promise<AgentSessionRuntime> => {
         if (savedPath) managerOpens.push(savedPath);
         const sessionManager = savedPath ? SessionManager.open(savedPath, undefined, cwd) : SessionManager.inMemory(cwd);
         const settingsManager = SettingsManager.create(cwd, path.join(home, 'agent'), { projectTrusted: true });

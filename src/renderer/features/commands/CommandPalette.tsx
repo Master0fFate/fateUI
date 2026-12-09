@@ -1,6 +1,6 @@
 import { getFateApi, getFateApiOptional, getDesktopApi, getDesktopApiOptional } from '../../platform/api';
 import * as Dialog from '@radix-ui/react-dialog';
-import { toggleWorkspaceInspector, useDesktopHomeStore, useDesktopHomeView } from '../../platform/desktopHome';
+import { homeSeedFromRuntime, toggleWorkspaceInspector, useDesktopHomeStore, useDesktopHomeView } from '../../platform/desktopHome';
 import {
   Bot,
   Brain,
@@ -117,7 +117,7 @@ export function CommandPalette() {
     const base: Command[] = [
       { id: 'open-project', label: 'Open project', hint: 'Ctrl/⌘ O', icon: FolderOpen, run: () => { if (Boolean(getFateApiOptional())) invoke('Open project', () => getDesktopApi().selectProject(), true); } },
       { id: 'new-session', label: home ? 'New chat' : 'New session', hint: 'Ctrl/⌘ N', icon: Bot, disabled: Boolean(newSessionReason), ...(newSessionReason ? { disabledReason: newSessionReason } : {}), run: () => {
-        if (home) home.getState().openHome();
+        if (home) home.getState().openHomeForNewChat(homeSeedFromRuntime(useRuntimeStore.getState().runtime));
         else if (getFateApiOptional()) invoke('New session', () => getFateApi().newSession(), true);
       } },
       { id: 'resources', label: 'Open resources', icon: Library, run: () => { actions.setSidebarCollapsed(false); actions.setSidebarTab('resources'); } },

@@ -24,7 +24,6 @@ import { INTELLIGENT_UI_PROMPT } from '../../shared/intelligentUiPrompt';
 import { assertSessionFitsInMemory } from './multi-agent/TeamCheckpoints';
 import { createProjectConfinedTools, requiredPermissionForTool, type ProjectToolAccess } from './PiToolPolicy';
 import { effectivePermission, permissionRank } from '../../core/security/PermissionPolicy';
-import type { ImageGenerationSettingsResolver } from './PiImageTool';
 import { filterSkillsForChild, type SelectedSubagentSkill } from './SubagentSkills';
 import type { ChildToolName, ParentModel } from './SubagentProtocol';
 import type { AttestationSink } from './provenance/attestationRecord';
@@ -63,7 +62,6 @@ export interface ChildSessionInput {
   sessionFile?: string;
   collaborationTools?: ToolDefinition[];
   teamIdentity?: { path: string; parentPath: string; depth: number; maxDepth: number; teamId?: string; nodeId?: string };
-  getImageGenerationSettings?: ImageGenerationSettingsResolver;
   /** Legacy subagent identity, when truthfully known at child construction. */
   runId?: string;
   parentToolCallId?: string;
@@ -230,7 +228,7 @@ export async function createSdkChildSession(input: ChildSessionInput): Promise<A
       getExamplesPath(),
       ...services.resourceLoader.getSkills().skills.map((skill) => skill.baseDir),
     ],
-    { searchTools: true, ...(input.agentDir ? { imageAgentDir: input.agentDir } : {}), ...(input.attestationSink ? { attestations: input.attestationSink } : {}), ...(input.getImageGenerationSettings ? { getImageGenerationSettings: input.getImageGenerationSettings } : {}) },
+    { searchTools: true, ...(input.agentDir ? { imageAgentDir: input.agentDir } : {}), ...(input.attestationSink ? { attestations: input.attestationSink } : {}) },
   );
   const bash = confinedTools.find((tool) => tool.name === 'bash');
   if (bash && input.captureReadOnlyBash) {

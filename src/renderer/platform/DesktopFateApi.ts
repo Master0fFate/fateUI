@@ -81,6 +81,7 @@ export function selectDesktopMethods(bridge: DesktopOnlyApi): DesktopOnlyApi {
     importPiMigration: bridge.importPiMigration,
     ...(bridge.getHomeChatOptions ? { getHomeChatOptions: bridge.getHomeChatOptions } : {}),
     ...(bridge.inspectHomeFolder ? { inspectHomeFolder: bridge.inspectHomeFolder } : {}),
+    ...(bridge.selectHomeBranch ? { selectHomeBranch: bridge.selectHomeBranch } : {}),
     ...(bridge.startHomeChat ? { startHomeChat: bridge.startHomeChat } : {}),
     importSession: bridge.importSession,
     importSkinPack: bridge.importSkinPack,

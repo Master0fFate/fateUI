@@ -127,9 +127,7 @@ import type { NativeWorkflowSchedulerFactory } from './durable/NativeWorkflowSch
 import { RecoveredExecutionPolicy } from './RecoveredExecutionPolicy';
 import { AgentWorkflowCoordinator } from './AgentWorkflowCoordinator';
 import { createSdkChildSession, installToolExecutionAdmission, finalAssistant, type SubagentChildSessionFactory } from './SubagentSessionFactory';
-import type { ImageGenerationSettingsResolver } from './PiImageTool';
 import { createWebTools } from './web/WebTools';
-import { defaultImageGenerationSettings } from '../../shared/imageGeneration';
 import { AgentTeamCoordinator } from './multi-agent/AgentTeamCoordinator';
 import { agentTeamStorageRoots, reconcileAgentTeamHistory } from './multi-agent/AgentTeamHistory';
 import { AgentWorkspaceGitService } from '../git/AgentWorkspaceGitService';
@@ -191,7 +189,7 @@ export interface PiSdkAdapter {
   supportsDirectSessionRuntime?: boolean;
   createModelRuntime: () => Promise<ModelRuntime>;
   createHomeCatalogRuntime?: (signal: AbortSignal) => Promise<ModelRuntime>;
-  createRuntime: (cwd: string, modelRuntime: ModelRuntime, projectTrusted?: boolean, customTools?: ToolDefinition[], getImageGenerationSettings?: ImageGenerationSettingsResolver, attestationSink?: AttestationSink, sessionPath?: string, initialModel?: { model: Model<Api>; thinkingLevel: ThinkingLevel }, assertHomeStartup?: () => void) => Promise<AgentSessionRuntime>;
+  createRuntime: (cwd: string, modelRuntime: ModelRuntime, projectTrusted?: boolean, customTools?: ToolDefinition[], attestationSink?: AttestationSink, sessionPath?: string, initialModel?: { model: Model<Api>; thinkingLevel: ThinkingLevel }, assertHomeStartup?: () => void) => Promise<AgentSessionRuntime>;
 }
 
 /** Optional shared model-runtime provider used by the multi-project owner. */
@@ -799,7 +797,7 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
   supportsDirectSessionRuntime: true,
   createModelRuntime: () => createDefaultModelRuntime(paths),
   createHomeCatalogRuntime: (signal) => createHomeCatalogRuntime(paths?.dataRoot, signal),
-  async createRuntime(cwd, modelRuntime, projectTrusted, customTools = [], getImageGenerationSettings, attestationSink, sessionPath, initialModel, assertHomeStartup) {
+  async createRuntime(cwd, modelRuntime, projectTrusted, customTools = [], attestationSink, sessionPath, initialModel, assertHomeStartup) {
     const agentDir = paths?.piAgentDir ?? getAgentDir();
     const factory: CreateAgentSessionRuntimeFactory = async ({ cwd: effectiveCwd, sessionManager, sessionStartEvent }) => {
       const assertStartup = assertHomeStartup;
@@ -874,7 +872,7 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
           getExamplesPath(),
           ...services.resourceLoader.getSkills().skills.map((skill) => skill.baseDir),
         ],
-        { searchTools: true, ...(getImageGenerationSettings ? { getImageGenerationSettings } : {}), ...(paths ? { imageAgentDir: paths.piAgentDir } : {}), ...(attestationSink ? { attestations: attestationSink } : {}) },
+        { searchTools: true, ...(paths ? { imageAgentDir: paths.piAgentDir } : {}), ...(attestationSink ? { attestations: attestationSink } : {}) },
       );
       const googleAllowed = Boolean(preset?.google);
       const ownedTools = customTools.filter((tool) => (googleAllowed || !GOOGLE_TOOL_NAMES.has(tool.name))
@@ -1796,7 +1794,6 @@ export class PiRuntimeService {
     private readonly sessionRepository = new PiSessionRepository(),
     private readonly sessionPermissions: SessionPermissionPersistence = new InMemorySessionPermissionStore(),
     private readonly sessionTitleGenerator: SessionTitleGenerator = new PiSessionTitleGenerator(),
-    private readonly getImageGenerationSettings: ImageGenerationSettingsResolver = () => defaultImageGenerationSettings,
     goalPersistence: GoalMaxPersistence = new InMemoryGoalMaxRepository(),
     private readonly browserIntegration: PiBrowserRuntimeIntegration | null = null,
     private readonly modelRuntimeProvider: ModelRuntimeProvider | null = null,
@@ -1868,7 +1865,6 @@ export class PiRuntimeService {
           input.assertExecutionAdmission?.();
         },
         ...(this.paths ? { agentDir: this.paths.piAgentDir, serverProfile: this.paths.profileKind === 'server' } : {}),
-        getImageGenerationSettings: this.getImageGenerationSettings,
         extensionFactories: fate.extensions,
         ...(sink && handle ? { attestationSink: sink, attestationSessionHandle: handle } : {}),
       });
@@ -2433,7 +2429,7 @@ export class PiRuntimeService {
       const attestationHandle = this.recordAttestation ? { slot: null as RuntimeSlot | null } : undefined;
       const rootSink = attestationHandle ? this.rootAttestationSinkFor(attestationHandle) : undefined;
       assertHomeStartup?.();
-      const opening = [project.path, modelRuntime, project.trusted, this.orchestrationTools(modelRuntime), this.getImageGenerationSettings] as const;
+      const opening = [project.path, modelRuntime, project.trusted, this.orchestrationTools(modelRuntime)] as const;
       const runtime = assertHomeStartup
         ? await this.adapter.createRuntime(...opening, rootSink, undefined, undefined, assertHomeStartup)
         : await this.adapter.createRuntime(...opening, ...(rootSink ? [rootSink] : []));
@@ -7091,7 +7087,7 @@ export class PiRuntimeService {
     }
     const attestationHandle = this.recordAttestation ? { slot: null as RuntimeSlot | null } : undefined;
     const rootSink = attestationHandle ? this.rootAttestationSinkFor(attestationHandle) : undefined;
-    const opening = [project.path, modelRuntime, project.trusted, this.orchestrationTools(modelRuntime), this.getImageGenerationSettings,
+    const opening = [project.path, modelRuntime, project.trusted, this.orchestrationTools(modelRuntime),
       rootSink, sessionPath && this.adapter.supportsDirectSessionRuntime ? sessionPath : undefined] as const;
     const runtime = assertHomeStartup ? await this.adapter.createRuntime(...opening, initialModel, assertHomeStartup)
       : initialModel ? await this.adapter.createRuntime(...opening, initialModel) : await this.adapter.createRuntime(...opening);

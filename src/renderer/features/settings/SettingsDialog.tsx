@@ -1,5 +1,5 @@
 import { useComputerUseSwitch } from '../computerUseSwitch';
-import { getFateApiOptional, getDesktopApi, getDesktopApiOptional, hasCapability } from '../../platform/api';
+import { getDesktopConnectionState, getFateApiOptional, getDesktopApi, getDesktopApiOptional, hasCapability } from '../../platform/api';
 import { unavailableExplanation } from '../../platform/capabilityPolicy';
 import { permissionOptions } from '../../lib/permissionLabels';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -49,13 +49,6 @@ import { UsageSettings } from './UsageSettings';
 import { HostSettings } from '../connections/HostSettings';
 import { useExecutionHost } from '../../platform/executionHost';
 import type { ThemeDefinition } from '../../../shared/themes';
-import {
-  defaultImageGenerationModel,
-  imageGenerationPreset,
-  imageGenerationProviderPresets,
-  isOpenAICompatibleImageApi,
-  type ImageGenerationProviderId,
-} from '../../../shared/imageGeneration';
 import { applyVisualSettings } from '../../appearance';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { BackgroundSettings } from '../../background/BackgroundSettings';
@@ -79,7 +72,6 @@ const fallback: AppSettings = {
   appearance: 'dark', defaultModel: null, disabledModels: [], thinkingLevel: 'medium', defaultSessionPermission: 'full-access', agentTeamMode: 'v2', agentWorkspace: defaultAgentWorkspacePolicy, confirmRiskyCommands: true, piCodemode: false, dailyBudgetUsd: null,
   terminalShell: null, reduceMotion: false, performanceMode: false, holyShitMode: false, musicPlayerEnabled: false, sendMessageWithModifier: false, compactMode: false, compactSessions: false, advancedPromptImprovement: false, crashTelemetryEnabled: false, betaUpdates: false, webSearchEnabled: true, skinId: 'default', themeId: 'midnight',
   interfaceFont: 'noto-sans', codeFont: 'jetbrains-mono',
-  imageGeneration: { provider: 'auto', model: null, customProvider: null },
   speech: defaultSpeechSettings,
   memoryLearning: defaultMemoryLearning,
   computerUseElevated: false,
@@ -195,10 +187,9 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   );
   const [addProviderOpen, setAddProviderOpen] = useState(false);
   const [modelsProviderId, setModelsProviderId] = useState<string | null>(null);
-  const imageCompatibleProviderGroups = useMemo(
-    () => providerGroups.filter((group) => group.models.some((model) => isOpenAICompatibleImageApi(model.api))),
-    [providerGroups],
-  );
+  const [catalogRetry, setCatalogRetry] = useState(0);
+  const [catalogModels, setCatalogModels] = useState<ModelInfo[]>([]);
+  const [catalogState, setCatalogState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const executionHost = useExecutionHost();
   const sectionRequest = useUiStore((state) => state.settingsSectionRequest);
   const [selectedSection, setActiveSection] = useState<SettingsSection>(() => useUiStore.getState().settingsSectionRequest ?? 'general');
@@ -577,18 +568,41 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
     setOpen(nextOpen);
   };
 
+  useEffect(() => {
+    if (!open || activeSection !== 'ai' || models.length > 0) return;
+    const desktop = getDesktopApiOptional();
+    const connection = getDesktopConnectionState();
+    if (!desktop?.getHomeChatOptions || connection?.kind !== 'local') {
+      setCatalogState('error');
+      return;
+    }
+    let active = true;
+    setCatalogState('loading');
+    setCatalogModels([]);
+    void desktop.getHomeChatOptions({ generation: connection.generation })
+      .then((options) => {
+        if (!active) return;
+        setCatalogModels(options.models.map((model): ModelInfo => ({ provider: model.provider, id: model.id, name: model.name, reasoning: model.reasoning, contextWindow: 0 })));
+        setCatalogState('ready');
+        if (options.models[0]) setSelectedProvider((current) => current || options.models[0]!.provider);
+      })
+      .catch(() => { if (active) { setCatalogModels([]); setCatalogState('error'); } });
+    return () => { active = false; };
+  }, [open, activeSection, models.length, catalogRetry]);
+
   const chooseSection = (section: SettingsSection) => {
     setActiveSection(section);
     if (settingsScroll.current) settingsScroll.current.scrollTop = 0;
   };
 
   const disabledModels = settings.disabledModels ?? [];
-  const pickerGroups = groupModelsByProvider(visibleModels(models, disabledModels)).map((group) => {
+  const pickerModels = models.length ? models : catalogModels;
+  const pickerGroups = groupModelsByProvider(visibleModels(pickerModels, disabledModels)).map((group) => {
     const managed = managedById.get(group.provider);
     return managed ? { ...group, title: managed.name } : group;
   });
   const selectedGroup = pickerGroups.find((group) => group.provider === selectedProvider);
-  const selectedModel = visibleModels(models, disabledModels).find((model) => modelIdentity(model.provider, model.id) === settings.defaultModel);
+  const selectedModel = visibleModels(pickerModels, disabledModels).find((model) => modelIdentity(model.provider, model.id) === settings.defaultModel);
   const modelsProvider = modelsProviderId
     ? providerGroups.find((group) => group.provider === modelsProviderId)
       ?? (managedById.get(modelsProviderId) ? { provider: modelsProviderId, title: managedById.get(modelsProviderId)!.name, models: [] as ModelInfo[] } : null)
@@ -611,31 +625,6 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
     void getDesktopApi().removeModelsDevProvider(providerId)
       .then((result) => setToast({ kind: 'success', title: `${result.providerName} removed`, message: 'The provider and its models were removed from Fate UI provider storage.' }))
       .catch((error: unknown) => setToast({ kind: 'error', title: 'Provider not removed', message: ipcErrorMessage(error, 'The provider could not be removed. Try again.') }));
-  };
-
-  const imageSettings = settings.imageGeneration;
-  const imagePreset = imageGenerationPreset(imageSettings.provider);
-  const imageProviderId = imageSettings.provider === 'custom' ? imageSettings.customProvider : imagePreset?.providerId ?? null;
-  const selectedCustomImageProvider = imageCompatibleProviderGroups.find((group) => group.provider === imageSettings.customProvider);
-  const unavailableCustomImageProvider = imageSettings.provider === 'custom' && imageSettings.customProvider && !selectedCustomImageProvider
-    ? { value: imageSettings.customProvider, label: formatProviderName(imageSettings.customProvider), detail: 'Unavailable or not OpenAI-compatible' }
-    : null;
-  const customImageModelReady = Boolean(imageSettings.model?.trim());
-  const imageProviderReady = imageSettings.provider === 'auto'
-    ? imageGenerationProviderPresets.some((preset) => models.some((model) => model.provider === preset.providerId))
-    : imageSettings.provider === 'custom'
-      ? Boolean(selectedCustomImageProvider && customImageModelReady)
-      : Boolean(imageProviderId && models.some((model) => model.provider === imageProviderId));
-  const chooseImageProvider = (provider: string) => {
-    const nextProvider = provider as ImageGenerationProviderId;
-    setSettings({
-      ...settings,
-      imageGeneration: {
-        provider: nextProvider,
-        model: defaultImageGenerationModel(nextProvider),
-        customProvider: nextProvider === 'custom' ? imageSettings.customProvider : null,
-      },
-    });
   };
 
   const refreshSpeech = async () => {
@@ -829,7 +818,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                       <div className="settings-select-field"><span>Provider</span><SelectControl compact={appearance.compactMode} label="Default provider" value={selectedProvider} options={[{ value: '', label: 'Automatic · Pi default' }, ...pickerGroups.map((group) => ({ value: group.provider, label: group.title, detail: `${group.models.length} ${group.models.length === 1 ? 'model' : 'models'}` }))]} onValueChange={chooseProvider} /></div>
                       <div className="settings-select-field"><span>Model</span><SelectControl compact={appearance.compactMode} label="Default model" value={settings.defaultModel ?? ''} disabled={!selectedGroup} options={[{ value: '', label: 'Select a model' }, ...(selectedGroup?.models.map((model) => ({ value: modelIdentity(model.provider, model.id), label: model.name, ...(model.name === model.id ? {} : { detail: model.id }) })) ?? [])]} onValueChange={(value) => setSettings({ ...settings, defaultModel: value || null })} /></div>
                     </div>
-                    <div className="settings-model-meta">{selectedModel ? <><span>{selectedModel.reasoning ? 'Reasoning' : 'Standard'}</span><span>{Math.round(selectedModel.contextWindow / 1000)}k context</span>{selectedModel.supportsImages && <span>Images</span>}</> : <span>Pi chooses the active provider and model.</span>}</div>
+                    <div className="settings-model-meta">{selectedModel ? <><span>{selectedModel.reasoning ? 'Reasoning' : 'Standard'}</span>{selectedModel.contextWindow > 0 && <span>{Math.round(selectedModel.contextWindow / 1000)}k context</span>}{selectedModel.supportsImages && <span>Images</span>}</> : catalogState === 'loading' ? <span>Loading models…</span> : catalogState === 'error' ? <><span>Models could not load here. Open a folder on this PC first so its catalog loads, then reopen this picker.</span><button type="button" className="settings-inline-action" onClick={() => setCatalogRetry((value) => value + 1)}>Retry</button></> : catalogState === 'ready' && pickerModels.length === 0 ? <span>No models available yet. Open a folder to load its model catalog, or sign in to a provider with /login, then reopen this picker.</span> : <span>Pi chooses the active provider and model.</span>}</div>
                   </div>
                   <div className="settings-providers">
                     <div className="settings-providers-head">
@@ -916,28 +905,12 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                     </div>
                   </section>
 
-                  <div className="settings-title settings-title--spaced"><div><h3>Image generation</h3><p>Independent from the chat model.</p></div></div>
+                  <div className="settings-title settings-title--spaced"><div><h3>Image generation</h3><p>Detected automatically from the active provider.</p></div></div>
                   <div className="image-provider-config">
-                    <div className="settings-model-controls">
-                      <div className="settings-select-field"><span>Provider route</span><SelectControl compact={appearance.compactMode} label="Image generation provider" value={imageSettings.provider} options={[{ value: 'auto', label: 'Automatic', detail: 'Best authenticated Pi provider' }, ...imageGenerationProviderPresets.map((preset) => ({ value: preset.id, label: preset.name, detail: preset.auth })), { value: 'custom', label: 'Custom Pi provider', detail: 'OpenAI-compatible Images API' }]} onValueChange={chooseImageProvider} /></div>
-                      {imageSettings.provider === 'custom' ? (
-                        <div className="settings-select-field"><span>Pi provider</span><SelectControl compact={appearance.compactMode} label="Custom image provider" value={imageSettings.customProvider ?? ''} options={[{ value: '', label: 'Select an OpenAI-compatible provider' }, ...(unavailableCustomImageProvider ? [unavailableCustomImageProvider] : []), ...imageCompatibleProviderGroups.map((group) => ({ value: group.provider, label: group.title, detail: 'Base URL and auth from Fate UI provider storage' }))]} onValueChange={(customProvider) => setSettings({ ...settings, imageGeneration: { ...imageSettings, customProvider: customProvider || null } })} /></div>
-                      ) : (
-                        <div className="settings-select-field"><span>Image model</span><SelectControl compact={appearance.compactMode} label="Image generation model" value={imageSettings.model ?? ''} disabled={imageSettings.provider === 'auto'} options={imageSettings.provider === 'auto' ? [{ value: '', label: 'Chosen automatically' }] : (imagePreset?.models.map((model) => ({ value: model.id, label: model.name, detail: model.detail })) ?? [])} onValueChange={(model) => setSettings({ ...settings, imageGeneration: { ...imageSettings, model: model || null } })} /></div>
-                      )}
-                    </div>
-                    {imageSettings.provider === 'custom' && (
-                      <label className="image-model-input"><span>Image model ID</span><input value={imageSettings.model ?? ''} placeholder="Your deployed image model" onChange={(event) => setSettings({ ...settings, imageGeneration: { ...imageSettings, model: event.target.value || null } })} /></label>
-                    )}
-                    <div className="image-provider-status" data-ready={imageProviderReady}>
+                    <div className="image-provider-status" data-ready={true}>
                       <LockKeyhole size={13} aria-hidden="true" />
-                      <div><strong>{imageSettings.provider === 'auto' ? imageProviderReady ? 'Fate UI chooses at generation time' : 'No image provider connected' : imageProviderReady ? 'Ready through Fate UI' : imageSettings.provider === 'custom' && selectedCustomImageProvider && !customImageModelReady ? 'Choose an image model ID' : 'Provider not connected'}</strong><span>{imagePreset?.description ?? (imageSettings.provider === 'custom' ? 'The base URL and credential come from ~/.pi/fateGUI/models.json; only /images/generations is appended.' : 'Priority: ChatGPT OAuth, OpenAI, Gemini, then OpenRouter.')}</span></div>
+                      <div><strong>Fate UI chooses at generation time</strong><span>Images use the active chat provider when it can generate them — including a custom OpenAI-compatible provider’s base URL and credential. Otherwise Fate UI falls back to another configured image-capable provider, and says so if none is available.</span></div>
                     </div>
-                    <dl className="image-provider-route">
-                      <div><dt>Authentication</dt><dd>{imagePreset?.auth ?? (imageSettings.provider === 'custom' ? 'Fate UI-managed provider credential' : 'Automatic · no credentials exposed')}</dd></div>
-                      <div><dt>Endpoint</dt><dd><code>{imagePreset?.endpoint ?? (imageSettings.provider === 'custom' ? 'Fate UI provider base URL + /images/generations' : 'Selected Pi provider endpoint')}</code></dd></div>
-                    </dl>
-                    {!imageProviderReady && <p className="image-provider-help">{imageSettings.provider === 'custom' && selectedCustomImageProvider && !customImageModelReady ? 'Enter the exact image model ID deployed by this provider.' : <>Connect a supported provider with Fate UI <code>/login</code>, or configure it in <code>~/.pi/fateGUI/models.json</code>. Fate UI never displays the credential.</>}</p>}
                   </div>
                 </div>
               )}

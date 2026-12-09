@@ -32,7 +32,7 @@ New ordinary trusted local Pi sessions use the default permission selected in **
 
 - Every level can read, search and list the active project with `read`, `grep`, `find` and `ls`, and read PDFs with `pdf_read`.
 - Every level can also use `web_fetch` and `web_search`. `web_fetch` reads one public http or https URL on port 80 or 443 and refuses private, loopback, link-local and cloud-metadata addresses, including after DNS resolution and redirects. `web_search` sends its objective and queries to Parallel (search.parallel.ai); **Settings → AI settings → Web search** turns it off. Agent Teams children do not get these tools.
-- **Read only** removes project and host mutation tools. If image generation is enabled, `generate_image` can still make a billable provider request and save its output under `~/.pi/agent/generated-images/`; it never writes into the project.
+- **Read only** removes project and host mutation tools. `generate_image` can still make a billable provider request (autodetected from the active provider) and save its output under `~/.pi/agent/generated-images/`; it never writes into the project.
 - **Edit files** adds `write`, `edit`, `pdf_fill` and `pdf_create`, and confines Pi file operations to the active project.
 - **Full access** is intentionally unsandboxed. Pi can run shell commands and access host paths with your user account's permissions. Raising a lower session level to Full access in the desktop composer requires confirmation. Full access is also the only level where the optional `computer` tool can see the screen and use the mouse and keyboard, after you turn computer use on.
 

@@ -100,12 +100,31 @@ try {
 // This does not isolate canonical Fate/SDK data: the core must still refuse a
 // second writable owner. Use New Window for another view of the existing owner.
 const newInstanceRequested = process.env.FATE_NEW_INSTANCE === '1' || hasNewInstanceFlag(process.argv);
-const instanceProfile = acquireInstanceProfile(app, newInstanceRequested ? 'multi' : 'single', undefined, initialProjectPath);
+const isolatedUserData = process.env.PI_DESKTOP_E2E_USER_DATA?.trim() || undefined;
+if (isolatedUserData) {
+  const resolvedUserData = path.resolve(isolatedUserData);
+  process.env.FATE_GUI_DATA_DIR ??= path.join(resolvedUserData, 'fateGUI');
+  process.env.FATE_LOCK_DIR ??= path.join(resolvedUserData, 'fate-locks');
+}
+let instanceProfile: ReturnType<typeof acquireInstanceProfile>;
+let instanceProfileFailed = false;
+try {
+  instanceProfile = acquireInstanceProfile(app, newInstanceRequested ? 'multi' : 'single', undefined, initialProjectPath, isolatedUserData);
+} catch (error) {
+  instanceProfileFailed = true;
+  const failure = desktopStartupFailure(error);
+  void app.whenReady().then(() => {
+    startupFailed = true;
+    try { dialog.showErrorBox(failure.title, failure.message); }
+    finally { app.quit(); }
+  }, () => app.quit());
+  instanceProfile = { slot: 1, userDataPath: path.join(os.tmpdir(), 'fate-ui', 'profile'), isPrimary: false, mode: 'single' };
+}
 // True for the running app (the primary single-instance lock holder, or any
 // multi-instance process). A secondary single-instance launch is false and must
 // never create a window — its project path was forwarded to the primary.
 const instancePrimaryApp = instanceProfile.isPrimary;
-if (instanceProfile.mode === 'single' && !instanceProfile.isPrimary) {
+if (instanceProfile.mode === 'single' && !instanceProfile.isPrimary && !instanceProfileFailed) {
   // Another Fate UI already holds the primary lock; this process's --project
   // was forwarded to it through Electron's second-instance event. Exit now.
   app.quit();

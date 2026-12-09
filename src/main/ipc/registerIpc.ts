@@ -155,9 +155,9 @@ import { browserActionMessage } from '../../shared/browserActionError';
 import { enabledModelIdentity } from '../../shared/modelVisibility';
 import { encodedImageSize, MAX_PROMPT_IMAGE_BYTES, MAX_PROMPT_IMAGE_DIMENSION, MAX_PROMPT_IMAGE_TOTAL_PIXELS } from '../pi/PiPromptImages';
 import type { FilesystemService } from '../files/FilesystemService';
-import { readHomeCheckout, type GitService } from '../git/GitService';
-import { executionHomeChannels, homeChatOptionsInputSchema, homeChatOptionsSchema, inspectHomeFolderInputSchema, inspectHomeFolderResultSchema,
-  startHomeChatInputSchema, startHomeChatResultSchema } from '../../shared/contracts/executionHome';
+import { readHomeCheckout, switchHomeBranch, type GitService } from '../git/GitService';
+import { executionHomeChannels, homeChatOptionsInputSchema, homeChatOptionsSchema, homeFolderSchema, inspectHomeFolderInputSchema, inspectHomeFolderResultSchema,
+  selectHomeBranchInputSchema, startHomeChatInputSchema, startHomeChatResultSchema } from '../../shared/contracts/executionHome';
 import { canonicalizeProjectPath } from '../projects/ProjectService';
 import { readPullRequestReview } from '../git/PullRequestReview';
 import { pullRequestReviewChannels, pullRequestReviewInputSchema, pullRequestReviewStatusSchema } from '../../shared/contracts/pullRequestReview';
@@ -1050,8 +1050,30 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     while (homeSelections.size >= 64) homeSelections.delete(homeSelections.keys().next().value!);
     const selectionId = randomUUID();
     homeSelections.set(selectionId, { root, checkout, generation, ownerId: event.sender.id, dev: after.dev, ino: after.ino, current });
-    return inspectHomeFolderResultSchema.parse({ path: root, name: path.basename(root) || root, branch: checkout.branch, selectionId });
+    return inspectHomeFolderResultSchema.parse({ path: root, name: path.basename(root) || root, branch: checkout.branch, branches: checkout.branches, selectionId });
   });
+  handle(executionHomeChannels.selectBranch, (event, input) => queueProjectActivation.run(async () => {
+    const request = selectHomeBranchInputSchema.parse(input);
+    const current = invocationGuards.get(event);
+    const selection = homeSelections.get(request.selectionId);
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!selection || !current?.() || !selection.current() || !owner || owner.isDestroyed()
+      || BrowserWindow.fromWebContents(event.sender) !== owner || selection.ownerId !== event.sender.id
+      || selection.generation !== (connections ? connections.localTargetGeneration : 0)) {
+      throw new Error('Choose the folder again before selecting a branch.');
+    }
+    const before = readHomeFolderIdentity(selection.root);
+    if (before.ino !== selection.ino || before.dev !== selection.dev) throw new Error('The selected folder changed. Choose it again.');
+    if (readHomeCheckout(selection.root).identity !== selection.checkout.identity) throw new Error('The selected checkout changed. Choose the folder again.');
+    const checkout = switchHomeBranch(selection.root, request.branch);
+    const after = readHomeFolderIdentity(selection.root);
+    if (!current() || before.ino !== after.ino || before.dev !== after.dev) throw new Error('The selected folder changed. Choose it again.');
+    homeSelections.delete(request.selectionId);
+    while (homeSelections.size >= 64) homeSelections.delete(homeSelections.keys().next().value!);
+    const selectionId = randomUUID();
+    homeSelections.set(selectionId, { root: selection.root, checkout, generation: selection.generation, ownerId: event.sender.id, dev: after.dev, ino: after.ino, current });
+    return homeFolderSchema.parse({ path: selection.root, name: path.basename(selection.root) || selection.root, branch: checkout.branch, branches: checkout.branches, selectionId });
+  }));
   const homeOptionsError = (message: string) => new PiDesktopError({ code: 'INVALID_REQUEST', message, retryable: true });
   let pendingHomeModels: { thinking: AppSettings['thinkingLevel']; promise: ReturnType<PiRuntimeService['readHomeChatModels']> } | undefined;
   const readHomeModels = (thinking: AppSettings['thinkingLevel']): ReturnType<PiRuntimeService['readHomeChatModels']> => {

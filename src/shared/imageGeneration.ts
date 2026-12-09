@@ -1,24 +1,21 @@
-export const imageGenerationProviderIds = [
-  'auto',
-  'openai-codex',
-  'openai',
-  'google',
-  'openrouter',
-  'custom',
-] as const;
-
-export type ImageGenerationProviderId = (typeof imageGenerationProviderIds)[number];
-
 export const openAICompatibleImageApis = ['openai-completions', 'openai-responses'] as const;
 
 export function isOpenAICompatibleImageApi(api: string | undefined): boolean {
   return Boolean(api && openAICompatibleImageApis.some((candidate) => candidate === api));
 }
 
-export interface ImageGenerationSettings {
-  provider: ImageGenerationProviderId;
-  model: string | null;
-  customProvider: string | null;
+export type ImageGenerationRouteId = 'openai-codex' | 'openai' | 'google' | 'openrouter';
+
+export function isKnownImageModelId(id: string): boolean {
+  const value = id.toLocaleLowerCase();
+  return value.startsWith('gpt-image-')
+    || value.startsWith('dall-e-')
+    || value.includes('-image')
+    || value.includes('/image')
+    || value.startsWith('flux')
+    || value.includes('seedream')
+    || value.includes('imagen')
+    || value.includes('nano-banana');
 }
 
 export interface ImageGenerationModelPreset {
@@ -29,7 +26,7 @@ export interface ImageGenerationModelPreset {
 }
 
 export interface ImageGenerationProviderPreset {
-  id: Exclude<ImageGenerationProviderId, 'auto' | 'custom'>;
+  id: ImageGenerationRouteId;
   name: string;
   providerId: string;
   auth: string;
@@ -100,16 +97,10 @@ export const imageGenerationProviderPresets = [
   },
 ] as const satisfies readonly ImageGenerationProviderPreset[];
 
-export const defaultImageGenerationSettings: ImageGenerationSettings = {
-  provider: 'auto',
-  model: null,
-  customProvider: null,
-};
-
-export function imageGenerationPreset(provider: ImageGenerationProviderId): ImageGenerationProviderPreset | undefined {
+export function imageGenerationPreset(provider: string): ImageGenerationProviderPreset | undefined {
   return imageGenerationProviderPresets.find((preset) => preset.id === provider);
 }
 
-export function defaultImageGenerationModel(provider: ImageGenerationProviderId): string | null {
+export function defaultImageGenerationModel(provider: string): string | null {
   return imageGenerationPreset(provider)?.defaultModel ?? null;
 }

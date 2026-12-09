@@ -4,6 +4,31 @@ import type { RegisteredWorkspace } from '../stores/runtimeStore';
 import { useUiStore } from '../stores/uiStore';
 
 import type { ExecutionHomeApi, HomeChatChoices } from '../../shared/contracts/executionHome';
+import type { PermissionLevel, RuntimeState, ThinkingLevel } from '../../shared/contracts/ipc';
+
+export interface HomeNewChatSeed {
+  path: string | null;
+  model: HomeChatChoices['model'] | null;
+  thinkingLevel: ThinkingLevel | null;
+  level: PermissionLevel | null;
+}
+
+export function homeSeedFromRuntime(runtime: {
+  project: RuntimeState['project'];
+  model?: RuntimeState['model'];
+  pendingModel?: RuntimeState['pendingModel'];
+  thinkingLevel?: RuntimeState['thinkingLevel'];
+  pendingThinkingLevel?: RuntimeState['pendingThinkingLevel'];
+  permissionLevel?: RuntimeState['permissionLevel'];
+}): HomeNewChatSeed {
+  const model = runtime.pendingModel ?? runtime.model;
+  return {
+    path: runtime.project && !runtime.project.agentId ? runtime.project.path : null,
+    model: model ? { provider: model.provider, id: model.id } : null,
+    thinkingLevel: runtime.pendingThinkingLevel ?? runtime.thinkingLevel ?? null,
+    level: runtime.permissionLevel ?? null,
+  };
+}
 
 type HomeFolder = NonNullable<Awaited<ReturnType<NonNullable<ExecutionHomeApi['inspectHomeFolder']>>>>;
 
@@ -35,22 +60,28 @@ interface HomeDraft {
   text: string;
   local: (HomeFolder & { generation: number }) | null;
   remote: (HomeRemoteBinding & { workspace: RegisteredWorkspace }) | null;
-  localChoices: ({ generation: number } & Partial<Pick<HomeChatChoices, 'model' | 'level'>>) | null;
+  localChoices: ({ generation: number } & Partial<Pick<HomeChatChoices, 'model' | 'level' | 'thinkingLevel'>>) | null;
+  newChatSeed: (HomeNewChatSeed & { sequence: number }) | null;
   attempt: HomeAttempt | null;
   reviews: readonly HomeReview[];
   startSeparateDraft(): void;
   openHome(): void;
+  openHomeForNewChat(seed: HomeNewChatSeed): void;
   openSession(origin?: number): void;
 }
 
 const createDesktopHomeStore = () => createStore<HomeDraft>((set) => ({
-  view: 'home', picker: null, navigation: 0, text: '', local: null, remote: null, localChoices: null, attempt: null, reviews: [],
+  view: 'home', picker: null, navigation: 0, text: '', local: null, remote: null, localChoices: null, newChatSeed: null, attempt: null, reviews: [],
   startSeparateDraft: () => set((state) => {
     if (state.attempt?.status !== 'unconfirmed' || state.reviews.length >= MAX_HOME_REVIEWS) return state;
     const { target, requestId } = state.attempt;
     return { attempt: null, text: '', localChoices: null, reviews: [{ target, text: state.text, ...(requestId ? { requestId } : {}) }, ...state.reviews] };
   }),
   openHome: () => set((state) => ({ view: 'home', picker: null, navigation: state.navigation + 1 })),
+  openHomeForNewChat: (seed) => set((state) => {
+    const navigation = state.navigation + 1;
+    return { view: 'home', picker: null, navigation, newChatSeed: { ...seed, sequence: navigation } };
+  }),
   openSession: (origin) => set((state) => origin === undefined || state.navigation === origin
     ? { view: 'session', picker: null, navigation: state.navigation + 1 } : state),
 }));

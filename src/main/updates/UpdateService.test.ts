@@ -18,7 +18,7 @@ const beta = '1.3.0-beta.2';
 const confirmed = async () => true;
 const currentDocument = () => true;
 const assetName = (version: string) => platformAssetName(version, 'win32', 'x64');
-const reply = (content: string, ok = true) => ({ ok, text: async () => content });
+const reply = (content: string, ok = true, status = ok ? 200 : 500) => ({ ok, status, text: async () => content });
 
 function metadata(version: string, overrides: Record<string, unknown> = {}) {
   return JSON.stringify({ tag_name: `v${version}`, draft: false, prerelease: version === beta,
@@ -130,6 +130,29 @@ describe('main-owned update flow', () => {
     expect(f.launchInstaller).not.toHaveBeenCalled();
     expect(await readdir(f.root)).toHaveLength(1);
     await f.updates.cancel();
+  });
+
+  it('reports a missing release as not ready instead of a connection failure', async () => {
+    const warn = vi.fn();
+    const f = await fixture({ warn, fetchVersion: async (url: string) => {
+      if (url === REMOTE_VERSION_URL) return reply(`v${stable}`);
+      if (url === releaseApiUrl(stable)) return reply('Not Found', false, 404);
+      throw new Error('Unexpected request');
+    } });
+    await expect(f.updates.check()).resolves.toMatchObject({ status: 'release-not-ready', productionVersion: stable });
+    expect(f.fetchAsset).not.toHaveBeenCalled();
+  });
+
+  it('reports a rate-limited release check as unavailable and logs it', async () => {
+    const warn = vi.fn();
+    const f = await fixture({ warn, fetchVersion: async (url: string) => {
+      if (url === REMOTE_VERSION_URL) return reply(`v${stable}`);
+      if (url === releaseApiUrl(stable)) return reply('API rate limit exceeded', false, 403);
+      throw new Error('Unexpected request');
+    } });
+    await expect(f.updates.check()).resolves.toMatchObject({ status: 'remote-unavailable', message: updateMessages.remoteUnavailable });
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('HTTP 403') }));
+    expect(f.fetchAsset).not.toHaveBeenCalled();
   });
 
   it('does not downgrade a beta to stable or download a current version', async () => {

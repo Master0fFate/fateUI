@@ -105,7 +105,7 @@ describe('IPC contracts', () => {
       appearance: 'system', defaultModel: 'provider/model', disabledModels: ['provider/hidden'], thinkingLevel: 'high', agentTeamMode: 'v2',
       confirmRiskyCommands: false, terminalShell: 'pwsh', reduceMotion: true, performanceMode: true, holyShitMode: true, musicPlayerEnabled: true,
       sendMessageWithModifier: true, compactMode: true, compactSessions: true, advancedPromptImprovement: true, crashTelemetryEnabled: true,
-      themeId: 'midnight', interfaceFont: 'poppins', codeFont: 'noto-sans-mono', imageGeneration: { provider: 'auto', model: null, customProvider: null }, speech: defaultSpeechSettings,
+      themeId: 'midnight', interfaceFont: 'poppins', codeFont: 'noto-sans-mono', speech: defaultSpeechSettings,
     };
     expect(appSettingsSchema.parse(base)).toMatchObject({ ...base, skinId: 'default', defaultSessionPermission: 'full-access', agentWorkspace: { preferredMode: 'worktree', strict: false } });
     expect(appSettingsSchema.parse({ ...base, defaultSessionPermission: 'read-only' }).defaultSessionPermission).toBe('read-only');
@@ -136,13 +136,15 @@ describe('IPC contracts', () => {
     });
   });
 
-  it('migrates image settings written before custom providers were added', () => {
+  it('drops legacy image generation settings without resetting other preferences', () => {
     const parsed = appSettingsSchema.parse({
       appearance: 'dark', defaultModel: null, thinkingLevel: 'medium', confirmRiskyCommands: true,
       terminalShell: null, reduceMotion: false,
       imageGeneration: { provider: 'openai', model: 'gpt-image-2' },
     });
-    expect(parsed.imageGeneration).toEqual({ provider: 'openai', model: 'gpt-image-2', customProvider: null });
+    expect(parsed).not.toHaveProperty('imageGeneration');
+    expect(parsed.appearance).toBe('dark');
+    expect(parsed.thinkingLevel).toBe('medium');
   });
 
   it('distinguishes a bounded post-compaction estimate from measured context usage', () => {
