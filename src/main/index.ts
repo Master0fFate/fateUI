@@ -316,6 +316,9 @@ const shutdown = new ShutdownCoordinator({
       app.exit(desktopStartupExitCode(startupFailed, status));
     }, (error: unknown) => {
       logs.write('error', 'app', `SSH shutdown could not be confirmed: ${error instanceof Error ? error.message : String(error)}`);
+      portableRun?.cleanup();
+      shutdownExitReady = true;
+      app.exit(desktopStartupExitCode(startupFailed, status));
     });
   },
 });
@@ -747,7 +750,9 @@ app.whenReady().then(async () => {
 });
 
 app.on('before-quit', (event) => {
-  if (shutdown.requestShutdown() || !shutdownExitReady) event.preventDefault();
+  const shuttingDown = shutdown.requestShutdown();
+  if (process.platform === 'darwin') portableRun?.cleanup();
+  if (shuttingDown || !shutdownExitReady) event.preventDefault();
 });
 
 app.on('window-all-closed', () => {
