@@ -33,7 +33,10 @@ pnpm build           # production main/preload/renderer bundles
 pnpm smoke           # production-entry smoke test
 pnpm package         # target-native unpacked package + packaged smoke
 pnpm dist            # target-native installer artifacts
+pnpm dist:portable   # Windows x64 portable EXE only (leaves the NSIS target unchanged)
 ```
+
+The portable build writes `release/Fate-UI-<version>-Windows-x64-Portable.exe`. At runtime it detects the portable launcher (or `FATE_PORTABLE=1`), keeps all state in a unique run-local temp root deleted on clean exit, skips updater checks/elevation relaunch/tray, and offers a one-step fresh-vs-folder-import choice before startup completes. `FATE_PORTABLE_IMPORT_DIR=<folder>` imports that folder without the prompt (fixture/automation use); `FATE_PORTABLE_NO_PROMPT=1` skips the choice.
 
 The `test` and `test:watch` scripts resolve Electron before starting Vitest workers. Electron 43 installs its binary on first use; doing this once prevents parallel test imports from extracting into the same directory on a fresh checkout.
 

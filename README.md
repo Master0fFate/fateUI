@@ -168,6 +168,7 @@ Get installers and `SHA256SUMS` from the [latest release](https://github.com/Mas
 ### 1. Install Fate UI
 
 - **Windows:** run the installer. Keep **Add Fate UI to PATH** selected for the `fate` command, then open a new terminal.
+- **Windows (Portable):** download `Fate-UI-<version>-Windows-x64-Portable.exe` and double-click it. No installation, updater, or separate Pi SDK is needed. Each run starts fresh: chats, settings, credentials, and customizations last only for that run and nothing is read from or written to an installed Fate UI or Pi profile. On launch, choose **Start fresh**, or **Load credentials and MCP from a folder** to read `auth.json`/`models.json`/`mcp-servers.json`/`mcp.json` from one folder you pick (read-only; missing or broken entries are skipped). Sign in any time with `/login`. Projects you open are admitted for that run only, with no trust prompt. To upgrade, replace the EXE with a newer download.
 - **macOS:** choose your architecture. The `.pkg` installs the app and the `fate` launcher; the `.dmg` lets you copy the app to Applications.
 - **Linux:** install the `.deb`, or make the AppImage executable and launch it. Use the **actual published filename** from Releases; a source-tree version does not mean its installer exists.
 
