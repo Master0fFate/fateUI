@@ -380,7 +380,7 @@ export function createProjectPathOpener(
 ) {
   return (projectPath: string, owner?: BrowserWindow, target?: ProjectSessionTarget, explicit = false) => queueProjectActivation.run(async () => {
     // Keep project activation and its destination session in the same queue turn.
-    const activation = await projects.prepareOpenPath(projectPath, owner, explicit);
+    const activation = explicit ? await projects.prepareOpenPath(projectPath, owner, true) : await projects.prepareOpenPath(projectPath, owner);
     if (!activation) return runtimeStateSchema.parse(activationServices.runtime.getState());
     const state = await activatePreparedProject(activation, activationServices, 'changing projects');
     if (target && state.status !== 'error' && state.project) {
@@ -397,7 +397,7 @@ export function createProjectPathFocuser(
   queueProjectActivation = createProjectActivationQueue(),
 ) {
   return (projectPath: string, owner?: BrowserWindow, explicit = false) => queueProjectActivation.run(async () => {
-    const activation = await projects.prepareOpenPath(projectPath, owner, explicit);
+    const activation = explicit ? await projects.prepareOpenPath(projectPath, owner, true) : await projects.prepareOpenPath(projectPath, owner);
     if (!activation) return runtimeStateSchema.parse(activationServices.runtime.getState());
     return runtimeStateSchema.parse(await activatePreparedProject(activation, activationServices, 'changing projects', 'focus'));
   });
