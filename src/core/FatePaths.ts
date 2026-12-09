@@ -58,7 +58,7 @@ export function createDesktopFatePaths(options: DesktopFatePathsOptions = {}): F
     piAgentDir,
     sessionsRoot: path.join(piAgentDir, 'sessions'),
     // Reserved, not created or used by existing desktop attachment handling.
-    attachmentRoot: path.join(options.temporaryDirectory ?? os.tmpdir(), 'fate-ui-attachments'),
+    attachmentRoot: process.env.FATE_ATTACHMENTS_DIR?.trim() ? path.resolve(process.env.FATE_ATTACHMENTS_DIR.trim()) : path.join(options.temporaryDirectory ?? os.tmpdir(), 'fate-ui-attachments'),
     // Separate from dataRoot: acquiring a future lock must not suppress provider first-run import.
     lockRoot: process.env.FATE_LOCK_DIR ? path.resolve(process.env.FATE_LOCK_DIR) : path.join(home, '.pi', 'fate-locks'),
     profileId: options.profileId ?? 'desktop',

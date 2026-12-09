@@ -27,6 +27,7 @@ export function preparePortableRun(env: NodeJS.ProcessEnv = process.env): Portab
   env.PI_CODING_AGENT_DIR = piAgentDir;
   env.FATE_LOCK_DIR = lockRoot;
   env.FATE_CHECKOUTS_DIR = path.join(runRoot, 'checkouts');
+  env.FATE_ATTACHMENTS_DIR = path.join(runRoot, 'attachments');
   env.FATE_DESKTOP_CONNECTION_PROFILES = path.join(dataRoot, 'connections', 'v1', 'profiles.json');
   let cleaned = false;
   return {

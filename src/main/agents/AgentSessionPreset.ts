@@ -35,7 +35,7 @@ function inside(root: string, candidate: string): boolean {
   return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
 }
 export async function validateAgentSkills(skills: readonly Skill[], projectPath: string, agentDir = getAgentDir(), desktop = true): Promise<void> {
-  const roots = await Promise.all([projectPath, agentDir, ...(desktop ? [path.join(os.homedir(), '.agents', 'skills')] : [])].map((root) => fs.realpath(root).catch(() => null)));
+  const roots = await Promise.all([projectPath, agentDir, ...(desktop && process.env.FATE_PORTABLE !== '1' ? [path.join(os.homedir(), '.agents', 'skills')] : [])].map((root) => fs.realpath(root).catch(() => null)));
   for (const skill of skills) {
     const [file, directory, stat] = await Promise.all([fs.realpath(skill.filePath), fs.realpath(skill.baseDir), fs.stat(skill.filePath)]);
     if (!stat.isFile() || stat.size > 65_536 || !inside(directory, file) || !roots.some((root) => root && inside(root, directory))) throw new Error(`Skill ${skill.name} is outside trusted resource roots or exceeds 64 KiB.`);

@@ -131,6 +131,7 @@ export class PiMigrationService {
   }
 
   private mcpPaths(): string[] {
+    if (process.env.FATE_PORTABLE === '1') return [];
     return [
       path.join(this.home, '.config', 'mcp', 'mcp.json'),
       path.join(this.home, '.agents', 'mcp.json'),

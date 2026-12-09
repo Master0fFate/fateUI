@@ -18,7 +18,10 @@ export class ProjectService extends ProjectTrustService {
     if (this.portable) {
       const current = this.getCurrent();
       const normalized = path.normalize(projectPath);
-      if (current?.trusted && (current.path === normalized || current.path.toLowerCase() === normalized.toLowerCase())) return;
+      const same = process.platform === 'win32'
+        ? current !== null && current.path.toLowerCase() === normalized.toLowerCase()
+        : current?.path === normalized;
+      if (current?.trusted && same) return;
     }
     super.assertTrustedProject(projectPath);
   }
@@ -30,7 +33,7 @@ export class ProjectService extends ProjectTrustService {
 
   async prepareSelect(owner?: BrowserWindow): Promise<ProjectActivation | null> {
     const selected = await this.desktop.selectProject(await this.lastProjectPath(), owner);
-    return selected ? this.prepareOpenPath(selected, owner) : null;
+    return selected ? this.prepareOpenPath(selected, owner, true) : null;
   }
 
   async pickHomeFolder(owner?: BrowserWindow): Promise<string | null> {
@@ -43,10 +46,13 @@ export class ProjectService extends ProjectTrustService {
     return activation ? this.commitActivation(activation) : null;
   }
 
-  async prepareOpenPath(projectPath: string, owner?: BrowserWindow): Promise<ProjectActivation | null> {
+  async prepareOpenPath(projectPath: string, owner?: BrowserWindow, explicit = false): Promise<ProjectActivation | null> {
     if (this.portable) {
       const canonical = await canonicalizeProjectPath(projectPath);
-      return this.prepareRegisteredProject(projectPath, { isRegistered: (candidate) => candidate === canonical });
+      const current = this.getCurrent();
+      if (explicit || (current?.trusted === true && current.path === canonical)) {
+        return this.prepareRegisteredProject(projectPath, { isRegistered: (candidate) => candidate === canonical });
+      }
     }
     return this.prepareProjectPath(projectPath, this.desktop.trustDecision(owner));
   }

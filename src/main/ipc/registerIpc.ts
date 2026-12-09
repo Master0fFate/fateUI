@@ -271,6 +271,8 @@ export interface IpcServices {
   checkpoints?: Pick<CheckpointRestoreService, 'restore'>;
   /** Open another Fate UI window in this same process so it shares the live runtime. */
   newWindow?: () => void;
+  /** Portable runs disable updater actions and elevation relaunch. */
+  portable?: boolean;
   rendererPolicy: TrustedRendererPolicy;
 }
 
@@ -376,9 +378,9 @@ export function createProjectPathOpener(
   activationServices: ProjectActivationServices & { runtime: Pick<PiRuntimeService, 'switchSession' | 'newSession'> },
   queueProjectActivation = createProjectActivationQueue(),
 ) {
-  return (projectPath: string, owner?: BrowserWindow, target?: ProjectSessionTarget) => queueProjectActivation.run(async () => {
+  return (projectPath: string, owner?: BrowserWindow, target?: ProjectSessionTarget, explicit = false) => queueProjectActivation.run(async () => {
     // Keep project activation and its destination session in the same queue turn.
-    const activation = await projects.prepareOpenPath(projectPath, owner);
+    const activation = await projects.prepareOpenPath(projectPath, owner, explicit);
     if (!activation) return runtimeStateSchema.parse(activationServices.runtime.getState());
     const state = await activatePreparedProject(activation, activationServices, 'changing projects');
     if (target && state.status !== 'error' && state.project) {
@@ -394,8 +396,8 @@ export function createProjectPathFocuser(
   activationServices: ProjectActivationServices,
   queueProjectActivation = createProjectActivationQueue(),
 ) {
-  return (projectPath: string, owner?: BrowserWindow) => queueProjectActivation.run(async () => {
-    const activation = await projects.prepareOpenPath(projectPath, owner);
+  return (projectPath: string, owner?: BrowserWindow, explicit = false) => queueProjectActivation.run(async () => {
+    const activation = await projects.prepareOpenPath(projectPath, owner, explicit);
     if (!activation) return runtimeStateSchema.parse(activationServices.runtime.getState());
     return runtimeStateSchema.parse(await activatePreparedProject(activation, activationServices, 'changing projects', 'focus'));
   });
@@ -566,7 +568,7 @@ async function applyPendingRecovery(
   await recovery?.markClean();
 }
 
-export function registerIpc({ runtime, core, monitorCore, connections, connectionEditor, projects, files, git, settings, learning, agents, google, monitorWatches, terminal, logs, music, computerUse, speech, hotkey, updates, recovery, browser, attestations, checkpoints, newWindow, rendererPolicy }: IpcServices) {
+export function registerIpc({ runtime, core, monitorCore, connections, connectionEditor, projects, files, git, settings, learning, agents, google, monitorWatches, terminal, logs, music, computerUse, speech, hotkey, updates, recovery, browser, attestations, checkpoints, newWindow, rendererPolicy, portable = false }: IpcServices) {
   const sessionHandlers = createSessionHandlers(runtime);
   const runtimeHandlers = createRuntimeHandlers(runtime, (projectPath) => projects.prepareSessionListPath(projectPath));
   const goalHandlers = createGoalHandlers(runtime);
@@ -721,10 +723,10 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   const queueProjectActivation = createProjectActivationQueue();
   const localOpenProjectPath = createProjectPathOpener(projects, activationServices, queueProjectActivation);
   const localFocusProjectPath = createProjectPathFocuser(projects, activationServices, queueProjectActivation);
-  const openProjectPath = (projectPath: string, owner?: BrowserWindow, target?: ProjectSessionTarget) => connections
-    ? connections.local(() => localOpenProjectPath(projectPath, owner, target)) : localOpenProjectPath(projectPath, owner, target);
-  const focusProjectPath = (projectPath: string, owner?: BrowserWindow) => connections
-    ? connections.local(() => localFocusProjectPath(projectPath, owner)) : localFocusProjectPath(projectPath, owner);
+  const openProjectPath = (projectPath: string, owner?: BrowserWindow, target?: ProjectSessionTarget, explicit = false) => connections
+    ? connections.local(() => localOpenProjectPath(projectPath, owner, target, explicit)) : localOpenProjectPath(projectPath, owner, target, explicit);
+  const focusProjectPath = (projectPath: string, owner?: BrowserWindow, explicit = false) => connections
+    ? connections.local(() => localFocusProjectPath(projectPath, owner, explicit)) : localFocusProjectPath(projectPath, owner, explicit);
   const localOpenAgentHome = (home: AgentHome) => queueProjectActivation.run(async () => {
     const state = await activatePreparedProject(await projects.prepareAgentHome(home), activationServices, 'changing projects');
     if (state.status === 'error' || !state.project || state.sessionId === home.sessionId) return runtimeStateSchema.parse(state);
@@ -1215,14 +1217,14 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   });
   handle(ipcChannels.projectOpenPath, async (event, input) => {
     const parsed = projectOpenInputSchema.parse(input);
-    const state = await openProjectPath(parsed.projectPath, BrowserWindow.fromWebContents(event.sender) ?? undefined, parsed.target);
+    const state = await openProjectPath(parsed.projectPath, BrowserWindow.fromWebContents(event.sender) ?? undefined, parsed.target, true);
     if (parsed.target) return state;
     await applyPendingRecovery(runtime, recovery);
     return runtimeStateSchema.parse(runtime.getState());
   });
   handle(ipcChannels.projectFocusPath, async (event, input) => {
     const parsed = projectPathInputSchema.parse(input);
-    return runtimeStateSchema.parse(await focusProjectPath(parsed.projectPath, BrowserWindow.fromWebContents(event.sender) ?? undefined));
+    return runtimeStateSchema.parse(await focusProjectPath(parsed.projectPath, BrowserWindow.fromWebContents(event.sender) ?? undefined, true));
   });
   handle(ipcChannels.projectCloseRuntime, async (_event, input) => {
     const parsed = projectPathInputSchema.parse(input);
@@ -1656,7 +1658,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     const selectedPath = await git.resolveWorktree(gitWorktreeInputSchema.parse(input).path);
     assertProjectActivationIdle(runtime, 'changing worktrees');
     if (current.project?.path === selectedPath) return runtimeStateSchema.parse(current);
-    const activation = await projects.prepareOpenPath(selectedPath, BrowserWindow.fromWebContents(event.sender) ?? undefined);
+    const activation = await projects.prepareOpenPath(selectedPath, BrowserWindow.fromWebContents(event.sender) ?? undefined, true);
     if (!activation) return runtimeStateSchema.parse(current);
     return runtimeStateSchema.parse(await activatePreparedProject(activation, activationServices, 'changing worktrees'));
   }));
@@ -1713,7 +1715,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     let state = current;
     if (held?.current) {
       assertProjectActivationIdle(runtime, 'deleting the active branch');
-      const activation = await projects.prepareOpenPath(worktrees[0]!.path, BrowserWindow.fromWebContents(event.sender) ?? undefined);
+      const activation = await projects.prepareOpenPath(worktrees[0]!.path, BrowserWindow.fromWebContents(event.sender) ?? undefined, true);
       if (!activation) return runtimeStateSchema.parse(current);
       state = await activatePreparedProject(activation, activationServices, 'deleting the active branch');
     }
@@ -1920,11 +1922,11 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   handle(ipcChannels.settingsSet, async (_event, input) => {
     const previous = settings.get();
     let saved = appSettingsSchema.parse(await settings.set(appSettingsSchema.parse(input)));
-    updates.refreshChannel(settings.get().betaUpdates);
+    if (!portable) updates.refreshChannel(settings.get().betaUpdates);
     if (JSON.stringify(previous.memoryLearning) !== JSON.stringify(saved.memoryLearning)) learning?.settingsChanged();
     if (!saved.musicPlayerEnabled) music.reset();
     await hotkey.applySpeechSettings(saved.speech);
-    if (saved.computerUseElevated && !previous.computerUseElevated) {
+    if (!portable && saved.computerUseElevated && !previous.computerUseElevated) {
       if (!isElevated()) {
         if (!await relaunchElevated()) saved = appSettingsSchema.parse(await settings.set({ ...saved, computerUseElevated: false }));
       } else {
@@ -1937,6 +1939,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   });
   handle(ipcChannels.updatesCheck, async (_event, input) => {
     updateCheckInputSchema.parse(input);
+    if (portable) return updateCheckResultSchema.parse({ status: 'unavailable', message: 'Updates are unavailable in Portable mode.' });
     return updateCheckResultSchema.parse(await updates.setChannel((await settings.load()).betaUpdates));
   });
   handle(ipcChannels.updatesOpenDownload, async (_event, input) => {
@@ -1954,6 +1957,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   });
   handle(ipcChannels.updatesInstall, async (event, input) => {
     emptyInputSchema.parse(input);
+    if (portable) return updateStateSchema.parse(updates.getState());
     const owner = ownerWindow(event);
     const authorized = invocationGuards.get(event) ?? (() => false);
     return updateStateSchema.parse(await updates.install(async (version, action) => {
@@ -2143,7 +2147,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
 
   const openRecoveredProjectPath = (projectPath: string, owner?: BrowserWindow) => {
     const open = async () => {
-      const opened = await openProjectPath(projectPath, owner);
+      const opened = await openProjectPath(projectPath, owner, undefined, true);
       await applyPendingRecovery(runtime, recovery);
       const current = runtime.getState();
       const target = await canonicalizeProjectPath(projectPath).catch(() => null);

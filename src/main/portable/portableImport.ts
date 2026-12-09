@@ -72,7 +72,8 @@ async function importMcp(folder: string, dataRoot: string): Promise<number> {
   const fateBytes = await readRegularFile(path.join(folder, 'mcp-servers.json'), MAX_MCP_FILE_BYTES);
   if (fateBytes) {
     try {
-      const servers = mcpServerListSchema.parse(JSON.parse(fateBytes.toString('utf8')));
+      const parsed = mcpServerListSchema.parse(JSON.parse(fateBytes.toString('utf8')));
+      const servers = parsed.map((server) => server.transport === 'stdio' ? { ...server, enabled: false } : server);
       if (await writeInto(dataRoot, 'mcp-servers.json', `${JSON.stringify(servers, null, 2)}\n`)) return servers.length;
     } catch { }
   }
