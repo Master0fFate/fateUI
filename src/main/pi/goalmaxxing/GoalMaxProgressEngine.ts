@@ -346,7 +346,24 @@ export function classifyGoalMaxTool(name: string, input: string, output: string,
 }
 
 function shellWords(command: string): string[] | null {
-  if (!/^(?:[ \t]+|(?:[^\s;&|<>$`()'"\\{}!#\x00-\x1f]|'[^'\x00-\x1f]*'|"[^"$`\\!\x00-\x1f]*")+)*$/u.test(command)) return null;
+  let quote: "'" | '"' | null = null;
+  for (const char of command) {
+    if (quote === "'") {
+      if (char.codePointAt(0)! <= 0x1f) return null;
+      if (char === "'") quote = null;
+      continue;
+    }
+    if (quote === '"') {
+      if (char.codePointAt(0)! <= 0x1f) return null;
+      if (char === '"') quote = null;
+      else if (char === '$' || char === '`' || char === '\\' || char === '!') return null;
+      continue;
+    }
+    if (char.codePointAt(0)! <= 0x1f && char !== '\t') return null;
+    if (char === "'" || char === '"') quote = char;
+    else if (';&|<>$`()\\{}#!'.includes(char) || (char !== ' ' && char !== '\t' && /\s/u.test(char))) return null;
+  }
+  if (quote) return null;
   return Array.from(command.matchAll(/(?:[^\s'"]|'[^']*'|"[^"]*")+/gu), ([word]) => word.replace(/'([^']*)'|"([^"]*)"/gu, (_match, single, double) => single ?? double));
 }
 
