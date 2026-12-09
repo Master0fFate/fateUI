@@ -13,7 +13,7 @@ import { agentDraft, agentError, agentLabel, routineDraft, useAgentsStore, watch
 import { useRuntimeStore } from '../../stores/runtimeStore';
 
 const thinkingOptions = agentDraftSchema.shape.defaults.shape.thinkingLevel.options.map((level) => ({ value: level, label: level }));
-const newAgent = (): AgentDraft => ({ name: '', description: '', instructions: '', skillRefs: [], enabled: true, google: false, tone: '', avatar: '', defaults: { model: null, thinkingLevel: 'high', permission: 'edit', workspace: 'shared' } });
+const newAgent = (): AgentDraft => ({ name: '', description: '', instructions: '', skillRefs: [], enabled: true, google: false, tone: '', avatar: '', defaults: { model: null, thinkingLevel: 'high', permission: 'edit', workspace: 'shared', conductorRouting: true } });
 const newRoutine = (agentId: string, count: number): RoutineDraft => ({ name: `Routine ${count + 1}`, agentId, message: '', intervalMinutes: 60,
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, enabled: false, notify: true, osNotify: false });
 const conditionOptions: { value: WatchCondition; label: string }[] = [
@@ -158,6 +158,11 @@ function AgentCard({ agent, models, compact }: { agent?: AgentDefinition; models
       <div className="settings-input-row"><span>Permission</span><SelectControl compact={compact} label="Agent permission" value={draft.defaults.permission} options={permissionOptions} disabled={busy}
         onValueChange={(value) => patch({ defaults: { ...draft.defaults, permission: value as AgentPermission } })} /></div>
       <label className="settings-input-row"><span>Tone</span><input aria-label="Agent tone" placeholder="Warm and brief" maxLength={500} value={draft.tone ?? ''} disabled={busy} onChange={(event) => patch({ tone: event.target.value })} /></label>
+      <label className="settings-toggle settings-card-wide">
+        <div><strong>Conductor routing</strong><small>Tasks from this chat run through a background conductor. Turn off so this agent handles messages itself.</small></div>
+        <input type="checkbox" aria-label={`${draft.name || 'New agent'} conductor routing`} checked={draft.defaults.conductorRouting !== false} disabled={busy} onChange={(event) => patch({ defaults: { ...draft.defaults, conductorRouting: event.target.checked } })} />
+        <span aria-hidden="true" />
+      </label>
       <label className="settings-toggle settings-card-wide">
         <div><strong>Google</strong><small>Reads Gmail and Calendar.</small></div>
         <input type="checkbox" aria-label={`${draft.name || 'New agent'} Google`} checked={draft.google} disabled={busy} onChange={(event) => patch({ google: event.target.checked })} />

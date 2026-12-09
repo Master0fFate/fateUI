@@ -581,6 +581,20 @@ const DEFERRED_TOOLS = new Set<string>([
   'generate_image', 'git_branch', 'git_push', 'pr_create', 'pr_status', 'message_session', 'fate_mcp', 'remember',
 ]);
 
+const SAVED_AGENT_CONDUCTOR_INSTRUCTIONS = 'You are the Conductor for a saved Agent chat. Own this task end to end in the background: plan it, delegate execution to child agents in isolated worktrees where work is parallel or writes files, collect their results, integrate their committed work into the project checkout yourself, verify the outcome, and return one concise result. If the task names a project folder, work in that folder and integrate into that checkout. Stay within the permission you were given. Do not ask the user questions; report blockers as results.';
+
+const conductorStopWords = new Set(['that', 'this', 'with', 'from', 'have', 'will', 'your', 'yours', 'about', 'into', 'over', 'after', 'before', 'when', 'what', 'which', 'while', 'there', 'their', 'them', 'then', 'than', 'please', 'make', 'need', 'want', 'just', 'also', 'like', 'work', 'task', 'chat']);
+
+function conductorTaskTokens(text: string): Set<string> {
+  return new Set((text.toLocaleLowerCase().match(/[a-z0-9][a-z0-9_-]{3,}/gu) ?? []).filter((word) => !conductorStopWords.has(word)));
+}
+
+interface SavedAgentConductorRecord {
+  workflowId: string;
+  tokens: Set<string>;
+  lastRoutedAt: number;
+}
+
 function agentHomePrompt(homePath: string, permission: PermissionLevel, webSearch: boolean): string {
   return [
     `This chat runs in your own folder, ${homePath}, which holds your notes and scratch files.${permission === 'full-access' ? '' : ' Your file tools reach only that folder.'}`,
@@ -1546,6 +1560,7 @@ export class PiRuntimeService {
   private providerLoginSettlement: Promise<void> | null = null;
   private executionAdmissionGuard: () => void = () => undefined;
   private readonly pendingTitleGenerations = new Set<Promise<void>>();
+  private readonly savedAgentConductors = new Map<string, SavedAgentConductorRecord[]>();
   private readonly pendingModelOperations = new Set<Promise<unknown>>();
   private readonly monitorBusyPrompts = new Map<string, number>();
   private readonly pendingPermissionChanges = new Set<Promise<void>>();
@@ -2810,6 +2825,90 @@ export class PiRuntimeService {
     }, false);
   }
 
+  private async routeSavedAgentPrompt(slot: RuntimeSlot, session: AgentSession, preset: SavedAgentSession, text: string): Promise<boolean> {
+    if (!this.modelRuntime || !session.model) return false;
+    let committed = false;
+    try {
+      const views = this.agentWorkflows.getWorkflowViews(session.sessionId);
+      const records = (this.savedAgentConductors.get(session.sessionId) ?? [])
+        .filter((record) => views.some((workflow) => workflow.id === record.workflowId && workflow.status === 'running'));
+      this.savedAgentConductors.set(session.sessionId, records);
+      const teams = this.agentTeams.getTeams(session.sessionId);
+      const tokens = conductorTaskTokens(text);
+      let best: { record: SavedAgentConductorRecord; target: string; teamId: string; score: number } | undefined;
+      for (const record of records) {
+        const view = views.find((workflow) => workflow.id === record.workflowId && workflow.status === 'running');
+        const node = view?.nodes.find((candidate) => candidate.id === 'conductor' && (candidate.status === 'running' || candidate.status === 'pending'));
+        if (!node?.runId) continue;
+        const team = teams.find((candidate) => candidate.nodes.some((teamNode) => teamNode.id === node.runId));
+        const handle = team?.nodes.find((candidate) => candidate.id === node.runId)?.handle;
+        const mentioned = handle !== undefined && (text.toLocaleLowerCase().match(/@[a-z0-9_-]+/gu) ?? []).some((mention) => mention === `@${handle.toLocaleLowerCase()}`);
+        const overlapTokens = [...tokens].filter((token) => record.tokens.has(token));
+        const union = new Set([...tokens, ...record.tokens]).size;
+        const score = mentioned ? 1 : overlapTokens.length >= 2 ? overlapTokens.length / Math.max(1, union) : 0;
+        if (score >= 0.2 && (!best || score > best.score || (score === best.score && record.lastRoutedAt > best.record.lastRoutedAt))) {
+          best = { record, target: node.runId, teamId: team?.id ?? '', score };
+        }
+      }
+      if (best && best.teamId) {
+        await this.agentTeams.followUp(this.agentTeams.rootNodeId(session.sessionId, best.teamId), best.target, text, randomUUID(), this.modelRuntime);
+        committed = true;
+        best.record.tokens = new Set([...best.record.tokens, ...tokens]);
+        best.record.lastRoutedAt = Date.now();
+        if (!slot.disposed && this.liveSlots.has(slot)) {
+          try { this.appendConductorExchange(session, text, 'Sent that to the running conductor for this task. I will report the result here when it finishes.'); } catch { /* The conductor already has the task; the transcript ack is best-effort. */ }
+        }
+      } else {
+        const tool = this.agentWorkflows.createTool(this.modelRuntime);
+        const result = await tool.execute(`conductor-${randomUUID()}`, {
+          action: 'start',
+          notifyParent: 'immediate',
+          nodes: [{
+            id: 'conductor',
+            task: text,
+            instructions: SAVED_AGENT_CONDUCTOR_INSTRUCTIONS,
+            permission: preset.defaults.permission,
+          }],
+        }, undefined, undefined, { cwd: (slot.runtime as AgentSessionRuntime & { cwd?: unknown }).cwd ?? this.project?.path ?? '', sessionManager: session.sessionManager } as never);
+        const workflowId = (result.details as { workflowIds?: string[] } | undefined)?.workflowIds?.[0];
+        if (!workflowId) return false;
+        committed = true;
+        records.push({ workflowId, tokens, lastRoutedAt: Date.now() });
+        while (records.length > 16) records.shift();
+        this.savedAgentConductors.set(session.sessionId, records);
+        if (!slot.disposed && this.liveSlots.has(slot)) {
+          try { this.appendConductorExchange(session, text, 'Started a conductor for that task in the background. I will report its result here when it finishes.'); } catch { /* The conductor is already running; the transcript ack is best-effort. */ }
+        }
+      }
+      slot.modifiedAt = new Date().toISOString();
+      this.mergeLiveSessionSummaries();
+      if (this.selectedSlot === slot) this.emitState();
+      return true;
+    } catch {
+      if (!committed) this.emitSystemMessage('Conductor routing was unavailable; this message was handled in the chat instead.', 'warning');
+      return committed;
+    }
+  }
+
+  private appendConductorExchange(session: AgentSession, userText: string, ackText: string): void {
+    const manager = session.sessionManager;
+    const model = session.model;
+    const timestamp = Date.now();
+    manager.appendMessage({ role: 'user', content: userText, timestamp } as never);
+    if (!model) return;
+    manager.appendMessage({
+      role: 'assistant',
+      content: [{ type: 'text', text: ackText }],
+      api: model.api,
+      provider: model.provider,
+      model: model.id,
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      stopReason: 'stop',
+      timestamp: timestamp + 1,
+    } as never);
+    session.agent.state.messages = manager.buildSessionContext().messages as typeof session.agent.state.messages;
+  }
+
   private async promptSlot(slot: RuntimeSlot, input: PromptInput, skipCommandExpansion: boolean, preparedPrompt: boolean, replayedMessage: QueuedMessageRecord | undefined,
     options: { assertAdmission?: () => void; verifyCheckout?: () => Promise<void>; pinned?: boolean; home?: HomePromptAttempt; hyp3rc0d3?: ReturnType<typeof prepareHyp3rc0d3Session> | null;
       chatWatch?: LocalChatIntent; googleInteractiveSelection?: number; foregroundRevision?: string;
@@ -2905,6 +3004,28 @@ export class PiRuntimeService {
       throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The model selected for this message does not support image input.', retryable: true });
     }
     const startsRun = !session.isStreaming;
+    if (startsRun && agentPreset && !agentPreset.runId && agentPreset.defaults.conductorRouting !== false
+      && !skipCommandExpansion && !preparedPrompt && !replayedMessage && !options.pinned && !options.home
+      && input.behavior === 'prompt' && effectiveBehavior === 'prompt' && !promptStartsWithCommand && !session.isCompacting
+      && !images?.length && !includesBrowserAnnotations && !includesSessionReferences && !includesProjectResources && !learning?.pins.length
+      && !stagedModel && !stagedThinkingLevel && !pendingHyp3rc0d3 && !hyp3rc0d3Match
+      && !options.localGoogleWorkflow && !options.localGoogleIntent && options.googleInteractiveSelection === undefined && !options.chatWatch
+      && !options.assertAdmission && !options.verifyCheckout
+      && !this.goalMax.hasRunnableGoal(session.sessionId)) {
+      const routed = await this.routeSavedAgentPrompt(slot, session, agentPreset, promptText);
+      if (routed) {
+        try { this.recordFreshExecutionIntent(session.sessionId); } catch { /* The conductor already owns this task. */ }
+        if (!slot.firstTitleStarted && !sessionHistory(session).some((message) => (message as { role?: unknown }).role === 'user')) {
+          slot.firstTitleStarted = true;
+          slot.firstPromptText = input.text;
+          const title = this.generateFirstPromptTitle(slot, session, input.text, initialization);
+          this.pendingTitleGenerations.add(title);
+          void title.then(() => { this.pendingTitleGenerations.delete(title); }, () => { this.pendingTitleGenerations.delete(title); });
+        }
+        if (this.selectedSlot === slot) this.enqueue({ type: 'run.accepted', runId, timestamp: Date.now() });
+        return { accepted: true, runId };
+      }
+    }
     // Compaction temporarily blocks the SDK prompt path. Accept the
     // message into Fate's bounded queue and replay it after compaction ends so
     // the composer never loses a draft or reports a false send failure.

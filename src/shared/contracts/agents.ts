@@ -12,6 +12,7 @@ export const agentDefaultsSchema = z.object({
   thinkingLevel: z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
   permission: agentPermissionSchema,
   workspace: z.enum(['shared', 'worktree']),
+  conductorRouting: z.boolean().optional(),
 }).strict();
 const tone = z.string().trim().max(500);
 const avatar = z.string().trim().max(16).refine((value) => !/[\s\p{Cc}]/u.test(value) && [...new Intl.Segmenter().segment(value)].length <= 2, 'Use one emoji as the avatar.');
