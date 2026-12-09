@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyGoalMaxTool, parseGoalMaxPorcelain } from './GoalMaxProgressEngine';
+import { classifyGoalMaxTool, goalMaxCommandKind, isReadOnlyWorkspaceCommand, parseGoalMaxPorcelain } from './GoalMaxProgressEngine';
 
 describe('GoalMax progress evidence', () => {
   it('recognizes verification commands without treating plans as progress', () => {
@@ -8,6 +8,28 @@ describe('GoalMax progress evidence', () => {
     expect(classifyGoalMaxTool('read', JSON.stringify({ path: 'README.md' }), 'text', false)).toMatchObject({ kind: 'runtime', investigation: true, meaningful: false, path: 'README.md' });
     expect(classifyGoalMaxTool('goalmax_report', '{}', 'reported', false)).toBeNull();
     expect(classifyGoalMaxTool('goalmax_complete', '{}', 'requested', false)).toBeNull();
+  });
+
+  it('classifies long commands with shell metacharacters without stalling', () => {
+    const prefix = 'git status --porcelain=v1 --untracked-files=all ';
+    for (const suffix of ['; echo done', '&& echo done', '| head -n 20', '> out.txt', '$(whoami)', '`whoami`', '2>&1 | tail -5']) {
+      expect(goalMaxCommandKind(prefix + suffix)).toBe('command');
+      expect(isReadOnlyWorkspaceCommand(prefix + suffix)).toBe(false);
+    }
+    expect(goalMaxCommandKind('a'.repeat(400) + ' ; echo hi')).toBe('command');
+    expect(classifyGoalMaxTool('bash', JSON.stringify({ command: prefix + '| head -n 20' }), 'output', false)).toMatchObject({ kind: 'command', verification: false });
+  });
+
+  it('still tokenizes quoted commands and rejects unsafe ones', () => {
+    expect(goalMaxCommandKind('pnpm vitest run "some file.test.ts"')).toBe('test');
+    expect(goalMaxCommandKind("echo '$HOME'")).toBe('command');
+    expect(goalMaxCommandKind('git log --format="%H %s"')).toBe('command');
+    expect(goalMaxCommandKind('echo "unterminated')).toBe('command');
+    expect(goalMaxCommandKind("echo 'unterminated")).toBe('command');
+    expect(goalMaxCommandKind('echo one\necho two')).toBe('command');
+    expect(goalMaxCommandKind('echo $HOME')).toBe('command');
+    expect(isReadOnlyWorkspaceCommand('git status --porcelain=v1 -z --untracked-files=all')).toBe(true);
+    expect(isReadOnlyWorkspaceCommand('ls -la src')).toBe(true);
   });
 
   it('keeps the current path from Git rename records', () => {
