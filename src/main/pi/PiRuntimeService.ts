@@ -2873,7 +2873,7 @@ export class PiRuntimeService {
         best.record.tokens = new Set([...best.record.tokens, ...tokens]);
         best.record.lastRoutedAt = Date.now();
         if (!slot.disposed && this.liveSlots.has(slot)) {
-          try { this.appendConductorExchange(session, text, 'Sent that to the running conductor for this task. I will report the result here when it finishes.'); } catch { /* The conductor already has the task; the transcript ack is best-effort. */ }
+          try { this.appendConductorExchange(session, text, 'Sent that to the running conductor for this task. I will report the result here when it finishes.'); } catch {}
         }
       } else {
         const tool = this.agentWorkflows.createTool(this.modelRuntime);
@@ -2894,7 +2894,7 @@ export class PiRuntimeService {
         while (records.length > 16) records.shift();
         this.savedAgentConductors.set(session.sessionId, records);
         if (!slot.disposed && this.liveSlots.has(slot)) {
-          try { this.appendConductorExchange(session, text, 'Started a conductor for that task in the background. I will report its result here when it finishes.'); } catch { /* The conductor is already running; the transcript ack is best-effort. */ }
+          try { this.appendConductorExchange(session, text, 'Started a conductor for that task in the background. I will report its result here when it finishes.'); } catch {}
         }
       }
       slot.modifiedAt = new Date().toISOString();
@@ -3032,7 +3032,7 @@ export class PiRuntimeService {
       && !this.goalMax.hasRunnableGoal(session.sessionId)) {
       const routed = await this.routeSavedAgentPrompt(slot, session, agentPreset, promptText);
       if (routed) {
-        try { this.recordFreshExecutionIntent(session.sessionId); } catch { /* The conductor already owns this task. */ }
+        try { this.recordFreshExecutionIntent(session.sessionId); } catch {}
         if (!slot.firstTitleStarted && !sessionHistory(session).some((message) => (message as { role?: unknown }).role === 'user')) {
           slot.firstTitleStarted = true;
           slot.firstPromptText = input.text;
