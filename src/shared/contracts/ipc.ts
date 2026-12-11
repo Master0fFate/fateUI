@@ -4,8 +4,6 @@ import type { DesktopConnectionApi } from './connections';
 import type { WordReviewApi } from './wordReview';
 import { gitReviewHeadSchema, pullRequestReviewChannels, type PullRequestReviewStatus } from './pullRequestReview';
 import { memoryLearningSettingsSchema, learningTurnSchema, type LearningApi } from './learning';
-import { agentChannels, agentInboxChannels, type AgentsApi } from './agents';
-import type { GoogleClientInput, GoogleConnectInput, GoogleStatus, GoogleWriteControlInput, GoogleWriteControlResult } from './google';
 import type { MonitorDashboard, MonitorReadInput } from './monitorDashboard';
 import { monitorWakeStatusSchema, monitorWatchResultSchema, monitorWatchSourceSchema, type MonitorWatchRequest, type MonitorWatchesSnapshot } from './monitorWatches';
 import { MAX_SPEECH_STREAM_FEED_SAMPLES, SPEECH_PCM_BYTES_PER_SAMPLE } from '../speech';
@@ -63,8 +61,6 @@ import {
 } from './tasks';
 
 export const ipcChannels = {
-  ...agentChannels,
-  ...agentInboxChannels,
   connectionProfiles: 'connections:list-profiles',
   connectionCredentialPick: 'connections:pick-private-credential',
   connectionProfileSave: 'connections:save-ssh-profile',
@@ -231,11 +227,6 @@ export const ipcChannels = {
   mcpGet: 'mcp:get',
   mcpSet: 'mcp:set',
   mcpProbe: 'mcp:probe',
-  googleGet: 'google:get',
-  googleSetClient: 'google:set-client',
-  googleConnect: 'google:connect',
-  googleDisconnect: 'google:disconnect',
-  googleWriteControl: 'google:write-control',
   hooksGet: 'hooks:get',
   hooksSet: 'hooks:set',
   lspGet: 'lsp:get',
@@ -1150,7 +1141,6 @@ export const runtimeStateSchema = z.object({
   project: projectStateSchema.nullable(),
   sessionId: z.string().min(1).nullable(),
   sessionFile: z.string().nullable(),
-  googleWriteScope: z.string().min(1).max(200).optional(),
   streaming: z.boolean(),
   activeSessionRunning: z.boolean().optional(),
   runningSessionCount: z.number().int().nonnegative().max(4).optional(),
@@ -1545,6 +1535,7 @@ const appSettingsObjectSchema = z.object({
   defaultSessionPermission: permissionLevelSchema.default('full-access'),
   agentTeamMode: z.enum(['legacy', 'v2']).default('v2').transform((): 'legacy' | 'v2' => 'v2'),
   agentWorkspace: agentWorkspacePolicySchema,
+  /** Retired saved-Agent preference; retained only to round-trip existing settings files. */
   unlimitedProjectAgentRuns: z.boolean().optional(),
   autonomousGitHubWatches: z.boolean().default(true),
   memoryLearning: memoryLearningSettingsSchema,
@@ -1760,7 +1751,7 @@ export type ModelsDevAddInput = z.infer<typeof modelsDevAddInputSchema>;
 export type ModelsDevRemoveInput = z.infer<typeof modelsDevRemoveInputSchema>;
 export type ModelsDevMutationResult = z.infer<typeof modelsDevMutationResultSchema>;
 
-export interface PiDesktopApi extends LearningApi, AgentsApi, DesktopConnectionApi, WordReviewApi, ExecutionHomeApi {
+export interface PiDesktopApi extends LearningApi, DesktopConnectionApi, WordReviewApi, ExecutionHomeApi {
   reportRendererReady?: () => void;
   getPullRequestStatus(projectPath: string, head: string, branch: string): Promise<PullRequestReviewStatus>;
   getAppInfo: () => Promise<AppInfo>;
@@ -1897,11 +1888,6 @@ export interface PiDesktopApi extends LearningApi, AgentsApi, DesktopConnectionA
   getMcpServers: () => Promise<McpServerDefinition[]>;
   setMcpServers: (servers: McpServerDefinition[]) => Promise<McpServerDefinition[]>;
   testMcpServer: (name: string) => Promise<z.infer<typeof mcpProbeResultSchema>>;
-  getGoogleStatus: () => Promise<GoogleStatus>;
-  setGoogleClient: (input: GoogleClientInput) => Promise<GoogleStatus>;
-  connectGoogle: (input: GoogleConnectInput) => Promise<GoogleStatus>;
-  disconnectGoogle: () => Promise<GoogleStatus>;
-  controlGoogleWrites: (input: GoogleWriteControlInput) => Promise<GoogleWriteControlResult>;
   getHooks: () => Promise<HookDefinition[]>;
   setHooks: (hooks: HookDefinition[]) => Promise<HookDefinition[]>;
   getLspServers: () => Promise<LspServerDefinition[]>;

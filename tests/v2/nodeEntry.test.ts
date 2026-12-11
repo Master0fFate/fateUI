@@ -38,7 +38,6 @@ describe('Node-only server entry', () => {
         configuredPort: config.port, maxPermission: 'edit', registeredWorkspaces: [workspace] });
       expect(server.core.workspaces).not.toBeNull();
       expect(server.core.runtime.peekWorkspace(workspace)).toBeNull();
-      expect(server.core.savedAgents).toBeNull();
       expect(adapter.invocations.filter((entry) => entry.kind === 'createModelRuntime')).toHaveLength(0);
       const competingAdapter = new FakePiSdkAdapter();
       try { await expect(startTestNodeServer(config, competingAdapter)).rejects.toThrow(); } // Profile lock is owned.

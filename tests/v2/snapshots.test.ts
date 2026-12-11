@@ -271,11 +271,11 @@ describe('saved history read', () => {
 
 describe('monitor is a separate compact projection', () => {
   it('invalidates the requested page on a source failure or changed page, not transcript polling', () => {
-    const inputs = { projectPath: '/tmp/project', sessionId: 's1', runs: null, teams: [], tasks: null, goal: null,
-      runsAvailable: false, sessionAvailable: true, now: 100 } as const;
+    const inputs = { projectPath: '/tmp/project', sessionId: 's1', teams: [], tasks: null, goal: null,
+      sessionAvailable: true, now: 100 } as const;
     const query = { section: 'tasks' as const, offset: 0, limit: 1 };
     const first = buildMonitorDashboard(inputs, query);
-    expect(first.sources.runs).toBe('unknown');
+    expect(first.sources.tasks).toBe('ready');
     const unloaded = buildMonitorDashboard({ ...inputs, tasksAvailable: false, teams: null });
     expect(unloaded.sources).toMatchObject({ tasks: 'unknown', teams: 'unknown' });
     expect(unloaded.sourceCheckedAt).toMatchObject({ tasks: null, teams: null });

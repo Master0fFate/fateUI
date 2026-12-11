@@ -37,7 +37,7 @@ async function buildDisposableWebBundle(directory: string): Promise<void> {
 // The ordinary network suite has no browser executable in its private HOME.
 // The explicit smoke runner passes one preinstalled Chromium executable path.
 describe.skipIf(!process.env.FATE_BROWSER_CHROMIUM_EXECUTABLE)('T39 real Chromium browser bundle over authenticated loopback HTTP and WS', () => {
-  it('consumes a code once, recovers on reload, and pages a partial/unknown Monitor without Electron', async () => {
+  it('consumes a code once, recovers on reload, and pages Monitor activity with an unknown source without Electron', async () => {
     const root = await fs.mkdtemp(path.join(privateTestRoot(), 'browser-bundle-'));
     const adapter = new FakePiSdkAdapter();
     let server: Awaited<ReturnType<typeof startAuthenticatedNodeServerWithFactory>> | undefined;
@@ -78,17 +78,17 @@ describe.skipIf(!process.env.FATE_BROWSER_CHROMIUM_EXECUTABLE)('T39 real Chromiu
         const offset = query?.offset ?? 0;
         const limit = query?.limit ?? 25;
         const now = Date.now();
-        const total = section === 'runs' ? 27 : 0;
-        const items: MonitorDashboard['items'] = section !== 'runs' ? []
+        const total = section === 'activity' ? 27 : 0;
+        const items: MonitorDashboard['items'] = section !== 'activity' ? []
           : Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, index) => ({
-            id: `private-run-${offset + index}`, source: 'runs' as const, state: 'active' as const,
+            id: `private-event-${offset + index}`, source: 'activity' as const, state: 'normal' as const,
             title: `Private provider text ${offset + index}`, detail: 'must not be shipped', updatedAt: now,
-            ref: { kind: 'run' as const, id: `private-run-${offset + index}` },
+            ref: { kind: 'event' as const, id: `private-event-${offset + index}` },
           }));
         return { projectPath: workspace, sessionId: selectedSession, checkedAt: now, revision: 'smoke-revision',
-          overall: 'unknown', sources: { runs: 'partial', teams: 'unknown', tasks: 'ready', activity: 'ready' },
-          sourceCheckedAt: { runs: now, teams: null, tasks: now, activity: now },
-          counts: { active: 27, attention: 0, runs: 27, teams: 0, tasks: 0, activity: 0 },
+          overall: 'unknown', sources: { runs: 'ready', teams: 'unknown', tasks: 'ready', activity: 'ready' },
+          sourceCheckedAt: { runs: null, teams: null, tasks: now, activity: now },
+          counts: { active: 0, attention: 0, runs: 0, teams: 0, tasks: 0, activity: 27 },
           section, total, offset, limit, unchanged: false, items };
       });
       const owner = await fs.readFile(ownerCredentialPath(server.core.paths), 'utf8');
@@ -131,14 +131,13 @@ describe.skipIf(!process.env.FATE_BROWSER_CHROMIUM_EXECUTABLE)('T39 real Chromiu
       await browserExpect(page.getByRole('region', { name: 'Monitoring dashboard' })).toContainText('Unavailable: teams', { timeout: 10_000 }).catch(async (error: unknown) => {
         throw new Error(`Monitor failed: ${(await page.locator('body').innerText()).slice(0, 1600)}; errors: ${browserErrors.join(' | ')}; api: ${responses.join(' | ')}; commands: ${commandMethods.join(',')}`, { cause: error });
       });
-      await browserExpect(page.getByRole('region', { name: 'Monitoring dashboard' })).toContainText('Runs: latest 1,000 only.');
       await browserExpect(page.getByRole('region', { name: 'Monitoring dashboard' })).toContainText('does not prove there is no active work');
-      await page.getByRole('region', { name: 'Monitoring dashboard' }).getByRole('button', { name: /Runs/ }).click();
+      await page.getByRole('region', { name: 'Monitoring dashboard' }).getByRole('button', { name: /Activity/ }).click();
       await browserExpect(page.getByRole('region', { name: 'Monitoring dashboard' }).locator('.monitor-dashboard-row')).toHaveCount(25);
       await page.getByRole('region', { name: 'Monitoring dashboard' }).getByRole('button', { name: 'Next' }).click();
       await browserExpect(page.getByRole('region', { name: 'Monitoring dashboard' }).locator('.monitor-dashboard-row')).toHaveCount(2);
       await browserExpect(page.getByRole('region', { name: 'Monitoring dashboard' })).toContainText('26–27 / 27');
-      expect(monitorReads.some((query) => query.section === 'runs' && query.offset === 25 && query.limit === 25)).toBe(true);
+      expect(monitorReads.some((query) => query.section === 'activity' && query.offset === 25 && query.limit === 25)).toBe(true);
       expect(await page.getByRole('region', { name: 'Monitoring dashboard' }).innerText()).not.toContain('Private provider text');
       expect(websocketPaths).toContain('/api/events');
       expect(commandMethods).toEqual(expect.arrayContaining(['host.info', 'workspace.list', 'workspace.snapshot', 'workspace.monitor']));

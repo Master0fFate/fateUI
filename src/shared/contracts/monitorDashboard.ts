@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+// The retired saved-Agent `runs` section, rows and status fields remain accepted for v1 wire compatibility.
 export const monitorSectionSchema = z.enum(['overview', 'runs', 'teams', 'tasks', 'activity']);
 export const monitorReadInputSchema = z.object({
   section: monitorSectionSchema.default('overview'),
@@ -15,7 +16,7 @@ export const monitorItemSchema = z.object({
   title: z.string().max(200),
   detail: z.string().max(500),
   updatedAt: z.number().finite(),
-  /** Existing run/node/task/event identifiers for a detailed investigation. */
+  /** Source identifiers; retired `run` refs are decoded for compatibility only. */
   ref: z.object({ kind: z.enum(['run', 'team-node', 'task', 'event']), id: z.string().max(250), teamId: z.string().max(250).optional() }).strict(),
 }).strict();
 export const monitorDashboardSchema = z.object({

@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFateCore } from '../../src/core/createFateCore';
 import { WorkspaceSnapshotService } from '../../src/core/views/WorkspaceSnapshotService';
 import { FatePaths, createDesktopFatePaths } from '../../src/core/FatePaths';
-import { AgentsService } from '../../src/main/agents/AgentsService';
 import { LearningRepository } from '../../src/main/learning/LearningRepository';
 import { LearningService } from '../../src/main/learning/LearningService';
 import { AppLogService } from '../../src/main/logging/AppLogService';
@@ -46,7 +45,6 @@ describe('real Node-only Fate core composition', () => {
       expect(createRuntime).toHaveBeenCalledOnce();
       expect(core.runtime).toBeInstanceOf(MultiProjectPiRuntime);
       expect(createRuntime.mock.calls[0]?.[0].browserIntegration).toBeNull();
-      expect(core.savedAgents).toBeNull();
       const state = await core.runtime.openProject({ path: project, name: 'fixture', trusted: true });
       expect(state).toMatchObject({ status: 'ready', permissionLevel: 'read-only' });
       expect(adapter.invocations.filter((entry) => entry.kind === 'createModelRuntime')).toHaveLength(1);
@@ -154,34 +152,6 @@ describe('real Node-only Fate core composition', () => {
     expect(repositoryFlush).not.toHaveBeenCalled();
     expect(ledgerDispose).not.toHaveBeenCalled();
     expect(ledgerFlush).not.toHaveBeenCalled();
-    await adapter.dispose();
-  });
-
-  it('owns at most one optional saved-Agents scheduler and cleans it up if its startup fails', async () => {
-    vi.useFakeTimers();
-    const { paths, adapter } = await fixture();
-    const order: string[] = [];
-    const start = AgentsService.prototype.start;
-    const startSpy = vi.spyOn(AgentsService.prototype, 'start').mockImplementation(function (this: AgentsService) {
-      start.call(this); throw new Error('scheduler startup failed');
-    });
-    const disposeAgents = AgentsService.prototype.dispose;
-    vi.spyOn(AgentsService.prototype, 'dispose').mockImplementation(async function (this: AgentsService) { order.push('agents'); await disposeAgents.call(this); });
-    const disposeRuntime = MultiProjectPiRuntime.prototype.dispose;
-    vi.spyOn(MultiProjectPiRuntime.prototype, 'dispose').mockImplementation(async function (this: MultiProjectPiRuntime) { order.push('runtime'); await disposeRuntime.call(this); });
-    const disposeLedger = MutationAttestationLedger.prototype.dispose;
-    vi.spyOn(MutationAttestationLedger.prototype, 'dispose').mockImplementation(function (this: MutationAttestationLedger) { order.push('attestations'); disposeLedger.call(this); });
-    const disposeLearning = LearningService.prototype.dispose;
-    vi.spyOn(LearningService.prototype, 'dispose').mockImplementation(function (this: LearningService) { order.push('learning'); disposeLearning.call(this); });
-    const flushRepository = LearningRepository.prototype.flush;
-    vi.spyOn(LearningRepository.prototype, 'flush').mockImplementation(async function (this: LearningRepository) { order.push('learning-store'); await flushRepository.call(this); });
-    const flushSettings = SettingsService.prototype.flush;
-    vi.spyOn(SettingsService.prototype, 'flush').mockImplementation(async function (this: SettingsService) { order.push('settings'); await flushSettings.call(this); });
-    const before = vi.getTimerCount();
-    await expect(createFateCore({ paths, adapter, savedAgents: { scheduleRoutines: true } })).rejects.toThrow('scheduler startup failed');
-    expect(startSpy).toHaveBeenCalledOnce();
-    expect(order).toEqual(['agents', 'runtime', 'attestations', 'learning', 'learning-store', 'settings']);
-    expect(vi.getTimerCount()).toBe(before);
     await adapter.dispose();
   });
 

@@ -17,7 +17,7 @@ const requestId = '60000000-0000-4000-8000-000000000006';
 const root = path.resolve('monitor-private-root');
 const sentinel = 'FAKE_PROVIDER_SECRET_TITLE_AND_DETAIL';
 const initial = 1_800_000_000_000;
-function fixture(kind: 'run' | 'task' = 'run') {
+function fixture(kind: 'event' | 'task' = 'event') {
   let now = initial;
   let revision = 9;
   let live = true;
@@ -25,14 +25,14 @@ function fixture(kind: 'run' | 'task' = 'run') {
   let delay = false;
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
-  const row: MonitorItem = { id: `private:${sentinel}`, source: kind === 'run' ? 'runs' : 'tasks', state: 'attention',
+  const row: MonitorItem = { id: `private:${sentinel}`, source: kind === 'event' ? 'activity' : 'tasks', state: 'attention',
     title: sentinel, detail: sentinel, updatedAt: initial, ref: { kind, id: kind === 'task' ? 'task-1' : sentinel } };
   const monitor = vi.fn(async (query: { section: MonitorDashboard['section']; offset: number; limit: number }) => {
     if (delay) await gate;
     return { projectPath: root, sessionId, checkedAt: now, revision: 'source-revision', overall: 'unknown' as const,
-      sources: { runs: 'partial' as const, teams: 'ready' as const, tasks: 'ready' as const, activity: 'unknown' as const },
-      sourceCheckedAt: { runs: now, teams: now, tasks: now, activity: null },
-      counts: { active: 0, attention: 1, runs: kind === 'run' ? 1 : 0, teams: 0, tasks: kind === 'task' ? 1 : 0, activity: 0 },
+      sources: { runs: 'ready' as const, teams: 'unknown' as const, tasks: 'ready' as const, activity: 'ready' as const },
+      sourceCheckedAt: { runs: null, teams: null, tasks: now, activity: now },
+      counts: { active: 0, attention: 1, runs: 0, teams: 0, tasks: kind === 'task' ? 1 : 0, activity: kind === 'event' ? 1 : 0 },
       section: query.section, total: 100, offset: query.offset, limit: query.limit, unchanged: false, items: available ? [row] : [] };
   });
   const runtime = { getState: () => ({ sessionId, project: { path: root, trusted: true }, permissionLevel: 'read-only' }),
@@ -51,7 +51,7 @@ function fixture(kind: 'run' | 'task' = 'run') {
     workspaceId, workspaceGeneration: 3, expectedSessionId: sessionId, selectionRevision: revision, input });
   const dispatch = (request: object, owner = identity) => service.dispatcher.dispatchJson(JSON.stringify(request), owner);
   const page = async (offset = 0) => {
-    const response = await dispatch(read('workspace.monitor', { section: kind === 'run' ? 'runs' : 'tasks', offset, limit: 25 }));
+    const response = await dispatch(read('workspace.monitor', { section: kind === 'event' ? 'activity' : 'tasks', offset, limit: 25 }));
     if (!response.ok || response.method !== 'workspace.monitor') throw new Error('Expected Monitor');
     return response.result;
   };
@@ -61,18 +61,18 @@ function fixture(kind: 'run' | 'task' = 'run') {
 }
 
 describe('T39 authoritative Monitor navigation with private provider text', () => {
-  it('issues the same opaque actual-source identity across page positions, preserving unknown/partial while redacting private title/detail/ref', async () => {
+  it('issues the same opaque actual-source identity across page positions, preserving unknown status while redacting private title/detail/ref', async () => {
     const f = fixture();
     const first = await f.page();
     const moved = await f.page(25);
     expect(first.items[0]?.id).toBe(moved.items[0]?.id);
-    expect(first.items[0]).toMatchObject({ title: 'Run', navigation: { kind: 'run', expiresAt: initial + 60_000 } });
-    expect(first.sources).toMatchObject({ runs: 'partial', activity: 'unknown' });
+    expect(first.items[0]).toMatchObject({ title: 'Activity', navigation: { kind: 'event', expiresAt: initial + 60_000 } });
+    expect(first.sources).toMatchObject({ teams: 'unknown', activity: 'ready' });
     expect(first.overall).toBe('unknown');
     expect(JSON.stringify(first)).not.toContain(sentinel);
     const id = first.items[0]!.id;
     const detail = await f.dispatch(f.read('workspace.monitorDetail', { id }));
-    expect(detail).toMatchObject({ ok: true, method: 'workspace.monitorDetail', result: { id, kind: 'run', title: 'Run', redacted: true } });
+    expect(detail).toMatchObject({ ok: true, method: 'workspace.monitorDetail', result: { id, kind: 'event', title: 'Activity', redacted: true } });
     expect(responseEnvelopeSchema.safeParse(detail).success).toBe(true);
     expect(JSON.stringify(detail)).not.toContain(sentinel);
     expect(JSON.stringify(detail)).not.toContain(root);

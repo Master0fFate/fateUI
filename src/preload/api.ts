@@ -3,7 +3,6 @@ import { ipcChannels, type PiDesktopApi } from '../shared/contracts/ipc';
 import { browserApi } from './browserApi';
 import { computerUseApi } from './computerUseApi';
 import { connectionApi } from './connectionApi';
-import { agentsApi } from './agentsApi';
 import { learningApi } from './learningApi';
 import { mediaApi } from './mediaApi';
 import { preferencesApi } from './preferencesApi';
@@ -15,7 +14,6 @@ export const piDesktopApi: PiDesktopApi = Object.freeze({
   ...browserApi,
   ...computerUseApi,
   ...connectionApi,
-  ...agentsApi,
   ...learningApi,
   ...mediaApi,
   ...preferencesApi,

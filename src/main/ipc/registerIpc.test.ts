@@ -719,102 +719,38 @@ describe('transactional project activation', () => {
   });
 });
 
-describe('Agents IPC authorization', () => {
-  it.each(['selection', 'foreground', 'commit'] as const)('rejects an Agent approval after %s changes', async (change) => {
+describe('desktop watch prompt authorization', () => {
+  it('binds watch intent to the initiating prompt document, foreground, and local target', async () => {
     const handlers = new Map<string, (event: Electron.IpcMainInvokeEvent, input: unknown) => Promise<unknown>>();
     vi.mocked(ipcMain.handle).mockImplementation((channel, handler) => { handlers.set(channel, handler as never); });
-    let selection = 0;
-    const foreground = { foregroundRevision: 0 };
-    const runtime = {
-      setEventSink: vi.fn(), setGoalEventSink: vi.fn(), setTaskEventSink: vi.fn(),
-      getState: () => state(previousProject, 'ready', { sessionId: 'session', permissionLevel: 'read-only' }),
-      getPermissionGeneration: () => 0, getSelectionGeneration: () => selection,
-    };
-    const agents = {
-      setChangeSink: vi.fn(), setProjectRunApproval: vi.fn(),
-      open: async (_id: string, approve: (target: unknown) => Promise<() => void>) => {
-        const validate = await approve({ kind: 'home', name: 'agent', agentId: 'agent', requested: 'edit', current: 'read-only', maximum: 'full-access' });
-        if (change === 'commit') selection += 2;
-        validate();
-        throw new Error('committed');
-      },
-    };
-    registerIpc({
-      runtime, monitorCore: { runtime: foreground }, agents, projects: {}, files: {}, git: {}, settings: {},
-      terminal: { setEventSink: vi.fn() }, logs: { write: vi.fn() }, music: { setDurationSink: vi.fn() },
-      speech: { setEventSink: vi.fn(), setStreamSink: vi.fn() }, hotkey: {}, updates: {}, browser: {}, automations: {}, attestations: {},
-      rendererPolicy: { documentUrl: 'file:///fate/index.html', developmentOrigin: null },
-    } as never);
-    const owner = { isDestroyed: () => false } as Electron.BrowserWindow;
-    vi.mocked(BrowserWindow.fromWebContents).mockReturnValue(owner);
-    vi.mocked(dialog.showMessageBox).mockImplementation(async () => {
-      if (change === 'selection') selection += 2;
-      if (change === 'foreground') foreground.foregroundRevision += 2;
-      return { response: 1, checkboxChecked: false };
-    });
-    const frame = { url: 'file:///fate/index.html', isDestroyed: () => false } as Electron.WebFrameMain;
-    const sender = { mainFrame: frame, isDestroyed: () => false, on: vi.fn() };
-    await expect(handlers.get(ipcChannels.agentsOpen)!({ sender, senderFrame: frame } as unknown as Electron.IpcMainInvokeEvent, { agentId: '123e4567-e89b-42d3-a456-426614174000' }))
-      .rejects.toThrow(/active session changed/);
-  });
-
-  it('routes project-run approval through the prompt owner and rejects a replaced document', async () => {
-    const handlers = new Map<string, (event: Electron.IpcMainInvokeEvent, input: unknown) => Promise<unknown>>();
-    vi.mocked(ipcMain.handle).mockImplementation((channel, handler) => { handlers.set(channel, handler as never); });
-    let intent: import('../agents/AgentRunTool').LocalChatIntent | undefined;
+    let intent: (() => boolean) | undefined;
     const runtime = {
       setEventSink: vi.fn(), setGoalEventSink: vi.fn(), setTaskEventSink: vi.fn(),
       getState: () => state(previousProject, 'ready', { sessionId: 'session', permissionLevel: 'edit' }),
-      getPermissionGeneration: () => 1, getSelectionGeneration: () => 2,
-      prompt: vi.fn(async (...args: unknown[]) => { intent = args[6] as typeof intent; return { accepted: true, runId: 'run' }; }),
+      prompt: vi.fn(async (...args: unknown[]) => { intent = args[5] as typeof intent; return { accepted: true, runId: 'run' }; }),
     };
-    const agents = { setChangeSink: vi.fn(), setProjectRunApproval: vi.fn((_approval: unknown) => undefined) };
+    const foreground = { foregroundRevision: 7 };
     const connections = { isLocal: true, localTargetGeneration: 4, state: { generation: 4 }, subscribe: vi.fn(), routeLegacy: (_channel: string, local: () => unknown) => local() };
     registerIpc({
-      runtime, monitorCore: { runtime: { foregroundRevision: 7 } }, agents, connections, projects: {}, files: {}, git: {}, settings: {},
+      runtime, monitorCore: { runtime: foreground }, connections, projects: {}, files: {}, git: {}, settings: {},
       terminal: { setEventSink: vi.fn() }, logs: { write: vi.fn() }, music: { setDurationSink: vi.fn() },
       speech: { setEventSink: vi.fn(), setStreamSink: vi.fn() }, hotkey: {}, updates: {}, browser: {}, attestations: {},
       rendererPolicy: { documentUrl: 'file:///fate/index.html', developmentOrigin: null },
     } as never);
-    const owner = { isDestroyed: () => false } as Electron.BrowserWindow;
-    vi.mocked(BrowserWindow.fromWebContents).mockReturnValue(owner);
-    vi.mocked(dialog.showMessageBox).mockResolvedValue({ response: 1, checkboxChecked: false });
     const frame = { url: 'file:///fate/index.html', isDestroyed: () => false };
     const sender = { mainFrame: frame, isDestroyed: () => false, on: vi.fn() };
-    await handlers.get(ipcChannels.runtimePrompt)!({ sender, senderFrame: frame } as unknown as Electron.IpcMainInvokeEvent, { text: 'Start work', behavior: 'prompt' });
-    const route = agents.setProjectRunApproval.mock.calls[0]![0] as unknown as (target: unknown, home: unknown) => Promise<() => void>;
-    const target = { kind: 'project', name: 'agent', agentId: 'agent', revision: 1, digest: 'digest', requestDigest: 'request', projectPath: '/target', sessionId: 'child', requested: 'edit', current: 'read-only', maximum: 'full-access', host: 'local', projectRun: { request: `Fix\nRequested: full-access\u202e${'x'.repeat(500)}`, mode: 'goal' } };
-    expect(() => route(target, {})).toThrow(/unattended runs/);
-    const validate = await route(target, { approveProjectRun: intent!.approveProjectRun });
-    expect(dialog.showMessageBox).toHaveBeenCalledWith(owner, expect.objectContaining({ detail: expect.stringContaining('Operation: Project run') }));
-    const detail = (vi.mocked(dialog.showMessageBox).mock.calls.at(-1) as unknown as [Electron.BrowserWindow, Electron.MessageBoxOptions])[1].detail!;
-    expect(detail).toContain('Requested digest: request\nMode: Goal\nTask preview (sanitized): Fix Requested: full-access ');
-    expect(detail).toContain('… (truncated)\nProject: /target');
-    expect(detail).not.toContain('\u202e');
-    expect(detail).not.toContain('\nRequested: full-access');
-    validate();
+    const event = { sender, senderFrame: frame } as unknown as Electron.IpcMainInvokeEvent;
+    const prompt = () => handlers.get(ipcChannels.runtimePrompt)!(event, { text: 'Watch this check', behavior: 'prompt' });
+    await prompt();
+    expect(intent?.()).toBe(true);
+    foreground.foregroundRevision++;
+    expect(intent?.()).toBe(false);
+    await prompt();
+    connections.localTargetGeneration++;
+    expect(intent?.()).toBe(false);
+    await prompt();
     frame.url = 'https://untrusted.invalid';
-    expect(validate).toThrow(/active session changed/);
-    await expect(route(target, { approveProjectRun: intent!.approveProjectRun })).rejects.toThrow(/active session changed/);
-  });
-
-  it('rejects an untrusted sender and malformed input before the named Agent service', async () => {
-    const handlers = new Map<string, (event: Electron.IpcMainInvokeEvent, input: unknown) => Promise<unknown>>();
-    vi.mocked(ipcMain.handle).mockImplementation((channel, handler) => { handlers.set(channel, handler as never); });
-    const agents = { setChangeSink: vi.fn(), setProjectRunApproval: vi.fn(), saveAgent: vi.fn() };
-    registerIpc({
-      runtime: { setEventSink: vi.fn(), setGoalEventSink: vi.fn(), setTaskEventSink: vi.fn() },
-      projects: {}, files: {}, git: {}, settings: {}, agents,
-      terminal: { setEventSink: vi.fn() }, logs: { write: vi.fn() }, music: { setDurationSink: vi.fn() },
-      speech: { setEventSink: vi.fn(), setStreamSink: vi.fn() }, hotkey: {}, updates: {}, browser: {}, automations: {}, attestations: {},
-      rendererPolicy: { documentUrl: 'file:///fate/index.html', developmentOrigin: null },
-    } as never);
-    vi.mocked(BrowserWindow.fromWebContents).mockReturnValue({ isDestroyed: () => false } as Electron.BrowserWindow);
-    const foreign = { url: 'https://untrusted.invalid' } as Electron.WebFrameMain;
-    await expect(handlers.get(ipcChannels.agentsSave)!({ sender: { mainFrame: foreign }, senderFrame: foreign } as Electron.IpcMainInvokeEvent, {})).rejects.toThrow(/main frame/);
-    const frame = { url: 'file:///fate/index.html' } as Electron.WebFrameMain;
-    await expect(handlers.get(ipcChannels.agentsSave)!({ sender: { mainFrame: frame }, senderFrame: frame } as Electron.IpcMainInvokeEvent, { id: '../escape', projectPath: '/other' })).rejects.toThrow();
-    expect(agents.saveAgent).not.toHaveBeenCalled();
+    expect(intent?.()).toBe(false);
   });
 });
 

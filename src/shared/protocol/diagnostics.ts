@@ -80,7 +80,7 @@ async function scopedRowKey(scope: readonly [string, number, string, string, num
  * guidance survive; no source title/detail/path/ID/ref can cross. Selection
  * and revision bind these display-only row keys, not a navigation capability. */
 export async function projectMonitorForNetwork(input: MonitorDashboard, selection: { sessionId: string; selectionRevision: number },
-  issueNavigation?: (item: MonitorItem) => { id: string; kind: MonitorItem['ref']['kind']; expiresAt: number }): Promise<NetworkMonitor> {
+  issueNavigation?: (item: MonitorItem) => { id: string; kind: MonitorItem['ref']['kind']; expiresAt: number } | undefined): Promise<NetworkMonitor> {
   const dashboard = monitorDashboardSchema.parse(input);
   if (dashboard.sessionId !== selection.sessionId) throw new Error('Monitor dashboard session does not match its authenticated scope.');
   const selectionRevision = z.number().int().nonnegative().safe().parse(selection.selectionRevision);

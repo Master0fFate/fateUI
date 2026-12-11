@@ -10,7 +10,6 @@ import { createFateCore } from '../../src/core/createFateCore';
 import { FatePaths } from '../../src/core/FatePaths';
 import { NativeWorkflowReviewService } from '../../src/core/recovery/NativeWorkflowReview';
 import { MultiProjectPiRuntime, type MultiProjectPiRuntimeDeps } from '../../src/main/pi/MultiProjectPiRuntime';
-import { AgentsService } from '../../src/main/agents/AgentsService';
 import { GoalMaxCoordinator, type GoalMaxCoordinatorHost } from '../../src/main/pi/goalmaxxing/GoalMaxCoordinator';
 import { FakePiSdkAdapter } from './helpers/fakePi';
 import { privateTestRoot } from './helpers/isolatedEnvironment';
@@ -46,9 +45,8 @@ async function fixture() {
   const original = await fs.readFile(path.join(paths.dataRoot, 'durable', 'v1', filename));
   const review = new NativeWorkflowReviewService({ paths }); const plan = await review.prepare(); await review.acknowledge(plan);
   const nextAdapter = new FakePiSdkAdapter();
-  const start = vi.spyOn(AgentsService.prototype, 'start');
-  const restarted = await createFateCore({ paths, adapter: nextAdapter, createRuntime, savedAgents: { scheduleRoutines: true } });
-  return { root, project, paths, sessionId, id, filename, original, models, review, plan, adapter: nextAdapter, core: restarted, start, dependencies: () => dependencies };
+  const restarted = await createFateCore({ paths, adapter: nextAdapter, createRuntime });
+  return { root, project, paths, sessionId, id, filename, original, models, review, plan, adapter: nextAdapter, core: restarted, dependencies: () => dependencies };
 }
 
 describe('actual reviewed UNKNOWN startup composition', () => {
@@ -154,7 +152,7 @@ describe('actual reviewed UNKNOWN startup composition', () => {
   it('opens a persisted active goal inertly and only admits automatic continuation after a new explicit prompt', async () => {
     const f = await fixture();
     try {
-      expect(f.core.executionRecoveryMode).toBe('explicit-work-only'); expect(f.start).not.toHaveBeenCalled();
+      expect(f.core.executionRecoveryMode).toBe('explicit-work-only');
       await f.core.runtime.openProject({ path: f.project, name: 'Fixture', trusted: true });
       const service = f.core.runtime.getFocused();
       expect(service.getState(false).sessionId).toBe(f.sessionId);

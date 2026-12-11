@@ -1,5 +1,4 @@
 import type { PiRuntimeService } from '../../main/pi/PiRuntimeService';
-import type { LocalChatIntent } from '../../main/agents/AgentRunTool';
 import { WorkspaceAdmissionError, type AdmissionAuthority, type SessionAdmission } from '../workspaces/WorkspaceAdmissionQueue';
 import type { WorkspaceHandle } from '../workspaces/WorkspaceHandle';
 import {
@@ -10,7 +9,7 @@ import {
 
 /** Existing Pi admission/queue and permission rules stay in this captured runtime. */
 export function createRuntimeHandlers(runtime: PiRuntimeService, resolveReferencePath?: (path: string) => Promise<string>,
-  localDesktop = false, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent) {
+  localDesktop = false, localChatWatch?: () => boolean) {
   return {
     async prompt(input: unknown, expectedSessionId = runtime.getState(false).sessionId, reauthorize?: () => void) {
       const parsed = promptInputSchema.parse(input);
@@ -26,7 +25,7 @@ export function createRuntimeHandlers(runtime: PiRuntimeService, resolveReferenc
       if (messaging) return promptAcceptanceSchema.parse(await runtime.configureSessionMessaging(messaging, prompt, expectedSessionId, reauthorize));
       return promptAcceptanceSchema.parse(await (/^\/reload$/iu.test(parsed.text)
         ? runtime.prompt(prompt, false, false, undefined, reauthorize)
-        : runtime.prompt(prompt, false, false, undefined, undefined, localGoogleIntent, localChatWatch)));
+        : runtime.prompt(prompt, false, false, undefined, undefined, localChatWatch)));
     },
     async sendDirectMessage(input: unknown, reauthorize?: () => void) {
       if (!localDesktop) throw new Error('Direct saved-session messaging requires the local desktop.');
@@ -57,8 +56,8 @@ export function createRuntimeHandlers(runtime: PiRuntimeService, resolveReferenc
 
 /** The host must first resolve this handle through registry membership and generation checks. */
 export function createScopedRuntimeHandlers(handle: WorkspaceHandle, authorize: () => AdmissionAuthority,
-  resolveReferencePath?: (path: string) => Promise<string>, localDesktop = false, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent) {
-  const handlers = createRuntimeHandlers(handle.runtime, resolveReferencePath, localDesktop, localGoogleIntent, localChatWatch);
+  resolveReferencePath?: (path: string) => Promise<string>, localDesktop = false, localChatWatch?: () => boolean) {
+  const handlers = createRuntimeHandlers(handle.runtime, resolveReferencePath, localDesktop, localChatWatch);
   const admission = handle.admission;
   return {
     prompt(command: SessionAdmission, input: unknown) {

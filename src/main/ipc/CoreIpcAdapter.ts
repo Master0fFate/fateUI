@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { LocalChatIntent } from '../agents/AgentRunTool';
 import { Dispatcher, type HandlerMap } from '../../core/dispatch/Dispatcher';
 import { createLocalIpcContext, type RequestContext } from '../../core/dispatch/RequestContext';
 import { createScopedRuntimeHandlers } from '../../core/handlers/runtimeHandlers';
@@ -54,8 +53,8 @@ export class CoreIpcAdapter {
       monitor: (input: unknown) => this.monitor(input, guard),
       monitorSession: <T>(scope: { workspaceRoot: string; sessionId: string }, work: MonitorWork<T>) => this.monitorSession(scope, work, guard),
       abort: (input: unknown) => this.abort(input, guard),
-      prompt: (input: unknown, schedule?: ScheduleMutation, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent) =>
-        this.prompt(input, guard, schedule, localGoogleIntent, localChatWatch),
+      prompt: (input: unknown, schedule?: ScheduleMutation, localChatWatch?: () => boolean) =>
+        this.prompt(input, guard, schedule, localChatWatch),
       sendDirectMessage: (input: unknown, schedule?: ScheduleMutation) => this.sendDirectMessage(input, guard, schedule),
       select: (input: unknown) => this.select(input, guard),
     };
@@ -202,7 +201,7 @@ export class CoreIpcAdapter {
 
   /** The three portable mutations use one dispatcher; rich desktop-only inputs use scoped handlers. */
   private async dispatch(method: 'runtime.abort' | 'runtime.prompt' | 'session.select', input: object,
-    captured: Captured, localChatWatch?: LocalChatIntent): Promise<{ result: unknown; domain: unknown }> {
+    captured: Captured, localChatWatch?: () => boolean): Promise<{ result: unknown; domain: unknown }> {
     const { identity, handle, command, authorize, live } = captured;
     const sessionId = command.expectedSessionId;
     if (!sessionId) throw changedError();
@@ -222,7 +221,7 @@ export class CoreIpcAdapter {
       },
       'runtime.prompt': async (payload) => {
         try {
-          const result = await createScopedRuntimeHandlers(handle, authorize, undefined, false, undefined, localChatWatch).prompt(command, payload);
+          const result = await createScopedRuntimeHandlers(handle, authorize, undefined, false, localChatWatch).prompt(command, payload);
           const parsed = promptAcceptanceSchema.parse(result);
           domain = parsed;
           return { ...parsed, sessionId, viewRevision: handle.admission.snapshot().selectionRevision };
@@ -282,7 +281,7 @@ export class CoreIpcAdapter {
   }
 
   async prompt(input: unknown, senderGuard = this.trustedSender, schedule: ScheduleMutation = runNow,
-    localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent) {
+    localChatWatch?: () => boolean) {
     const parsed = promptInputSchema.parse(input);
     const localDesktop = this.hostCapabilities === desktopHostCapabilities;
     if (localDesktop && sessionMessagingCommand(parsed.text)) {
@@ -291,14 +290,11 @@ export class CoreIpcAdapter {
     }
     return schedule(async () => {
       const captured = await this.capture(senderGuard);
-      const googleIntent = localDesktop && localGoogleIntent ? () => captured.live() && localGoogleIntent() : undefined;
-      const watchIntent = localDesktop && localChatWatch ? Object.assign(() => captured.live() && localChatWatch(),
-        localChatWatch.approveProjectRun ? { approveProjectRun: localChatWatch.approveProjectRun } : {}) : undefined;
-      if ((googleIntent?.() && captured.handle.runtime.hasForegroundGoogleWorkflow())
-        || !uuidSchema.safeParse(captured.command.expectedSessionId).success || parsed.behavior !== 'prompt'
+      const watchIntent = localDesktop && localChatWatch ? () => captured.live() && localChatWatch() : undefined;
+      if (!uuidSchema.safeParse(captured.command.expectedSessionId).success || parsed.behavior !== 'prompt'
         || parsed.images || parsed.browserAnnotations || parsed.sessionReferences || parsed.learning) {
         // The portable catalog intentionally does not accept rich desktop prompt fields or a null session.
-        return createScopedRuntimeHandlers(captured.handle, captured.authorize, this.resolveReferencePath, false, googleIntent, watchIntent).prompt(captured.command, parsed);
+        return createScopedRuntimeHandlers(captured.handle, captured.authorize, this.resolveReferencePath, false, watchIntent).prompt(captured.command, parsed);
       }
       const response = await this.dispatch('runtime.prompt', { text: parsed.text }, captured, watchIntent);
       return promptAcceptanceSchema.parse(response.domain);

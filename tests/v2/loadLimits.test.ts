@@ -7,7 +7,7 @@ import { EVENT_RING_BYTES, EVENT_RING_COUNT, EVENT_UNSENT_BYTES, EVENT_UNSENT_CO
 import { SNAPSHOT_PAGE_BYTES, SNAPSHOT_TOTAL_BYTES } from '../../src/shared/protocol/snapshots';
 import { buildMonitorDashboard } from '../../src/main/pi/monitor/MonitorDashboard';
 import type { RuntimeState } from '../../src/shared/contracts/ipc';
-import { agentRunSchema } from '../../src/shared/contracts/agents';
+import { TASK_MAX_ITEMS, taskListSchema } from '../../src/shared/contracts/tasks';
 
 const SEED = 0x46415445;
 const scope = (index: number) => ({ principalId: `principal-${index}`, clientId: `client-${index}`, workspaceId: `workspace-${index}`,
@@ -94,27 +94,27 @@ describe('measured transport memory bounds', () => {
       peakBytes, peakPages, elapsedMs: performance.now() - start });
   });
 
-  it('keeps 15-second many-client monitor heartbeats compact and preserves partial/unknown sources', () => {
-    const runs = Array.from({ length: 1_000 }, (_, index) => ({ id: `run-${index}`, status: index % 5 ? 'succeeded' : 'running',
-      startedAt: 10_000, finishedAt: index % 5 ? 15_000 : null, scheduledFor: 0, error: null, resultSummary: 'Synthetic summary' }));
-    const fullRuns = runs.map((run) => agentRunSchema.parse({ ...run, schemaVersion: 2, projectPath: '/synthetic/project-0',
-      agentId: '00000000-0000-4000-8000-000000000001', routineId: null, agentRevision: 1, request: 'Synthetic request', mode: 'turn', sessionId: null, permission: 'edit',
-    }));
-    const input = { projectPath: '/synthetic/project-0', sessionId: 'session-0', runs: fullRuns, teams: [], tasks: null, goal: null,
-      runsAvailable: true, sessionAvailable: true, runsPartial: true, runsCheckedAt: 15_000, now: 20_000 };
-    const first = buildMonitorDashboard(input, { section: 'runs', limit: 100 });
+  it('keeps 15-second many-client monitor heartbeats compact and distinguishes unavailable sources', () => {
+    const projectPath = '/synthetic/project-0', sessionId = 'session-0';
+    const tasks = taskListSchema.parse({ schemaVersion: 1, projectPath, sessionId, revision: 1, goalId: null,
+      currentTaskId: 'task-0', updatedAt: 15_000,
+      tasks: Array.from({ length: TASK_MAX_ITEMS }, (_, order) => ({ id: `task-${order}`, title: `Synthetic task ${order}`,
+        detail: 'Synthetic summary', status: order % 5 ? 'done' : 'in-progress', required: false, source: 'user',
+        goalId: null, goalCriterionId: null, order, verified: false, verifiedAt: null, createdAt: 10_000, updatedAt: 15_000 })) });
+    const input = { projectPath, sessionId, teams: [], tasks, goal: null, sessionAvailable: true, now: 20_000 };
+    const first = buildMonitorDashboard(input, { section: 'tasks', limit: 100 });
     expect(first.items).toHaveLength(100);
-    expect(first.sources.runs).toBe('partial');
+    expect(first.sources.tasks).toBe('ready');
     let maxHeartbeatBytes = 0;
     const start = performance.now();
     for (let tick = 1; tick <= 6; tick++) for (let client = 0; client < 8; client++) {
-      const heartbeat = buildMonitorDashboard({ ...input, now: 20_000 + tick * 15_000 }, { section: 'runs', limit: 100, sinceRevision: first.revision });
+      const heartbeat = buildMonitorDashboard({ ...input, now: 20_000 + tick * 15_000 }, { section: 'tasks', limit: 100, sinceRevision: first.revision });
       expect(heartbeat.unchanged).toBe(true); expect(heartbeat.items).toEqual([]);
       maxHeartbeatBytes = Math.max(maxHeartbeatBytes, Buffer.byteLength(JSON.stringify(heartbeat)));
     }
     expect(maxHeartbeatBytes).toBeLessThan(2_048);
-    const missing = buildMonitorDashboard({ ...input, runs: null, runsAvailable: false, sessionAvailable: false });
-    expect(missing.overall).toBe('unknown'); expect(missing.sources.runs).toBe('unknown');
-    summary({ case: 'monitor', runCount: 1_000, clients: 8, intervalMs: 15_000, polls: 48, maxHeartbeatBytes, elapsedMs: performance.now() - start });
+    const missing = buildMonitorDashboard({ ...input, tasks: null, tasksAvailable: false });
+    expect(missing.overall).toBe('unknown'); expect(missing.sources.tasks).toBe('unknown');
+    summary({ case: 'monitor', taskCount: tasks.tasks.length, clients: 8, intervalMs: 15_000, polls: 48, maxHeartbeatBytes, elapsedMs: performance.now() - start });
   });
 });

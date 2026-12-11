@@ -105,6 +105,8 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
     page: { section: import('../../shared/contracts/monitorDashboard').MonitorDashboard['section']; offset: number; limit: number } }>();
   const issueNavigation = (context: HandlerContextOf<'workspace.monitor'>, item: MonitorItem, dashboardRevision: string,
     page: { section: import('../../shared/contracts/monitorDashboard').MonitorDashboard['section']; offset: number; limit: number }) => {
+    // Legacy run rows are accepted by the v1 schema, but no longer have a live navigation target.
+    if (item.source === 'runs' || item.ref.kind === 'run') return undefined;
     const now = options.now?.() ?? Date.now();
     const handle = context.workspace.handle as WorkspaceHandle;
     for (const [id, entry] of navigation) if (entry.expiresAt <= now) navigation.delete(id);
@@ -530,7 +532,7 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
       const item = fresh.items.find((row) => row.id === record.item.id && row.source === record.item.source
         && row.ref.kind === record.item.ref.kind && row.ref.id === record.item.ref.id && row.ref.teamId === record.item.ref.teamId);
       if (!item) throw new ProtocolFault('RESYNC_REQUIRED');
-      let title = item.source === 'runs' ? 'Run' : item.source === 'teams' ? 'Agent' : item.source === 'tasks' ? 'Task' : 'Activity';
+      let title = item.source === 'teams' ? 'Agent' : item.source === 'tasks' ? 'Task' : 'Activity';
       let detail = 'Provider-generated titles, errors and activity text remain private.';
       let target: { kind: 'task'; taskId: string } | { kind: 'team-node'; teamId: string; nodeId: string }
         | { kind: 'goal-criterion'; goalId: string; criterionId: string } | undefined;
@@ -559,8 +561,6 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
         if (!node) throw new ProtocolFault('FORBIDDEN');
         target = { kind: 'team-node', teamId: team.id, nodeId: node.id };
         detail = `State: ${node.status}. Provider-generated title and error text remain private.`;
-      } else if (item.ref.kind === 'run') {
-        detail = `Monitor state: ${item.state}. Provider-generated run title, result and error text remain private.`;
       }
       const confirmed = monitorDashboardSchema.parse(await handle.runtime.getMonitorDashboard(record.page));
       assertNavigation();

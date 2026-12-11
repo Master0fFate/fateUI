@@ -7,10 +7,6 @@ import { CommandJournal } from './commands/CommandJournal';
 import { LifecycleRepository } from './recovery/LifecycleRepository';
 import { RecoveryCoordinator } from './recovery/RecoveryCoordinator';
 import { getAgentDir } from '@earendil-works/pi-coding-agent';
-import { AgentRepository } from '../main/agents/AgentRepository';
-import { AgentsService, type AgentsHost } from '../main/agents/AgentsService';
-import type { GoogleAccount } from '../main/google/GoogleAccount';
-import type { LegacyAutomations } from '../main/automations/LegacyAutomations';
 import { LearningRepository } from '../main/learning/LearningRepository';
 import { LearningService } from '../main/learning/LearningService';
 import { AppLogService } from '../main/logging/AppLogService';
@@ -82,14 +78,6 @@ export interface FateCoreOptions {
   };
   /** Host constructor seam; must return one existing MultiProjectPiRuntime, not a second engine. */
   readonly createRuntime?: (dependencies: MultiProjectPiRuntimeDeps) => MultiProjectPiRuntime;
-  /** Explicit opt-in: the desktop's existing scheduler is NOT adopted or duplicated. */
-  readonly savedAgents?: {
-    readonly scheduleRoutines: boolean;
-    readonly notify?: AgentsHost['notify'];
-    readonly legacy?: Pick<LegacyAutomations, 'list'>;
-  };
-  readonly google?: GoogleAccount;
-  readonly googleDesktopTargetGeneration?: () => number | null;
 }
 
 function sameHostPath(left: string, right: string): boolean {
@@ -256,13 +244,12 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
     if (!options.persistence?.attestations) owned.push(async () => { attestations.dispose(); await attestations.flush(); });
     const checkpoints = new CheckpointStore(paths.dataRoot);
     const projects = new ProjectTrustService(paths.dataRoot);
-    let savedAgents: AgentsService | null = null;
     let runtimeOwner: MultiProjectPiRuntime | null = null;
     const fenceUnsafeWorkflow = (error: unknown): void => {
       if (!(error instanceof NativeExecutionUnknownError) && !(error instanceof DurableStorageCloseUncertainError)) return;
       // A failed native effect/commit must not become a tool error followed by an
       // automatic parent model retry. Fence the existing SDK owner's capabilities.
-      for (const fence of [() => runtimeOwner?.beginShutdown(), () => workspaces?.sealForHostShutdown(), () => savedAgents?.beginShutdown()]) {
+      for (const fence of [() => runtimeOwner?.beginShutdown(), () => workspaces?.sealForHostShutdown()]) {
         try { fence(); } catch { admissionFenceFailed = true; }
       }
       logs.write('error', 'recovery', 'A native workflow outcome is uncertain. New execution is fenced; inspect the retained history before a new request.');
@@ -284,8 +271,6 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
     const sessions = new PiSessionRepository(undefined, paths.sessionsRoot);
     const dependencies: MultiProjectPiRuntimeDeps = {
       adapter: options.adapter ?? createPiSdkAdapter(paths, { codemode: () => settings.get().piCodemode, dailyBudgetUsd: () => settings.get().dailyBudgetUsd,
-        currentAgentPreset: async (preset) => savedAgents ? savedAgents.currentPreset(preset) : preset,
-        assertAgentSession: (agentId) => savedAgents ? savedAgents.assertHomeChatOpen(agentId) : undefined,
         webSearch: () => settings.get().webSearchEnabled }),
       ...(nativeWorkflowSchedulerFactory ? { nativeWorkflowSchedulerFactory } : {}),
       requireFreshExecutionIntent: explicitWorkOnly,
@@ -304,17 +289,6 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
       createModelsDevService: () => new ModelsDevService({ store: new ModelsDevStore(paths.dataRoot), now: () => clock.now(), log: (message) => logs.write('warn', 'models', message) }),
       browserIntegration: options.browserIntegration ?? null,
       computerUse: options.computerUse ?? null,
-      monitorRuns: async (projectPath) => {
-        if (!savedAgents) throw new Error('Scheduled Agents are unavailable.');
-        return savedAgents.monitorRuns(projectPath);
-      },
-      agentRunStarter: (home, input) => {
-        if (!savedAgents) throw new Error('Agents are unavailable.');
-        return savedAgents.startProjectRun(home, input);
-      },
-      agentSessionGate: (agentId) => savedAgents ? savedAgents.assertHomeChatOpen(agentId) : Promise.resolve(),
-      ...(options.google ? { google: options.google } : {}),
-      ...(options.googleDesktopTargetGeneration ? { googleDesktopTargetGeneration: options.googleDesktopTargetGeneration } : {}),
       ...(options.providerAuthUrlPresenter ? { providerAuthUrlPresenter: options.providerAuthUrlPresenter } : {}),
       ...(options.attention ? { notifySessionSettled: () => options.attention!.sessionSettled() } : {}),
       recordAttestation: createMutationRecorder(attestations, logs, checkpoints),
@@ -373,41 +347,11 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
       if (root) recovery.observe(event, root);
     });
     owned.push(async () => { stopRecovery(); await recovery.flush(); });
-    if (options.savedAgents) {
-      const focused = () => runtime.asRouter().getState(false);
-      const agents = new AgentsService({
-        workspace: async (project) => {
-          const live = runtime.peekWorkspace(project.path);
-          if (live) return live;
-          await runtime.registerKnownWorkspace({ path: project.path, name: project.name, trusted: true, ...(project.agentId ? { agentId: project.agentId } : {}) });
-          return runtime.acquireWorkspace(project.path);
-        },
-        liveWorkspace: (projectPath) => runtime.peekWorkspace(projectPath),
-        trustedProjects: () => projects.trustedProjectPaths(),
-        assertTrustedProject: (projectPath) => projects.assertTrustedProject(projectPath),
-        allowUnlimitedProjectRuns: () => paths.profileKind === 'desktop' && settings.get().unlimitedProjectAgentRuns === true,
-        currentModel: () => { const model = focused().model; return model ? { provider: model.provider, id: model.id } : null; },
-        currentProjectPath: () => { const project = focused().project; return project?.trusted && !project.agentId ? project.path : null; },
-        homePermission: (projectPath, sessionId, permission, beforeSave) => sessionPermissions.set(projectPath, sessionId, permission, beforeSave),
-        readHomePermission: (projectPath, sessionId) => sessionPermissions.get(projectPath, sessionId),
-        readProjectPermission: (projectPath, sessionId) => sessionPermissions.get(projectPath, sessionId),
-        permissionGeneration: () => sessionPermissions.generation,
-        ...(options.permissionHost ? { permissionHost: options.permissionHost } : {}),
-        publishGooglePolicy: (policy, revoke) => runtime.publishAgentGooglePolicy(policy, revoke),
-        sessionsRoot: paths.sessionsRoot,
-        assertAdmission: () => recovery.assertAdmission(),
-        ...(options.savedAgents.notify ? { notify: options.savedAgents.notify } : {}),
-      }, new AgentRepository(path.join(paths.dataRoot, 'agents', 'v1')), options.savedAgents.legacy);
-      owned.push(() => agents.dispose());
-      if (options.savedAgents.scheduleRoutines && recovered.admissionsAllowed && !explicitWorkOnly) agents.start();
-      savedAgents = agents;
-    }
     const lifecycle = new CoreLifecycle({
       ...(options.shutdownBudgetMs === undefined ? {} : { shutdownBudgetMs: options.shutdownBudgetMs }),
       beginShutdown: () => {
         const failures: unknown[] = [];
-        for (const fence of [() => runtime.beginShutdown(), () => workspaces?.sealForHostShutdown(),
-          () => savedAgents?.beginShutdown()]) {
+        for (const fence of [() => runtime.beginShutdown(), () => workspaces?.sealForHostShutdown()]) {
           try { fence(); } catch (error) { failures.push(error); }
         }
         if (failures.length) {
@@ -422,7 +366,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
       return lifecycle.settled()!;
     };
     return { paths, statePersistence, executionRecoveryMode: explicitWorkOnly ? 'explicit-work-only' : 'ordinary', recovery, recovered, logs, settings, projects, learning, sessionPermissions, attestations, checkpoints, runtime, events,
-      workspaces, savedAgents, lifecycle, createClient: (resources?: CoreClientResources) => lifecycle.createClient(resources),
+      workspaces, lifecycle, createClient: (resources?: CoreClientResources) => lifecycle.createClient(resources),
       disposeClient: (client) => lifecycle.disposeClient(client), shutdownCore: () => lifecycle.shutdownCore(), dispose };
   } catch (error) {
     try { await disposeOwned(); }

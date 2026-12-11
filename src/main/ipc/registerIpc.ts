@@ -14,14 +14,9 @@ import { CoreIpcAdapter } from './CoreIpcAdapter';
 import type { DesktopConnectionRouter } from '../connections/DesktopConnectionRouter';
 import { registerConnectionIpc } from '../connections/registerConnectionIpc';
 import type { ConnectionProfileEditor } from '../connections/ConnectionProfileEditor';
-import { registerAgentsIpc } from '../agents/registerAgentsIpc';
-import type { AgentHome, AgentsService } from '../agents/AgentsService';
 import { appReleaseDisplayVersion, releaseMetadata } from '../releaseMetadata';
 import type { LearningService } from '../learning/LearningService';
 import { getAgentDir } from '@earendil-works/pi-coding-agent';
-import type { GoogleAccount } from '../google/GoogleAccount';
-import { GOOGLE_WORKFLOW_HOURS } from '../google/GoogleWorkflow';
-import { googleClientInputSchema, googleConnectInputSchema, googleStatusSchema, googleWriteControlInputSchema, googleWriteControlResultSchema } from '../../shared/contracts/google';
 import { McpConfigService } from '../pi/McpConfigService';
 import { McpService } from '../pi/McpService';
 import { PiMigrationService } from '../pi/PiMigrationService';
@@ -254,8 +249,6 @@ export interface IpcServices {
   git: GitService;
   settings: SettingsService;
   learning?: LearningService;
-  agents?: AgentsService;
-  google?: GoogleAccount;
   monitorWatches?: DesktopMonitorWatches;
   terminal: TerminalService;
   logs: AppLogService;
@@ -566,7 +559,7 @@ async function applyPendingRecovery(
   await recovery?.markClean();
 }
 
-export function registerIpc({ runtime, core, monitorCore, connections, connectionEditor, projects, files, git, settings, learning, agents, google, monitorWatches, terminal, logs, music, computerUse, speech, hotkey, updates, recovery, browser, attestations, checkpoints, newWindow, rendererPolicy }: IpcServices) {
+export function registerIpc({ runtime, core, monitorCore, connections, connectionEditor, projects, files, git, settings, learning, monitorWatches, terminal, logs, music, computerUse, speech, hotkey, updates, recovery, browser, attestations, checkpoints, newWindow, rendererPolicy }: IpcServices) {
   const sessionHandlers = createSessionHandlers(runtime);
   const runtimeHandlers = createRuntimeHandlers(runtime, (projectPath) => projects.prepareSessionListPath(projectPath));
   const goalHandlers = createGoalHandlers(runtime);
@@ -725,61 +718,10 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     ? connections.local(() => localOpenProjectPath(projectPath, owner, target)) : localOpenProjectPath(projectPath, owner, target);
   const focusProjectPath = (projectPath: string, owner?: BrowserWindow) => connections
     ? connections.local(() => localFocusProjectPath(projectPath, owner)) : localFocusProjectPath(projectPath, owner);
-  const localOpenAgentHome = (home: AgentHome) => queueProjectActivation.run(async () => {
-    const state = await activatePreparedProject(await projects.prepareAgentHome(home), activationServices, 'changing projects');
-    if (state.status === 'error' || !state.project || state.sessionId === home.sessionId) return runtimeStateSchema.parse(state);
-    return runtimeStateSchema.parse(await runtime.switchSession(home.sessionId));
-  });
   const display = (value: string, limit = 500) => {
     const characters = Array.from(value.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, ' ').trim());
     return characters.length > limit ? `${characters.slice(0, limit).join('')}… (truncated)` : characters.join('');
   };
-  const agentApproval = (event: Electron.IpcMainInvokeEvent) => {
-    const owner = BrowserWindow.fromWebContents(event.sender);
-    const documentIsCurrent = invocationGuards.get(event) ?? (() => false);
-    return async (target: import('../agents/AgentsService').AgentPermissionTarget) => {
-    const connectionGeneration = connections?.state.generation;
-    const before = runtime.getState(false);
-    const permissionGeneration = runtime.getPermissionGeneration();
-    const selectionGeneration = runtime.getSelectionGeneration();
-    const foreground = (core ?? monitorCore)?.runtime;
-    const foregroundRevision = foreground?.foregroundRevision;
-    const validate = () => {
-      const state = runtime.getState(false);
-      if (!owner || owner.isDestroyed() || BrowserWindow.fromWebContents(event.sender) !== owner || !documentIsCurrent()
-        || connections && (!connections.isLocal || connections.state.generation !== connectionGeneration)
-        || state.project?.path !== before.project?.path || state.project?.trusted !== before.project?.trusted
-        || state.sessionId !== before.sessionId || state.permissionLevel !== before.permissionLevel
-        || runtime.getPermissionGeneration() !== permissionGeneration || runtime.getSelectionGeneration() !== selectionGeneration
-        || foreground?.foregroundRevision !== foregroundRevision) {
-        throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The application window or active session changed during permission approval.', retryable: true });
-      }
-    };
-    validate();
-    if (target.kind === 'project' && (!target.projectRun || !['turn', 'goal'].includes(target.projectRun.mode))) {
-      throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Project run approval context is unavailable.', retryable: true });
-    }
-    const projectRunDetail = target.kind === 'project' && target.projectRun
-      ? `\nMode: ${target.projectRun.mode === 'goal' ? 'Goal' : 'Turn'}\nTask preview (sanitized): ${display(target.projectRun.request) || '(empty)'}` : '';
-    const result = await dialog.showMessageBox(owner!, {
-      type: 'warning', title: 'Increase Agent permissions',
-      message: `Allow ${target.requested === 'full-access' ? 'Full access' : 'Edit files'} for this Agent?`,
-      detail: `${target.requested === 'full-access' ? 'Full access can run commands and access files outside the project. It is not sandboxed.' : 'Edit files can change files in the project.'}\n\nOperation: ${target.kind === 'home' ? 'Home session' : target.kind === 'project' ? 'Project run' : 'Agent definition'}\nAgent: ${display(target.name)} (${display(target.agentId ?? 'new')})\nRevision: ${target.revision ?? 'new'}\nCurrent digest: ${target.digest ?? 'new'}\nRequested digest: ${target.requestDigest}${projectRunDetail}\nProject: ${display(target.projectPath ?? '(Agent runs)')}\nSession: ${display(target.sessionId ?? '(future sessions)')}\nCurrent: ${target.current}\nRequested: ${target.requested}\nHost: ${target.host}\nHost limit: ${target.maximum}`,
-      buttons: ['Cancel', 'Allow'], defaultId: 0, cancelId: 0, noLink: true,
-    });
-    validate();
-    if (result.response !== 1) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Agent permission approval was canceled.', retryable: true });
-    return validate;
-    };
-  };
-  agents?.setProjectRunApproval((target, home) => {
-    if (!home.approveProjectRun) throw new Error('Host-human approval is required for this project run. Open the Agent chat on the host and retry; unattended runs cannot grant permissions.');
-    return home.approveProjectRun(target);
-  });
-  registerAgentsIpc(handle, agents, {
-    home: (home) => connections ? connections.local(() => localOpenAgentHome(home)) : localOpenAgentHome(home),
-    session: (projectPath, sessionId, owner) => openProjectPath(projectPath, owner, { sessionId }),
-  }, agentApproval);
   const runRuntimeMutation = <T>(action: string, operation: () => T | Promise<T>) => queueProjectActivation.runRuntimeMutation(action, operation);
   const scoped = <T>(event: Electron.IpcMainInvokeEvent, legacy: () => T | Promise<T>,
     work: (captured: Parameters<Parameters<CoreIpcAdapter['scoped']>[0]>[0]) => T | Promise<T>) =>
@@ -1334,17 +1276,15 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
       if (!parsed.messagingSource) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Select the sender in the local desktop before changing messaging authorization.', retryable: true });
       return coreAdapter(event, core ?? monitorCore).prompt(parsed, (work) => runRuntimeMutation('changing messaging authorization', work));
     }
-    const intent = () => Boolean(google && (!connections || connections.isLocal) && invocationGuards.get(event)?.());
     const documentIsCurrent = invocationGuards.get(event);
     return runRuntimeMutation('sending a prompt', () => {
       const owner = (core ?? monitorCore)?.runtime;
       const foreground = owner?.foregroundRevision;
       const target = connections?.localTargetGeneration;
-      const localChatWatch = owner && documentIsCurrent && typeof target === 'number' ? Object.assign(() =>
-        documentIsCurrent() && owner.foregroundRevision === foreground && connections?.localTargetGeneration === target,
-      { approveProjectRun: agentApproval(event) }) : undefined;
-      return core ? coreAdapter(event).prompt(parsed, undefined, intent, localChatWatch)
-        : createRuntimeHandlers(runtime, (projectPath) => projects.prepareSessionListPath(projectPath), false, intent, localChatWatch).prompt(parsed);
+      const localChatWatch = owner && documentIsCurrent && typeof target === 'number' ? () =>
+        documentIsCurrent() && owner.foregroundRevision === foreground && connections?.localTargetGeneration === target : undefined;
+      return core ? coreAdapter(event).prompt(parsed, undefined, localChatWatch)
+        : createRuntimeHandlers(runtime, (projectPath) => projects.prepareSessionListPath(projectPath), false, localChatWatch).prompt(parsed);
     });
   });
   handle(ipcChannels.runtimeOptimizePrompt, async (_event, input) => runRuntimeMutation('improving a prompt', async () => {
@@ -1892,39 +1832,6 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     const tools = await probe.tools;
     assertCurrent();
     return mcpProbeResultSchema.parse({ tools });
-  });
-  const googleAccount = () => {
-    if (!google) throw new Error('Google is unavailable in this window.');
-    return google;
-  };
-  handle(ipcChannels.googleGet, async (_event, input) => {
-    emptyInputSchema.parse(input);
-    return googleStatusSchema.parse(await googleAccount().status());
-  });
-  handle(ipcChannels.googleSetClient, async (_event, input) => googleStatusSchema.parse(await googleAccount().setClient(googleClientInputSchema.parse(input))));
-  handle(ipcChannels.googleConnect, async (_event, input) => googleStatusSchema.parse(await googleAccount().connect(googleConnectInputSchema.parse(input).access)));
-  handle(ipcChannels.googleDisconnect, async (_event, input) => {
-    emptyInputSchema.parse(input);
-    return googleStatusSchema.parse(await googleAccount().disconnect());
-  });
-  handle(ipcChannels.googleWriteControl, async (event, input) => {
-    const request = googleWriteControlInputSchema.parse(input);
-    const assertWindow = () => {
-      connections?.assertLocal();
-      if (!invocationGuards.get(event)?.()) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The initiating renderer document is unavailable.', retryable: false });
-    };
-    assertWindow();
-    if (request.action !== 'allow-workflow') return googleWriteControlResultSchema.parse(runtime.controlGoogleWrites(request));
-    const window = BrowserWindow.fromWebContents(event.sender);
-    if (!window || window.isDestroyed()) throw new Error('Google workflow authorization requires an active desktop window.');
-    return googleWriteControlResultSchema.parse(await runtime.allowGoogleWorkflow(request, async (agent, account) => {
-      const { response } = await dialog.showMessageBox(window, {
-        type: 'warning', message: `Allow Google workflow writes for ${agent}?`,
-        detail: `Google account: ${account}\n\nDirect prompts in this foreground chat, and new or explicitly resumed GoalMax goals and their automatic continuations, can send Gmail and create, update or delete events on your primary Calendar without asking again. The grant also covers Full-access runs by this Agent in trusted projects started by those prompts or goals. It does not cover routines, watches, queued prompts, or other Agents.\n\nChoose ${GOOGLE_WORKFLOW_HOURS} hours or no time limit. Either choice ends on Stop, /google-writes revoke, loss of account or chat authority (including a permission downgrade), or app restart. Revoking here also ends access for project runs started under this grant.`,
-        buttons: ['Cancel', `Allow for ${GOOGLE_WORKFLOW_HOURS} hours`, 'Allow with no time limit'], defaultId: 0, cancelId: 0, noLink: true,
-      });
-      return response === 1 ? 'timed' : response === 2 ? 'no-timeout' : null;
-    }, assertWindow));
   });
   handle(ipcChannels.piMigrationInspect, async (_event, input) => {
     emptyInputSchema.parse(input);

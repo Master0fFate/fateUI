@@ -1,5 +1,4 @@
 import type { StatePersistenceBackend } from '../shared/v2FeaturePolicy';
-import type { AgentsService } from '../main/agents/AgentsService';
 import type { LearningService } from '../main/learning/LearningService';
 import type { AppLogService } from '../main/logging/AppLogService';
 import type { MultiProjectPiRuntime } from '../main/pi/MultiProjectPiRuntime';
@@ -35,8 +34,6 @@ export interface FateCore {
   readonly events: WorkspaceEventHub;
   /** Absent unless the trusted host supplies registration and membership sources. */
   readonly workspaces: WorkspaceRegistry | null;
-  /** Absent unless the host explicitly owns saved Agents/Routines in this core. */
-  readonly savedAgents: AgentsService | null;
   /** Transport cleanup is separate from core ownership and cannot stop shared work. */
   readonly lifecycle: CoreLifecycle;
   createClient(resources?: CoreClientResources): CoreClient;

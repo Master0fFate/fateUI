@@ -98,18 +98,6 @@ describe('preload desktop bridge', () => {
     await expect(piDesktopApi.writeClipboardText('Copied response')).rejects.toThrow();
   });
 
-  it('lists legacy Automations through the Agents bridge with schema validation', async () => {
-    const item = {
-      sourceId: '00000000-0000-4000-8000-000000000001', sourceDigest: 'a'.repeat(64), name: 'Review auth', prompt: 'Review auth changes.',
-      existingRoutineId: null,
-    };
-    electron.invoke.mockResolvedValueOnce([item]);
-    await expect(piDesktopApi.listLegacyAutomations()).resolves.toEqual([item]);
-    expect(electron.invoke).toHaveBeenCalledWith(ipcChannels.agentsLegacyList, {});
-    electron.invoke.mockResolvedValueOnce([{ ...item, existingRoutineId: 'not-an-id' }]);
-    await expect(piDesktopApi.listLegacyAutomations()).rejects.toThrow();
-  });
-
   it('checks for updates through the pathless typed IPC channel', async () => {
     electron.invoke.mockResolvedValueOnce({
       status: 'available',
