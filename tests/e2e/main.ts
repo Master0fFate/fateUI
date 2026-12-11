@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { appCommandSchema, appSettingsSchema, ipcChannels, type AppSettings, type ProjectState, type SpeechModelId, type SpeechStreamUpdate, type TerminalEvent } from '../../src/shared/contracts/ipc';
 import { browserEventBatchSchema } from '../../src/shared/contracts/browser';
 import { builtInThemes } from '../../src/shared/themes';
-import { LegacyAutomations } from '../../src/main/automations/LegacyAutomations';
 import { LearningService } from '../../src/main/learning/LearningService';
 import { LearningRepository } from '../../src/main/learning/LearningRepository';
 import { FilesystemService } from '../../src/main/files/FilesystemService';
@@ -32,9 +31,6 @@ import type { TerminalService } from '../../src/main/terminal/TerminalService';
 import { installWindowZoomShortcuts } from '../../src/main/windowZoom';
 import { MINIMUM_WINDOW_SIZE } from '../../src/main/windowState';
 import { FakePiRuntimeService } from './FakePiRuntimeService';
-import { agentHostFixture } from './AgentExecutionFixture';
-import { AgentsService } from '../../src/main/agents/AgentsService';
-import { AgentRepository } from '../../src/main/agents/AgentRepository';
 
 if (process.platform === 'win32') app.disableHardwareAcceleration();
 
@@ -66,7 +62,6 @@ const projects = {
     return activation(selected);
   },
   prepareOpenPath: async (selectedPath: string) => activation({ path: selectedPath, name: path.basename(selectedPath), trusted: true }),
-  prepareAgentHome: async (home: { path: string; name: string; agentId: string }) => activation({ path: home.path, name: home.name, trusted: true, agentId: home.agentId }),
   prepareSessionListPath: async (selectedPath: string) => selectedPath,
   prepareDerivedWorktree: async (worktreePath: string, sourceProjectPath: string) => activation({ path: worktreePath, name: path.basename(sourceProjectPath), trusted: true }),
   selectFile: async () => 'src/example.ts',
@@ -111,9 +106,6 @@ const settings = {
   }).loadThemes(),
 } as unknown as SettingsService;
 const logs = { list: () => [], write: () => undefined } as unknown as AppLogService;
-const legacyAutomations = new LegacyAutomations(logs, path.join(process.env.PI_DESKTOP_E2E_USER_DATA ?? app.getPath('userData'), 'automations'));
-const agentSessionsRoot = path.join(app.getPath('userData'), 'agent-sessions');
-const agents = new AgentsService(agentHostFixture(runtime, project, agentSessionsRoot), new AgentRepository(path.join(app.getPath('userData'), 'agents')), legacyAutomations);
 const music = {
   getStatus: async () => ({ available: false, version: null, message: 'yt-dlp is unavailable in the E2E harness.' }),
   load: async () => { throw new Error('Music loading is disabled in the E2E harness.'); },
@@ -224,7 +216,6 @@ app.whenReady().then(() => {
     git,
     settings,
     learning,
-    agents,
     terminal,
     logs,
     music,
@@ -236,7 +227,6 @@ app.whenReady().then(() => {
     attestations: { query: async () => ({ rows: [], truncated: false }) },
     rendererPolicy: createTrustedRendererPolicy(rendererPath),
   });
-  agents.start();
   window = new BrowserWindow({
     width: 1280, height: 720,
     // macOS alone clamps a window to its display. Hosted macOS runners have a
@@ -256,7 +246,7 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   if (shutdown) return;
   shutdown = Promise.race([
-    Promise.all([agents.dispose(), browser.reset()]).then(() => undefined),
+    browser.reset(),
     new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
   ]).catch(() => undefined).finally(() => {
     connections.close();

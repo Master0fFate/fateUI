@@ -76,8 +76,8 @@ count. Existing unconstrained legacy graph input is not silently converted or
 truncated. Oversized native requests fail explicitly with no legacy fallback.
 
 This replaces generic DAG scheduling for injected native graphs. It does not yet
-replace Agent Team mailbox/turn-capacity policy, GoalMax planning, the routine
-occurrence ledger, root SDK AgentSession execution, or native renderer session
+replace Agent Team mailbox/turn-capacity policy, GoalMax planning, root SDK
+AgentSession execution, or native renderer session
 projection. Those remain separate responsibilities, not completed milestones.
 
 ## Verification

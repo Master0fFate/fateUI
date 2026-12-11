@@ -72,7 +72,7 @@ Root sessions load the Pi SDK's `tool_search` extension. Rarely used tools (agen
 
 ## Web search and fetch
 
-Root sessions, Agent conversations and Agent runs have two network tools at every permission level.
+Root sessions have two network tools at every permission level.
 
 - `web_search` sends an objective and up to five queries to Parallel's free Search MCP at `search.parallel.ai` and returns up to 10 results as title, URL and excerpt, at most 16,000 characters. Searches time out after 45 seconds. Use of the service is subject to Parallel's customer terms and privacy policy. **Settings → AI settings → Web search** turns it off: open sessions stop searching once the setting is saved, and turning it back on applies to new sessions.
 - `web_fetch` reads one public http or https URL on port 80 or 443 and returns the page as markdown, or as text for plain text, JSON and XML. It returns 20,000 characters per call; `offset` continues a longer page. It refuses private, loopback, link-local, multicast and cloud-metadata addresses, checks every DNS answer and every redirect target, follows at most 5 redirects, stops after 20 seconds and reads at most 2 MiB. Images, PDFs and other binary types are refused. Fetching never goes through Parallel.
@@ -109,7 +109,7 @@ A long session opens on its most recent window of history. Scroll up to load ear
 
 The `computer` tool lets the agent take screenshots and use the mouse and keyboard: click, drag, scroll, type, key chords, zoom into a region and choose a display. Every action except `list_displays` and `cursor_position` returns a fresh screenshot.
 
-- It is off until you turn it on in the permission menu of the composer or in **Settings → Workspace**, and it only works in a Full access session. Agent runs started from an Agent chat do not get it.
+- It is off until you turn it on in the permission menu of the composer or in **Settings → Workspace**, and it only works in a Full access root session.
 - Turning it on relaunches Fate UI elevated: a UAC prompt on Windows, an administrator prompt on macOS, `pkexec` on Linux. The app and everything it starts then run with administrator rights. On Windows the UAC secure desktop prompt is switched off while computer use is on and restored when it is turned off.
 - An overlay shows only while the agent is acting and disappears when the turn ends. Its Stop button, or **Alt+Shift+Esc** (**⌥⇧Esc** on macOS), stops the session like the composer's Stop; computer use stays on. The switch is locked while a session is running, and computer use turns off when the last window closes.
 - macOS needs Accessibility and Screen Recording permission. Linux needs an X11 or XWayland display.
@@ -117,7 +117,7 @@ The `computer` tool lets the agent take screenshots and use the mouse and keyboa
 
 ## PDFs
 
-Root sessions, saved Agents and Agent Team members work with PDFs through three tools:
+Root sessions and Agent Team members work with PDFs through three tools:
 
 - `pdf_read`, at every permission level, returns the page count, document metadata, the AcroForm fields (name, type, current value, options, tooltip label, required and read-only flags) and the text of the selected pages, for example `pages: "1-3,7"`. One call returns up to 50,000 characters or 100 pages and names the pages to request next. Files can be up to 25 MiB. `read` refuses PDFs and points to `pdf_read`.
 - `pdf_fill`, at Edit files and Full access, sets text, checkbox, radio, dropdown and list fields and saves a new PDF, by default `<name>-filled.pdf` next to the source. It overwrites the source only when the call sets `replaceSource`. It writes nothing when any field name or value is invalid, can flatten the form, and removes an XFA layer so viewers show the filled values.

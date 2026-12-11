@@ -28,8 +28,8 @@ At most three complete items and 6 KiB of UTF-8 advisory context are supplied. P
 
 The `remember` tool lets the model propose one fact you stated or confirmed. It never approves anything.
 
-- **Where it is.** Agent chats have it directly. Ordinary root chats find it through tool search, so it does not enlarge every coding prompt. Agent runs, Agent Team members and other child sessions cannot save memory.
-- **Where it goes.** `about: "user"` adds the fact to one section of the Profile (communication, workflow, coding or design preferences, decision-making, learning style, likes, dislikes). `about: "here"` adds it to the **decisions** of the Project briefing. In an Agent chat, Project is the Agent's own folder, so that briefing is the Agent's memory.
+- **Where it is.** Root chats find it through tool search, so it does not enlarge every coding prompt. Agent Team members and other child sessions cannot save memory.
+- **Where it goes.** `about: "user"` adds the fact to one section of the Profile (communication, workflow, coding or design preferences, decision-making, learning style, likes, dislikes). `about: "here"` adds it to the **decisions** of the Project briefing.
 - **Drafts.** The fact is merged into the current profile or briefing and saved as a pending replacement draft. Further facts join the same pending draft instead of creating competing copies; the review shows each one as “Added in chat”. Approving creates a new immutable revision as usual. A fact that is already there changes nothing.
 - **Switches.** The master switch, the Profile/Project layer toggles and a store set to **Off** all stop saving; the model gets a plain message saying nothing was saved. Untrusted projects cannot save.
 - **Limits.** One fact is at most 200 characters and passes the same secret-like redaction as evidence. The profile and briefing keep their 20 lines per section and 2 KiB body budget, and a store holds at most 100 drafts; when a fact does not fit, nothing is saved and the model is asked to have you tidy the memory.

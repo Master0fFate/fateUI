@@ -2,7 +2,7 @@
 
 A native workflow may have started an external effect without recording a confirmed outcome. Fate blocks startup rather than replaying that work or inferring success. This host-local review flow can permanently retire a clearly identified historical graph while leaving its outcome **UNKNOWN**. It does not complete, cancel, reconcile, resume or repeat the old work.
 
-Only a new explicit user request may authorize new work afterward. Acknowledgment never re-enables saved routines, automatically continues a restored goal or sends a recovered draft. Startup enforces `explicitWorkOnly`, and the workflow factory checks permanent identity retirement both before choosing a database and before lazy new storage admission. Recovered goals are projected as paused until a new accepted user prompt, a new goal, an explicit Resume, or a separately authorized direct session message establishes fresh intent for that exact runtime generation.
+Only a new explicit user request may authorize new work afterward. Acknowledgment never automatically continues a restored goal or sends a recovered draft. Startup enforces `explicitWorkOnly`, and the workflow factory checks permanent identity retirement both before choosing a database and before lazy new storage admission. Recovered goals are projected as paused until a new accepted user prompt, a new goal, an explicit Resume, or a separately authorized direct session message establishes fresh intent for that exact runtime generation.
 
 ## Commands
 
@@ -40,7 +40,7 @@ Replace `--desktop` with `--profile NAME` for an existing server profile. JSON c
 - The original graph's hashed storage identity is permanently inadmissible. The admission check refuses it even if the original database is missing or a caller tries to create a fresh database with the same graph identity.
 - Missing, replaced, changed or newly sidecar-bearing acknowledged evidence blocks startup and new graph admission. Removing evidence is not a recovery mechanism.
 - A valid historical acknowledgment removes only that exact byte-identical graph's startup block. New unknown graphs still need separate review. Other host authorization, session, permission and lifecycle gates continue to apply.
-- Acknowledged profiles remain `explicitWorkOnly`. Normal startup does not enable saved routine timers or automatically continue restored goals. Automatic child reports cannot wake a recovered root; deferred reports preserve their original no-wake intent. Starting a different explicit request does not change the historical outcome or revive an old graph.
+- Acknowledged profiles remain `explicitWorkOnly`. Normal startup does not automatically continue restored goals. Automatic child reports cannot wake a recovered root; deferred reports preserve their original no-wake intent. Starting a different explicit request does not change the historical outcome or revive an old graph.
 - There is no command to undo a tombstone, mark an uncertain effect complete or retry it automatically. A new request can itself repeat real-world effects if the user asks for the same work; inspect those effects before deciding what to request.
 
 ## Diagnosis-only cases
@@ -57,7 +57,7 @@ The review supports at most 1,024 graph files, up to 256 MiB per database/sideca
 
 Digests bind exact bytes; they are not signatures, proof of effect completion or protection against a hostile process that can replace the user's private profile. Version binding may require a separately reviewed upgrade path when the application, native format or SDK changes. User-directed destruction of both records and original evidence cannot be reconstructed from missing data.
 
-Synthetic source tests cover immutable evidence, explicit acknowledgment, permanent same-ID refusal, missing/recreated old databases, malformed/sidecar history, partial writes, tampering, owner conflicts, private plan placement, exact digest and no provider/Harness initialization. They do not constitute real-profile execution, native Windows/macOS validation or final human acceptance. Actual-core synthetic tests additionally cover startup with acknowledged UNKNOWN, persisted active GoalMax reopening without a prompt, disabled routine timers, explicit fresh input, permanently retired IDs, and delayed child-report admission. This does not turn source coverage into native platform or human acceptance.
+Synthetic source tests cover immutable evidence, explicit acknowledgment, permanent same-ID refusal, missing/recreated old databases, malformed/sidecar history, partial writes, tampering, owner conflicts, private plan placement, exact digest and no provider/Harness initialization. They do not constitute real-profile execution, native Windows/macOS validation or final human acceptance. Actual-core synthetic tests additionally cover startup with acknowledged UNKNOWN, persisted active GoalMax reopening without a prompt, explicit fresh input, permanently retired IDs, and delayed child-report admission. This does not turn source coverage into native platform or human acceptance.
 
 
 Fresh intent is process-local and bound to the exact live project/session generation.

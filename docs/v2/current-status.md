@@ -43,7 +43,7 @@ These are source-backed availability boundaries, **not a matrix of accepted plat
 | Feature | Local desktop | Local web / remote desktop connection |
 | :-- | :-- | :-- |
 | Chat, model selection, sessions, queues | Existing native route | Scoped network route implemented; final native-backed end-to-end acceptance pending |
-| GoalMax, tasks, agent/Team controls | Existing runtime | Bounded shared operations implemented; saved Agents/Routines and Memory Learning network parity deferred |
+| GoalMax, tasks, Agent Team controls | Existing runtime | Bounded shared operations implemented; Memory Learning network parity deferred |
 | Monitor | Existing scoped view | Requires host/workspace monitoring support; unsupported is not an empty healthy view |
 | Files and text context | Native files and attachments | Registered-root tree/text preview and bounded text context; remote paths stay on the host |
 | Git | Native reads and actions | Status, diff and history reads; reviewed managed child-worktree operations are separately typed. Ordinary commit, revert, cleanup, fetch, pull and push remain unsupported |
