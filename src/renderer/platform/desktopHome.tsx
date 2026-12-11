@@ -23,7 +23,7 @@ export function homeSeedFromRuntime(runtime: {
 }): HomeNewChatSeed {
   const model = runtime.pendingModel ?? runtime.model;
   return {
-    path: runtime.project && !runtime.project.agentId ? runtime.project.path : null,
+    path: runtime.project?.path ?? null,
     model: model ? { provider: model.provider, id: model.id } : null,
     thinkingLevel: runtime.pendingThinkingLevel ?? runtime.thinkingLevel ?? null,
     level: runtime.permissionLevel ?? null,

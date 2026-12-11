@@ -105,11 +105,9 @@ export function CommandPalette() {
     const effectiveModel = runtime.pendingModel ?? runtime.model;
     const newSessionReason = home ? undefined : !runtime.project
       ? 'Open a project before creating a session.'
-      : runtime.project.agentId
-        ? 'Agent chats keep a single conversation.'
-        : runtime.sessionOperation
-          ? 'Wait for the current session change to finish.'
-          : undefined;
+      : runtime.sessionOperation
+        ? 'Wait for the current session change to finish.'
+        : undefined;
     const focusReason = connected || atHome ? undefined : 'Open and trust a project before focusing the composer.';
     const modelReason = !connected || !runtime.sessionId ? 'Start a session before changing its model.' : undefined;
     const thinkingReason = modelReason ?? (!effectiveModel?.reasoning ? 'The model selected for the next message does not support reasoning.' : undefined);

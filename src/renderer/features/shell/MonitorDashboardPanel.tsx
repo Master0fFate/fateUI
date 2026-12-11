@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, ArrowUpRight, Bell, ChevronLeft, ChevronRight, LayoutDashboard, ListChecks, Loader2, Play, RefreshCw, TriangleAlert, Users } from 'lucide-react';
+import { Activity, ArrowUpRight, Bell, ChevronLeft, ChevronRight, LayoutDashboard, ListChecks, Loader2, RefreshCw, TriangleAlert, Users } from 'lucide-react';
 import type { WireResultOf } from '../../../shared/protocol/methods';
 import { monitorItemSchema, type MonitorDashboard, type MonitorItem } from '../../../shared/contracts/monitorDashboard';
 import type { NetworkMonitor } from '../../../shared/protocol/diagnostics';
@@ -11,27 +11,25 @@ import { useSkinComponents } from '../../skins/SkinProvider';
 import { MonitorWatchesPanel } from './MonitorWatchesPanel';
 import { unavailableExplanation } from '../../platform/capabilityPolicy';
 import { useUiStore } from '../../stores/uiStore';
-import { openAgentNotice } from '../../stores/agentsStore';
 import { selectTaskView, useTaskStore } from '../../stores/taskStore';
 import { selectGoalView, useGoalMaxStore } from '../../stores/goalMaxStore';
 import './monitorDashboard.css';
 
-const SECTIONS = ['overview', 'runs', 'teams', 'tasks', 'activity'] as const;
+const SOURCES = ['teams', 'tasks', 'activity'] as const;
+const SECTIONS = ['overview', ...SOURCES] as const;
 const PAGE_SIZE = 25;
 const SECTION_PRESENTATION = {
   overview: { label: 'Overview', shortLabel: 'Ovw', icon: LayoutDashboard },
-  runs: { label: 'Runs', shortLabel: 'Run', icon: Play },
   teams: { label: 'Teams', shortLabel: 'Tms', icon: Users },
   tasks: { label: 'Tasks', shortLabel: 'Tsk', icon: ListChecks },
   activity: { label: 'Activity', shortLabel: 'Act', icon: Activity },
   watches: { label: 'Watches', shortLabel: 'Wch', icon: Bell },
 } as const;
-const ROW_ICONS = { run: Play, 'team-node': Users, task: ListChecks, event: Activity } as const;
+const ROW_ICONS = { 'team-node': Users, task: ListChecks, event: Activity } as const;
 const clock = (value: number) => new Date(value).toLocaleTimeString();
 
 function DetailLink({ item }: { item: MonitorItem }) {
   const openTeamNode = useUiStore((state) => state.openAgentTeamNode);
-  if (item.ref.kind === 'run') return <button type="button" className="activity-refresh" onClick={() => void openAgentNotice(item.ref.id)}>Open run<ArrowUpRight size={10} aria-hidden="true" /></button>;
   if (item.ref.kind === 'team-node' && item.ref.teamId) return <button type="button" className="activity-refresh" onClick={() => openTeamNode(item.ref.teamId!, item.ref.id)}>Open agent<ArrowUpRight size={10} aria-hidden="true" /></button>;
   return null;
 }
@@ -140,7 +138,9 @@ export function MonitorDashboardPanel({ webScope }: { webScope?: WebWorkspace & 
     try {
       const value = await web.readMonitorDetail(captured.scope, id);
       if (request === detailRequest.current && getWebApiOptional() === web && web.isConnected && captured.header.serverEpoch === web.serverEpoch && currentNetworkScope()?.key === captured.key
-        && value.id === id && value.sessionId === captured.sessionId && value.selectionRevision === webScope.selectionRevision) setDetail({ status: 'ready', value });
+        && value.id === id && value.sessionId === captured.sessionId && value.selectionRevision === webScope.selectionRevision) {
+        setDetail(value.kind === 'run' ? { status: 'error' } : { status: 'ready', value });
+      }
     } catch { if (request === detailRequest.current && currentNetworkScope()?.key === captured.key) setDetail({ status: 'error' }); }
   };
 
@@ -159,7 +159,7 @@ export function MonitorDashboardPanel({ webScope }: { webScope?: WebWorkspace & 
       const fresh = await web.readMonitorDetail(captured.scope, original.id);
       if (!current()) return;
       if (fresh.id !== original.id || fresh.sessionId !== captured.sessionId || fresh.selectionRevision !== captured.header.selectionRevision
-        || !fresh.target || JSON.stringify(fresh.target) !== JSON.stringify(original.target)) throw new Error('Target changed.');
+        || fresh.kind === 'run' || !fresh.target || JSON.stringify(fresh.target) !== JSON.stringify(original.target)) throw new Error('Target changed.');
       const target = fresh.target;
       if (target.kind === 'task') {
         await useTaskStore.getState().loadNetwork(web);
@@ -196,13 +196,20 @@ export function MonitorDashboardPanel({ webScope }: { webScope?: WebWorkspace & 
       && dashboard.selectionRevision === webScope.selectionRevision
       : 'projectPath' in dashboard && dashboard.projectPath === project?.path && dashboard.sessionId === sessionId)
     ? dashboard : null;
-  const unknownSources = shown ? Object.entries(shown.sources).filter(([, status]) => status === 'unknown').map(([name]) => name) : [];
+  const unknownSources = shown ? SOURCES.filter((name) => shown.sources[name] === 'unknown') : [];
+  // Older hosts can include retired personal runs in their aggregate counts and in Activity.
+  const legacyRunSource = shown && (shown.sources.runs !== 'ready' || shown.counts.runs > 0);
+  const mixedPage = legacyRunSource && (section === 'overview' || section === 'activity');
+  const rows = shown?.items.flatMap((item) => {
+    const kind = 'ref' in item ? item.ref.kind : item.navigation?.kind;
+    return item.source === 'runs' || kind === 'run' ? [] : [{ item, kind }];
+  }) ?? [];
   return (
     <section className="monitor-dashboard monitor-panel activity-panel" aria-label="Monitoring dashboard">
       <header className="monitor-dashboard-header activity-head">
         <strong>Monitor</strong>
-        {shown?.overall === 'unknown' ? <span className="monitor-state monitor-state--unknown">unknown</span> : null}
-        {shown ? <span className="monitor-dashboard-metrics activity-counts" aria-label="Work status">
+        {shown?.overall === 'unknown' && unknownSources.length > 0 ? <span className="monitor-state monitor-state--unknown">unknown</span> : null}
+        {shown && !legacyRunSource ? <span className="monitor-dashboard-metrics activity-counts" aria-label="Work status">
           <span data-tone={shown.counts.attention > 0 ? 'attention' : undefined}><strong>{shown.counts.attention}</strong> attention</span>
           {' '}<span data-tone={shown.counts.active > 0 ? 'active' : undefined}><strong>{shown.counts.active}</strong> active</span>
         </span> : null}
@@ -210,7 +217,7 @@ export function MonitorDashboardPanel({ webScope }: { webScope?: WebWorkspace & 
       </header>
       <nav className="monitor-dashboard-sections" aria-label="Dashboard sections">
         {SECTIONS.map((name) => <MonitorSectionButton key={name} name={name} active={!showWatches && section === name}
-          count={name === 'overview' ? undefined : shown?.counts[name]}
+          count={name === 'overview' || name === 'activity' && legacyRunSource ? undefined : shown?.counts[name]}
           onClick={() => { supersedeDetail(); setWatchTab(false); setSection(name); setOffset(0); }} />)}
         {watches ? <MonitorSectionButton name="watches" active={showWatches} onClick={() => { supersedeDetail(); setWatchTab(true); }} /> : null}
       </nav>
@@ -218,16 +225,15 @@ export function MonitorDashboardPanel({ webScope }: { webScope?: WebWorkspace & 
         <MonitorWatchesPanel key={JSON.stringify([project.path, sessionId])} api={watches} workspaceRoot={project.path} sessionId={sessionId} refresh={refresh} />
       </div> : <>
       {unknownSources.length > 0 ? <p className="monitor-dashboard-unknown activity-bounded"><TriangleAlert size={11} aria-hidden="true" /><span>Unavailable: {unknownSources.join(', ')}</span></p> : null}
-      {shown?.sources.runs === 'partial' ? <p className="monitor-dashboard-unknown activity-bounded"><TriangleAlert size={11} aria-hidden="true" /><span>Runs: latest 1,000 only.</span></p> : null}
       {error ? <p role="alert" className="monitor-dashboard-error activity-status activity-status--error">{error}</p> : null}
       <div className="monitor-dashboard-body">
         {!shown && !error ? <p className="monitor-dashboard-empty activity-status" role="status"><Loader2 size={11} className="activity-spinner" aria-hidden="true" />Loading…</p> : null}
-        {shown?.items.length === 0 && !error ? <p className="monitor-dashboard-empty">{shown.overall === 'unknown' || Object.values(shown.sources).some((status) => status !== 'ready')
+        {shown && rows.length === 0 && !error ? <p className="monitor-dashboard-empty">{unknownSources.length > 0
           ? 'Some sources are unavailable, so active work may be missing.'
-          : `No ${section === 'overview' ? 'active or flagged work' : section}.`}</p> : null}
-        {shown ? <ol className="monitor-dashboard-list" start={offset + 1}>
-          {shown.items.map((item) => {
-            const kind = 'ref' in item ? item.ref.kind : 'navigation' in item && item.navigation ? item.navigation.kind : null;
+          : mixedPage && shown.total > PAGE_SIZE ? 'No work to show on this page.'
+            : `No ${section === 'overview' ? 'active or flagged work' : section}.`}</p> : null}
+        {rows.length > 0 ? <ol className="monitor-dashboard-list" start={mixedPage ? undefined : offset + 1}>
+          {rows.map(({ item, kind }) => {
             const Icon = kind ? ROW_ICONS[kind] : Activity;
             const detailText = !webScope && 'detail' in item && typeof item.detail === 'string' && item.detail !== item.state ? item.detail : '';
             return <li key={item.id} className={`monitor-dashboard-row monitor-dashboard-row--${item.state} activity-row`}>
@@ -252,18 +258,18 @@ export function MonitorDashboardPanel({ webScope }: { webScope?: WebWorkspace & 
           {detail.status === 'ready' ? <><h3>{detail.value.title}</h3><p className="monitor-dashboard-detail-meta">{detail.value.state} · {detail.value.kind} · {new Date(detail.value.updatedAt).toLocaleString()}</p>
             <p className="monitor-dashboard-detail-text">{detail.value.detail}</p>{detail.value.redacted && <p className="monitor-dashboard-detail-meta">Provider/private detail is withheld by host policy.</p>}
             {detail.value.target ? <button type="button" className="activity-refresh" disabled={navigating || !web?.isConnected} onClick={() => void navigate()}>Open corresponding work<ArrowUpRight size={10} aria-hidden="true" /></button>
-              : <p className="monitor-dashboard-detail-meta">This bounded source detail has no canonical task, Team node or criterion target. No run ID is invented.</p>}
+              : <p className="monitor-dashboard-detail-meta">This detail has no linked task, team node, or goal criterion.</p>}
             {navigationError && <p role="alert" className="monitor-dashboard-error">{navigationError}</p>}</> : <p className="monitor-dashboard-detail-meta" role={detail.status === 'error' ? 'alert' : 'status'}>{detail.status === 'error' ? 'Detail unavailable or stale. Refresh this scoped page; unknown is not empty.' : 'Reading scoped detail…'}</p>}
         </section>}
         {webScope && shown ? <p className="monitor-dashboard-note activity-disclosure">Detail links use opaque host-issued row bindings. The host checks scope, selection and lifetime before each read.</p> : null}
       </div>
       {shown && shown.total > PAGE_SIZE ? <div className="monitor-dashboard-pagination">
         <button type="button" className="activity-refresh" disabled={offset === 0} onClick={() => { supersedeDetail(); setOffset((value) => Math.max(0, value - PAGE_SIZE)); }}><ChevronLeft size={10} aria-hidden="true" />Previous</button>
-        <span>{offset + 1}–{Math.min(offset + PAGE_SIZE, shown.total)} / {shown.total}</span>
+        <span>{mixedPage ? `Page ${Math.floor(offset / PAGE_SIZE) + 1}` : `${offset + 1}–${Math.min(offset + PAGE_SIZE, shown.total)} / ${shown.total}`}</span>
         <button type="button" className="activity-refresh" disabled={offset + PAGE_SIZE >= shown.total} onClick={() => { supersedeDetail(); setOffset((value) => value + PAGE_SIZE); }}>Next<ChevronRight size={10} aria-hidden="true" /></button>
       </div> : null}
       {shown ? <footer className="monitor-dashboard-sources" aria-label="Source check times"
-        title={(Object.keys(shown.sources) as Array<keyof typeof shown.sources>).map((name) =>
+        title={SOURCES.map((name) =>
           `${name} ${shown.sourceCheckedAt[name] === null ? '—' : clock(shown.sourceCheckedAt[name]!)}`).join(' · ')}>
         <time dateTime={new Date(shown.checkedAt).toISOString()}>Checked {clock(shown.checkedAt)}</time>
       </footer> : null}

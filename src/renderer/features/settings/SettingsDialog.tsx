@@ -5,7 +5,6 @@ import { permissionOptions } from '../../lib/permissionLabels';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   Activity,
-  Bot,
   Brain,
   CheckCircle2,
   CircleAlert,
@@ -41,8 +40,6 @@ import { builtInSkins, builtInSkinName, legacySkinDefinition, skinPackThemeId, t
 import { getSkinDefinitions, persistAppliedSkin, setSkinDefinitions } from '../../skin';
 import { SkinPackSettings, type RemovedSkin } from './SkinPackSettings';
 import { McpSettings } from './McpSettings';
-import { GoogleSettings } from './GoogleSettings';
-import { SavedAgentsSettings } from './SavedAgentsSettings';
 import { HookSettings } from './HookSettings';
 import { LspSettings } from './LspSettings';
 import { UsageSettings } from './UsageSettings';
@@ -85,7 +82,6 @@ const sections = [
   { id: 'skins', label: 'Skins', icon: Palette },
   { id: 'compaction', label: 'Compaction', icon: Rows3 },
   { id: 'ai', label: 'AI settings', icon: Cpu },
-  { id: 'saved-agents', label: 'Saved agents', icon: Bot },
   { id: 'mcp', label: 'MCP', icon: GitBranch },
   { id: 'hooks', label: 'Hooks', icon: Webhook },
   { id: 'code', label: 'Code Intelligence', icon: Braces },
@@ -802,13 +798,6 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                 </div>
               )}
 
-              {activeSection === 'saved-agents' && (
-                <div className="settings-panel" role="tabpanel" id="settings-panel-saved-agents" aria-labelledby="settings-tab-saved-agents">
-                  <SavedAgentsSettings compact={appearance.compactMode} />
-                  <GoogleSettings />
-                </div>
-              )}
-
               {activeSection === 'ai' && (
                 <div className="settings-panel" role="tabpanel" id="settings-panel-ai" aria-labelledby="settings-tab-ai">
                   <div className="settings-title"><div><h3>Session defaults</h3><p>Fallbacks for the first Pi session opened in a project. Later sessions inherit the active composer settings.</p></div></div>
@@ -875,11 +864,6 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                     <span aria-hidden="true" />
                   </label>
                   <label className="settings-input-row"><span>Daily budget (USD)</span><input aria-label="Daily budget in USD" inputMode="decimal" value={settings.dailyBudgetUsd ?? ''} placeholder="No limit" onChange={(event) => { const value = Number(event.target.value); setSettings({ ...settings, dailyBudgetUsd: event.target.value.trim() === '' || !Number.isFinite(value) || value < 0 ? null : value }); }} /></label>
-                  <label className="settings-toggle">
-                    <div><strong>No time limit for project Agent runs</strong><small>After saving, removes the default 30-minute cutoff for new local project Agent runs only. Other limits still apply.</small></div>
-                    <input type="checkbox" checked={settings.unlimitedProjectAgentRuns === true} onChange={(event) => setSettings({ ...settings, unlimitedProjectAgentRuns: event.target.checked })} />
-                    <span aria-hidden="true" />
-                  </label>
                   <section className="workspace-preference" aria-label="Agent workspace policy">
                     <div className="settings-title settings-title--spaced"><div><h3>Agent workspaces</h3><p>Workspace preference for newly created agents.</p></div><span className="workspace-preference-scope">Global</span></div>
                     <div className="workspace-preference-options" role="radiogroup" aria-label="Preferred workspace">

@@ -1,7 +1,6 @@
 import { CheckCircle2, CircleAlert, Info, TriangleAlert, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { useUiStore } from '../stores/uiStore';
-import { openAgentNotice } from '../stores/agentsStore';
 import { getDesktopApiOptional } from '../platform/api';
 
 export function AppToast() {
@@ -28,7 +27,6 @@ export function AppToast() {
       <Icon size={17} aria-hidden="true" />
       <div>
         <strong>{toast.title}</strong><span>{toast.message}</span>
-        {toast.agentRun && <button className="agent-notice-action" type="button" onClick={() => { void openAgentNotice(toast.agentRun!.runId); dismissToast(); }}>View Agent run</button>}
         {toast.updateKey && <button className="update-notice-action" type="button" onClick={() => {
           dismissToast();
           const showSettings = () => useUiStore.getState().setSettingsOpen(true);

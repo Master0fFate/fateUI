@@ -43,7 +43,6 @@ import { useUiStore } from '../../stores/uiStore';
 import { projectPathKey, useProjectStore, type KnownProject } from '../../stores/projectStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { homeSeedFromRuntime, useDesktopHomeStore, useDesktopHomeView } from '../../platform/desktopHome';
-import { openAgent, openAgentNotice, useAgentInboxReads, useAgentsStore } from '../../stores/agentsStore';
 import { SidebarResources } from '../resources/SidebarResources';
 import { ConversationPaths, conversationPathViews, type ForkAction } from './ConversationPaths';
 
@@ -128,7 +127,7 @@ function WebSidebar({ collapsed, onToggle }: SidebarProps) {
           aria-current={view === 'session' && selected?.workspaceId === workspace.workspaceId ? 'page' : undefined}
           title={workspace.label} onClick={() => { select(workspace); home?.getState().openSession(); }}><MiddleEllipsis value={workspace.label} /></button>)}
       </nav>}
-      <p>Workspaces are registered on the host. Select sessions in the shared conversation. Native project opening, provider login, saved routines and memory administration stay host-local.</p>
+      <p>Workspaces are registered on the host. Select sessions in the shared conversation. Native project opening, provider login and memory administration stay host-local.</p>
     </div>}
   </aside>;
 }
@@ -157,17 +156,6 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   const showToast = useUiStore((state) => state.showToast);
   const requestComposerDraft = useUiStore((state) => state.requestComposerDraft);
   const musicPlaying = useUiStore((state) => state.musicPlaying);
-  useEffect(() => {
-    if (typeof getDesktopApiOptional()?.onAgentLibraryChanged !== 'function') return;
-    return getDesktopApi().onAgentLibraryChanged((event) => {
-      void useAgentsStore.getState().load();
-      const viewing = event.agentId !== undefined && event.agentId === useRuntimeStore.getState().runtime.project?.agentId && document.hasFocus();
-      if (event.focus && event.runId) void openAgentNotice(event.runId);
-      else if (event.focus && event.agentId) void openAgent(event.agentId);
-      else if (event.message && !viewing) useUiStore.getState().showToast({ kind: event.status === 'failed' ? 'error' : event.status === 'needs-attention' ? 'warning' : 'info', title: 'Agents', message: event.message, ...(event.runId ? { agentRun: { runId: event.runId } } : {}) });
-    });
-  }, []);
-  useAgentInboxReads();
   const gitBranch = useWorkspaceStore((state) => state.git?.repository && state.git.branch ? state.git.branch : null);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<'manual' | 'recent' | 'oldest' | 'alphabetical'>('recent');
@@ -805,7 +793,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
 
   useEffect(() => {
     const project = runtime.project;
-    if (!project || project.agentId) return;
+    if (!project) return;
     const store = useProjectStore.getState();
     store.addProject({ path: project.path, name: project.name });
     const key = projectPathKey(project.path);
@@ -1413,7 +1401,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   };
 
   const openNewChat = home ? () => home.getState().openHomeForNewChat(homeSeedFromRuntime(runtime)) : createSession;
-  const newChatDisabled = !home && (!runtime.project || Boolean(runtime.project.agentId) || replacementBusy);
+  const newChatDisabled = !home && (!runtime.project || replacementBusy);
   return (
     <aside className={`sidebar ${collapsed ? 'sidebar--collapsed' : ''} ${expandedVisible ? 'sidebar--expanded-visible' : ''}`} aria-label="Primary navigation" tabIndex={-1} data-dialog-return-focus>
       {confirmingDeleteAll ? <ConfirmDialog

@@ -17,10 +17,10 @@ import { MonitorDashboardPanel } from './MonitorDashboardPanel';
 const snapshot = (section: MonitorDashboard['section'] = 'overview'): MonitorDashboard => ({
   projectPath: '/project', sessionId: 'session', checkedAt: 1000, revision: 'a', overall: 'attention',
   sources: { runs: 'ready', teams: 'ready', tasks: 'ready', activity: 'ready' },
-  sourceCheckedAt: { runs: 1000, teams: 1000, tasks: 1000, activity: 1000 },
-  counts: { attention: 1, active: 1, runs: 2, teams: 0, tasks: 0, activity: 0 },
+  sourceCheckedAt: { runs: null, teams: 1000, tasks: 1000, activity: 1000 },
+  counts: { attention: 1, active: 1, runs: 0, teams: 0, tasks: 2, activity: 0 },
   section, offset: 0, limit: 25, total: 1, unchanged: false,
-  items: [{ id: 'run:one', source: 'runs', state: 'attention', title: 'Release check', detail: 'Failed', updatedAt: 1000, ref: { kind: 'run', id: 'one' } }],
+  items: [{ id: 'task:one', source: 'tasks', state: 'attention', title: 'Release check', detail: 'Blocked', updatedAt: 1000, ref: { kind: 'task', id: 'one' } }],
 });
 
 const original = Object.getOwnPropertyDescriptor(window, 'piDesktop');
@@ -56,17 +56,17 @@ describe('monitor dashboard panel', () => {
   it('reads the injected fake without any window bridge and refreshes a page with its revision', async () => {
     Reflect.deleteProperty(window, 'piDesktop');
     const getMonitorDashboard = vi.fn(async ({ section, offset, sinceRevision }: { section: MonitorDashboard['section']; offset: number; sinceRevision?: string }) => ({
-      ...snapshot(section), offset, revision: sinceRevision ? 'b' : 'a', total: section === 'runs' ? 26 : 1,
+      ...snapshot(section), offset, revision: sinceRevision ? 'b' : 'a', total: section === 'tasks' ? 26 : 1,
     }));
     const dispose = installFateApi({ getMonitorDashboard } as unknown as FateApi);
     act(() => useRuntimeStore.setState((state) => ({ runtime: { ...state.runtime, status: 'ready', project: { path: '/project', name: 'Project', trusted: true }, sessionId: 'session' } })));
     const user = userEvent.setup();
     render(<MonitorDashboardPanel />);
     expect(await screen.findByText('Release check')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Runs 2/ }));
-    await waitFor(() => expect(getMonitorDashboard).toHaveBeenCalledWith({ section: 'runs', offset: 0, limit: 25 }));
+    await user.click(screen.getByRole('button', { name: 'Tasks 2' }));
+    await waitFor(() => expect(getMonitorDashboard).toHaveBeenCalledWith({ section: 'tasks', offset: 0, limit: 25 }));
     await user.click(screen.getByRole('button', { name: 'Next' }));
-    await waitFor(() => expect(getMonitorDashboard).toHaveBeenCalledWith({ section: 'runs', offset: 25, limit: 25 }));
+    await waitFor(() => expect(getMonitorDashboard).toHaveBeenCalledWith({ section: 'tasks', offset: 25, limit: 25 }));
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(getMonitorDashboard).toHaveBeenCalledTimes(4));
     dispose();
@@ -90,24 +90,23 @@ describe('monitor dashboard panel', () => {
     timer.mockRestore();
   });
 
-  it('reads the shared snapshot, exposes source state, and opens a retained run', async () => {
+  it('reads the shared snapshot and exposes source state', async () => {
     const getMonitorDashboard = vi.fn(async ({ section }: { section: MonitorDashboard['section'] }) => snapshot(section));
     Object.defineProperty(window, 'piDesktop', { configurable: true, value: { getMonitorDashboard } });
     act(() => useRuntimeStore.setState((state) => ({ runtime: { ...state.runtime, status: 'ready', project: { path: '/project', name: 'Project', trusted: true }, sessionId: 'session' } })));
     render(<MonitorDashboardPanel />);
     expect(await screen.findByText('Release check')).toBeInTheDocument();
     expect(screen.getByLabelText('Work status')).toHaveTextContent('1 attention');
-    await userEvent.click(screen.getByRole('button', { name: /Runs 2/ }));
-    await waitFor(() => expect(getMonitorDashboard).toHaveBeenLastCalledWith({ section: 'runs', offset: 0, limit: 25 }));
-    expect(screen.getByRole('button', { name: 'Open run' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Tasks 2' }));
+    await waitFor(() => expect(getMonitorDashboard).toHaveBeenLastCalledWith({ section: 'tasks', offset: 0, limit: 25 }));
   });
 
   it('shows an unavailable source rather than a healthy empty page', async () => {
-    const missing = { ...snapshot(), overall: 'unknown' as const, sources: { ...snapshot().sources, runs: 'unknown' as const }, items: [], total: 0 };
+    const missing = { ...snapshot(), overall: 'unknown' as const, sources: { ...snapshot().sources, teams: 'unknown' as const }, items: [], total: 0 };
     Object.defineProperty(window, 'piDesktop', { configurable: true, value: { getMonitorDashboard: vi.fn(async () => missing) } });
     act(() => useRuntimeStore.setState((state) => ({ runtime: { ...state.runtime, status: 'ready', project: { path: '/project', name: 'Project', trusted: true }, sessionId: 'session' } })));
     render(<MonitorDashboardPanel />);
-    expect(await screen.findByText('Unavailable: runs')).toBeInTheDocument();
+    expect(await screen.findByText('Unavailable: teams')).toBeInTheDocument();
     expect(screen.getByText('unknown')).toBeInTheDocument();
   });
 
@@ -117,13 +116,16 @@ describe('monitor dashboard panel', () => {
     const scopeB = { ...workspace, sessionId: otherHostSession, selectionRevision: 5 };
     const makeNetworkDashboard = (sessionId: string, selectionRevision: number, state: 'normal' | 'attention'): NetworkMonitor => ({
       revision: `${selectionRevision.toString(36)}:rows`, sessionId, selectionRevision, checkedAt: 1000,
-      overall: 'unknown', sources: { runs: 'partial', teams: 'ready', tasks: 'unknown', activity: 'ready' },
-      sourceCheckedAt: { runs: 1000, teams: 1000, tasks: null, activity: 1000 },
-      counts: { active: 1, attention: 1, runs: 1, teams: 0, tasks: 0, activity: 0 },
-      section: 'overview', total: 1, offset: 0, limit: 25, unchanged: false,
-      items: [{ id: '00000000000000000000000000000001', source: 'runs', state,
-        title: 'Run',
-        updatedAt: 1000, navigation: { kind: 'run', expiresAt: 90000 } }],
+      overall: 'unknown', sources: { runs: 'partial', teams: 'ready', tasks: 'ready', activity: 'unknown' },
+      sourceCheckedAt: { runs: 1000, teams: 1000, tasks: 1000, activity: null },
+      counts: { active: 1, attention: 1, runs: 1, teams: 0, tasks: 1, activity: 1 },
+      section: 'overview', total: 3, offset: 0, limit: 25, unchanged: false,
+      items: [
+        { id: monitorRowId, source: 'tasks', state, title: 'Task', updatedAt: 1000, navigation: { kind: 'task', expiresAt: 90000 } },
+        { id: '00000000000000000000000000000002', source: 'runs', state: 'active', title: 'Run', updatedAt: 1000 },
+        { id: '00000000000000000000000000000003', source: 'activity', state: 'attention', title: 'Legacy run outcome', updatedAt: 1000,
+          navigation: { kind: 'run', expiresAt: 90000 } },
+      ],
     });
     let finishA!: (value: { scope: typeof scopeA; dashboard: NetworkMonitor }) => void;
     const f = networkFixture();
@@ -138,15 +140,18 @@ describe('monitor dashboard panel', () => {
     await waitFor(() => expect(readMonitor).toHaveBeenCalledWith(scopeA, expect.objectContaining({ section: 'overview' })));
     await act(async () => { f.host.sessionId = otherHostSession; f.host.selectionRevision = 5; f.host.detail.state = 'normal'; await useRuntimeStore.getState().refresh(f.api); });
     view.rerender(<MonitorDashboardPanel webScope={scopeB} />);
-    expect(await screen.findByText('Run')).toBeInTheDocument();
+    expect(await screen.findByText('Task')).toBeInTheDocument();
     const detailAction = screen.getByRole('button', { name: `Open Monitor row ${monitorRowId}` });
     await userEvent.click(detailAction);
     expect(await screen.findByRole('region', { name: 'Monitor row details' })).toHaveTextContent('Redacted source detail');
     expect(f.api.readMonitorDetail).toHaveBeenCalledWith(workspace, monitorRowId);
     expect(screen.queryByRole('button', { name: 'Open corresponding work' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Open run/u })).not.toBeInTheDocument();
     expect(screen.getByText('normal')).toBeInTheDocument();
-    expect(screen.getByText('Unavailable: tasks')).toBeInTheDocument();
+    expect(screen.getByText('Unavailable: activity')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Runs\b/u })).not.toBeInTheDocument();
+    expect(screen.queryByText('Run')).not.toBeInTheDocument();
+    expect(screen.queryByText('Legacy run outcome')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Work status')).not.toBeInTheDocument();
     await act(async () => { finishA({ scope: scopeA, dashboard: makeNetworkDashboard(scopeA.sessionId, scopeA.selectionRevision, 'attention') }); });
     expect(screen.getByText('normal')).toBeInTheDocument();
     expect(screen.queryByText('attention', { selector: '.monitor-dashboard-row-state' })).not.toBeInTheDocument();
@@ -168,7 +173,7 @@ describe('monitor dashboard panel', () => {
     await act(async () => { f.host.sessionId = hostSession; f.host.selectionRevision = 6;
       useRuntimeStore.getState().select(alpha); await useRuntimeStore.getState().refresh(f.api); });
     view.rerender(<MonitorDashboardPanel webScope={{ ...alpha, sessionId: hostSession, selectionRevision: 6 }} />);
-    await act(async () => { finish({ id: monitorRowId, sessionId: hostSession, selectionRevision: 4, kind: 'run', state: 'attention',
+    await act(async () => { finish({ id: monitorRowId, sessionId: hostSession, selectionRevision: 4, kind: 'task', state: 'attention',
       updatedAt: 1000, title: 'OLD_SCOPE_DETAIL_SENTINEL', detail: 'Old bounded source', redacted: true }); });
     expect(screen.queryByText('OLD_SCOPE_DETAIL_SENTINEL')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Monitor row details' })).not.toBeInTheDocument();

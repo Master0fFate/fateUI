@@ -9,7 +9,6 @@ export interface AppToastMessage {
   kind: AppToastKind;
   title: string;
   message: string;
-  agentRun?: { runId: string };
   updateKey?: string;
 }
 
@@ -42,7 +41,7 @@ export const BROWSER_PANE_MIN = 360;
 export const BROWSER_PANE_MAX = 2400;
 
 export type SidebarTab = 'sessions' | 'resources';
-export type SettingsSection = 'general' | 'skins' | 'compaction' | 'ai' | 'saved-agents' | 'mcp' | 'hooks' | 'code' | 'usage' | 'hosts' | 'learning' | 'voice' | 'workspace' | 'system';
+export type SettingsSection = 'general' | 'skins' | 'compaction' | 'ai' | 'mcp' | 'hooks' | 'code' | 'usage' | 'hosts' | 'learning' | 'voice' | 'workspace' | 'system';
 export type InspectorTab = 'changes' | 'files' | 'sessions' | 'resources' | 'context' | 'goal' | 'activity' | 'monitor';
 export type InspectorDestination = 'work' | 'run' | 'system';
 export type InspectorLastViews = Record<InspectorDestination, InspectorTab>;

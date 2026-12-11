@@ -5,7 +5,6 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { parse, type Rule } from 'postcss';
 import { describe, expect, it, vi } from 'vitest';
 import { DeferredPanel } from './DeferredPanel';
 
@@ -179,23 +178,5 @@ describe('production deferred panel source contracts (no runtime execution)', ()
     const inspector = readFileSync(resolve(directory, '../features/shell/Inspector.tsx'), 'utf8');
     expect(inspector).toContain("import { ChangesPanel } from '../diffs/ChangesPanel'");
     expect(inspector).toContain('<Tabs.Content value="changes" className="tab-content">{web ? <HostGitDetails /> : <ChangesPanel />}</Tabs.Content>');
-  });
-
-  it('keeps the Agent run toast action styling in the global stylesheet', () => {
-    const global = parse(readFileSync(resolve(directory, '../styles/global.css'), 'utf8'));
-    const rules: Rule[] = [];
-    global.walkRules('.app-toast .agent-notice-action', (rule) => { rules.push(rule); });
-    expect(rules).toHaveLength(1);
-    const declarations: Record<string, string> = {};
-    rules[0]!.walkDecls((decl) => { declarations[decl.prop] = decl.value; });
-    expect(declarations).toEqual({
-      display: 'inline-flex', 'align-self': 'flex-start', width: 'auto', 'max-width': '100%', height: 'auto',
-      margin: '0', padding: '0', 'border-radius': 'var(--surface-control-radius, 0)', color: 'var(--theme-accent)',
-      font: 'inherit', 'font-size': 'var(--surface-font-size, .8em)', 'line-height': '1.5', 'text-decoration': 'underline',
-    });
-    expect(readFileSync(resolve(directory, './AppToast.tsx'), 'utf8')).toContain('className="agent-notice-action"');
-    for (const entry of ['../main.tsx', '../web-entry.tsx']) {
-      expect(readFileSync(resolve(directory, entry), 'utf8')).toContain("import './styles/global.css'");
-    }
   });
 });

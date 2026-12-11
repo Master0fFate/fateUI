@@ -20,7 +20,7 @@ type EventChannel = 'onEvents' | 'onGoalMaxEvents' | 'onTaskEvents';
 type NativeEventChannel = 'onWindowState' | 'onBrowserLinkOpen' | 'onBrowserEvents'
   | 'onUpdateState' | 'onSpeechDownload' | 'onSpeechStreamUpdate'
   | 'onVoiceHotkey' | 'onMusicDurations' | 'onTerminalEvent' | 'onComputerUseState'
-  | 'onAppCommand' | 'onAgentLibraryChanged' | 'onLearningChanged';
+  | 'onAppCommand' | 'onLearningChanged';
 
 let current: RendererFateApi | null = null;
 let bridge: PiDesktopApi | null = null;
@@ -110,7 +110,6 @@ function managed(api: RendererFateApi): { api: RendererFateApi; release: () => v
     ...(typeof desktop.onComputerUseState === 'function' ? { onComputerUseState: trackNative('onComputerUseState') } : {}),
     ...(typeof desktop.onTerminalEvent === 'function' ? { onTerminalEvent: trackNative('onTerminalEvent') } : {}),
     ...(typeof desktop.onAppCommand === 'function' ? { onAppCommand: trackNative('onAppCommand') } : {}),
-    ...(typeof desktop.onAgentLibraryChanged === 'function' ? { onAgentLibraryChanged: trackNative('onAgentLibraryChanged') } : {}),
     ...(typeof desktop.onLearningChanged === 'function' ? { onLearningChanged: trackNative('onLearningChanged') } : {}),
   };
   const wrap = <K extends EventChannel>(channel: K): FateApi[K] => {

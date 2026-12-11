@@ -8,7 +8,7 @@ import { LearningDraftsRail } from '../learning/LearningDraftsRail';
 import { LearningIndicator } from '../learning/LearningIndicator';
 import { learningDraftKey, useLearningStore } from '../learning/learningStore';
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, CornerUpLeft, FileText, FolderOpen, GitFork, Globe2, Hash, History, ImagePlus, LoaderCircle, MessageSquarePlus, Mic, Pencil, Plug, Plus, Shield, ShieldCheck, Sparkles, Square, Target, Trash2, TriangleAlert, X, Zap } from 'lucide-react';
+import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, CornerUpLeft, FileText, FolderOpen, GitFork, Globe2, Hash, History, ImagePlus, LoaderCircle, MessageSquarePlus, Mic, Pencil, Plug, Plus, Shield, ShieldCheck, Sparkles, Square, Target, Trash2, X, Zap } from 'lucide-react';
 import { type ChangeEvent, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { sessionMessagingCommand, type BrowserAnnotation, type FileEntry, type PromptInput, type QueueMutationInput, type SpeechStreamUpdate } from '../../../shared/contracts/ipc';
@@ -22,7 +22,6 @@ import { SelectControl } from '../../components/SelectControl';
 import { currentNetworkScope, useRuntimeStore } from '../../stores/runtimeStore';
 import { selectGitStatusView, useWorkspaceStore } from '../../stores/workspaceStore';
 import { useUiStore } from '../../stores/uiStore';
-import { saveAgentPermission, useAgentsStore } from '../../stores/agentsStore';
 import { useGoalMaxStore } from '../../stores/goalMaxStore';
 import { useBrowserStore } from '../../stores/browserStore';
 import { GoalMaxRail } from '../goalmaxxing/GoalMaxRail';
@@ -721,21 +720,10 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [permissionMenuOpen, setPermissionMenuOpen] = useState(false);
   const focusEditorAfterAttach = useRef(false);
-  const [confirmFullAccess, setConfirmFullAccess] = useState(false);
   const [modelBusy, setModelBusy] = useState(false);
   const [thinkingDraft, setThinkingDraft] = useState<typeof thinkingLevels[number] | null>(null);
   const [hyp3rc0d3Busy, setHyp3rc0d3Busy] = useState(false);
   const [permissionBusy, setPermissionBusy] = useState(false);
-  const fullAccessOption = useRef<HTMLButtonElement>(null);
-  const fullAccessCancel = useRef<HTMLButtonElement>(null);
-  const returnToFullAccess = useRef(false);
-  useLayoutEffect(() => {
-    if (confirmFullAccess) fullAccessCancel.current?.focus();
-    else if (returnToFullAccess.current) {
-      returnToFullAccess.current = false;
-      fullAccessOption.current?.focus();
-    }
-  }, [confirmFullAccess]);
   const computerUse = useComputerUseSwitch();
   const [queueBusyId, setQueueBusyId] = useState<string | null>(null);
   const [goalUpdateBusyId, setGoalUpdateBusyId] = useState<string | null>(null);
@@ -805,7 +793,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     status: state.runtime.status,
     project: state.runtime.project,
     sessionId: state.runtime.sessionId,
-    googleWriteScope: state.runtime.googleWriteScope,
     sessions: state.runtime.sessions,
     streaming: state.runtime.streaming,
     activeSessionRunning: state.runtime.activeSessionRunning,
@@ -864,9 +851,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const isLiveModel = speech.enabled && speech.liveTranscription
     && Boolean(speechStatus?.models.find((model) => model.id === speech.modelId)?.streaming);
   const connected = runtime.status === 'ready';
-  const currentAgentId = runtime.project?.agentId ?? null;
-  const currentAgentEnabled = useAgentsStore((state) => currentAgentId ? state.library.agents.find((agent) => agent.id === currentAgentId)?.enabled ?? true : true);
-  const agentTurnedOff = currentAgentId !== null && !currentAgentEnabled;
   const nextModel = runtime.pendingModel ?? runtime.model;
   const nextThinkingLevel = thinkingDraft ?? runtime.pendingThinkingLevel ?? runtime.thinkingLevel;
   const hyp3rc0d3 = runtime.hyp3rc0d3 === true;
@@ -1439,8 +1423,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       updateDraft('');
       return;
     }
-    const googleCommand = /^\/google-writes(?:\s+(revoke|allow-workflow))?$/iu.exec(text);
-    const commandWithoutAuth = runtimeNow.status === 'auth-required' && (/^\/reload$/iu.test(text) || googleCommand);
+    const commandWithoutAuth = runtimeNow.status === 'auth-required' && /^\/reload$/iu.test(text);
     if (!text || runtimeNow.status !== 'ready' && !commandWithoutAuth || submittingRef.current || !getFateApiOptional()) return;
     submittingRef.current = true;
     if (mounted.current) {
@@ -1477,34 +1460,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       }
     };
     try {
-      if (googleCommand) {
-        if (voiceAttempt.current) return;
-        const desktop = getDesktopApiOptional();
-        const { googleWriteScope: scope, project, sessionId } = runtime;
-        if (!desktop?.controlGoogleWrites || !scope || !project || !sessionId || scope !== runtimeNow.googleWriteScope
-          || originDraftKey !== activeSessionDraftKey || originDraftKey !== activeDraftKey.current) {
-          throw new Error('Open the intended local desktop chat before using /google-writes. No Google authorization was changed.');
-        }
-        if (submittedImages.length || submittedBrowserAnnotationIds.length || submittedSessionReferences.length
-          || useLearningStore.getState().turns[learningDraftKey(project.path, sessionId)]?.pins.length) {
-          throw new Error('Send /google-writes without attachments or selected learning.');
-        }
-        const command = googleCommand[1]?.toLowerCase();
-        const action = command === 'revoke' || command === 'allow-workflow' ? command : 'status';
-        const result = await desktop.controlGoogleWrites({ action, scope, projectPath: project.path, sessionId });
-        const current = useRuntimeStore.getState().runtime;
-        if (current.project?.path === project.path && current.sessionId === sessionId && getDesktopConnectionState()?.kind !== 'remote') {
-          const direct = result.account ? ` Direct chat authorization is also on for ${result.account}.` : '';
-          const expiry = result.workflow?.expiresAt;
-          const duration = expiry == null ? 'with no time limit while this chat retains authority' : `until ${new Date(expiry).toLocaleString()}`;
-          showToast({ kind: 'info', title: 'Google writes', message: result.workflow
-            ? `Workflow authorization is on for ${result.workflow.account} ${duration}.${direct} Use /google-writes revoke to turn it off.`
-            : result.account ? `Standing authorization is on for ${result.account} in this chat. Use /google-writes revoke to turn it off.`
-              : action === 'revoke' ? 'Google write authorization is off in this chat.' : 'No standing Google write authorization in this chat.' });
-        }
-        clearSubmittedDraft();
-        return;
-      }
       if (optimizingPromptRef.current) await flushPromptOptimizationForSend();
       if (voiceAttempt.current) return;
       const goalCommand = parseGoalMaxCommand(text);
@@ -2542,7 +2497,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     if (origin.status !== 'ready' || origin.streaming || origin.sessionOperation) return;
     if (level === originLevel) {
       setPermissionMenuOpen(false);
-      setConfirmFullAccess(false);
       return;
     }
     if (typeof getFateApiOptional()?.setPermissionLevel !== 'function') {
@@ -2553,14 +2507,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     setPermissionBusy(true);
     setComposerError(null);
     try {
-      const agentId = origin.project?.agentId;
-      if (agentId) {
-        await saveAgentPermission(agentId, level);
-        if (!mounted.current) return;
-        setPermissionMenuOpen(false);
-        setConfirmFullAccess(false);
-        return;
-      }
       const state = await getFateApi().setPermissionLevel(level);
       if (!mounted.current) return;
       const current = useRuntimeStore.getState().runtime;
@@ -2569,7 +2515,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       if (!selectionIsOrigin && !resultIsCurrent) return;
       useRuntimeStore.getState().setRuntime(state);
       setPermissionMenuOpen(false);
-      setConfirmFullAccess(false);
     } catch (error) {
       if (mounted.current) setComposerError(error instanceof Error ? error.message : 'The permission level could not be changed.');
     } finally {
@@ -2827,12 +2772,12 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             if (optimizingPromptRef.current) { event.preventDefault(); return; }
             pasteImages(event);
           },
-          placeholder: agentTurnedOff ? 'This Agent is turned off. Turn it back on to continue the conversation…' : connected ? runtime.streaming ? 'Ask for follow-up changes…' : 'Message the agent' : runtime.status === 'auth-required' ? 'Type /login to connect a provider…' : 'Open and trust a project to begin…',
-          rows: 1, disabled: agentTurnedOff || (!connected && runtime.status !== 'auth-required'),
+          placeholder: connected ? runtime.streaming ? 'Ask for follow-up changes…' : 'Message the agent' : runtime.status === 'auth-required' ? 'Type /login to connect a provider…' : 'Open and trust a project to begin…',
+          rows: 1, disabled: !connected && runtime.status !== 'auth-required',
         }}
         action={{
           label: liveAgentMessageTarget ? 'Send message to saved session' : sendButtonStops ? goalCancelable ? 'Cancel goal' : 'Stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Queue follow-up message' : 'Send message',
-          disabled: (voiceState !== 'idle' && !sendButtonStops) || agentTurnedOff || (!connected && runtime.status !== 'auth-required') || liveAgentBusy || (!runtime.streaming && submitting) || (!liveAgentMessageTarget && !runtime.streaming && !activeSessionRunning && !goalCancelable && !childWorkActive && !hasPendingPrompt),
+          disabled: (voiceState !== 'idle' && !sendButtonStops) || (!connected && runtime.status !== 'auth-required') || liveAgentBusy || (!runtime.streaming && submitting) || (!liveAgentMessageTarget && !runtime.streaming && !activeSessionRunning && !goalCancelable && !childWorkActive && !hasPendingPrompt),
           attributes: { className: 'send-button', 'data-mode': sendButtonStops ? 'stop' : 'send',
             'aria-describedby': sendButtonStops ? 'streaming-send-instructions' : voiceState !== 'idle' ? 'voice-send-instructions' : undefined, 'aria-busy': submitting || liveAgentBusy },
           content: <ActionContent text={submitting && !runtime.streaming ? 'sending' : liveAgentMessageTarget ? 'send' : sendButtonStops ? 'stop' : activeSessionRunning ? 'queue' : 'send'} {...(submitting && !runtime.streaming ? { shortText: '…' } : sendButtonStops ? { shortText: '■' } : {})}>{submitting && !runtime.streaming ? <LoaderCircle className="tool-spinner" size={16} /> : sendButtonStops ? <Square size={16} strokeWidth={2.5} aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}</ActionContent>,
@@ -2979,7 +2924,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
               onOpenChange={(nextOpen) => {
                 setPermissionMenuOpen(nextOpen);
                 if (nextOpen) setAttachMenuOpen(false);
-                if (!nextOpen) setConfirmFullAccess(false);
               }}
             >
               <AppTooltip content={`Permission: ${permissionLabel}`}>
@@ -2999,45 +2943,31 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
               </AppTooltip>
               <Popover.Portal>
                 <Popover.Content className="context-picker permission-popover" role="dialog" aria-label="Permission level" side="top" align="start" sideOffset={4} collisionPadding={12}>
-                  {confirmFullAccess ? (
-                    <div className="permission-confirm">
-                      <TriangleAlert size={17} aria-hidden="true" />
-                      <div><strong>Enable Full access?</strong><span>{runtime.project?.agentId ? 'Saved to this agent' : 'Saved for this session'} · no sandbox</span></div>
-                      <p>Pi can read and modify host files outside this project and run shell commands with your user account.</p>
-                      <div className="permission-confirm-actions">
-                        <button type="button" ref={fullAccessCancel} onClick={() => { returnToFullAccess.current = true; setConfirmFullAccess(false); }}>Cancel</button>
-                        <button type="button" disabled={permissionBusy} onClick={() => void changePermissionLevel('full-access')}>Enable full access</button>
-                      </div>
-                    </div>
-                  ) : (
+                  <div className="permission-options">
+                    <button type="button" aria-pressed={permissionLevel === 'read-only'} disabled={permissionBusy} onClick={() => void changePermissionLevel('read-only')}>
+                      <Shield size={14} aria-hidden="true" /><strong>{permissionLabels['read-only']}</strong>
+                      {permissionLevel === 'read-only' && <Check size={13} className="context-picker-check" aria-hidden="true" />}
+                    </button>
+                    <button type="button" aria-pressed={permissionLevel === 'edit'} disabled={permissionBusy} onClick={() => void changePermissionLevel('edit')}>
+                      <ShieldCheck size={14} aria-hidden="true" /><strong>{permissionLabels.edit}</strong>
+                      {permissionLevel === 'edit' && <Check size={13} className="context-picker-check" aria-hidden="true" />}
+                    </button>
+                    <button type="button" className="permission-option--danger" aria-pressed={permissionLevel === 'full-access'} disabled={permissionBusy} onClick={() => void changePermissionLevel('full-access')}>
+                      <Zap size={14} aria-hidden="true" /><strong>{permissionLabels['full-access']}</strong>
+                      {permissionLevel === 'full-access' && <Check size={13} className="context-picker-check" aria-hidden="true" />}
+                    </button>
+                  </div>
+                  {computerUse.supported && (
                     <>
-                      <div className="permission-options">
-                        <button type="button" aria-pressed={permissionLevel === 'read-only'} disabled={permissionBusy} onClick={() => void changePermissionLevel('read-only')}>
-                          <Shield size={14} aria-hidden="true" /><strong>{permissionLabels['read-only']}</strong>
-                          {permissionLevel === 'read-only' && <Check size={13} className="context-picker-check" aria-hidden="true" />}
-                        </button>
-                        <button type="button" aria-pressed={permissionLevel === 'edit'} disabled={permissionBusy} onClick={() => void changePermissionLevel('edit')}>
-                          <ShieldCheck size={14} aria-hidden="true" /><strong>{permissionLabels.edit}</strong>
-                          {permissionLevel === 'edit' && <Check size={13} className="context-picker-check" aria-hidden="true" />}
-                        </button>
-                        <button type="button" ref={fullAccessOption} className="permission-option--danger" aria-pressed={permissionLevel === 'full-access'} disabled={permissionBusy} onClick={() => runtime.project?.agentId && permissionLevel !== 'full-access' ? setConfirmFullAccess(true) : void changePermissionLevel('full-access')}>
-                          <Zap size={14} aria-hidden="true" /><strong>{permissionLabels['full-access']}</strong>
-                          {permissionLevel === 'full-access' && <Check size={13} className="context-picker-check" aria-hidden="true" />}
-                        </button>
-                      </div>
-                      {computerUse.supported && (
-                        <>
-                          <div className="permission-cu-divider" />
-                          <label className="permission-cu-row">
-                            <span><strong>Computer use</strong><small>{computerUse.issue ?? 'Relaunches elevated'}</small></span>
-                            <input type="checkbox" checked={computerUse.on} disabled={computerUse.busy || activeSessionRunning} onChange={(e) => {
-                              const next = e.target.checked;
-                              void computerUse.toggle(next).then(() => { if (next && permissionLevel !== 'full-access') void changePermissionLevel('full-access'); });
-                            }} />
-                            <span aria-hidden="true" />
-                          </label>
-                        </>
-                      )}
+                      <div className="permission-cu-divider" />
+                      <label className="permission-cu-row">
+                        <span><strong>Computer use</strong><small>{computerUse.issue ?? 'Relaunches elevated'}</small></span>
+                        <input type="checkbox" checked={computerUse.on} disabled={computerUse.busy || activeSessionRunning} onChange={(event) => {
+                          const next = event.target.checked;
+                          void computerUse.toggle(next).then(() => { if (next && permissionLevel !== 'full-access') void changePermissionLevel('full-access'); });
+                        }} />
+                        <span aria-hidden="true" />
+                      </label>
                     </>
                   )}
                 </Popover.Content>

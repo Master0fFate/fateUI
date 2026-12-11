@@ -139,9 +139,6 @@
 :root[data-skin][data-skin-styled] :is(.skin-pack-actions, .goalmax-dialog-actions, .music-queue-actions) { flex-wrap: nowrap; min-width: 0; }
 :root[data-skin][data-skin-styled] .skin-pack-actions > button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :root[data-skin][data-skin-styled] .queued-message-actions .terminal-action { font-size: 10px; }
-/* A supplied font must not redraw safety-confirmation labels. */
-:root[data-skin][data-skin-styled] .permission-confirm,
-:root[data-skin][data-skin-styled] .permission-confirm * { font-family: "Noto Sans Variable", "Noto Sans SC Variable", system-ui, sans-serif !important; }
 :root[data-skin][data-skin-styled] .skin-native-tooltip { white-space: pre-line; }
 :root[data-skin="dreamcore"][data-skin-styled] input[type="checkbox"] { accent-color: var(--theme-accent); }
 :root[data-skin="dreamcore"][data-skin-styled] input[type="checkbox"]:not(.settings-toggle input) { appearance: none; display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; padding: 0; border: 1px solid var(--surface-border); border-radius: 0; background: var(--surface-background); }

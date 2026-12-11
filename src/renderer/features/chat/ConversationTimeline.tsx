@@ -6,7 +6,6 @@ import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useShallow } from 'zustand/react/shallow';
 import { AppTooltip } from '../../components/AppTooltip';
 import { writeClipboardText } from '../../lib/clipboard';
-import { useAgentLabel } from '../../stores/agentsStore';
 import { findHistoryBoundary, type TimelineEntity, type ToolExecution, useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { MentionText } from './AgentMention';
@@ -88,20 +87,18 @@ function forkEntryForRow(messageId: string, messageOrder: readonly string[], mes
 
 export const MessageRow = memo(function MessageRow({ messageId }: { messageId: string }) {
   const { ActionContent, MessageHeading } = useSkinComponents();
-  const { message, sessionId, projectPath, streaming, streamingThisMessage, modelName, agentId, forkPoints, forkMessageOrder, forkCapable, sessionOperation } = useRuntimeStore(useShallow((state) => ({
+  const { message, sessionId, projectPath, streaming, streamingThisMessage, modelName, forkPoints, forkMessageOrder, forkCapable, sessionOperation } = useRuntimeStore(useShallow((state) => ({
     message: state.messagesById[messageId],
     sessionId: state.runtime.sessionId,
     projectPath: state.runtime.project?.path ?? null,
     streaming: state.runtime.streaming,
     streamingThisMessage: state.runtime.streaming && state.messageOrder.at(-1) === messageId,
     modelName: state.runtime.model?.name ?? 'Assistant',
-    agentId: state.runtime.project?.agentId ?? null,
     forkPoints: state.runtime.forkPoints,
     forkMessageOrder: state.runtime.forkPoints?.length ? state.messageOrder : EMPTY_MESSAGE_ORDER,
     forkCapable: Boolean(state.runtime.sessionCapabilities?.fork),
     sessionOperation: Boolean(state.runtime.sessionOperation),
   })));
-  const agentName = useAgentLabel(agentId);
   const connectionGeneration = getDesktopConnectionState()?.generation ?? null;
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<number | null>(null);
@@ -116,7 +113,7 @@ export const MessageRow = memo(function MessageRow({ messageId }: { messageId: s
   const richContent = !isMonitorReply && (message.role === 'assistant' || message.role === 'system' || Boolean(message.images?.length || message.deferredImages));
   const forkEntryId = forkEntryForRow(messageId, forkMessageOrder, useRuntimeStore.getState().messagesById, forkPoints);
   const canFork = Boolean(forkEntryId && forkCapable && !streaming && !sessionOperation);
-  const label = isMonitorReply ? 'Monitor' : message.role === 'user' ? 'You' : message.role === 'assistant' ? agentName ?? modelName : message.role === 'system' ? 'System' : 'Tool result';
+  const label = isMonitorReply ? 'Monitor' : message.role === 'user' ? 'You' : message.role === 'assistant' ? modelName : message.role === 'system' ? 'System' : 'Tool result';
   const forkUnavailable = forking
     ? 'Creating the new session…'
     : streaming

@@ -103,10 +103,10 @@ describe('shared AppShell browser projection', () => {
     expect('piDesktop' in window).toBe(false);
     await waitFor(() => expect(f.api.readMonitor).toHaveBeenCalledWith({ ...alpha, sessionId: hostSession, selectionRevision: 4 }, expect.objectContaining({ section: 'overview', offset: 0, limit: 25 })));
     const dashboard = screen.getByRole('region', { name: 'Monitoring dashboard' });
-    fireEvent.click(within(dashboard).getByRole('button', { name: /Runs/ }));
-    await waitFor(() => expect(f.api.readMonitor).toHaveBeenCalledWith({ ...alpha, sessionId: hostSession, selectionRevision: 4 }, expect.objectContaining({ section: 'runs', offset: 0, limit: 25 })));
+    fireEvent.click(within(dashboard).getByRole('button', { name: /Tasks/ }));
+    await waitFor(() => expect(f.api.readMonitor).toHaveBeenCalledWith({ ...alpha, sessionId: hostSession, selectionRevision: 4 }, expect.objectContaining({ section: 'tasks', offset: 0, limit: 25 })));
     fireEvent.click(await within(dashboard).findByRole('button', { name: 'Next' }));
-    await waitFor(() => expect(f.api.readMonitor).toHaveBeenCalledWith({ ...alpha, sessionId: hostSession, selectionRevision: 4 }, expect.objectContaining({ section: 'runs', offset: 25, limit: 25 })));
+    await waitFor(() => expect(f.api.readMonitor).toHaveBeenCalledWith({ ...alpha, sessionId: hostSession, selectionRevision: 4 }, expect.objectContaining({ section: 'tasks', offset: 25, limit: 25 })));
     expect(useRuntimeStore.getState().runtime).toBe(originalRuntime);
   });
   it.each(canonicalTargets)('revalidates and focuses the real canonical $kind target, not the first row', async (target) => {
@@ -127,7 +127,7 @@ describe('shared AppShell browser projection', () => {
   it.each(['row', 'page', 'section'] as const)('cancels a pending Monitor navigation on a new %s action without stranding or stealing its busy latch', async (action) => {
     const f = networkFixture(); canonicalWork(f);
     const nextRowId = '00000000000000000000000000000002';
-    f.host.monitorRows = [...f.host.monitorRows, { ...f.host.monitorRows[0]!, id: nextRowId, title: 'Second Run' }];
+    f.host.monitorRows = [...f.host.monitorRows, { ...f.host.monitorRows[0]!, id: nextRowId, title: 'Second Task' }];
     const detailFor = (id: string): WireResultOf<'workspace.monitorDetail'> => ({ ...f.host.detail, id,
       sessionId: hostSession, selectionRevision: 4,
       target: { kind: 'task', taskId: id === monitorRowId ? 'task-other' : 'task-target' } });
@@ -148,10 +148,10 @@ describe('shared AppShell browser projection', () => {
       await waitFor(() => expect(f.api.readMonitor).toHaveBeenCalledWith({ ...alpha, sessionId: hostSession, selectionRevision: 4 },
         expect.objectContaining({ section: 'overview', offset: 25 })));
     } else if (action === 'section') {
-      fireEvent.click(within(dashboard).getByRole('button', { name: /Runs/ }));
+      fireEvent.click(within(dashboard).getByRole('button', { name: /Tasks/ }));
       expect(screen.queryByRole('region', { name: 'Monitor row details' })).not.toBeInTheDocument();
       await waitFor(() => expect(f.api.readMonitor).toHaveBeenCalledWith({ ...alpha, sessionId: hostSession, selectionRevision: 4 },
-        expect.objectContaining({ section: 'runs', offset: 0 })));
+        expect.objectContaining({ section: 'tasks', offset: 0 })));
     }
     fireEvent.click(await screen.findByRole('button', { name: `Open Monitor row ${nextRowId}` }));
     const nextNavigation = await screen.findByRole('button', { name: 'Open corresponding work' });

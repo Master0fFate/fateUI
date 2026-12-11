@@ -30,9 +30,9 @@ export function networkFixture(authenticatedSessionId = '80000000-0000-4000-8000
     teams: [] as WireResultOf<'team.read'>['teams'], agents: [] as WireResultOf<'agent.read'>['agents'],
     git: { repository: false, branch: '', ahead: 0, behind: 0, changes: [], additions: 0, deletions: 0, truncated: false } as WireResultOf<'git.status'>,
     history: { head: null, commits: [], truncated: false } as WireResultOf<'git.history'>,
-    monitorRows: [{ id: monitorRowId, source: 'runs', state: 'attention', title: 'Run', updatedAt: 1000,
-      navigation: { kind: 'run', expiresAt: 90000 } }] as NetworkMonitor['items'],
-    detail: { kind: 'run', state: 'attention', updatedAt: 1000, title: 'Host run detail', detail: 'Redacted source detail', redacted: true } as Omit<WireResultOf<'workspace.monitorDetail'>, 'id' | 'sessionId' | 'selectionRevision'>,
+    monitorRows: [{ id: monitorRowId, source: 'tasks', state: 'attention', title: 'Task', updatedAt: 1000,
+      navigation: { kind: 'task', expiresAt: 90000 } }] as NetworkMonitor['items'],
+    detail: { kind: 'task', state: 'attention', updatedAt: 1000, title: 'Host task detail', detail: 'Redacted source detail', redacted: true } as Omit<WireResultOf<'workspace.monitorDetail'>, 'id' | 'sessionId' | 'selectionRevision'>,
   };
   const selection = () => ({ sessionId: host.sessionId, selectionRevision: host.selectionRevision });
   const makeSnapshot = (scope: WebWorkspace, text = `Retained ${scope.label}`): WebSnapshot => ({
@@ -82,8 +82,8 @@ export function networkFixture(authenticatedSessionId = '80000000-0000-4000-8000
     readGitCommitDetails: vi.fn<NetworkWorkspaceApi['readGitCommitDetails']>(unavailable),
     readMonitor: vi.fn<NetworkWorkspaceApi['readMonitor']>(async (scope, input) => ({ scope, dashboard: { ...selection(),
       revision: `${host.selectionRevision}:${input.section ?? 'overview'}:${input.offset ?? 0}`, checkedAt: 1000, overall: 'unknown',
-      sources: { runs: 'partial', teams: 'ready', tasks: 'unknown', activity: 'unknown' }, sourceCheckedAt: { runs: 1000, teams: 1000, tasks: null, activity: null },
-      counts: { active: 1, attention: 1, runs: host.monitorTotal, teams: host.teams.length, tasks: host.tasks?.tasks.length ?? 0, activity: 0 },
+      sources: { runs: 'ready', teams: 'ready', tasks: 'ready', activity: 'unknown' }, sourceCheckedAt: { runs: null, teams: 1000, tasks: 1000, activity: null },
+      counts: { active: 1, attention: 1, runs: 0, teams: host.teams.length, tasks: host.monitorTotal, activity: 0 },
       section: input.section ?? 'overview', total: host.monitorTotal, offset: input.offset ?? 0, limit: input.limit ?? 25, unchanged: false, items: host.monitorRows } })),
     readMonitorDetail: vi.fn<NetworkWorkspaceApi['readMonitorDetail']>(async (_scope, id) => {
       if (!host.monitorRows.some((row) => row.id === id && row.navigation)) throw new Error('Unknown scoped navigation binding.');

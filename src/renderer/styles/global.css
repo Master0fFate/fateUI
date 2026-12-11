@@ -699,7 +699,6 @@ body.is-resizing-composer { cursor: ns-resize; user-select: none; }
 .app-toast span { color: var(--theme-muted); font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
 .app-toast button { display: grid; width: 24px; height: 24px; margin: -3px -2px 0 0; place-items: center; padding: 0; border-radius: 6px; color: var(--theme-muted); background: transparent; cursor: pointer; }
 .app-toast button:hover { color: var(--theme-text); background: var(--theme-border); }
-.app-toast .agent-notice-action { display: inline-flex; align-self: flex-start; width: auto; max-width: 100%; height: auto; margin: 0; padding: 0; border-radius: var(--surface-control-radius, 0); color: var(--theme-accent); font: inherit; font-size: var(--surface-font-size, .8em); line-height: 1.5; text-decoration: underline; }
 .app-toast .update-notice-action { display: inline-flex; align-self: flex-start; align-items: center; width: auto; height: auto; min-height: 24px; margin: 0; color: var(--theme-accent); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
 @keyframes app-toast-in { from { opacity: .35; transform: translateY(-5px) scale(.985); } }
 .settings-error { color: var(--theme-danger) !important; }
@@ -1102,15 +1101,9 @@ body .context-picker {
 .permission-options > button:disabled { opacity: .6; cursor: wait; }
 .permission-options strong, .permission-cu-row strong { color: inherit; font-weight: 500; }
 .permission-options .permission-option--danger > :not(.context-picker-check) { color: var(--context-warning); }
-.permission-confirm { display: grid; grid-template-columns: 17px minmax(0, 1fr); gap: 4px 8px; padding: var(--context-picker-gutter); }
-.permission-confirm > svg, .permission-confirm span { color: var(--context-warning); }
-.permission-confirm > div:not(.permission-confirm-actions) { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
-.permission-confirm span { font-size: 11px; }
-.permission-confirm p { grid-column: 1 / -1; margin: 4px 0; color: var(--theme-text-soft); }
-.permission-confirm-actions { display: flex; flex-wrap: wrap; grid-column: 1 / -1; justify-content: flex-end; gap: 4px; }
-.permission-confirm-actions button, .branch-delete-confirm button { min-height: var(--context-picker-row); padding: 0 8px; border-radius: var(--context-picker-radius); color: var(--theme-text-soft); background: var(--theme-raised); cursor: pointer; font-size: 11px; }
-.permission-confirm-actions button:last-child, .branch-delete-confirm button[data-danger="true"] { color: var(--theme-on-accent); color: contrast-color(var(--theme-danger)); background: var(--theme-danger); }
-.permission-confirm-actions button:disabled, .branch-delete-confirm button:disabled { opacity: .6; cursor: wait; }
+.branch-delete-confirm button { min-height: var(--context-picker-row); padding: 0 8px; border-radius: var(--context-picker-radius); color: var(--theme-text-soft); background: var(--theme-raised); cursor: pointer; font-size: 11px; }
+.branch-delete-confirm button[data-danger="true"] { color: var(--theme-on-accent); color: contrast-color(var(--theme-danger)); background: var(--theme-danger); }
+.branch-delete-confirm button:disabled { opacity: .6; cursor: wait; }
 .permission-cu-divider { height: 1px; margin: 2px 0; background: var(--context-picker-hairline); }
 .permission-cu-row {
   display: flex; position: relative; align-items: center; justify-content: space-between; gap: 8px;
