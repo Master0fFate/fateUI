@@ -97,33 +97,12 @@ for (const skin of ['default', 'dreamcore'] as const) {
 
       await page.getByRole('button', { name: /^Run/ }).click();
       await page.getByRole('tab', { name: /^Subagent sessions/ }).click();
-      await page.getByText('Manage teams').click();
-      const deleteTrigger = page.getByRole('button', { name: /^Delete team history for/ });
-      const toolbar = page.locator('.agent-team-lifecycle-actions');
-      const before = await toolbar.boundingBox();
-      await deleteTrigger.click();
-      const confirmation = page.getByRole('alertdialog', { name: /^Delete .* history\?/ });
-      await expect(confirmation).toBeVisible();
-      await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused();
-      expect(await toolbar.boundingBox()).toEqual(before);
-      expect(await toolbar.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
-      await expect(toolbar.getByRole('alertdialog')).toHaveCount(0);
-      const bounds = await confirmation.boundingBox();
-      const viewport = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
-      expect(bounds!.x).toBeGreaterThanOrEqual(0);
-      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
-      if (skin === 'dreamcore') {
-        await expect(confirmation).toHaveCSS('border-radius', '0px');
-        await expect(confirmation).toHaveCSS('box-shadow', 'none');
-      }
-      await page.screenshot({ path: await evidenceOutputPath(`team-delete-${skin}.png`), animations: 'disabled' });
-      await page.keyboard.press('Escape');
-      await expect(confirmation).toHaveCount(0);
-      await expect(deleteTrigger).toBeFocused();
-      await deleteTrigger.click();
-      await page.getByRole('alertdialog').getByRole('button', { name: 'Delete history' }).click();
-      await expect(deleteTrigger).toHaveCount(0);
-      await expect(page.getByRole('region', { name: 'Agent sessions', exact: true })).toBeFocused();
+      const teams = page.getByText('Teams', { exact: true });
+      await teams.click();
+      const overview = teams.locator('..');
+      await expect(overview.locator('.agent-team-manager-state')).toBeVisible();
+      await expect(overview.getByRole('button')).toHaveCount(0);
+      expect(await overview.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
       expect(errors).toEqual([]);
     } finally {
       await app.close();

@@ -1070,40 +1070,24 @@ describe('conversation components', () => {
     expect(screen.getByLabelText('Attached session references')).toHaveTextContent('Authentication review');
   });
 
-  it('autocompletes stable agent handles and executes only exact stop syntax directly', async () => {
+  it('sends child handles and former stop syntax to the main conversation as ordinary text', async () => {
     const prompt = vi.fn(async () => ({ accepted: true, runId: 'run-1' }));
-    const controlSubagent = vi.fn(async () => ready({ subagents: [{ ...childRun, status: 'cancelled', endedAt: 3 }] }));
-    Object.defineProperty(window, 'piDesktop', {
-      configurable: true,
-      value: { prompt, controlSubagent } as unknown as PiDesktopApi,
-    });
+    const controlSubagent = vi.fn();
+    const controlAgentTeam = vi.fn();
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { prompt, controlSubagent, controlAgentTeam } });
     useRuntimeStore.getState().hydrateRuntime(ready({ subagents: [childRun] }));
     const user = userEvent.setup();
     render(<Composer onOpenProject={vi.fn()} />);
     const input = screen.getByLabelText('Message Pi');
 
     await user.type(input, '@auth');
-    const mentions = screen.getByRole('listbox', { name: 'Agent mentions' });
-    expect(within(mentions).getByRole('option', { name: /@auth-reviewer-1.*Auth Reviewer.*running.*Read-only.*authentication flow/iu })).toBeInTheDocument();
-    const deferredFrames: FrameRequestCallback[] = [];
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-      deferredFrames.push(callback);
-      return deferredFrames.length;
-    });
-    await user.click(within(mentions).getByRole('option'));
-    expect(input).toHaveValue('@auth-reviewer-1 ');
-
-    await user.type(input, 's');
-    act(() => deferredFrames.splice(0).forEach((callback) => callback(0)));
-    await user.type(input, 'ummarize your findings');
-    await user.click(screen.getByRole('button', { name: 'Send message to live agent' }));
-    await waitFor(() => expect(controlSubagent).toHaveBeenCalledWith({ action: 'steer', target: '@auth-reviewer-1', message: '@auth-reviewer-1 summarize your findings' }));
-    expect(prompt).not.toHaveBeenCalled();
-
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    await user.clear(input);
     await user.type(input, '@stop @auth-reviewer-1');
-    fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(controlSubagent).toHaveBeenCalledWith({ action: 'cancel', target: '@auth-reviewer-1' }));
-    expect(prompt).not.toHaveBeenCalled();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ text: '@stop @auth-reviewer-1', behavior: 'prompt' })));
+    expect(controlSubagent).not.toHaveBeenCalled();
+    expect(controlAgentTeam).not.toHaveBeenCalled();
     expect(input).toHaveValue('');
   });
 

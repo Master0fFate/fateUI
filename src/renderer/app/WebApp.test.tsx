@@ -193,59 +193,15 @@ describe('shared AppShell browser projection', () => {
     expect(useUiStore.getState().inspectorTab).toBe('monitor');
     expect(f.api.sendPrompt).not.toHaveBeenCalled();
   });
-  it('requires explicit scoped Team deletion confirmation and refreshes only after its journaled receipt', async () => {
+  it('shows bounded Team status without user lifecycle actions even on a control link', async () => {
     const f = networkFixture(undefined, true); canonicalWork(f);
     useUiStore.setState({ inspectorTab: 'sessions' }); installWebFateApi(f.api); render(<App />);
-    const requestDelete = await screen.findByRole('button', { name: 'Delete team history for team-target' });
-    await waitFor(() => expect(requestDelete).toBeEnabled());
+    const team = await screen.findByRole('region', { name: 'Team team-target' });
+    expect(within(team).getByRole('heading')).toHaveTextContent('team-target · active');
+    expect(within(team).queryByRole('button', { name: /pause|reset|delete|interrupt|queue/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create team' })).not.toBeInTheDocument();
     expect(f.api.controlTeam).not.toHaveBeenCalled();
-    fireEvent.click(requestDelete);
-    let dialog = screen.getByRole('alertdialog', { name: 'Delete team-target history?' });
-    expect(dialog).toHaveTextContent(`Workspace: Alpha. Session: ${hostSession}. Team: team-target.`);
-    expect(dialog).toHaveTextContent('host checks active and queued work, waiting tasks and leases');
-    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(f.api.controlTeam).not.toHaveBeenCalled();
-    const receipt = f.receipt('team.control');
-    let finish!: (value: WireResultOf<'team.control'>) => void;
-    f.api.controlTeam.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-    fireEvent.click(requestDelete); dialog = screen.getByRole('alertdialog', { name: 'Delete team-target history?' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete history' }));
-    await waitFor(() => expect(f.api.controlTeam).toHaveBeenCalledWith(alpha, { action: 'deleteTeam', teamId: 'team-target' }));
-    expect(f.api.readSnapshot).toHaveBeenCalledTimes(1);
-    // The modal hides the background from accessibility, but must retain its rows until the receipt.
-    expect(document.querySelector('section[aria-label="Host agents and tasks"]')).toBeInTheDocument();
-    expect(useRuntimeStore.getState().networkViews.teams).toMatchObject({ status: 'ready', value: { teams: [{ id: 'team-target' }] } });
-    await act(async () => { f.host.teams = []; finish(receipt); });
-    await waitFor(() => expect(f.api.readSnapshot).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete team history for team-target' })).not.toBeInTheDocument());
-    expect(f.api.controlTeam).toHaveBeenCalledTimes(1);
-  });
-  it.each(['refused', 'unknown', 'not-journaled'] as const)('does not infer Team deletion or retry a %s result', async (result) => {
-    const f = networkFixture(undefined, true); canonicalWork(f);
-    f.api.controlTeam.mockImplementationOnce(async (scope) => {
-      if (result === 'refused') throw new Error('Host refused canonical active/queued work.');
-      f.api.rememberPendingPromptReview(scope, hostSession, originalRequestId, 'team.control');
-      if (result === 'unknown') throw new UnconfirmedCommand(originalRequestId);
-      return { ...f.receipt('team.control'), requestId: originalRequestId, durability: 'not-journaled' };
-    });
-    useUiStore.setState({ inspectorTab: 'sessions' }); installWebFateApi(f.api); render(<App />);
-    const requestDelete = await screen.findByRole('button', { name: 'Delete team history for team-target' });
-    await waitFor(() => expect(requestDelete).toBeEnabled()); fireEvent.click(requestDelete);
-    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Delete team-target history?' })).getByRole('button', { name: 'Delete history' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
-    // Assert the persistent status, not the transient error in the closing modal.
-    await waitFor(() => expect(screen.getByText(/Deletion was not confirmed. No deleted state is inferred/)).toBeInTheDocument());
-    expect(requestDelete).toBeDisabled(); fireEvent.click(requestDelete);
-    expect(f.api.controlTeam).toHaveBeenCalledTimes(1);
-    expect(f.api.readSnapshot).toHaveBeenCalledTimes(1);
-    expect(useRuntimeStore.getState().networkViews.teams).toMatchObject({ status: 'ready', value: { teams: [{ id: 'team-target' }] } });
-    expect(f.api.clearPendingPromptReview).not.toHaveBeenCalled();
-    if (result !== 'refused') {
-      expect(useRuntimeStore.getState().pendingReview).toMatchObject({ scope: alpha, sessionId: hostSession, requestId: originalRequestId, method: 'team.control' });
-      expect(screen.getByRole('button', { name: 'Review original command' })).toBeEnabled();
-      expect(f.api.pendingPromptReview(alpha, hostSession)).toMatchObject({ kind: 'match', value: { requestId: originalRequestId, method: 'team.control' } });
-    }
+    expect(f.api.controlAgent).not.toHaveBeenCalled();
   });
   it('leaves runtime.prompt mutation and original-ID review exclusively with Composer', async () => {
     const f = networkFixture(undefined, true); installWebFateApi(f.api); render(<App />);

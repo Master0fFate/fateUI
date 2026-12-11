@@ -24,8 +24,6 @@ vi.mock('./chat/RichMessageContent', () => ({ AssistantMarkdown: () => null, Mes
 vi.mock('../components/ConfirmDialog', () => ({ ConfirmDialog: () => null }));
 vi.mock('./goalmaxxing/GoalMaxTaskStrip', () => ({ TaskControlsPanel: () => null }));
 vi.mock('./goalmaxxing/GoalMaxAgentMarker', () => ({ GoalMaxAgentMarker: () => null, GoalMaxAssignmentScope: () => null }));
-vi.mock('./shell/SubagentControls', () => ({ SubagentControls: () => null }));
-vi.mock('./shell/AgentTeamControls', () => ({ AgentTeamControls: () => null }));
 vi.mock('./shell/AgentWorkspaceControls', () => ({ AgentWorkspaceDetails: () => null }));
 vi.mock('../stores/uiStore', () => ({ useUiStore: (selector: (state: unknown) => unknown) => selector(fixture.ui) }));
 vi.mock('../platform/api', () => ({ getWebApiOptional: () => undefined, getFateApiOptional: () => undefined, getFateApi: vi.fn() }));

@@ -1,8 +1,5 @@
-import { getFateApi, getWebApiOptional } from '../../platform/api';
-import type { InputOf } from '../../../shared/protocol/methods';
-import { UnconfirmedCommand } from '../../../client/HttpCommandTransport';
+import { getWebApiOptional } from '../../platform/api';
 import { TaskControlsPanel } from '../goalmaxxing/GoalMaxTaskStrip';
-import type { FateApi } from '../../../client/FateApi';
 import {
   Bot,
   Brain,
@@ -15,13 +12,10 @@ import {
   MessagesSquare,
   OctagonX,
   Pause,
-  Play,
-  RotateCcw,
   Target,
-  Trash2,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode, type Ref } from 'react';
 import type { AgentTeam, AgentTeamEnvelope, AgentTeamNode, AgentTeamTimelineEvent } from '../../../shared/contracts/multiAgent';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useShallow } from 'zustand/react/shallow';
@@ -38,14 +32,11 @@ import { permissionLabels } from '../../lib/permissionLabels';
 import { AssistantMarkdown, MessageImages } from '../chat/RichMessageContent';
 import { HorizontalResizeHandle } from '../../components/HorizontalResizeHandle';
 import { usePaneResize } from '../../components/usePaneResize';
-import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useSkinComponents } from '../../skins/SkinProvider';
-import { canMutateNetwork, currentNetworkScope, useRuntimeStore, type NetworkTeam } from '../../stores/runtimeStore';
+import { currentNetworkScope, useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useGoalMaxStore } from '../../stores/goalMaxStore';
 import { GoalMaxAgentMarker, GoalMaxAssignmentScope, type GoalMaxAgentLink } from '../goalmaxxing/GoalMaxAgentMarker';
-import { SubagentControls } from './SubagentControls';
-import { AgentTeamControls } from './AgentTeamControls';
 import { AgentWorkspaceDetails } from './AgentWorkspaceControls';
 import type { FlightDeckTarget } from './flightDeck';
 
@@ -311,7 +302,6 @@ function AgentTeamChatPreview({ team, node, goalLink, height }: AgentTeamSelecti
   return (
     <section className="subagent-chat-preview" aria-label={`${node.displayName} chat preview`} style={{ flexBasis: height }}>
       <SubagentPreviewHeader name={node.displayName} detail={`${permissionLabels[node.permissionLevel]} · @${node.handle} · ${statusLabel(status)}`} status={status} />
-      <AgentTeamControls key={node.id} teamId={team.id} node={node} compact={false} />
       {goalLink ? <GoalMaxAssignmentScope link={goalLink} /> : null}
       {error ? <div className="subagent-error" role="alert"><CircleAlert size={13} /><span>{error}</span></div> : null}
       {activities.length === 0 ? (
@@ -366,7 +356,6 @@ function SubagentChatPreview({ runId, teamSelection, scheduled, goalLink, height
   return (
     <section ref={previewRef} className="subagent-chat-preview" aria-label={`${displayName} chat preview`} tabIndex={-1} data-flight-focus={focused || undefined} style={{ flexBasis: height }}>
       <SubagentPreviewHeader name={displayName} detail={detail} status={run.status} />
-      <SubagentControls key={run.id} run={run} />
       {goalLink ? <GoalMaxAssignmentScope link={goalLink} /> : null}
       {run.transcriptTruncated || run.omittedActivity > 0 ? (
         <div className="subagent-boundary">Older child activity was bounded{run.omittedActivity ? ` · ${run.omittedActivity} items omitted` : ''}.</div>
@@ -558,110 +547,7 @@ function AgentTeamNodeRow({ team, entry: { node, children }, goalLinks }: { team
   );
 }
 
-type TeamConfirmation = {
-  action: 'closeTeam' | 'resetTeam' | 'deleteTeam';
-  title: string;
-  message: string;
-  confirmLabel: string;
-  force?: boolean;
-  network?: { scopeKey: string; teamId: string };
-};
-
-function AgentTeamLifecycleControls({ team }: { team: AgentTeam | NetworkTeam }) {
-  const web = getWebApiOptional();
-  const networkBusy = useRuntimeStore((state) => state.networkBusy);
-  const teamName = 'name' in team ? team.name : team.id;
-  const [pending, setPending] = useState<string | null>(null);
-  const pendingRef = useRef(false);
-  const [confirmation, setConfirmation] = useState<TeamConfirmation | null>(null);
-  const [controlError, setControlError] = useState<string | null>(null);
-  const ask = (next: TeamConfirmation) => {
-    const captured = web ? currentNetworkScope() : null;
-    if (web && !captured) return;
-    setControlError(null);
-    setConfirmation({ ...next, ...(captured ? { network: { scopeKey: captured.key, teamId: team.id } } : {}) });
-  };
-  const run = async (input: Extract<InputOf<'team.control'>, { action: 'selectTeam' | 'pauseTeam' | 'resumeTeam' | 'closeTeam' | 'resetTeam' | 'deleteTeam' }>) => {
-    if (pendingRef.current) return false;
-    if (web) {
-      const captured = currentNetworkScope();
-      if (!captured || getWebApiOptional() !== web) return false;
-      const { operationId, ...named } = input; void operationId;
-      const ok = await useRuntimeStore.getState().runNetworkMutation(web, 'agent.control', async (scope) => {
-        const receipt = await web.controlTeam(scope, named);
-        if (named.action === 'deleteTeam' && (receipt.durability !== 'journaled' || receipt.operation !== 'team.control'
-          || receipt.outcome !== 'applied' || receipt.sessionId !== captured.sessionId)) throw new UnconfirmedCommand(receipt.requestId);
-        return receipt;
-      });
-      if (!ok && named.action === 'deleteTeam') setControlError('Deletion was not confirmed. No deleted state is inferred. Review the original command if its outcome is unknown; do not retry.');
-      return ok;
-    }
-    pendingRef.current = true;
-    setControlError(null);
-    const origin = useRuntimeStore.getState().runtime;
-    setPending(input.action);
-    try {
-      const state = await getFateApi().controlAgentTeam(input);
-      const current = useRuntimeStore.getState().runtime;
-      if (current.sessionId === origin.sessionId && current.project?.path === origin.project?.path) useRuntimeStore.getState().setRuntime(state);
-      return true;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : `Team ${team.id} could not be changed.`;
-      setControlError(message);
-      useUiStore.getState().showToast({ kind: 'error', title: `${teamName} control failed`, message });
-      return false;
-    } finally { pendingRef.current = false; setPending(null); }
-  };
-  const active = team.activeTurns > 0;
-  // A bounded network summary is neither deletion readiness nor a refusal.
-  // The explicit request reaches the existing host executor's canonical work gates.
-  const deletionBlocked = !web && (active
-    || team.nodes.some((node) => node.parentNodeId !== null && (node.status === 'creating' || node.status === 'active'))
-    || !('tasks' in team) || team.tasks.some((task) => task.status === 'queued' || task.status === 'running' || task.status === 'waiting-for-children'));
-  const unavailable = Boolean(pending) || networkBusy || Boolean(web && !canMutateNetwork(web, 'agent.control'));
-  return (
-    <div className="agent-team-lifecycle-actions" aria-label={`${teamName} lifecycle controls`}>
-      {!team.selected && team.status !== 'released' ? <button type="button" disabled={unavailable} title="Select this team for root agent tools" aria-label={`Select team ${teamName}`} onClick={() => void run({ action: 'selectTeam', teamId: team.id, operationId: crypto.randomUUID() })}><Check size={12} /></button> : null}
-      {team.status === 'active' || team.status === 'restored-interrupted' ? <button type="button" disabled={unavailable} title="Pause new work" aria-label={`Pause team ${teamName}`} onClick={() => void run({ action: 'pauseTeam', teamId: team.id, operationId: crypto.randomUUID() })}><Pause size={12} /></button> : null}
-      {team.status === 'paused' ? <button type="button" disabled={unavailable} title="Resume new work" aria-label={`Resume team ${teamName}`} onClick={() => void run({ action: 'resumeTeam', teamId: team.id, operationId: crypto.randomUUID() })}><Play size={12} /></button> : null}
-      {team.status !== 'closed' && team.status !== 'released' ? <button type="button" disabled={unavailable} title="Close team and preserve history" aria-label={`Close team ${teamName}`} onClick={() => {
-        const force = active;
-        if (force) {
-          ask({ action: 'closeTeam', force, title: `Close ${teamName}?`, message: `${team.activeTurns} active turn(s) will be cancelled. Team history stays available.`, confirmLabel: 'Close team' });
-          return;
-        }
-        void run({ action: 'closeTeam', teamId: team.id, force, operationId: crypto.randomUUID() });
-      }}><X size={12} /></button> : null}
-      {team.status !== 'released' ? <button type="button" disabled={unavailable} title="Reset team history and runtime" aria-label={`Reset team ${teamName}`} onClick={() => ask({ action: 'resetTeam', force: active, title: `Reset ${teamName}?`, message: 'Team tasks and messages will be cleared.', confirmLabel: 'Reset team' })}><RotateCcw size={12} /></button> : null}
-      <button type="button" className="subagent-control-danger" disabled={unavailable || deletionBlocked} title={deletionBlocked ? 'Queued task state must be confirmed before deleting team history' : web ? 'Request host-checked history deletion' : 'Delete team history'} aria-label={`Delete team history for ${teamName}`} onClick={() => {
-        const captured = web ? currentNetworkScope() : null;
-        ask({ action: 'deleteTeam', title: `Delete ${teamName} history?`, message: `${captured ? `Host: ${web?.hostName ?? web?.origin}. Workspace: ${captured.scope.label}. Session: ${captured.sessionId}. Team: ${team.id}. The host checks active and queued work, waiting tasks and leases before deletion. Missing summary detail is not an empty queue. ` : ''}Saved tasks and conversations will be permanently removed. Idle agents will be released. Repository and worktree files and Git branches are kept.${captured ? ' An unknown outcome must be reviewed by its original ID, never retried.' : ''}`, confirmLabel: 'Delete history' });
-      }}><Trash2 size={12} /></button>
-      {web && !('tasks' in team) && <small>Task-queue detail is omitted. Only an explicit request and a confirmed host receipt can establish deletion; the host can refuse active or queued work.</small>}
-      {web && controlError && !confirmation && <p role="status">{controlError}</p>}
-      {pending ? <LoaderCircle className="tool-spinner" size={12} aria-label={`${pending} pending`} /> : null}
-      {confirmation ? <ConfirmDialog
-        title={confirmation.title}
-        message={confirmation.message}
-        confirmLabel={confirmation.confirmLabel}
-        busy={unavailable}
-        error={controlError}
-        onCancel={() => setConfirmation(null)}
-        onConfirm={() => {
-          const current = confirmation;
-          if (current.network && (!web || getWebApiOptional() !== web || currentNetworkScope()?.key !== current.network.scopeKey
-            || team.id !== current.network.teamId) || web && !current.network) {
-            setConfirmation(null); setControlError('Selection changed. No deletion or other Team action was sent. Review the current source before a new confirmation.'); return;
-          }
-          void run({ action: current.action, teamId: current.network?.teamId ?? team.id, ...(current.force === undefined ? {} : { force: current.force }), operationId: crypto.randomUUID() })
-            .then((success) => { if (success || web && current.action === 'deleteTeam') setConfirmation(null); });
-        }}
-      /> : null}
-    </div>
-  );
-}
-
-function AgentTeamManager({ teams, jump }: { teams: ReturnType<typeof visibleTeamTree>[]; jump: ReturnType<typeof useUiStore.getState>['flightDeckJump'] }) {
+function AgentTeamOverview({ teams, jump }: { teams: ReturnType<typeof visibleTeamTree>[]; jump: ReturnType<typeof useUiStore.getState>['flightDeckJump'] }) {
   const disclosure = useRef<HTMLDetailsElement>(null);
   const targetRow = useRef<HTMLDivElement>(null);
   const rootTarget = jump ? teams.find(({ team, root }) => root && teamJumpNodeId(team, jump.target) === root.id)?.team.id : undefined;
@@ -677,7 +563,7 @@ function AgentTeamManager({ teams, jump }: { teams: ReturnType<typeof visibleTea
   if (!teams.length) return null;
   return (
     <details className="agent-team-manager" ref={disclosure}>
-      <summary><GitBranch size={13} aria-hidden="true" />Manage teams<ChevronRight size={12} aria-hidden="true" /></summary>
+      <summary><GitBranch size={13} aria-hidden="true" />Teams<ChevronRight size={12} aria-hidden="true" /></summary>
       <div className="agent-team-manager-list">
         {teams.map(({ team, visibleIds }) => (
           <div className="agent-team-manager-row" key={team.id} ref={rootTarget === team.id ? targetRow : undefined} tabIndex={-1}>
@@ -685,7 +571,6 @@ function AgentTeamManager({ teams, jump }: { teams: ReturnType<typeof visibleTea
               <small>{visibleIds.size} {visibleIds.size === 1 ? 'agent' : 'agents'}{team.activeTurns ? ` · ${team.activeTurns} active` : ''}</small>
             </span>
             <span className="agent-team-manager-state">{team.status}</span>
-            <AgentTeamLifecycleControls team={team} />
           </div>
         ))}
       </div>
@@ -708,29 +593,32 @@ function NetworkAgentProjection() {
   useEffect(() => {
     if (target?.kind !== 'team-node' || views.teams.status !== 'ready' || views.scopeKey !== currentNetworkScope()?.key) return;
     const row = nodeRefs.current.get(`${target.teamId}:${target.nodeId}`);
-    row?.focus({ preventScroll: true }); row?.scrollIntoView?.({ block: 'nearest' });
+    if (!row) return;
+    const details = row.querySelector('details');
+    if (details) details.open = true;
+    row.focus({ preventScroll: true }); row.scrollIntoView?.({ block: 'nearest' });
   }, [target, views.teams, views.scopeKey]);
-  useRuntimeStore((state) => state.networkBusy);
   useEffect(() => { if (web && phase === 'observing') void useRuntimeStore.getState().loadNetworkViews(web, 'agents'); }, [web, snapshot, phase]);
   if (!web || !currentNetworkScope() || views.scopeKey !== currentNetworkScope()?.key) return <p role="status">Agents and tasks are not current. Host work may continue.</p>;
   return <section className="subagent-sessions" aria-label="Host agents and tasks"><h2>Teams</h2>
-    <button type="button" disabled={!canMutateNetwork(web, 'agent.control')} onClick={() => void useRuntimeStore.getState().runNetworkMutation(web, 'agent.control', (scope) => web.controlTeam(scope, { action: 'createTeam' }))}>Create team</button>
     {views.teams.status === 'ready' ? <>{views.teams.value.truncated && <p>Team list is partial.</p>}{views.teams.value.teams.map((team) => <section key={team.id} className="agent-tree-branch" aria-label={`Team ${team.id}`}>
-      <h3>{team.id} · {team.status}{team.selected ? ' · Current' : ''} · {team.activeTurns} active turns</h3><AgentTeamLifecycleControls team={team} />
+      <h3>{team.id} · {team.status}{team.selected ? ' · Current' : ''} · {team.activeTurns} active turns</h3>
       {team.nodesTruncated && <p>Node list is partial. Missing rows do not prove work is stopped.</p>}
       <ol aria-label={`Team tree ${team.id}`}>{team.nodes.filter((node) => node.status !== 'released').map((node) => <li key={node.id} className="agent-tree-node" tabIndex={-1}
         ref={(element) => { const key = `${team.id}:${node.id}`; if (element) nodeRefs.current.set(key, element); else nodeRefs.current.delete(key); }}
         data-team-id={team.id} data-node-id={node.id} data-network-focus={target?.kind === 'team-node' && target.teamId === team.id && target.nodeId === node.id || undefined}>
-        <strong>{node.path}</strong> · @{node.handle} · {node.status} · {permissionLabels[node.permissionLevel]}
-        {team.activeTurns > 0 && team.writerNodeId === node.id ? ' · Write lease active' : null}
-        <p>Parent: {node.parentNodeId ?? 'root'} · unread {node.unreadMessages}{node.currentTaskId ? ` · task ${node.currentTaskId}` : ''}</p>
-        {target?.kind === 'team-node' && target.teamId === team.id && target.nodeId === node.id && <small className="network-focus-label">Selected from Monitor</small>}
-        {node.id !== team.rootNodeId ? <><AgentTeamControls teamId={team.id} node={node} /><AgentWorkspaceDetails team={team} node={node} /></>
-          : <p>Root work is controlled through this Team's lifecycle controls.</p>}
+        <details>
+          <summary><strong>{node.path}</strong> · @{node.handle} · {node.status} · {permissionLabels[node.permissionLevel]}
+            {team.activeTurns > 0 && team.writerNodeId === node.id ? ' · Write lease active' : null}
+          </summary>
+          <p>Parent: {node.parentNodeId ?? 'root'} · unread {node.unreadMessages}{node.currentTaskId ? ` · task ${node.currentTaskId}` : ''}</p>
+          {target?.kind === 'team-node' && target.teamId === team.id && target.nodeId === node.id && <small className="network-focus-label">Selected from Monitor</small>}
+          {node.id !== team.rootNodeId ? <AgentWorkspaceDetails team={team} node={node} /> : null}
+        </details>
       </li>)}</ol>
     </section>)}</> : <p role="status">Team read {views.teams.status}. Unknown is not empty.</p>}
     <h2>Agents</h2>{views.agents.status === 'ready' ? <>{views.agents.value.truncated && <p>Agent list is partial.</p>}<ol>{views.agents.value.agents.map((agent) => <li key={agent.id}>
-      <strong>{agent.id}</strong> · {agent.status} · {new Date(agent.updatedAt).toLocaleString()}{agent.workflowId ? ` · workflow ${agent.workflowId}` : ''}<SubagentControls run={agent} compact />
+      <strong>{agent.id}</strong> · {agent.status} · {new Date(agent.updatedAt).toLocaleString()}{agent.workflowId ? ` · workflow ${agent.workflowId}` : ''}
     </li>)}</ol><p>Transcripts and mailbox availability are not included in this bounded read.</p></> : <p role="status">Agent read {views.agents.status}. Unknown is not empty.</p>}
     <TaskControlsPanel />
   </section>;
@@ -892,7 +780,7 @@ function DesktopSubagentSessionsPanel() {
             )}
           </li>
         </ul>
-        <AgentTeamManager teams={agentTeams} jump={scopedJump} />
+        <AgentTeamOverview teams={agentTeams} jump={scopedJump} />
       </div>
       {hasPreview ? <>
         <HorizontalResizeHandle label="Resize sub-agent chat preview" value={previewHeight} minimum={minimum} maximum={maximum} direction={-1} onChange={resizePreview} onReset={() => resizePreview(260)} />

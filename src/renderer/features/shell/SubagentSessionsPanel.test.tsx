@@ -269,27 +269,6 @@ describe('subagent session inspector', () => {
     expect(preview).toHaveStyle({ flexBasis: '276px' });
   });
 
-  it('renames a display label through the canonical handle without exposing the run ID', async () => {
-    const user = userEvent.setup();
-    const controlSubagent = vi.fn(async (input: { action: string; displayName?: string }) => ({
-      ...state,
-      subagents: [{ ...run, displayName: input.displayName ?? run.displayName }],
-    }));
-    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlSubagent } });
-    render(<Inspector onCollapse={vi.fn()} />);
-
-    await openAgentsInspector(user);
-    await user.click(await screen.findByRole('button', { name: 'Open Architecture Scout (@architecture-scout-1) child session: Completed' }));
-    await user.click(screen.getByRole('button', { name: 'Rename @architecture-scout-1' }));
-    const input = screen.getByRole('textbox', { name: 'Display name for @architecture-scout-1' });
-    await user.clear(input);
-    await user.type(input, 'Runtime Cartographer');
-    await user.click(screen.getByRole('button', { name: 'Save display name' }));
-
-    await waitFor(() => expect(controlSubagent).toHaveBeenCalledWith({ action: 'rename', target: '@architecture-scout-1', displayName: 'Runtime Cartographer' }));
-    expect(useRuntimeStore.getState().subagentsById[run.id]?.displayName).toBe('Runtime Cartographer');
-  });
-
   it('keeps a full final result inspectable when the live child transcript was bounded', async () => {
     const user = userEvent.setup();
     const fullResult = 'complete-result-'.repeat(4_000);
@@ -416,7 +395,7 @@ describe('subagent session inspector', () => {
     expect(screen.getByText('No child sessions')).toBeVisible();
     expect(screen.queryByRole('treeitem')).not.toBeInTheDocument();
     expect(screen.queryByText('@workflow-reviewer')).not.toBeInTheDocument();
-    expect(screen.getByText('Manage teams')).toBeVisible();
+    expect(screen.getByText('Teams')).toBeVisible();
     expect(document.querySelector('.agent-tree-overview')).toBeNull();
   });
 
@@ -463,113 +442,23 @@ describe('subagent session inspector', () => {
     expect(useUiStore.getState().toast).toMatchObject({ title: 'Activity not retained' });
   });
 
-  it('keeps agent cards visible while team controls are disclosed separately', async () => {
+  it('keeps agent cards visible and discloses Team status without lifecycle controls', async () => {
     const user = userEvent.setup();
     useRuntimeStore.getState().hydrateRuntime({ ...state, subagents: [], agentTeams: [team] });
     render(<SubagentSessionsPanel />);
 
-    const manager = screen.getByText('Manage teams');
+    const overview = screen.getByText('Teams');
     const reviewer = screen.getByLabelText('Reviewer Agent Team node ready (@reviewer)');
     expect(reviewer).toBeVisible();
-    expect(manager.closest('details')).not.toHaveAttribute('open');
-    await user.click(manager);
-    expect(manager.closest('details')).toHaveAttribute('open');
-    expect(screen.getByRole('button', { name: 'Delete team history for Review team' })).toBeVisible();
+    const details = overview.closest('details')!;
+    expect(details).not.toHaveAttribute('open');
+    await user.click(overview);
+    expect(details).toHaveAttribute('open');
+    expect(within(details).getByText('Review team · Current')).toBeVisible();
+    expect(within(details).queryByRole('button')).not.toBeInTheDocument();
     expect(reviewer).toBeVisible();
-    await user.click(manager);
-    expect(manager.closest('details')).not.toHaveAttribute('open');
-  });
-
-  it('portals team-history confirmation out of the lifecycle toolbar', async () => {
-    const user = userEvent.setup();
-    useRuntimeStore.getState().hydrateRuntime({ ...state, subagents: [], agentTeams: [{ ...team, status: 'closed' }] });
-    render(<SubagentSessionsPanel />);
-
-    await user.click(screen.getByText('Manage teams'));
-    const trigger = screen.getByRole('button', { name: 'Delete team history for Review team' });
-    await user.click(trigger);
-
-    const confirmation = screen.getByRole('alertdialog', { name: 'Delete Review team history?' });
-    expect(within(confirmation).getByRole('button', { name: 'Delete history' })).toBeInTheDocument();
-    expect(within(confirmation).getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    expect(document.querySelector('.agent-team-lifecycle-actions [role="alertdialog"]')).toBeNull();
-    expect(trigger.querySelector('svg')).not.toBeNull();
-  });
-
-  it.each(['active', 'paused', 'restored-interrupted', 'closed', 'released'] as const)('deletes an idle %s team with retained agents in one confirmed action', async (status) => {
-    const user = userEvent.setup();
-    const controlAgentTeam = vi.fn().mockResolvedValue({ ...state, subagents: [], agentTeams: [] });
-    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlAgentTeam } });
-    useRuntimeStore.getState().hydrateRuntime({
-      ...state, subagents: [], agentTeams: [{
-        ...team, status,
-        nodes: team.nodes.map((node) => node.depth === 0 ? { ...node, status: 'active' } : {
-          ...node,
-          workspace: { mode: 'worktree', path: '/worktrees/reviewer', parentPath: '/project', commonDirectory: '/project/.git', branch: 'agents/reviewer', baseCommit: 'a'.repeat(40), state: 'ready' },
-        }),
-      }],
-    });
-    render(<SubagentSessionsPanel />);
-
-    await user.click(screen.getByText('Manage teams'));
-    await user.click(screen.getByRole('button', { name: 'Delete team history for Review team' }));
-    const confirmation = screen.getByRole('alertdialog', { name: 'Delete Review team history?' });
-    expect(within(confirmation).getByText(/worktree files and Git branches are kept/u)).toBeVisible();
-    expect(controlAgentTeam).not.toHaveBeenCalled();
-    await user.click(within(confirmation).getByRole('button', { name: 'Delete history' }));
-
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
-    expect(controlAgentTeam).toHaveBeenCalledExactlyOnceWith({ action: 'deleteTeam', teamId: team.id, operationId: expect.any(String) });
-    expect(screen.queryByRole('button', { name: 'Delete team history for Review team' })).not.toBeInTheDocument();
-    expect(useRuntimeStore.getState().runtime.agentTeams).toEqual([]);
-  });
-
-  it.each([
-    { label: 'active turns', activeTurns: 1 },
-    { label: 'creating agent', nodeStatus: 'creating' as const },
-    { label: 'active agent', nodeStatus: 'active' as const },
-    { label: 'queued task', taskStatus: 'queued' as const },
-    { label: 'running task', taskStatus: 'running' as const },
-    { label: 'task waiting for children', taskStatus: 'waiting-for-children' as const },
-  ])('blocks history deletion with $label', async ({ activeTurns = 0, nodeStatus = 'ready' as const, taskStatus = 'completed' as const }) => {
-    const user = userEvent.setup();
-    useRuntimeStore.getState().hydrateRuntime({
-      ...state, subagents: [], agentTeams: [{
-        ...team, activeTurns,
-        nodes: team.nodes.map((node) => node.depth > 0 ? { ...node, status: nodeStatus } : node),
-        tasks: team.tasks.map((task) => ({ ...task, status: taskStatus })),
-      }],
-    });
-    render(<SubagentSessionsPanel />);
-
-    await user.click(screen.getByText('Manage teams'));
-    const trigger = screen.getByRole('button', { name: 'Delete team history for Review team' });
-    expect(trigger).toBeDisabled();
-    await user.click(trigger);
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-  });
-
-  it('keeps failed deletion recoverable and prevents duplicate confirmations', async () => {
-    const user = userEvent.setup();
-    let rejectDelete!: (reason: Error) => void;
-    const controlAgentTeam = vi.fn(() => new Promise<RuntimeState>((_resolve, reject) => { rejectDelete = reject; }));
-    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { ...window.piDesktop, controlAgentTeam } });
-    useRuntimeStore.getState().hydrateRuntime({ ...state, subagents: [], agentTeams: [{ ...team, status: 'closed' }] });
-    render(<SubagentSessionsPanel />);
-    await user.click(screen.getByText('Manage teams'));
-    await user.click(screen.getByRole('button', { name: 'Delete team history for Review team' }));
-    const confirmation = screen.getByRole('alertdialog');
-    const confirm = within(confirmation).getByRole('button', { name: 'Delete history' });
-
-    act(() => { confirm.click(); confirm.click(); });
-    expect(controlAgentTeam).toHaveBeenCalledOnce();
-    expect(within(confirmation).getByRole('button', { name: 'Cancel' })).toBeDisabled();
-    await act(async () => rejectDelete(new Error('Team history could not be removed. Retry deletion.')));
-
-    expect(within(confirmation).getByRole('status')).toHaveTextContent('Team history could not be removed. Retry deletion.');
-    expect(confirm).toBeEnabled();
-    await user.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await user.click(overview);
+    expect(details).not.toHaveAttribute('open');
   });
 
   it('shows result transport failures without relabeling successful execution as failed', async () => {

@@ -25,7 +25,7 @@ The typed surface inventory in `src/renderer/skins/surfaces.ts` must match the c
 | --- | --- |
 | Queue and ordinary tasks | [Normal](../screenshots/angelcore-complete/angelcore-queue-tasks.png) |
 | GoalMax | [Criteria](../screenshots/angelcore-complete/angelcore-goal.png) · [Editor](../screenshots/angelcore-complete/angelcore-goal-editor.png) · [Compact criteria strip](../screenshots/angelcore-complete/angelcore-goal-tasks-compact.png) |
-| Agents | [Child preview and controls](../screenshots/angelcore-complete/angelcore-agent-preview.png) · [Compact](../screenshots/angelcore-complete/angelcore-agents-compact.png) |
+| Agents | [Child preview](../screenshots/angelcore-complete/angelcore-agent-preview.png) · [Compact](../screenshots/angelcore-complete/angelcore-agents-compact.png) |
 | Context | [Normal](../screenshots/angelcore-complete/angelcore-context.png) · [Compact](../screenshots/angelcore-complete/angelcore-context-compact.png) |
 | Resources | [Normal](../screenshots/angelcore-complete/angelcore-resources.png) · [Compact](../screenshots/angelcore-complete/angelcore-resources-compact.png) |
 | Music and playlist | [Normal](../screenshots/angelcore-complete/angelcore-playlist.png) · [Compact](../screenshots/angelcore-complete/angelcore-playlist-compact.png) |

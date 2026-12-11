@@ -1001,12 +1001,11 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await page.screenshot({ path: await evidenceOutputPath('pi-desktop-agents.png') });
 
     await agents.getByRole('button', { name: 'Open Test Runner (@test-runner-1) child session: Completed' }).click();
-    await agents.getByRole('button', { name: 'Rename @test-runner-1' }).click();
-    await agents.getByRole('textbox', { name: 'Display name for @test-runner-1' }).fill('Regression Verifier');
-    await agents.getByRole('button', { name: 'Save display name' }).click();
-    await expect(agents.getByRole('button', { name: 'Open Regression Verifier (@test-runner-1) child session: Completed' })).toBeVisible();
+    await expect(agents.getByRole('region', { name: 'Test Runner chat preview' })).toBeVisible();
     await authAgent.click();
-    await agents.getByRole('button', { name: 'Stop @auth-reviewer-1' }).click();
+    await expect(agents.getByRole('region', { name: 'Auth Reviewer chat preview' }).getByRole('button')).toHaveCount(1);
+    // Simulate the parent cancelling the fixture child, without an inspector action.
+    await page.evaluate(() => window.piDesktop.controlSubagent({ action: 'cancel', target: '@auth-reviewer-1' }));
     await expect(agents.getByRole('button', { name: 'Open Auth Reviewer (@auth-reviewer-1) child session: Cancelled' })).toBeVisible();
     await expect(page.getByRole('article', { name: 'subagent_start tool stopped' })).toBeAttached();
 
@@ -1038,10 +1037,11 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await expect(composerInput).toHaveValue('Continue from the alternate implementation prompt');
     await composerInput.fill('');
     const subagents = agents.getByRole('list', { name: 'Subagents', exact: true });
-    const teamManager = agents.getByText('Manage teams', { exact: true });
-    await teamManager.click();
+    const teamOverview = agents.getByText('Teams', { exact: true });
+    await teamOverview.click();
     await expect(agents.locator('.agent-team-manager-copy small')).toHaveText('2 agents · 1 active');
-    await teamManager.click();
+    await expect(teamOverview.locator('..').getByRole('button')).toHaveCount(0);
+    await teamOverview.click();
     await expect(page.getByLabel(/Activity: Write lease held by Reviewer/u)).toBeVisible();
     await expect(agents.getByLabel('Reviewer Agent Team node active')).toContainText('@reviewer');
     await expect(agents.getByLabel('Verifier Agent Team node ready')).toBeVisible();
@@ -1102,22 +1102,23 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
       element.dispatchEvent(new Event('scroll'));
     });
     const transcriptHeightBeforeAppend = await reviewerTranscript.evaluate((element) => element.scrollHeight);
-    await agents.getByRole('button', { name: 'Queue message to /root/reviewer', exact: true }).click();
-    await agents.getByPlaceholder('Queue information without waking the agent…').fill('Check the integration boundary.');
-    await agents.getByRole('button', { name: 'Send' }).click();
+    await expect(reviewerPreview.getByRole('button')).toHaveCount(1);
+    // Simulate team activity arriving from the parent while the transcript is scrolled up.
+    await page.evaluate(async () => {
+      const team = (await window.piDesktop.getRuntimeState()).agentTeams![0]!;
+      const target = team.nodes.find((node) => node.handle === 'reviewer')!.id;
+      await window.piDesktop.controlAgentTeam({ action: 'message', teamId: team.id, target, message: 'Check the integration boundary.' });
+    });
     await expect(agents.getByLabel('Reviewer Agent Team node active')).toHaveAccessibleDescription('1 unread');
     await expect(reviewerPreview.getByText('Edit files · @reviewer · Running', { exact: true })).toBeVisible();
     await expect.poll(() => reviewerTranscript.evaluate((element) => element.scrollHeight)).toBeGreaterThan(transcriptHeightBeforeAppend);
     await expect.poll(() => reviewerTranscript.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(1);
-    await agents.getByRole('button', { name: 'Interrupt /root/reviewer and preserve its session', exact: true }).click();
-    await expect(agents.getByLabel('Reviewer Agent Team node interrupted')).toBeVisible();
-    await agents.getByRole('button', { name: 'Create follow-up task for /root/reviewer', exact: true }).click();
-    await agents.getByPlaceholder('Assign a new task using the retained context…').fill('Run the final verification.');
-    await agents.getByRole('button', { name: 'Send' }).click();
-    await expect(agents.getByRole('button', { name: 'Interrupt /root/reviewer and preserve its session', exact: true })).toBeVisible();
-    await agents.getByRole('button', { name: 'Interrupt /root/reviewer and preserve its session', exact: true }).click();
-    await expect(agents.getByLabel('Reviewer Agent Team node interrupted')).toBeVisible();
-    await agents.getByRole('button', { name: 'Close /root/reviewer and preserve history', exact: true }).click();
+    await page.evaluate(async () => {
+      const team = (await window.piDesktop.getRuntimeState()).agentTeams![0]!;
+      const target = team.nodes.find((node) => node.handle === 'reviewer')!.id;
+      await window.piDesktop.controlAgentTeam({ action: 'interrupt', teamId: team.id, target });
+      await window.piDesktop.controlAgentTeam({ action: 'close', teamId: team.id, target });
+    });
     await expect(agents.getByLabel('Reviewer Agent Team node closed')).toBeVisible();
     await expect(agents.getByLabel('Verifier Agent Team node closed')).toBeVisible();
     await openInspectorView(page, 'Work', 'Changes');
@@ -1141,10 +1142,8 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await page.waitForTimeout(180);
 
     await composerInput.fill('@test');
-    const agentMentions = page.getByRole('listbox', { name: 'Agent mentions' });
-    await expect(agentMentions.getByRole('option')).toContainText('@test-runner-1');
-    await agentMentions.getByRole('option').click();
-    await expect(composerInput).toHaveValue('@test-runner-1 ');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await expect(composerInput).toHaveValue('@test');
     await composerInput.fill('');
     await openInspectorView(page, 'Work', 'Changes');
 

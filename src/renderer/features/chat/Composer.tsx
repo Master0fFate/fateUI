@@ -8,7 +8,7 @@ import { LearningDraftsRail } from '../learning/LearningDraftsRail';
 import { LearningIndicator } from '../learning/LearningIndicator';
 import { learningDraftKey, useLearningStore } from '../learning/learningStore';
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowRight, ArrowUp, AtSign, Check, ChevronDown, ChevronRight, CornerUpLeft, FileText, FolderOpen, GitFork, Globe2, Hash, History, ImagePlus, LoaderCircle, MessageSquarePlus, Mic, Pencil, Plug, Plus, Shield, ShieldCheck, Sparkles, Square, Target, Trash2, TriangleAlert, X, Zap } from 'lucide-react';
+import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, CornerUpLeft, FileText, FolderOpen, GitFork, Globe2, Hash, History, ImagePlus, LoaderCircle, MessageSquarePlus, Mic, Pencil, Plug, Plus, Shield, ShieldCheck, Sparkles, Square, Target, Trash2, TriangleAlert, X, Zap } from 'lucide-react';
 import { type ChangeEvent, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { sessionMessagingCommand, type BrowserAnnotation, type FileEntry, type PromptInput, type QueueMutationInput, type SpeechStreamUpdate } from '../../../shared/contracts/ipc';
@@ -34,7 +34,7 @@ import { ContextWheel } from './ContextWheel';
 import { EffortSlider } from './EffortSlider';
 import { ComposerPresentation, useComposerMetrics } from './ComposerInput';
 import { QuestionCard } from './QuestionCard';
-import { agentMentionContext, findLiveAgentMentions, parseAgentStopCommand, sessionMentionHandle, type LiveAgentMention } from './agentMentions';
+import { sessionMentionContext, findSessionMentions, type SessionMention } from './agentMentions';
 import { fileTagContext, fileTagText, findFileTags } from './fileTags';
 import { findSlashCommands, slashCommandContext, slashCommandDescription, slashCommandLabel, type SlashCommand } from './slashCommands';
 import { trimSpeechPcm } from '../../../shared/speechGate';
@@ -733,7 +733,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const [goalUpdateBusyId, setGoalUpdateBusyId] = useState<string | null>(null);
   const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
   const [selectedAgentIndex, setSelectedAgentIndex] = useState(0);
-  const [liveAgentTarget, setLiveAgentTarget] = useState<LiveAgentMention | null>(null);
+  const [liveAgentTarget, setLiveAgentTarget] = useState<SessionMention | null>(null);
   const [liveAgentDelivery, setLiveAgentDelivery] = useState<'queue' | 'steer'>('queue');
   const [liveAgentBusy, setLiveAgentBusy] = useState(false);
   const [selectedFileIndex, setSelectedFileIndex] = useState(0);
@@ -815,7 +815,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     forkPoints: state.runtime.forkPoints,
     sessionCapabilities: state.runtime.sessionCapabilities,
     sessionOperation: state.runtime.sessionOperation,
-    agentTeams: state.runtime.agentTeams,
     childWorkActive: hasStoppableChildWork(state.runtime),
   })));
   const activeSessionDraftKey = sessionDraftKey(runtime.project?.path ?? null, runtime.sessionId, runtime.sessions);
@@ -832,7 +831,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   }, [browserAnnotationIds, browserAnnotations]);
   const activeGoal = useGoalMaxStore((state) => state.goal);
   const setActiveGoal = useGoalMaxStore((state) => state.setGoal);
-  const subagentOrder = useRuntimeStore((state) => state.subagentOrder);
   const sessionStarted = useRuntimeStore((state) => state.messageOrder.length > 0);
   const heldQueueItems = queue.held ?? [];
   const recoveredQueueItems = queue.recovered ?? [];
@@ -1101,16 +1099,11 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     ? Math.min(selectedCommandIndex, commandSuggestions.length - 1)
     : 0;
   const selectedCommand = commandSuggestions[activeCommandIndex];
-  const mentionContext = agentMentionContext(editorDraft, caretPosition);
+  const mentionContext = sessionMentionContext(editorDraft, caretPosition);
   const mentionQuery = mentionContext?.query ?? null;
   const agentSuggestions = useMemo(
-    () => mentionQuery === null
-      ? []
-      : findLiveAgentMentions(subagentOrder.flatMap((id) => {
-        const run = useRuntimeStore.getState().subagentsById[id];
-        return run ? [run] : [];
-      }), runtime.agentTeams ?? [], runtime.sessions ?? [], runtime.sessionId, mentionQuery, 8, mentionContext?.symbol),
-    [mentionContext?.symbol, mentionQuery, runtime.agentTeams, runtime.sessionId, runtime.sessions, subagentOrder],
+    () => mentionQuery === null ? [] : findSessionMentions(runtime.sessions ?? [], runtime.sessionId, mentionQuery),
+    [mentionQuery, runtime.sessionId, runtime.sessions],
   );
   const mentionMenuOpen = !slashMenuOpen && mentionContext !== null && agentSuggestions.length > 0 && !mentionDismissed;
   const activeAgentIndex = agentSuggestions.length > 0
@@ -1531,17 +1524,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         clearSubmittedDraft();
         return;
       }
-      const stopCommand = submittedImages.length === 0 && submittedBrowserAnnotationIds.length === 0 && submittedSessionReferences.length === 0 ? parseAgentStopCommand(text) : null;
-      if (stopCommand) {
-        if (typeof getFateApiOptional()?.controlSubagent !== 'function') throw new Error('Restart Fate UI to use direct agent controls.');
-        const state = await getFateApi().controlSubagent({ action: 'cancel', target: stopCommand.target });
-        const current = useRuntimeStore.getState().runtime;
-        const selectionIsOrigin = current.sessionId === runtimeNow.sessionId && current.project?.path === runtimeNow.project?.path;
-        const resultIsCurrent = current.sessionId === state.sessionId && current.project?.path === state.project?.path;
-        if (selectionIsOrigin || resultIsCurrent) useRuntimeStore.getState().setRuntime(state);
-        clearSubmittedDraft();
-        return;
-      }
       const promptImages = submittedImages.map(({ name, mimeType, data }) => ({ name, mimeType, data }));
       const browserAnnotationRefs = submittedBrowserAnnotationIds.map((id) => ({ id }));
       const promptSessionReferences = submittedSessionReferences.map(({ id, title, projectPath }) => ({ id, title, projectPath }));
@@ -1638,11 +1620,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     if (!mentionContext) return;
     const before = editorDraft.slice(0, mentionContext.start);
     const after = editorDraft.slice(mentionContext.end);
-    const mention = `${mentionContext.symbol}${agent.handle}`;
-    const trailingSpace = after.length === 0 || !/^\s/u.test(after) ? ' ' : '';
-    const insertion = agent.kind === 'session' ? '' : `${mention}${trailingSpace}`;
-    const nextDraft = `${before}${insertion}${after}`;
-    const nextCaret = before.length + insertion.length;
+    const nextDraft = `${before}${after}`;
+    const nextCaret = before.length;
     pendingDraftSelection.current = {
       key: activeDraftKey.current,
       text: nextDraft,
@@ -1654,7 +1633,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     updateDraft(nextDraft);
     setCaretPosition(nextCaret);
     setLiveAgentTarget(agent);
-    setLiveAgentDelivery(agent.active && agent.kind !== 'session' ? 'steer' : 'queue');
+    setLiveAgentDelivery('queue');
     setMentionDismissed(true);
   };
 
@@ -1678,12 +1657,12 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     const submittedDraftRevision = draftRevision.current;
     const message = draftRef.current.trim();
     if (!target || !message || liveAgentBusy || !getFateApiOptional()) return;
-    if (target.kind === 'session' && (images.length || browserAnnotationIds.length || sessionReferences.length)) {
+    if (images.length || browserAnnotationIds.length || sessionReferences.length) {
       setComposerError('Direct saved-session messages can only send text. Remove attachments, or clear the message target to send them here.');
       return;
     }
     const steerActiveTurn = target.active && liveAgentDelivery === 'steer';
-    const maximum = target.kind === 'team-node' ? 32_768 : target.active ? 20_000 : 200_000;
+    const maximum = target.active ? 20_000 : 200_000;
     if (new TextEncoder().encode(message).byteLength > maximum) {
       setComposerError(`Messages to @${target.handle} are limited to ${maximum.toLocaleString()} bytes.`);
       return;
@@ -1694,34 +1673,13 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     try {
       if (optimizingPromptRef.current) await flushPromptOptimizationForSend();
       if (voiceAttempt.current) return;
-      let state;
-      if (target.kind === 'session') {
-        const api = getFateApiOptional();
-        const current = useRuntimeStore.getState().runtime;
-        if (activeDraftKey.current !== originDraftKey || current.project?.path !== origin.project?.path || current.sessionId !== origin.sessionId) {
-          throw new Error('The originating conversation changed. No message was sent.');
-        }
-        if (!getDesktopApiOptional() || !api || typeof api.sendSessionMessage !== 'function') throw new Error('Direct saved-session messages require the local desktop.');
-        state = await api.sendSessionMessage({ sessionId: target.id, text: message, behavior: steerActiveTurn ? 'steer' : 'followUp' });
-      } else if (target.kind === 'team-node') {
-        if (typeof getFateApiOptional()?.controlAgentTeam !== 'function') throw new Error('Restart Fate UI to message Agent Team sessions.');
-        state = await getFateApi().controlAgentTeam({
-          action: steerActiveTurn ? 'message' : 'followUp',
-          teamId: target.teamId,
-          target: target.id,
-          message,
-          replyToUser: true,
-          ...(steerActiveTurn ? { delivery: 'steer' as const } : {}),
-          operationId: crypto.randomUUID(),
-        });
-      } else {
-        if (typeof getFateApiOptional()?.controlSubagent !== 'function') throw new Error('Restart Fate UI to message live agent sessions.');
-        if (target.active) {
-          state = await getFateApi().controlSubagent({ action: 'steer', target: `@${target.handle}`, message });
-        } else {
-          state = await getFateApi().controlSubagent({ action: 'followUp', target: `@${target.handle}`, message });
-        }
+      const api = getFateApiOptional();
+      const beforeSend = useRuntimeStore.getState().runtime;
+      if (activeDraftKey.current !== originDraftKey || beforeSend.project?.path !== origin.project?.path || beforeSend.sessionId !== origin.sessionId) {
+        throw new Error('The originating conversation changed. No message was sent.');
       }
+      if (!getDesktopApiOptional() || !api || typeof api.sendSessionMessage !== 'function') throw new Error('Direct saved-session messages require the local desktop.');
+      const state = await api.sendSessionMessage({ sessionId: target.id, text: message, behavior: steerActiveTurn ? 'steer' : 'followUp' });
       const current = useRuntimeStore.getState().runtime;
       const selectionIsOrigin = current.sessionId === origin.sessionId && current.project?.path === origin.project?.path;
       const resultIsCurrent = current.sessionId === state.sessionId && current.project?.path === state.project?.path;
@@ -1780,11 +1738,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     if (event.key === 'Enter' && shouldSend && liveAgentTarget) {
       event.preventDefault();
       void sendLiveAgentMessage();
-      return;
-    }
-    if (event.key === 'Enter' && shouldSend && parseAgentStopCommand(editorDraft)) {
-      event.preventDefault();
-      void submit(runtime.streaming || runtime.activeSessionRunning ? 'followUp' : 'prompt');
       return;
     }
     if (mentionMenuOpen) {
@@ -2650,10 +2603,10 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         </div>
       )}
       {mentionMenuOpen && mentionContext && (
-        <div className="slash-suggestions agent-suggestions" role="listbox" aria-label="Agent mentions" id="agent-suggestions">
+        <div className="slash-suggestions agent-suggestions" role="listbox" aria-label="Session mentions" id="agent-suggestions">
           <div className="slash-suggestions-heading">
-            <span>{mentionContext.symbol === '~' ? 'Sessions' : 'Agents'}</span>
-            <code>{mentionContext.symbol}{mentionQuery}</code>
+            <span>Sessions</span>
+            <code>~{mentionQuery}</code>
           </div>
           <div ref={agentList} className="slash-suggestions-list">
             {agentSuggestions.map((run, index) => (
@@ -2668,10 +2621,10 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => selectAgentMention(run)}
               >
-                {run.kind === 'session' ? <History size={14} aria-hidden="true" /> : <AtSign size={14} aria-hidden="true" />}
+                <History size={14} aria-hidden="true" />
                 <span className="slash-suggestion-copy agent-suggestion-copy icon-label">
-                  <strong>{run.kind === 'session' ? '~' : '@'}{run.handle}</strong>
-                  <small>{[run.displayName, run.status, run.kind !== 'session' && permissionLabels[run.permissionLevel], run.task].filter(Boolean).join(' · ')}</small>
+                  <strong>~{run.handle}</strong>
+                  <small>{[run.displayName, run.status, run.task].filter(Boolean).join(' · ')}</small>
                 </span>
                 <em>{run.active ? 'live' : 'ready'}</em>
               </button>
@@ -2858,11 +2811,11 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             if (optimizingPromptRef.current) { event.preventDefault(); return; }
             pasteImages(event);
           },
-          placeholder: agentTurnedOff ? 'This Agent is turned off. Turn it back on to continue the conversation…' : connected ? runtime.streaming ? 'Ask for follow-up changes…' : 'Message the agent, @ to mention' : runtime.status === 'auth-required' ? 'Type /login to connect a provider…' : 'Open and trust a project to begin…',
+          placeholder: agentTurnedOff ? 'This Agent is turned off. Turn it back on to continue the conversation…' : connected ? runtime.streaming ? 'Ask for follow-up changes…' : 'Message the agent' : runtime.status === 'auth-required' ? 'Type /login to connect a provider…' : 'Open and trust a project to begin…',
           rows: 1, disabled: agentTurnedOff || (!connected && runtime.status !== 'auth-required'),
         }}
         action={{
-          label: liveAgentMessageTarget ? 'Send message to live agent' : sendButtonStops ? goalCancelable ? 'Cancel goal' : 'Stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Queue follow-up message' : 'Send message',
+          label: liveAgentMessageTarget ? 'Send message to saved session' : sendButtonStops ? goalCancelable ? 'Cancel goal' : 'Stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Queue follow-up message' : 'Send message',
           disabled: (voiceState !== 'idle' && !sendButtonStops) || agentTurnedOff || (!connected && runtime.status !== 'auth-required') || liveAgentBusy || (!runtime.streaming && submitting) || (!liveAgentMessageTarget && !runtime.streaming && !activeSessionRunning && !goalCancelable && !childWorkActive && !hasPendingPrompt),
           attributes: { className: 'send-button', 'data-mode': sendButtonStops ? 'stop' : 'send',
             'aria-describedby': sendButtonStops ? 'streaming-send-instructions' : voiceState !== 'idle' ? 'voice-send-instructions' : undefined, 'aria-busy': submitting || liveAgentBusy },
@@ -2897,7 +2850,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
           <div className="composer-live-agent-target" role="status" aria-label={`Live message target: @${liveAgentTarget.handle}`}>
             <MessageSquarePlus size={14} aria-hidden="true" />
             <span><strong>Message @{liveAgentTarget.handle}</strong><small>{liveAgentTarget.displayName} · {liveAgentTarget.active ? 'active session' : 'ready session'}</small></span>
-            {liveAgentTarget.kind !== 'subagent' && liveAgentTarget.active ? (
+            {liveAgentTarget.active ? (
               <button type="button" className="composer-live-agent-delivery" aria-label={`Delivery: ${liveAgentDelivery === 'steer' ? 'Steer active turn' : 'Queue after active turn'}`} onClick={() => setLiveAgentDelivery((current) => current === 'steer' ? 'queue' : 'steer')}>
                 {liveAgentDelivery === 'steer' ? 'Steer' : 'Queue'}
               </button>

@@ -43,59 +43,24 @@ beforeEach(() => {
 afterEach(() => { Reflect.deleteProperty(window, 'piDesktop'); });
 
 describe('agent workspace review', () => {
-  it('shows source, target and diff, requiring confirmation and exact HEADs for integration', async () => {
-    const user = await openDetails();
-    expect(screen.getByText('/managed/worker')).toBeVisible();
-    expect(screen.getByLabelText('Workspace diff')).toHaveTextContent('+isolated');
-    expect(screen.getByText(/not a security sandbox/u)).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Integrate changes' }));
+  it('shows the source, target, diff and commits without worktree mutation controls', async () => {
+    await openDetails();
+    const workspace = screen.getByRole('region', { name: 'Worker workspace' });
+    expect(workspace).toHaveTextContent('/managed/worker');
+    expect(workspace).toHaveTextContent('not a security sandbox');
+    expect(within(workspace).getByLabelText('Workspace diff')).toHaveTextContent('+isolated');
+    expect(within(workspace).getByRole('list', { name: 'Workspace commits' })).toHaveTextContent('Implement isolated checkout');
+    expect(within(workspace).getAllByRole('button')).toEqual([within(workspace).getByRole('button', { name: 'Refresh review' })]);
     expect(window.piDesktop.controlAgentTeam).not.toHaveBeenCalled();
-    const dialog = screen.getByRole('alertdialog', { name: 'Integrate into Parent?' });
-    await user.click(within(dialog).getByRole('button', { name: 'Integrate' }));
-    expect(window.piDesktop.controlAgentTeam).toHaveBeenCalledWith(expect.objectContaining({ action: 'workspace', operation: 'integrate', target: 'worker', strategy: 'ff-only', expectedSourceHead: sourceHead, expectedTargetHead: targetHead }));
   });
 
-  it('requires explicit commit selection for cherry-pick', async () => {
-    const user = await openDetails();
-    await user.click(screen.getByRole('combobox', { name: 'Integration method' }));
-    await user.click(await screen.findByRole('option', { name: 'Cherry-pick' }));
-    expect(screen.getByRole('button', { name: 'Integrate changes' })).toBeDisabled();
-    await user.click(screen.getByLabelText(`Select commit ${sourceHead.slice(0, 12)}`));
-    await user.click(screen.getByRole('button', { name: 'Integrate changes' }));
-    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Integrate' }));
-    expect(window.piDesktop.controlAgentTeam).toHaveBeenCalledWith(expect.objectContaining({ strategy: 'cherry-pick', commits: [sourceHead] }));
-  });
-
-  it.each(['dirty', 'targetDirty', 'truncated'] as const)('blocks dirty checkouts but accepts a partial preview (%s)', async (flag) => {
+  it.each([
+    ['dirty', 'Uncommitted work'], ['targetDirty', 'The target checkout has uncommitted changes.'], ['truncated', 'Partial preview'],
+  ] as const)('shows a review notice for %s', async (flag, message) => {
     const user = userEvent.setup();
     render(<AgentWorkspaceDetails team={team} node={{ ...child, workspace: { ...child.workspace!, review: { ...child.workspace!.review!, [flag]: true } } }} />);
     await user.click(screen.getByLabelText('Workspace for Worker'));
-    const integrate = screen.getByRole('button', { name: 'Integrate changes' });
-    if (flag === 'truncated') expect(integrate).toBeEnabled();
-    else expect(integrate).toBeDisabled();
-  });
-
-  it('allows an explicit checkpoint for uncommitted work without changing the parent', async () => {
-    const user = userEvent.setup();
-    render(<AgentWorkspaceDetails team={team} node={{ ...child, workspace: { ...child.workspace!, review: { ...child.workspace!.review!, dirty: true } } }} />);
-    await user.click(screen.getByLabelText('Workspace for Worker'));
-    await user.type(screen.getByLabelText('Checkpoint message'), 'Save reviewed implementation');
-    await user.click(screen.getByRole('button', { name: 'Commit checkpoint' }));
-    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Commit checkpoint' }));
-    expect(window.piDesktop.controlAgentTeam).toHaveBeenCalledWith(expect.objectContaining({ operation: 'checkpoint', message: 'Save reviewed implementation' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Review again before integrating');
-  });
-
-  it('requires a closed agent and confirmation to remove a worktree, retaining the branch', async () => {
-    const user = userEvent.setup();
-    const { rerender } = render(<AgentWorkspaceDetails team={team} node={child} />);
-    await user.click(screen.getByLabelText('Workspace for Worker'));
-    expect(screen.getByRole('button', { name: 'Remove worktree' })).toBeDisabled();
-    rerender(<AgentWorkspaceDetails team={team} node={{ ...child, status: 'closed' }} />);
-    await user.click(screen.getByRole('button', { name: 'Remove worktree' }));
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('branch and agent history stay available');
-    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove worktree' }));
-    expect(window.piDesktop.controlAgentTeam).toHaveBeenCalledWith(expect.objectContaining({ operation: 'cleanup' }));
+    expect(screen.getByText(message)).toBeVisible();
   });
 
   it('shows backend failures and preserves the review for recovery', async () => {
@@ -116,14 +81,10 @@ describe('agent workspace review', () => {
     expect(useRuntimeStore.getState().runtime.sessionId).toBe('another-session');
   });
 
-  it('blocks mutations in read-only mode or while the parent is streaming', async () => {
+  it('refreshes the review in read-only mode or while the parent is streaming', async () => {
     const user = await openDetails();
-    act(() => useRuntimeStore.getState().hydrateRuntime({ ...runtime, streaming: true }));
-    expect(screen.getByRole('button', { name: 'Integrate changes' })).toBeDisabled();
-    act(() => useRuntimeStore.getState().hydrateRuntime({ ...runtime, permissionLevel: 'read-only' }));
-    expect(screen.getByRole('button', { name: 'Integrate changes' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Refresh review' })).toBeEnabled();
+    act(() => useRuntimeStore.getState().hydrateRuntime({ ...runtime, permissionLevel: 'read-only', streaming: true }));
     await user.click(screen.getByRole('button', { name: 'Refresh review' }));
-    expect(window.piDesktop.controlAgentTeam).toHaveBeenCalledWith(expect.objectContaining({ operation: 'review' }));
+    expect(window.piDesktop.controlAgentTeam).toHaveBeenCalledWith(expect.objectContaining({ action: 'workspace', target: child.id, operation: 'review' }));
   });
 });
