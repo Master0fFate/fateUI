@@ -33,3 +33,7 @@ Fate UI opens the canonical directory and displays its normal trust prompt. Fate
 - **Direct session messages** let you message a saved session without leaving your current one.
 
 Both keep your active session focused while still reaching history you have already saved.
+
+## History from the retired Saved Agents feature
+
+The removal does not delete Agent definitions, routines, page watches, Google connection records, or session files. Former Agent transcripts are archives: when available in session history, they can be read but cannot resume as live chats. Use a new chat for new work. Agent Teams and the GitHub and MCP watches in Monitor are separate features and remain available.
