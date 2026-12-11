@@ -61,7 +61,6 @@ export function createAgentCollaborationTools(
   coordinator: AgentTeamCoordinator,
   callerNodeId: string | null,
   modelRuntime: ModelRuntime,
-  captureTaskAdmission?: (sessionId: string) => ((taskId: string) => void) | undefined,
 ): ToolDefinition[] {
   const caller = (sessionId: string, requestedTeamId?: string) => callerNodeId ?? coordinator.rootNodeId(sessionId, requestedTeamId);
   const workspacePolicyTool = defineTool({
@@ -119,9 +118,7 @@ export function createAgentCollaborationTools(
       parameters: spawnParameters, executionMode: 'sequential',
       execute: async (toolCallId, params, signal, _onUpdate, ctx) => {
         const sessionId = ctx.sessionManager.getSessionId();
-        const onTaskAdmitted = captureTaskAdmission?.(sessionId);
-        const receipt = await coordinator.spawn(caller(sessionId, params.teamId), params, toolCallId, modelRuntime, signal,
-          onTaskAdmitted ? { onTaskAdmitted } : undefined);
+        const receipt = await coordinator.spawn(caller(sessionId, params.teamId), params, toolCallId, modelRuntime, signal);
         const workspaceDetails = receipt.workspace ? ` workspace=${receipt.workspace.mode} path=${receipt.workspace.path}${receipt.workspace.branch ? ` branch=${receipt.workspace.branch}` : ''}` : '';
         return text(`Spawned @${receipt.handle} at ${receipt.path} (${receipt.status}; permission=${receipt.permissionLevel}).${workspaceDetails}`, {
           ...receipt, kind: 'fate-agent-team-spawn', version: 1,
@@ -153,8 +150,7 @@ export function createAgentCollaborationTools(
       parameters: Type.Object({ teamId, target, task: message }, { additionalProperties: false }), executionMode: 'sequential',
       execute: async (toolCallId, params, signal, _onUpdate, ctx) => {
         const sessionId = ctx.sessionManager.getSessionId();
-        const onTaskAdmitted = captureTaskAdmission?.(sessionId);
-        const receipt = await coordinator.followUp(caller(sessionId, params.teamId), params.target, params.task, toolCallId, modelRuntime, signal, false, onTaskAdmitted);
+        const receipt = await coordinator.followUp(caller(sessionId, params.teamId), params.target, params.task, toolCallId, modelRuntime, signal);
         return text(`Follow-up ${receipt.taskId} for ${receipt.path} is ${receipt.status}.`, receipt);
       },
     }),

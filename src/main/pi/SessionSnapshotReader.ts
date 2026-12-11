@@ -17,8 +17,6 @@ const MAX_INDEX_ENTRIES = 200_000;
 const MAX_HISTORY_ENTRIES = 4_999;
 const MAX_ID_LENGTH = 1_024;
 const MAX_SCALAR_LENGTH = 4_096;
-const MAX_EXTENSION_DATA_BYTES = 128 * 1024;
-const MAX_RETAINED_EXTENSION_BYTES = 4 * 1024 * 1024;
 const types = new Set(['message', 'thinking_level_change', 'model_change', 'usage', 'compaction', 'branch_summary', 'custom', 'custom_message', 'context_edit', 'label', 'session_info']);
 const scalarFields = new Set(['type', 'id', 'parentId', 'timestamp', 'provider', 'modelId', 'thinkingLevel', 'name', 'customType', 'display', 'firstKeptEntryId', 'fromId', 'targetId']);
 
@@ -351,7 +349,7 @@ export interface ReadSessionSnapshot {
   previewNotice?: string;
 }
 
-function compactEntry(entry: SnapshotRecord, extensionBudget: { remaining: number }): SnapshotRecord {
+function compactEntry(entry: SnapshotRecord): SnapshotRecord {
   const result: SnapshotRecord = {
     type: entry.type,
     id: entry.id,
@@ -383,13 +381,6 @@ function compactEntry(entry: SnapshotRecord, extensionBudget: { remaining: numbe
     result.content = '[Earlier custom message omitted from preview]';
   } else if (entry.type === 'custom') {
     result.customType = boundedString(entry.customType, 200);
-    if (entry.customType === 'fate-saved-agent-v1' && entry.data !== undefined) {
-      const encoded = JSON.stringify(entry.data);
-      if (encoded && Buffer.byteLength(encoded, 'utf8') <= Math.min(MAX_EXTENSION_DATA_BYTES, extensionBudget.remaining)) {
-        result.data = entry.data;
-        extensionBudget.remaining -= Buffer.byteLength(encoded, 'utf8');
-      }
-    }
   } else if (entry.type === 'model_change') {
     result.provider = boundedString(entry.provider, 200);
     result.modelId = boundedString(entry.modelId, 200);
@@ -449,7 +440,6 @@ export async function readSessionSnapshot(filePath: string, sessionId: string, e
     // keeping the same global retention cap. Only large files need projection.
     const retainFullFile = stats.size <= MAX_RETAINED_HISTORY_BYTES;
     const indexed: IndexedEntry[] = [];
-    const extensionBudget = { remaining: MAX_RETAINED_EXTENSION_BYTES };
     let indexBytes = 0;
     const header = { value: null as SnapshotRecord | null };
     let name: string | null | undefined;
@@ -484,10 +474,7 @@ export async function readSessionSnapshot(filePath: string, sessionId: string, e
           if (indexed.length >= MAX_INDEX_ENTRIES) throw new SessionSnapshotLimitError(`has more than ${MAX_INDEX_ENTRIES.toLocaleString()} entries`);
           const mode = hyp3rc0d3EntryEnabled(parsed);
           if (mode !== undefined) hyp3rc0d3 = mode;
-          const value = retainFullFile && !oversized ? parsed : compactEntry(parsed, extensionBudget);
-          if (parsed.customType === 'fate-saved-agent-v1' && value.data === undefined) {
-            throw new SessionSnapshotLimitError('has saved-agent metadata that exceeds the reader budget');
-          }
+          const value = retainFullFile && !oversized ? parsed : compactEntry(parsed);
           indexBytes += Buffer.byteLength(JSON.stringify(value), 'utf8');
           if (indexBytes > MAX_INDEX_BYTES) throw new SessionSnapshotLimitError('has more session metadata than the reader budget');
           const child = childStateKey(parsed);

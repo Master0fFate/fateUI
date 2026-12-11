@@ -10,9 +10,9 @@ export function createMonitorDashboardTool(read: (input: MonitorReadInput, sessi
     name: MONITOR_DASHBOARD_TOOL_NAME,
     label: 'Read monitoring dashboard',
     promptSnippet: 'Check the unified monitoring dashboard before opening detailed logs or calling individual status tools',
-    description: 'Read the current monitoring dashboard for this trusted project and root session. Default overview lists work needing attention or currently active. Use section=runs, teams, tasks, or activity with offset/limit to read every retained dashboard row; use sinceRevision for a cheap unchanged check. Investigate source failures and flagged rows with detailed tools. This tool does not approve, stop, or resume work.',
+    description: 'Read the current monitoring dashboard for this trusted project and root session. Default overview lists work needing attention or currently active. Use section=teams, tasks, or activity with offset/limit to read every retained dashboard row; use sinceRevision for a cheap unchanged check. Investigate source failures and flagged rows with detailed tools. This tool does not approve, stop, or resume work.',
     parameters: Type.Object({
-      section: Type.Optional(Type.Union(['overview', 'runs', 'teams', 'tasks', 'activity'].map((value) => Type.Literal(value)))),
+      section: Type.Optional(Type.Union(['overview', 'teams', 'tasks', 'activity'].map((value) => Type.Literal(value)))),
       offset: Type.Optional(Type.Integer({ minimum: 0, maximum: 100_000 })),
       limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
       sinceRevision: Type.Optional(Type.String({ maxLength: 64 })),
@@ -27,7 +27,7 @@ export function createMonitorDashboardTool(read: (input: MonitorReadInput, sessi
       const lines = [
         `Dashboard: ${dashboard.overall} | checked ${new Date(dashboard.checkedAt).toISOString()} | revision ${dashboard.revision}`,
         `Project: ${dashboard.projectPath} | session: ${dashboard.sessionId ?? 'none'}`,
-        `Work: ${dashboard.counts.attention} attention, ${dashboard.counts.active} active | runs ${dashboard.counts.runs}, teams ${dashboard.counts.teams}, tasks ${dashboard.counts.tasks}, activity ${dashboard.counts.activity}`,
+        `Work: ${dashboard.counts.attention} attention, ${dashboard.counts.active} active | teams ${dashboard.counts.teams}, tasks ${dashboard.counts.tasks}, activity ${dashboard.counts.activity}`,
         `Sources: ${sources.join(', ')}`,
         `${dashboard.section}: ${dashboard.unchanged ? 'unchanged' : `${dashboard.offset}-${Math.min(dashboard.offset + dashboard.items.length, dashboard.total)} of ${dashboard.total}`}`,
       ];

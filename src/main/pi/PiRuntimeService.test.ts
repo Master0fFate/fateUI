@@ -35,9 +35,6 @@ import { LearningService } from '../learning/LearningService';
 import { LearningRepository } from '../learning/LearningRepository';
 import { emptyActivation } from '../../shared/contracts/learning';
 import { InMemoryGoalMaxRepository } from './goalmaxxing/GoalMaxRepository';
-import { bindAgentSessionPreset } from '../agents/AgentSessionPreset';
-import type { AgentHomeContext } from '../agents/AgentRunTool';
-import type { SavedAgentSession } from '../../shared/contracts/agents';
 
 vi.mock('./ProviderLoginDeviceId', () => ({ providerLoginDeviceId: async () => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }));
 
@@ -208,16 +205,9 @@ describe('PiRuntimeService', () => {
     const service = new PiRuntimeService(fake.adapter);
     await expect(service.getMonitorDashboard()).rejects.toThrow(/trusted project/);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    const runs = vi.fn(async () => ({ runs: [], names: {}, checkedAt: 100, partial: false }));
-    service.setMonitorRunsSource(runs);
     const dashboard = await service.getMonitorDashboard({}, fake.session.sessionId);
-    expect(dashboard).toMatchObject({ projectPath: '/project', sessionId: 'session-1', overall: 'normal', sourceCheckedAt: { runs: 100 } });
-    expect(runs).toHaveBeenCalledOnce();
-    expect(runs).toHaveBeenCalledWith('/project');
+    expect(dashboard).toMatchObject({ projectPath: '/project', sessionId: 'session-1', overall: 'normal', sources: { teams: 'ready' } });
     await expect(service.getMonitorDashboard({}, 'foreign-session')).rejects.toThrow(/calling root session/);
-    expect(runs).toHaveBeenCalledOnce();
-    service.setMonitorRunsSource(async () => { throw new Error('source offline'); });
-    expect(await service.getMonitorDashboard({}, fake.session.sessionId)).toMatchObject({ overall: 'unknown', sources: { runs: 'unknown' } });
     await service.dispose();
   });
 
@@ -783,78 +773,6 @@ describe('PiRuntimeService', () => {
       await service.dispose();
       rmSync(file, { force: true });
     }
-  });
-
-  it.each([
-    { saved: undefined, presetLevel: 'full-access', host: 'full-access', expected: 'read-only' },
-    { saved: 'read-only', presetLevel: 'full-access', host: 'full-access', expected: 'read-only' },
-    { saved: 'full-access', presetLevel: 'read-only', host: 'full-access', expected: 'read-only' },
-    { saved: 'full-access', presetLevel: 'full-access', host: 'edit', expected: 'edit' },
-    { saved: 'full-access', presetLevel: 'full-access', host: 'full-access', expected: 'full-access' },
-  ] as const)('intersects restored saved Agent home grants and ceilings: $saved, $presetLevel, $host', async ({ saved, presetLevel, host, expected }) => {
-    const fake = fixture();
-    const permissions = new InMemorySessionPermissionStore();
-    if (saved) await permissions.set('/project', 'session-1', saved);
-    const preset: SavedAgentSession = { schemaVersion: 1, agentId: 'a392d8b9-76cc-4158-a381-1151ccf818fb', revision: 1, name: 'Saved', instructions: 'Persona', skillRefs: [], defaults: { model: { provider: 'test', id: 'model' }, thinkingLevel: 'high', permission: presetLevel, workspace: 'shared' }, background: false, runId: null, projectPath: '/project' };
-    bindAgentSessionPreset(fake.session as unknown as AgentSessionRuntime['session'], preset, ['read', 'write', 'bash']);
-    const service = permissionRuntime(fake, permissions, { maximumLevel: host });
-    await service.openProject({ path: '/project', name: 'project', trusted: true });
-    expect(service.getState(false).permissionLevel).toBe(expected);
-    expect(fake.session.getActiveToolNames().includes('write')).toBe(expected !== 'read-only');
-    expect(fake.session.getActiveToolNames().includes('bash')).toBe(expected === 'full-access');
-    if (presetLevel === 'read-only') await expect(service.setPermissionLevel('edit')).rejects.toThrow(/ceiling/);
-    await service.dispose();
-
-    const coldPermissions = new InMemorySessionPermissionStore();
-    const cold = coldPermissionFixture(coldPermissions, { maximumLevel: host });
-    if (saved) await coldPermissions.set('/project', cold.saved.id, saved);
-    const entry = { type: 'custom', customType: 'fate-saved-agent-v1', data: preset };
-    vi.mocked(cold.repository.snapshot).mockResolvedValue({ summary: cold.saved, entries: [entry] as never, branch: [], hyp3rc0d3: false });
-    bindAgentSessionPreset(cold.resumed.session as unknown as AgentSessionRuntime['session'], preset, ['read', 'write', 'bash']);
-    await cold.service.openProject({ path: '/project', name: 'project', trusted: true });
-    expect((await cold.service.switchSession(cold.saved.id)).permissionLevel).toBe(expected);
-    await cold.service.refreshAgentSession(cold.saved.id);
-    expect(cold.service.getState(false).permissionLevel).toBe(expected);
-    await cold.service.prompt({ text: 'continue', behavior: 'prompt' });
-    expect(cold.service.getState(false).permissionLevel).toBe(expected);
-    cold.resumed.settle();
-    await cold.service.dispose();
-  });
-
-  it('binds project-run approval to the initiating direct Agent turn', async () => {
-    const fake = fixture();
-    const permissions = new InMemorySessionPermissionStore();
-    const preset: SavedAgentSession = { schemaVersion: 1, agentId: 'a392d8b9-76cc-4158-a381-1151ccf818fb', revision: 1, name: 'Saved', instructions: 'Persona', skillRefs: [], defaults: { model: { provider: 'test', id: 'model' }, thinkingLevel: 'high', permission: 'edit', workspace: 'shared' }, background: false, runId: null, projectPath: '/project' };
-    await permissions.set('/project', 'session-1', 'edit');
-    bindAgentSessionPreset(fake.session as unknown as AgentSessionRuntime['session'], preset, ['read', 'write']);
-    const service = permissionRuntime(fake, permissions);
-    const start = vi.fn(async (_home: AgentHomeContext) => 'started');
-    service.setAgentRunStarter(start);
-    await service.openProject({ path: '/project', name: 'project', trusted: true, agentId: preset.agentId });
-    const tools = (fake.adapter.createRuntime as ReturnType<typeof vi.fn>).mock.calls[0]?.[3] as ToolDefinition[];
-    const tool = tools.find((item) => item.name === 'run_in_project')!;
-    const execute = () => tool.execute('call', { project: 'project', request: 'work', mode: 'turn' }, undefined, undefined,
-      { sessionManager: { getSessionId: () => 'session-1' } } as never);
-    await execute();
-    expect(start.mock.calls[0]?.[0]).not.toHaveProperty('approveProjectRun');
-    let current = true;
-    const approve = vi.fn(async () => () => undefined);
-    const intent = Object.assign(() => current, { approveProjectRun: approve });
-    await service.prompt({ text: 'Start work', behavior: 'prompt' }, false, false, undefined, undefined, undefined, intent);
-    fake.emitSession({ type: 'agent_start' });
-    fake.emitSession({ type: 'message_start', message: { role: 'user', content: 'Start work' } });
-    await execute();
-    const home = start.mock.calls[1]?.[0] as unknown as { approveProjectRun: (target: never) => Promise<() => void> };
-    expect(home.approveProjectRun).toBeTypeOf('function');
-    const validate = await home.approveProjectRun({} as never);
-    expect(approve).toHaveBeenCalledOnce();
-    validate();
-    current = false;
-    expect(validate).toThrow(/no longer current/);
-    await execute();
-    expect(start.mock.calls[2]?.[0]).not.toHaveProperty('approveProjectRun');
-    fake.settle();
-    await service.dispose();
   });
 
   it('uses an injected shared model runtime provider instead of creating a per-service runtime', async () => {
@@ -3720,7 +3638,6 @@ describe('PiRuntimeService', () => {
       { name: 'compact', description: 'Compact the conversation context · /compact [instructions]', source: 'builtin' },
       { name: 'reload', description: 'Reload skills, templates, and extensions', source: 'builtin' },
       { name: 'goalmax', description: 'Start or manage a persistent goal · /goalmax <objective>, pause, resume, clear', source: 'builtin' },
-      { name: 'google-writes', description: 'Check standing Google authorization · /google-writes revoke to turn it off', source: 'builtin' },
       { name: 'parallax', description: 'Control Parallax', source: 'extension' },
       { name: 'review', description: 'Review changes', source: 'prompt' },
       { name: 'skill:vibesecurity', description: 'Defensive security review', source: 'skill' },

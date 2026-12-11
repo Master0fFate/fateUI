@@ -297,7 +297,7 @@ export class GoalMaxCoordinator {
     return structuredClone(this.recoveryView(failClosed?.id === goal.id && failClosed.projectPath === goal.projectPath ? failClosed : goal));
   }
 
-  async create(inputValue: GoalMaxCreateInput, sessionId = '', start?: (goal: GoalMaxState) => Promise<boolean>): Promise<GoalMaxState> {
+  async create(inputValue: GoalMaxCreateInput, sessionId = ''): Promise<GoalMaxState> {
     const input = goalMaxCreateInputSchema.parse(inputValue);
     const runtime = this.requireRuntime(sessionId);
     const key = goalKey(runtime.projectPath, runtime.sessionId);
@@ -377,7 +377,7 @@ export class GoalMaxCoordinator {
     // Bind the canonical task list to this goal's required criteria on creation.
     this.taskService?.syncGoal(runtime.projectPath, runtime.sessionId, goal).catch(() => undefined);
     try {
-      const accepted = await (start ? start(goal) : this.host.startGoal(runtime.sessionId, goal.objective, goalMaxCapsule(goal)));
+      const accepted = await this.host.startGoal(runtime.sessionId, goal.objective, goalMaxCapsule(goal));
       if (!accepted) throw new Error('Pi rejected the goal before starting.');
     } catch (error) {
       await this.mutate(runtime.sessionId, (current, timestamp) => appendGoalMaxTimeline({
@@ -390,7 +390,7 @@ export class GoalMaxCoordinator {
     return structuredClone(this.requireState(runtime.sessionId));
   }
 
-  async control(inputValue: GoalMaxControlInput, sessionId = '', onResume?: (goal: GoalMaxState) => void): Promise<GoalMaxState> {
+  async control(inputValue: GoalMaxControlInput, sessionId = ''): Promise<GoalMaxState> {
     const input = goalMaxControlInputSchema.parse(inputValue);
     const runtime = this.requireRuntime(sessionId);
     let goal = this.requireState(runtime.sessionId);
@@ -455,7 +455,6 @@ export class GoalMaxCoordinator {
       this.host.explicitIntentAdmitted?.(runtime.sessionId);
       this.clearFailClosedState(runtime.sessionId, true);
       const resumed = this.requireState(runtime.sessionId);
-      onResume?.(resumed);
       this.schedule(resumed, 'user-resume');
     } else if (input.action === 'checkpoint') {
       await this.checkpoint(runtime.sessionId, 'User requested checkpoint.');

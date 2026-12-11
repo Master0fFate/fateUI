@@ -142,21 +142,12 @@ import { InMemoryGoalMaxRepository, type GoalMaxPersistence } from './goalmaxxin
 import { classifyGoalMaxTool, GoalMaxProgressEngine, isReadOnlyWorkspaceCommand, stableWorkspaceCapture } from './goalmaxxing/GoalMaxProgressEngine';
 import { TaskService } from './tasks/TaskService';
 import { createTaskTools, TASK_TOOL_NAMES } from './tasks/TaskTools';
-import { buildMonitorDashboard, type MonitorRunsSource } from './monitor/MonitorDashboard';
+import { buildMonitorDashboard } from './monitor/MonitorDashboard';
+import { assertExecutableSession, isArchivedAgentSession } from './ArchivedAgentSession';
 import { createMonitorDashboardTool, MONITOR_DASHBOARD_TOOL_NAME } from './monitor/MonitorDashboardTool';
-import { createChatWatchTool, type ChatWatchInput, type ChatWatchStarter } from './monitor/ChatWatchTool';
+import { createChatWatchTool, type ChatWatchInput, type ChatWatchStarter, type LocalChatIntent } from './monitor/ChatWatchTool';
 import type { MonitorDashboard, MonitorReadInput } from '../../shared/contracts/monitorDashboard';
 import type { MonitorWatchOwner } from '../../shared/contracts/monitorWatches';
-import { SAVED_AGENT_SESSION_TYPE, agentSessionPermission, bindAgentSessionPreset, filterAgentSessionTools, getAgentSessionPreset, presetPermission, readAgentSessionPreset, validateAgentSkills } from '../agents/AgentSessionPreset';
-import { AGENT_HOME_TOOL_NAMES, createRunInProjectTool, type AgentMessage, type AgentRunHandle, type AgentRunOutcome, type AgentRunPermissionCommit, type AgentRunStarter, type AgentRunTarget, type LocalChatIntent } from '../agents/AgentRunTool';
-import { createCapabilitiesTool, type CapabilityState } from '../agents/AgentCapabilities';
-import type { AgentGooglePolicy } from '../agents/AgentsService';
-import type { GoogleWriteControlInput, GoogleWriteControlResult } from '../../shared/contracts/google';
-import type { GoogleAccount } from '../google/GoogleAccount';
-import { GOOGLE_TOOL_NAMES, createGoogleTools, type GoogleWriteContext } from '../google/GoogleTools';
-import { GOOGLE_WORKFLOW_MS, type GoogleWorkflowAuthorization, type GoogleWorkflowDuration } from '../google/GoogleWorkflow';
-import { CALENDAR_WRITE, GMAIL_SEND } from '../google/GoogleAccount';
-import { agentDefaultsSchema, type SavedAgentSession } from '../../shared/contracts/agents';
 import { InMemoryTaskRepository, type TaskPersistence } from './tasks/TaskRepository';
 import { InMemorySessionQueueRepository, type SessionQueuePersistence } from './SessionQueueRepository';
 import { disabledModelMessage, isModelDisabled } from '../../shared/modelVisibility';
@@ -171,7 +162,7 @@ import {
 } from '../../shared/contracts/tasks';
 import type { PiBrowserRuntimeIntegration } from './BrowserRuntimeBridge';
 import type { ComputerUsePort, ProviderAuthUrlPort } from '../../core/ports';
-import { COMPUTER_TOOL_NAME, createComputerTool } from './PiComputerTool';
+import { createComputerTool } from './PiComputerTool';
 import type { SnapshotView } from '../../core/views/WorkspaceSnapshotService';
 import type { FatePaths } from '../../core/FatePaths';
 import { projectSessionDirectory } from './PiSessionRepository';
@@ -532,16 +523,6 @@ interface RuntimeSlot {
   permissionChange: symbol | null;
   /** Per-runtime handle the root attestation sink reads; assigned when the slot is created. */
   attestationHandle?: { slot: RuntimeSlot | null };
-  googleWriteLifetime?: AbortController;
-  googleWriteAuthorization?: { accountGrant: AbortSignal; accountLabel: string };
-  googleInteractiveTurn?: { runId: string; promptText: string; selectionGeneration: number; foregroundRevision: string; bound: boolean; workflow?: GoogleWorkflowAuthorization };
-  googleWorkflow?: { authorization: GoogleWorkflowAuthorization; controller: AbortController };
-  googleAuthorizationRevision?: number;
-  googleGoalEpoch?: number;
-  googleUnapprovedBackgroundTurn?: true;
-  googleRunWorkflow?: GoogleWorkflowAuthorization;
-  googleGoalWorkflow?: { id: string; authorization: GoogleWorkflowAuthorization; controller: AbortController; reports: Set<string> };
-  googleWorkflowTurn?: { authorization: GoogleWorkflowAuthorization; runId?: string; goalId?: string; text: string; continuationId?: string; bound: boolean; invalidated?: true };
   stateError: AppError | null;
   reloadError: AppError | null;
   reloadRevision: number;
@@ -564,7 +545,6 @@ interface RuntimeSlot {
   firstTitleStarted: boolean;
   /** Frozen at user-prompt start so a mid-turn settings save cannot change child catalogs. */
   disabledModelsForTurn: readonly string[] | null;
-  agentRunSettled: ((outcome: AgentRunOutcome) => void) | null;
   createdAt: string;
   modifiedAt: string;
   disposed: boolean;
@@ -580,54 +560,6 @@ const DEFERRED_TOOLS = new Set<string>([
   ...ALL_ORCHESTRATION_TOOLS, ...TASK_TOOL_NAMES, MONITOR_DASHBOARD_TOOL_NAME,
   'generate_image', 'git_branch', 'git_push', 'pr_create', 'pr_status', 'message_session', 'fate_mcp', 'remember',
 ]);
-
-const SAVED_AGENT_CONDUCTOR_INSTRUCTIONS = 'You are the Conductor for a saved Agent chat. Own this task end to end in the background: plan it, delegate execution to child agents in isolated worktrees where work is parallel or writes files, collect their results, integrate their committed work into the project checkout yourself, verify the outcome, and return one concise result. If the task names a project folder, work in that folder and integrate into that checkout. Stay within the permission you were given. Do not ask the user questions; report blockers as results.';
-
-const conductorStopWords = new Set(['that', 'this', 'with', 'from', 'have', 'will', 'your', 'yours', 'about', 'into', 'over', 'after', 'before', 'when', 'what', 'which', 'while', 'there', 'their', 'them', 'then', 'than', 'please', 'make', 'need', 'want', 'just', 'also', 'like', 'work', 'task', 'chat']);
-
-function isTrivialAgentPrompt(text: string): boolean {
-  const trimmed = text.trim();
-  if (!trimmed || trimmed.length > 200 || /\n/gu.test(trimmed) || /```/u.test(trimmed) || /https?:\/\//iu.test(trimmed)) return false;
-  if (/(?:[a-z]:[\\/]|^\.?\/[\w.-]+\/|\b[\w-]+\.(?:ts|tsx|js|jsx|mjs|cjs|md|json|py|rs|go|css|html)\b)/iu.test(trimmed)) return false;
-  if (trimmed.split(/\s+/u).filter(Boolean).length > 24) return false;
-  if (/^(hi|hello|hey|thanks|thank you|ok|okay|sounds good|got it|bye)\b[\s.!]*$/iu.test(trimmed)) return true;
-  return trimmed.endsWith('?') || /^(what|how|why|when|where|who|whom|which|whose|can|could|would|should|do|does|did|is|are|was|were|will|may)\b/iu.test(trimmed);
-}
-
-function requestsInlineWork(text: string): boolean {
-  return /\b(do (?:it|this|that) yourself|handle (?:it|this) (?:inline|here|directly)|work inline|inline please|don't delegate|do not delegate|no delegation|you (?:do|handle) it)\b/iu.test(text);
-}
-
-function conductorTaskTokens(text: string): Set<string> {
-  return new Set((text.toLocaleLowerCase().match(/[a-z0-9][a-z0-9_-]{3,}/gu) ?? []).filter((word) => !conductorStopWords.has(word)));
-}
-
-interface SavedAgentConductorRecord {
-  workflowId: string;
-  tokens: Set<string>;
-  lastRoutedAt: number;
-}
-
-function agentHomePrompt(homePath: string, permission: PermissionLevel, webSearch: boolean, conductorRouting: boolean): string {
-  return [
-    `This chat runs in your own folder, ${homePath}, which holds your notes and scratch files.${permission === 'full-access' ? '' : ' Your file tools reach only that folder.'}`,
-    ...(conductorRouting
-      ? ['Fate UI routes tasks from this chat to a background conductor and appends a short acknowledgement; you do not need to delegate them yourself. Conductor results arrive as messages in this chat; report them in your own words. Ordinary questions and prompts asking you to work inline are handled here directly.']
-      : [
-        'You are the orchestrator of this chat: delegate every task instead of doing it yourself, so you always answer fast and can juggle several unrelated requests at once.',
-        'Work in the user\'s projects goes through run_in_project with the project folder name or absolute path and a self-contained request. Anything else, including work in your own folder, goes to a child agent with spawn_agent. Omit model and thinkingLevel so the child inherits your own model and effort; set them only when the user asks. Spawn one child per task, and spawn several at once when the requests are unrelated.',
-        'When you delegate, reply immediately with one short line, for example "Let me get that task started for you." Never wait for a child before replying unless the user needs its result in the same reply; then use wait_agent and report the result in your own words. Child replies and run results arrive as messages in this chat; report them to the user in your own words.',
-      ]),
-    `For quick lookups, ${webSearch ? 'use web_search to find pages and web_fetch to read one' : 'use web_fetch to read a public URL'} instead of the browser. Open the browser only for pages that need clicks or sign-in.`,
-    'Fate UI also has Gmail and Google Calendar, memory, MCP servers, a shell, PDFs, images and scheduled Routines and Watches, some of which the user may not have turned on yet. When the user asks what you can do, or wants something you lack, call fate_capabilities. It lists what is on right now and the exact setup steps for the rest; walk the user through them one step at a time instead of saying you cannot.',
-  ].join('\n');
-}
-
-function agentRunOutcome(session: AgentSession, failed: boolean): AgentRunOutcome {
-  const last = [...session.messages].reverse().find((message) => message.role === 'assistant');
-  const summary = last?.role === 'assistant' ? last.content.flatMap((part) => part.type === 'text' ? [part.text] : []).join('\n').slice(0, 4000) : '';
-  return { failed: failed || last?.role === 'assistant' && (last.stopReason === 'error' || last.stopReason === 'aborted'), summary, error: null };
-}
 
 function goalChildStatus(status: SubagentStatus): GoalMaxRuntimeChild['status'] {
   if (status === 'queued') return 'pending';
@@ -817,8 +749,6 @@ export const createDefaultModelRuntime = async (paths?: FatePaths): Promise<Mode
 export interface PiSdkAdapterOptions {
   codemode?: () => boolean;
   dailyBudgetUsd?: () => number | null;
-  currentAgentPreset?: (preset: SavedAgentSession) => Promise<SavedAgentSession>;
-  assertAgentSession?: (agentId: string) => Promise<void> | void;
   webSearch?: () => boolean;
 }
 
@@ -831,6 +761,7 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
   async createRuntime(cwd, modelRuntime, projectTrusted, customTools = [], attestationSink, sessionPath, initialModel, assertHomeStartup) {
     const agentDir = paths?.piAgentDir ?? getAgentDir();
     const factory: CreateAgentSessionRuntimeFactory = async ({ cwd: effectiveCwd, sessionManager, sessionStartEvent }) => {
+      assertExecutableSession(sessionManager.getEntries());
       const assertStartup = assertHomeStartup;
       assertHomeStartup = undefined;
       assertStartup?.();
@@ -843,10 +774,6 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
       // Project trust is decided by Fate UI's main-process prompt before the SDK
       // runtime exists. Pass that decision through so global extensions observe
       // the same trusted state and project settings/resources follow Pi semantics.
-      const saved = readAgentSessionPreset(sessionManager);
-      const preset = saved && !saved.runId && options.currentAgentPreset ? await options.currentAgentPreset(saved) : saved;
-      if (preset && !preset.runId && options.assertAgentSession) await options.assertAgentSession(preset.agentId);
-      if (preset && (projectTrusted !== true || path.resolve(preset.projectPath) !== path.resolve(effectiveCwd))) throw new Error('Saved Agent session requires its original trusted project.');
       const settingsManager = SettingsManager.create(effectiveCwd, agentDir, { projectTrusted: projectTrusted === true });
       const resolvedResources = await new DefaultPackageManager({
         cwd: effectiveCwd,
@@ -854,15 +781,12 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
         includeHomeAgentSkills: !paths || paths.profileKind === 'desktop',
         settingsManager,
       }).resolve();
-      const userExtensionPaths = preset ? [] : selectUserExtensionPaths(resolvedResources.extensions);
+      const userExtensionPaths = selectUserExtensionPaths(resolvedResources.extensions);
       const webTools = createWebTools(() => options.webSearch?.() !== false);
       const appendSystemPrompt = [
         INTELLIGENT_UI_PROMPT,
         ...await boundedContextPrompts(agentDir, 'Global'),
         ...await boundedContextPrompts(effectiveCwd, 'Project'),
-        ...(preset ? [`Saved Agent ${preset.name}, revision ${preset.revision}.\n${preset.instructions}`] : []),
-        ...(preset?.tone ? [`Speak in this tone: ${preset.tone}`] : []),
-        ...(preset && !preset.runId ? [agentHomePrompt(effectiveCwd, preset.defaults.permission, webTools.some((tool) => tool.name === 'web_search'), preset.defaults.conductorRouting !== false)] : []),
       ];
       // Every root has a live tool-call ceiling, including retained tool handles
       // offered before a reduction. Slot binding grants authority after restore.
@@ -883,17 +807,11 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
           noExtensions: true,
           noContextFiles: true,
           additionalExtensionPaths: userExtensionPaths,
-          extensionFactories: [...fate.extensions, ...(codemode ? [createCodemodeExtension()] : []), ...(preset ? [] : [createToolSearchExtension()])],
+          extensionFactories: [...fate.extensions, ...(codemode ? [createCodemodeExtension()] : []), createToolSearchExtension()],
           appendSystemPrompt: [],
           appendSystemPromptOverride: () => [...appendSystemPrompt],
-          ...(preset ? { skillsOverride: (base) => ({ ...base, skills: base.skills.filter((skill) => preset.skillRefs.includes(skill.name)) }) } : {}),
         },
       });
-      if (preset) {
-        await validateAgentSkills(services.resourceLoader.getSkills().skills, effectiveCwd, agentDir, !paths || paths.profileKind === 'desktop');
-        const names = new Set(services.resourceLoader.getSkills().skills.map((skill) => skill.name));
-        if (preset.skillRefs.some((name) => !names.has(name))) throw new Error('A saved Agent Skill is unavailable. Edit the definition or restore the Skill before running.');
-      }
       const confinedTools = await createProjectConfinedTools(
         effectiveCwd,
         toolAccess,
@@ -905,24 +823,16 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
         ],
         { searchTools: true, ...(paths ? { imageAgentDir: paths.piAgentDir } : {}), ...(attestationSink ? { attestations: attestationSink } : {}) },
       );
-      const googleAllowed = Boolean(preset?.google);
-      const ownedTools = customTools.filter((tool) => (googleAllowed || !GOOGLE_TOOL_NAMES.has(tool.name))
-        && (preset?.runId ? !tool.name.startsWith('browser_') && tool.name !== COMPUTER_TOOL_NAME && !AGENT_HOME_TOOL_NAMES.has(tool.name) : preset || !AGENT_HOME_TOOL_NAMES.has(tool.name)))
-        .map((tool) => observeGoalMaxWorkspaceTool(tool, toolAccess));
+      const ownedTools = customTools.map((tool) => observeGoalMaxWorkspaceTool(tool, toolAccess));
       const createScoped = await scopedToolFactory(paths?.dataRoot, projectTrusted === true, () => options.webSearch?.() !== false);
       const scoped = await createScoped(effectiveCwd, toolAccess);
       const allTools = [...confinedTools.map((tool) => observeGoalMaxWorkspaceTool(tool, toolAccess)), ...ownedTools, ...fate.lspTools, ...scoped];
-      if (!preset) for (const tool of allTools) if (DEFERRED_TOOLS.has(tool.name)) tool.exposure = 'deferred';
-      const savedContext = preset ? sessionManager.buildSessionContext() : null;
-      const modelChoice = savedContext?.model ? { provider: savedContext.model.provider, id: savedContext.model.modelId } : preset?.defaults.model;
-      const selectedModel = modelChoice ? modelRuntime.getModel(modelChoice.provider, modelChoice.id) : undefined;
-      const selectedThinking = preset ? agentDefaultsSchema.shape.thinkingLevel.parse(savedContext?.thinkingLevel ?? preset.defaults.thinkingLevel) : undefined;
-      if (preset && (!selectedModel || !(await modelRuntime.getAvailable()).some((model) => model.provider === selectedModel.provider && model.id === selectedModel.id))) throw new Error('Saved Agent model is unavailable or unauthenticated; no fallback was used.');
+      for (const tool of allTools) if (DEFERRED_TOOLS.has(tool.name)) tool.exposure = 'deferred';
       assertStartup?.();
       const created = await createAgentSessionFromServices({
         services,
         sessionManager,
-        ...(preset && selectedModel && selectedThinking ? { model: selectedModel, thinkingLevel: selectedThinking, tools: allTools.map((tool) => tool.name) } : homeDefaults),
+        ...homeDefaults,
         // The SDK declares heterogeneous ToolDefinition arguments as
         // unknown, which is invariant under strictFunctionTypes. Each tool
         // still comes from the SDK's typed public factories.
@@ -946,16 +856,15 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
       toolAccessBySession.set(created.session, toolAccess);
       scopedToolsBySession.set(created.session, createScoped);
       ownedCustomToolsBySession.set(created.session, [...ownedTools, ...scoped, ...fate.lspTools]);
-      if (preset) bindAgentSessionPreset(created.session, preset, allTools.map((tool) => tool.name));
       // Gate only Fate UI's controlled tools. User-installed extension tools keep
       // the activation state selected by Pi and their owning extensions. GoalMax
       // tools stay registered but inactive until /goalmax initiates a goal; the
       // coordinator re-activates them through the goal snapshot policy.
-      created.session.setActiveToolsByName(filterAgentSessionTools(created.session, activeToolsForPermission(
+      created.session.setActiveToolsByName(activeToolsForPermission(
         created.session.getActiveToolNames().filter((name) => !GOALMAX_TOOL_NAME_SET.has(name)),
-        agentSessionPermission(created.session, 'edit'),
-      )));
-      if (!preset) created.session.setActiveToolsByName([...created.session.getActiveToolNames(), ...(codemode ? ['codemode'] : []), 'tool_search', ...webTools.map((tool) => tool.name)]);
+        'edit',
+      ));
+      created.session.setActiveToolsByName([...created.session.getActiveToolNames(), ...(codemode ? ['codemode'] : []), 'tool_search', ...webTools.map((tool) => tool.name)]);
       return {
         ...created,
         services,
@@ -1536,7 +1445,6 @@ export class PiRuntimeService {
   private readonly goalReadOnlyChildCalls = new Map<string, string>();
   private readonly recoveredExecution: RecoveredExecutionPolicy;
   private readonly tasks: TaskService;
-  private monitorRunsSource: ((projectPath: string) => Promise<MonitorRunsSource>) | null = null;
   private chatWatchStarter: ChatWatchStarter | null = null;
   private childMonitorTargetInvalidation: ((owner: MonitorWatchOwner) => void) | null = null;
   private readonly chatWatchTurns = new Map<RuntimeSlot, {
@@ -1546,13 +1454,8 @@ export class PiRuntimeService {
     current: () => boolean;
     phase: 'starting' | 'initial-message' | 'bound';
     registration: 'idle' | 'pending' | 'registered';
-    approveProjectRun?: LocalChatIntent['approveProjectRun'];
   }>();
   private computerUse: ComputerUsePort | null = null;
-  private agentRunStarter: AgentRunStarter | null = null;
-  private agentSessionGate: ((agentId: string) => Promise<void>) | null = null;
-  private googleAccount: GoogleAccount | null = null;
-  private readonly googleGoalReports = new WeakMap<object, GoogleWorkflowAuthorization>();
   private readonly monitorEvents = new Map<string, Array<{ id: string; title: string; detail: string; state: 'normal' | 'attention'; timestamp: number }>>();
   private readonly disconnectedNormalizer = new PiEventNormalizer(() => null);
   private initialization = 0;
@@ -1577,7 +1480,6 @@ export class PiRuntimeService {
   private providerLoginSettlement: Promise<void> | null = null;
   private executionAdmissionGuard: () => void = () => undefined;
   private readonly pendingTitleGenerations = new Set<Promise<void>>();
-  private readonly savedAgentConductors = new Map<string, SavedAgentConductorRecord[]>();
   private readonly pendingModelOperations = new Set<Promise<unknown>>();
   private readonly monitorBusyPrompts = new Map<string, number>();
   private readonly pendingPermissionChanges = new Set<Promise<void>>();
@@ -1599,7 +1501,6 @@ export class PiRuntimeService {
 
   setDefaultSessionPermissionSource(source: () => PermissionLevel): void { this.defaultSessionPermissionSource = source; }
   setLearningService(service: LearningService): void { this.learningService = service; }
-  setMonitorRunsSource(source: ((projectPath: string) => Promise<MonitorRunsSource>) | null): void { this.monitorRunsSource = source; }
   setChildMonitorTargetInvalidation(listener: ((owner: MonitorWatchOwner) => void) | null): void {
     this.childMonitorTargetInvalidation = listener;
   }
@@ -1664,7 +1565,7 @@ export class PiRuntimeService {
     const turn = slot && this.chatWatchTurns.get(slot);
     const starter = this.chatWatchStarter;
     if (!starter) throw new Error('CI watching is unavailable in this session.');
-    if (starter.autonomousEnabled?.() && input.target !== 'mcp_event' && slot && this.project?.trusted && !this.project.agentId
+    if (starter.autonomousEnabled?.() && input.target !== 'mcp_event' && slot && this.project?.trusted
       && slot.permissionLevel === 'full-access' && this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server') {
       const project = this.project;
       const session = slot.runtime.session;
@@ -1680,7 +1581,7 @@ export class PiRuntimeService {
       const combined = AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]);
       return starter({ workspaceRoot: project.path, sessionId }, input, () => !combined.aborted && current(), combined, true);
     }
-    if (turn?.phase !== 'bound' || this.project?.agentId) throw new Error('A watch can only start from a direct prompt in an idle, trusted local desktop chat.');
+    if (turn?.phase !== 'bound') throw new Error('A watch can only start from a direct prompt in an idle, trusted local desktop chat.');
     if (!turn.current() || signal?.aborted) throw new Error('The watch request is no longer current.');
     if (turn.registration === 'pending') throw new Error('A watch registration is already in progress for this prompt.');
     if (turn.registration === 'registered') throw new Error('Only one watch can be registered per direct prompt.');
@@ -1720,20 +1621,9 @@ export class PiRuntimeService {
     if (callerSessionId && (!live || live.disposed || live.sessionInvalidated || live.runtime.session.sessionId !== callerSessionId)) {
       throw new Error('The calling root session is no longer available in this project.');
     }
-    const sessionAvailable = Boolean(sessionId && (live || !callerSessionId && this.selectedSessionId === sessionId));
-    let runSource: MonitorRunsSource | null = null;
-    if (this.monitorRunsSource) {
-      try { runSource = await this.monitorRunsSource(project.path); }
-      catch { /* A failed source is unknown, never an empty success. */ }
-    }
-    if (this.project !== project || callerSessionId && (!live || live.disposed || live.sessionInvalidated)
-      || !callerSessionId && this.selectedSessionId !== sessionId) {
-      throw new Error('The project or session changed while reading the monitoring dashboard.');
-    }
+    const sessionAvailable = Boolean(sessionId && (live || !callerSessionId));
     return buildMonitorDashboard({
-      projectPath: project.path, sessionId, runs: runSource?.runs ?? null,
-      ...(runSource ? { runNames: runSource.names, runsCheckedAt: runSource.checkedAt, runsPartial: runSource.partial } : {}),
-      runsAvailable: Boolean(runSource), sessionAvailable,
+      projectPath: project.path, sessionId, sessionAvailable,
       tasksAvailable: Boolean(sessionAvailable && sessionId && this.tasks.hasLoaded(project.path, sessionId)),
       teams: sessionAvailable && sessionId ? this.agentTeams.getTeams(sessionId) : null,
       tasks: sessionAvailable && sessionId ? this.tasks.get(project.path, sessionId) : null,
@@ -1756,37 +1646,10 @@ export class PiRuntimeService {
     };
   }
 
-  private async agentCapabilities(sessionId: string): Promise<CapabilityState> {
-    const slot = this.findLiveSlot(sessionId);
-    const session = slot?.runtime.session;
-    const preset = session ? getAgentSessionPreset(session) : undefined;
-    if (!slot || !session || !preset || preset.runId) throw new Error('Only an Agent chat can list its capabilities.');
-    const generation = slot.sessionGeneration;
-    const account = this.googleAccount;
-    const servers = await new McpConfigService(this.paths?.dataRoot).list().catch(() => []);
-    const status = await account?.status().catch(() => null) ?? null;
-    if (this.findLiveSlot(sessionId) !== slot || slot.runtime.session !== session || slot.sessionGeneration !== generation || slot.sessionInvalidated) {
-      throw new Error('The Agent chat changed while reading its capabilities.');
-    }
-    const currentStatus = this.googleAccount === account ? status : null;
-    let googleEnabled = false;
-    if (currentStatus && currentStatus.access !== 'none') {
-      try { googleEnabled = this.googleToolSlot(sessionId) === slot; } catch { googleEnabled = false; }
-    }
-    return {
-      permission: slot.permissionLevel,
-      tools: new Set(session.getActiveToolNames()),
-      google: { enabled: googleEnabled, status: currentStatus },
-      memory: this.learningService?.layers() ?? null,
-      mcpServers: servers.filter((server) => server.enabled).length,
-    };
-  }
-
   private createRememberTool(): ToolDefinition {
     return createRememberTool(async (sessionId, input) => {
       const slot = this.findLiveSlot(sessionId);
       if (!slot || slot.sessionInvalidated) throw new Error('Memory needs a live chat.');
-      if (getAgentSessionPreset(slot.runtime.session)?.runId) return 'Runs do not save memory. Put the fact in your result so the Agent chat can save it.';
       if (!this.learningService || !this.project?.trusted) return 'Memory needs a trusted project, so nothing was saved.';
       return this.learningService.remember(this.learningOrigin(slot, input.scope), input.fact, input.topic);
     });
@@ -1903,7 +1766,6 @@ export class PiRuntimeService {
     };
     this.agentTeams = new AgentTeamCoordinator({
       rootToolAvailable: (session, name) => {
-        if (!filterAgentSessionTools(session, [name]).length) return false;
         if (!scopedToolsBySession.has(session)) return (legacyChildToolNames as readonly string[]).includes(name) || AGENT_ORCHESTRATION_TOOLS.some((tool) => tool === name);
         const owned = ownedCustomToolsBySession.get(session)?.find((tool) => tool.name === name);
         return owned ? owned === session.getToolDefinition(name) : (legacyChildToolNames as readonly string[]).includes(name) && Boolean(session.getToolDefinition(name));
@@ -1938,10 +1800,6 @@ export class PiRuntimeService {
           return slot.runtime.session.sendCustomMessage(message, { triggerTurn: false });
         }
         const details = message.details as { kind?: unknown; taskId?: unknown } | undefined;
-        if (message.customType === 'fate-agent-team-envelope' && details?.kind === 'FINAL_ANSWER' && typeof details.taskId === 'string') {
-          this.markGoogleGoalReport(slot, message, `task:${details.taskId}`);
-        }
-        if (!this.isGoogleGoalReport(slot, message.details)) this.invalidateGoogleGoalWorkflow(slot);
         const session = slot.runtime.session;
         const steer = details?.kind === 'MESSAGE' && delivery === 'steer' && slot.sessionTurnPhase === 'active';
         return session.sendCustomMessage(message, details?.kind === 'MESSAGE' && session.isStreaming
@@ -1988,7 +1846,6 @@ export class PiRuntimeService {
         this.syncGoalChildren(rootSessionId);
         if (this.selectedSlot === slot) {
           this.emitState();
-          this.settleAgentRun(slot);
         } else if (!this.hasOwnedAgentWork(rootSessionId) && !this.goalMax.hasRunnableGoal(rootSessionId) && !this.sessionHasActiveWork(slot.runtime.session)) this.settleInactiveSlot(slot);
       },
     }, this.paths ? path.join(this.paths.dataRoot, 'agent-teams') : undefined, childSessionFactory,
@@ -2032,7 +1889,6 @@ export class PiRuntimeService {
           display: false,
           details: { runIds, ...(workflowId ? { workflowId } : {}) },
         };
-        if (workflowId) this.markGoogleGoalReport(slot, message, `workflow:${workflowId}`);
         if (mode === 'next-turn') {
           await slot.runtime.session.sendCustomMessage(message, { triggerTurn: false, deliverAs: 'nextTurn' });
           return;
@@ -2045,7 +1901,6 @@ export class PiRuntimeService {
         this.syncGoalChildren(parentSessionId);
         if (this.selectedSlot === slot) {
           this.emitState();
-          this.settleAgentRun(slot);
         } else if (!this.hasOwnedAgentWork(parentSessionId) && !this.goalMax.hasRunnableGoal(parentSessionId) && !this.sessionHasActiveWork(slot.runtime.session)) this.settleInactiveSlot(slot);
       },
     }, nativeWorkflowSchedulerFactory);
@@ -2239,12 +2094,10 @@ export class PiRuntimeService {
     const taskListSummary = summarizeTaskList(taskList);
     const resources = this.resourceRuntime();
     const skills = resources?.services?.resourceLoader?.getSkills?.().skills.slice(0, 5_000).map((skill) => ({ name: skill.name.slice(0, 500), description: skill.description.slice(0, 2_000) }));
-    const googleWriteScope = this.currentGoogleWriteScope();
     return {
       status: this.status,
       project: this.project,
       sessionId: selectedSessionId,
-      ...(googleWriteScope ? { googleWriteScope } : {}),
       sessionFile: session?.sessionFile ?? cold?.snapshot.summary.path ?? null,
       streaming: session?.isStreaming ?? false,
       activeSessionRunning: session ? this.sessionHasActiveWork(session) || this.selectedSlot?.activeRunId !== null : false,
@@ -2711,11 +2564,11 @@ export class PiRuntimeService {
   }
 
   async prompt(input: PromptInput, skipCommandExpansion = false, preparedPrompt = false, replayedMessage?: QueuedMessageRecord,
-    assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent,
+    assertAdmission?: () => void, localChatWatch?: LocalChatIntent,
     verifyCheckout?: () => Promise<void>): Promise<PromptAcceptance> {
     const sessionId = this.selectedSessionId;
     const release = sessionId ? this.holdMonitorPrompt(sessionId) : undefined;
-    try { return await this.promptSelected(input, skipCommandExpansion, preparedPrompt, replayedMessage, assertAdmission, localGoogleIntent, localChatWatch, verifyCheckout); }
+    try { return await this.promptSelected(input, skipCommandExpansion, preparedPrompt, replayedMessage, assertAdmission, localChatWatch, verifyCheckout); }
     finally { release?.(); }
   }
 
@@ -2729,15 +2582,10 @@ export class PiRuntimeService {
   }
 
   private async promptSelected(input: PromptInput, skipCommandExpansion: boolean, preparedPrompt: boolean, replayedMessage: QueuedMessageRecord | undefined,
-    assertAdmission?: () => void, localGoogleIntent?: () => boolean, localChatWatch?: LocalChatIntent,
+    assertAdmission?: () => void, localChatWatch?: LocalChatIntent,
     verifyCheckout?: () => Promise<void>): Promise<PromptAcceptance> {
     if (this.hostStopping) throw new Error('The core is shutting down; prompts are closed.');
     const direct = !skipCommandExpansion && !preparedPrompt && !replayedMessage;
-    const googleCommand = direct && this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server'
-      ? /^\/google-writes(?:\s+(?:revoke|allow-workflow))?$/iu.exec(input.text.trim()) : null;
-    if (googleCommand) {
-      throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Use /google-writes from the desktop chat composer.', retryable: true });
-    }
     if (direct && /^\/reload$/iu.test(input.text.trim())) {
       if (input.images?.length || input.browserAnnotations?.length || input.sessionReferences?.length || input.learning?.pins.length) {
         throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Send /reload without attachments or selected learning.', retryable: true });
@@ -2755,12 +2603,10 @@ export class PiRuntimeService {
     if (this.status === 'auth-required') throw new PiDesktopError(this.stateError ?? authRequiredError());
     const sessionId = this.selectedSessionId;
     const hyp3rc0d3 = sessionId && !replayedMessage && HYP3RC0D3_KEYWORD.test(input.text) ? prepareHyp3rc0d3Session(sessionId) : null;
-    const chatWatch = (this.chatWatchStarter || localChatWatch?.approveProjectRun) && this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server'
+    const chatWatch = this.chatWatchStarter && this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server'
       && direct && !assertAdmission && input.behavior === 'prompt' && localChatWatch?.() ? localChatWatch : undefined;
     const selectionGeneration = this.coldSelectionGeneration;
-    const foregroundRevision = this.googleForegroundRevision();
     const initialization = this.initialization;
-    const workflowIntent = direct && input.behavior === 'prompt' && localGoogleIntent?.() && this.foregroundGoogleWorkflow(this.selectedSlot);
     await this.materializeColdSession();
     if ((hyp3rc0d3 || chatWatch) && this.selectedSessionId !== sessionId) throw this.replacementSuperseded();
     if (chatWatch && (selectionGeneration !== this.coldSelectionGeneration || initialization !== this.initialization)) throw this.replacementSuperseded();
@@ -2780,14 +2626,8 @@ export class PiRuntimeService {
     }
     return this.promptSlot(this.selectedSlot!, input, skipCommandExpansion, preparedPrompt, replayedMessage, {
       ...(assertAdmission ? { assertAdmission } : {}), ...(verifyCheckout ? { verifyCheckout } : {}), hyp3rc0d3,
-      ...(direct && !assertAdmission && input.behavior === 'prompt' && this.selectedSessionId === sessionId
-        && selectionGeneration === this.coldSelectionGeneration && initialization === this.initialization && foregroundRevision !== null
-        ? { googleInteractiveSelection: selectionGeneration, foregroundRevision } : {}),
-      ...(workflowIntent && localGoogleIntent?.() && selectionGeneration === this.coldSelectionGeneration && this.selectedSessionId === sessionId
-        && foregroundRevision === this.googleForegroundRevision() ? { localGoogleWorkflow: workflowIntent, localGoogleIntent } : {}),
       ...(chatWatch && !this.sessionHasActiveWork(this.selectedSlot!.runtime.session) && this.selectedSlot!.activeRunId === null
-        ? { chatWatch: Object.assign(() => chatWatch() && this.coldSelectionGeneration === selectionGeneration,
-          chatWatch.approveProjectRun ? { approveProjectRun: chatWatch.approveProjectRun } : {}) } : {}),
+        ? { chatWatch: () => chatWatch() && this.coldSelectionGeneration === selectionGeneration } : {}),
     });
   }
 
@@ -2816,7 +2656,6 @@ export class PiRuntimeService {
       assertIdle();
       currentSlot.reloadRevision += 1;
       currentSlot.guardedMessageRun?.cancel();
-      this.revokeGoogleWriteAuthorization(currentSlot);
       const applyPolicy = () => {
         assertTarget();
         assertOwnedToolDefinitions(session, ownedCustomToolsBySession.get(session) ?? []);
@@ -2842,94 +2681,9 @@ export class PiRuntimeService {
     }, false);
   }
 
-  private async routeSavedAgentPrompt(slot: RuntimeSlot, session: AgentSession, preset: SavedAgentSession, text: string): Promise<boolean> {
-    if (!this.modelRuntime || !session.model) return false;
-    let committed = false;
-    try {
-      const views = this.agentWorkflows.getWorkflowViews(session.sessionId);
-      const records = (this.savedAgentConductors.get(session.sessionId) ?? [])
-        .filter((record) => views.some((workflow) => workflow.id === record.workflowId && workflow.status === 'running'));
-      this.savedAgentConductors.set(session.sessionId, records);
-      const teams = this.agentTeams.getTeams(session.sessionId);
-      const tokens = conductorTaskTokens(text);
-      let best: { record: SavedAgentConductorRecord; target: string; teamId: string; score: number } | undefined;
-      for (const record of records) {
-        const view = views.find((workflow) => workflow.id === record.workflowId && workflow.status === 'running');
-        const node = view?.nodes.find((candidate) => candidate.id === 'conductor' && (candidate.status === 'running' || candidate.status === 'pending'));
-        if (!node?.runId) continue;
-        const team = teams.find((candidate) => candidate.nodes.some((teamNode) => teamNode.id === node.runId));
-        const handle = team?.nodes.find((candidate) => candidate.id === node.runId)?.handle;
-        const mentioned = handle !== undefined && (text.toLocaleLowerCase().match(/@[a-z0-9_-]+/gu) ?? []).some((mention) => mention === `@${handle.toLocaleLowerCase()}`);
-        const overlapTokens = [...tokens].filter((token) => record.tokens.has(token));
-        const union = new Set([...tokens, ...record.tokens]).size;
-        const score = mentioned ? 1 : overlapTokens.length >= 2 ? overlapTokens.length / Math.max(1, union) : 0;
-        if (score >= 0.2 && (!best || score > best.score || (score === best.score && record.lastRoutedAt > best.record.lastRoutedAt))) {
-          best = { record, target: node.runId, teamId: team?.id ?? '', score };
-        }
-      }
-      if (best && best.teamId) {
-        await this.agentTeams.followUp(this.agentTeams.rootNodeId(session.sessionId, best.teamId), best.target, text, randomUUID(), this.modelRuntime);
-        committed = true;
-        best.record.tokens = new Set([...best.record.tokens, ...tokens]);
-        best.record.lastRoutedAt = Date.now();
-        if (!slot.disposed && this.liveSlots.has(slot)) {
-          try { this.appendConductorExchange(session, text, 'Sent that to the running conductor for this task. I will report the result here when it finishes.'); } catch {}
-        }
-      } else {
-        const tool = this.agentWorkflows.createTool(this.modelRuntime);
-        const result = await tool.execute(`conductor-${randomUUID()}`, {
-          action: 'start',
-          notifyParent: 'immediate',
-          nodes: [{
-            id: 'conductor',
-            task: text,
-            instructions: SAVED_AGENT_CONDUCTOR_INSTRUCTIONS,
-            permission: preset.defaults.permission,
-          }],
-        }, undefined, undefined, { cwd: (slot.runtime as AgentSessionRuntime & { cwd?: unknown }).cwd ?? this.project?.path ?? '', sessionManager: session.sessionManager } as never);
-        const workflowId = (result.details as { workflowIds?: string[] } | undefined)?.workflowIds?.[0];
-        if (!workflowId) return false;
-        committed = true;
-        records.push({ workflowId, tokens, lastRoutedAt: Date.now() });
-        while (records.length > 16) records.shift();
-        this.savedAgentConductors.set(session.sessionId, records);
-        if (!slot.disposed && this.liveSlots.has(slot)) {
-          try { this.appendConductorExchange(session, text, 'Started a conductor for that task in the background. I will report its result here when it finishes.'); } catch {}
-        }
-      }
-      slot.modifiedAt = new Date().toISOString();
-      this.mergeLiveSessionSummaries();
-      if (this.selectedSlot === slot) this.emitState();
-      return true;
-    } catch {
-      if (!committed) this.emitSystemMessage('Conductor routing was unavailable; this message was handled in the chat instead.', 'warning');
-      return committed;
-    }
-  }
-
-  private appendConductorExchange(session: AgentSession, userText: string, ackText: string): void {
-    const manager = session.sessionManager;
-    const model = session.model;
-    const timestamp = Date.now();
-    manager.appendMessage({ role: 'user', content: userText, timestamp } as never);
-    if (!model) return;
-    manager.appendMessage({
-      role: 'assistant',
-      content: [{ type: 'text', text: ackText }],
-      api: model.api,
-      provider: model.provider,
-      model: model.id,
-      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-      stopReason: 'stop',
-      timestamp: timestamp + 1,
-    } as never);
-    session.agent.state.messages = manager.buildSessionContext().messages as typeof session.agent.state.messages;
-  }
-
   private async promptSlot(slot: RuntimeSlot, input: PromptInput, skipCommandExpansion: boolean, preparedPrompt: boolean, replayedMessage: QueuedMessageRecord | undefined,
     options: { assertAdmission?: () => void; verifyCheckout?: () => Promise<void>; pinned?: boolean; home?: HomePromptAttempt; hyp3rc0d3?: ReturnType<typeof prepareHyp3rc0d3Session> | null;
-      chatWatch?: LocalChatIntent; googleInteractiveSelection?: number; foregroundRevision?: string;
-      googleWorkflow?: GoogleWorkflowAuthorization; googleGoalId?: string; localGoogleWorkflow?: GoogleWorkflowAuthorization; localGoogleIntent?: () => boolean }): Promise<PromptAcceptance> {
+      chatWatch?: LocalChatIntent }): Promise<PromptAcceptance> {
     if (this.hostStopping) throw new Error('The core is shutting down; prompts are closed.');
     const session = slot.runtime.session;
     const hyp3rc0d3Match = HYP3RC0D3_KEYWORD.exec(input.text);
@@ -2941,10 +2695,6 @@ export class PiRuntimeService {
       if (!text.trim()) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Add a message after the Hyp3rc0d3 keyword.', retryable: true });
       input = { ...input, text };
     }
-    const agentPreset = getAgentSessionPreset(session);
-    const workspacePolicy = this.agentWorkspacePolicySource();
-    if (agentPreset && (agentPreset.defaults.workspace !== 'shared' || workspacePolicy.strict && workspacePolicy.preferredMode !== 'shared')) throw new Error('This saved Agent conversation requires a currently permitted shared workspace. No workspace fallback was used.');
-    if (agentPreset && !agentPreset.runId && this.agentSessionGate) await this.agentSessionGate(agentPreset.agentId);
     const targeted = () => options.pinned === true || this.selectedSlot === slot;
     const promptEpoch = slot.promptEpoch;
     const reloadRevision = slot.reloadRevision;
@@ -3021,29 +2771,6 @@ export class PiRuntimeService {
       throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The model selected for this message does not support image input.', retryable: true });
     }
     const startsRun = !session.isStreaming;
-    if (startsRun && agentPreset && !agentPreset.runId && agentPreset.defaults.conductorRouting !== false
-      && !skipCommandExpansion && !preparedPrompt && !replayedMessage && !options.pinned && !options.home
-      && input.behavior === 'prompt' && effectiveBehavior === 'prompt' && !promptStartsWithCommand && !session.isCompacting
-      && !images?.length && !includesBrowserAnnotations && !includesSessionReferences && !includesProjectResources && !learning?.pins.length
-      && !stagedModel && !stagedThinkingLevel && !pendingHyp3rc0d3 && !hyp3rc0d3Match
-      && !options.localGoogleWorkflow && !options.localGoogleIntent && options.googleInteractiveSelection === undefined && !options.chatWatch
-      && !options.assertAdmission && !options.verifyCheckout
-      && !isTrivialAgentPrompt(input.text) && !requestsInlineWork(input.text)
-      && !this.goalMax.hasRunnableGoal(session.sessionId)) {
-      const routed = await this.routeSavedAgentPrompt(slot, session, agentPreset, promptText);
-      if (routed) {
-        try { this.recordFreshExecutionIntent(session.sessionId); } catch {}
-        if (!slot.firstTitleStarted && !sessionHistory(session).some((message) => (message as { role?: unknown }).role === 'user')) {
-          slot.firstTitleStarted = true;
-          slot.firstPromptText = input.text;
-          const title = this.generateFirstPromptTitle(slot, session, input.text, initialization);
-          this.pendingTitleGenerations.add(title);
-          void title.then(() => { this.pendingTitleGenerations.delete(title); }, () => { this.pendingTitleGenerations.delete(title); });
-        }
-        if (this.selectedSlot === slot) this.enqueue({ type: 'run.accepted', runId, timestamp: Date.now() });
-        return { accepted: true, runId };
-      }
-    }
     // Compaction temporarily blocks the SDK prompt path. Accept the
     // message into Fate's bounded queue and replay it after compaction ends so
     // the composer never loses a draft or reports a false send failure.
@@ -3183,10 +2910,6 @@ export class PiRuntimeService {
       // values are released when the bound message is consumed or cancelled.
     }
 
-    const lineage = activeGoal && slot.googleGoalWorkflow?.id === activeGoal.id ? slot.googleGoalWorkflow : undefined;
-    const directWorkflow = options.localGoogleWorkflow && options.localGoogleIntent?.() && startsRun && !queuedRecord && !promptStartsWithCommand
-      && slot.sessionTurnPhase === 'idle' && !streamingWhenRequested ? options.localGoogleWorkflow : undefined;
-    if (lineage && !options.googleWorkflow && (!directWorkflow || !lineage.authorization.isCurrent())) this.invalidateGoogleGoalWorkflow(slot);
 
     if (activeGoal && !skipCommandExpansion && activeGoal.status !== 'completed' && activeGoal.status !== 'cancelled') {
       try {
@@ -3241,8 +2964,7 @@ export class PiRuntimeService {
       }
       assertPromptResources();
       this.assertPermissionAdmission(slot, false, options.home);
-      // Saved Agent preparation above can await disk after its outer gate.
-      // Recheck immediately before the existing Pi SDK prompt admission.
+      // Recheck immediately before the Pi SDK prompt admission.
       options.assertAdmission?.();
     } catch (error) {
       if (queuedRecord) slot.queuedMessages = slot.queuedMessages.filter((item) => item.id !== queuedRecord.id);
@@ -3319,21 +3041,7 @@ export class PiRuntimeService {
           } else if (disposition === 'started') {
             slot.activeRunId = runId;
             slot.objective = input.text.trim().slice(0, 500);
-            delete slot.googleInteractiveTurn;
-            if (options.googleInteractiveSelection !== undefined && options.foregroundRevision !== undefined && !queuedRecord && !promptStartsWithCommand
-              && startsRun && !streamingWhenRequested && slot.sessionTurnPhase === 'idle' && getAgentSessionPreset(session)?.google) {
-              const workflow = options.localGoogleIntent?.() ? directWorkflow : undefined;
-              slot.googleInteractiveTurn = { runId, promptText, selectionGeneration: options.googleInteractiveSelection, foregroundRevision: options.foregroundRevision, bound: false,
-                ...(workflow ? { workflow } : {}) };
-            }
-            const goalWorkflow = options.googleWorkflow ?? (directWorkflow && options.localGoogleIntent?.() ? lineage?.authorization : undefined);
-            const goalId = options.googleGoalId ?? (lineage && goalWorkflow === lineage.authorization ? lineage.id : undefined);
-            if (goalWorkflow && startsRun && !queuedRecord && !streamingWhenRequested && slot.sessionTurnPhase === 'idle') {
-              slot.googleWorkflowTurn = { authorization: goalWorkflow, runId, ...(goalId ? { goalId } : {}), text: promptText, bound: false };
-            }
-            if (options.chatWatch?.() && watchProject?.trusted
-              && ((!watchProject.agentId && !agentPreset && watchStarter)
-                || (watchProject.agentId && agentPreset?.agentId === watchProject.agentId && !agentPreset.runId && options.chatWatch.approveProjectRun))
+            if (options.chatWatch?.() && watchProject?.trusted && watchStarter
               && !queuedRecord && !promptStartsWithCommand && slot.sessionTurnPhase === 'idle' && startsRun && !streamingWhenRequested) {
               const controller = new AbortController();
               const current = (): boolean => {
@@ -3343,8 +3051,7 @@ export class PiRuntimeService {
                   || this.goalMax.hasRunnableGoal(session.sessionId)) return false;
                 try { this.assertPermissionAdmission(slot); return true; } catch { return false; }
               };
-              this.chatWatchTurns.set(slot, { runId, workspaceRoot: watchProject.path, controller, current, phase: 'starting', registration: 'idle',
-                ...(agentPreset && options.chatWatch.approveProjectRun ? { approveProjectRun: options.chatWatch.approveProjectRun } : {}) });
+              this.chatWatchTurns.set(slot, { runId, workspaceRoot: watchProject.path, controller, current, phase: 'starting', registration: 'idle' });
             }
             if (queuedRecord && !slot.acknowledgedQueueIds.has(queuedRecord.id)) {
               // The old stream ended in an SDK hook. Keep the reservation and
@@ -3409,7 +3116,6 @@ export class PiRuntimeService {
         },
       }).catch((error: unknown) => {
         if (options.home && !options.home.failure) options.home.failure = error;
-        if (slot.googleInteractiveTurn?.runId === runId) delete slot.googleInteractiveTurn;
         this.clearChatWatchTurn(slot, runId);
         if (!ownsSlot()) {
           accept(false);
@@ -3421,8 +3127,6 @@ export class PiRuntimeService {
         slot.runFailed = true;
         if (this.selectedSlot === slot) this.emitError(normalized);
       }).finally(() => {
-        if (slot.googleWorkflowTurn?.runId === runId) delete slot.googleWorkflowTurn;
-        if (slot.googleInteractiveTurn?.runId === runId) delete slot.googleInteractiveTurn;
         this.clearChatWatchTurn(slot, runId);
         if (extensionCommandRunIds.get(session) === runId) extensionCommandRunIds.delete(session);
         if (options.home && !settled) accept(false);
@@ -3552,9 +3256,8 @@ export class PiRuntimeService {
     const slot = this.selectedSlot;
     const session = slot?.runtime.session;
     const stoppedOptimization = this.cancelPromptOptimization();
-    if (stoppedOptimization && (!session || !getAgentSessionPreset(session)?.google)) return { aborted: true };
+    if (stoppedOptimization) return { aborted: true };
     if (!session || !slot) return { aborted: false };
-    const revokedGoogle = this.revokeGoogleWriteAuthorization(slot);
     this.clearChatWatchTurn(slot);
     slot.promptEpoch += 1;
     const hadQueuedMessages = slot.queuedMessages.length + slot.heldCompactionMessages.length > 0;
@@ -3589,7 +3292,7 @@ export class PiRuntimeService {
       this.emitState();
       const failures = [...synchronousFailures, ...idleResults.flatMap((result) => result.status === 'rejected' ? [result.reason] : [])];
       if (failures.length) throw new AggregateError(failures, 'Pi, child-session, GoalMax, or queue cancellation failed.');
-      return { aborted: stoppedOptimization || compacting || hadQueuedMessages || hadQuestion || revokedGoogle };
+      return { aborted: compacting || hadQueuedMessages || hadQuestion };
     }
     const results = await Promise.allSettled([
       pauseGoal,
@@ -3744,12 +3447,7 @@ export class PiRuntimeService {
     const session = slot?.runtime.session;
     const target = cold ?? slot;
     if (!target || slot?.sessionInvalidated || slot?.disposed) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Wait for a healthy session before changing permissions.', retryable: true });
-    if (cold) {
-      const preset = readAgentSessionPreset({ getEntries: () => cold.snapshot.entries });
-      if (preset && presetPermission(preset, level) !== level) throw new Error('This saved Agent session cannot exceed its retained permission ceiling.');
-    } else if (session && agentSessionPermission(session, level) !== level) {
-      throw new Error('This saved Agent session cannot exceed its retained permission ceiling.');
-    }
+    if (cold) assertExecutableSession(cold.snapshot.entries);
     const increasing = permissionRank[level] > permissionRank[target.permissionLevel]
       || target.permissionError !== null && level !== 'read-only';
     if (slot && this.homePrompts.has(slot) && (this.homePrompts.get(slot)?.forwarded !== true || increasing)) throw this.activeOperationError('changing permissions during the first Home turn');
@@ -3781,7 +3479,7 @@ export class PiRuntimeService {
         // ProjectToolAccess ceiling. SDK rejection therefore precedes ANY
         // higher durable grant, with no fallible persistence rollback needed.
         previousToolNames = session.getActiveToolNames();
-        session.setActiveToolsByName(filterAgentSessionTools(session, activeToolsForPermission(previousToolNames, level)));
+        session.setActiveToolsByName(activeToolsForPermission(previousToolNames, level));
       }
       if (!ownsSession()) throw this.replacementSuperseded();
       await this.sessionPermissions.set(project.path, sessionId, level, (stored) => {
@@ -3790,8 +3488,7 @@ export class PiRuntimeService {
           if (this.resolveHealthyPermission(undefined, level) !== level) throw new Error('The requested permission exceeds the host permission ceiling.');
           if (beforeSave) {
             const effective = this.resolveHealthyPermission(stored);
-            const preset = cold ? readAgentSessionPreset({ getEntries: () => cold.snapshot.entries }) : undefined;
-            beforeSave(preset?.runId ? presetPermission(preset, effective) : session ? agentSessionPermission(session, effective) : effective);
+            beforeSave(effective);
           }
         } catch (error) {
           validationFailed = true;
@@ -3831,7 +3528,6 @@ export class PiRuntimeService {
   }
 
   private publishPermissionAuthority(slot: RuntimeSlot, session: AgentSession, level: PermissionLevel): void {
-    if (level !== 'full-access') this.revokeGoogleWriteAuthorization(slot);
     const access = toolAccessBySession.get(session);
     if (access) {
       access.fullAccess = level === 'full-access';
@@ -3845,7 +3541,7 @@ export class PiRuntimeService {
   private applyPermissionLevel(slot: RuntimeSlot, session: AgentSession, level: PermissionLevel): void {
     const reducing = permissionRank[level] < permissionRank[slot.permissionLevel];
     if (reducing) this.publishPermissionAuthority(slot, session, level);
-    session.setActiveToolsByName(filterAgentSessionTools(session, activeToolsForPermission(session.getActiveToolNames(), level)));
+    session.setActiveToolsByName(activeToolsForPermission(session.getActiveToolNames(), level));
     if (!reducing) this.publishPermissionAuthority(slot, session, level);
   }
 
@@ -3858,11 +3554,10 @@ export class PiRuntimeService {
       if (slot.disposed) continue;
       slot.permissionError = failure;
       slot.guardedMessageRun?.cancel();
-      this.revokeGoogleWriteAuthorization(slot);
       const access = toolAccessBySession.get(slot.runtime.session);
       if (access) { access.fullAccess = false; access.permissionLevel = 'read-only'; }
       slot.permissionLevel = 'read-only';
-      try { slot.runtime.session.setActiveToolsByName(filterAgentSessionTools(slot.runtime.session, activeToolsForPermission(slot.runtime.session.getActiveToolNames(), 'read-only'))); } catch { /* Retained handles are fenced above even if SDK tool-name cleanup fails. */ }
+      try { slot.runtime.session.setActiveToolsByName(activeToolsForPermission(slot.runtime.session.getActiveToolNames(), 'read-only')); } catch { /* Retained handles are fenced above even if SDK tool-name cleanup fails. */ }
       try { this.agentTeams.lowerRootPermission(slot.runtime.session.sessionId, 'read-only'); } catch { /* Keep fencing the other roots. */ }
     }
     if (this.coldSession) {
@@ -3882,7 +3577,7 @@ export class PiRuntimeService {
       slot.stateError = failure;
       slot.guardedMessageRun?.cancel();
       this.revokeSlotToolAccess(slot);
-      try { slot.runtime.session.setActiveToolsByName(filterAgentSessionTools(slot.runtime.session, activeToolsForPermission(slot.runtime.session.getActiveToolNames(), 'read-only'))); } catch { /* Retained write handles are revoked independently. */ }
+      try { slot.runtime.session.setActiveToolsByName(activeToolsForPermission(slot.runtime.session.getActiveToolNames(), 'read-only')); } catch { /* Retained write handles are revoked independently. */ }
       try { this.agentTeams.lowerRootPermission(slot.runtime.session.sessionId, 'read-only'); } catch { /* Fence every root even if a descendant failed. */ }
     }
     return failure;
@@ -4340,38 +4035,23 @@ export class PiRuntimeService {
     return this.goalMax.get(project.path, session.sessionId) ?? this.goalMax.bind(project.path, session.sessionId);
   }
 
-  async createGoalMax(input: GoalMaxCreateInput, localGoogleIntent?: () => boolean): Promise<GoalMaxState> {
+  async createGoalMax(input: GoalMaxCreateInput): Promise<GoalMaxState> {
     const session = this.requireIdleSession('starting a goal');
     if (this.replacementActive || this.hasActiveAgentWork(session.sessionId)) throw this.activeOperationError('starting a goal');
-    const slot = this.selectedSlot!;
-    const authorization = localGoogleIntent?.() ? this.foregroundGoogleWorkflow(slot) : undefined;
-    const epoch = slot.googleGoalEpoch;
-    return this.goalMax.create(input, session.sessionId, authorization ? (goal) => this.startAuthorizedGoal(goal, authorization, epoch, () => {
-      if (!localGoogleIntent?.() || this.foregroundGoogleWorkflow(slot) !== authorization) throw new Error('The initiating GoalMax desktop chat changed.');
-    }) : undefined);
+    return this.goalMax.create(input, session.sessionId);
   }
 
-  async controlGoalMax(input: GoalMaxControlInput, localGoogleIntent?: () => boolean): Promise<GoalMaxState> {
-    const session = this.requireSession();
-    const slot = this.selectedSlot!;
-    const authorization = input.action === 'resume' && localGoogleIntent?.() ? this.foregroundGoogleWorkflow(slot) : undefined;
-    if (input.action === 'resume') this.invalidateGoogleGoalWorkflow(slot);
-    if (input.action === 'pause' || input.action === 'cancel') this.revokeGoogleWriteAuthorization(slot);
-    const epoch = slot.googleGoalEpoch;
-    return this.goalMax.control(input, session.sessionId, authorization ? (goal) => {
-      if (slot.runtime.session === session && slot.googleGoalEpoch === epoch && localGoogleIntent?.() && this.foregroundGoogleWorkflow(slot) === authorization) this.bindGoogleGoalWorkflow(slot, goal.id, authorization);
-    } : undefined);
+  async controlGoalMax(input: GoalMaxControlInput): Promise<GoalMaxState> {
+    return this.goalMax.control(input, this.requireSession().sessionId);
   }
 
   async updateGoalMax(input: GoalMaxUpdateInput): Promise<GoalMaxState> {
     this.requireSession();
-    this.invalidateGoogleGoalWorkflow(this.selectedSlot!);
     return this.goalMax.update(input);
   }
 
   async clearGoalMax(): Promise<GoalMaxClearResult> {
     this.requireSession();
-    this.invalidateGoogleGoalWorkflow(this.selectedSlot!);
     return this.goalMax.clear();
   }
 
@@ -4379,7 +4059,6 @@ export class PiRuntimeService {
     this.requireSession();
     const session = this.runtime?.session;
     if (!session || !this.project) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'No active session is bound to a goal.', retryable: false });
-    if (this.selectedSlot) this.invalidateGoogleGoalWorkflow(this.selectedSlot);
     const updated = await this.goalMax.updateSteering(session.sessionId, input.steeringId, input.text);
     if (!updated) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'No active goal is accepting steering edits.', retryable: false });
     return updated;
@@ -4389,7 +4068,6 @@ export class PiRuntimeService {
     this.requireSession();
     const session = this.runtime?.session;
     if (!session || !this.project) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'No active session is bound to a goal.', retryable: false });
-    if (this.selectedSlot) this.invalidateGoogleGoalWorkflow(this.selectedSlot);
     const updated = await this.goalMax.removeSteering(session.sessionId, input.steeringId);
     if (!updated) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'No active goal is accepting steering edits.', retryable: false });
     return updated;
@@ -4481,7 +4159,7 @@ export class PiRuntimeService {
     const { choices } = local;
     const level = choices.level;
     const assertProject = () => {
-      if (this.hostStopping || !project?.trusted || project.agentId || this.project !== project || this.paths?.profileKind === 'server' || this.permissionHost.mode === 'network') {
+      if (this.hostStopping || !project?.trusted || this.project !== project || this.paths?.profileKind === 'server' || this.permissionHost.mode === 'network') {
         throw this.replacementSuperseded();
       }
       this.assertPermissionPublication();
@@ -4511,7 +4189,7 @@ export class PiRuntimeService {
         local.assertCurrent();
         if ((!home?.forwarded && (this.selectedSlot !== priorSlot || this.coldSession !== priorCold || selectionGeneration !== this.coldSelectionGeneration))
           || created.disposed || created.runtime.session !== session || created.boundSession !== session || created.sessionGeneration !== sessionGeneration
-          || created.sessionInvalidated || getAgentSessionPreset(session) || this.resolveHealthyPermission(undefined, level) !== level
+          || created.sessionInvalidated || this.resolveHealthyPermission(undefined, level) !== level
           || created.permissionLevel !== (home?.authorized ? level : 'read-only')
           || !matches(session.model) || requestModel && !matches(requestModel) || session.thinkingLevel !== choices.thinkingLevel
           || isModelDisabled(this.disabledModelsSource(), choices.model.provider, choices.model.id) || created.pendingModel || created.pendingThinkingLevel) {
@@ -4554,7 +4232,7 @@ export class PiRuntimeService {
       await local.approve(id);
       await local.verify();
       assertChoices();
-      session.setActiveToolsByName(filterAgentSessionTools(session, activeToolsForPermission(session.getActiveToolNames(), level)));
+      session.setActiveToolsByName(activeToolsForPermission(session.getActiveToolNames(), level));
       const receipt = await this.promptSlot(slot, { text, behavior: 'prompt' }, true, false, undefined, {
         pinned: true, hyp3rc0d3: null, home, assertAdmission: assertChoices, verifyCheckout: local.verify,
       });
@@ -4622,7 +4300,7 @@ export class PiRuntimeService {
       const hasManagedChildren = this.hasOwnedAgentWork(slot.runtime.session.sessionId) || this.goalMax.hasRunnableGoal(slot.runtime.session.sessionId);
       if (!slot.runtime.session.isStreaming && this.sessionHasNonStreamingWork(slot.runtime.session)) throw this.activeOperationError('creating a session');
       if (slot.runtime.session.isStreaming || hasManagedChildren) {
-        const created = await this.createAdditionalSlot(!getAgentSessionPreset(slot.runtime.session));
+        const created = await this.createAdditionalSlot(true);
         try {
           await this.applySessionDefaults(created.runtime.session, nextDefaults, created);
           await this.selectRuntimeSlot(created);
@@ -4633,7 +4311,7 @@ export class PiRuntimeService {
         consumeStagedSettings(slot);
         return;
       }
-      if ((await (getAgentSessionPreset(runtime.session) ? runtime.newSession() : this.newFreshRuntimeSession(runtime)))?.cancelled) throw this.replacementCancelled('New session');
+      if ((await this.newFreshRuntimeSession(runtime))?.cancelled) throw this.replacementCancelled('New session');
       await this.applySessionDefaults(runtime.session, nextDefaults, slot);
       consumeStagedSettings(slot);
     }, false);
@@ -4651,7 +4329,7 @@ export class PiRuntimeService {
     };
     return this.runColdSessionOperation(async () => {
       if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath || this.coldSession !== source) throw this.replacementSuperseded();
-      const created = await (home ? home.open() : this.createAdditionalSlot(!source.snapshot.entries.some((entry) => entry.type === 'custom' && entry.customType === SAVED_AGENT_SESSION_TYPE)));
+      const created = await (home ? home.open() : this.createAdditionalSlot(true));
       if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath || this.coldSession !== source) {
         await this.disposeSlot(created, true).catch(() => undefined);
         throw this.replacementSuperseded();
@@ -4671,213 +4349,6 @@ export class PiRuntimeService {
         throw error;
       }
     });
-  }
-
-  async startAgentRun(target: AgentRunTarget, assertAdmission: () => void, commitPermission: AgentRunPermissionCommit): Promise<AgentRunHandle> {
-    if (this.hostStopping) throw new Error('The core is shutting down; Agent runs are closed.');
-    if (this.status === 'auth-required') throw new PiDesktopError(this.stateError ?? authRequiredError());
-    const project = this.project;
-    if (!project?.trusted || project.path !== target.projectPath) throw new Error('Agent runs need the approved trusted project.');
-    assertAdmission();
-    await commitPermission((validate) => this.sessionPermissions.set(project.path, target.sessionId, target.permission, (current) => {
-      if (this.hostStopping || this.project !== project || !project.trusted) throw this.replacementSuperseded();
-      assertAdmission();
-      validate(current);
-    }));
-    if (this.project !== project) throw this.replacementSuperseded();
-    const slot = await this.createAdditionalSlot(target.sessionPath, target.sessionId);
-    const sessionId = slot.runtime.session.sessionId;
-    const settled = new Promise<AgentRunOutcome>((resolve) => { slot.agentRunSettled = resolve; });
-    try {
-      const preset = getAgentSessionPreset(slot.runtime.session);
-      if (!preset?.runId) throw new Error('The run session is not a saved Agent run.');
-      const authorization = target.googleWorkflow;
-      if (authorization) {
-        if (!this.isGoogleWorkflowCurrent(slot, authorization)) throw new Error('The delegated Google workflow is no longer authorized.');
-        slot.googleRunWorkflow = authorization;
-        this.applyGoalAgentPolicy(slot, slot.runtime.session, null);
-      }
-      if (target.mode === 'goal') {
-        assertAdmission();
-        const epoch = slot.googleGoalEpoch;
-        await this.goalMax.create({ objective: target.request, verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: target.timeLimitMs }, sessionId,
-          authorization ? (goal) => this.startAuthorizedGoal(goal, authorization, epoch, assertAdmission) : undefined);
-      } else if (!(await this.promptSlot(slot, { text: target.request, behavior: 'prompt' }, true, false, undefined, { assertAdmission, pinned: true, ...(authorization ? { googleWorkflow: authorization } : {}) })).accepted) {
-        throw new Error('Pi rejected the Agent run before it started.');
-      }
-    } catch (error) {
-      slot.agentRunSettled = null;
-      await this.disposeSlot(slot, true).catch(() => undefined);
-      throw error;
-    }
-    this.setSessionAttention(slot, 'running');
-    this.mergeLiveSessionSummaries();
-    this.emitState();
-    return {
-      sessionId,
-      settled,
-      abort: async () => {
-        this.revokeGoogleWriteAuthorization(slot);
-        if (this.project && this.goalMax.get(this.project.path, sessionId)) await this.goalMax.control({ action: 'cancel', reason: 'The Agent run was stopped.' }, sessionId).catch(() => undefined);
-        await this.abortGoalSession(sessionId);
-        const live = this.findLiveSlot(sessionId);
-        if (live) this.settleAgentRun(live);
-      },
-    };
-  }
-
-  async deliverAgentMessage(sessionPath: string, sessionId: string, message: AgentMessage, googleWorkflow?: GoogleWorkflowAuthorization): Promise<void> {
-    if (this.coldSession?.snapshot.summary.id === sessionId) await this.materializeColdSession();
-    const slot = this.findLiveSlot(sessionId) ?? await this.createAdditionalSlot(sessionPath, sessionId);
-    if (message.customType === 'fate-agent-run-result' && googleWorkflow && slot.googleGoalWorkflow?.authorization === googleWorkflow) {
-      this.googleGoalReports.set(message.details, googleWorkflow);
-    }
-    await this.sendChildGeneratedMessage(slot, slot.runtime.session, { customType: message.customType, content: [{ type: 'text', text: message.text }], display: message.customType !== 'fate-agent-run-result', details: message.details }, 'followUp', true);
-    if (slot.disposed) return;
-    slot.modifiedAt = new Date().toISOString();
-    this.setSessionAttention(slot, 'running');
-    this.mergeLiveSessionSummaries();
-    this.emitState();
-  }
-
-  async stopAgentSession(sessionId: string): Promise<void> {
-    const slot = this.findLiveSlot(sessionId);
-    if (!slot || slot.disposed) return;
-    const selected = this.selectedSlot === slot;
-    await this.disposeSlot(slot, true);
-    if (selected) await this.switchSession(sessionId);
-  }
-
-  revokeAgentGoogle(agentId: string): void {
-    for (const slot of this.liveSlots) {
-      if (getAgentSessionPreset(slot.runtime.session)?.agentId === agentId) this.revokeGoogleWriteAuthorization(slot);
-    }
-  }
-
-  private readonly googleScopeIdentity = randomUUID();
-
-  private currentGoogleWriteScope(): string | null {
-    if (!this.googleAccount || !this.project?.trusted || !this.selectedSessionId || this.hostStopping
-      || this.permissionHost.mode === 'network' || this.paths?.profileKind === 'server') return null;
-    const foreground = this.googleForegroundRevision();
-    return foreground === null ? null : `${this.googleScopeIdentity}:${this.initialization}:${this.coldSelectionGeneration}:${this.selectedSlot?.sessionGeneration ?? 'cold'}:${foreground}`;
-  }
-
-  private assertGoogleWriteScope(input: GoogleWriteControlInput): void {
-    if (this.currentGoogleWriteScope() !== input.scope || this.project?.path !== input.projectPath || this.selectedSessionId !== input.sessionId) {
-      throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The desktop chat changed. No Google authorization was changed. Reopen the intended chat and retry.', retryable: true });
-    }
-  }
-
-  controlGoogleWrites(input: GoogleWriteControlInput): GoogleWriteControlResult {
-    this.assertGoogleWriteScope(input);
-    if (input.action === 'allow-workflow') throw new Error('Google workflow authorization requires desktop confirmation.');
-    const slot = this.selectedSlot;
-    if (input.action === 'revoke' && slot) this.revokeGoogleWriteAuthorization(slot);
-    return this.googleWriteStatus(slot);
-  }
-
-  private googleWriteStatus(slot: RuntimeSlot | null): GoogleWriteControlResult {
-    const grant = slot?.googleWriteAuthorization;
-    const workflow = slot?.googleWorkflow?.authorization ?? slot?.googleRunWorkflow;
-    return { account: grant && !grant.accountGrant.aborted ? grant.accountLabel : null,
-      ...(slot && workflow && this.isGoogleWorkflowCurrent(slot, workflow) ? { workflow: { account: workflow.accountLabel, expiresAt: workflow.expiresAt } } : {}) };
-  }
-
-  async allowGoogleWorkflow(input: GoogleWriteControlInput, confirm: (agent: string, account: string) => Promise<GoogleWorkflowDuration | null>, assertWindow: () => void): Promise<GoogleWriteControlResult> {
-    assertWindow();
-    this.assertGoogleWriteScope(input);
-    const selection = this.coldSelectionGeneration;
-    const foreground = this.googleForegroundRevision();
-    const project = this.project;
-    const account = this.googleAccount;
-    await this.materializeColdSession();
-    const slot = this.selectedSlot;
-    const session = slot?.runtime.session;
-    const preset = session && getAgentSessionPreset(session);
-    const revision = slot?.googleAuthorizationRevision;
-    if (!slot || !session || !preset?.google || preset.runId || !account) throw new Error('Open a local Google-enabled Agent chat to authorize workflows.');
-    this.googleToolSlot(input.sessionId);
-    const assertBinding = () => {
-      assertWindow();
-      const policy = this.googlePolicy(preset.agentId);
-      if (this.project !== project || this.googleAccount !== account || this.coldSelectionGeneration !== selection
-        || this.googleForegroundRevision() !== foreground || this.selectedSlot !== slot || this.selectedSessionId !== input.sessionId
-        || slot.runtime.session !== session || slot.googleAuthorizationRevision !== revision) throw new Error('The chat changed. No Google authorization was granted.');
-      if (slot.permissionLevel !== 'full-access' || preset.defaults.permission !== 'full-access'
-        || policy && (policy.revision !== preset.revision || policy.permission !== 'full-access')) throw new Error('Google workflows require the current Agent and chat to both have Full access.');
-      this.googleToolSlot(input.sessionId);
-    };
-    assertBinding();
-    if (this.foregroundGoogleWorkflow(slot)) return this.googleWriteStatus(slot);
-    const accountGrant = account.writeAuthorization();
-    const [accountLabel] = await Promise.all([account.verifiedAccount(accountGrant), account.assertScope(GMAIL_SEND), account.assertScope(CALENDAR_WRITE)]);
-    if (!accountLabel) throw new Error('Connect a verified Google account with Gmail and Calendar write access first.');
-    assertBinding();
-    accountGrant.throwIfAborted();
-    const duration = await confirm(preset.name, accountLabel);
-    if (duration === null) return this.googleWriteStatus(slot);
-    assertBinding();
-    accountGrant.throwIfAborted();
-    const controller = new AbortController();
-    const signals = [controller.signal, accountGrant];
-    const deadline = duration === 'no-timeout' ? null : { wall: Date.now() + GOOGLE_WORKFLOW_MS, monotonic: performance.now() + GOOGLE_WORKFLOW_MS };
-    if (deadline) signals.push(AbortSignal.timeout(GOOGLE_WORKFLOW_MS));
-    const signal = AbortSignal.any(signals);
-    const authorization: GoogleWorkflowAuthorization = {
-      account, accountGrant, accountLabel, agentId: preset.agentId, agentRevision: preset.revision, expiresAt: deadline?.wall ?? null, signal,
-      isCurrent: () => !signal.aborted && (!deadline || Date.now() < deadline.wall && performance.now() < deadline.monotonic)
-        && this.project === project && slot.runtime.session === session
-        && slot.googleWorkflow?.authorization === authorization && this.isGoogleWorkflowActor(slot, authorization),
-    };
-    slot.googleWorkflow?.controller.abort();
-    slot.googleWorkflow = { authorization, controller };
-    slot.googleAuthorizationRevision = (revision ?? 0) + 1;
-    return this.googleWriteStatus(slot);
-  }
-
-  async refreshAgentSession(sessionId: string): Promise<void> {
-    const cold = this.coldSession;
-    if (cold?.snapshot.summary.id === sessionId && this.project) {
-      const permissionLevel = await this.permissionForColdSession(this.project.path, sessionId);
-      if (this.coldSession === cold) {
-        const preset = readAgentSessionPreset({ getEntries: () => cold.snapshot.entries });
-        cold.permissionLevel = preset ? presetPermission(preset, permissionLevel) : permissionLevel;
-        this.emitState();
-      }
-      return;
-    }
-    const slot = this.findLiveSlot(sessionId);
-    if (!slot) return;
-    if (slot.activeRunId !== null || this.sessionHasActiveWork(slot.runtime.session) || this.hasOwnedAgentWork(sessionId) || this.goalMax.hasRunnableGoal(sessionId)) return;
-    const selected = this.selectedSlot === slot;
-    await this.disposeSlot(slot, false);
-    if (selected) await this.switchSession(sessionId);
-  }
-
-  setAgentRunStarter(starter: AgentRunStarter | null): void { this.agentRunStarter = starter; }
-  setAgentSessionGate(gate: ((agentId: string) => Promise<void>) | null): void { this.agentSessionGate = gate; }
-  private googleForegroundRevision = (): string | null => null;
-  private googlePolicy = (_agentId: string): AgentGooglePolicy | undefined => undefined;
-
-  setGoogleAccount(account: GoogleAccount | null, foregroundRevision: () => string | null = () => null,
-    policy: (agentId: string) => AgentGooglePolicy | undefined = () => undefined): void {
-    this.googleForegroundRevision = foregroundRevision;
-    this.googlePolicy = policy;
-    if (this.googleAccount === account) return;
-    for (const slot of this.liveSlots) this.revokeGoogleWriteAuthorization(slot);
-    this.googleAccount = account;
-  }
-
-  private settleAgentRun(slot: RuntimeSlot): void {
-    const settle = slot.agentRunSettled;
-    const session = slot.runtime.session;
-    if (!settle || this.sessionHasActiveWork(session) || this.hasOwnedAgentWork(session.sessionId) || this.goalMax.hasRunnableGoal(session.sessionId)) return;
-    slot.agentRunSettled = null;
-    delete slot.googleRunWorkflow;
-    const goal = this.project ? this.goalMax.get(this.project.path, session.sessionId) : null;
-    const outcome = agentRunOutcome(session, slot.runFailed || Boolean(goal && goal.status !== 'completed'));
-    settle(goal?.failure ? { ...outcome, error: goal.failure.message } : outcome);
   }
 
   createMonitorWatchTarget(sessionId: string, workspaceHasQueuedWork: () => boolean): MonitorWatchTarget {
@@ -5138,9 +4609,8 @@ export class PiRuntimeService {
       const children = await persistedChildUsage(snapshot.branch, summary.id, this.paths ? path.join(this.paths.dataRoot, 'agent-teams') : undefined);
       const pendingModel = this.coldPendingModels.get(summary.id) ?? null;
       const pendingThinkingLevel = this.coldPendingThinkingLevels.get(summary.id) ?? null;
-      const savedPermission = await this.permissionForColdSession(projectPath, summary.id, () => selectionGeneration === this.coldSelectionGeneration);
-      const preset = readAgentSessionPreset({ getEntries: () => snapshot.entries });
-      const permissionLevel = preset ? presetPermission(preset, savedPermission) : savedPermission;
+      const permissionLevel = isArchivedAgentSession(snapshot.entries) ? 'read-only'
+        : await this.permissionForColdSession(projectPath, summary.id, () => selectionGeneration === this.coldSelectionGeneration);
       if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath) throw this.replacementSuperseded();
       if (this.sessionWriterTransitions.has(writerKey)) throw this.activeOperationError('opening this saved session');
       const opened = this.findLiveSlot(sessionId);
@@ -5219,6 +4689,7 @@ export class PiRuntimeService {
   private async materializeColdSession(): Promise<void> {
     const expected = this.coldSession;
     if (!expected) return;
+    assertExecutableSession(expected.snapshot.entries);
     this.assertPermissionAdmission(expected);
     const selectionGeneration = this.coldSelectionGeneration;
     await this.runColdSessionOperation(async () => {
@@ -5324,8 +4795,6 @@ export class PiRuntimeService {
       if (slot.guardedMessageRun) throw new PiDesktopError({ code: 'RUN_ACTIVE', message: 'The recipient is handling an agent message. No message was sent; retry after it settles.', retryable: true });
     };
     assertDelivery();
-    await this.prepareSessionMessageRecipient(session);
-    assertDelivery();
     if (session.isStreaming && slot.sessionTurnPhase === 'idle') {
       throw new PiDesktopError({ code: 'RUN_ACTIVE', message: 'The recipient is preparing a turn. No message was sent; retry shortly.', retryable: true });
     }
@@ -5385,16 +4854,6 @@ export class PiRuntimeService {
     if (this.initialization !== generation || slot.projectGeneration !== generation || slot.disposed || slot.runtime.session !== session
       || slot.boundSession !== session || !this.liveSlots.has(slot)) throw this.replacementSuperseded();
     this.assertPermissionAdmission(slot);
-    const preset = getAgentSessionPreset(session);
-    const workspacePolicy = this.agentWorkspacePolicySource();
-    if (preset && (preset.defaults.workspace !== 'shared' || workspacePolicy.strict && workspacePolicy.preferredMode !== 'shared')) {
-      throw new Error('This saved Agent conversation requires a currently permitted shared workspace.');
-    }
-  }
-
-  private async prepareSessionMessageRecipient(session: AgentSession): Promise<void> {
-    const preset = getAgentSessionPreset(session);
-    if (preset && !preset.runId && this.agentSessionGate) await this.agentSessionGate(preset.agentId);
   }
 
   private async sendAuthorizedSessionMessage(source: RuntimeSlot, grant: SessionMessagingGrant, target: SessionSummary, text: string,
@@ -5445,8 +4904,6 @@ export class PiRuntimeService {
       if (slot.activeRunId !== null || slot.queuedMessages.length || slot.heldCompactionMessages.length
         || slot.deferredChildMessages.length || slot.guardedMessageRun) throw new Error('The recipient is busy. No message was sent; retry after it settles.');
     };
-    assertReady();
-    await this.prepareSessionMessageRecipient(session);
     assertReady();
     if (this.sessionHasActiveWork(session) || session.isIdle === false || slot.sessionTurnPhase !== 'idle') {
       throw new Error('The recipient is busy. No message was sent; retry after it settles.');
@@ -5915,7 +5372,6 @@ export class PiRuntimeService {
       firstPromptText: '',
       firstTitleStarted: false,
       disabledModelsForTurn: null,
-      agentRunSettled: null,
       createdAt: now,
       modifiedAt: now,
       disposed: false,
@@ -5951,7 +5407,6 @@ export class PiRuntimeService {
   }
 
   private revokeSlotToolAccess(slot: RuntimeSlot): void {
-    this.revokeGoogleWriteAuthorization(slot);
     for (const session of [slot.boundSession, slot.runtime.session]) {
       if (!session) continue;
       const access = toolAccessBySession.get(session);
@@ -6088,7 +5543,7 @@ export class PiRuntimeService {
     let permission: PermissionLevel;
     try {
       if (this.freshSessions.delete(session)) await this.pinFreshSessionPermission(session, ownsSession);
-      permission = agentSessionPermission(session, await this.permissionForSession(session, ownsSession));
+      permission = await this.permissionForSession(session, ownsSession);
     } catch (error) {
       if (!ownsSession()) return;
       slot.permissionError = normalizeError(error);
@@ -6131,7 +5586,7 @@ export class PiRuntimeService {
       mode: 'rpc',
       commandContextActions: {
         waitForIdle: () => ownsSession() ? session.waitForIdle() : Promise.resolve(),
-        newSession: async (options) => replaceFromExtension('New session', async () => getAgentSessionPreset(session) || options?.parentSession || options?.setup
+        newSession: async (options) => replaceFromExtension('New session', async () => options?.parentSession || options?.setup
           ? runtime.newSession(options) : this.newFreshRuntimeSession(runtime, options)),
         fork: async (entryId, options) => replaceFromExtension('Session fork', async () => this.forkWithHyp3rc0d3(runtime, entryId, options)),
         navigateTree: async (targetId, options) => replaceFromExtension('Branch navigation', () => session.navigateTree(targetId, options)),
@@ -6164,10 +5619,10 @@ export class PiRuntimeService {
       this.coldPendingThinkingLevels.delete(session.sessionId);
     }
     slot.permissionLevel = permission;
-    session.setActiveToolsByName(filterAgentSessionTools(session, activeToolsForPermission(
+    session.setActiveToolsByName(activeToolsForPermission(
       session.getActiveToolNames().filter((name) => !GOALMAX_TOOL_NAME_SET.has(name)),
       slot.permissionLevel,
-    )));
+    ));
     const recoveredMessages = await this.queuePersistence.load(this.project!.path, session.sessionId);
     if (!ownsSession()) return;
     this.assertPermissionPublication();
@@ -6414,7 +5869,6 @@ export class PiRuntimeService {
   ): Promise<void> {
     if (slot.disposed || slot.runtime.session !== session) return Promise.resolve();
     this.assertPermissionAdmission(slot);
-    if (!this.isGoogleGoalReport(slot, message.details)) this.invalidateGoogleGoalWorkflow(slot);
     if (slot.sessionTurnPhase === 'ending') {
       // Pi's loop has emitted agent_end but AgentSession still reports streaming
       // until agent_settled. Queueing a steer/follow-up in this window makes the
@@ -6549,47 +6003,6 @@ export class PiRuntimeService {
         }
       }
     }
-    const goalReport = event.type === 'message_start' && event.message.role === 'custom' && event.message.details && typeof event.message.details === 'object'
-      ? this.googleGoalReports.get(event.message.details) : undefined;
-    const ownGoalReport = goalReport && goalReport === slot.googleGoalWorkflow?.authorization && goalReport.isCurrent();
-    if (event.type === 'agent_end' || event.type === 'agent_settled') delete slot.googleUnapprovedBackgroundTurn;
-    else if (event.type === 'message_start' && event.message.role === 'custom' &&
-      (goalReport || ['fate-agent-routine', 'fate-agent-watch', 'fate-agent-run-result', 'fate-goalmax-continuation'].includes(event.message.customType))) {
-      slot.googleUnapprovedBackgroundTurn = true;
-    }
-    const workflowTurn = slot.googleWorkflowTurn;
-    if (workflowTurn) {
-      if (event.type === 'agent_end' || event.type === 'agent_settled') delete slot.googleWorkflowTurn;
-      else if (event.type === 'message_start' && (event.message.role === 'user' || event.message.role === 'custom')) {
-        const message = event.message;
-        const content = message.content;
-        const text = typeof content === 'string' ? content : content[0]?.type === 'text' ? content[0].text : undefined;
-        const details = message.role === 'custom' && message.details && typeof message.details === 'object' ? message.details as Record<string, unknown> : undefined;
-        if (!workflowTurn.invalidated && !workflowTurn.bound && text === workflowTurn.text && (message.role === 'user' && !workflowTurn.continuationId
-          || message.role === 'custom' && message.customType === 'fate-goalmax-continuation' && workflowTurn.continuationId
-            && details?.googleWorkflowDispatch === workflowTurn.continuationId)) workflowTurn.bound = true;
-        else if (!(ownGoalReport && workflowTurn.authorization === slot.googleGoalWorkflow?.authorization)
-          && !(message.role === 'custom' && message.customType === 'fate-goalmax-capsule' && workflowTurn.goalId && details?.goalId === workflowTurn.goalId)) {
-          workflowTurn.invalidated = true;
-          this.invalidateGoogleGoalWorkflow(slot);
-        }
-      }
-    } else if (!ownGoalReport && event.type === 'message_start' && (event.message.role === 'user' || event.message.role === 'custom')) {
-      this.invalidateGoogleGoalWorkflow(slot);
-    }
-    const googleTurn = slot.googleInteractiveTurn;
-    if (googleTurn) {
-      if (event.type === 'agent_end' || event.type === 'agent_settled'
-        || event.type === 'message_start' && event.message.role === 'custom') delete slot.googleInteractiveTurn;
-      else if (event.type === 'message_start' && event.message.role === 'user') {
-        const content = event.message.content;
-        const text = typeof content === 'string' ? content : content[0]?.type === 'text' ? content[0].text : undefined;
-        if (!googleTurn.bound && text === googleTurn.promptText) {
-          googleTurn.bound = true;
-          delete slot.googleUnapprovedBackgroundTurn;
-        } else delete slot.googleInteractiveTurn;
-      }
-    }
     if (event.type === 'message_start' && event.message.role === 'custom') {
       const admitted = this.pendingDirectIntent(slot, event.message);
       if (admitted) { slot.pendingDirectIntentIds.delete(admitted); this.recordFreshExecutionIntent(session.sessionId); }
@@ -6715,7 +6128,6 @@ export class PiRuntimeService {
         this.mergeLiveSessionSummaries();
         this.emitState();
       } else if (selected) {
-        this.settleAgentRun(slot);
         this.onSessionSettled?.(session.sessionId);
         this.mergeLiveSessionSummaries();
         this.emitState();
@@ -6758,7 +6170,6 @@ export class PiRuntimeService {
   }
 
   private settleInactiveSlot(slot: RuntimeSlot): void {
-    this.settleAgentRun(slot);
     if (slot.disposed || this.selectedSlot === slot || this.sessionHasActiveWork(slot.runtime.session) || this.hasOwnedAgentWork(slot.runtime.session.sessionId) || this.goalMax.hasRunnableGoal(slot.runtime.session.sessionId)) return;
     const initialization = this.initialization;
     const sessionId = slot.runtime.session.sessionId;
@@ -6966,11 +6377,9 @@ export class PiRuntimeService {
       { name: 'reload', description: 'Reload skills, templates, and extensions', source: 'builtin' },
       { name: 'goalmax', description: 'Start or manage a persistent goal · /goalmax <objective>, pause, resume, clear', source: 'builtin' },
     ];
-    const desktopGoogle = this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server';
-    if (desktopGoogle) builtinCommands.push({ name: 'google-writes', description: 'Check standing Google authorization · /google-writes revoke to turn it off', source: 'builtin' });
     const session = runtime?.session;
     if (!session) return builtinCommands;
-    const availableName = (name: string) => name !== 'goalmax' && name !== 'reload' && !(desktopGoogle && name === 'google-writes');
+    const availableName = (name: string) => name !== 'goalmax' && name !== 'reload';
     const extensionCommands = session.extensionRunner?.getRegisteredCommands?.().filter((command) => availableName(command.invocationName.toLocaleLowerCase())).map((command) => ({
       name: command.invocationName.slice(0, 500),
       description: (command.description ?? '').slice(0, 2_000),
@@ -7210,7 +6619,7 @@ export class PiRuntimeService {
     const modelRuntime = this.modelRuntime;
     const generation = this.initialization;
     for (const slot of [...this.liveSlots]) {
-      if (slot !== this.selectedSlot && !slot.agentRunSettled && !this.homePrompts.has(slot)
+      if (slot !== this.selectedSlot && !this.homePrompts.has(slot)
         && !this.sessionWriterTransitions.has(this.sessionClaimKey(slot.projectPath, slot.runtime.session.sessionId))
         && !this.sessionHasActiveWork(slot.runtime.session) && !this.hasOwnedAgentWork(slot.runtime.session.sessionId) && !this.goalMax.hasRunnableGoal(slot.runtime.session.sessionId)) {
         await this.disposeSlot(slot, false);
@@ -7343,15 +6752,12 @@ export class PiRuntimeService {
     const currentTools = session.getActiveToolNames();
     // GoalMax tools ride the same activation gate as orchestration tools: they
     // are exposed to the model only while an initiated goal is still open.
-    const run = getAgentSessionPreset(session)?.runId;
-    const ordinaryTools = currentTools.filter((name) => !ALL_ORCHESTRATION_TOOLS.has(name) && !GOALMAX_TOOL_NAME_SET.has(name)
-      && (!run || !GOOGLE_TOOL_NAMES.has(name)));
-    if (run && slot.googleRunWorkflow && this.isGoogleWorkflowCurrent(slot, slot.googleRunWorkflow)) ordinaryTools.push(...GOOGLE_TOOL_NAMES);
+    const ordinaryTools = currentTools.filter((name) => !ALL_ORCHESTRATION_TOOLS.has(name) && !GOALMAX_TOOL_NAME_SET.has(name));
     const orchestrationTools = strategy === 'off' ? []
       : goalOpen ? this.goalOrchestrationTools(session.sessionId)
         : currentTools.filter((name) => ALL_ORCHESTRATION_TOOLS.has(name));
     const goalTools = goalOpen ? [...GOALMAX_TOOL_NAME_SET] : [];
-    const nextTools = filterAgentSessionTools(session, activeToolsForPermission([...ordinaryTools, ...orchestrationTools, ...goalTools], slot.permissionLevel));
+    const nextTools = activeToolsForPermission([...ordinaryTools, ...orchestrationTools, ...goalTools], slot.permissionLevel);
     if (nextTools.length !== currentTools.length || nextTools.some((name, index) => name !== currentTools[index])) session.setActiveToolsByName(nextTools);
     if (strategy === 'off' || strategy === 'read-only') {
       this.agentTeams.capDelegationPermission(session.sessionId, 'read-only');
@@ -7487,22 +6893,6 @@ export class PiRuntimeService {
     return (await this.promptSlot(slot, { text: objective, behavior: 'prompt' }, true, false, undefined, { pinned: true })).accepted;
   }
 
-  private async startAuthorizedGoal(goal: GoalMaxState, authorization: GoogleWorkflowAuthorization, epoch: number | undefined, assertAdmission?: () => void): Promise<boolean> {
-    const slot = this.findLiveSlot(goal.sessionId);
-    if (!slot || slot.projectPath !== goal.projectPath || slot.runtime.session.isStreaming) return false;
-    assertAdmission?.();
-    if (slot.googleGoalEpoch !== epoch || !this.isGoogleWorkflowCurrent(slot, authorization)) throw new Error('The GoalMax Google workflow is no longer authorized.');
-    const lineage = this.bindGoogleGoalWorkflow(slot, goal.id, authorization);
-    const assertCurrent = () => {
-      assertAdmission?.();
-      if (!this.isGoogleWorkflowCurrent(slot, lineage)) throw new Error('The GoalMax Google workflow is no longer authorized.');
-    };
-    assertCurrent();
-    return (await this.promptSlot(slot, { text: goal.objective, behavior: 'prompt' }, true, false, undefined, {
-      pinned: true, assertAdmission: assertCurrent, googleWorkflow: lineage, googleGoalId: goal.id,
-    })).accepted;
-  }
-
   private async continueGoalTurn(sessionId: string, capsule: string, goalId: string, revision: number): Promise<void> {
     if (!this.allowsRecoveredContinuation(sessionId)) throw new Error('Reviewed recovery requires explicit new intent before GoalMax continuation.');
     if (this.hostStopping) throw new Error('The core is shutting down; goal continuation is closed.');
@@ -7523,19 +6913,12 @@ export class PiRuntimeService {
       throw new Error('The goal continuation lost its idle runtime lease.');
     }
     if (!this.allowsRecoveredContinuation(sessionId)) throw new Error('Reviewed recovery requires explicit new intent before GoalMax continuation.');
-    const authorization = slot.googleGoalWorkflow?.id === goalId ? slot.googleGoalWorkflow.authorization : undefined;
-    const dispatch = authorization ? { authorization, text: capsule, goalId, continuationId: randomUUID(), bound: false } : undefined;
-    if (dispatch) slot.googleWorkflowTurn = dispatch;
-    try {
-      await session.sendCustomMessage({
-        customType: 'fate-goalmax-continuation',
-        content: [{ type: 'text', text: capsule }],
-        display: false,
-        details: { goalId, revision, ...(dispatch ? { googleWorkflowDispatch: dispatch.continuationId } : {}) },
-      }, { triggerTurn: true });
-    } finally {
-      if (slot.googleWorkflowTurn === dispatch) delete slot.googleWorkflowTurn;
-    }
+    await session.sendCustomMessage({
+      customType: 'fate-goalmax-continuation',
+      content: [{ type: 'text', text: capsule }],
+      display: false,
+      details: { goalId, revision },
+    }, { triggerTurn: true });
   }
 
   private async applyGoalTurnSettings(slot: RuntimeSlot, session: AgentSession): Promise<void> {
@@ -7582,7 +6965,6 @@ export class PiRuntimeService {
   private async abortGoalSession(sessionId: string): Promise<void> {
     const slot = this.findLiveSlot(sessionId);
     if (!slot || slot.disposed) return;
-    this.revokeGoogleWriteAuthorization(slot);
     slot.promptEpoch += 1;
     for (const item of slot.deferredChildMessages) item.triggerWhenIdle = false;
     const session = slot.runtime.session;
@@ -7711,11 +7093,6 @@ export class PiRuntimeService {
         if (this.selectedSlot === slot) this.emitError(slot.stateError);
       }
     }
-    if (event.type === 'goalmax.cleared' || event.type === 'goalmax.snapshot' && (event.goal.status === 'completed' || event.goal.status === 'cancelled')) {
-      this.invalidateGoogleGoalWorkflow(slot);
-      delete slot.googleGoalWorkflow;
-    }
-    if (event.type === 'goalmax.snapshot' && !this.goalMax.hasRunnableGoal(event.sessionId)) this.settleAgentRun(slot);
     if (this.selectedSlot === slot) return;
     if (event.type === 'goalmax.snapshot') {
       const status = event.goal.status;
@@ -7733,211 +7110,12 @@ export class PiRuntimeService {
     return Boolean(this.project?.trusted && slot && !slot.sessionInvalidated && slot.runtime.session.sessionId === sessionId);
   }
 
-  private allowsAgentGoogle(preset: SavedAgentSession): boolean {
-    const policy = this.googlePolicy(preset.agentId);
-    return !policy || policy.revision < preset.revision || policy.enabled && policy.google === true;
-  }
-
-  private googleToolSlot(sessionId: string): RuntimeSlot {
-    const slot = this.findLiveSlot(sessionId);
-    const session = slot?.runtime.session;
-    const preset = session ? getAgentSessionPreset(session) : undefined;
-    if (!slot || slot.sessionInvalidated || slot.boundSession !== session || !this.project?.trusted
-      || slot.projectPath !== this.project.path || slot.projectGeneration !== this.initialization || !preset?.google || !this.allowsAgentGoogle(preset)) {
-      throw new Error('Google tools work only in a live, trusted Agent chat with Google turned on.');
-    }
-    const workflow = slot.googleRunWorkflow;
-    if (preset.runId && (!workflow || !this.isGoogleWorkflowCurrent(slot, workflow) || !this.isBoundGoogleWorkflowTurn(slot, workflow))) {
-      throw new Error('Google tools are unavailable outside an authorized project Agent run.');
-    }
-    this.assertPermissionAdmission(slot);
-    return slot;
-  }
-
-  private isGoogleWorkflowActor(slot: RuntimeSlot, authorization: GoogleWorkflowAuthorization): boolean {
-    const session = slot.runtime.session;
-    const preset = getAgentSessionPreset(session);
-    const policy = this.googlePolicy(authorization.agentId);
-    if (this.hostStopping || this.googleAccount !== authorization.account || this.permissionHost.mode === 'network' || this.paths?.profileKind === 'server'
-      || slot.disposed || slot.sessionInvalidated || slot.boundSession !== session || slot.projectGeneration !== this.initialization
-      || !this.project?.trusted || slot.projectPath !== this.project.path || slot.permissionLevel !== 'full-access'
-      || preset?.agentId !== authorization.agentId || preset.revision !== authorization.agentRevision || !preset.google
-      || preset.defaults.permission !== 'full-access' || policy && (!policy.enabled || !policy.google || policy.revision !== preset.revision || policy.permission !== 'full-access')) return false;
-    try { this.assertPermissionAdmission(slot); return true; } catch { return false; }
-  }
-
-  private isGoogleWorkflowCurrent(slot: RuntimeSlot, authorization: GoogleWorkflowAuthorization): boolean {
-    return authorization.isCurrent() && this.isGoogleWorkflowActor(slot, authorization);
-  }
-
-  hasForegroundGoogleWorkflow(): boolean { return Boolean(this.foregroundGoogleWorkflow(this.selectedSlot)); }
-
-  private foregroundGoogleWorkflow(slot: RuntimeSlot | null): GoogleWorkflowAuthorization | undefined {
-    const authorization = slot?.googleWorkflow?.authorization;
-    return slot && authorization && this.selectedSlot === slot && this.googleForegroundRevision() !== null && authorization.isCurrent() ? authorization : undefined;
-  }
-
-  private bindGoogleGoalWorkflow(slot: RuntimeSlot, id: string, parent: GoogleWorkflowAuthorization): GoogleWorkflowAuthorization {
-    this.invalidateGoogleGoalWorkflow(slot);
-    const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, parent.signal]);
-    const authorization = { ...parent, signal, isCurrent: () => !signal.aborted && parent.isCurrent() };
-    slot.googleGoalWorkflow = { id, authorization, controller, reports: new Set() };
-    return authorization;
-  }
-
-  private captureGoogleGoalReport(sessionId: string, kind: 'task' | 'workflow'): ((id: string) => void) | undefined {
-    const slot = this.findLiveSlot(sessionId);
-    const lineage = slot?.googleGoalWorkflow;
-    const authorization = lineage?.authorization;
-    if (!slot || !lineage || !authorization || !this.isGoogleWorkflowCurrent(slot, authorization)
-      || !this.isBoundGoogleWorkflowTurn(slot, authorization)) return undefined;
-    return (id) => { if (slot.googleGoalWorkflow === lineage && authorization.isCurrent()) lineage.reports.add(`${kind}:${id}`); };
-  }
-
-  private markGoogleGoalReport(slot: RuntimeSlot, message: SessionCustomMessage, key: string): void {
-    const lineage = slot.googleGoalWorkflow;
-    if (lineage?.reports.has(key) && message.details && typeof message.details === 'object') {
-      this.googleGoalReports.set(message.details, lineage.authorization);
-    }
-  }
-
-  private isGoogleGoalReport(slot: RuntimeSlot, details: unknown): boolean {
-    if (!details || typeof details !== 'object') return false;
-    const authorization = this.googleGoalReports.get(details);
-    return Boolean(authorization && authorization === slot.googleGoalWorkflow?.authorization && authorization.isCurrent());
-  }
-
-  private invalidateGoogleGoalWorkflow(slot: RuntimeSlot): void {
-    slot.googleGoalEpoch = (slot.googleGoalEpoch ?? 0) + 1;
-    slot.googleGoalWorkflow?.controller.abort();
-  }
-
-  private isBoundGoogleWorkflowTurn(slot: RuntimeSlot, authorization: GoogleWorkflowAuthorization): boolean {
-    const turn = slot.googleWorkflowTurn;
-    if (!turn?.bound || turn.invalidated || turn.authorization !== authorization || turn.runId !== undefined && turn.runId !== slot.activeRunId) return false;
-    if (!turn.goalId) return true;
-    const goal = this.project && this.goalMax.get(this.project.path, slot.runtime.session.sessionId);
-    return goal?.id === turn.goalId && (goal.status === 'active' || goal.status === 'normalising');
-  }
-
-  private revokeGoogleWriteAuthorization(slot: RuntimeSlot): boolean {
-    const authorization = slot.googleWriteAuthorization;
-    const workflow = slot.googleWorkflow;
-    const run = slot.googleRunWorkflow;
-    const lifetime = slot.googleWriteLifetime;
-    slot.googleAuthorizationRevision = (slot.googleAuthorizationRevision ?? 0) + 1;
-    delete slot.googleWriteAuthorization;
-    delete slot.googleWorkflow;
-    delete slot.googleRunWorkflow;
-    delete slot.googleWriteLifetime;
-    if (!slot.googleInteractiveTurn?.workflow) delete slot.googleInteractiveTurn;
-    workflow?.controller.abort();
-    this.invalidateGoogleGoalWorkflow(slot);
-    lifetime?.abort();
-    return Boolean(authorization && !authorization.accountGrant.aborted || workflow && !workflow.authorization.accountGrant.aborted || run?.isCurrent());
-  }
-
-  private prepareGoogleWrite(account: GoogleAccount, sessionId: string): GoogleWriteContext {
-    if (this.googleAccount !== account) throw new Error('The Google account configuration changed.');
-    const project = this.project;
-    const slot = this.googleToolSlot(sessionId);
-    const session = slot.runtime.session;
-    const turn = slot.googleInteractiveTurn;
-    const preset = getAgentSessionPreset(session)!;
-    const scoped = slot.googleWorkflowTurn;
-    const workflow = scoped?.authorization ?? turn?.workflow;
-    const lifetime = (slot.googleWriteLifetime ??= new AbortController()).signal;
-    const signal = workflow ? AbortSignal.any([lifetime, workflow.signal]) : lifetime;
-    const isCurrent = () => !signal.aborted && this.project === project && this.googleAccount === account
-      && !slot.disposed && !slot.sessionInvalidated && slot.boundSession === session && slot.runtime.session === session
-      && this.project?.trusted === true && this.allowsAgentGoogle(preset);
-    return {
-      agentId: preset.agentId,
-      signal,
-      approve: (input) => {
-        if (workflow) {
-          const assertCurrent = () => {
-            if (!isCurrent() || input.accountGrant !== workflow.accountGrant || !this.isGoogleWorkflowCurrent(slot, workflow)
-              || (scoped ? slot.googleWorkflowTurn !== scoped || !this.isBoundGoogleWorkflowTurn(slot, workflow)
-                : slot.googleUnapprovedBackgroundTurn || !this.isForegroundGoogleTurn(slot, turn))) {
-              throw new Error('This turn is not covered by active Google workflow authorization. Nothing was sent or changed.');
-            }
-          };
-          assertCurrent();
-          return Promise.resolve({ approved: true, standing: 'workflow', assertCurrent });
-        }
-        if (slot.googleUnapprovedBackgroundTurn || !this.isForegroundGoogleTurn(slot, turn) && slot.googleWorkflow) {
-          throw new Error('Google workflow authorization does not cover this turn. Nothing was sent or changed.');
-        }
-        return this.approveGoogleWrite(account, sessionId, slot, turn, isCurrent, input);
-      },
-    };
-  }
-
-  private isForegroundGoogleTurn(slot: RuntimeSlot, turn: RuntimeSlot['googleInteractiveTurn']): boolean {
-    return this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server' && slot.permissionLevel === 'full-access'
-      && this.selectedSlot === slot && turn?.bound === true && slot.googleInteractiveTurn === turn && slot.activeRunId === turn.runId
-      && this.coldSelectionGeneration === turn.selectionGeneration && this.googleForegroundRevision() === turn.foregroundRevision;
-  }
-
-  private async approveGoogleWrite(account: GoogleAccount, sessionId: string, slot: RuntimeSlot, turn: RuntimeSlot['googleInteractiveTurn'],
-    sessionIsCurrent: () => boolean, input: Parameters<GoogleWriteContext['approve']>[0]): ReturnType<GoogleWriteContext['approve']> {
-    const { question, preview, choices: [accept, decline], signal, accountGrant, onPending } = input;
-    const isCurrent = () => !accountGrant.aborted && sessionIsCurrent();
-    if (signal.aborted || !isCurrent()) return null;
-    const eligible = () => {
-      const preset = getAgentSessionPreset(slot.runtime.session);
-      const policy = preset && this.googlePolicy(preset.agentId);
-      if (policy && policy.revision > preset.revision && policy.permission !== preset.defaults.permission && policy.permission !== 'full-access') return false;
-      return this.isForegroundGoogleTurn(slot, turn);
-    };
-    const assertCurrent = () => {
-      if (!isCurrent()) throw new Error('The Google action is no longer authorized.');
-      this.assertPermissionAdmission(slot);
-    };
-    const standingApproval = () => ({
-      approved: true as const,
-      standing: 'session' as const,
-      assertCurrent: () => {
-        assertCurrent();
-        if (!eligible() || slot.googleWriteAuthorization?.accountGrant !== accountGrant) {
-          throw new Error('Standing Google authorization is no longer active.');
-        }
-      },
-    });
-    if (eligible() && slot.googleWriteAuthorization?.accountGrant === accountGrant) return standingApproval();
-    const label = await account.verifiedAccount(accountGrant).catch(() => null);
-    if (!isCurrent() || signal.aborted) return null;
-    const canOfferStanding = label !== null && eligible();
-    const standingOption = 'Allow Google writes for this live chat';
-    const options = [{ label: accept }, { label: decline }, ...(canOfferStanding ? [{
-      label: standingOption,
-      description: 'Approve this and future Gmail sends and Calendar changes from direct prompts in this chat without review. Revoke with /google-writes revoke.',
-    }] : [])];
-    onPending();
-    const prefix = label ? `Google account: ${label}\n` : '';
-    const pending = this.questionnaires.ask(sessionId, { question: prefix + (question.length + prefix.length > 500 ? `${question.slice(0, 499 - prefix.length)}…` : question), preview, options }, isCurrent, signal);
-    this.onSessionSettled?.(sessionId);
-    const answer = await pending;
-    if (!answer || signal.aborted || !isCurrent()) return null;
-    if (answer.source === 'option' && answer.answer === accept) return { approved: true, assertCurrent };
-    if (answer.source === 'option' && answer.answer === standingOption) {
-      assertCurrent();
-      if (!canOfferStanding || !label || !eligible()) return null;
-      slot.googleWriteAuthorization = { accountGrant, accountLabel: label };
-      return standingApproval();
-    }
-    return { approved: false, note: answer.source === 'custom' ? answer.answer : null };
-  }
-
   private orchestrationTools(modelRuntime: ModelRuntime): ToolDefinition[] {
-    const agents = this.agentTeams.createRootTools(modelRuntime, (sessionId) => this.captureGoogleGoalReport(sessionId, 'task'));
-    const workflow = this.agentWorkflows.createTool(modelRuntime, (sessionId) => this.captureGoogleGoalReport(sessionId, 'workflow'));
+    const agents = this.agentTeams.createRootTools(modelRuntime);
+    const workflow = this.agentWorkflows.createTool(modelRuntime);
     const catalog = this.subagents.createCatalogTool(modelRuntime);
     const browser = this.browserIntegration?.createTools() ?? [];
     const computer = this.computerUse ? [createComputerTool(this.computerUse, (sessionId) => this.findLiveSlot(sessionId)?.permissionLevel ?? null, (sessionId) => this.stopSession(sessionId))] : [];
-    const google = this.googleAccount;
     const taskTools = createTaskTools(this.tasks, (sessionId) => {
       const project = this.project;
       const slot = this.findLiveSlot(sessionId);
@@ -7951,45 +7129,7 @@ export class PiRuntimeService {
           && slot.sessionGeneration === generation && slot.runtime.session === session && session.sessionId === sessionId,
       };
     });
-    const tools = [...agents, workflow, catalog, createMonitorDashboardTool((input, sessionId) => this.getMonitorDashboard(input, sessionId)), this.questionnaires.createTool((sessionId) => this.canAskUser(sessionId)), ...this.createSessionMessagingTools(), ...this.goalMax.createTools(), ...taskTools, ...browser, ...computer, createRunInProjectTool(async (sessionId, input) => {
-      const slot = this.findLiveSlot(sessionId);
-      const preset = slot ? getAgentSessionPreset(slot.runtime.session) : undefined;
-      if (!slot || !preset || preset.runId || !this.agentRunStarter) throw new Error('Only an Agent chat can start project runs.');
-      const model = slot.runtime.session.model;
-      const direct = slot.googleInteractiveTurn;
-      const scoped = slot.googleWorkflowTurn;
-      const workflow = scoped?.authorization ?? (direct?.workflow && direct.workflow === slot.googleWorkflow?.authorization
-        && direct.workflow.isCurrent() && this.isForegroundGoogleTurn(slot, direct) ? direct.workflow : undefined);
-      if (workflow && (!this.isGoogleWorkflowCurrent(slot, workflow) || scoped && !this.isBoundGoogleWorkflowTurn(slot, workflow))) {
-        throw new Error('The delegated Google workflow is no longer authorized.');
-      }
-      const project = this.project;
-      const session = slot.runtime.session;
-      const generation = slot.sessionGeneration;
-      const permission = slot.permissionLevel;
-      const turn = this.chatWatchTurns.get(slot);
-      const approveProjectRun = turn?.phase === 'bound' && turn.current() && turn.approveProjectRun
-        ? async (target: Parameters<NonNullable<LocalChatIntent['approveProjectRun']>>[0]) => {
-          if (!turn.current() || turn.phase !== 'bound') throw new Error('The initiating Agent chat is no longer current. Open the Agent chat on the host and retry.');
-          const validate = await turn.approveProjectRun!(target);
-          return () => {
-            if (!turn.current() || turn.phase !== 'bound') throw new Error('The initiating Agent chat is no longer current. Open the Agent chat on the host and retry.');
-            validate();
-          };
-        } : undefined;
-      return this.agentRunStarter({ agentId: preset.agentId, permission, model: model ? { provider: model.provider, id: model.id } : null,
-        ...(approveProjectRun ? { approveProjectRun } : {}),
-        isCurrent: () => !this.hostStopping && this.project === project && !slot.disposed && !slot.sessionInvalidated
-          && slot.sessionGeneration === generation && slot.runtime.session === session && slot.permissionLevel === permission,
-        ...(workflow ? { googleWorkflow: workflow } : {}) }, input);
-    }), ...(google ? createGoogleTools(google, {
-      agentFor: (sessionId) => {
-        if (this.googleAccount !== google) throw new Error('The Google account configuration changed.');
-        return getAgentSessionPreset(this.googleToolSlot(sessionId).runtime.session)!.agentId;
-      },
-      prepareWrite: (sessionId) => this.prepareGoogleWrite(google, sessionId),
-    }) : [])];
-    tools.push(this.createRememberTool(), createCapabilitiesTool((sessionId) => this.agentCapabilities(sessionId)));
+    const tools = [...agents, workflow, catalog, createMonitorDashboardTool((input, sessionId) => this.getMonitorDashboard(input, sessionId)), this.questionnaires.createTool((sessionId) => this.canAskUser(sessionId)), ...this.createSessionMessagingTools(), ...this.goalMax.createTools(), ...taskTools, ...browser, ...computer, this.createRememberTool()];
     if (this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server') {
       tools.push(createChatWatchTool((sessionId, input, signal) => this.startChatWatch(sessionId, input, signal)));
     }
@@ -8258,7 +7398,7 @@ export class PiRuntimeService {
 
   private async pinFreshSessionPermission(session: AgentSession, isCurrent: () => boolean): Promise<void> {
     const project = this.project;
-    if (!project?.trusted || getAgentSessionPreset(session)) return;
+    if (!project?.trusted) return;
     const requested = this.permissionHost.mode === 'network' ? this.permissionHost.newSessionDefault
       : this.paths?.profileKind !== 'server' ? this.defaultSessionPermissionSource?.() : undefined;
     if (requested === undefined) return;
@@ -8317,7 +7457,7 @@ export class PiRuntimeService {
       session.setThinkingLevel(defaults.thinkingLevel);
     } catch (error) {
       if (slot && !slot.disposed && this.selectedSlot === slot && slot.runtime.session === session) {
-        this.emitSystemMessage(`Saved agent defaults could not be applied: ${error instanceof Error ? error.message : String(error)}`, 'warning');
+        this.emitSystemMessage(`Session defaults could not be applied: ${error instanceof Error ? error.message : String(error)}`, 'warning');
       }
     }
   }
@@ -8435,9 +7575,6 @@ export class PiRuntimeService {
   }
 
   private async releaseRuntimeSlot(slot: RuntimeSlot, abortRunning: boolean): Promise<void> {
-    const settle = slot.agentRunSettled;
-    slot.agentRunSettled = null;
-    settle?.({ ...agentRunOutcome(slot.runtime.session, true), error: 'The run conversation closed before it finished.' });
     const session = slot.runtime.session;
     const sessionId = session.sessionId;
     this.questionnaires.cancel(sessionId);

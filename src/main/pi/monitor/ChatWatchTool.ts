@@ -14,6 +14,9 @@ const parameters = Type.Object({
   expiresInMinutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 1440, description: 'How long the watch may run before it expires, in minutes (1-1440). Defaults to 60.' })),
 }, { additionalProperties: false });
 
+/** Revalidates foreground local desktop intent at the point of watch admission. */
+export type LocalChatIntent = () => boolean;
+
 export type ChatWatchInput = { target: 'current_pr'; expiresInMinutes?: number }
   | { target: 'github_url'; url: string; expiresInMinutes?: number }
   | { target: 'mcp_event'; connector: string; eventId: string; revision: string; expiresInMinutes?: number };

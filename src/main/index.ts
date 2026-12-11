@@ -1,5 +1,5 @@
 import { resolveStatePersistenceBackend } from '../shared/v2FeaturePolicy';
-import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, session, shell, systemPreferences, type IpcMainEvent, type Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, protocol, session, shell, systemPreferences, type IpcMainEvent, type Tray } from 'electron';
 import { getAgentDir } from '@earendil-works/pi-coding-agent';
 import { createFateCore } from '../core/createFateCore';
 import { hostCheckoutOwnership } from '../core/ownership/CheckoutOwnership';
@@ -26,9 +26,6 @@ import { parseLaunchProjectPath, parseForwardedProjectPath, hasNewInstanceFlag, 
 import { acquireInstanceProfile, isMultiInstanceProbe } from './instanceProfile';
 import { AppLogService } from './logging/AppLogService';
 import { CrashTelemetryService } from './logging/CrashTelemetry';
-import { LegacyAutomations } from './automations/LegacyAutomations';
-import { notifyAgentRun } from './agents/AgentNotifications';
-import { GoogleAccount } from './google/GoogleAccount';
 import { MEDIA_SCHEME, MusicService, PublicHttpsProxy } from './music/MusicService';
 import { BrowserRuntimeBridge } from './pi/BrowserRuntimeBridge';
 import { ComputerUseService } from './computer/ComputerUseService';
@@ -165,7 +162,6 @@ app.on('render-process-gone', (_event, _contents, { reason, exitCode }) => {
 app.on('child-process-gone', (_event, { reason, exitCode }) => {
   if (reason !== 'clean-exit') crashTelemetry.recordLocalFault(instanceProfile.slot, 'child-process-gone', { reason, exitCode });
 });
-const legacyAutomations = new LegacyAutomations(logs);
 let browserHost: BrowserHost | null = null;
 const browserBridge = new BrowserRuntimeBridge(
   () => browserHost?.current() ?? null,
@@ -481,11 +477,6 @@ app.whenReady().then(async () => {
     const profile = pendingConnectionProfile; pendingConnectionProfile = null;
     await openLaunchConnection(profile);
   }
-  const google = new GoogleAccount({
-    available: () => safeStorage.isEncryptionAvailable(),
-    encrypt: (text) => safeStorage.encryptString(text),
-    decrypt: (data) => safeStorage.decryptString(data),
-  }, (url) => shell.openExternal(url));
   coreStartup = createFateCore({
     paths: createDesktopFatePaths({ piAgentDir: getAgentDir() }),
     ...(process.env.FATE_STATE_PERSISTENCE === undefined ? {} : { statePersistence: resolveStatePersistenceBackend(process.env.FATE_STATE_PERSISTENCE) }),
@@ -507,10 +498,6 @@ app.whenReady().then(async () => {
         if (!window.isDestroyed() && !window.isFocused()) window.flashFrame(true);
       }
     } },
-    savedAgents: { scheduleRoutines: false, legacy: legacyAutomations,
-      notify: (change, osNotification) => { notifyAgentRun(change, osNotification && !BrowserWindow.getFocusedWindow()); } },
-    google,
-    googleDesktopTargetGeneration: () => connections?.localTargetGeneration ?? null,
   });
   const [started] = await Promise.all([coreStartup, windowState.load()]);
   core = started;
@@ -616,14 +603,13 @@ app.whenReady().then(async () => {
       const { project } = service.getState(false);
       if (project?.path !== (owner?.rootWorkspaceRoot ?? workspaceRoot) || !project.trusted) return null;
       if (owner) return owner.workspaceRoot === workspaceRoot && owner.sessionId === sessionId ? service.createChildMonitorWatchTarget(owner) : null;
-      if (project.agentId) return null;
       return service.createMonitorWatchTarget(sessionId, () => desktopRuntime.hasQueuedWorkspaceWork(workspaceRoot));
     },
     subagentOwners: ({ workspaceRoot, sessionId }) => desktopRuntime.peekWorkspace(workspaceRoot)?.childMonitorWatchOwners(sessionId, workspaceRoot) ?? [],
     selectedTarget: ({ workspaceRoot, sessionId }) => {
       const service = desktopRuntime.getFocused();
       const { project, sessionId: selected } = service.getState(false);
-      if (project?.path !== workspaceRoot || !project.trusted || project.agentId || selected !== sessionId
+      if (project?.path !== workspaceRoot || !project.trusted || selected !== sessionId
         || desktopRuntime.peekWorkspace(workspaceRoot) !== service) return null;
       return service.createMonitorWatchTarget(sessionId, () => desktopRuntime.hasQueuedWorkspaceWork(workspaceRoot));
     },
@@ -645,13 +631,11 @@ app.whenReady().then(async () => {
   desktopRuntime.setChildMonitorTargetInvalidation((owner) => desktopWatches.clearOwner(owner));
   desktopRuntime.setMonitorWorkspacePins((root) => desktopWatches.hasActiveWork(root));
   desktopRuntime.subscribeMonitorTargetInvalidation((root, sessionId) => desktopWatches.clear(root, sessionId));
-  const mainCommands = registerIpc({ runtime, ...(useCoreIpcAdapter ? { core } : { monitorCore: core }), connections, ...(connectionEditor ? { connectionEditor } : {}), projects, files, git, settings, learning: core.learning, ...(core.savedAgents ? { agents: core.savedAgents } : {}), google, terminal, logs, music, computerUse, speech, hotkey, updates, ...(recovery ? { recovery } : {}), browser: browserHost, attestations: core.attestations, checkpoints: new CheckpointRestoreService(core.attestations, core.checkpoints), newWindow: () => windows.createWindow(), rendererPolicy, monitorWatches: desktopWatches });
+  const mainCommands = registerIpc({ runtime, ...(useCoreIpcAdapter ? { core } : { monitorCore: core }), connections, ...(connectionEditor ? { connectionEditor } : {}), projects, files, git, settings, learning: core.learning, terminal, logs, music, computerUse, speech, hotkey, updates, ...(recovery ? { recovery } : {}), browser: browserHost, attestations: core.attestations, checkpoints: new CheckpointRestoreService(core.attestations, core.checkpoints), newWindow: () => windows.createWindow(), rendererPolicy, monitorWatches: desktopWatches });
   // Refresh every models.dev-managed provider's model list once per Fate GUI
   // start. Runs beside startup, never blocking it; offline keeps the cache.
-  // A saved remote target never starts local scheduled work or an automatic provider refresh.
-  // Returning to local is explicit; there is no failure handler that invokes either startup path.
+  // A saved remote target never starts an automatic local provider refresh.
   if (connections.isLocal) {
-    core.savedAgents?.start();
     void runtime.refreshManagedModelsDevProviders().catch((error) => {
       logs.write('warn', 'providers', `models.dev catalog refresh failed: ${error instanceof Error ? error.message : String(error)}`);
     });

@@ -191,15 +191,15 @@ export class AgentWorkflowCoordinator {
     });
   }
 
-  createTool(modelRuntime: ModelRuntime, captureWorkflowAdmission?: (sessionId: string) => ((workflowId: string) => void) | undefined): ToolDefinition {
-    return this.workflowTool(modelRuntime, undefined, captureWorkflowAdmission);
+  createTool(modelRuntime: ModelRuntime): ToolDefinition {
+    return this.workflowTool(modelRuntime);
   }
 
   createChildTool(modelRuntime: ModelRuntime, owner: AgentWorkflowChildOwner, resolveCaller: () => AgentSession | null): ToolDefinition {
     return this.workflowTool(modelRuntime, { owner: { ...owner }, resolveCaller });
   }
 
-  private workflowTool(modelRuntime: ModelRuntime, child?: ChildToolScope, captureWorkflowAdmission?: (sessionId: string) => ((workflowId: string) => void) | undefined): ToolDefinition {
+  private workflowTool(modelRuntime: ModelRuntime, child?: ChildToolScope): ToolDefinition {
     return defineTool<typeof workflowParameters, WorkflowToolDetails>({
       name: 'agent_workflow',
       label: 'Agent workflow',
@@ -239,8 +239,7 @@ export class AgentWorkflowCoordinator {
             notification: !owner && parent.hyp3rc0d3 === true && input.notifyParent === undefined ? 'immediate' as const : request.notification,
           };
           const execution = this.preflight(root, start.nodes, owner);
-          const onWorkflowAdmitted = owner ? undefined : captureWorkflowAdmission?.(root);
-          const workflow = this.workflows.start(root, toolCallId, start, modelRuntime, signal, execution, onWorkflowAdmitted);
+          const workflow = this.workflows.start(root, toolCallId, start, modelRuntime, signal, execution);
           return deliver([this.workflows.getWorkflowSummary(root, workflow.id)]);
         }
         if (input.action === 'list') return deliver(this.workflows.getWorkflowSummaries(root, matchOwner));

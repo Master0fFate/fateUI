@@ -96,7 +96,7 @@ export class MultiProjectRuntimeManager<R> {
     if (previous && !previous.trusted) await this.close(project.path);
     const current = this.projectStates.get(project.path);
     if (current?.trusted) {
-      this.projectStates.set(project.path, { ...project, name: current.name, agentId: project.agentId ?? current.agentId });
+      this.projectStates.set(project.path, { ...project, name: current.name });
     } else {
       this.projectStates.set(project.path, project);
     }

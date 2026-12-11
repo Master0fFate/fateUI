@@ -15,7 +15,7 @@ import type { SessionBranch, SessionSummary } from '../../shared/contracts/ipc';
 import type { SnapshotItem } from '../../shared/protocol/snapshots';
 import { messageText } from './PiEventNormalizer';
 import { agentTeamSchema, TEAM_CHECKPOINT_PRUNED, type AgentTeam } from '../../shared/contracts/multiAgent';
-import { assertSessionFitsInMemory, MAX_LIVE_SESSION_BYTES } from './multi-agent/TeamCheckpoints';
+import { assertSessionFitsInMemory } from './multi-agent/TeamCheckpoints';
 import { OversizedRecordFields, readSessionSnapshot, SessionSnapshotLimitError, type SnapshotRecord } from './SessionSnapshotReader';
 import { sessionProjectMatches } from './SessionProjectIdentity';
 import { HYP3RC0D3_CUSTOM_TYPE, hyp3rc0d3EntryEnabled } from './context/Hyp3rc0d3';
@@ -137,9 +137,6 @@ const MAX_COLD_TEAM_RECORD_BYTES = 8 * 1024 * 1024;
 const MAX_COLD_TEAM_RECORDS = 200_000;
 const MAX_COLD_TEAM_INDEX_BYTES = 16 * 1024 * 1024;
 const MAX_COLD_TEAM_RESULT_BYTES = 16 * 1024 * 1024;
-// Legacy export until HomeOwnership no longer conflates preview with resume.
-// This is NOT a preview limit: destructive rewrites have a separate, lower cap.
-export const MAX_SESSION_SNAPSHOT_BYTES = MAX_LIVE_SESSION_BYTES;
 const MAX_SESSION_BRANCH_REWRITE_BYTES = 32 * 1024 * 1024;
 const MAX_SESSION_DISCOVERY_CONCURRENCY = 8;
 const sessionEntryTypes = new Set(['message', 'thinking_level_change', 'model_change', 'usage', 'compaction', 'branch_summary', 'custom', 'custom_message', 'context_edit', 'label', 'session_info']);

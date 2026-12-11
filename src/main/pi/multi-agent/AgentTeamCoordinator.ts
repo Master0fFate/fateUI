@@ -99,8 +99,8 @@ export class AgentTeamCoordinator {
     this.dataRoot = this.storageRoots[0]!;
   }
 
-  createRootTools(modelRuntime: ModelRuntime, captureTaskAdmission?: (sessionId: string) => ((taskId: string) => void) | undefined): ToolDefinition[] {
-    return createAgentCollaborationTools(this, null, modelRuntime, captureTaskAdmission);
+  createRootTools(modelRuntime: ModelRuntime): ToolDefinition[] {
+    return createAgentCollaborationTools(this, null, modelRuntime);
   }
 
   /** Current task id for a team node, resolved at write time (nodes reuse sessions across tasks). */
@@ -305,7 +305,6 @@ export class AgentTeamCoordinator {
     const task = addTask(runtime, { assigneeNodeId: node.id, requesterNodeId: caller.id, inputEnvelopeId: input.id, deliverFinalAnswer: options.deliverFinalAnswer !== false, summary: taskSummary(request.task), status: 'queued' }, now);
     input.taskId = task.id;
     node.currentTaskId = task.id;
-    options.onTaskAdmitted?.(task.id);
     const receipt = { key: receiptKey, operation: 'spawn' as const, entityId: node.id, createdAt: now };
     runtime.operationReceipts.set(receiptKey, receipt);
     let nodeRuntime: AgentNodeRuntime | undefined;
@@ -584,12 +583,12 @@ export class AgentTeamCoordinator {
     armAt(deadline);
   }
 
-  followUp(callerNodeId: string, target: string, content: string, operationId: string, modelRuntime: ModelRuntime, signal?: AbortSignal, directReply = false, onTaskAdmitted?: (taskId: string) => void) {
+  followUp(callerNodeId: string, target: string, content: string, operationId: string, modelRuntime: ModelRuntime, signal?: AbortSignal, directReply = false) {
     const runtime = this.runtimeForCaller(callerNodeId);
-    return this.serializeMutation(runtime, () => this.followUpInternal(callerNodeId, target, content, operationId, modelRuntime, signal, directReply, onTaskAdmitted));
+    return this.serializeMutation(runtime, () => this.followUpInternal(callerNodeId, target, content, operationId, modelRuntime, signal, directReply));
   }
 
-  private async followUpInternal(callerNodeId: string, target: string, content: string, operationId: string, modelRuntime: ModelRuntime, signal?: AbortSignal, directReply = false, onTaskAdmitted?: (taskId: string) => void) {
+  private async followUpInternal(callerNodeId: string, target: string, content: string, operationId: string, modelRuntime: ModelRuntime, signal?: AbortSignal, directReply = false) {
     const runtime = this.runtimeForCaller(callerNodeId);
     const key = operationKey(callerNodeId, operationId);
     const previous = runtime.operationReceipts.get(key) as AgentTeam['operationReceipts'][number] | undefined;
@@ -609,7 +608,6 @@ export class AgentTeamCoordinator {
     const envelope = addEnvelope(runtime, { kind: 'NEW_TASK', authorNodeId: caller.id, recipientNodeId: node.id, content, triggerTurn: true });
     const task = addTask(runtime, { assigneeNodeId: node.id, requesterNodeId: caller.id, inputEnvelopeId: envelope.id, directReply, summary: taskSummary(content), status: 'queued' });
     envelope.taskId = task.id;
-    onTaskAdmitted?.(task.id);
     runtime.operationReceipts.set(key, { key, operation: 'followup', entityId: task.id, createdAt: Date.now() });
     try {
       this.assertWorkspacePolicy(node);

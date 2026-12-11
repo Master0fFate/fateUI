@@ -1,24 +1,15 @@
 import { createHash } from 'node:crypto';
-import type { AgentRun } from '../../../shared/contracts/agents';
 import type { GoalMaxState } from '../../../shared/contracts/goalmaxxing';
 import type { AgentTeam } from '../../../shared/contracts/multiAgent';
 import type { TaskList } from '../../../shared/contracts/tasks';
 import { monitorDashboardSchema, monitorReadInputSchema, type MonitorDashboard, type MonitorItem, type MonitorReadInput } from '../../../shared/contracts/monitorDashboard';
 
-export interface MonitorRunsSource { runs: AgentRun[]; names: Record<string, string>; checkedAt: number; partial: boolean }
-
 export interface MonitorInputs {
   projectPath: string;
   sessionId: string | null;
-  runs: readonly AgentRun[] | null;
-  runNames?: Readonly<Record<string, string>>;
-  runsCheckedAt?: number | null;
-  runsPartial?: boolean;
   teams: readonly AgentTeam[] | null;
   tasks: TaskList | null;
   goal: GoalMaxState | null;
-  /** A failed read is unknown, distinct from an empty list. */
-  runsAvailable: boolean;
   sessionAvailable: boolean;
   /** False means the task repository has not completed its bind/read. */
   tasksAvailable?: boolean;
@@ -37,16 +28,6 @@ const sortItems = (items: MonitorItem[]) => items.sort((a, b) => rank(a) - rank(
 export function buildMonitorDashboard(raw: MonitorInputs, query: MonitorReadInput = {}): MonitorDashboard {
   const input = monitorReadInputSchema.parse(query);
   const now = raw.now ?? Date.now();
-  const runs: MonitorItem[] = raw.runs?.map((run) => ({
-    id: `run:${run.id}`, source: 'runs',
-    state: run.status === 'failed' || run.status === 'needs-attention' || run.status === 'running' && run.startedAt !== null && now - run.startedAt >= LONG_WITHOUT_UPDATE_MS ? 'attention'
-      : run.status === 'running' || run.status === 'queued' ? 'active' : 'normal',
-    title: short(raw.runNames?.[run.id] ?? `Run ${run.id.slice(0, 24)}`, 200),
-    detail: run.status === 'running' && run.startedAt !== null && now - run.startedAt >= LONG_WITHOUT_UPDATE_MS
-      ? 'Running over 15 minutes; inspect before intervening.' : short(run.error || run.resultSummary || run.status),
-    updatedAt: run.finishedAt ?? run.startedAt ?? run.scheduledFor,
-    ref: { kind: 'run', id: run.id },
-  })) ?? [];
   const teams: MonitorItem[] = (raw.teams ?? []).flatMap((team) => team.nodes.filter((node) => node.depth > 0).map((node): MonitorItem => ({
     id: stableId('team', team.id, node.id), source: 'teams',
     state: node.status === 'failed' || node.status === 'interrupted' || Boolean(node.lastError) || node.status === 'active' && now - node.updatedAt >= LONG_WITHOUT_UPDATE_MS ? 'attention'
@@ -81,29 +62,21 @@ export function buildMonitorDashboard(raw: MonitorInputs, query: MonitorReadInpu
     ref: { kind: 'event', id: event.id, teamId: team.id },
   }))));
   if (raw.runtimeError) activity.push({ id: 'event:runtime-error', source: 'activity', state: 'attention', title: 'Runtime error', detail: short(raw.runtimeError), updatedAt: now, ref: { kind: 'event', id: 'runtime-error' } });
-  // Keep the most recent run outcomes in Activity without loading their saved sessions.
-  for (const run of (raw.runs ?? []).slice(0, 20)) {
-    if (run.status !== 'failed' && run.status !== 'needs-attention' && run.status !== 'succeeded') continue;
-    activity.push({ id: `event:run:${run.id}`, source: 'activity', state: run.status === 'succeeded' ? 'normal' : 'attention',
-      title: `Run ${run.status}`, detail: short(run.error ?? run.resultSummary), updatedAt: run.finishedAt ?? run.startedAt ?? run.scheduledFor,
-      ref: { kind: 'run', id: run.id },
-    });
-  }
-  const sections = { runs: sortItems(runs), teams: sortItems(teams), tasks: sortItems(tasks), activity: sortItems(activity) };
+  // Monitor v1 peers still expect the retired runs fields on the wire.
+  const sections = { runs: [], teams: sortItems(teams), tasks: sortItems(tasks), activity: sortItems(activity) };
   const sources = {
-    runs: raw.runsAvailable ? raw.runsPartial ? 'partial' as const : 'ready' as const : 'unknown' as const,
+    runs: 'ready' as const,
     teams: raw.sessionAvailable && raw.teams ? 'ready' as const : 'unknown' as const,
     tasks: raw.sessionAvailable && raw.tasksAvailable !== false ? 'ready' as const : 'unknown' as const,
     activity: raw.sessionAvailable ? 'ready' as const : 'unknown' as const,
   };
-  // Activity repeats run/team failures; status counts only primary work rows.
-  const work = [...runs, ...teams, ...tasks];
-  const sourceCheckedAt = { runs: raw.runsAvailable ? raw.runsCheckedAt ?? now : null,
+  const work = [...teams, ...tasks];
+  const sourceCheckedAt = { runs: null,
     teams: sources.teams === 'ready' ? now : null, tasks: sources.tasks === 'ready' ? now : null,
     activity: sources.activity === 'ready' ? now : null };
   const counts = { active: work.filter((item) => item.state === 'active').length,
     attention: work.filter((item) => item.state === 'attention').length + activity.filter((item) => item.state === 'attention' && item.ref.kind === 'event').length,
-    runs: runs.length, teams: teams.length, tasks: tasks.length, activity: activity.length };
+    runs: 0, teams: teams.length, tasks: tasks.length, activity: activity.length };
   const overall = counts.attention > 0 ? 'attention'
     : Object.values(sources).some((status) => status !== 'ready') ? 'unknown'
     : counts.active > 0 ? 'active' : 'normal';

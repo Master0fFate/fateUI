@@ -64,7 +64,6 @@ export interface AgentTeamRuntime {
 export interface SpawnAgentOptions {
   allowDelegation?: boolean;
   onInitialTaskOutcome?: (outcome: AgentTaskOutcome) => void;
-  onTaskAdmitted?: (taskId: string) => void;
   bypassGoalPolicy?: boolean;
   /** Persist the result without notifying the requester when false. Defaults to true. */
   deliverFinalAnswer?: boolean;

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildMonitorDashboard } from './MonitorDashboard';
 import { createMonitorDashboardTool, MONITOR_DASHBOARD_TOOL_NAME } from './MonitorDashboardTool';
 
-const base = { projectPath: '/trusted', sessionId: 'root', runs: [], runsAvailable: true,
+const base = { projectPath: '/trusted', sessionId: 'root',
   sessionAvailable: true, teams: [], tasks: null, goal: null, now: 1000 } as const;
 
 describe('read_monitor_dashboard', () => {

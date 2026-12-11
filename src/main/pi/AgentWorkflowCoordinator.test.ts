@@ -554,7 +554,7 @@ describe('AgentWorkflowCoordinator', () => {
       expect(rootSessionId).toBe('parent-1');
       expect(resumed.coordinator.getWorkflowViews(rootSessionId)[0]?.status).toBe('paused');
       return buildMonitorDashboard({ projectPath: '/project', sessionId: rootSessionId,
-        runs: [], runsAvailable: true, sessionAvailable: true, teams: [], tasks: null, goal: null }, query);
+        sessionAvailable: true, teams: [], tasks: null, goal: null }, query);
     });
     const monitor = createMonitorDashboardTool(read);
     const inspect = () => monitor.execute('paused-read', { section: 'overview', limit: 1 }, undefined, undefined,

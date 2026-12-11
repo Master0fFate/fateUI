@@ -355,7 +355,6 @@ export class SubagentWorkflowEngine {
     modelRuntime: ModelRuntime,
     parentSignal?: AbortSignal,
     execution?: SubagentWorkflowExecutionBinding,
-    onWorkflowAdmitted?: (workflowId: string) => void,
   ): SubagentWorkflow {
     const id = deterministicWorkflowId(execution?.ownerNodeId ? `${parentSessionId}\0${execution.teamId}\0${execution.ownerNodeId}` : parentSessionId, parentToolCallId);
     if (this.active.has(this.key(parentSessionId, id))) throw new Error(`Subagent workflow ${id} is already running.`);
@@ -398,7 +397,6 @@ export class SubagentWorkflowEngine {
       updatedAt: now,
     };
     this.store(workflow, execution?.ownerNodeId !== undefined);
-    onWorkflowAdmitted?.(id);
     this.activate(workflow, modelRuntime, parentSignal);
     return cloneWorkflow(workflow);
   }

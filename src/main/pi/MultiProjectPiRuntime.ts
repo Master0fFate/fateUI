@@ -5,11 +5,7 @@ import type { GoalMaxEvent } from '../../shared/contracts/goalmaxxing';
 import type { PermissionLevel, PiEvent, ProjectState, RuntimeState, SessionSummary } from '../../shared/contracts/ipc';
 import type { AgentWorkspacePolicy } from '../../shared/contracts/multiAgent';
 import type { TaskEvent } from '../../shared/contracts/tasks';
-import type { MonitorRunsSource } from './monitor/MonitorDashboard';
 import type { ChatWatchStarter } from './monitor/ChatWatchTool';
-import type { AgentRunStarter } from '../agents/AgentRunTool';
-import type { GoogleAccount } from '../google/GoogleAccount';
-import type { AgentGooglePolicy } from '../agents/AgentsService';
 import type { PiBrowserRuntimeIntegration } from './BrowserRuntimeBridge';
 import type { GoalMaxPersistence } from './goalmaxxing/GoalMaxRepository';
 import { MultiProjectRuntimeManager } from './MultiProjectRuntimeManager';
@@ -129,12 +125,7 @@ export interface MultiProjectPiRuntimeDeps {
   createTaskPersistence?: () => TaskPersistence;
   providerAuthUrlPresenter?: ProviderAuthUrlPort;
   browserIntegration: PiBrowserRuntimeIntegration | null;
-  monitorRuns?: (projectPath: string) => Promise<MonitorRunsSource>;
   computerUse?: ComputerUsePort | null;
-  agentRunStarter?: AgentRunStarter;
-  agentSessionGate?: (agentId: string) => Promise<void>;
-  google?: GoogleAccount;
-  googleDesktopTargetGeneration?: () => number | null;
   defaults: () => Promise<SessionDefaults>;
   getDisabledModels?: () => readonly string[];
   /** Live global policy used by all focused and background Agent Team runtimes. */
@@ -159,7 +150,6 @@ export class MultiProjectPiRuntime {
   /** In-flight startup paths; never mistake one concurrent workspace for another. */
   private readonly pendingOpenPaths = new Set<string>();
   private focusRevision = 0;
-  private readonly googlePolicies = new Map<string, AgentGooglePolicy>();
   private readonly attentionByProject = new Map<string, Map<string, NonNullable<SessionSummary['attention']>>>();
   private readonly origins = new Map<string, { workspaceId: string; workspaceGeneration: number }>();
   /** Independent of the registry's late-created admission queue. Never reset on an A→B→A switch. */
@@ -281,11 +271,6 @@ export class MultiProjectPiRuntime {
   }
 
   /** The service the renderer currently sees (focused, or a disconnected boot service). */
-  publishAgentGooglePolicy(policy: AgentGooglePolicy, revoke: boolean): void {
-    this.googlePolicies.set(policy.id, policy);
-    if (revoke) this.manager.forEach((_path, service) => service.revokeAgentGoogle(policy.id));
-  }
-
   getFocused(): PiRuntimeService {
     return this.manager.getFocused() ?? this.bootService;
   }
@@ -641,15 +626,8 @@ export class MultiProjectPiRuntime {
       });
     });
     if (this.deps.learning) service.setLearningService(this.deps.learning);
-    if (this.deps.monitorRuns) service.setMonitorRunsSource(this.deps.monitorRuns);
     service.setChatWatchStarter(this.chatWatchStarter);
     if (this.deps.computerUse) service.setComputerUse(this.deps.computerUse);
-    if (this.deps.agentRunStarter) service.setAgentRunStarter(this.deps.agentRunStarter);
-    if (this.deps.agentSessionGate) service.setAgentSessionGate(this.deps.agentSessionGate);
-    if (this.deps.google) service.setGoogleAccount(this.deps.google, () => {
-      const targetGeneration = this.deps.googleDesktopTargetGeneration ? this.deps.googleDesktopTargetGeneration() : 0;
-      return this.getFocused() === service && targetGeneration !== null ? `${targetGeneration}:${this.focusRevision}` : null;
-    }, (id) => this.googlePolicies.get(id));
     service.setSessionSettledListener(() => this.deps.notifySessionSettled?.());
     if (this.deps.getDisabledModels) service.setDisabledModelsSource(this.deps.getDisabledModels);
     if (this.deps.getDefaultSessionPermission) service.setDefaultSessionPermissionSource(this.deps.getDefaultSessionPermission);
