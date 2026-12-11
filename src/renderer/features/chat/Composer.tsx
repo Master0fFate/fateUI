@@ -45,6 +45,13 @@ import { ProviderConnectDialog } from '../../components/ProviderConnectDialog';
 import { modelIdentity, visibleModels } from '../../../shared/modelVisibility';
 import { hasStoppableChildWork } from '../../../shared/sessionStop';
 
+const retiredSubagentStopNotice = 'Direct subagent stop commands are no longer supported. Ask the main agent to stop delegated work.';
+
+function isRetiredSubagentStop(text: string): boolean {
+  // Match only the old standalone forms. Regular prompts can still refer to child handles.
+  return /^(?:@stop\s+(?:all|@[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)|@[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\s+stop)$/iu.test(text);
+}
+
 interface Attachment {
   name: string;
   mimeType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'image/bmp';
@@ -511,9 +518,10 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   };
   const send = async () => {
     if (!workspace || !controlling || recoveryBlocked || !draft.trim() || uncertainId || busy || !sameSelection()) return;
-    setBusy(true); setMessage(null);
     const submission = captureSubmission();
     const text = submission.text.trim();
+    if (isRetiredSubagentStop(text)) { setMessage(retiredSubagentStopNotice); return; }
+    setBusy(true); setMessage(null);
     const current = webDrafts.get(scopeKey);
     cacheWebDraft(scopeKey, { text: submission.text, textRevision: submission.textRevision, uncertainId,
       attachments: current?.attachments ?? attachments, projectFiles: current?.projectFiles ?? projectFiles, submission });
@@ -1403,6 +1411,10 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     const text = submittedDraft.trim()
       || (submittedSessionReferences.length > 0 ? 'Review the attached session reference.' : '')
       || (submittedBrowserAnnotationIds.length > 0 ? 'Address the attached browser annotations.' : '');
+    if (isRetiredSubagentStop(text)) {
+      setComposerError(retiredSubagentStopNotice);
+      return;
+    }
     if (/^\/login(?:\s+.*)?$/iu.test(text)) {
       if (optimizingPromptRef.current) await flushPromptOptimizationForSend();
       if (voiceAttempt.current) return;
@@ -1657,14 +1669,18 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     const submittedDraftRevision = draftRevision.current;
     const message = draftRef.current.trim();
     if (!target || !message || liveAgentBusy || !getFateApiOptional()) return;
+    if (isRetiredSubagentStop(message)) {
+      setComposerError(retiredSubagentStopNotice);
+      return;
+    }
     if (images.length || browserAnnotationIds.length || sessionReferences.length) {
-      setComposerError('Direct saved-session messages can only send text. Remove attachments, or clear the message target to send them here.');
+      setComposerError('Saved-session messages are text only. Remove attachments, or clear the saved session target to send them here.');
       return;
     }
     const steerActiveTurn = target.active && liveAgentDelivery === 'steer';
     const maximum = target.active ? 20_000 : 200_000;
     if (new TextEncoder().encode(message).byteLength > maximum) {
-      setComposerError(`Messages to @${target.handle} are limited to ${maximum.toLocaleString()} bytes.`);
+      setComposerError(`Messages to ~${target.handle} are limited to ${maximum.toLocaleString()} bytes.`);
       return;
     }
     setLiveAgentBusy(true);
@@ -1688,9 +1704,9 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         updateDraftForKey(originDraftKey, '');
       }
       if (mounted.current && activeDraftKey.current === originDraftKey) setLiveAgentTarget((current) => current === target ? null : current);
-      showToast({ kind: 'success', title: 'Message delivered', message: `Sent to @${target.handle}${steerActiveTurn ? ' in its active turn.' : '.'}` });
+      showToast({ kind: 'success', title: 'Message delivered', message: `Sent to ~${target.handle}${steerActiveTurn ? ' in its active turn.' : '.'}` });
     } catch (error) {
-      if (mounted.current && activeDraftKey.current === originDraftKey) setComposerError(error instanceof Error ? error.message : 'The live agent message could not be delivered.');
+      if (mounted.current && activeDraftKey.current === originDraftKey) setComposerError(error instanceof Error ? error.message : `Could not send to ~${target.handle}.`);
     } finally {
       if (mounted.current) setLiveAgentBusy(false);
     }
@@ -2847,15 +2863,15 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
           />
         </AppTooltip>
         {liveAgentTarget && (
-          <div className="composer-live-agent-target" role="status" aria-label={`Live message target: @${liveAgentTarget.handle}`}>
+          <div className="composer-live-agent-target" role="status" aria-label={`Saved session target: ~${liveAgentTarget.handle}`}>
             <MessageSquarePlus size={14} aria-hidden="true" />
-            <span><strong>Message @{liveAgentTarget.handle}</strong><small>{liveAgentTarget.displayName} · {liveAgentTarget.active ? 'active session' : 'ready session'}</small></span>
+            <span><strong>To ~{liveAgentTarget.handle}</strong><small title={liveAgentTarget.displayName}>{liveAgentTarget.displayName}{liveAgentTarget.active ? ' · Running' : ''}</small></span>
             {liveAgentTarget.active ? (
               <button type="button" className="composer-live-agent-delivery" aria-label={`Delivery: ${liveAgentDelivery === 'steer' ? 'Steer active turn' : 'Queue after active turn'}`} onClick={() => setLiveAgentDelivery((current) => current === 'steer' ? 'queue' : 'steer')}>
                 {liveAgentDelivery === 'steer' ? 'Steer' : 'Queue'}
               </button>
             ) : null}
-            <button type="button" aria-label={`Clear live message target: @${liveAgentTarget.handle}`} onClick={() => setLiveAgentTarget(null)}><X size={12} /></button>
+            <button type="button" aria-label={`Clear saved session target: ~${liveAgentTarget.handle}`} onClick={() => setLiveAgentTarget(null)}><X size={12} /></button>
           </div>
         )}
         {forkNotice && (
@@ -2891,7 +2907,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         {images.length > 0 && <div className="composer-attachments">{images.map((image, index) => (
           <span key={`${image.name}-${index}`}><button type="button" className="composer-attachment-preview" aria-label={`Expand image: ${image.name}`} onClick={() => setPreviewImage(image)}><img alt="" src={`data:${image.mimeType};base64,${image.data}`} /></button><em>{image.name}</em><button type="button" aria-label={`Remove ${image.name}`} onClick={() => updateImages((current) => current.filter((_item, itemIndex) => itemIndex !== index))}><X size={12} /></button></span>
         ))}</div>}
-        <PromptHeading target={liveAgentTarget ? `@${liveAgentTarget.handle}` : 'Pi'} hint={sendMessageWithModifier ? 'Ctrl/⌘ Enter to send' : 'Enter to send'} />
+        <PromptHeading target={liveAgentTarget ? `~${liveAgentTarget.handle}` : 'Pi'} hint={sendMessageWithModifier ? 'Ctrl/⌘ Enter to send' : 'Enter to send'} />
         <div className="composer-toolbar composer-entry-row">
           <input ref={fileInput} className="visually-hidden" type="file" tabIndex={-1} accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" multiple onChange={attachImages} />
           <Popover.Root open={attachMenuOpen} onOpenChange={(open) => { setAttachMenuOpen(open); if (open) setPermissionMenuOpen(false); }}>
@@ -2949,7 +2965,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             {voiceAction}
             {voiceState !== 'idle' && <span id="voice-send-instructions" role="status" className="visually-hidden">{voiceSendReason}</span>}
             {sendButtonStops && <span id="streaming-send-instructions" className="visually-hidden">Click to {goalCancelable ? 'cancel the persistent goal and stop its work' : 'stop Pi'}.</span>}
-            <AppTooltip content={voiceState !== 'idle' && !sendButtonStops ? voiceSendReason : liveAgentMessageTarget ? `Send directly to @${liveAgentTarget.handle}` : sendButtonStops ? goalCancelable ? 'Click to cancel goal' : 'Click to stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Click queues the follow-up message' : sendMessageWithModifier ? 'Send · Ctrl/⌘ Enter' : 'Send · Enter'}>
+            <AppTooltip content={voiceState !== 'idle' && !sendButtonStops ? voiceSendReason : liveAgentMessageTarget ? `Send to ~${liveAgentTarget.handle}` : sendButtonStops ? goalCancelable ? 'Click to cancel goal' : 'Click to stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Click queues the follow-up message' : sendMessageWithModifier ? 'Send · Ctrl/⌘ Enter' : 'Send · Enter'}>
               <span className="send-tooltip-trigger">{sendAction}</span>
             </AppTooltip>
           </div>

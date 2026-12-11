@@ -250,10 +250,16 @@ describe('shared AppShell browser projection', () => {
     const f = networkFixture(); installWebFateApi(f.api); render(<App />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Claim control' })).toBeEnabled());
     const send = screen.getByRole('button', { name: 'Send prompt' });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Message to selected host session' }), { target: { value: 'Inspect the work' } });
+    const input = screen.getByRole('textbox', { name: 'Message to selected host session' });
+    fireEvent.change(input, { target: { value: '@stop all' } });
     expect(send).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Claim control' }));
     await waitFor(() => expect(send).toBeEnabled());
+    fireEvent.click(send);
+    expect(await screen.findByText(/Direct subagent stop commands are no longer supported/)).toBeVisible();
+    expect(f.api.sendPrompt).not.toHaveBeenCalled();
+    expect(input).toHaveValue('@stop all');
+    fireEvent.change(input, { target: { value: 'Inspect the work' } });
     f.api.sendPrompt.mockRejectedValueOnce(new UnconfirmedCommand(originalRequestId));
     fireEvent.click(send);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Review original request' })).toBeEnabled());

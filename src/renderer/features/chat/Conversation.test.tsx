@@ -1070,25 +1070,51 @@ describe('conversation components', () => {
     expect(screen.getByLabelText('Attached session references')).toHaveTextContent('Authentication review');
   });
 
-  it('sends child handles and former stop syntax to the main conversation as ordinary text', async () => {
+  it('blocks retired child stop commands while keeping ordinary prompts and saved-session messages', async () => {
+    const session = { id: 'saved-1', title: 'Review notes', path: '/sessions/review.jsonl', firstMessage: 'Review', createdAt: '', modifiedAt: '', messageCount: 2, active: false };
+    const runtime = ready({ subagents: [childRun], sessions: [session] });
     const prompt = vi.fn(async () => ({ accepted: true, runId: 'run-1' }));
+    const sendSessionMessage = vi.fn(async () => runtime);
     const controlSubagent = vi.fn();
     const controlAgentTeam = vi.fn();
-    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { prompt, controlSubagent, controlAgentTeam } });
-    useRuntimeStore.getState().hydrateRuntime(ready({ subagents: [childRun] }));
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { prompt, sendSessionMessage, controlSubagent, controlAgentTeam } });
+    useRuntimeStore.getState().hydrateRuntime(runtime);
     const user = userEvent.setup();
     render(<Composer onOpenProject={vi.fn()} />);
     const input = screen.getByLabelText('Message Pi');
 
     await user.type(input, '@auth');
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-    await user.clear(input);
-    await user.type(input, '@stop @auth-reviewer-1');
+    for (const text of ['@stop @auth-reviewer-1', '  @STOP ALL  ', '@auth-reviewer-1 stop']) {
+      fireEvent.change(input, { target: { value: text } });
+      if (text.startsWith(' ')) await user.click(screen.getByRole('button', { name: 'Send message' }));
+      else {
+        await user.click(input);
+        await user.keyboard('{Enter}');
+      }
+      expect(screen.getByText('Direct subagent stop commands are no longer supported. Ask the main agent to stop delegated work.')).toBeVisible();
+      expect(input).toHaveValue(text);
+      expect(prompt).not.toHaveBeenCalled();
+    }
+    fireEvent.change(input, { target: { value: 'Ask @auth-reviewer-1 to finish.' } });
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ text: '@stop @auth-reviewer-1', behavior: 'prompt' })));
+    await waitFor(() => expect(prompt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: 'Ask @auth-reviewer-1 to finish.', behavior: 'prompt' })));
+    expect(input).toHaveValue('');
     expect(controlSubagent).not.toHaveBeenCalled();
     expect(controlAgentTeam).not.toHaveBeenCalled();
-    expect(input).toHaveValue('');
+
+    await user.type(input, '~review');
+    await user.click(within(screen.getByRole('listbox', { name: 'Session mentions' })).getByRole('option'));
+    expect(screen.getByLabelText('Saved session target: ~review-notes')).toHaveTextContent('To ~review-notes');
+    expect(screen.getByRole('button', { name: 'Clear saved session target: ~review-notes' })).toBeVisible();
+    await user.type(input, '@stop all');
+    await user.keyboard('{Enter}');
+    expect(sendSessionMessage).not.toHaveBeenCalled();
+    expect(input).toHaveValue('@stop all');
+    fireEvent.change(input, { target: { value: 'Share the notes.' } });
+    await user.click(screen.getByRole('button', { name: 'Send message to saved session' }));
+    await waitFor(() => expect(sendSessionMessage).toHaveBeenCalledExactlyOnceWith({ sessionId: 'saved-1', text: 'Share the notes.', behavior: 'followUp' }));
+    expect(prompt).toHaveBeenCalledTimes(1);
   });
 
   it('locks rapid submissions and preserves newer draft and attachment edits after delayed acceptance', async () => {
