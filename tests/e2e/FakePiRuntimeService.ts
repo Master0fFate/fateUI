@@ -140,7 +140,7 @@ export class FakePiRuntimeService {
   async getMonitorDashboard(input: MonitorReadInput = {}): Promise<MonitorDashboard> {
     if (!this.project?.trusted) throw new Error('A trusted project is required.');
     return buildMonitorDashboard({ projectPath: this.project.path, sessionId: this.activeSession,
-      runs: [], runsAvailable: true, sessionAvailable: true,
+      sessionAvailable: true,
       teams: this.activeSession === 'e2e-session-1' ? this.agentTeams : [],
       tasks: this.taskList, goal: null }, input);
   }

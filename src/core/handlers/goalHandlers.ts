@@ -10,15 +10,15 @@ import type { WorkspaceHandle } from '../workspaces/WorkspaceHandle';
 import { assertScopedRead } from './agentHandlers';
 
 /** UI controls never complete a goal. The existing coordinator owns evidence and verification. */
-export function createGoalHandlers(runtime: PiRuntimeService, localDesktopIntent?: () => boolean) {
+export function createGoalHandlers(runtime: PiRuntimeService) {
   return {
     async get(input: unknown) {
       emptyInputSchema.parse(input);
       const goal = await runtime.getGoalMax();
       return goal === null ? null : goalMaxStateSchema.parse(goal);
     },
-    async create(input: unknown) { return goalMaxStateSchema.parse(await runtime.createGoalMax(goalMaxCreateInputSchema.parse(input), localDesktopIntent)); },
-    async control(input: unknown) { return goalMaxStateSchema.parse(await runtime.controlGoalMax(goalMaxControlInputSchema.parse(input), localDesktopIntent)); },
+    async create(input: unknown) { return goalMaxStateSchema.parse(await runtime.createGoalMax(goalMaxCreateInputSchema.parse(input))); },
+    async control(input: unknown) { return goalMaxStateSchema.parse(await runtime.controlGoalMax(goalMaxControlInputSchema.parse(input))); },
     async update(input: unknown) { return goalMaxStateSchema.parse(await runtime.updateGoalMax(goalMaxUpdateInputSchema.parse(input))); },
     async clear(input: unknown) { emptyInputSchema.parse(input); return goalMaxClearResultSchema.parse(await runtime.clearGoalMax()); },
     async editSteering(input: unknown) { return goalMaxStateSchema.parse(await runtime.editGoalMaxSteering(goalMaxSteeringEditInputSchema.parse(input))); },
@@ -26,8 +26,8 @@ export function createGoalHandlers(runtime: PiRuntimeService, localDesktopIntent
   };
 }
 
-export function createScopedGoalHandlers(handle: WorkspaceHandle, authorize: () => AdmissionAuthority, localDesktopIntent?: () => boolean) {
-  const handlers = createGoalHandlers(handle.runtime, localDesktopIntent);
+export function createScopedGoalHandlers(handle: WorkspaceHandle, authorize: () => AdmissionAuthority) {
+  const handlers = createGoalHandlers(handle.runtime);
   const mutate = <T>(command: SessionAdmission, perform: () => Promise<T>) => handle.admission.run(command, authorize, () => {
     assertScopedRead(handle, authorize);
     return perform();

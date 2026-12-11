@@ -24,7 +24,7 @@ export function createAgentHandlers(runtime: PiRuntimeService) {
     async controlSubagent(input: unknown) {
       return runtimeStateSchema.parse(await runtime.controlSubagent(subagentControlInputSchema.parse(input)));
     },
-    /** The root ID comes from the trusted adapter or saved agent's origin, never from input. */
+    /** The root ID comes from the trusted adapter, never from input. */
     async monitor(input: unknown, rootSessionId: string) {
       return monitorDashboardSchema.parse(await runtime.getMonitorDashboard(monitorReadInputSchema.parse(input), rootSessionId));
     },
@@ -44,7 +44,6 @@ export function createScopedAgentHandlers(handle: WorkspaceHandle, authorize: ()
   return {
     async monitor(input: unknown) {
       assertScopedRead(handle, authorize);
-      // A scheduled agent may read its own still-live root even when another session is selected.
       const result = await handlers.monitor(input, rootSessionId);
       assertScopedRead(handle, authorize);
       if (result.projectPath !== handle.root || result.sessionId !== rootSessionId) throw new WorkspaceAdmissionError('STALE_SESSION');

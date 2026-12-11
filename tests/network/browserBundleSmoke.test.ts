@@ -131,7 +131,7 @@ describe.skipIf(!process.env.FATE_BROWSER_CHROMIUM_EXECUTABLE)('T39 real Chromiu
       await browserExpect(page.getByRole('region', { name: 'Monitoring dashboard' })).toContainText('Unavailable: teams', { timeout: 10_000 }).catch(async (error: unknown) => {
         throw new Error(`Monitor failed: ${(await page.locator('body').innerText()).slice(0, 1600)}; errors: ${browserErrors.join(' | ')}; api: ${responses.join(' | ')}; commands: ${commandMethods.join(',')}`, { cause: error });
       });
-      await browserExpect(page.getByRole('region', { name: 'Monitoring dashboard' })).toContainText('does not prove there is no active work');
+      await browserExpect(page.getByRole('region', { name: 'Monitoring dashboard' })).toContainText('Some sources are unavailable, so active work may be missing.');
       await page.getByRole('region', { name: 'Monitoring dashboard' }).getByRole('button', { name: /Activity/ }).click();
       await browserExpect(page.getByRole('region', { name: 'Monitoring dashboard' }).locator('.monitor-dashboard-row')).toHaveCount(25);
       await page.getByRole('region', { name: 'Monitoring dashboard' }).getByRole('button', { name: 'Next' }).click();
@@ -169,7 +169,7 @@ describe.skipIf(!process.env.FATE_BROWSER_CHROMIUM_EXECUTABLE)('T39 real Chromiu
       await page.getByRole('button', { name: 'Send prompt' }).click();
       await browserExpect(page.getByRole('button', { name: 'Review original request' })).toBeVisible({ timeout: 15_000 });
       expect(dropped).toMatchObject({ expectedSessionId: selectedSessionId, controlGeneration: expect.any(Number) });
-      expect(admitted).toMatchObject({ ok: true, result: { requestId: dropped!.requestId, kind: 'prompt',
+      await expect.poll(() => admitted, { timeout: 10_000 }).toMatchObject({ ok: true, result: { requestId: dropped!.requestId, kind: 'prompt',
         outcome: 'accepted', sessionId: selectedSessionId, durability: 'journaled' } });
       expect(adapter.invocations.filter((entry) => entry.kind === 'prompt' && entry.input === promptText)).toHaveLength(1);
       await vi.waitFor(async () => expect(await fs.readFile(sentinel, 'utf8')).toBe('after browser prompt\n'));

@@ -282,7 +282,7 @@ test('the Monitor tab reads the same compact dashboard through desktop IPC', asy
     await page.getByRole('button', { name: /Open project/u }).first().click();
     await openInspectorView(page, 'Run', 'Monitor');
     const monitor = page.getByRole('region', { name: 'Monitoring dashboard' });
-    await expect(monitor.getByLabel('Source check times')).toHaveAttribute('title', /^runs .+ · teams /u);
+    await expect(monitor.getByLabel('Source check times')).toHaveAttribute('title', /^teams .+ · tasks .+ · activity /u);
     await monitor.getByRole('button', { name: 'Teams 0' }).click();
     await expect(monitor.getByText('No teams.')).toBeVisible();
     await monitor.getByRole('button', { name: 'Refresh' }).click();

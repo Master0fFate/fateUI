@@ -110,7 +110,10 @@ test('Settings owns workspace policy while Run Agents reviews and retains work',
     await closeWorkspace.press('Escape');
     await expect(trigger).toBeFocused();
     await agents.getByRole('button', { name: 'Workspace for Verifier', exact: true }).hover();
-    await expect(page.getByRole('tooltip', { name: 'Shared workspace' })).toBeVisible();
+    const sharedWorkspaceTooltip = page.getByRole('tooltip', { name: 'Shared workspace' });
+    await expect(sharedWorkspaceTooltip).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sharedWorkspaceTooltip).toBeHidden();
     // A parent agent settles the child; the inspector can then request a review.
     await page.evaluate(async () => {
       const team = (await window.piDesktop.getRuntimeState()).agentTeams![0]!;

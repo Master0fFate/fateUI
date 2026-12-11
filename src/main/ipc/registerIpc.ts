@@ -1440,12 +1440,9 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   handle(ipcChannels.runtimeGoalMaxGet, (event, input) => scoped(event, () => goalHandlers.get(input),
     ({ handle: workspace, authorize }) => createScopedGoalHandlers(workspace, authorize).get(input)));
   const goalMutation = (event: Electron.IpcMainInvokeEvent, input: unknown, action: string,
-    method: 'create' | 'control' | 'update' | 'clear' | 'editSteering' | 'removeSteering') => {
-    const intent = () => (!connections || connections.isLocal) && invocationGuards.get(event)?.() === true;
-    return runRuntimeMutation(action, () => scoped<unknown>(event,
-      () => createGoalHandlers(runtime, intent)[method](input),
-      ({ handle: workspace, authorize, command }) => createScopedGoalHandlers(workspace, authorize, intent)[method](command, input)));
-  };
+    method: 'create' | 'control' | 'update' | 'clear' | 'editSteering' | 'removeSteering') => runRuntimeMutation(action, () => scoped<unknown>(event,
+    () => goalHandlers[method](input),
+    ({ handle: workspace, authorize, command }) => createScopedGoalHandlers(workspace, authorize)[method](command, input)));
   handle(ipcChannels.runtimeGoalMaxCreate, (event, input) => goalMutation(event, input, 'creating a goal', 'create'));
   handle(ipcChannels.runtimeGoalMaxControl, (event, input) => goalMutation(event, input, 'controlling a goal', 'control'));
   handle(ipcChannels.runtimeGoalMaxUpdate, (event, input) => goalMutation(event, input, 'editing a goal', 'update'));

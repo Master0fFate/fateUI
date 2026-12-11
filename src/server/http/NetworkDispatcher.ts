@@ -750,7 +750,7 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
           runtimeEntered = parsed.expectedBranch === undefined;
           const result = await handle.runtime.prompt({ text, behavior: 'prompt' }, false, false, undefined,
             () => { handle.admission.assertCurrent(command, authorize); readScope(context); assertAttachmentCurrent(); runtimeEntered = true; },
-            undefined, undefined, parsed.expectedBranch === undefined ? undefined : () => assertExecutionBranch(handle, parsed.expectedBranch));
+            undefined, parsed.expectedBranch === undefined ? undefined : () => assertExecutionBranch(handle, parsed.expectedBranch));
           return result;
         };
         // The store transaction preserves every ID on preparation/SDK refusal or exception,
