@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { captureEvidence, launchIntelligentUi, openSavedAgent, sendFixture } from './intelligent-ui-navigation';
+import { captureEvidence, launchIntelligentUi, sendFixture } from './intelligent-ui-navigation';
 
 async function expectStreamingIsHidden(page: Page) {
   await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).streaming)).toBe(true);
@@ -64,7 +64,7 @@ async function expectDraftOnly(page: Page, action: () => Promise<void>, text: st
   await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).streaming)).toBe(false);
 }
 
-test('interactive answers work and remain isolated in regular and saved Agent chats', async () => {
+test('interactive answers retain their state within each session', async () => {
   test.setTimeout(120_000);
   const { app, page, cleanup } = await launchIntelligentUi();
   try {
@@ -99,21 +99,6 @@ test('interactive answers work and remain isolated in regular and saved Agent ch
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(900, 700));
     await showRelease(page);
     await captureEvidence(page, 'narrow.png');
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1440, 1100));
-    await openSavedAgent(page);
-    await expect(page.locator('.intelligent-answer')).toHaveCount(0);
-    await sendFixture(page);
-    await expectStreamingIsHidden(page);
-    await showRelease(page);
-    await expect(page.locator('.intelligent-answer').first().getByLabel('Risk', { exact: true })).toHaveValue('All');
-    await captureEvidence(page, 'agents-dark.png');
-    await changeControls(page);
-    await page.getByRole('tab', { name: 'Sessions', exact: true }).click();
-    await page.getByRole('button', { name: /^Second session/ }).click();
-    await expect(page.locator('.intelligent-answer')).toHaveCount(0);
-    await page.getByRole('tab', { name: 'Agents', exact: true }).click();
-    await page.locator('.session-open').filter({ hasText: 'Release reviewer' }).press('Enter');
-    await expectControlsPersist(page);
   } finally {
     await cleanup();
   }

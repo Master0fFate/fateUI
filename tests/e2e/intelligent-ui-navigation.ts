@@ -25,23 +25,6 @@ export async function launchIntelligentUi(appearance: 'dark' | 'light' = 'dark')
   }
 }
 
-export async function openSavedAgent(page: Page) {
-  await page.getByRole('tab', { name: 'Agents', exact: true }).click();
-  await page.getByRole('button', { name: 'New agent', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  const card = settings.locator('#saved-agent-new');
-  await card.getByLabel('Agent name', { exact: true }).fill('Release reviewer');
-  await card.getByLabel('Agent instructions').fill('Review release readiness.');
-  await card.getByRole('combobox', { name: 'Agent permission' }).click();
-  await page.getByRole('option', { name: 'Read-only', exact: true }).click();
-  await card.getByRole('button', { name: 'Save agent', exact: true }).click();
-  await expect(card).toBeHidden();
-  await expect(settings.getByRole('region', { name: 'Agent Release reviewer' })).toBeVisible();
-  await settings.getByRole('button', { name: 'Close settings', exact: true }).click();
-  await page.locator('.session-open').filter({ hasText: 'Release reviewer' }).press('Enter');
-  await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).project?.agentId)).toBeTruthy();
-}
-
 export async function sendFixture(page: Page, invalid = false) {
   await page.getByLabel('Message Pi').fill(invalid ? '__FATE_INTELLIGENT_UI_INVALID__' : '__FATE_INTELLIGENT_UI__');
   await page.getByRole('button', { name: 'Send message' }).click();

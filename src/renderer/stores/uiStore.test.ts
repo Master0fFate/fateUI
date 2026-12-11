@@ -54,6 +54,14 @@ describe('UI store', () => {
     expect(useUiStore.getState().composerDraftRequest).toMatchObject({ text: 'Replace me', mode: 'replace', selectAll: true });
   });
 
+  it.each([['agents', 'sessions', 3], ['automations', 'sessions', 2], ['resources', 'resources', 3]] as const)(
+    'rehydrates the old %s sidebar destination as %s', async (storedTab, expectedTab, version) => {
+      localStorage.setItem('pi-desktop-ui-v1', JSON.stringify({ version, state: { sidebarTab: storedTab, inspectorTab: 'sessions' } }));
+      await useUiStore.persist.rehydrate();
+      expect(useUiStore.getState()).toMatchObject({ sidebarTab: expectedTab, inspectorTab: 'sessions' });
+    },
+  );
+
   it('keeps transient notifications outside persisted pane state', () => {
     useUiStore.getState().showToast({ kind: 'warning', title: 'Microphone changed', message: 'Using the system default.' });
     expect(useUiStore.getState().toast).toMatchObject({ kind: 'warning', title: 'Microphone changed' });

@@ -434,7 +434,7 @@ describe('Sidebar sessions', () => {
     const user = userEvent.setup();
     render(<Sidebar collapsed={false} onToggle={vi.fn()} />);
 
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Sessions', 'Agents', 'Resources']);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Sessions', 'Resources']);
     expect(screen.getByRole('tab', { name: 'Sessions' })).toHaveAttribute('aria-selected', 'true');
 
     await user.click(screen.getByRole('tab', { name: 'Resources' }));

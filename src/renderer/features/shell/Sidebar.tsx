@@ -25,7 +25,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { type DragEvent as ReactDragEvent, type KeyboardEvent, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { type DragEvent as ReactDragEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import { useShallow } from 'zustand/react/shallow';
 import type { RuntimeState, SessionBranch, SessionSummary } from '../../../shared/contracts/ipc';
@@ -35,7 +35,6 @@ import { IconButton } from '../../components/IconButton';
 import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useMinuteNow } from '../../components/useMinuteNow';
-import { DeferredPanel } from '../../components/DeferredPanel';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { SelectControl } from '../../components/SelectControl';
 import { formatRelativeTime } from '../../lib/relativeTime';
@@ -47,8 +46,6 @@ import { homeSeedFromRuntime, useDesktopHomeStore, useDesktopHomeView } from '..
 import { openAgent, openAgentNotice, useAgentInboxReads, useAgentsStore } from '../../stores/agentsStore';
 import { SidebarResources } from '../resources/SidebarResources';
 import { ConversationPaths, conversationPathViews, type ForkAction } from './ConversationPaths';
-
-const SidebarAgents = lazy(() => import('../agents/SidebarAgents').then((module) => ({ default: module.SidebarAgents })));
 
 interface SidebarProps {
   collapsed: boolean;
@@ -156,7 +153,6 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   const openSettings = useUiStore((state) => state.setSettingsOpen);
   const sidebarTab = useUiStore((state) => state.sidebarTab);
   const setSidebarTab = useUiStore((state) => state.setSidebarTab);
-  const noteSidebarTabInteraction = useUiStore((state) => state.noteSidebarTabInteraction);
   const setSidebarCollapsed = useUiStore((state) => state.setSidebarCollapsed);
   const showToast = useUiStore((state) => state.showToast);
   const requestComposerDraft = useUiStore((state) => state.requestComposerDraft);
@@ -1503,12 +1499,10 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
             )}
           </div>
             </Tabs.Content>
-            <Tabs.Content value="agents" className="sidebar-tab-content"><DeferredPanel label="agents" className="empty-sessions"><SidebarAgents /></DeferredPanel></Tabs.Content>
             <Tabs.Content value="resources" className="sidebar-tab-content"><SidebarResources onOpenProject={selectProject} projectSelectionBusy={replacementBusy} /></Tabs.Content>
             <Tabs.List className="sidebar-primary-nav" aria-label="Sidebar destinations">
-              <Tabs.Trigger value="sessions" className="sidebar-primary-trigger" aria-label="Sessions" onPointerDown={noteSidebarTabInteraction}><TabContent label="Sessions" active={sidebarTab === 'sessions'} /></Tabs.Trigger>
-              <Tabs.Trigger value="agents" className="sidebar-primary-trigger" aria-label="Agents" onPointerDown={noteSidebarTabInteraction}><TabContent label="Agents" active={sidebarTab === 'agents'} /></Tabs.Trigger>
-              <Tabs.Trigger value="resources" className="sidebar-primary-trigger" aria-label="Resources" onPointerDown={noteSidebarTabInteraction}><TabContent label="Resources" active={sidebarTab === 'resources'} /></Tabs.Trigger>
+              <Tabs.Trigger value="sessions" className="sidebar-primary-trigger" aria-label="Sessions"><TabContent label="Sessions" active={sidebarTab === 'sessions'} /></Tabs.Trigger>
+              <Tabs.Trigger value="resources" className="sidebar-primary-trigger" aria-label="Resources"><TabContent label="Resources" active={sidebarTab === 'resources'} /></Tabs.Trigger>
             </Tabs.List>
           </Tabs.Root>
         </div>

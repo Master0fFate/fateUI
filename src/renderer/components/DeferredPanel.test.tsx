@@ -11,7 +11,6 @@ import { DeferredPanel } from './DeferredPanel';
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const cases = [
-  { file: '../features/shell/Sidebar.tsx', name: 'SidebarAgents', importPath: '../agents/SidebarAgents', value: 'agents', label: 'agents', className: 'empty-sessions', tabName: 'Agents', eager: 'Sessions' },
   { file: '../features/shell/Inspector.tsx', name: 'SubagentSessionsPanel', importPath: './SubagentSessionsPanel', value: 'sessions', label: 'agent sessions', className: 'inspector-empty', tabName: 'Subagent sessions', eager: 'Changes' },
 ] as const;
 
@@ -170,7 +169,7 @@ describe('production deferred panel source contracts (no runtime execution)', ()
     expect(attribute(boundaries[0]!.openingElement, 'className')).toBe(target.className);
     const child = nodes(boundaries[0]!, ts.isJsxSelfClosingElement).find((node) => node.tagName.getText() === target.name);
     expect(child).toBeDefined();
-    if (target.name === 'SubagentSessionsPanel') expect(child!.getText()).toContain('key={web ? confirmed?.header.snapshotId : undefined}');
+    expect(child!.getText()).toContain('key={web ? confirmed?.header.snapshotId : undefined}');
   });
 
   it('preserves the default Sessions/Changes selection and eager Changes panel', () => {
@@ -182,7 +181,7 @@ describe('production deferred panel source contracts (no runtime execution)', ()
     expect(inspector).toContain('<Tabs.Content value="changes" className="tab-content">{web ? <HostGitDetails /> : <ChangesPanel />}</Tabs.Content>');
   });
 
-  it('keeps the global Agent run toast action styling available before the Agents chunk loads', () => {
+  it('keeps the Agent run toast action styling in the global stylesheet', () => {
     const global = parse(readFileSync(resolve(directory, '../styles/global.css'), 'utf8'));
     const rules: Rule[] = [];
     global.walkRules('.app-toast .agent-notice-action', (rule) => { rules.push(rule); });

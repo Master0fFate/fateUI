@@ -1,7 +1,7 @@
 import { getDesktopApi, getDesktopApiOptional } from '../platform/api';
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import type { AgentDefinition, AgentDraft, AgentInboxItem, AgentInboxOverview, AgentLibrary, AgentPermission, LegacyImportItem, RoutineDefinition, RoutineDraft, WatchDefinition, WatchDraft } from '../../shared/contracts/agents';
+import type { AgentDefinition, AgentDraft, AgentInboxOverview, AgentLibrary, AgentPermission, LegacyImportItem, RoutineDefinition, RoutineDraft, WatchDefinition, WatchDraft } from '../../shared/contracts/agents';
 import { useRuntimeStore } from './runtimeStore';
 import { useUiStore } from './uiStore';
 
@@ -20,30 +20,26 @@ interface AgentsState {
   library: AgentLibrary;
   inbox: AgentInboxOverview;
   legacy: LegacyImportItem[];
-  loading: boolean;
   busy: boolean;
-  error: string | null;
   editing: string | null;
   load: () => Promise<void>;
   loadInbox: () => Promise<void>;
   markRead: (input: { agentId?: string; itemIds?: string[] }) => Promise<void>;
   loadLegacy: () => Promise<void>;
   mutate: (operation: () => Promise<unknown>) => Promise<void>;
-  edit: (agentId: string | 'new') => void;
 }
 let generation = 0;
 let inboxGeneration = 0;
 export const useAgentsStore = create<AgentsState>((set, get) => ({
-  library: emptyAgentLibrary(), inbox: emptyAgentInbox(), legacy: [], loading: false, busy: false, error: null, editing: null,
+  library: emptyAgentLibrary(), inbox: emptyAgentInbox(), legacy: [], busy: false, editing: null,
   load: async () => {
     const current = ++generation;
     if (!getDesktopApiOptional()?.getAgentLibrary) return;
     void get().loadInbox();
-    set({ loading: true, error: null });
     try {
       const library = await getDesktopApi().getAgentLibrary();
-      if (current === generation) set({ library, loading: false });
-    } catch (error) { if (current === generation) set({ error: agentError(error), loading: false }); }
+      if (current === generation) set({ library });
+    } catch { /* Leave the last library intact if it cannot be refreshed. */ }
   },
   loadInbox: async () => {
     const current = ++inboxGeneration;
@@ -63,18 +59,11 @@ export const useAgentsStore = create<AgentsState>((set, get) => ({
   },
   mutate: async (operation) => {
     if (get().busy) throw new Error('Wait for the current Agent operation.');
-    set({ busy: true, error: null });
+    set({ busy: true });
     try {
       await operation();
       await get().load();
-    } catch (error) {
-      set({ error: agentError(error) });
-      throw error;
     } finally { set({ busy: false }); }
-  },
-  edit: (editing) => {
-    set({ editing });
-    useUiStore.getState().openSettingsSection('saved-agents');
   },
 }));
 
@@ -97,7 +86,6 @@ export const useAgentLabel = (agentId: string | null | undefined): string | null
 export async function openAgent(agentId: string): Promise<void> {
   try {
     useRuntimeStore.getState().setRuntime(await getDesktopApi().openAgentConversation({ agentId }));
-    useUiStore.getState().setSidebarTab('agents');
     void useAgentsStore.getState().load();
   } catch (error) { useUiStore.getState().showToast({ kind: 'error', title: 'Agent unavailable', message: agentError(error) }); }
 }
@@ -118,9 +106,4 @@ export async function openAgentNotice(runId: string): Promise<void> {
     const unread = useAgentsStore.getState().inbox.items.filter((item) => item.runId === runId && item.readAt === null);
     if (unread.length) void useAgentsStore.getState().markRead({ agentId: unread[0]!.agentId, itemIds: unread.map((item) => item.id) });
   } catch (error) { useUiStore.getState().showToast({ kind: 'error', title: 'Agent run unavailable', message: agentError(error) }); }
-}
-
-export function openInboxItem(item: AgentInboxItem): Promise<void> {
-  if (item.readAt === null) void useAgentsStore.getState().markRead({ agentId: item.agentId, itemIds: [item.id] });
-  return item.source === 'run' && item.runId ? openAgentNotice(item.runId) : openAgent(item.agentId);
 }

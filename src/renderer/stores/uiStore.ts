@@ -41,7 +41,7 @@ export const BROWSER_PANE_MIN = 360;
 // to the available width, so a high cap is harmless and just removes the cap.
 export const BROWSER_PANE_MAX = 2400;
 
-export type SidebarTab = 'sessions' | 'resources' | 'agents';
+export type SidebarTab = 'sessions' | 'resources';
 export type SettingsSection = 'general' | 'skins' | 'compaction' | 'ai' | 'saved-agents' | 'mcp' | 'hooks' | 'code' | 'usage' | 'hosts' | 'learning' | 'voice' | 'workspace' | 'system';
 export type InspectorTab = 'changes' | 'files' | 'sessions' | 'resources' | 'context' | 'goal' | 'activity' | 'monitor';
 export type InspectorDestination = 'work' | 'run' | 'system';
@@ -68,7 +68,6 @@ interface UiState {
   rightWidth: number;
   sidebarCollapsed: boolean;
   sidebarTab: SidebarTab;
-  sidebarTabRevision: number;
   inspectorCollapsed: boolean;
   paletteOpen: boolean;
   settingsOpen: boolean;
@@ -101,7 +100,6 @@ interface UiState {
   setRightWidth: (width: number) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   setSidebarTab: (tab: SidebarTab) => void;
-  noteSidebarTabInteraction: () => void;
   toggleSidebar: () => void;
   toggleInspector: () => void;
   setPaletteOpen: (open: boolean) => void;
@@ -166,10 +164,7 @@ function normalizeInspectorTab(tab: unknown): InspectorTab {
 }
 
 function normalizeSidebarTab(tab: unknown): SidebarTab {
-  if (tab === 'agents' || tab === 'resources' || tab === 'sessions') return tab;
-  // The retired Automations destination now lives in the Agents library.
-  if (tab === 'automations') return 'agents';
-  return 'sessions';
+  return tab === 'resources' ? 'resources' : 'sessions';
 }
 
 function normalizeInspectorLastViews(views: unknown): InspectorLastViews {
@@ -188,7 +183,6 @@ export const useUiStore = create<UiState>()(
       rightWidth: 332,
       sidebarCollapsed: false,
       sidebarTab: 'sessions',
-      sidebarTabRevision: 0,
       inspectorCollapsed: false,
       paletteOpen: false,
       settingsOpen: false,
@@ -219,8 +213,7 @@ export const useUiStore = create<UiState>()(
       setLeftWidth: (leftWidth) => set({ leftWidth: clamp(leftWidth, LEFT_MIN, LEFT_MAX) }),
       setRightWidth: (rightWidth) => set({ rightWidth: clamp(rightWidth, RIGHT_MIN, RIGHT_MAX) }),
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
-      setSidebarTab: (sidebarTab) => set((state) => ({ sidebarTab, sidebarTabRevision: state.sidebarTabRevision + 1 })),
-      noteSidebarTabInteraction: () => set((state) => ({ sidebarTabRevision: state.sidebarTabRevision + 1 })),
+      setSidebarTab: (sidebarTab) => set({ sidebarTab }),
       toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
       toggleInspector: () => set((state) => ({ inspectorCollapsed: !state.inspectorCollapsed })),
       setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
@@ -281,7 +274,7 @@ export const useUiStore = create<UiState>()(
     }),
     {
       name: 'pi-desktop-ui-v1',
-      version: 3,
+      version: 4,
       migrate: (persisted) => {
         const state = (persisted ?? {}) as Partial<Pick<UiState, 'sidebarTab' | 'inspectorTab' | 'inspectorLastViews'>>;
         return {

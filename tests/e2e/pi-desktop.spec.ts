@@ -194,7 +194,7 @@ async function fixtureRepository(): Promise<{ root: string; worktree: string }> 
   return { root, worktree };
 }
 
-test('left sidebar unifies real resources and the Agents library', async () => {
+test('left sidebar navigates between Sessions and Resources', async () => {
   const fixture = await fixtureRepository();
   const userData = await mkdtemp(path.join(tmpdir(), 'pi-desktop-resource-profile-'));
   const application = await electron.launch({
@@ -231,7 +231,7 @@ test('left sidebar unifies real resources and the Agents library', async () => {
     expect(pressedVoiceStyle.transform).toBe('none');
 
     const sidebarTabs = page.getByRole('tablist', { name: 'Sidebar destinations' });
-    await expect(sidebarTabs.getByRole('tab')).toHaveText(['Sessions', 'Agents', 'Resources']);
+    await expect(sidebarTabs.getByRole('tab')).toHaveText(['Sessions', 'Resources']);
     const sessionSearch = page.getByLabel('Search sessions');
     const sessionSearchVisual = await sidebarSearchVisual(sessionSearch);
     const sessionToolbarLayout = await sidebarToolbarLayout(sessionSearch);
@@ -239,7 +239,10 @@ test('left sidebar unifies real resources and the Agents library', async () => {
     expect(sessionToolbarLayout.overflow).toBeLessThanOrEqual(0);
     expect(sessionToolbarLayout.searchToActionGap).toBeGreaterThanOrEqual(4);
     expect(sessionToolbarLayout.searchToActionGap).toBeLessThanOrEqual(6);
-    await sidebarTabs.getByRole('tab', { name: 'Resources' }).click();
+    await sidebarTabs.getByRole('tab', { name: 'Sessions', exact: true }).press('ArrowRight');
+    const resourcesTab = sidebarTabs.getByRole('tab', { name: 'Resources', exact: true });
+    await expect(resourcesTab).toBeFocused();
+    await expect(resourcesTab).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('button', { name: /^Files/u })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Browser/u })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Computer/u })).toHaveCount(0);
