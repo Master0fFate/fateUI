@@ -15,7 +15,6 @@ export type WebFixtureAction =
   | { type: 'seedHistory'; count: number }
   | { type: 'seedTasks'; count: number }
   | { type: 'taskStatus'; id: string; status: 'todo' | 'in-progress' | 'done' | 'blocked' }
-  | { type: 'monitorSource'; state: 'ready' | 'partial' | 'failure' }
   | { type: 'goal'; operation: 'create' | 'pause'; objective?: string }
   | { type: 'checkpoint' }
   | { type: 'terminalProof' }

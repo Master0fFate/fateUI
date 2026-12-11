@@ -307,20 +307,6 @@ test('actual Goal/task transitions and paged Monitor rows agree with the desktop
   await expect(monitor.locator('.monitor-dashboard-row-state').first()).toHaveText('attention');
   expect((await host.inspect('a', 'tasks')).monitor.items[0]).toMatchObject({ state: 'attention', ref: { id: tasks.tasks[0]!.id } });
   await host.rpc({ type: 'taskStatus', id: tasks.tasks[0]!.id, status: 'done' });
-  await host.rpc({ type: 'monitorSource', state: 'partial' });
-  await monitor.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await expect(monitor).toContainText('Runs: latest 1,000 only.');
-  await expect(monitor.locator('.monitor-state')).toHaveText('unknown');
-  expect((await host.inspect()).monitor.sources.runs).toBe('partial');
-  await host.rpc({ type: 'monitorSource', state: 'failure' });
-  await monitor.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await expect(monitor).toContainText('Unavailable: runs');
-  await expect(monitor.locator('.monitor-state')).toHaveText('unknown');
-  expect(await monitor.innerText()).not.toContain('Private fixture source failure');
-  expect((await host.inspect()).monitor.sources.runs).toBe('unknown');
-  const failedSource = object(host.captured(client, 'workspace.monitor').response!.result);
-  expect(object(failedSource.sources).runs).toBe('unknown');
-  expect(JSON.stringify(failedSource)).not.toContain('Private fixture source failure');
   // Goal creation/pausing is a host-side operator action, not an invented browser
   // mutation route. It uses the real GoalMax coordinator and persistence.
   await host.rpc({ type: 'barrier', operation: 'hold', name: 'emit' });

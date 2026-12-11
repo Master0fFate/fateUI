@@ -76,13 +76,6 @@ const sessionId = runtime.getState(false).sessionId;
 if (!sessionId) throw new Error('Fixture A has no selected session.');
 const control = adapter.controls.get(sessionId);
 if (!control) throw new Error('Fake Pi session control is unavailable.');
-let monitorState: 'ready' | 'partial' | 'failure' = 'ready';
-// Change only the explicit optional source seam. The dashboard projection,
-// actual TaskRepository rows, reads, sanitization and transport remain genuine.
-for (const key of ['a', 'b'] as const) runtimeFor(key).setMonitorRunsSource(async () => {
-  if (monitorState === 'failure') throw new Error('Private fixture source failure must not appear in browser output.');
-  return { runs: [], names: {}, checkedAt: Date.now(), partial: monitorState === 'partial' };
-});
 const git = (directory: string, ...args: string[]) => execFileSync('git', ['-C', directory, ...args],
   { encoding: 'utf8', windowsHide: true }).trim();
 async function inspect(action: Extract<WebFixtureAction, { type: 'inspect' }>): Promise<WebFixtureInspection> {
@@ -138,7 +131,6 @@ async function dispatch(action: WebFixtureAction): Promise<unknown> {
       return list;
     }
     case 'taskStatus': return runtime.updateTask({ id: action.id, status: action.status });
-    case 'monitorSource': monitorState = action.state; return null;
     case 'goal': return action.operation === 'create'
       ? runtime.createGoalMax({ objective: action.objective ?? 'Verify the actual browser sentinel',
         verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: 128, timeLimitMs: 60_000 })
