@@ -128,25 +128,43 @@ export async function excludeManagedDirectory(root: string): Promise<void> {
   await fs.appendFile(excludePath, `${existing && !existing.endsWith('\n') ? '\n' : ''}${MANAGED_EXCLUDE_LINE}\n`);
 }
 
+// Read only core.autocrlf with the machine defaults included. Git for Windows
+// often defines it at system scope. All other commands keep NOSYSTEM enabled.
+// The resolved value includes any more specific project or user override.
+function lineEndingQuery() {
+  const env = gitEnvironment();
+  delete env.GIT_CONFIG_NOSYSTEM;
+  return { env, args: ['config', '--includes', '--get', 'core.autocrlf'] };
+}
+
+function lineEndingConfig(output: Buffer): string[] {
+  const value = output.toString('utf8').trim().toLowerCase();
+  if (['true', 'yes', 'on', '1', ''].includes(value)) return ['-c', 'core.autocrlf=true'];
+  if (['false', 'no', 'off', '0'].includes(value)) return ['-c', 'core.autocrlf=false'];
+  if (value === 'input') return ['-c', 'core.autocrlf=input'];
+  throw new Error('Git core.autocrlf has an unsupported value.');
+}
+
 export async function inheritedLineEndingConfig(root: string): Promise<string[]> {
-  const readAutoCrlf = async (args: string[], environment = gitEnvironment()): Promise<string | null> => {
-    try {
-      const value = (await executeWithoutWorkTree(root, args, 16_384, environment)).toString('utf8').trim().toLowerCase();
-      if (['true', 'yes', 'on', '1', ''].includes(value)) return 'true';
-      if (['false', 'no', 'off', '0'].includes(value)) return 'false';
-      if (value === 'input') return value;
-      throw new Error('Git core.autocrlf has an unsupported value.');
-    } catch (error) {
-      const code = (error as ExecFailure).code;
-      if (typeof code === 'number' && code !== 0) return null;
-      throw error;
-    }
-  };
-  if (await readAutoCrlf(['config', '--includes', '--get', 'core.autocrlf'])) return [];
-  const systemEnvironment = gitEnvironment();
-  delete systemEnvironment.GIT_CONFIG_NOSYSTEM;
-  const systemValue = await readAutoCrlf(['config', '--system', '--includes', '--get', 'core.autocrlf'], systemEnvironment);
-  return systemValue ? ['-c', `core.autocrlf=${systemValue}`] : [];
+  const { args, env } = lineEndingQuery();
+  try {
+    return lineEndingConfig(await executeWithoutWorkTree(root, args, 16_384, env));
+  } catch (error) {
+    if ((error as ExecFailure).code === 1) return [];
+    throw error;
+  }
+}
+
+function homeLineEndingConfig(root: string, executable: string): string[] {
+  const { args, env } = lineEndingQuery();
+  try {
+    return lineEndingConfig(execFileSync(executable, args, {
+      cwd: root, env, maxBuffer: 16_384, windowsHide: true, timeout: 2_000, stdio: 'pipe',
+    }));
+  } catch (error) {
+    if ((error as { status?: number }).status === 1) return [];
+    throw error;
+  }
 }
 
 function execute(root: string, args: string[], maxBuffer = MAX_GIT_OUTPUT, additionalConfig: readonly string[] = []): Promise<Buffer> {
@@ -274,7 +292,7 @@ export function switchHomeBranch(root: string, name: string, expected?: HomeChec
     }
     const hooksDirectory = mkdtempSync(path.join(tmpdir(), 'fate-home-hooks-'));
     try {
-      execFileSync(executable, [...SAFE_GIT_CONFIG, '-c', `core.hooksPath=${hooksDirectory}`, '-c', 'protocol.allow=never', '-c', 'protocol.file.allow=never', '-c', 'protocol.ext.allow=never',
+      execFileSync(executable, [...SAFE_GIT_CONFIG, ...homeLineEndingConfig(root, executable), '-c', `core.hooksPath=${hooksDirectory}`, '-c', 'protocol.allow=never', '-c', 'protocol.file.allow=never', '-c', 'protocol.ext.allow=never',
         '-c', 'advice.commitBeforeMerge=false', '-c', 'color.ui=false',
         'switch', '--no-overwrite-ignore', local ? '--no-guess' : '--guess', '--', name], {
         cwd: root, env: { ...gitEnvironment(), LC_ALL: 'C' }, encoding: 'utf8', maxBuffer: 1_000_000, timeout: MAX_GIT_RUNTIME_MS, windowsHide: true,

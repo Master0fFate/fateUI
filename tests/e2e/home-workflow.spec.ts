@@ -413,7 +413,8 @@ test('session branches distinguish a switch, a new worktree and a new branch', a
   await writeFile(hours, 'Friday and Sunday');
   await page.getByRole('button', { name: 'Refresh Git status', exact: true }).click();
   await expect(page.locator('.changes-list')).toContainText('hours');
-  await expect(page.locator('.app-toast')).not.toContainText('Git status refreshed', { timeout: 500 });
+  await expect(page.getByRole('status').filter({ hasText: 'Git status refreshed' })).toHaveCount(1);
+  expect(await page.locator('.app-toast').filter({ hasText: 'Git status refreshed' }).count()).toBe(0);
   await branch('schedule').click();
   await expect(picker.getByRole('button', { name: /^main/u })).toBeEnabled();
   await expect.soft(picker.getByText('Open in a new worktree')).toBeVisible({ timeout: 500 });
