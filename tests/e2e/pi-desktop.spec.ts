@@ -207,6 +207,9 @@ test('left sidebar navigates between Sessions and Resources', async () => {
     await page.getByRole('button', { name: /Open project/u }).first().click();
     await expect(page.getByText(path.basename(fixture.root)).first()).toBeVisible();
 
+    // On a 1024px desktop the responsive toolbar puts idle voice control
+    // in the tools menu. Give the inline pressed-state test enough space.
+    await page.getByRole('button', { name: 'Collapse inspector', exact: true }).click();
     const voiceButton = page.getByRole('button', { name: 'Start voice recording' });
     await page.bringToFront();
     await expect(voiceButton).toBeEnabled();
@@ -229,6 +232,7 @@ test('left sidebar navigates between Sessions and Resources', async () => {
     expect(pressedVoiceStyle.backgroundColor).toBe('rgba(0, 0, 0, 0)');
     expect(pressedVoiceStyle.boxShadow).toBe('none');
     expect(pressedVoiceStyle.transform).toBe('none');
+    await page.getByRole('button', { name: 'Open inspector', exact: true }).click();
 
     const sidebarTabs = page.getByRole('tablist', { name: 'Sidebar destinations' });
     await expect(sidebarTabs.getByRole('tab')).toHaveText(['Sessions', 'Resources']);

@@ -49,11 +49,18 @@ async function smartHttpServer(repositoriesRoot: string): Promise<number> {
         response.statusCode = 500;
         response.end(error.message);
       });
-      child.once('exit', (code) => {
+      // git http-backend can answer a discovery GET and close stdin before
+      // an empty write. Send no bytes for GET, and wait for both pipes to
+      // drain before parsing the response. A failed POST still fails the test.
+      let inputFailure: Error | undefined;
+      child.stdin.once('error', (error: NodeJS.ErrnoException) => {
+        if (chunks.length || error.code !== 'EPIPE') inputFailure = error;
+      });
+      child.once('close', (code) => {
         if (response.writableEnded) return;
-        if (code !== 0) {
+        if (code !== 0 || inputFailure) {
           response.statusCode = 500;
-          response.end(Buffer.concat(stderr));
+          response.end(inputFailure?.message ?? Buffer.concat(stderr));
           return;
         }
         const output = Buffer.concat(stdout);
@@ -73,7 +80,8 @@ async function smartHttpServer(repositoriesRoot: string): Promise<number> {
         }
         response.end(output.subarray(separator + 4));
       });
-      child.stdin.end(Buffer.concat(chunks));
+      if (chunks.length) child.stdin.end(Buffer.concat(chunks));
+      else child.stdin.end();
     });
   });
   servers.push(server);
