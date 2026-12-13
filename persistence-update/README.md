@@ -1,5 +1,7 @@
 # Fate UI in 52 scenes
 
+[Download the film](https://raw.githubusercontent.com/Master0fFate/fateUI/refs/heads/persistence/persistence-update/FateUI-Persistence.mp4) · 2:42 · 1080p60 · 52 comparisons with chapters and an original instrumental score
+
 [104 original PNGs](screenshots/) · [Shot list for editing](shots.csv) · [Offline viewer](index.html)
 
 Download this directory and open `index.html` in a browser. Use **←** and **→** to move between scenes, **B** for before, **A** for after, and **S** to drag a split across the same frame. The viewer works offline. On GitHub, use the direct links below.
