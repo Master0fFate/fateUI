@@ -675,6 +675,9 @@ test('production skill creation keeps manual content out of discovery and preser
     await expect(edit).toBeHidden();
     await expect(entry).toBeFocused();
     await entry.click();
+    // Opening the editor reads and validates the file over IPC. Change it
+    // only after that revision is loaded, as a second editor would.
+    await expect(edit.getByLabel('Description')).toHaveValue('Review the changelog for missing entries.');
     const originalPath = path.join(fixture.agent, 'skills', 'release-check', 'SKILL.md');
     const changed = (await readFile(originalPath, 'utf8')) + '\nUse the user’s notes.\n';
     await writeFile(originalPath, changed);
