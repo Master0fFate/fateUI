@@ -192,6 +192,64 @@ describe('T28 bounded cold recovery', () => {
     expect(await new LifecycleRepository(path.join(f.root, 'profile', 'tiny'), 4096, 1).read())
       .toEqual({ records: [interrupted], health: 'ok' });
   });
+  it('keeps irreducible history across restarts without replacing it until there is space to reclaim', async () => {
+    const { root, reference } = await fixture();
+    const directory = path.join(root, 'small');
+    const file = path.join(directory, 'status-v1.jsonl');
+    const open = () => new LifecycleRepository(directory, 4096, 2);
+    const log = open();
+    const a = await log.append(reference, 'completed');
+    const b = await log.append({ ...reference, taskId: 'other' }, 'failed');
+    const third = { ...reference, taskId: 'third' };
+    const c = await log.append(third, 'running');
+    const before = await fs.readFile(file, 'utf8');
+    const d = await open().append(third, 'paused');
+    expect(await fs.readFile(file, 'utf8')).toBe(before + JSON.stringify(d) + '\n');
+    expect(await open().read()).toEqual({ records: [a, b, c, d], health: 'ok' });
+    await open().append(third, 'running');
+    await open().append(third, 'interrupted');
+    const e = await open().append(third, 'completed');
+    expect(await open().read()).toEqual({ records: [a, b, e], health: 'ok' });
+    await expect(open().append(reference, 'running')).rejects.toThrow('settled lifecycle');
+  });
+
+  it('checks the latest execution identity after an external replacement and rejects same-size corruption', async () => {
+    const { root, reference, repository } = await fixture();
+    const file = path.join(root, 'profile', 'lifecycle', 'status-v1.jsonl');
+    await repository.append(reference, 'completed');
+    const second = { ...reference, taskId: 'task-2' };
+    await repository.append(second, 'completed');
+    await expect(repository.append(reference, 'running')).rejects.toThrow('settled lifecycle');
+    await repository.append({ ...reference, taskId: 'task-3' }, 'unknown');
+    const bytes = await fs.readFile(file, 'utf8');
+    await fs.writeFile(file + '.new', bytes.replace('"task-1"', '"task-4"'));
+    await fs.rename(file + '.new', file);
+    await expect(repository.append({ ...reference, taskId: 'task-4' }, 'running')).rejects.toThrow('settled lifecycle');
+    await repository.append(reference, 'running');
+    const damaged = '!' + (await fs.readFile(file, 'utf8')).slice(1);
+    await fs.writeFile(file, damaged);
+    await fs.utimes(file, 1000, 1000);
+    await expect(repository.append(reference, 'interrupted')).rejects.toThrow('corrupt-interior');
+    expect(await fs.readFile(file, 'utf8')).toBe(damaged);
+  });
+
+  it('revalidates an uncertain save after a failed sync and never restarts the settled execution', async () => {
+    const { reference, repository } = await fixture();
+    await repository.append(reference, 'running');
+    const open = fs.open;
+    const spy = vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      const file = await open(...args);
+      if (typeof args[1] === 'number' && String(args[0]).endsWith('status-v1.jsonl')) {
+        vi.spyOn(file, 'sync').mockRejectedValueOnce(new Error('simulated sync failure'));
+      }
+      return file;
+    });
+    try { await expect(repository.append(reference, 'completed')).rejects.toThrow(LifecycleStorageError); }
+    finally { spy.mockRestore(); }
+    await expect(repository.append(reference, 'running')).rejects.toThrow('settled lifecycle');
+    expect((await repository.read()).records.map(row => row.status)).toEqual(['running', 'completed']);
+  });
+
   it('retains complete index facts under partial tail, refuses further append and reports interior corruption', async () => {
     const f = await fixture(); const first = await f.repository.append(f.reference, 'running');
     const file = path.join(f.root, 'profile', 'lifecycle', 'status-v1.jsonl');

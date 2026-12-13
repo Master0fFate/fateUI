@@ -1,7 +1,7 @@
 import { isUtf8 } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
 import { checkoutFactsSchema, type CheckoutFacts } from './GoalReviewFacts';
-import { promises as fs } from 'node:fs';
+import { type BigIntStats, constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 
@@ -41,11 +41,42 @@ const MAX_RECORDS = 512;
 const MAX_LINE = 4096;
 const CHUNK_SIZE = 64 * 1024;
 
+// The index belongs to the single profile writer. Keep no journal payloads
+// between appends. Full reads and compaction always validate the actual bytes.
+// Bound the cache even when a profile has many long paths or task IDs.
+const MAX_SETTLED_KEYS = 16_384;
+
+interface AppendIndex {
+  stamp: BigIntStats;
+  rows: number;
+  settled: Set<string>;
+}
+
+function executionKey(ref: LifecycleReference): string {
+  return JSON.stringify([ref.projectPath, ref.sessionId, ref.runId, ref.teamId, ref.nodeId, ref.goalId, ref.taskId, ref.requestId]);
+}
+
+function settledKey(ref: LifecycleReference): string {
+  return createHash('sha256').update(executionKey(ref)).digest('base64url');
+}
+
+function indexStatus(settled: Set<string>, row: LifecycleRecord): void {
+  if (row.status === 'completed' || row.status === 'failed') settled.add(settledKey(row.reference));
+  else if (settled.size) settled.delete(settledKey(row.reference));
+}
+
+function sameFile(a: BigIntStats, b: BigIntStats): boolean {
+  return a.isFile() && b.isFile() && a.ino === b.ino && a.dev === b.dev && a.size === b.size
+    && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs && a.birthtimeNs === b.birthtimeNs;
+}
+
 /** Single profile owner only. A projection, not a Team/Goal/Pi event log. Never repair
  * an uncertain file automatically. Complete lines survive a partial tail; corrupt
  * interior is a separate operator error. No conversation, draft text or key fields. */
 export class LifecycleRepository {
   private tail: Promise<void> = Promise.resolve();
+  private index: AppendIndex | undefined;
+  private cold = true;
   private byteTrigger: number;
   private recordTrigger: number;
   constructor(private readonly root: string, private readonly maxBytes = MAX_BYTES, private readonly maxRecords = MAX_RECORDS) {
@@ -213,37 +244,95 @@ export class LifecycleRepository {
     } catch { return { records: [], health: 'unavailable' }; }
     finally { await handle.close(); }
   }
-  async read(): Promise<LifecycleRead> { await this.tail; return this.inspect(); }
-  /** Refuse all writes after any failed health check. The caller must surface the
-   * returned read health and block new admissions, not silently drop a checkpoint. */
+  async read(): Promise<LifecycleRead> {
+    await this.tail;
+    this.index = undefined;
+    return this.inspect();
+  }
+
+  private async stamp(): Promise<BigIntStats | undefined> {
+    try {
+      const current = await fs.lstat(this.file, { bigint: true });
+      if (!current.isFile() || current.size > Number.MAX_SAFE_INTEGER) throw new Error('Invalid journal file.');
+      return current;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw new LifecycleStorageError('STORAGE_UNAVAILABLE: lifecycle stat failed.', { cause: error });
+    }
+  }
+
+  // A new process forgets the headroom reserved after compaction. Avoid
+  // rewriting the same irreducible history on the first append of every boot.
+  private restoreLimits(records: LifecycleRecord[], size: number): void {
+    if (!this.cold) return;
+    this.cold = false;
+    if (records.length <= this.maxRecords && size <= this.maxBytes) return;
+    const kept = compactRecords(records);
+    if (kept.length > this.maxRecords) this.recordTrigger = kept.length * 2;
+    if (size > this.maxBytes) {
+      const live = kept.reduce((sum, item) => sum + Buffer.byteLength(JSON.stringify(item)) + 1, 0);
+      if (live > this.maxBytes) this.byteTrigger = live * 2;
+    }
+  }
+
+  private async appendLine(line: string, expected: BigIntStats | undefined, bytes: number): Promise<BigIntStats> {
+    try {
+      if (!expected) await fs.mkdir(this.root, { recursive: true, mode: 0o700 });
+      const flags = expected ? constants.O_WRONLY | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0) : 'ax';
+      const handle = await fs.open(this.file, flags, 0o600);
+      try {
+        if (expected && !sameFile(expected, await handle.stat({ bigint: true }))) throw new Error('Journal changed before append.');
+        await handle.writeFile(line, 'utf8');
+        await handle.sync();
+        const stamp = await handle.stat({ bigint: true });
+        if (stamp.size !== (expected?.size ?? 0n) + BigInt(bytes)) throw new Error('Journal changed during append.');
+        return stamp;
+      } finally { await handle.close(); }
+    } catch (error) {
+      throw new LifecycleStorageError('STORAGE_UNAVAILABLE: lifecycle write failed; prior records retained.', { cause: error });
+    }
+  }
+
+  /** Refuse all writes after any failed health check. External changes, a
+   * failed sync, a restart or an overflow require a fresh validation pass. */
   append(reference: LifecycleReference, status: LifecycleStatus, checkpoint = false, at = Date.now()): Promise<LifecycleRecord> {
     const result = this.tail.then(async () => {
       const record = recordSchema.parse({ version: 1, id: randomUUID(), reference, status, checkpoint, at });
       const line = `${JSON.stringify(record)}\n`;
       const bytes = Buffer.byteLength(line);
       if (bytes > MAX_LINE) throw new LifecycleStorageError('STORAGE_UNAVAILABLE: lifecycle record exceeds its limit.');
-      const current = await this.inspect();
-      if (current.health !== 'ok') throw new LifecycleStorageError(`STORAGE_UNAVAILABLE: lifecycle ${current.health}.`);
-      const existing = current.records.findLast((item) => item.reference.projectPath === reference.projectPath && item.reference.sessionId === reference.sessionId
-        && item.reference.goalId === reference.goalId && item.reference.nodeId === reference.nodeId && item.reference.runId === reference.runId
-        && item.reference.teamId === reference.teamId && item.reference.taskId === reference.taskId && item.reference.requestId === reference.requestId);
-      if (existing && ['completed', 'failed'].includes(existing.status) && status === 'running') throw new Error('A settled lifecycle reference cannot restart; use a new execution identity.');
-      let size: number;
-      try { size = (await fs.stat(this.file)).size; }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new LifecycleStorageError('STORAGE_UNAVAILABLE: lifecycle stat failed.', { cause: error });
-        size = 0;
+      const cached = this.index;
+      this.index = undefined;
+      const expected = await this.stamp();
+      const size = Number(expected?.size ?? 0n);
+      const overflow = (rows: number) => rows >= this.recordTrigger || size > this.byteTrigger - bytes;
+      let rows: number, settled: Set<string>, records: LifecycleRecord[] | undefined;
+      if (cached && expected && sameFile(cached.stamp, expected) && !overflow(cached.rows)) {
+        ({ rows, settled } = cached);
+      } else {
+        const current = await this.inspect();
+        if (current.health !== 'ok') throw new LifecycleStorageError(`STORAGE_UNAVAILABLE: lifecycle ${current.health}.`);
+        records = current.records;
+        this.restoreLimits(records, size);
+        rows = records.length;
+        settled = new Set();
+        for (const row of records) indexStatus(settled, row);
       }
-      if (current.records.length >= this.recordTrigger || size > this.byteTrigger - bytes) {
-        await this.compact([...current.records, record]);
+      if (status === 'running' && settled.has(settledKey(record.reference))) {
+        throw new Error('A settled lifecycle reference cannot restart; use a new execution identity.');
+      }
+      if (records && overflow(rows)) {
+        const actual = await this.stamp();
+        if (!expected || !actual || !sameFile(expected, actual)) throw new LifecycleStorageError('STORAGE_UNAVAILABLE: lifecycle changed during validation.');
+        await this.compact([...records, record]);
         return record;
       }
-      try {
-        await fs.mkdir(this.root, { recursive: true, mode: 0o700 });
-        const handle = await fs.open(this.file, 'a', 0o600);
-        try { await handle.writeFile(line, 'utf8'); await handle.sync(); }
-        finally { await handle.close(); }
-      } catch (error) { throw new LifecycleStorageError('STORAGE_UNAVAILABLE: lifecycle write failed; prior records retained.', { cause: error }); }
+      const stamp = await this.appendLine(line, expected, bytes);
+      indexStatus(settled, record);
+      // A file system with only coarse timestamps cannot safely reuse a stamp.
+      if (stamp.ino !== 0n && stamp.ctimeNs !== 0n && stamp.mtimeNs % 1_000_000n !== 0n && settled.size <= MAX_SETTLED_KEYS) {
+        this.index = { stamp, rows: rows + 1, settled };
+      }
       return record;
     });
     this.tail = result.then(() => undefined, () => undefined);
@@ -285,8 +374,7 @@ export class LifecycleRepository {
 function compactRecords(records: readonly LifecycleRecord[]): LifecycleRecord[] {
   const latest = new Map<string, LifecycleRecord>();
   for (const record of records) {
-    const ref = record.reference;
-    const key = JSON.stringify([ref.projectPath, ref.sessionId, ref.runId, ref.teamId, ref.nodeId, ref.goalId, ref.taskId, ref.requestId]);
+    const key = executionKey(record.reference);
     latest.delete(key);
     latest.set(key, record);
   }

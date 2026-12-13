@@ -24,6 +24,8 @@ Each `component-before.png` shares its pixel dimensions with `component-after.pn
 
 | Record | Contents |
 | --- | --- |
+| [Persistence](qa/persistence/README.md) · [Effort slider](qa/persistence/effort.mp4) · [Durable state](benchmarks/persistence.md) | Long sessions, interruption, personal skills, team policies, skins and checkpoint writes |
+| [Recovery journal](benchmarks/journal.md) · [Raw runs](benchmarks/journal.json) | Reopen and append costs with over four thousand stored runs, including bytes read and written |
 | [Model discovery](benchmarks/model-catalogs.md) · [Pi feeds](benchmarks/pi-catalog.json) · [models.dev](benchmarks/models-dev.json) | Live refresh, offline restart, cache writes and picker captures |
 | [60 agents](benchmarks/agent-worktrees.md) · [Chart](benchmarks/agent-worktrees.html) · [Raw runs](benchmarks/agent-worktrees.json) · [Cleanup QA](qa/agent-worktrees.md) | The shared default avoided 570,060 checkout files and cut checkpoint writes by 88%. Strict isolation reclaimed all 60 clean worktrees. |
 | [Interactive answers](qa/openui.md) · [Model results](benchmarks/openui.json) | A live calculator, eight paired prompts, 20 checks on the revised instructions and seven Electron screenshots. |

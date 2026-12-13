@@ -40,6 +40,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 - In a [60-agent Git test](persistence-update/benchmarks/agent-worktrees.md), the new default avoided 570,060 checkout files and reduced checkpoint writes by 88%. Strict isolation reclaimed all 60 clean worktrees after the parent replied. Deleting a session before that reply also reclaimed all 60.
 - Automatic shell logs now keep up to **16 MiB per command**. Larger results retain the beginning, an omitted-byte count and the latest output. Redirect output to a file if you need the full log.
 - Crash recovery skips file replacements when only the event cursor or timestamp changes. In the [Linux disk tests](persistence-update/benchmarks/disk-writes.md), ten 8-byte updates after a 200 KiB burst added exactly 80 log bytes. Recovery writes across the command fell from 14 to 2.
+- The recovery journal no longer rereads the whole history on each append on supported file systems. After 4,096 saved runs, six [cold reopens](persistence-update/benchmarks/journal.md) wrote 2,898 bytes instead of 5.92 MB.
 - Added idle checks for the desktop and web host. The Linux runs recorded zero writes to Fate UI data files while idle. Chromium still wrote to its own profile.
 - Full usage and file-change histories now trim the oldest records in batches. This leaves slightly less history for Usage and Rewind. Adding 32 records to each full history wrote **96.9% fewer bytes** in the benchmark.
 
