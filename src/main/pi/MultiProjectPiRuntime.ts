@@ -16,7 +16,10 @@ import type { SessionPermissionPersistence } from './SessionPermissionStore';
 import type { SessionQueuePersistence } from './SessionQueueRepository';
 import type { PiSessionRepository } from './PiSessionRepository';
 import type { SessionTitleGenerator } from './PiSessionTitleGenerator';
-import type { ModelsDevService } from './modelsdev/ModelsDevService';
+import { ModelsDevService } from './modelsdev/ModelsDevService';
+import { ModelsDevStore } from './modelsdev/ModelsDevStore';
+import { refreshStartupPiCatalog } from './HomeModelCatalog';
+import { withModelRuntimeRefresh } from './ModelRuntimeRefreshQueue';
 import type { TaskPersistence } from './tasks/TaskRepository';
 import type { ComputerUsePort, ProviderAuthUrlPort } from '../../core/ports';
 import { createHash, randomUUID } from 'node:crypto';
@@ -167,11 +170,16 @@ export class MultiProjectPiRuntime {
   private readonly servicePaths = new WeakMap<PiRuntimeService, string>();
   private readonly checkoutOwnership: CheckoutOwnership | null;
   private stopping = false;
+  private readonly modelsDev: ModelsDevService;
+  private catalogStartup: { controller: AbortController; done: Promise<void> } | null = null;
+  private readonly catalogWork = new Set<Promise<void>>();
+  private deferredProviders = new Set<string>();
   readonly scopedEvents = new ScopedDomainEvents();
 
   constructor(private readonly deps: MultiProjectPiRuntimeDeps) {
     this.checkoutOwnership = deps.checkoutOwnership ?? (deps.paths ? hostCheckoutOwnership() : null);
     this.deps.browserIntegration?.setFocusedProjectPath?.(null);
+    this.modelsDev = deps.createModelsDevService?.() ?? new ModelsDevService({ store: new ModelsDevStore(deps.paths?.dataRoot) });
     this.bootService = this.createService();
     this.manager = new MultiProjectRuntimeManager<PiRuntimeService>(
       {
@@ -208,6 +216,7 @@ export class MultiProjectPiRuntime {
             const defaults = this.requestedDefaultsByPath.get(project.path) ?? await this.deps.defaults();
             assertHomeStartup?.();
             await service.openProject(project, defaults, assertHomeStartup);
+            if (project.trusted && !this.stopping) this.refreshDeferredProviders();
             if (this.stopping) service.beginHostShutdown();
             return service;
           } catch (error) {
@@ -270,6 +279,77 @@ export class MultiProjectPiRuntime {
     );
     this.manager.start();
     this.router = this.buildRouter();
+  }
+
+  /**
+   * Once per local host, independently of project admission and picker reads.
+   * Keep the two sources independent so one slow host cannot hold up the other.
+   * A canceled local startup can restart on return from a remote connection.
+   */
+  refreshModelCatalogsOnStartup(): Promise<void> {
+    const paths = this.deps.paths;
+    if (!paths || this.stopping || process.env.PI_OFFLINE !== undefined) return Promise.resolve();
+    if (this.catalogStartup) return this.catalogStartup.done;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const pi = async () => {
+      const result = await refreshStartupPiCatalog(paths.dataRoot, AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
+      if (signal.aborted) return;
+      this.deferredProviders = result.deferred;
+      if (this.hasTrustedWorkspace()) this.refreshDeferredProviders();
+      if (result.checked) await this.reloadLocalCatalog(signal);
+    };
+    const managed = async () => {
+      const changed = await this.modelsDev.refreshManagedProviders({ startup: true, signal });
+      if (changed.length && !signal.aborted) await this.reloadLocalCatalog(signal);
+    };
+    const done = this.trackCatalogWork(Promise.allSettled([pi(), managed()]).then(() => undefined));
+    this.catalogStartup = { controller, done };
+    return done;
+  }
+
+  cancelCatalogRefresh(): void {
+    this.catalogStartup?.controller.abort();
+    this.catalogStartup = null;
+    this.deferredProviders.clear();
+  }
+
+  private trackCatalogWork(work: Promise<void>): Promise<void> {
+    this.catalogWork.add(work);
+    void work.then(() => this.catalogWork.delete(work), () => this.catalogWork.delete(work));
+    return work;
+  }
+
+  private hasTrustedWorkspace(): boolean {
+    let trusted = false;
+    this.manager.forEach((_path, service) => { if (service.hasTrustedProject) trusted = true; });
+    return trusted;
+  }
+
+  private async reloadLocalCatalog(signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    // The catalog-only host must never create a live credential resolver.
+    const runtime = this.sharedModelRuntime ? await this.sharedModelRuntime : undefined;
+    if (runtime && !signal.aborted) {
+      await withModelRuntimeRefresh(runtime, () => runtime.refresh({ allowNetwork: false, signal }), signal);
+    }
+    await this.bootService.catalogRefreshed(runtime, signal);
+  }
+
+  /** Command credentials, personalized OAuth and custom gateways require the
+   * same live, trusted runtime that previously handled their initial refresh. */
+  private refreshDeferredProviders(): void {
+    const shared = this.sharedModelRuntime;
+    const controller = this.catalogStartup?.controller;
+    if (!shared || !controller || !this.deferredProviders.size || controller.signal.aborted
+      || this.stopping || process.env.PI_OFFLINE !== undefined) return;
+    const providers = [...this.deferredProviders];
+    this.deferredProviders.clear();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+    void this.trackCatalogWork(shared.then(async (runtime) => {
+      await withModelRuntimeRefresh(runtime, () => runtime.refresh({ providers, allowNetwork: true, force: true, signal }), signal);
+      await this.bootService.catalogRefreshed(runtime, signal);
+    }).catch(() => { /* Keep locally cached models if a provider is unavailable. */ }));
   }
 
   /** The service the renderer currently sees (focused, or a disconnected boot service). */
@@ -543,7 +623,11 @@ export class MultiProjectPiRuntime {
 
   setEventSink(sink: (events: PiEvent[]) => void): void {
     this.rendererSink = sink;
-    this.bootService.setEventSink(sink);
+    // A disconnected snapshot queued just before project focus must not
+    // replace the live chat when the batched event is delivered.
+    this.bootService.setEventSink((events) => {
+      if (this.getFocused() === this.bootService) sink(events);
+    });
     this.rewireSinks();
   }
 
@@ -577,6 +661,7 @@ export class MultiProjectPiRuntime {
   beginShutdown(): void {
     if (this.stopping) return;
     this.stopping = true;
+    this.cancelCatalogRefresh();
     this.manager.beginShutdown();
     this.bootService.beginHostShutdown();
     this.manager.forEach((_path, service) => service.beginHostShutdown());
@@ -584,6 +669,7 @@ export class MultiProjectPiRuntime {
 
   async dispose(): Promise<void> {
     this.beginShutdown();
+    await Promise.allSettled(this.catalogWork);
     const failures: unknown[] = [];
     try { await this.manager.stop(); } catch (error) { failures.push(error); }
     try { await this.bootService.dispose(); } catch (error) { failures.push(error); }
@@ -613,7 +699,7 @@ export class MultiProjectPiRuntime {
       this.deps.recordAttestation ?? null,
       this.deps.createTaskPersistence?.(),
       undefined,
-      this.deps.createModelsDevService?.(),
+      this.modelsDev,
       this.deps.createQueuePersistence?.(),
       this.deps.permissionHost,
       this.deps.providerAuthUrlPresenter,

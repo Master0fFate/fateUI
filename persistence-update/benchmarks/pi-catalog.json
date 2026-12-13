@@ -1,0 +1,226 @@
+{
+  "date": "2026-12-13T21:51:19.854Z",
+  "node": "v24.22.3",
+  "sdk": "1.10.0",
+  "requests": [
+    {
+      "phase": "current",
+      "provider": "openai-codex",
+      "ua": "pi/1.10.0",
+      "version": null,
+      "conditional": false,
+      "status": 200,
+      "minimum": "1.7.1",
+      "revision": "sha256-a4d63f6516f7c82bf96efe0cdb9b2c4cac8bf66d4539f5a0513d3350433f660c",
+      "modified": "Sun, 13 Dec 2026 14:14:37 GMT",
+      "etag": "W/\"f3b3e210e277e03f509c584e1dfa8308\""
+    },
+    {
+      "phase": "current",
+      "provider": "openai-codex",
+      "ua": "Fate-UI",
+      "version": null,
+      "conditional": true,
+      "status": 304,
+      "minimum": "1.7.1",
+      "revision": "sha256-a4d63f6516f7c82bf96efe0cdb9b2c4cac8bf66d4539f5a0513d3350433f660c",
+      "modified": "Sun, 13 Dec 2026 14:14:37 GMT",
+      "etag": "\"f3b3e210e277e03f509c584e1dfa8308\""
+    },
+    {
+      "phase": "current",
+      "provider": "openai",
+      "ua": "pi/1.10.0",
+      "version": null,
+      "conditional": false,
+      "status": 200,
+      "minimum": "1.7.1",
+      "revision": "sha256-a4d63f6516f7c82bf96efe0cdb9b2c4cac8bf66d4539f5a0513d3350433f660c",
+      "modified": "Sun, 13 Dec 2026 14:14:34 GMT",
+      "etag": "W/\"2770180b16550ce8eb63a895cc0ef190\""
+    },
+    {
+      "phase": "current",
+      "provider": "openai",
+      "ua": "Fate-UI",
+      "version": null,
+      "conditional": true,
+      "status": 304,
+      "minimum": "1.7.1",
+      "revision": "sha256-a4d63f6516f7c82bf96efe0cdb9b2c4cac8bf66d4539f5a0513d3350433f660c",
+      "modified": "Sun, 13 Dec 2026 14:14:34 GMT",
+      "etag": "\"2770180b16550ce8eb63a895cc0ef190\""
+    },
+    {
+      "phase": "relaunch",
+      "provider": "openai",
+      "ua": "pi/1.10.0",
+      "version": null,
+      "conditional": true,
+      "status": 304,
+      "minimum": "1.7.1",
+      "revision": "sha256-a4d63f6516f7c82bf96efe0cdb9b2c4cac8bf66d4539f5a0513d3350433f660c",
+      "modified": "Sun, 13 Dec 2026 14:14:34 GMT",
+      "etag": "\"2770180b16550ce8eb63a895cc0ef190\""
+    },
+    {
+      "phase": "relaunch",
+      "provider": "openai-codex",
+      "ua": "pi/1.10.0",
+      "version": null,
+      "conditional": true,
+      "status": 304,
+      "minimum": "1.7.1",
+      "revision": "sha256-a4d63f6516f7c82bf96efe0cdb9b2c4cac8bf66d4539f5a0513d3350433f660c",
+      "modified": "Sun, 13 Dec 2026 14:14:37 GMT",
+      "etag": "\"f3b3e210e277e03f509c584e1dfa8308\""
+    },
+    {
+      "phase": "relaunch",
+      "provider": "openai-codex",
+      "ua": "Fate-UI",
+      "version": null,
+      "conditional": true,
+      "status": 304,
+      "minimum": "1.7.1",
+      "revision": "sha256-a4d63f6516f7c82bf96efe0cdb9b2c4cac8bf66d4539f5a0513d3350433f660c",
+      "modified": "Sun, 13 Dec 2026 14:14:37 GMT",
+      "etag": "\"f3b3e210e277e03f509c584e1dfa8308\""
+    },
+    {
+      "phase": "relaunch",
+      "provider": "openai",
+      "ua": "Fate-UI",
+      "version": null,
+      "conditional": true,
+      "status": 304,
+      "minimum": "1.7.1",
+      "revision": "sha256-a4d63f6516f7c82bf96efe0cdb9b2c4cac8bf66d4539f5a0513d3350433f660c",
+      "modified": "Sun, 13 Dec 2026 14:14:34 GMT",
+      "etag": "\"2770180b16550ce8eb63a895cc0ef190\""
+    },
+    {
+      "phase": "gated",
+      "provider": "openai",
+      "ua": "Fate-UI",
+      "version": "1.5.0",
+      "conditional": false,
+      "status": 200,
+      "minimum": "1.2.1",
+      "revision": "sha256-db3ccd4e76a67e5cf90f2a3b30d50382765e336391545f02a061655019df7511",
+      "modified": "Thu, 19 Nov 2026 13:23:01 GMT",
+      "etag": "W/\"6d1b2ad5e8c7164e80977dfdc6b64c93\""
+    },
+    {
+      "phase": "gated",
+      "provider": "openai",
+      "ua": "Fate-UI",
+      "version": null,
+      "conditional": true,
+      "status": 200,
+      "minimum": "1.7.1",
+      "revision": "sha256-a4d63f6516f7c82bf96efe0cdb9b2c4cac8bf66d4539f5a0513d3350433f660c",
+      "modified": "Sun, 13 Dec 2026 14:14:34 GMT",
+      "etag": "W/\"2770180b16550ce8eb63a895cc0ef190\""
+    },
+    {
+      "phase": "gated",
+      "provider": "openai-codex",
+      "ua": "Fate-UI",
+      "version": "1.5.0",
+      "conditional": false,
+      "status": 200,
+      "minimum": "1.2.1",
+      "revision": "sha256-db3ccd4e76a67e5cf90f2a3b30d50382765e336391545f02a061655019df7511",
+      "modified": "Thu, 19 Nov 2026 13:23:04 GMT",
+      "etag": "W/\"bc72228a49ed5d1ac5b67e6233c3c4f7\""
+    },
+    {
+      "phase": "gated",
+      "provider": "openai-codex",
+      "ua": "Fate-UI",
+      "version": null,
+      "conditional": true,
+      "status": 200,
+      "minimum": "1.7.1",
+      "revision": "sha256-a4d63f6516f7c82bf96efe0cdb9b2c4cac8bf66d4539f5a0513d3350433f660c",
+      "modified": "Sun, 13 Dec 2026 14:14:37 GMT",
+      "etag": "W/\"f3b3e210e277e03f509c584e1dfa8308\""
+    }
+  ],
+  "picker": {
+    "before": 53,
+    "after": 56,
+    "added": [
+      "openai/gpt-6-luna-healthcare",
+      "openai/gpt-6.1-terra-healthcare",
+      "openai/gpt-6.3-astra-healthcare"
+    ],
+    "sample": {
+      "provider": "openai-codex",
+      "id": "gpt-6.3-astra",
+      "name": "GPT-6.3 Astra",
+      "reasoning": true,
+      "thinkingLevel": "max",
+      "thinkingLevels": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "contextWindow": 272000,
+      "pricing": {
+        "input": 8,
+        "output": 40
+      }
+    },
+    "coldRefreshMs": 906,
+    "warmRefreshMs": 358,
+    "cacheBytes": 68013,
+    "relaunchUnchanged": true,
+    "authBytesUnchanged": true,
+    "offlineVerified": true
+  },
+  "legacyFeedReplay": [
+    {
+      "provider": "openai",
+      "before": 47,
+      "after": 51,
+      "focus": "gpt-6.3-astra",
+      "includedBefore": false,
+      "includedAfter": true,
+      "matchesBundledSibling": true,
+      "api": "openai-responses",
+      "effort": {
+        "off": null,
+        "minimal": null,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "xhigh",
+        "max": "max"
+      }
+    },
+    {
+      "provider": "openai-codex",
+      "before": 10,
+      "after": 11,
+      "focus": "gpt-6.3-astra",
+      "includedBefore": false,
+      "includedAfter": true,
+      "matchesBundledSibling": true,
+      "api": "openai-codex-responses",
+      "effort": {
+        "off": null,
+        "minimal": "low",
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "xhigh",
+        "max": "max"
+      }
+    }
+  ]
+}

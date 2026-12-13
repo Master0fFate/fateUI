@@ -637,16 +637,14 @@ app.whenReady().then(async () => {
   desktopRuntime.setMonitorWorkspacePins((root) => desktopWatches.hasActiveWork(root));
   desktopRuntime.subscribeMonitorTargetInvalidation((root, sessionId) => desktopWatches.clear(root, sessionId));
   const mainCommands = registerIpc({ runtime, ...(useCoreIpcAdapter ? { core } : { monitorCore: core }), connections, ...(connectionEditor ? { connectionEditor } : {}), projects, files, git, settings, learning: core.learning, terminal, logs, music, computerUse, speech, hotkey, updates, ...(recovery ? { recovery } : {}), browser: browserHost, attestations: core.attestations, checkpoints: new CheckpointRestoreService(core.attestations, core.checkpoints), newWindow: () => windows.createWindow(), rendererPolicy, monitorWatches: desktopWatches });
-  // Refresh every models.dev-managed provider's model list once per Fate GUI
-  // start. Runs beside startup, never blocking it; offline keeps the cache.
-  // A saved remote target never starts an automatic local provider refresh.
-  if (connections.isLocal) {
-    void runtime.refreshManagedModelsDevProviders().catch((error) => {
-      logs.write('warn', 'providers', `models.dev catalog refresh failed: ${error instanceof Error ? error.message : String(error)}`);
-    });
-  }
+  // A saved remote target never starts local catalog requests.
+  if (connections.isLocal) void desktopRuntime.refreshModelCatalogsOnStartup();
   connections.subscribe((state) => {
-    if (state.kind !== 'local') desktopWatches.clear();
+    if (state.kind === 'local') void desktopRuntime.refreshModelCatalogsOnStartup();
+    else {
+      desktopRuntime.cancelCatalogRefresh();
+      desktopWatches.clear();
+    }
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed() && state.kind === 'remote') browserHost?.setAppOverlay(window, true);
     }

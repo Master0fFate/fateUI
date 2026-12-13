@@ -20,8 +20,9 @@ export async function captureWindow({ app, page }: Pick<Home, 'app' | 'page'>, f
   await writeFile(file, Buffer.from(image, 'base64'));
 }
 
-export const test = base.extend<{ home: Home }>({
-  home: async ({}, use) => {
+export const test = base.extend<{ home: Home; startupCatalog: boolean }>({
+  startupCatalog: [false, { option: true }],
+  home: async ({ startupCatalog }, use) => {
     const root = await realpath(await mkdtemp(path.join(tmpdir(), 'fate-home-e2e-')));
     const project = path.join(root, 'Shop Site');
     let app: ElectronApplication | undefined;
@@ -37,14 +38,21 @@ export const test = base.extend<{ home: Home }>({
       for (const key of ['PATH', 'SystemRoot', 'ComSpec', 'PATHEXT', 'SHELL', 'LANG', 'DISPLAY', 'XAUTHORITY', 'FATE_E2E_SOFTWARE_RENDERING']) {
         if (process.env[key]) env[key] = process.env[key];
       }
+      if (startupCatalog) {
+        delete env.PI_OFFLINE;
+        await mkdir(env.FATE_GUI_DATA_DIR!);
+        await writeFile(path.join(env.FATE_GUI_DATA_DIR!, 'auth.json'), JSON.stringify({
+          'openai-codex': { type: 'oauth', access: 'local-test', refresh: 'unused', expires: Date.now() + 3600000, accountId: 'fixture' },
+        }));
+      }
       app = await electron.launch({
-        args: [`--user-data-dir=${path.join(root, 'chromium')}`, '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost', path.resolve('.'), '--new-instance'],
+        args: [`--user-data-dir=${path.join(root, 'chromium')}`, '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost', path.resolve(startupCatalog ? 'tests/e2e/fixtures/startup-catalog.cjs' : '.'), '--new-instance'],
         env,
       });
-      const prompts = await app.evaluateHandle(({ dialog, session }, folder) => {
+      const prompts = await app.evaluateHandle(({ dialog, session }, { folder, startupCatalog }) => {
         const calls = { directories: [] as boolean[], trust: 0, cancelNext: false, trustResponse: 0 };
         session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_, done) => done({ cancel: true }));
-        globalThis.fetch = async () => { throw new Error('Offline Home workflow'); };
+        if (!startupCatalog) globalThis.fetch = async () => { throw new Error('Offline Home workflow'); };
         dialog.showOpenDialog = async (owner: Electron.BaseWindow | Electron.OpenDialogOptions, options?: Electron.OpenDialogOptions) => {
           const request = options ?? owner as Electron.OpenDialogOptions;
           calls.directories.push(request.properties?.includes('openDirectory') === true);
@@ -58,7 +66,7 @@ export const test = base.extend<{ home: Home }>({
           return { response: calls.trustResponse, checkboxChecked: false };
         };
         return calls;
-      }, project);
+      }, { folder: project, startupCatalog });
       const page = await app.firstWindow();
       await expect(page.locator('[data-bridge-status="ready"]')).toBeVisible({ timeout: 45_000 });
       await expect(page.getByRole('heading', { name: 'Start a new chat' })).toBeVisible();

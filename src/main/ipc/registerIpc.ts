@@ -1045,12 +1045,13 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     return homeFolderSchema.parse({ path: selection.root, name: path.basename(selection.root) || selection.root, branch: checkout.branch, branches: checkout.branches, selectionId });
   }));
   const homeOptionsError = (message: string) => new PiDesktopError({ code: 'INVALID_REQUEST', message, retryable: true });
-  let pendingHomeModels: { thinking: AppSettings['thinkingLevel']; promise: ReturnType<PiRuntimeService['readHomeChatModels']> } | undefined;
+  let pendingHomeModels: { revision: number; thinking: AppSettings['thinkingLevel']; promise: ReturnType<PiRuntimeService['readHomeChatModels']> } | undefined;
   const readHomeModels = (thinking: AppSettings['thinkingLevel']): ReturnType<PiRuntimeService['readHomeChatModels']> => {
-    if (pendingHomeModels?.thinking === thinking) return pendingHomeModels.promise;
+    const revision = runtime.modelCatalogRevision;
+    if (pendingHomeModels?.thinking === thinking && pendingHomeModels.revision === revision) return pendingHomeModels.promise;
     if (pendingHomeModels) return pendingHomeModels.promise.catch(() => undefined).then(() => readHomeModels(thinking));
     const promise: ReturnType<PiRuntimeService['readHomeChatModels']> = runtime.readHomeChatModels(thinking).finally(() => { pendingHomeModels = undefined; });
-    pendingHomeModels = { thinking, promise };
+    pendingHomeModels = { revision, thinking, promise };
     return promise;
   };
   handle(executionHomeChannels.chatOptions, async (event, input) => {

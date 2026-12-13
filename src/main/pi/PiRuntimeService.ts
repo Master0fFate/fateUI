@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { INTELLIGENT_UI_PROMPT } from '../../shared/intelligentUiPrompt';
 import { LearningContextAdapter } from '../learning/LearningContext';
 import type { LearningService } from '../learning/LearningService';
@@ -8,6 +9,7 @@ import { projectLearningKey } from '../learning/LearningRepository';
 import { createRememberTool } from '../learning/RememberTool';
 import { fateProviderStoragePaths } from './FateProviderStorage';
 import { createHomeCatalogRuntime } from './HomeModelCatalog';
+import { decorateCatalogProvider } from './FateModelCatalog';
 import { ProviderFileSync } from './ProviderFileSync';
 import { withModelRuntimeRefresh } from './ModelRuntimeRefreshQueue';
 import { providerLoginDeviceId } from './ProviderLoginDeviceId';
@@ -56,6 +58,7 @@ import type {
   HistoryPage,
   HistoryPageInput,
   ModelInfo,
+  ModelsDevAddInput,
   ModelsDevListResult,
   ModelsDevManagedProvider,
   ModelsDevMutationResult,
@@ -733,27 +736,18 @@ export const createDefaultModelRuntime = async (paths?: FatePaths): Promise<Mode
   } catch {
     // A corrupt models.json still has to reach ModelRuntime so its error is visible.
   }
-  // Skip the SDK's create-time refresh: it honors a 4-hour catalog TTL and
-  // would skip the network on a typical Fate UI relaunch. Fate always force-
-  // refreshes below so every run gets a live list. PI_OFFLINE still disables it.
+  // A project opens from disk. The host checks catalogs independently, once
+  // per startup, then reloads any already-open model runtime from that cache.
   const runtime = await ModelRuntime.create({
     authPath: storage.paths.authPath,
     modelsPath: storage.paths.modelsPath,
     modelsStorePath: storage.paths.modelsStorePath,
-    allowModelNetwork: !isPiOffline(),
+    decorateCatalogProvider,
+    allowModelNetwork: false,
     refreshOnCreate: false,
   });
   fileBackedModelRuntimes.add(runtime);
-  const allowNetwork = !isPiOffline();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), MODEL_CATALOG_REFRESH_TIMEOUT_MS);
-  try {
-    await runtime.refresh({ allowNetwork, force: allowNetwork, signal: controller.signal });
-  } catch {
-    // Failed or timed-out catalog fetches keep the cached model lists.
-  } finally {
-    clearTimeout(timeout);
-  }
+  await runtime.refresh({ allowNetwork: false });
   return runtime;
 };
 
@@ -2148,6 +2142,7 @@ export class PiRuntimeService {
       model: session?.model ? toModelInfo(session.model) : coldModel ? toModelInfo(coldModel) : null,
       pendingModel: this.selectedSlot?.pendingModel?.info ?? cold?.pendingModel ?? null,
       models: this.models,
+      ...(this.catalogRevision ? { modelCatalogRevision: this.catalogRevision } : {}),
       thinkingLevel,
       pendingThinkingLevel,
       ...(nextModel ? {
@@ -2344,9 +2339,6 @@ export class PiRuntimeService {
       // proxy while rendering calls. Pi Desktop does not run InteractiveMode,
       // so initialize a stable theme explicitly without starting its watcher.
       initTheme('dark', false);
-      // Wait for the GUI-start models.dev write so this runtime does not load a stale Crof list.
-      await this.awaitModelsDevRefresh();
-      if (generation !== this.initialization) return this.getState();
       const modelRuntime = this.modelRuntimeProvider
         ? await this.modelRuntimeProvider()
         : await this.adapter.createModelRuntime();
@@ -3822,8 +3814,15 @@ export class PiRuntimeService {
       if (controller.signal.aborted || this.providerLoginAbort !== controller) return;
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(MODEL_CATALOG_REFRESH_TIMEOUT_MS)]);
+        const online = !isPiOffline();
+        if (online) {
+          try {
+            await this.modelsDev.refreshManagedProviders({ providerId: provider.id, signal });
+            await this.refreshModelsDevManagedCache();
+          } catch { catalogRefreshFailed = true; }
+        }
         const refresh = await withModelRuntimeRefresh(runtime, () => runtime.refresh({
-          allowNetwork: true, force: true, signal,
+          allowNetwork: online, force: online, providers: [provider.id], signal,
         }), signal);
         catalogRefreshFailed ||= refresh.aborted || refresh.errors.size > 0;
       } catch {
@@ -3885,6 +3884,24 @@ export class PiRuntimeService {
     return this.getState(false);
   }
 
+  private catalogRevision = 0;
+  get modelCatalogRevision(): number { return this.catalogRevision; }
+  get hasTrustedProject(): boolean { return this.project?.trusted === true; }
+
+  /** Wake an open Home picker even if no workspace has requested the SDK yet. */
+  async catalogRefreshed(runtime?: ModelRuntime, signal?: AbortSignal): Promise<void> {
+    await this.refreshModelsDevManagedCache();
+    if (this.hostStopping || signal?.aborted) return;
+    if (runtime) {
+      const available = await runtime.getAvailable(undefined, signal ? { signal } : undefined);
+      if (this.hostStopping || signal?.aborted) return;
+      this.publishModelCatalog(available);
+    } else {
+      this.catalogRevision++;
+    }
+    this.emitState();
+  }
+
   private modelCatalogListener: ((models: ModelInfo[]) => void) | null = null;
 
   setModelCatalogListener(listener: (models: ModelInfo[]) => void): void {
@@ -3892,6 +3909,7 @@ export class PiRuntimeService {
   }
 
   synchronizeModelCatalog(models: ModelInfo[], announce = true): void {
+    if (!isDeepStrictEqual(this.models, models)) this.catalogRevision++;
     this.models = models;
     if (this.project && (this.status === 'ready' || this.status === 'auth-required')) {
       this.status = models.length > 0 ? 'ready' : 'auth-required';
@@ -3958,7 +3976,7 @@ export class PiRuntimeService {
     }));
   }
 
-  /** Live picker list fetched straight from models.dev. Nothing is cached. */
+  /** Share the latest validated public index across all local workspaces. */
   async listModelsDevProviders(): Promise<ModelsDevListResult> {
     // A live runtime (lazily created, exactly like the sign-in dialog) yields
     // the accurate set of already-configured provider ids, including the
@@ -3980,20 +3998,50 @@ export class PiRuntimeService {
    * Add a models.dev provider: write models.json + registry, register it on
    * the live runtime, optionally store the API key in the credential store.
    */
-  async addModelsDevProvider(input: { providerId: string; apiKey?: string | undefined }): Promise<ModelsDevMutationResult> {
+  async addModelsDevProvider(input: ModelsDevAddInput): Promise<ModelsDevMutationResult> {
     const session = this.runtime?.session;
     if (this.replacementActive || (session && this.sessionHasActiveWork(session))) {
       throw new PiDesktopError({ code: 'RUN_ACTIVE', message: 'Wait for the active Pi operation to finish before adding a provider.', retryable: true });
     }
-    const { config, entry } = await this.modelsDev.addProvider(input.providerId, { apiKey: input.apiKey });
     const runtime = await this.providerLoginRuntime();
-    if (fileBackedModelRuntimes.has(runtime)) {
-      await withModelRuntimeRefresh(runtime, () => runtime.refresh({ allowNetwork: false }));
-    } else {
-      runtime.registerProvider(config.id, config as unknown as Parameters<ModelRuntime['registerProvider']>[1]);
+    if (runtime.getProvider(input.providerId)
+      || (await runtime.listCredentials()).some((saved) => saved.providerId === input.providerId)) {
+      throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'A provider or login with this ID already exists.', retryable: false });
     }
     const apiKey = input.apiKey?.trim();
-    if (apiKey) await runtime.setRuntimeApiKey(config.id, apiKey);
+    const { entry } = await this.modelsDev.addProvider(input.providerId, input, async (config) => {
+      if (fileBackedModelRuntimes.has(runtime)) {
+        await withModelRuntimeRefresh(runtime, () => runtime.refresh({ allowNetwork: false }));
+      } else {
+        runtime.registerProvider(config.id, config as unknown as Parameters<ModelRuntime['registerProvider']>[1]);
+      }
+      if (!apiKey) return;
+      // Use Pi's locked provider login. A runtime override evaporates on
+      // restart and never reaches the independent, offline Home picker.
+      try {
+        await runtime.login(config.id, 'api_key', {
+          signal: AbortSignal.timeout(MODEL_CATALOG_REFRESH_TIMEOUT_MS),
+          prompt: async (request) => {
+            if (request.type !== 'secret') throw new Error('Unexpected provider request.');
+            return apiKey;
+          },
+          notify: () => undefined,
+        });
+      } catch (error) {
+        if (error instanceof CredentialSynchronizationError && error.operation === 'login' && error.providerId === config.id) {
+          // Pi committed the credential. Never roll back the registration or
+          // ask for the key a second time because the snapshot was stale.
+          await withModelRuntimeRefresh(runtime, () => runtime.refresh({ allowNetwork: false })).catch(() => undefined);
+          return;
+        }
+        throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Could not save this API key locally.', retryable: true });
+      }
+    }).catch(async (error: unknown) => {
+      if (fileBackedModelRuntimes.has(runtime)) {
+        await withModelRuntimeRefresh(runtime, () => runtime.refresh({ allowNetwork: false })).catch(() => undefined);
+      } else if (runtime.getProvider(input.providerId)) runtime.unregisterProvider(input.providerId);
+      throw error;
+    });
     const available = await runtime.getAvailable();
     this.publishModelCatalog(available);
     if (this.project) {
@@ -4018,7 +4066,12 @@ export class PiRuntimeService {
     const entry = registry.find((candidate) => candidate.id === providerId);
     const providerName = entry?.name ?? providerId;
     const modelCount = entry?.modelCount ?? 0;
-    await this.modelsDev.removeProvider(providerId);
+    const login = entry?.ownsApiKey ? await this.providerLoginRuntime() : undefined;
+    await this.modelsDev.removeProvider(providerId, async (registered) => {
+      if (!login || !registered.ownsApiKey) return;
+      const saved = (await login.listCredentials()).find((item) => item.providerId === providerId);
+      if (saved?.type === 'api_key') await login.logout(providerId);
+    });
     if (this.modelRuntime) {
       const runtime = this.modelRuntime;
       await runtime.removeRuntimeApiKey(providerId);

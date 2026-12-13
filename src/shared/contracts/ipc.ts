@@ -451,8 +451,10 @@ export const modelsDevListResultSchema = z.object({
 
 export const modelsDevAddInputSchema = z.object({
   providerId: z.string().min(1).max(200),
-  /** Optional API key; stored in the Fate UI credential store, never in models.json. */
-  apiKey: z.string().min(1).max(2_000).optional(),
+  /** Match the destination and variable the user saw before handing over a credential. */
+  expected: modelsDevProviderDetailSchema.pick({ baseUrl: true, envVar: true, api: true }).strict().optional(),
+  /** Optional literal key in the Fate UI credential store. No commands or references. */
+  apiKey: z.string().trim().min(1).max(2_000).regex(/^(?![!$])[^\p{Cc}]+$/u).optional(),
 }).strict();
 
 export const modelsDevRemoveInputSchema = z.object({
@@ -1182,6 +1184,7 @@ export const runtimeStateSchema = z.object({
   model: modelInfoSchema.nullable(),
   pendingModel: modelInfoSchema.nullable().optional(),
   models: z.array(modelInfoSchema).max(2_000),
+  modelCatalogRevision: z.number().int().nonnegative().optional(),
   thinkingLevel: thinkingLevelSchema,
   pendingThinkingLevel: thinkingLevelSchema.nullable().optional(),
   nextThinkingLevels: z.array(thinkingLevelSchema).max(7).optional(),

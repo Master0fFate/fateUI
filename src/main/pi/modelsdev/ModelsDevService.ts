@@ -1,7 +1,8 @@
-import { promises as fs } from 'node:fs';
+import { readCatalogFile, readCatalogBytes, readCatalogChunks, entityTag, type CatalogResponse } from '../CatalogIO';
+import { buildCatalogIndex, loadCatalogIndex, saveCatalogIndex, type CatalogIndex } from './CatalogIndex';
 import path from 'node:path';
 import { VERSION as PI_VERSION } from '@earendil-works/pi-coding-agent';
-import type { ModelsDevProviderDetail, ModelsDevProviderSummary } from '../../../shared/contracts/ipc';
+import type { ModelsDevAddInput, ModelsDevProviderDetail, ModelsDevProviderSummary } from '../../../shared/contracts/ipc';
 import { ModelsDevStore, type ModelsDevRegistryEntry } from './ModelsDevStore';
 import {
   buildProviderConfig,
@@ -9,7 +10,6 @@ import {
   mapApiKind,
   mergeLiveOpenAiModels,
   parseLiveOpenAiModels,
-  parseModelsDevCatalog,
   type GeneratedPiProviderConfig,
   type ParsedModelsDevProvider,
 } from './ModelsDevCatalog';
@@ -17,9 +17,8 @@ import {
 /**
  * Network-facing service over the models.dev catalog (https://models.dev).
  *
- * Rules (agreed product behaviour):
- * - The Add Provider picker always fetches the FULL live catalog from
- *   models.dev. Nothing about the picker is cached.
+ * - Startup revalidates the public catalog. The picker shares a recent
+ *   response. The on-disk validator always has a bounded, checked body.
  * - Adding a provider writes its model list into models.json; that file is
  *   the local cache. OpenAI-compatible providers then overlay GET /v1/models
  *   so the live provider list wins over a stale models.dev snapshot.
@@ -29,6 +28,7 @@ import {
  */
 
 export const MODELS_DEV_API_URL = 'https://models.dev/api.json';
+const PICKER_WINDOW_MS = 60_000;
 const FETCH_TIMEOUT_MS = 12_000;
 const LIVE_MODELS_TIMEOUT_MS = 8_000;
 const LIVE_OVERLAY_CONCURRENCY = 4;
@@ -37,7 +37,7 @@ const LIVE_MODELS_MAX_BYTES = 2 * 1024 * 1024;
 /** Crof (and similar WAFs) reject /v1/models with HTTP 403 when User-Agent is missing. */
 const LIVE_MODELS_USER_AGENT = `pi/${PI_VERSION} (Fate UI)`;
 
-export type ModelsDevFetch = (url: string, init: { signal: AbortSignal; headers: Record<string, string> }) => Promise<{ ok: boolean; status: number; arrayBuffer(): Promise<ArrayBuffer> }>;
+export type ModelsDevFetch = (url: string, init: { signal: AbortSignal; headers: Record<string, string>; redirect: 'error' }) => Promise<CatalogResponse>;
 
 export interface ModelsDevServiceOptions {
   readonly store?: ModelsDevStore;
@@ -54,8 +54,7 @@ export class ModelsDevError extends Error {
 }
 
 function isOffline(): boolean {
-  const value = process.env.PI_OFFLINE?.trim();
-  return value !== undefined && value !== '' && value !== '0' && value !== 'false';
+  return process.env.PI_OFFLINE !== undefined;
 }
 
 export class ModelsDevService {
@@ -63,18 +62,24 @@ export class ModelsDevService {
   private readonly fetchImpl: ModelsDevFetch;
   private readonly now: () => number;
   private readonly log: (message: string) => void;
+  private cached: CatalogIndex | undefined;
+  private validatedAt = Number.NEGATIVE_INFINITY;
   private inflight: Promise<Map<string, ParsedModelsDevProvider>> | null = null;
 
   constructor(options: ModelsDevServiceOptions = {}) {
     this.store = options.store ?? new ModelsDevStore();
-    this.fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init) as unknown as ReturnType<ModelsDevFetch>);
+    this.fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init));
     this.now = options.now ?? Date.now;
     this.log = options.log ?? (() => undefined);
   }
 
   /** Fetch and parse api.json. Concurrent calls share one request. */
-  fetchCatalog(signal?: AbortSignal): Promise<Map<string, ParsedModelsDevProvider>> {
+  fetchCatalog(signal?: AbortSignal, force = false): Promise<Map<string, ParsedModelsDevProvider>> {
     if (isOffline()) return Promise.reject(new ModelsDevError('models.dev is disabled because PI_OFFLINE is set.'));
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    if (!force && this.cached && this.now() - this.validatedAt < PICKER_WINDOW_MS) {
+      return Promise.resolve(this.cached.providers);
+    }
     if (!this.inflight) {
       this.inflight = this.fetchCatalogOnce(signal)
         .catch((error: unknown) => {
@@ -96,18 +101,37 @@ export class ModelsDevService {
     if (signal?.aborted) abortWithParent();
     else signal?.addEventListener('abort', abortWithParent, { once: true });
     try {
+      const pending = controller.signal;
+      const dir = this.store.storePaths.dataRoot;
+      const previous = this.cached ?? await loadCatalogIndex(dir, pending);
+      pending.throwIfAborted();
       const response = await this.fetchImpl(MODELS_DEV_API_URL, {
-        signal: controller.signal,
-        headers: { accept: 'application/json' },
+        signal: pending, redirect: 'error',
+        headers: { accept: 'application/json', ...(previous?.etag ? { 'if-none-match': previous.etag } : {}) },
       });
-      if (!response.ok) throw new ModelsDevError(`models.dev responded with HTTP ${response.status}.`);
-      const body = await response.arrayBuffer();
-      if (body.byteLength > MAX_PAYLOAD_BYTES) throw new ModelsDevError('models.dev response exceeded the 24 MB safety limit.');
-      try {
-        return parseModelsDevCatalog(JSON.parse(new TextDecoder().decode(body)));
-      } catch {
-        throw new ModelsDevError('models.dev returned data that Fate UI could not parse.');
+      pending.throwIfAborted();
+      if (response.status === 304 && previous?.etag) {
+        this.cached = previous;
+      } else {
+        if (!response.ok) throw new ModelsDevError(`models.dev responded with HTTP ${response.status}.`);
+        const etag = entityTag(response.headers?.get('etag'));
+        const body = await readCatalogChunks(response, MAX_PAYLOAD_BYTES, pending);
+        let fresh: CatalogIndex;
+        try { fresh = await buildCatalogIndex(body, etag, pending); }
+        catch {
+          pending.throwIfAborted();
+          throw new ModelsDevError('models.dev returned data that Fate UI could not parse.');
+        }
+        if ((!previous || previous.etag !== etag || !previous.bytes.equals(fresh.bytes))
+          && !/no-store/iu.test(response.headers?.get('cache-control') ?? '')) {
+          try { await saveCatalogIndex(dir, fresh, pending); }
+          catch { pending.throwIfAborted(); this.log('The public catalog cache could not be saved.'); }
+        }
+        pending.throwIfAborted();
+        this.cached = fresh;
       }
+      this.validatedAt = this.now();
+      return this.cached.providers;
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', abortWithParent);
@@ -135,7 +159,7 @@ export class ModelsDevService {
         summary: {
           id: provider.id,
           name: provider.name,
-          modelCount: provider.models.length,
+          modelCount: provider.modelCount ?? provider.models.length,
           envVar: provider.envVar,
           baseUrl: provider.baseUrl,
           api: mapApiKind(provider.npm ?? undefined),
@@ -181,67 +205,75 @@ export class ModelsDevService {
     return { id: provider.id, name: provider.name, baseUrl: provider.baseUrl, envVar: provider.envVar, api, docUrl: provider.docUrl, models, provider };
   }
 
-  private async readStoredApiKey(providerId: string): Promise<string | null> {
+  private async storedKeys(signal: AbortSignal) {
+    const keys = new Map<string, string>();
     try {
-      const content = await fs.readFile(path.join(this.store.storePaths.dataRoot, 'auth.json'), 'utf-8');
-      const parsed: unknown = JSON.parse(content);
-      if (typeof parsed !== 'object' || parsed === null) return null;
-      const entry = (parsed as Record<string, unknown>)[providerId];
-      if (typeof entry !== 'object' || entry === null) return null;
-      const record = entry as { type?: unknown; key?: unknown };
-      if (record.type === 'api_key' && typeof record.key === 'string' && record.key.trim()) return record.key.trim();
-      return null;
-    } catch {
-      return null;
-    }
+      const body = await readCatalogFile(path.join(this.store.storePaths.dataRoot, 'auth.json'), 2 * 1024 * 1024, signal);
+      if (!body) return keys;
+      const parsed = JSON.parse(body.toString('utf8').replace(/^\uFEFF/u, ''));
+      for (const [provider, entry] of Object.entries(parsed)) {
+        if (!entry || typeof entry !== 'object' || !('type' in entry) || entry.type !== 'api_key'
+          || !('key' in entry) || typeof entry.key !== 'string') continue;
+        keys.set(provider, entry.key.trim());
+      }
+    } catch { signal.throwIfAborted(); }
+    return keys;
   }
 
-  private async fetchLiveOpenAiModels(baseUrl: string, apiKey: string): Promise<ReturnType<typeof parseLiveOpenAiModels>> {
-    if (isOffline()) return [];
-    const url = `${baseUrl.replace(/\/+$/, '')}/models`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new Error('provider models request timed out')), LIVE_MODELS_TIMEOUT_MS);
+  private async liveModels(config: Pick<GeneratedPiProviderConfig, 'api' | 'id' | 'baseUrl' | 'apiKey'>,
+    keys: ReadonlyMap<string, string>, signal: AbortSignal, provided?: string) {
+    if (config.api !== 'openai-completions' || isOffline()) return undefined;
+    const env = config.apiKey?.match(/^\$([A-Z][A-Z0-9_]{0,199})$/u)?.[1];
+    const apiKey = provided?.trim() || keys.get(config.id) || (env ? process.env[env]?.trim() : '');
+    if (!apiKey) return undefined;
+    // Do not execute or forward a configured command, expand arbitrary
+    // references, follow redirects or send credentials to a catalog change.
+    if (/^[!$]|[\r\n]/u.test(apiKey)) return [];
     try {
-      const response = await this.fetchImpl(url, {
-        signal: controller.signal,
+      const url = new URL(config.baseUrl);
+      if (url.username || url.password || url.search || url.hash
+        || url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) return [];
+      url.pathname = url.pathname.replace(/\/+$/u, '') + '/models';
+      const pending = AbortSignal.any([signal, AbortSignal.timeout(LIVE_MODELS_TIMEOUT_MS)]);
+      pending.throwIfAborted();
+      const response = await this.fetchImpl(url.href, {
+        signal: pending, redirect: 'error',
         headers: {
           accept: 'application/json',
-          authorization: `Bearer ${apiKey}`,
+          authorization: 'Bearer ' + apiKey,
           'user-agent': LIVE_MODELS_USER_AGENT,
         },
       });
       if (!response.ok) return [];
-      const body = await response.arrayBuffer();
-      if (body.byteLength > LIVE_MODELS_MAX_BYTES) return [];
-      return parseLiveOpenAiModels(JSON.parse(new TextDecoder().decode(body)));
-    } catch {
-      return [];
-    } finally {
-      clearTimeout(timer);
-    }
+      const body = await readCatalogBytes(response, LIVE_MODELS_MAX_BYTES, pending);
+      return parseLiveOpenAiModels(JSON.parse(body.toString('utf8')));
+    } catch { return []; }
   }
 
-  private async applyLiveOpenAiOverlay(config: GeneratedPiProviderConfig, apiKey?: string): Promise<GeneratedPiProviderConfig> {
-    if (config.api !== 'openai-completions') return config;
-    const envName = config.apiKey?.startsWith('$') ? config.apiKey.slice(1) : '';
-    const fromEnv = envName ? process.env[envName]?.trim() : '';
-    const key = apiKey?.trim() || (await this.readStoredApiKey(config.id)) || fromEnv || '';
-    if (!key) return config;
-    const live = await this.fetchLiveOpenAiModels(config.baseUrl, key);
-    if (live.length === 0) {
-      this.log(`Live /v1/models for "${config.id}" returned no models; keeping the models.dev list.`);
-      return config;
-    }
-    const merged = mergeLiveOpenAiModels(config, live);
-    this.log(`Merged live /v1/models for "${config.id}": ${config.models.length} catalog → ${merged.models.length} live.`);
-    return merged;
+  private writes: Promise<void> = Promise.resolve();
+
+  private commit<T>(update: () => Promise<T>): Promise<T> {
+    const operation = this.writes.then(update);
+    this.writes = operation.then(() => undefined, () => undefined);
+    return operation;
   }
 
   /** Add a provider: fetch live data, write models.json + registry. */
-  async addProvider(providerId: string, options: { apiKey?: string | undefined } = {}): Promise<{ config: GeneratedPiProviderConfig; entry: ModelsDevRegistryEntry }> {
+  async addProvider(providerId: string, options: Omit<ModelsDevAddInput, 'providerId'> = {},
+    activate?: (config: GeneratedPiProviderConfig) => Promise<void>): Promise<{ config: GeneratedPiProviderConfig; entry: ModelsDevRegistryEntry }> {
     const catalog = await this.fetchCatalog();
     const provider = this.requireProvider(catalog, providerId);
-    const config = await this.applyLiveOpenAiOverlay(buildProviderConfig(provider), options.apiKey);
+    const draft = buildProviderConfig(provider);
+    const signal = new AbortController().signal;
+    if (options.expected && (options.expected.baseUrl !== draft.baseUrl
+      || options.expected.api !== draft.api || options.expected.envVar !== provider.envVar)) {
+      throw new ModelsDevError('Provider details changed. Reopen this provider before adding it.');
+    }
+    const key = options.apiKey?.trim();
+    if (key && (/^[!$]|\p{Cc}/u.test(key) || key.length > 2000)) throw new ModelsDevError('Enter a literal API key.');
+    // Never send previously saved credentials to a newly discovered endpoint.
+    const live = await this.liveModels(draft, new Map(), signal, key);
+    const config = live?.length ? mergeLiveOpenAiModels(draft, live) : draft;
     if (config.models.length === 0) throw new ModelsDevError(`"${providerId}" exposes no usable models on models.dev.`);
     const timestamp = this.now();
     const entry: ModelsDevRegistryEntry = {
@@ -253,20 +285,36 @@ export class ModelsDevService {
       npm: provider.npm,
       docUrl: provider.docUrl,
       addedAt: timestamp,
+      ...(key && { ownsApiKey: true }),
       checkedAt: timestamp,
       modelCount: config.models.length,
     };
-    await this.store.upsertProviderConfig(config);
-    await this.store.upsertRegistryEntry(entry);
+    await this.commit(async () => {
+      const file = await this.store.readModelsJson();
+      if (Object.hasOwn(file.providers, providerId)) throw new ModelsDevError('Provider already configured.');
+      await this.store.upsertProviderConfig(config);
+      try {
+        await this.store.upsertRegistryEntry(entry);
+        await activate?.(config);
+      } catch (error) {
+        await this.store.removeRegistryEntry(providerId);
+        await this.store.removeProviderConfig(providerId);
+        throw error;
+      }
+    });
     this.log(`Added models.dev provider "${provider.id}" with ${config.models.length} models.`);
     return { config, entry };
   }
 
   /** Remove a managed provider from models.json + registry. */
-  async removeProvider(providerId: string): Promise<void> {
-    const removed = await this.store.removeRegistryEntry(providerId);
-    if (!removed) throw new ModelsDevError(`"${providerId}" is not a models.dev-managed provider.`);
-    await this.store.removeProviderConfig(providerId);
+  async removeProvider(providerId: string, deactivate?: (entry: ModelsDevRegistryEntry) => Promise<void>): Promise<void> {
+    await this.commit(async () => {
+      const entry = (await this.store.readRegistry(true)).providers[providerId];
+      if (entry) await deactivate?.(entry);
+      const removed = await this.store.removeRegistryEntry(providerId);
+      if (!removed) throw new ModelsDevError(`"${providerId}" is not a models.dev-managed provider.`);
+      await this.store.removeProviderConfig(providerId);
+    });
     this.log(`Removed models.dev provider "${providerId}".`);
   }
 
@@ -276,61 +324,50 @@ export class ModelsDevService {
     return Object.values(registry.providers).sort((left, right) => left.name.localeCompare(right.name));
   }
 
-  /**
-   * GUI-start refresh: fetch the catalog once and regenerate the model list
-   * of every managed provider. Identity fields (baseUrl, api kind, env var)
-   * stay frozen at their add-time values. Offline or failed refreshes keep
-   * the cached lists. Never throws.
-   */
-  async refreshManagedProviders(): Promise<Array<{ id: string; config: GeneratedPiProviderConfig }>> {
+  /** One startup check per host. A managed /models check can complete even
+   * if the public feed is unavailable, and an unavailable account endpoint
+   * never replaces a previously usable live list with the public subset. */
+  async refreshManagedProviders(options: { startup?: boolean; signal?: AbortSignal; providerId?: string } = {}):
+    Promise<Array<{ id: string; config: GeneratedPiProviderConfig }>> {
+    if (isOffline() || options.signal?.aborted) return [];
+    const signal = options.signal ?? new AbortController().signal;
     const registry = await this.store.readRegistry();
-    const ids = Object.keys(registry.providers);
-    if (ids.length === 0) return [];
-    let catalog: Map<string, ParsedModelsDevProvider>;
-    try {
-      catalog = await this.fetchCatalog();
-    } catch (error) {
-      this.log(`models.dev refresh skipped: ${error instanceof Error ? error.message : String(error)}`);
-      return [];
-    }
-    const updated: Array<{ id: string; config: GeneratedPiProviderConfig }> = [];
-    const timestamp = this.now();
-    for (let start = 0; start < ids.length; start += LIVE_OVERLAY_CONCURRENCY) {
-      const batch = ids.slice(start, start + LIVE_OVERLAY_CONCURRENCY);
-      const prepared = batch.map(async (id) => {
-        const entry = registry.providers[id]!;
-        const provider = catalog.get(id);
-        if (!provider) return null;
-        // Identity stays as the user added it; only the model list refreshes.
-        // Overlay GET /v1/models so ids missing from models.dev still appear.
-        return this.applyLiveOpenAiOverlay(buildProviderConfig(provider, {
-          name: entry.name,
-          baseUrl: entry.baseUrl,
-          envVar: entry.envVar,
-          api: entry.api as GeneratedPiProviderConfig['api'],
-        }));
-      });
-      const results = await Promise.allSettled(prepared);
-      for (let index = 0; index < batch.length; index++) {
-        const id = batch[index]!;
-        const entry = registry.providers[id]!;
-        const result = results[index]!;
-        if (result.status === 'rejected') throw result.reason;
-        const config = result.value;
-        if (!config) {
-          this.log(`models.dev no longer lists "${id}"; keeping the cached model list.`);
-          continue;
-        }
-        if (config.models.length === 0) continue;
+    const entries = Object.values(registry.providers).filter((entry) => !options.providerId || entry.id === options.providerId);
+    if (!entries.length && !options.startup) return [];
+    const catalog = this.fetchCatalog(signal, true).catch(() => {
+      if (!signal.aborted) this.log('Public catalog refresh failed. Retaining local provider metadata.');
+      return undefined;
+    });
+    if (!entries.length) { await catalog; return []; }
+    const [existing, keys] = await Promise.all([this.store.readModelsJson(), this.storedKeys(signal)]);
+    const candidates: Parameters<ModelsDevStore['applyCatalogChanges']>[0][number][] = [];
+    let cursor = 0;
+    const refreshNext = async () => {
+      while (cursor < entries.length && !signal.aborted) {
+        const entry = entries[cursor++]!;
         try {
-          await this.store.upsertProviderConfig(config);
-          await this.store.upsertRegistryEntry({ ...entry, name: entry.name, checkedAt: timestamp, modelCount: config.models.length });
-          updated.push({ id, config });
-        } catch (error) {
-          this.log(`models.dev refresh failed for "${id}": ${error instanceof Error ? error.message : String(error)}`);
-        }
+          const previous = existing.providers[entry.id] as Partial<GeneratedPiProviderConfig> | undefined;
+          const apiKey = entry.envVar ? '$' + entry.envVar : undefined;
+          if (!previous || previous.api !== entry.api || previous.baseUrl !== entry.baseUrl
+            || previous.apiKey !== apiKey || !Array.isArray(previous.models)) continue;
+          const local: GeneratedPiProviderConfig = {
+            id: entry.id, name: entry.name, api: previous.api, baseUrl: entry.baseUrl,
+            ...(apiKey ? { apiKey } : {}), models: previous.models,
+          };
+          const live = await this.liveModels(local, keys, signal);
+          if (live && !live.length) continue;
+          const upstream = (await catalog)?.get(entry.id);
+          if (!upstream && !live) continue;
+          const draft = upstream ? buildProviderConfig(upstream, {
+            name: entry.name, baseUrl: entry.baseUrl, envVar: entry.envVar, api: local.api,
+          }) : local;
+          const config = live ? mergeLiveOpenAiModels(draft, live) : draft;
+          if (config.models.length && !signal.aborted) candidates.push({ entry, previous, config });
+        } catch { this.log('One managed provider could not be refreshed. Keeping its cached models.'); }
       }
-    }
-    return updated;
+    };
+    await Promise.all([catalog, ...Array.from({ length: Math.min(entries.length, LIVE_OVERLAY_CONCURRENCY) }, refreshNext)]);
+    if (!candidates.length || signal.aborted) return [];
+    return this.commit(() => this.store.applyCatalogChanges(candidates, this.now(), signal));
   }
 }

@@ -52,6 +52,10 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 ### Pi and web hosts
 
+- Open projects from local models while Pi, models.dev and managed providers refresh. The picker updates in place. Home keeps its draft, selection and filter. [Live checks and offline restart](persistence-update/benchmarks/model-catalogs.md)
+- Discover matching OpenAI and Codex chat IDs between Pi updates. Provider login, custom endpoints and supported reasoning levels stay with Pi.
+- Fixed Add Provider keys disappearing on restart. The key stays in the local Pi credential store and is removed with the provider. Unchanged catalogs no longer rewrite timestamps.
+
 - Updated the Pi coding agent, Pi AI, Pi Durable and Chord from 1.5.0 to 1.10.0. **Stop the host and back up its profile before upgrading.** Pi Durable upgrades writable databases to schema 3. Older builds require the pre-upgrade backup. See the [upgrade guide](docs/sdk-compatibility.md#upgrading-from-pi-15-to-110).
 - Fixed new Pi sessions failing to load in the browser or appearing signed out after claiming control. Conversation IDs now accept both UUIDv4 and UUIDv7.
 

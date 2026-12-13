@@ -99,6 +99,8 @@ export function ExecutionHome() {
   const settingsOpen = useUiStore((state) => state.settingsOpen);
   const [optionsResult, setOptions] = useState<{ generation: number; options: HomeChatOptions | null } | null>(null);
   const [optionsPending, setOptionsPending] = useState(false);
+  const catalogRevision = useRuntimeStore((state) => state.runtime.modelCatalogRevision ?? 0);
+  const priorRevision = useRef(catalogRevision);
   const [retryOptions, setRetryOptions] = useState(0);
   const [pick, setPick] = useState<'access' | 'model' | 'branch' | 'pricing' | null>(null);
   const [branchBusy, setBranchBusy] = useState(false);
@@ -145,16 +147,21 @@ export function ExecutionHome() {
       setOptionsPending(false);
       return;
     }
-    setOptionsPending(true);
+    // A background ID/price update must not disable Send, close an open
+    // picker, or clear a valid choice. Session admission rechecks visibility.
+    const background = catalogRevision !== priorRevision.current && !optionsPending
+      && optionsResult?.generation === localGeneration && Boolean(optionsResult.options);
+    priorRevision.current = catalogRevision;
+    if (!background || settingsOpen || providerOpen) setOptionsPending(true);
     if (settingsOpen || providerOpen) return;
     setOptions((result) => result?.generation === localGeneration && result.options ? result : null);
     let active = true;
     void desktop.getHomeChatOptions({ generation: localGeneration }).then((options) => {
       if (active) setOptions({ generation: localGeneration, options });
-    }).catch(() => { if (active) setOptions({ generation: localGeneration, options: null }); })
+    }).catch(() => { if (active && !background) setOptions({ generation: localGeneration, options: null }); })
       .finally(() => { if (active) setOptionsPending(false); });
     return () => { active = false; };
-  }, [desktop, localGeneration, settingsOpen, providerOpen, retryOptions]);
+  }, [desktop, localGeneration, settingsOpen, providerOpen, retryOptions, catalogRevision]);
   useEffect(() => { setPick(null); }, [localGeneration, settingsOpen, providerOpen]);
   useEffect(() => {
     if (providerGeneration !== null && !providerOpen) store.setState({ providerGeneration: null });

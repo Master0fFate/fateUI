@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { captureWindow, test, type Home } from './homeFixture';
 
@@ -23,6 +23,50 @@ const modelConfig = {
 const button = (home: Home, name: string) => home.page.getByRole('button', { name, exact: true });
 const modelPath = (home: Home) => path.join(home.root, 'data', 'models.json');
 const editor = (home: Home) => home.page.getByRole('textbox', { name: 'Message to Pi', exact: true });
+
+test.describe('startup catalog', () => {
+  test.use({ startupCatalog: true });
+
+  test('refreshes an open Home picker without losing the draft, model, or search', async ({ home }, info) => {
+    const { app, page } = home;
+    const draft = 'Keep this draft while the catalog arrives';
+    await editor(home).fill(draft);
+    const model = page.getByRole('button', { name: /^Model: / }).first();
+    await expect(model).toBeEnabled();
+    await model.click();
+    const search = page.getByLabel('Filter models by name or provider');
+    await search.fill('gpt-6.3-astra');
+    await search.press('Enter');
+    await expect(button(home, 'Model: GPT-6.3 Astra')).toBeVisible();
+    await button(home, 'Model: GPT-6.3 Astra').click();
+    await search.fill('Orchard Preview');
+    const picker = page.getByRole('dialog', { name: 'Model for the next chat' });
+    await expect(picker).toContainText('No matching models');
+    await captureWindow(home, info.outputPath('model-discovery-before.png'));
+    const calls = await app.evaluateHandle(() => {
+      const fixture = (globalThis as typeof globalThis & { testCatalog: { release(): void; calls: string[] } }).testCatalog;
+      fixture.release();
+      return fixture.calls;
+    });
+    const cache = path.join(home.root, 'data', 'models-store.json');
+    await expect.poll(async () => (await calls.jsonValue()).sort(), { timeout: 5000 }).toEqual(['Pi', 'models.dev', 'public']);
+    await expect.poll(async () => readFile(cache, 'utf8').catch(() => '')).toContain('gpt-orchard-preview');
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).modelCatalogRevision)).toBeGreaterThan(0);
+    await expect(picker).toContainText('Orchard Preview', { timeout: 5_000 });
+    await expect(search).toHaveValue('Orchard Preview');
+    await captureWindow(home, info.outputPath('model-discovery-after.png'));
+    const index = path.join(home.root, 'data', 'modelsdev-catalog-v1.cache');
+    await expect.poll(async () => (await stat(index).catch(() => undefined))?.size ?? 0).toBeGreaterThan(0);
+    await expect(search).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(button(home, 'Model: GPT-6.3 Astra')).toBeVisible();
+    await expect(editor(home)).toHaveValue(draft);
+    await button(home, 'Model: GPT-6.3 Astra').click();
+    await search.fill('Orchard Preview');
+    await search.press('Enter');
+    await expect(button(home, 'Model: Orchard Preview')).toBeVisible();
+  });
+});
 
 async function configure(home: Home) {
   await writeFile(modelPath(home), JSON.stringify(modelConfig));

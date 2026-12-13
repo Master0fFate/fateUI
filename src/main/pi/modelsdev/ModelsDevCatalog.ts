@@ -88,13 +88,13 @@ export function applyOpenAIAggregatorCompatToModelsFile(file: { providers: Recor
   changed: boolean;
 } {
   let changed = false;
-  const providers: Record<string, unknown> = {};
+  const providers: Record<string, unknown> = Object.create(null);
   for (const [id, provider] of Object.entries(file.providers)) {
     const next = applyOpenAIAggregatorCompatToProvider(provider);
     providers[id] = next;
     if (next !== provider) changed = true;
   }
-  return changed ? { file: { providers }, changed: true } : { file, changed: false };
+  return changed ? { file: { ...file, providers }, changed: true } : { file, changed: false };
 }
 
 /** Map a models.dev npm adapter to the pi streaming API kind. */
@@ -232,6 +232,7 @@ export interface ParsedModelsDevProvider {
   readonly npm: string | null;
   readonly docUrl: string | null;
   readonly models: readonly ModelsDevModelEntry[];
+  readonly modelCount?: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -253,11 +254,28 @@ function httpsUrlOrNull(value: unknown): string | null {
   }
 }
 
+/** Check provider headers separately. The indexed picker needs no models yet. */
+export function providerHeader(id: string, entry: unknown): Omit<ParsedModelsDevProvider, 'models'> | null {
+  if (!isRecord(entry) || !id.trim() || id.length > 200 || /[\u0000-\u001f\u007f]/u.test(id)
+    || ['__proto__', 'constructor', 'prototype'].includes(id)) return null;
+  const baseUrl = httpsUrlOrNull(entry.api);
+  if (!baseUrl || baseUrl.length > 2000) return null;
+  const doc = httpsUrlOrNull(entry.doc);
+  const env = Array.isArray(entry.env) ? entry.env.find((value): value is string => typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,199}$/.test(value)) : undefined;
+  return {
+    id,
+    name: (stringOrNull(entry.name) ?? id).slice(0, 300),
+    baseUrl: baseUrl.replace(/\/+$/, ''),
+    envVar: env ?? null,
+    npm: stringOrNull(entry.npm),
+    docUrl: doc && doc.length <= 2000 ? doc : null,
+  };
+}
+
 /** Validate one provider entry from api.json. Returns null when unusable. */
 export function parseProviderEntry(id: string, entry: unknown): ParsedModelsDevProvider | null {
-  if (!isRecord(entry)) return null;
-  const baseUrl = httpsUrlOrNull(entry.api);
-  if (!baseUrl) return null;
+  const header = providerHeader(id, entry);
+  if (!header || !isRecord(entry)) return null;
   const rawModels = entry.models;
   if (!isRecord(rawModels)) return null;
   const models: ModelsDevModelEntry[] = [];
@@ -266,17 +284,7 @@ export function parseProviderEntry(id: string, entry: unknown): ParsedModelsDevP
     if (typeof model.id !== 'string' || !model.id.trim()) continue;
     models.push(model as unknown as ModelsDevModelEntry & { id: string });
   }
-  if (models.length === 0) return null;
-  const env = Array.isArray(entry.env) ? entry.env.find((value): value is string => typeof value === 'string' && /^[A-Z][A-Z0-9_]*$/.test(value)) : undefined;
-  return {
-    id,
-    name: stringOrNull(entry.name) ?? id,
-    baseUrl: baseUrl.replace(/\/+$/, ''),
-    envVar: env ?? null,
-    npm: stringOrNull(entry.npm),
-    docUrl: httpsUrlOrNull(entry.doc),
-    models,
-  };
+  return models.length ? { ...header, models } : null;
 }
 
 /** Parse the full api.json payload into validated providers keyed by id. */

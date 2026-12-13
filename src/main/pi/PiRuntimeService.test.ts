@@ -14,7 +14,7 @@ import {
   type PromptOptions,
   type ToolDefinition,
 } from '@earendil-works/pi-coding-agent';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { activeToolsForPermission, assertOwnedToolDefinitions, PiRuntimeService, isCanonicalPathInside, selectUserExtensionPaths, shouldSyncGoalChildrenForPiEvent, type PiSdkAdapter } from './PiRuntimeService';
 import type { SubagentChildSessionFactory } from './SubagentSessionFactory';
 import type { PiEvent, SubagentRun } from '../../shared/contracts/ipc';
@@ -3787,7 +3787,9 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
-  it('runs a provider-owned SDK login flow without exposing persisted credentials', async () => {
+  it.each([true, false])('runs SDK login without exposing credentials and respects online=%s for its catalog', async (online) => {
+    vi.stubEnv('PI_OFFLINE', online ? undefined : '1');
+    onTestFinished(() => { vi.unstubAllEnvs(); });
     const fake = fixture();
     const login = vi.fn(async (_providerId: string, _method: string, interaction: { prompt: (prompt: { type: 'secret'; message: string }) => Promise<string>; notify: (event: { type: 'progress'; message: string }) => void }) => {
       interaction.notify({ type: 'progress', message: 'Waiting for a credential…' });
@@ -3810,7 +3812,7 @@ describe('PiRuntimeService', () => {
     expect(promptId).toBeTruthy();
     service.respondProviderLogin({ promptId: promptId!, value: 'input-value' });
     await vi.waitFor(() => expect(login).toHaveBeenCalledOnce());
-    await vi.waitFor(() => expect(fake.modelRuntime.refresh).toHaveBeenCalledWith({ allowNetwork: true, force: true, signal: expect.any(AbortSignal) }));
+    await vi.waitFor(() => expect(fake.modelRuntime.refresh).toHaveBeenCalledWith({ allowNetwork: online, force: online, providers: [provider.id], signal: expect.any(AbortSignal) }));
     expect(service.getState(false).providerLogin).not.toMatchObject({ prompt: { message: 'API key' } });
     await service.dispose();
   });
@@ -5669,7 +5671,7 @@ describe('models.dev managed providers', () => {
   beforeEach(() => {
     // These cases inject their catalog fetch; exercise it even in the offline
     // suite, while refusing any accidental fallback to a real network request.
-    vi.stubEnv('PI_OFFLINE', '0');
+    vi.stubEnv('PI_OFFLINE', undefined);
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Unexpected real fetch in the mocked catalog fixture'); }));
   });
   afterEach(() => {
@@ -5691,6 +5693,9 @@ describe('models.dev managed providers', () => {
       getProviders: vi.fn(() => [{ id: 'test', name: 'Test', auth: {} }, { id: 'crof', name: 'CrofAI', auth: {} }]),
       registerProvider: vi.fn(),
       unregisterProvider: vi.fn(),
+      getProvider: vi.fn(),
+      listCredentials: vi.fn(async () => []),
+      login: vi.fn(async () => ({ type: 'api_key', key: 'dummy' })),
       removeRuntimeApiKey: vi.fn(async () => undefined),
       setRuntimeApiKey: vi.fn(async () => undefined),
       hasConfiguredAuth: vi.fn(() => true),
@@ -5720,7 +5725,9 @@ describe('models.dev managed providers', () => {
     const result = await runtime.addModelsDevProvider({ providerId: 'crof', apiKey: 'sk-live' });
     expect(result).toMatchObject({ providerId: 'crof', providerName: 'CrofAI', modelCount: 1 });
     expect((fake.modelRuntime as unknown as { registerProvider: ReturnType<typeof vi.fn> }).registerProvider).toHaveBeenCalledWith('crof', expect.objectContaining({ baseUrl: 'https://crof.ai/v1', apiKey: '$CROF_API_KEY' }));
-    expect((fake.modelRuntime as unknown as { setRuntimeApiKey: ReturnType<typeof vi.fn> }).setRuntimeApiKey).toHaveBeenCalledWith('crof', 'sk-live');
+    const login = (fake.modelRuntime as unknown as { login: ReturnType<typeof vi.fn> }).login;
+    expect(login).toHaveBeenCalledWith('crof', 'api_key', expect.anything());
+    expect(await login.mock.calls[0]![2].prompt({ type: 'secret' })).toBe('sk-live');
     // The managed snapshot rides RuntimeState.
     expect(runtime.getState(false).modelsDevManaged).toEqual([expect.objectContaining({ id: 'crof', credentialConfigured: true })]);
     // models.json and the registry were written beside the Fate data root.
@@ -5734,7 +5741,7 @@ describe('models.dev managed providers', () => {
     const { fake, service } = modelsDevFixture();
     const runtime = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
     await runtime.addModelsDevProvider({ providerId: 'crof' });
-    expect((fake.modelRuntime as unknown as { setRuntimeApiKey: ReturnType<typeof vi.fn> }).setRuntimeApiKey).not.toHaveBeenCalled();
+    expect((fake.modelRuntime as unknown as { login: ReturnType<typeof vi.fn> }).login).not.toHaveBeenCalled();
     await runtime.dispose();
   });
 

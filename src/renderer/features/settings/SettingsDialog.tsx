@@ -192,6 +192,8 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   const setDisabledModels = useUiStore((state) => state.setDisabledModels);
   const setSpeech = useUiStore((state) => state.setSpeech);
   const models = useRuntimeStore((state) => state.runtime.models);
+  const catalogRevision = useRuntimeStore((state) => state.runtime.modelCatalogRevision ?? 0);
+  const previousCatalog = useRef(catalogRevision);
   const modelsDevManaged = useRuntimeStore((state) => state.runtime.modelsDevManaged);
   const sessionRunning = useRuntimeStore((state) => state.runtime.streaming || Boolean(state.runtime.activeSessionRunning));
   const managedProviders = useMemo(() => modelsDevManaged ?? [], [modelsDevManaged]);
@@ -654,8 +656,12 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
       return;
     }
     let active = true;
-    setCatalogState('loading');
-    setCatalogModels([]);
+    const background = previousCatalog.current !== catalogRevision && catalogModels.length > 0;
+    previousCatalog.current = catalogRevision;
+    if (!background) {
+      setCatalogState('loading');
+      setCatalogModels([]);
+    }
     void desktop.getHomeChatOptions({ generation: connection.generation, includeHidden: true })
       .then((options) => {
         if (!active) return;
@@ -665,9 +671,9 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
         })));
         setCatalogState('ready');
       })
-      .catch(() => { if (active) { setCatalogModels([]); setCatalogState('error'); } });
+      .catch(() => { if (active && !background) { setCatalogModels([]); setCatalogState('error'); } });
     return () => { active = false; };
-  }, [open, activeSection, models.length, catalogRetry, addProviderOpen]);
+  }, [open, activeSection, models.length, catalogRetry, addProviderOpen, catalogRevision]);
 
   const chooseSection = (section: SettingsSection) => {
     closeAfterSave.current = null;

@@ -383,7 +383,10 @@ describe('ProviderConnectDialog add flow', () => {
     await user.type(await screen.findByPlaceholderText('NVIDIA_API_KEY value'), 'nvkey');
     await user.click(await screen.findByRole('button', { name: /add \d+ models/i }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(bridge.addModelsDevProvider).toHaveBeenCalledWith({ providerId: 'nvidia', apiKey: 'nvkey' });
+    expect(bridge.addModelsDevProvider).toHaveBeenCalledWith({
+      providerId: 'nvidia', apiKey: 'nvkey',
+      expected: { baseUrl: 'https://integrate.api.nvidia.com/v1', envVar: 'NVIDIA_API_KEY', api: 'openai-completions' },
+    });
     expect(onNotice).toHaveBeenCalledWith('success', 'NVIDIA added', expect.any(String));
   });
 

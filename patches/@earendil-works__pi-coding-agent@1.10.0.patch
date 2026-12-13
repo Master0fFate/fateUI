@@ -320,7 +320,7 @@ diff --git a/dist/core/model-runtime.d.ts b/dist/core/model-runtime.d.ts
  import { type AuthStatus, type CompatibilityRequestConfig, type ProviderConfigInput } from "./provider-composer.ts";
  import { type ModelRoute, type ModelRouteReason, type VirtualModelDefinition } from "./virtual-models.ts";
  export interface CreateModelRuntimeOptions {
-@@ -6,6 +7,10 @@
+@@ -6,6 +7,11 @@
      credentials?: CredentialStore;
      authPath?: string;
      modelsPath?: string | null;
@@ -328,6 +328,7 @@ diff --git a/dist/core/model-runtime.d.ts b/dist/core/model-runtime.d.ts
 +        content: string;
 +        includeProvider?: (id: string, provider: Readonly<ModelsJsonProvider>) => boolean;
 +    };
++    decorateCatalogProvider?: (provider: Provider) => Provider;
      modelsStore?: ModelsStore;
      modelsStorePath?: string;
      /** Allow create() to refresh model catalogs over the network. Defaults to false. */
@@ -345,8 +346,18 @@ diff --git a/dist/core/model-runtime.js b/dist/core/model-runtime.js
 +            ? ModelConfig.parse(options.modelsJson.content, "models.json snapshot", options.modelsJson.includeProvider)
 +            : await ModelConfig.load(modelsPath);
          const modelsStore = options.modelsStore ??
-             (modelsPath
+-            (modelsPath
++            (options.modelsStorePath || modelsPath
                  ? new FileModelsStore(options.modelsStorePath ?? join(dirname(modelsPath), "models-store.json"))
+@@ -97,7 +99,7 @@
+                 return withPersonalizedCatalog(provider, personalizeOpenRouterCatalog, options.catalogBaseUrl, builtinModelDataGeneratedAt);
+             }
+             return withRemoteCatalog(provider, options.catalogBaseUrl, builtinModelDataGeneratedAt);
+-        });
++        }).map((provider) => options.decorateCatalogProvider?.(provider) ?? provider);
+         const runtime = new ModelRuntime(credentials, config, modelsPath, modelsStore, providers, process.env.PI_OFFLINE === undefined);
+         runtime.configureRadiusProviders();
+         runtime.rebuildProviders();
 @@ -603,7 +605,8 @@
          });
      }

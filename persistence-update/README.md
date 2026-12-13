@@ -24,6 +24,7 @@ Each `component-before.png` shares its pixel dimensions with `component-after.pn
 
 | Record | Contents |
 | --- | --- |
+| [Model discovery](benchmarks/model-catalogs.md) · [Pi feeds](benchmarks/pi-catalog.json) · [models.dev](benchmarks/models-dev.json) | Live refresh, offline restart, cache writes and picker captures |
 | [60 agents](benchmarks/agent-worktrees.md) · [Chart](benchmarks/agent-worktrees.html) · [Raw runs](benchmarks/agent-worktrees.json) · [Cleanup QA](qa/agent-worktrees.md) | The shared default avoided 570,060 checkout files and cut checkpoint writes by 88%. Strict isolation reclaimed all 60 clean worktrees. |
 | [Interactive answers](qa/openui.md) · [Model results](benchmarks/openui.json) | A live calculator, eight paired prompts, 20 checks on the revised instructions and seven Electron screenshots. |
 | [Disk writes](benchmarks/disk-writes.md) · [Charts](benchmarks/disk-writes.html) · [Raw counts](benchmarks/disk-writes.json) | A 200 KiB burst followed by 10 eight-byte updates added 80 log bytes. The 245 MiB case stayed below 16 MiB. Includes [reproduction scripts](benchmarks/disk/). |

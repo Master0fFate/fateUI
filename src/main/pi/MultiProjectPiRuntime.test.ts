@@ -1,10 +1,14 @@
+import { promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { createDesktopFatePaths } from '../../core/FatePaths';
 import type { AgentSessionRuntime, ModelRuntime } from '@earendil-works/pi-coding-agent';
 import type { PiEvent, ProjectState } from '../../shared/contracts/ipc';
 import { InMemorySessionPermissionStore } from './SessionPermissionStore';
 import { InMemoryGoalMaxRepository } from './goalmaxxing/GoalMaxRepository';
 import { MultiProjectPiRuntime, backgroundAttentionUpdate } from './MultiProjectPiRuntime';
-import type { PiRuntimeService, PiSdkAdapter } from './PiRuntimeService';
+import { createPiSdkAdapter, type PiRuntimeService, type PiSdkAdapter } from './PiRuntimeService';
 import type { PermissionHostPolicy } from '../../core/security/PermissionPolicy';
 
 const started = { type: 'run.started', runId: 'run-1', timestamp: 1 } satisfies PiEvent;
@@ -89,6 +93,70 @@ function makeMulti(getAgentWorkspacePolicy: () => { preferredMode: 'shared' | 'w
 }
 
 describe('MultiProjectPiRuntime multi-folder', () => {
+  it('opens a trusted project from cache during both stalled startup checks and keeps the selected chat on refresh', async () => {
+    const home = await fs.mkdtemp(path.join(tmpdir(), 'fate-startup-'));
+    const paths = createDesktopFatePaths({ home, dataRoot: home, piAgentDir: path.join(home, 'pi'), temporaryDirectory: home });
+    const project = { path: path.join(home, 'project'), name: 'Checkout', trusted: true };
+    const catalogGate = Promise.withResolvers<void>();
+    const managedGate = Promise.withResolvers<void>();
+    const arrivals: string[] = [];
+    vi.stubEnv('PI_OFFLINE', undefined);
+    vi.stubGlobal('fetch', vi.fn(async (input: URL | Request | string, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.hostname === 'models.dev') {
+        arrivals.push('managed');
+        await managedGate.promise;
+        return new Response(null, { status: 503 });
+      }
+      if (url.hostname !== 'pi.dev' || !url.pathname.endsWith('/openai')) throw new Error('Offline fixture');
+      if (new Headers(init?.headers).get('user-agent') === 'Fate-UI') {
+        arrivals.push('public');
+        return new Response(null, { status: 304 });
+      }
+      arrivals.push('native');
+      await catalogGate.promise;
+      return Response.json([{ ...model, id: 'gpt-new-entry', name: 'Added', api: 'openai-responses', provider: 'openai',
+        baseUrl: 'https://api.openai.com/v1', cost: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, maxTokens: 400,
+      }], { headers: { etag: '"fresh"', 'last-modified': new Date(Date.now() + 86400000).toUTCString() } });
+    }));
+    const adapter = createPiSdkAdapter(paths);
+    adapter.createRuntime = vi.fn(async () => makeFakeRuntime());
+    const multi = new MultiProjectPiRuntime({
+      paths, adapter, sessionPermissions: new InMemorySessionPermissionStore(),
+      createGoalPersistence: () => new InMemoryGoalMaxRepository(), browserIntegration: null,
+      defaults: async () => ({ thinkingLevel: 'medium', defaultModel: null }),
+    });
+    try {
+      await fs.mkdir(project.path);
+      await fs.writeFile(path.join(home, 'auth.json'), JSON.stringify({ openai: { type: 'api_key', key: 'dummy' } }));
+      const startup = multi.refreshModelCatalogsOnStartup();
+      expect(multi.refreshModelCatalogsOnStartup()).toBe(startup);
+      await vi.waitFor(() => expect(arrivals).toEqual(expect.arrayContaining(['native', 'managed'])));
+      const state = await multi.openProject(project);
+      expect(state.status).toBe('ready');
+      expect(state.models.some((m) => m.id === 'gpt-new-entry')).toBe(false);
+      const events: PiEvent[] = [];
+      multi.setEventSink((batch) => events.push(...batch));
+      catalogGate.resolve();
+      const focused = multi.getFocused();
+      await vi.waitFor(() => expect(focused.getState(false).models.some((m) => m.id === 'gpt-new-entry')).toBe(true));
+      await vi.waitFor(() => expect(events.some((e) => e.type === 'state.changed' && e.state.models.some((m) => m.id === 'gpt-new-entry'))).toBe(true));
+      expect(events.filter((e) => e.type === 'state.changed').every((e) => e.state.project?.path === project.path)).toBe(true);
+      expect(focused.getState(false).sessionId).toBe(state.sessionId);
+      managedGate.resolve();
+      await startup;
+      await multi.refreshModelCatalogsOnStartup();
+      expect(arrivals.sort()).toEqual(['managed', 'native', 'public']);
+    } finally {
+      catalogGate.resolve();
+      managedGate.resolve();
+      await multi.dispose();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  }, 13_000);
+
   it('only reuses a live folder while its trust choice matches', async () => {
     const { multi, created } = makeMulti();
     const folder = { path: '/proj-A', name: 'A', trusted: false };

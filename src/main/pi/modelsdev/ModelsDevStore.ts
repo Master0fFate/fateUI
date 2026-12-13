@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fateDataRoot, fateProviderStoragePaths } from '../FateProviderStorage';
@@ -31,6 +32,8 @@ export interface ModelsDevRegistryEntry {
   readonly npm: string | null;
   readonly docUrl: string | null;
   readonly addedAt: number;
+  /** Only keys created by Add Provider are removed with the managed entry. */
+  readonly ownsApiKey?: boolean;
   readonly checkedAt: number | null;
   readonly modelCount: number;
 }
@@ -93,7 +96,7 @@ export function parseRegistry(content: string): ModelsDevRegistry {
   if (typeof providers !== 'object' || providers === null) return EMPTY_REGISTRY;
   const valid: Record<string, ModelsDevRegistryEntry> = {};
   for (const [id, entry] of Object.entries(providers as Record<string, unknown>)) {
-    if (isRegistryEntry(entry) && entry.id === id) valid[id] = entry;
+    if (isRegistryEntry(entry) && entry.id === id && !['__proto__', 'constructor', 'prototype'].includes(id)) valid[id] = entry;
   }
   return { version: MODELS_DEV_REGISTRY_VERSION, providers: valid };
 }
@@ -120,8 +123,8 @@ export class ModelsDevStore {
   }
 
   /** Read (and cache) the management registry. Missing file is not an error. */
-  async readRegistry(): Promise<ModelsDevRegistry> {
-    if (this.registry) return this.registry;
+  async readRegistry(reload = false): Promise<ModelsDevRegistry> {
+    if (!reload && this.registry) return this.registry;
     let content: string;
     try {
       content = await fs.readFile(this.paths.registryPath, 'utf-8');
@@ -176,7 +179,7 @@ export class ModelsDevStore {
     if (typeof providers !== 'object' || providers === null || Array.isArray(providers)) {
       throw new ModelsDevStoreError(`Fate UI could not read ${this.paths.modelsPath}: the "providers" field is missing or invalid.`);
     }
-    return { providers: providers as Record<string, unknown> };
+    return parsed as ModelsJsonFile;
   }
 
   /** Write one managed provider into models.json, preserving all other entries. */
@@ -190,6 +193,31 @@ export class ModelsDevStore {
       models: config.models,
     });
     await writeJsonAtomic(this.paths.modelsPath, file);
+  }
+
+  /** Commit the startup refresh in at most one write per file. Edits and
+   * removals made while a request was in flight always win. */
+  async applyCatalogChanges(pending: readonly {
+    entry: ModelsDevRegistryEntry; previous: unknown; config: GeneratedPiProviderConfig;
+  }[], timestamp: number, signal?: AbortSignal): Promise<Array<{ id: string; config: GeneratedPiProviderConfig }>> {
+    if (!pending.length || signal?.aborted) return [];
+    const [registry, file] = await Promise.all([this.readRegistry(true), this.readModelsJson()]);
+    const providers = { ...registry.providers };
+    const updated: Array<{ id: string; config: GeneratedPiProviderConfig }> = [];
+    for (const { entry, previous, config } of pending) {
+      const current = file.providers[entry.id];
+      if (!current || typeof current !== 'object' || Array.isArray(current)
+        || !isDeepStrictEqual(providers[entry.id], entry) || !isDeepStrictEqual(current, previous)) continue;
+      const next = applyOpenAIAggregatorCompatToProvider({ ...current, models: config.models });
+      if (isDeepStrictEqual(next, current)) continue;
+      file.providers[entry.id] = next;
+      providers[entry.id] = { ...entry, checkedAt: timestamp, modelCount: config.models.length };
+      updated.push({ id: entry.id, config });
+    }
+    if (!updated.length || signal?.aborted) return [];
+    await writeJsonAtomic(this.paths.modelsPath, file);
+    await this.writeRegistry({ version: MODELS_DEV_REGISTRY_VERSION, providers });
+    return updated;
   }
 
   /** Fill missing aggregator `compat` on OpenAI-compatible custom providers. */

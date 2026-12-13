@@ -1,0 +1,61 @@
+{
+  "at": "2026-12-13T21:20:50.492Z",
+  "node": "v24.22.3",
+  "requests": [
+    {
+      "status": 200,
+      "bytes": 6951624,
+      "conditional": false,
+      "etag": "W/\"6f0cd9c7cb8a927cde49ae5da2b48719\""
+    },
+    {
+      "status": 304,
+      "bytes": 0,
+      "conditional": true,
+      "etag": "\"6f0cd9c7cb8a927cde49ae5da2b48719\""
+    }
+  ],
+  "cold": {
+    "longestPhase": "first fetch and response headers",
+    "readyMs": 710,
+    "pickerMs": 5,
+    "maxTickIntervalMs": 28,
+    "providers": 304,
+    "models": 8413,
+    "sampleProvider": "openrouter",
+    "sampleCount": 366
+  },
+  "next": {
+    "longestPhase": "first fetch and response headers",
+    "readyMs": 192,
+    "pickerMs": 6,
+    "maxTickIntervalMs": 21,
+    "providers": 304,
+    "models": 8413,
+    "sampleProvider": "openrouter",
+    "sampleCount": 366
+  },
+  "cacheBytes": 255012,
+  "cacheUnchanged": true,
+  "baselineParseMs": [
+    180,
+    48,
+    106,
+    143,
+    156
+  ],
+  "local304ms": [
+    49,
+    28,
+    60,
+    41,
+    20
+  ],
+  "local304maxTickMs": [
+    9,
+    17,
+    18,
+    13,
+    5
+  ]
+}

@@ -187,6 +187,9 @@ export async function startAuthenticatedNodeServerWithFactory(input: unknown,
         onUpgrade: (request, socket, head, config, cookieName) => liveEvents.handleUpgrade(request, socket, head, config, cookieName) });
     }
     const listener = http;
+    // Only the serving host starts catalog I/O. Configuration checks and
+    // administrative preflights remain local and network-free.
+    void base.core.runtime.refreshModelCatalogsOnStartup();
     return { core: base.core, auth, http: listener, companion, tailscaleServe, tickets: liveTickets, serverEpoch, hostId,
       readiness: Object.freeze({ ready: true, listener: 'bound', host: base.readiness.host, port: listener.port }),
       stop: shutdown.stop, settled: shutdown.settled };

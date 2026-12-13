@@ -296,11 +296,12 @@ function OpenProviderConnectDialog({ onOpenChange, onNotice, onAdded }: Provider
   };
 
   const add = () => {
-    if (!selectedId || adding) return;
+    if (!selectedId || adding || !detail || detail.id !== selectedId) return;
     const revision = selectionRevision.current;
     setAdding(true); setAddError(null);
     const trimmedKey = apiKey.trim();
-    getDesktopApiOptional()?.addModelsDevProvider(trimmedKey ? { providerId: selectedId, apiKey: trimmedKey } : { providerId: selectedId })
+    const expected = { baseUrl: detail.baseUrl, envVar: detail.envVar, api: detail.api };
+    getDesktopApiOptional()?.addModelsDevProvider({ providerId: selectedId, expected, ...(trimmedKey && { apiKey: trimmedKey }) })
       .then((result: ModelsDevMutationResult) => {
         if (selectionRevision.current !== revision) return;
         onNotice?.('success', `${result.providerName} added`, `${result.modelCount} models added to Fate UI.`);
