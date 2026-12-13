@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -13,6 +14,38 @@ function Launcher({ busy = false, error, confirm }: { busy?: boolean; error?: st
 }
 
 describe('ConfirmDialog', () => {
+  it('handles Escape on the first focused frame before the dialog layer has settled', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.fn(), cancel = vi.fn(), escaped = vi.fn();
+    function Editor() {
+      const [discard, setDiscard] = useState(false);
+      return <Dialog.Root open onOpenChange={() => setDiscard(true)}>
+        <Dialog.Content aria-describedby={undefined}>
+          <Dialog.Title>Settings</Dialog.Title>
+          <input aria-label="Name" defaultValue="Hours" />
+          {discard && <ConfirmDialog title="Discard?" message="Your draft will be lost." confirmLabel="Discard"
+            onCancel={() => { cancel(); setDiscard(false); }} onConfirm={confirm} />}
+        </Dialog.Content>
+      </Dialog.Root>;
+    }
+    render(<Editor />);
+    const trigger = screen.getByRole('textbox', { name: 'Name' });
+    await waitFor(() => expect(trigger).toHaveFocus());
+    const onFocus = (event: FocusEvent) => {
+      if (!(event.target instanceof HTMLElement) || event.target.getAttribute('aria-label') !== 'Cancel') return;
+      escaped();
+      event.target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    };
+    document.addEventListener('focusin', onFocus);
+    try { await user.keyboard('{Escape}'); }
+    finally { document.removeEventListener('focusin', onFocus); }
+    expect(escaped).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
   it('portals out of a narrow toolbar and restores focus after Escape', async () => {
     const user = userEvent.setup();
     const confirm = vi.fn();

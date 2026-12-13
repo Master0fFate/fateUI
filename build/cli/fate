@@ -16,6 +16,12 @@ while [ -L "$self" ]; do
 done
 contents=$(CDPATH= cd -- "$(dirname -- "$self")/../.." && pwd)
 
+if [ "$#" -eq 1 ] && { [ "$1" = '--help' ] || [ "$1" = '-h' ]; }; then
+  printf '%s\n' 'fate [--new-instance] [--project PATH | PATH]' 'fate [--new-instance] -- PATH' 'fate connect PROFILE' \
+    '' 'With no path, Fate UI opens the current directory.' 'Server commands require a separate install. See fate-server --help.'
+  exit 0
+fi
+
 # Server modes require a separately installed Node companion.
 case "${1-}" in
   init|serve|web|--web|provider|auth-code|access-key|doctor|tls)
@@ -26,6 +32,9 @@ connection=""
 if [ "${1-}" = connect ]; then
   [ "$#" -eq 2 ] || { echo 'Use fate connect PROFILE.' >&2; exit 1; }
   connection=$2
+  case "$connection" in
+    -h|--help) printf '%s\n' 'fate connect PROFILE' 'Use a saved profile ID from Settings > Hosts.'; exit 0 ;;
+  esac
   case "$connection" in ''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9_-]*|*fo1_*|*fc1_*|*fb1_*|*fs1_*|*ft1_*|*fx1_*) echo 'Invalid connection profile.' >&2; exit 1 ;; esac
   [ "${#connection}" -le 64 ] || { echo 'Invalid connection profile.' >&2; exit 1; }
   shift 2
@@ -42,7 +51,7 @@ while [ "$#" -gt 0 ]; do
       --new-instance) [ -z "$new_instance" ] || { echo 'Duplicate --new-instance.' >&2; exit 1; }; new_instance=1; continue ;;
       --project) [ "$#" -gt 0 ] || { echo 'Missing project path.' >&2; exit 1; }; arg=$1; shift; case "$arg" in -*) echo 'Missing project path.' >&2; exit 1 ;; esac ;;
       --project=*) arg=${arg#--project=}; case "$arg" in -*) echo 'Invalid project path.' >&2; exit 1 ;; esac ;;
-      -*) echo 'Unknown option.' >&2; exit 1 ;;
+      -*) echo 'Unknown option. Run fate --help.' >&2; exit 1 ;;
     esac
   fi
   [ -n "$arg" ] && [ -z "$project" ] || { echo 'Use one project path.' >&2; exit 1; }

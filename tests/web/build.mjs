@@ -4,7 +4,8 @@ import { build } from 'vite';
 const root = process.env.FATE_WEB_PROJECT_ROOT;
 const output = process.env.FATE_WEB_BUILD_ROOT;
 if (!root || !output || !process.env.FATE_V2_TEST_ROOT) throw new Error('Use node scripts/run-web-tests.mjs.');
-// This is the genuine production browser entry/config, not a test-only React App.
+// Vite's default build mode alone still loads React diagnostics under NODE_ENV=test.
+if (process.env.NODE_ENV !== 'production') throw new Error('Browser acceptance requires a production client build.');
 await build({ configFile: path.join(root, 'vite.web.config.ts'), logLevel: 'warn' });
 await build({ configFile: false, root,
   build: { lib: { entry: path.join(root, 'tests/web/server.ts'), formats: ['es'], fileName: () => 'server.mjs' },

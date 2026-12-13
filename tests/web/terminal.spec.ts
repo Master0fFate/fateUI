@@ -1,10 +1,26 @@
 import { randomUUID } from 'node:crypto';
-import { test, expect, object } from './fixture';
+import { test, editTest, expect, object } from './fixture';
 import type { NativePtyObservation } from '../v2/helpers/nativePtyPort';
 
 test.use({ terminalEnabled: true });
+editTest.use({ terminalEnabled: true });
 
-test('opt-in browser terminal requires consent and control, writes only its real host root, and does not replay on reconnect', async ({ host }) => {
+test('read-only controller sees the host requirement before any shell is started', async ({ host }) => {
+  const { page } = await host.login();
+  await host.claim(page);
+  expect((await host.inspect()).runtime.permissionLevel).toBe('read-only');
+  await page.getByRole('button', { name: 'Open terminal', exact: true }).click();
+  const terminal = page.getByRole('region', { name: 'Manual integrated terminal' });
+  await expect(terminal).toContainText('Read-only session');
+  await expect(terminal.getByRole('button', { name: 'Start manual shell', exact: true })).toBeDisabled();
+  await terminal.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Review controls' }).click();
+  await expect(page.getByRole('combobox', { name: 'Requested permission' })).toHaveCount(0);
+  expect(host.proxy.commands.some((entry) => entry.method === 'permission.issue')).toBe(false);
+  expect(host.proxy.frames.some((frame) => frame.value.type === 'terminal.create')).toBe(false);
+});
+
+editTest('opt-in browser terminal requires consent and control, writes only its real host root, and does not replay on reconnect', async ({ host }) => {
   const client = await host.login();
   const creates = () => host.proxy.frames.filter((frame) => frame.direction === 'client' && frame.value.type === 'terminal.create');
   const created = () => host.proxy.frames.filter((frame) => frame.direction === 'server' && frame.value.type === 'terminal.created');
@@ -18,6 +34,8 @@ test('opt-in browser terminal requires consent and control, writes only its real
   await client.page.getByRole('button', { name: 'Open terminal', exact: true }).click();
   terminal = client.page.getByRole('region', { name: 'Manual integrated terminal', exact: true });
   await expect(terminal).toContainText('T42 private test host');
+  expect((await host.inspect()).runtime.permissionLevel).toBe('edit');
+  await expect(terminal.getByRole('button', { name: 'Start manual shell', exact: true })).toBeEnabled();
   expect(creates()).toHaveLength(0);
   await terminal.getByRole('button', { name: 'Start manual shell', exact: true }).click();
   await expect.poll(() => created().length).toBe(1);

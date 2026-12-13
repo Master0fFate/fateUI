@@ -11,7 +11,7 @@ import {
   fileSearchResultSchema,
   gitCombinedDiffSchema,
   gitCommitDetailsSchema,
-  gitBranchNameInputSchema,
+  gitReviewedBranchInputSchema,
   gitCommitInputSchema,
   gitDiffSchema,
   gitHistorySchema,
@@ -62,15 +62,15 @@ import { wordReviewChannels, wordReviewReadInputSchema, wordReviewSaveNoteInputS
 import { invoke, subscribe, ignoreResult, discardResult } from './transport';
 import { pullRequestReviewChannels, pullRequestReviewInputSchema, pullRequestReviewStatusSchema } from '../shared/contracts/pullRequestReview';
 
-import { executionHomeChannels, homeChatOptionsInputSchema, homeChatOptionsSchema, homeFolderSchema, inspectHomeFolderInputSchema, inspectHomeFolderResultSchema,
-  selectHomeBranchInputSchema, startHomeChatInputSchema, startHomeChatResultSchema } from '../shared/contracts/executionHome';
+import { executionHomeChannels, homeChatOptionsInputSchema, homeChatOptionsSchema, inspectHomeFolderInputSchema, inspectHomeFolderResultSchema,
+  selectHomeBranchInputSchema, selectHomeBranchResultSchema, startHomeChatInputSchema, startHomeChatResultSchema } from '../shared/contracts/executionHome';
 
 export const workspaceApi = {
   getHomeChatOptions: (input) => invoke(executionHomeChannels.chatOptions, homeChatOptionsInputSchema, homeChatOptionsSchema, input),
   inspectHomeFolder: (input) => invoke(executionHomeChannels.inspectFolder, inspectHomeFolderInputSchema, inspectHomeFolderResultSchema, input),
-  selectHomeBranch: (input) => invoke(executionHomeChannels.selectBranch, selectHomeBranchInputSchema, homeFolderSchema, input),
+  selectHomeBranch: (input) => invoke(executionHomeChannels.selectBranch, selectHomeBranchInputSchema, selectHomeBranchResultSchema, input),
   startHomeChat: (input) => invoke(executionHomeChannels.startChat, startHomeChatInputSchema, startHomeChatResultSchema, input),
-  selectProject: () => invoke(ipcChannels.projectSelect, emptyInputSchema, runtimeStateSchema),
+  selectProject: () => invoke(ipcChannels.projectSelect, emptyInputSchema, runtimeStateSchema.nullable()),
   openProject: (projectPath, target) => invoke(ipcChannels.projectOpenPath, projectOpenInputSchema, runtimeStateSchema, { projectPath, target }),
   focusProject: (projectPath) => invoke(ipcChannels.projectFocusPath, projectPathInputSchema, runtimeStateSchema, { projectPath }),
   closeProjectRuntime: (projectPath) => invoke(ipcChannels.projectCloseRuntime, projectPathInputSchema, ignoreResult, { projectPath }),
@@ -97,14 +97,14 @@ export const workspaceApi = {
   listGitWorktrees: () => invoke(ipcChannels.gitWorktrees, emptyInputSchema, gitWorktreeListSchema),
   listGitBranches: () => invoke(ipcChannels.gitBranches, emptyInputSchema, gitBranchListSchema),
   switchGitBranch: (input) => invoke(ipcChannels.gitSwitchBranch, gitSwitchBranchInputSchema, gitStatusSchema, input),
-  switchGitWorktree: (path) => invoke(ipcChannels.gitSwitchWorktree, gitWorktreeInputSchema, runtimeStateSchema, { path }),
+  switchGitWorktree: (path, choice) => invoke(ipcChannels.gitSwitchWorktree, gitWorktreeInputSchema, runtimeStateSchema, { path, choice }),
   createWorktreeSession: (entryId) => invoke(ipcChannels.gitCreateWorktreeSession, sessionEntryInputSchema, gitWorktreeSessionResultSchema, { entryId }),
-  openBranchWorktree: (name) => invoke(ipcChannels.gitOpenBranchWorktree, gitBranchNameInputSchema, runtimeStateSchema, { name }),
-  deleteGitBranch: (name) => invoke(ipcChannels.gitDeleteBranch, gitBranchNameInputSchema, runtimeStateSchema, { name }),
+  openBranchWorktree: (name, reviewId) => invoke(ipcChannels.gitOpenBranchWorktree, gitReviewedBranchInputSchema, runtimeStateSchema, { name, reviewId }),
+  deleteGitBranch: (name, reviewId) => invoke(ipcChannels.gitDeleteBranch, gitReviewedBranchInputSchema, runtimeStateSchema, { name, reviewId }),
   getGitHistory: () => invoke(ipcChannels.gitHistory, emptyInputSchema, gitHistorySchema),
   getGitCommitDetails: (hash) => invoke(ipcChannels.gitCommitDetails, gitCommitInputSchema, gitCommitDetailsSchema, { hash }),
   runGitOperation: (operation) => invoke(ipcChannels.gitOperation, gitOperationInputSchema, gitOperationResultSchema, { operation }),
-  revertGitPath: (path) => invoke(ipcChannels.gitRevertPath, gitRevertPathInputSchema, gitRevertPathResultSchema, { path }),
+  revertGitPath: (input) => invoke(ipcChannels.gitRevertPath, gitRevertPathInputSchema, gitRevertPathResultSchema, input),
   exportSession: () => invoke(ipcChannels.sessionExport, emptyInputSchema, sessionExportResultSchema),
   createTerminal: (cols, rows) => invoke(ipcChannels.terminalCreate, terminalCreateInputSchema, terminalCreateResultSchema, { cols, rows }),
   writeTerminal: (id, data) => invoke(ipcChannels.terminalWrite, terminalWriteInputSchema, ignoreResult, { id, data }),

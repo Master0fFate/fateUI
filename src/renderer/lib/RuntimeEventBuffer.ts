@@ -24,17 +24,25 @@ export class RuntimeEventBuffer {
   private readonly pendingTools = new Map<string, number>();
   private characters = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private nextPresentation = 0;
 
   constructor(
     private readonly apply: (events: PiEvent[]) => void,
     private readonly delay = streamPresentationDelay,
     private readonly isKnownTool: (id: string) => boolean = () => false,
+    private readonly minimumIntervalMs = 0,
   ) {}
 
   enqueue(events: PiEvent[]): void {
     if (!events.length) return;
-    const delay = this.delay();
-    if (delay === 0 || events.some((event) => streamCharacters(event) === null)) {
+    // A first token is immediate. Only a burst that arrives sooner than the
+    // previous display interval needs a timer. Control events bypass it.
+    const delay = this.delay() || (this.nextPresentation ? Math.max(0, this.nextPresentation - performance.now()) : 0);
+    // Within a single immediate batch only the newest output snapshot of a
+    // known tool can be presented. Reuse the ordered, bounded replacement path
+    // without delaying the batch or dropping lifecycle events.
+    if ((delay === 0 && (this.pending.length || events.length < 2 || !events.some((event) => event.type === 'tool.updated')))
+      || events.some((event) => streamCharacters(event) === null)) {
       this.flush(events);
       return;
     }
@@ -63,7 +71,8 @@ export class RuntimeEventBuffer {
       this.pending.push(event);
       this.characters += size;
     }
-    if (this.pending.length) this.timer ??= setTimeout(() => this.flush(), delay);
+    if (delay === 0) this.flush();
+    else if (this.pending.length) this.timer ??= setTimeout(() => this.flush(), delay);
   }
 
   clear(): void {
@@ -72,11 +81,16 @@ export class RuntimeEventBuffer {
     this.pending = [];
     this.pendingTools.clear();
     this.characters = 0;
+    this.nextPresentation = 0;
   }
 
   private flush(tail: PiEvent[] = []): void {
     const events = this.pending.length ? this.pending.filter((event): event is PiEvent => event !== null).concat(tail) : tail;
     this.clear();
-    if (events.length) this.apply(events);
+    if (!events.length) return;
+    if (this.minimumIntervalMs && streamCharacters(events.at(-1)!) !== null) {
+      this.nextPresentation = performance.now() + this.minimumIntervalMs;
+    }
+    this.apply(events);
   }
 }

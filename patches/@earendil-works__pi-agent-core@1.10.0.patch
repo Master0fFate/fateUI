@@ -1,8 +1,7 @@
 diff --git a/dist/agent.d.ts b/dist/agent.d.ts
-index 0147d05..d8452df 100644
 --- a/dist/agent.d.ts
 +++ b/dist/agent.d.ts
-@@ -95,6 +95,7 @@ export declare class Agent {
+@@ -95,6 +95,7 @@
      get followUpMode(): QueueMode;
      /** Queue a message to be injected after the current assistant turn finishes. */
      steer(message: AgentMessage): void;
@@ -11,10 +10,9 @@ index 0147d05..d8452df 100644
      followUp(message: AgentMessage): void;
      /** Remove all queued steering messages. */
 diff --git a/dist/agent.js b/dist/agent.js
-index e34d91a..15503df 100644
 --- a/dist/agent.js
 +++ b/dist/agent.js
-@@ -187,6 +187,11 @@ export class Agent {
+@@ -187,6 +187,11 @@
      steer(message) {
          this.steeringQueue.enqueue(message);
      }

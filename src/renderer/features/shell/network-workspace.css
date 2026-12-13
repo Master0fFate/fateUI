@@ -1,0 +1,153 @@
+/* Host selection and actions stay in the header. The model and thinking
+   controls travel with the draft so there's only one of each. */
+.network-workspace { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.network-workspace .workspace-header {
+  display: flex; flex: none; align-items: center; min-height: 44px; padding: 4px 12px;
+  gap: 4px; border-bottom: 0;
+}
+.app-shell--inspector-collapsed.app-shell--web .network-workspace .workspace-header { padding-right: 44px; }
+.app-shell--inspector-collapsed:not(.app-shell--web) .network-workspace .workspace-header { padding-right: var(--window-controls-reserve); }
+.network-workspace .workspace-header .session-select {
+  width: auto; min-width: 0; margin-right: auto; height: 32px; font-size: 13px; font-weight: 560;
+}
+.network-workspace .custom-select-trigger {
+  height: 30px; gap: 5px; padding-inline: 5px; border: 0; color: var(--theme-text-soft); background: transparent; box-shadow: none;
+}
+.network-workspace .custom-select-trigger:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: -2px; }
+.network-workspace .custom-select-trigger[data-disabled] { color: var(--theme-text-soft); opacity: 1; cursor: default; }
+.network-workspace .custom-select-trigger[data-disabled] .custom-select-chevron { display: none; }
+.network-workspace .connection-review {
+  flex: none; min-height: 0; max-height: 50vh; padding: 4px 12px; overflow: auto; overscroll-behavior: contain;
+  border-bottom: 1px solid var(--theme-border); font-size: 12px; overflow-wrap: anywhere;
+}
+.network-workspace .connection-review article { margin-block: 8px; }
+.network-workspace .connection-review .custom-select-trigger { width: auto; }
+.network-workspace > :is(p, .host-notice, [role="alert"]) {
+  flex: none; margin: 4px 14px; max-height: 25vh; overflow-y: auto; color: var(--theme-muted); font-size: 12px; overflow-wrap: anywhere;
+}
+.network-workspace > [role="alert"] { color: var(--theme-danger); }
+.network-workspace .browser-thread-layout { min-height: min(230px, 42vh); }
+.network-workspace .welcome--conversation { padding: 10px clamp(10px, 4cqi, 32px) 12px; overflow: auto; }
+.network-workspace .conversation { min-height: 32px; }
+.network-workspace .composer-accepted { color: var(--theme-success); }
+.network-workspace .chat-message > strong { display: block; margin-bottom: 5px; color: var(--theme-muted); font-size: 12px; font-weight: 500; text-transform: capitalize; }
+.network-workspace .chat-message--user { max-width: 88%; margin-left: auto; }
+.network-workspace .chat-message small { color: var(--theme-muted); }
+.network-workspace .welcome--conversation .composer-wrap--network {
+  position: static; transform: none; width: min(100%, 820px); max-height: max(112px, 54vh); margin: 0 auto; overflow: auto;
+}
+.network-workspace .composer-session-context { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.network-workspace .composer-location { grid-auto-columns: minmax(0, max-content); }
+.network-workspace .composer-location > span { min-width: 0; }
+.host-model-controls { display: flex; min-width: 0; max-width: min(310px, 45cqi); align-items: center; gap: 8px; }
+.host-model-controls .custom-select-trigger { width: auto; }
+.host-model-controls .custom-select-trigger:last-child { flex: none; text-transform: capitalize; }
+.host-queue { width: min(100%, 820px); max-height: 20vh; margin-inline: auto; overflow: auto; font-size: 12px; overflow-wrap: anywhere; }
+.host-queue ol { margin: 0; padding: 0; list-style: none; }
+.host-queue strong, .host-queue small { color: var(--theme-muted); font-size: 11px; font-weight: 500; }
+.host-queue li { display: flex; align-items: flex-start; margin-block: 6px; border-left: 2px solid var(--theme-muted); padding-left: 8px; }
+.host-queue-text { flex: 1; min-width: 0; }
+.host-queue-text p { margin: 2px 0; white-space: pre-wrap; }
+.host-sidebar .sidebar-expanded-sections { padding: 4px 8px; overflow-y: auto; }
+.host-sidebar .sidebar-expanded-sections strong { padding: 8px; color: var(--theme-muted); font-size: 12px; font-weight: 500; }
+.host-sidebar .sidebar-expanded-sections p { margin: 6px 8px; font-size: 12px; }
+.host-sidebar nav[aria-label="Registered workspaces"] { display: grid; gap: 2px; }
+.host-sidebar .folder-open { display: flex; align-items: center; min-height: 34px; gap: 8px; padding: 4px 8px; font-size: 13px; color: var(--theme-text-soft); }
+.host-sidebar .folder-open[aria-current] { color: var(--theme-text); font-weight: 600; }
+.host-sidebar .folder-open svg { flex: none; color: var(--theme-muted); }
+@container composer (max-width: 460px) {
+  .network-workspace .composer-session-context { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; gap: 2px; }
+  .host-model-controls { max-width: 100%; justify-content: space-between; }
+}
+@container workspace (max-width: 380px) {
+  .network-workspace .workspace-header { gap: 0; padding-left: 6px; }
+  .network-workspace .workspace-header .icon-button { width: 26px; height: 30px; flex-basis: 26px; }
+  .network-workspace .workspace-header .session-select { padding: 0 2px; font-size: 12px; }
+}
+
+/* The host serves read-only Git views. File and commit rows open in place. */
+.host-git { height: 100%; overflow: auto; padding: 14px; color: var(--theme-text-soft); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.host-git :is(ul, ol) { margin: 0; padding: 0; list-style: none; }
+.host-git :is(h2, h3, h4) { font-size: inherit; font-weight: 560; }
+.host-git h2 { margin: 16px 0 4px; padding-top: 12px; border-top: 1px solid var(--theme-border); }
+.host-git-branch, .host-git-branch > span, .host-git-stat, .host-git-entry, .host-mark-reviewed { display: flex; gap: 6px; align-items: center; }
+.host-git svg { flex: none; }
+.host-git-branch > span { flex: none; gap: 3px; margin-left: auto; color: var(--theme-muted); }
+.host-git-stat { min-height: 30px; gap: 12px; font-size: 12px; color: var(--theme-muted); }
+.host-git .host-git-entry, .host-git .host-mark-reviewed {
+  width: 100%; padding: 6px 0; min-height: 32px; text-align: left; cursor: pointer; color: var(--theme-text-soft); font-size: inherit; line-height: inherit;
+}
+.host-git .host-git-entry { align-items: baseline; }
+.host-git-entry > svg { align-self: flex-start; margin-top: 1px; }
+.host-git .host-git-entry:hover, .host-git .host-git-entry[aria-expanded="true"], .host-git .host-mark-reviewed[aria-pressed="true"] { color: var(--theme-accent); }
+.host-git :is(small, .host-git-head) { display: block; color: var(--theme-muted); font-size: 11px; }
+.host-git :is(code, pre, .host-git-head) { font-family: var(--font-code); }
+.host-git pre { margin: 4px 0; overflow-x: auto; font-size: 12px; line-height: 1.55; }
+.host-git section { padding-block: 8px; }
+.host-git li section { padding-left: 18px; }
+.host-git summary { display: list-item; padding-block: 5px; cursor: pointer; color: var(--theme-accent); }
+.host-diff-viewer { height: clamp(150px, 30vh, 360px); margin-block: 8px; }
+
+.host-read-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--theme-muted); }
+.host-read-status[role="alert"] { color: var(--theme-danger); }
+.host-agents {
+  height: 100%; overflow: auto; overscroll-behavior: contain; padding: 10px 14px 20px;
+  color: var(--theme-text-soft); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.host-agents :is(h2,h3) { margin: 0; color: var(--theme-text); font-size: 12px; font-weight: 580; }
+.host-agents > h2 { margin: 16px 0 4px; padding-top: 12px; border-top: 1px solid var(--theme-border); }
+.host-agents > p, .host-tasks > p { margin: 6px 0; color: var(--theme-muted); }
+.host-agents ol { list-style: none; margin: 0; padding: 0; }
+.host-agents > ol > li { padding-block: 4px; }
+.host-agents summary { min-height: 26px; padding-block: 4px; cursor: pointer; }
+.host-tasks > :is(header, form), .host-task-options, .host-task-actions {
+  display: flex; align-items: center; min-height: 30px; gap: 6px;
+}
+.host-tasks header small { flex: 1; color: var(--theme-muted); font: 11px var(--font-code); }
+.host-tasks .goalmax-task-strip, .network-workspace .goalmax-task-strip {
+  margin: 0; border: 0; border-radius: 0; background: transparent;
+}
+.network-workspace .goalmax-task-strip { margin-inline: 8px; border-bottom: 1px solid var(--theme-border); }
+.network-workspace .goalmax-rail {
+  margin: 0 8px; padding-inline: 0; border: 0; border-radius: 0; background: transparent;
+  border-bottom: 1px solid var(--theme-border);
+}
+.network-workspace .goalmax-rail-actions button { min-width: 24px; min-height: 24px; }
+.network-workspace .goalmax-rail-objective strong, .network-workspace .goalmax-task-strip-copy strong { font-size: 12px; }
+.network-workspace .goalmax-rail-objective small, .network-workspace .goalmax-task-strip-copy small { font-size: 11px; }
+.host-tasks .goalmax-task-strip-toggle { padding-inline: 0; }
+.host-tasks .goalmax-task-strip-summary { padding-inline: 2px; font-size: 11px; }
+.host-tasks .goalmax-task-strip-criteria {
+  display: block; max-height: none; padding: 0; overflow: visible;
+}
+.host-tasks .goalmax-task-strip-criterion {
+  grid-template-columns: 24px minmax(0, 1fr) auto; align-items: start; gap: 2px 6px; padding: 8px 0;
+}
+.host-tasks .goalmax-task-strip-criterion-mark { grid-row: 1 / 3; width: 24px; height: 24px; }
+.host-tasks .goalmax-task-strip-criterion-body { grid-area: 1 / 2; }
+.host-tasks .goalmax-task-strip-criterion-status { grid-area: 2 / 2; color: var(--theme-muted); font-size: 10px; text-transform: none; }
+.host-tasks .goalmax-task-strip-criterion :is(.goalmax-task-strip-criterion-title, .goalmax-task-strip-criterion-description) {
+  font-size: 12px; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.host-tasks .goalmax-task-strip-criterion .goalmax-task-strip-criterion-description { font-size: 11px; }
+.host-tasks .goalmax-task-strip-criterion > .tooltip-trigger--icon { grid-area: 1 / 3 / 3; }
+.host-tasks .host-task-edit:is([aria-expanded="true"], [data-draft="true"]) { color: var(--theme-accent); background: transparent; }
+.host-tasks .host-task-edit[data-draft="true"][aria-expanded="false"] { box-shadow: none; }
+.host-task-editor {
+  display: grid; grid-column: 1 / -1; min-width: 0; width: 100%; gap: 8px;
+  margin: 4px 0 0; padding: 8px 4px 4px 12px; border: 0;
+}
+.host-task-editor > label { display: grid; min-width: 0; gap: 2px; }
+.host-tasks :is(input:not([type="checkbox"]), textarea) {
+  min-width: 0; width: 100%; padding: 5px 1px; border: 0; border-radius: 0; border-bottom: 1px solid var(--theme-border);
+  font: inherit; color: var(--theme-text); background: transparent; resize: vertical;
+}
+.host-tasks input::placeholder { color: var(--theme-muted); }
+.host-tasks :is(input:not([type="checkbox"]), textarea):focus-visible { outline: none; border-color: var(--theme-accent); }
+.host-task-options { flex-wrap: wrap; justify-content: space-between; }
+.host-task-options .custom-select-trigger { width: auto; min-height: 26px; border: 0; background: transparent; }
+.host-task-options label { display: flex; min-height: 26px; align-items: center; gap: 5px; cursor: pointer; }
+.host-task-options input { accent-color: var(--theme-accent); }
+.host-task-actions { flex-wrap: wrap; }
+.host-task-actions > :last-child { margin-left: auto; }
+.host-task-actions > :last-child button:enabled { color: var(--theme-accent); }

@@ -1,4 +1,4 @@
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, realpathSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, writeFileSync } from 'node:fs';
 import { lstat, open, opendir, readdir, realpath, rename, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
@@ -41,7 +41,10 @@ export function persistHyp3rc0d3Session(manager: SessionManager, enabled: boolea
     const header = manager.getHeader();
     if (!header) throw new Error('The session header is unavailable.');
     const leafId = manager.getLeafId();
-    writeFileSync(sessionFile, serializeEntries([header, ...manager.getEntries()]), { encoding: 'utf8', flag: 'wx' });
+    // Pi defers directory creation until a conversation is written. A mode
+    // change can be the first explicit save, before any user message.
+    mkdirSync(dirname(sessionFile), { recursive: true, mode: 0o700 });
+    writeFileSync(sessionFile, serializeEntries([header, ...manager.getEntries()]), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
     manager.setSessionFile(sessionFile);
     if (leafId) manager.branch(leafId);
     else manager.resetLeaf();
@@ -88,8 +91,7 @@ export function defaultSessionsRoot(): string {
 }
 
 /**
- * Mirrors Pi's default session-directory encoding without calling
- * `SessionManager.create()`, which would create a directory as a side effect.
+ * Mirrors Pi's default directory encoding without creating a throwaway session.
  * Fate only calls this with an already canonical project path, so `resolve()`
  * has the same shape as Pi's public SessionManager path resolution.
  */
@@ -186,10 +188,18 @@ interface ScannedSessionMetadata {
   searchText: string;
 }
 
+// A V8 substring can retain the complete prompt (for instance, a pasted log)
+// until the project is evicted. Copy only clipped previews into the catalog.
+function previewPrefix(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const end = text.codePointAt(limit - 1)! > 0xffff ? limit - 1 : limit;
+  return structuredClone(text.slice(0, end));
+}
+
 function absorbSessionEntry(metadata: ScannedSessionMetadata, entry: JsonRecord, includeSearchText: boolean): void {
   if (entry.type === 'session_info') {
     const name = typeof entry.name === 'string' ? entry.name.trim() : '';
-    if (name) metadata.name = name.slice(0, 500);
+    if (name) metadata.name = previewPrefix(name, 500);
     else delete metadata.name;
     return;
   }
@@ -205,7 +215,7 @@ function absorbSessionEntry(metadata: ScannedSessionMetadata, entry: JsonRecord,
   }
   const text = textFromContent(message.content);
   if (text) metadata.messageCount += 1;
-  if (role === 'user' && !metadata.firstMessage && text) metadata.firstMessage = text.slice(0, 2_000);
+  if (role === 'user' && !metadata.firstMessage && text) metadata.firstMessage = previewPrefix(text, 2_000);
   if (includeSearchText && text && metadata.searchText.length < MAX_SESSION_SEARCH_TEXT) {
     const separator = metadata.searchText ? '\n' : '';
     metadata.searchText += `${separator}${text}`.slice(0, MAX_SESSION_SEARCH_TEXT - metadata.searchText.length);
@@ -225,9 +235,12 @@ function parseMetadataHeader(source: string): { header: JsonRecord; end: number 
 }
 
 function parseMetadataLines(source: string, metadata: ScannedSessionMetadata, includeSearchText: boolean, discardFirstPartialLine = false): void {
-  const lines = source.split(/\r?\n/gu);
-  if (discardFirstPartialLine) lines.shift();
-  for (const line of lines) {
+  const lines = source.split('\n'); // JSON accepts a trailing CR.
+  for (let index = discardFirstPartialLine ? 1 : 0; index < lines.length; index++) {
+    const line = lines[index]!;
+    // Only user/assistant messages and session_info affect this projection.
+    // Keep the parser for escaped JSON keys and values, including roles.
+    if (line.length > 1024 && !line.includes('"assistant"') && !line.includes('"user"') && !mayContainSessionInfo(line)) continue;
     const entry = parseJsonRecord(line);
     if (entry) absorbSessionEntry(metadata, entry, includeSearchText);
   }
@@ -457,16 +470,25 @@ class SessionMetadataRecoveryCache {
   }
 }
 
-async function readSessionMetadata(filePath: string, cwd: string, includeSearchText: boolean, recoveryCache: SessionMetadataRecoveryCache): Promise<SessionInfo | null> {
+interface CatalogSession extends SessionInfo { readonly fileVersion?: string }
+
+async function readSessionMetadata(filePath: string, cwd: string, includeSearchText: boolean, recoveryCache: SessionMetadataRecoveryCache,
+  previous?: CatalogSession): Promise<CatalogSession | null> {
   let handle: FileHandle | undefined;
   try {
-    const stats = await lstat(filePath);
-    if (!stats.isFile() || stats.isSymbolicLink()) return null;
+    const stats = await lstat(filePath, { bigint: true });
+    const size = Number(stats.size);
+    if (!stats.isFile() || stats.isSymbolicLink() || !Number.isSafeInteger(size)) return null;
+    const version = (value: typeof stats) =>
+      [value.dev, value.ino, value.size, value.mtimeNs, value.ctimeNs, value.birthtimeNs, value.mode].join(':');
+    const fileVersion = version(stats);
+    if (previous?.fileVersion === fileVersion) return previous;
     handle = await open(filePath, 'r');
     const sameFile = (other: typeof stats) => other.isFile() && other.dev === stats.dev && other.ino === stats.ino
-      && other.size === stats.size && other.mtimeMs === stats.mtimeMs && other.ctimeMs === stats.ctimeMs;
-    if (!sameFile(await handle.stat())) return null;
-    const prefixLength = Math.min(stats.size, MAX_SESSION_METADATA_PREFIX_BYTES);
+      && other.size === stats.size && other.ctimeNs === stats.ctimeNs && other.mtimeNs === stats.mtimeNs
+      && other.birthtimeNs === stats.birthtimeNs && other.mode === stats.mode;
+    if (!sameFile(await handle.stat({ bigint: true }))) return null;
+    const prefixLength = Math.min(size, MAX_SESSION_METADATA_PREFIX_BYTES);
     const prefix = await readFileRange(handle, 0, prefixLength);
     const parsedHeader = parseMetadataHeader(prefix);
     if (!parsedHeader || !sessionProjectMatches(parsedHeader.header.cwd, cwd)) return null;
@@ -474,13 +496,12 @@ async function readSessionMetadata(filePath: string, cwd: string, includeSearchT
     let metadata: ScannedSessionMetadata = { header: parsedHeader.header, firstMessage: '', messageCount: 0, searchText: '' };
     let sampledRecordsOmitted = false;
     let recovered: RecoveredSessionMetadata | null = null;
-    const canonicalProject = resolve(cwd);
-    const recoveryKey = `${process.platform === 'win32' ? canonicalProject.toLowerCase() : canonicalProject}\0${resolve(filePath)}\0${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}`;
+    let recoveryKey: string | undefined;
 
     let tail = '';
-    if (stats.size > prefixLength) {
-      const tailStart = Math.max(prefixLength, stats.size - MAX_SESSION_METADATA_TAIL_BYTES);
-      tail = await readFileRange(handle, tailStart, stats.size - tailStart);
+    if (size > prefixLength) {
+      const tailStart = Math.max(prefixLength, size - MAX_SESSION_METADATA_TAIL_BYTES);
+      tail = await readFileRange(handle, tailStart, size - tailStart);
       // A tail beginning immediately after a newline already starts on a valid
       // JSONL boundary. Otherwise discard its first partial record.
       sampledRecordsOmitted = tailStart !== prefixLength || !prefix.endsWith('\n');
@@ -490,16 +511,18 @@ async function readSessionMetadata(filePath: string, cwd: string, includeSearchT
       if (tail) parseMetadataLines(tail, metadata, includeSearchText, sampledRecordsOmitted);
     }
     if (sampledRecordsOmitted && (!metadata.messageCount || !metadata.firstMessage || !metadata.name)) {
-      recovered = await recoveryCache.recover(recoveryKey, handle, stats.size, metadata.header, cwd);
+      const project = resolve(cwd);
+      recoveryKey = `${process.platform === 'win32' ? project.toLowerCase() : project}\0${resolve(filePath)}\0${fileVersion}`;
+      recovered = await recoveryCache.recover(recoveryKey, handle, size, metadata.header, cwd);
       if (!recovered) return null;
       metadata = recovered.metadata;
     }
 
     // One handle binds prefix and tail to the validated header. Do not mix a
     // replaced file's tail into another project's catalog entry.
-    const current = await lstat(filePath);
-    if (current.isSymbolicLink() || !sameFile(current) || !sameFile(await handle.stat())) return null;
-    if (recovered) recoveryCache.store(recoveryKey, recovered);
+    const current = await lstat(filePath, { bigint: true });
+    if (current.isSymbolicLink() || !sameFile(current) || !sameFile(await handle.stat({ bigint: true }))) return null;
+    if (recovered && recoveryKey) recoveryCache.store(recoveryKey, recovered);
     const id = typeof metadata.header.id === 'string' ? metadata.header.id : '';
     if (!id) return null;
     const createdAt = typeof metadata.header.timestamp === 'string' ? new Date(metadata.header.timestamp) : null;
@@ -507,6 +530,7 @@ async function readSessionMetadata(filePath: string, cwd: string, includeSearchT
     const parentSessionPath = typeof metadata.header.parentSession === 'string' ? metadata.header.parentSession : undefined;
     return {
       path: filePath,
+      fileVersion,
       id,
       cwd,
       ...(metadata.name === undefined ? {} : { name: metadata.name }),
@@ -545,7 +569,8 @@ async function mapWithConcurrency<T, R>(values: readonly T[], limit: number, ope
   return results;
 }
 
-async function listSessionMetadata(cwd: string, sessionsRoot: string, recoveryCache: SessionMetadataRecoveryCache, includeSearchText = false): Promise<SessionInfo[]> {
+async function listSessionMetadata(cwd: string, sessionsRoot: string, recoveryCache: SessionMetadataRecoveryCache, includeSearchText = false,
+  previous?: ReadonlyMap<string, CachedSessionInfo>): Promise<CatalogSession[]> {
   const directory = projectSessionDirectory(cwd, sessionsRoot);
   const entries: Array<{ name: string; isFile(): boolean }> = [];
   try {
@@ -562,8 +587,9 @@ async function listSessionMetadata(cwd: string, sessionsRoot: string, recoveryCa
     .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))
     .map((entry) => join(directory, entry.name))
     .slice(0, MAX_CACHED_SESSIONS);
-  const sessions = await mapWithConcurrency(paths, MAX_SESSION_DISCOVERY_CONCURRENCY, (filePath) => readSessionMetadata(filePath, cwd, includeSearchText, recoveryCache));
-  return sessions.filter((session): session is SessionInfo => session !== null)
+  const sessions = await mapWithConcurrency(paths, MAX_SESSION_DISCOVERY_CONCURRENCY, (filePath) =>
+    readSessionMetadata(filePath, cwd, includeSearchText, recoveryCache, previous?.get(filePath)?.session));
+  return sessions.filter((session): session is CatalogSession => session !== null)
     .sort((left, right) => right.modified.getTime() - left.modified.getTime());
 }
 
@@ -681,7 +707,7 @@ export function sessionDisplayTitle(name: string | undefined, firstMessage: stri
   return `${readable.trimEnd()}…`;
 }
 
-interface CachedSessionInfo { session: SessionInfo; searchText: string }
+interface CachedSessionInfo { session: CatalogSession; searchText: string; capacity: number }
 
 function boundedSessionSearchText(session: SessionInfo, limit: number): string {
   if (limit <= 0) return '';
@@ -699,10 +725,12 @@ export class PiSessionRepository {
   private readonly cache = new Map<string, { expiresAt: number; value: Promise<CachedSessionInfo[]> }>();
   private readonly sessionsRoot: string;
   private readonly source: SessionRepositorySource;
+  private readonly diskCatalog: boolean;
   private readonly metadataRecoveryCache = new SessionMetadataRecoveryCache();
 
   constructor(source?: SessionRepositorySource, sessionsRoot: string = defaultSessionsRoot()) {
     this.sessionsRoot = resolve(sessionsRoot);
+    this.diskCatalog = !source;
     this.source = source ?? {
       ...sdkMutationSource,
       list: (cwd, includeSearchText = false) => listSessionMetadata(cwd, this.sessionsRoot, this.metadataRecoveryCache, includeSearchText),
@@ -745,32 +773,10 @@ export class PiSessionRepository {
       return cached.value;
     }
     if (cached) this.cache.delete(key);
-    const listed = includeSearchText ? this.source.list(cwd, true) : this.source.list(cwd);
-    const value = listed.then((sessions) => {
-      let remainingSearchCharacters = MAX_SESSION_SEARCH_CACHE_CHARACTERS;
-      return sessions.filter((session) => sessionProjectMatches(session.cwd, cwd))
-        .sort((left, right) => right.modified.getTime() - left.modified.getTime())
-        .slice(0, MAX_CACHED_SESSIONS)
-        .map((session) => {
-          const searchText = includeSearchText
-            ? boundedSessionSearchText(session, Math.min(MAX_SESSION_SEARCH_TEXT, remainingSearchCharacters))
-            : '';
-          remainingSearchCharacters -= searchText.length;
-          const boundedSession: SessionInfo = {
-            path: session.path,
-            id: session.id,
-            cwd: session.cwd,
-            ...(session.name === undefined ? {} : { name: session.name.slice(0, 500) }),
-            ...(session.parentSessionPath === undefined ? {} : { parentSessionPath: session.parentSessionPath }),
-            created: session.created,
-            modified: session.modified,
-            messageCount: session.messageCount,
-            firstMessage: session.firstMessage.slice(0, 2_000),
-            allMessagesText: '',
-          };
-          return { session: boundedSession, searchText };
-        });
-    }).then((sessions) => {
+    // A prior sidebar listing gives first search an activity order. Verify its
+    // file identities again, then fetch bodies only up to the search budget.
+    const sidebar = includeSearchText && !cached && this.diskCatalog ? this.cache.get(this.cacheKey(cwd, false)) : undefined;
+    const value = this.readCatalog(cwd, includeSearchText, cached?.value ?? sidebar?.value, !!sidebar).then((sessions) => {
       const entry = this.cache.get(key);
       if (entry?.value === value) entry.expiresAt = Date.now() + SESSION_CACHE_TTL_MS;
       return sessions;
@@ -783,11 +789,76 @@ export class PiSessionRepository {
     return value;
   }
 
+  private async readCatalog(cwd: string, includeSearchText: boolean, previous?: Promise<CachedSessionInfo[]>,
+    fromSidebar = false): Promise<CachedSessionInfo[]> {
+    // Only reuse an expired projection after re-listing and checking every
+    // path. Explicit invalidation and mutation lookups start from scratch.
+    const prior = previous && this.diskCatalog ? await previous : undefined;
+    const byPath = prior && new Map(prior.map(row => [row.session.path, row]));
+    const sessions: CatalogSession[] = byPath
+      ? await listSessionMetadata(cwd, this.sessionsRoot, this.metadataRecoveryCache, includeSearchText, byPath)
+      : await (includeSearchText ? this.source.list(cwd, true) : this.source.list(cwd));
+    if (!fromSidebar && prior && sessions.length === prior.length && sessions.every((item, i) => item === prior[i]!.session)) return prior;
+    const ordered = this.diskCatalog ? sessions : sessions
+      .filter(session => sessionProjectMatches(session.cwd, cwd))
+      .sort((left, right) => right.modified.getTime() - left.modified.getTime());
+
+    const rows: CachedSessionInfo[] = [];
+    let remaining = includeSearchText ? MAX_SESSION_SEARCH_CACHE_CHARACTERS : 0;
+    for (let index = 0; index < ordered.length && index < MAX_CACHED_SESSIONS; index++) {
+      const item = ordered[index]!;
+      const capacity = Math.min(MAX_SESSION_SEARCH_TEXT, remaining);
+      const cached = byPath?.get(item.path);
+      let session = item;
+      if (cached?.session === item) {
+        if (capacity === cached.capacity) {
+          rows.push(cached);
+          remaining = Math.max(0, remaining - cached.searchText.length);
+          continue;
+        }
+        if (capacity) {
+          // First search reads in bounded batches. After edits, only a few
+          // sessions will cross the index boundary, so reopen them one by one.
+          const batch = ordered.slice(index, index + (fromSidebar ? MAX_SESSION_DISCOVERY_CONCURRENCY : 1));
+          const refreshed = await Promise.all(batch.map(row => byPath?.get(row.path)?.session === row
+            ? readSessionMetadata(row.path, cwd, true, this.metadataRecoveryCache) : row));
+          for (const [offset, row] of refreshed.entries()) {
+            // A concurrent write changes the ordering. Retry without reusing
+            // rows once, as a fresh listing cannot enter this branch.
+            if (!row || row.fileVersion !== batch[offset]!.fileVersion) return this.readCatalog(cwd, true);
+            ordered[index + offset] = row;
+          }
+          session = ordered[index]!;
+        }
+      }
+      const searchText = capacity ? boundedSessionSearchText(session, capacity) : '';
+      remaining = Math.max(0, remaining - searchText.length);
+      const boundedSession: CatalogSession = {
+        ...(session.fileVersion ? { fileVersion: session.fileVersion } : {}),
+        path: session.path,
+        id: session.id,
+        cwd: session.cwd,
+        ...(session.name === undefined ? {} : { name: previewPrefix(session.name, 500) }),
+        ...(session.parentSessionPath === undefined ? {} : { parentSessionPath: session.parentSessionPath }),
+        created: session.created,
+        modified: session.modified,
+        messageCount: session.messageCount,
+        firstMessage: previewPrefix(session.firstMessage, 2_000),
+        allMessagesText: '',
+      };
+      rows.push({ session: boundedSession, searchText, capacity });
+    }
+    return rows;
+  }
+
   async list(cwd: string, activeSessionId: string | null, query = ''): Promise<SessionSummary[]> {
     const normalizedQuery = query.trim().toLocaleLowerCase();
     const sessions = await this.load(cwd, normalizedQuery.length > 0);
     return sessions
-      .filter(({ searchText }) => !normalizedQuery || searchText.includes(normalizedQuery))
+      // A full transcript index must never hide an older title or first prompt.
+      .filter(({ searchText, session, capacity }) => !normalizedQuery || searchText.includes(normalizedQuery)
+        || (capacity < MAX_SESSION_SEARCH_TEXT && (session.name?.toLocaleLowerCase().includes(normalizedQuery)
+          || session.firstMessage.toLocaleLowerCase().includes(normalizedQuery))))
       .map(({ session }) => ({
         id: session.id,
         title: sessionDisplayTitle(session.name, session.firstMessage),

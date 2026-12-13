@@ -32,6 +32,7 @@ export interface PulseInput {
   workflows: readonly SubagentWorkflow[];
   teams: readonly AgentTeam[];
   changedFiles: number | null;
+  truncatedChanges?: boolean;
 }
 
 export type PulseTone = 'neutral' | 'active' | 'attention' | 'success';
@@ -64,7 +65,7 @@ export function selectActivityPulse(input: PulseInput): ActivityPulseState {
   if (runningTools.length) evidence.push(`${runningTools.length} ${runningTools.length === 1 ? 'tool' : 'tools'}`);
   if (activeAgents) evidence.push(`${activeAgents} active`);
   if (queued) evidence.push(`${queued} queued`);
-  if (input.changedFiles) evidence.push(`${input.changedFiles} changed`);
+  if (input.changedFiles) evidence.push(`${input.changedFiles}${input.truncatedChanges ? '+' : ''} changed`);
   const context = runtime.contextUsage?.percent == null
     ? 'Context unavailable'
     : `${runtime.contextUsage.estimated ? '~' : ''}${runtime.contextUsage.percent.toFixed(1)}% context`;

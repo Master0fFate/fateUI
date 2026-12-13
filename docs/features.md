@@ -4,9 +4,27 @@ What Fate UI adds beyond the terminal Pi agent: transparent observability, first
 
 ## Start a chat from Home
 
-On **This PC**, Home starts with your configured model and access defaults. Choose a folder, then use **Access** and **Model** to change the next chat only. Sending applies the displayed choices before the first message; it does not change global defaults or the choices in an open chat. Increasing access above the saved default requires a native confirmation for that chat and folder. If approval is canceled or the selection can’t be verified, Home keeps the draft. Choosing a different folder can leave it focused even if the send is blocked. Start with a message; run slash commands from the chat composer.
+Type a request before or after choosing a folder. On **This PC**, **Choose folder** opens the local picker. **Connect provider** or `/login` opens provider setup. If setup is incomplete, Enter opens the next required step and keeps your draft. Other slash commands run in an open chat.
 
-For a paired device, Home shows the host-reported access and indicates that the host chooses the model. It does not change those settings remotely: starting a remote chat still requires control and a verified checkout, and the remote start flow has no native approval for an access increase.
+**Switch branch now** changes the working tree immediately, even before you send a message. The access choice controls the agent in the next chat. **Read-only** still allows you to switch branches yourself.
+
+**Access** and **Model** start with your defaults. Changes apply to the next chat and leave your other chats and saved defaults intact. The model picker, command palette and settings use the reasoning levels Pi reports for the chosen model. Use the arrow keys to adjust the slider. Trying a model without reasoning keeps the previous preference. The pricing icon shows published rates when available.
+
+Sending with increased access requires native approval for that chat and folder. If approval is cancelled or the selection cannot be verified, Home keeps your draft. The selected folder may remain open.
+
+For a paired device, the host supplies the model and access level. Starting a remote chat requires control and a verified checkout. Home cannot increase the remote permission.
+
+## Find a message
+
+In the desktop conversation, press **Ctrl+F** (**⌘F** on macOS) or select **Find in chat** from the command palette. The count covers matching messages in the loaded conversation. **Enter** jumps to the next message and **Shift+Enter** goes back. Choose the history icon to include an earlier page when available. **Esc** closes search and returns focus. The draft stays unsent.
+
+Search covers message text in the current chat. Tool inputs, reasoning and other chats are outside its scope. In a file or diff, **Ctrl+F** opens the code viewer’s own search.
+
+The double chevron above the transcript expands or collapses reasoning and tool results together. The separate chevron beside extension output opens the complete status, including a single line that no longer fits.
+
+## Run a goal
+
+Open **Run → Goal** to set an objective, adjust the limits and start work. The goal and task list stay with that session. **Pause** stops future turns while admitted work can finish. See [GoalMax](goalmax.md) for verification, budget checks and the desktop `/goalmax` command.
 
 ## Flight Deck: see what your agents are doing
 
@@ -42,17 +60,25 @@ Every attested `write`/`edit` also stores the file's **prior bytes** in a conten
 
 Rewind skips a file and reports why when its current content no longer matches the ledger (`changed`: a shell command, formatter, or external editor touched it), when the prior state was too large to capture (`oversize`, above 8 MiB), when the blob was evicted (`evicted`: the store keeps 256 MiB per project and 90 days), or when the path is not a regular file (`unavailable`). Bash, git, and formatters are invisible to the ledger and therefore to Rewind; Git remains the authority for anything outside direct tool writes.
 
+## File and diff previews
+
+Use **Expand preview** in a file or diff header to give the preview the full workspace. Press **Esc** or choose **Restore preview** to return to the same panels. The chat draft and open review editor stay in place. In a note editor, **Esc** cancels the edit first.
+
 ## Hunk review
 
-In the Review Runway, a text diff shows one row per hunk above the Monaco view. **Keep** marks a hunk as reviewed. **Reject** reverse-applies only that hunk with `git apply --reverse`, refreshes the diff, and drafts a feedback message with the rejected hunk for the agent. Untracked files have no hunks; revert the whole file instead. The hunk header is checked before the revert so a stale list never reverts the wrong lines.
+Move through changed files with the arrow keys or **J** and **K**. **Home** and **End** jump to the first and last file. When Git returns partial line counts, **+16…** means at least 16 added lines. **+?** or **−?** marks an unknown count. This can happen when only a sample of new files has been read.
+
+Open **Work → Changes** and select a changed file. **Keep hunk** marks a section reviewed. **Reject hunk** asks before reverting that section and appending feedback to the current draft. For a fully staged file this updates both the file and the index. For a file with both staged and unstaged edits, this reverts the selected hunk in the working file and preserves the index. Fate checks the reviewed version, including the index, HEAD and hunk text, before applying a reverse patch. If the file or staging state changed, refresh and review it again.
+
+**Explain**, **Test** and **Revise** append a request to the current draft. Review and send it when ready. The whole-file revert action asks for confirmation because it can discard staged and unstaged changes or remove a new file.
 
 ### Local diff notes
 
-On the local desktop, open **Work → Changes** and select a changed text file. Choose **Note** on a hunk and pick a Before or After range, or select changed lines in Monaco and press **Ctrl+Alt+N** (**⌘+⌥+N** on macOS). **Save locally** keeps one note per file in this desktop profile. A note does not edit the file, stage changes, post a GitHub comment, or send anything to the agent. When a refresh shows a different commit or different diff contents, the note is marked **Stale** and stays at its original range. **Local notes** is also available when the file is no longer in the changes list.
+On the local desktop, open **Work → Changes** and select a changed text file. Choose **Add local note** on a hunk and pick a Before or After range, or select changed lines in Monaco and press **Ctrl+Alt+N** (**⌘+⌥+N** on macOS). An unsaved note stays with its file when you switch between changes in this project. Save it before changing projects or quitting. **Save locally** keeps one note per file in this desktop profile. A note does not edit the file, stage changes, post a GitHub comment, or send anything to the agent. When a refresh shows a different commit or different diff contents, the note is marked **Stale** and stays at its original range. **Local notes** is also available when the file is no longer in the changes list.
 
 ## Pull requests
 
-In **Work → Changes**, **Check PR** looks up the published current commit on `github.com` without changing Git refs. Public repositories use an anonymous lookup; private repositories require a host-enrolled origin and a signed-in GitHub CLI. The row summarizes up to 30 checks and labels partial results. When Fate sees a new HEAD, the previous result is marked **Stale** until you check again.
+In **Work → Changes**, **Check pull request status** looks up the published current commit on `github.com` without changing Git refs. Public repositories use an anonymous lookup. Private repositories require a host-enrolled origin and a signed-in GitHub CLI. The row summarizes up to 30 checks and labels partial results. When Fate sees a new HEAD, the previous result is marked **Stale** until you check again.
 
 `pr_status` is available at every permission level. Read-only and Edit sessions can inspect the verified published current commit; Full access also supports PR numbers, review decision, mergeability and failed CI logs. For a private repository at a restricted permission level, the host can set `FATE_UI_PR_ORIGINS` to a JSON object mapping absolute checkout paths to GitHub `OWNER/REPO` slugs, then restart Fate UI. The local `origin` tracking ref must match the current commit.
 
@@ -64,7 +90,9 @@ Before every provider request a Pi inline extension estimates what fills the con
 
 ## Usage and budget
 
-Every assistant turn records provider-reported tokens and cost into `usage/v1/<project-hash>.jsonl` under the Fate data directory, bounded to 20,000 rows and 8 MiB per project. **Settings → Usage** shows today, a 7 to 365 day window, cost per day, and the top models and sessions. **Settings → AI settings → Daily budget** sets a per-device daily limit; when a project's spend for the day passes it, the root session shows a warning notice after the turn. The budget is an alarm, not a hard stop.
+Every assistant turn records provider-reported tokens and cost in `usage/v1/<project-hash>.jsonl` under the Fate data directory, bounded to 20,000 rows and 8 MiB per project. **Settings → Usage** shows today, a 7 to 365 day window, cost per day, and the top models and sessions.
+
+Set **Settings → AI settings → Daily spend alert per project (USD)** to a nonnegative amount. Each project tracks its own total for the local day. A blank field turns alerts off. Zero warns after the first positive reported charge. The alert appears after a turn takes that project over the threshold. It does not cap spending or cancel runs.
 
 ## Codemode and tool search
 
@@ -79,7 +107,13 @@ Root sessions have two network tools at every permission level.
 
 Agent Teams children do not get these tools. Use the embedded browser for pages that need scripts, clicks or sign-in.
 
+## Desktop updates
+
+The installed app checks for updates at launch. In Settings, the refresh icon beside the version checks again. Select **Update check failed** for the reason and the link to releases. Download progress and install actions appear in the footer.
+
 ## Hooks and Code Intelligence
+
+Each list saves independently. A dot marks a tab with unsaved edits. You can switch tabs and come back before choosing **Save hooks**, **Save servers** or **Save MCP servers**. Closing Settings with an unfinished list offers **Keep editing** and **Discard**.
 
 **Hooks** (Settings → Hooks) run your own shell commands on the agent tool lifecycle: before a tool call, after a tool result, when the agent stops, and at session start. They apply to the root agent and every Agent Team member. See [Hooks](hooks.md).
 
@@ -97,7 +131,19 @@ Use **Add note** beside a paragraph, then **Save note**. **Edit note** lets you 
 
 ### Branches
 
-The composer shows a branch chip for repository projects. On an empty session it opens a picker: switch to a local or remote branch, or create a branch from the current one by typing its name. Branches checked out in another worktree are listed with a **worktree** tag and open that worktree. Picking a branch while the working tree has uncommitted changes opens it in a managed worktree and leaves the changes on the current branch. Each local branch has a delete button with a confirmation; deleting also removes its worktree, and is refused while a running session uses that worktree or when the branch is checked out in the primary worktree. Once the session has a message the branch is fixed for that session and the picker is read-only. The agent names, switches, and renames branches through the `git_branch` tool (list, switch, create, rename), which runs with hooks and unsafe protocols disabled. Listing works at every permission level; switching, creating, and renaming need Edit files or Full access. Status, changes, and history refresh after the tool completes.
+In a trusted project with an empty desktop chat, the branch picker also works before you connect a model. Use **↑** and **↓** to move between branches. The action depends on the checkout.
+
+- **Switch branch now** changes this checkout. Git refuses a switch that would overwrite an ignored local file.
+- **Open in a new worktree** keeps your uncommitted changes here. A branch already in another worktree opens there.
+- Type a new branch name to create it from the current branch and switch. This keeps local edits in place.
+
+If two remotes offer the same branch, filter by the full name, such as **fork/topic**. Selecting the remote checks out **topic** and tracks that remote. **Create local** starts a separate branch from your current checkout. If a reviewed branch or linked checkout changes before it opens, refresh the picker and select it again.
+
+If opening a new worktree fails, Fate UI checks for new commits, a branch switch and edits, including ignored files. When it finds a change it leaves the worktree in place for review.
+
+After the first message the picker becomes read-only. The agent can list, switch, create and rename branches through the `git_branch` tool. Listing works at every permission level. Mutations need **Edit files** or **Full access**. The app refreshes status, changes and history after a tool call.
+
+Deleting a local branch requires confirmation. The branch checked out in the primary worktree has no delete action. Before removing a linked worktree, Fate UI checks for running sessions, local changes and changes to the branch since selection. A confirmed deletion also removes the linked worktree, including ignored files. Unmerged commits can be lost.
 
 ## Long conversations
 
@@ -137,7 +183,7 @@ Attach saved sessions as read-only context, or message a saved session without s
 
 ## Native media (optional)
 
-- **Voice transcription** — audio is decoded locally and the result stays in the draft. Send and queue actions are unavailable from microphone preparation until the transcript is ready; stopping dictation never sends a message. Push-to-talk is bound to one window until release. A recording stops after three minutes.
+- **Voice transcription** — Settings → Voice lists devices without starting the microphone. If device names are hidden, **Allow microphone access** requests permission and releases the temporary audio stream. Audio is decoded locally and the result stays in the draft. Send and queue actions are unavailable from microphone preparation until the transcript is ready; stopping dictation never sends a message. Push-to-talk is bound to one window until release. A recording stops after three minutes.
 - **Ambient audio** — disabled by default; resolved through a bundled, pinned `yt-dlp` runtime and streamed without saving media into the project.
 - **Generated images** — detected automatically from the active chat provider at generation time. Fate UI supports authenticated OpenAI, Google, OpenRouter, and ChatGPT OAuth routes, plus compatible custom Pi providers (using their configured base URL and credential), and falls back to another configured image-capable provider when the active one cannot generate images. Custom endpoints require HTTPS except on loopback addresses. Generated raster output is validated, rendered inline, and stored under `~/.pi/agent/generated-images/<session-id>/`.
 

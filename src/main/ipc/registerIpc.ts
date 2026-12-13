@@ -41,7 +41,7 @@ import {
   filePathInputSchema,
   getAppInfoInputSchema,
   sessionExportResultSchema,
-  gitBranchNameInputSchema,
+  gitReviewedBranchInputSchema,
   gitStatusSchema,
   gitWorktreeInputSchema,
   gitWorktreeSessionResultSchema,
@@ -151,7 +151,7 @@ import { enabledModelIdentity } from '../../shared/modelVisibility';
 import { encodedImageSize, MAX_PROMPT_IMAGE_BYTES, MAX_PROMPT_IMAGE_DIMENSION, MAX_PROMPT_IMAGE_TOTAL_PIXELS } from '../pi/PiPromptImages';
 import type { FilesystemService } from '../files/FilesystemService';
 import { readHomeCheckout, switchHomeBranch, type GitService } from '../git/GitService';
-import { executionHomeChannels, homeChatOptionsInputSchema, homeChatOptionsSchema, homeFolderSchema, inspectHomeFolderInputSchema, inspectHomeFolderResultSchema,
+import { executionHomeChannels, homeBranchFailureSchema, homeChatOptionsInputSchema, homeChatOptionsSchema, homeFolderSchema, inspectHomeFolderInputSchema, inspectHomeFolderResultSchema,
   selectHomeBranchInputSchema, startHomeChatInputSchema, startHomeChatResultSchema } from '../../shared/contracts/executionHome';
 import { canonicalizeProjectPath } from '../projects/ProjectService';
 import { readPullRequestReview } from '../git/PullRequestReview';
@@ -277,6 +277,7 @@ interface ProjectActivationServices {
   logs: Pick<AppLogService, 'write'>;
   browser?: Pick<BrowserHost, 'onRootChanged'>;
   activationGate?: Pick<ProjectActivationGate, 'hold'>;
+  verifyWorktree?: () => Promise<void>;
 }
 
 export type ProjectActivationGate = ReturnType<typeof createProjectActivationGate>;
@@ -374,7 +375,7 @@ export function createProjectPathOpener(
     const activation = await projects.prepareOpenPath(projectPath, owner);
     if (!activation) return runtimeStateSchema.parse(activationServices.runtime.getState());
     const state = await activatePreparedProject(activation, activationServices, 'changing projects');
-    if (target && state.status !== 'error' && state.project) {
+    if (target && state.status !== 'error' && state.project?.trusted) {
       if ('newSession' in target) return runtimeStateSchema.parse(await activationServices.runtime.newSession());
       if (state.sessionId !== target.sessionId) return runtimeStateSchema.parse(await activationServices.runtime.switchSession(target.sessionId));
     }
@@ -407,7 +408,7 @@ export function activatePreparedProject(
 
 async function activateWithoutGate(
   activation: ProjectActivation,
-  { runtime, files, settings, terminal, logs, browser }: ProjectActivationServices,
+  { runtime, files, settings, terminal, logs, browser, verifyWorktree }: ProjectActivationServices,
   action: string,
   runtimeAction: 'open' | 'focus',
   assertHomeStartup?: () => void,
@@ -427,6 +428,8 @@ async function activateWithoutGate(
   let runtimeAttempted = false;
   let activatedState: Awaited<ReturnType<PiRuntimeService['openProject']>>;
   try {
+    // A native trust decision can outlive the selected checkout.
+    if (verifyWorktree) await verifyWorktree();
     assertHomeStartup?.();
     rootAttempted = true;
     await files.setRoot(activation.project.path);
@@ -434,6 +437,7 @@ async function activateWithoutGate(
     runtimeAttempted = true;
     activatedState = await activateRuntime(activation.project);
     if (activatedState.status === 'error') throw new PiDesktopError(activatedState.error ?? { code: 'PI_RUNTIME_ERROR', message: 'Pi failed to activate the project.', retryable: true });
+    if (verifyWorktree) await verifyWorktree();
     assertHomeStartup?.();
     await activation.commit();
   } catch (error) {
@@ -999,21 +1003,26 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     const current = invocationGuards.get(event);
     const selection = homeSelections.get(request.selectionId);
     const owner = BrowserWindow.fromWebContents(event.sender);
+    const stale = { status: 'stale' } as const;
     if (!selection || !current?.() || !selection.current() || !owner || owner.isDestroyed()
       || BrowserWindow.fromWebContents(event.sender) !== owner || selection.ownerId !== event.sender.id
       || selection.generation !== (connections ? connections.localTargetGeneration : 0)) {
-      throw new Error('Choose the folder again before selecting a branch.');
+      return stale;
     }
-    const before = readHomeFolderIdentity(selection.root);
-    if (before.ino !== selection.ino || before.dev !== selection.dev) throw new Error('The selected folder changed. Choose it again.');
-    if (readHomeCheckout(selection.root).identity !== selection.checkout.identity) throw new Error('The selected checkout changed. Choose the folder again.');
-    const checkout = switchHomeBranch(selection.root, request.branch);
-    const after = readHomeFolderIdentity(selection.root);
-    if (!current() || before.ino !== after.ino || before.dev !== after.dev) throw new Error('The selected folder changed. Choose it again.');
+    const folderMatches = () => {
+      try {
+        const identity = readHomeFolderIdentity(selection.root);
+        return identity.ino === selection.ino && identity.dev === selection.dev;
+      } catch { return false; }
+    };
+    if (!folderMatches()) return stale;
+    const checkout = switchHomeBranch(selection.root, request.branch, selection.checkout);
+    if (!current() || !folderMatches()) return stale;
+    if ('status' in checkout) return homeBranchFailureSchema.parse(checkout);
     homeSelections.delete(request.selectionId);
     while (homeSelections.size >= 64) homeSelections.delete(homeSelections.keys().next().value!);
     const selectionId = randomUUID();
-    homeSelections.set(selectionId, { root: selection.root, checkout, generation: selection.generation, ownerId: event.sender.id, dev: after.dev, ino: after.ino, current });
+    homeSelections.set(selectionId, { ...selection, checkout, current });
     return homeFolderSchema.parse({ path: selection.root, name: path.basename(selection.root) || selection.root, branch: checkout.branch, branches: checkout.branches, selectionId });
   }));
   const homeOptionsError = (message: string) => new PiDesktopError({ code: 'INVALID_REQUEST', message, retryable: true });
@@ -1031,11 +1040,12 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     const isCurrent = () => current?.() === true && (connections ? connections.localTargetGeneration === request.generation : request.generation === 0);
     if (!isCurrent()) throw homeOptionsError('The local device is no longer selected.');
     const defaults = settings.get();
-    const models = await readHomeModels(defaults.thinkingLevel).catch(() => []);
+    const models = await readHomeModels(defaults.thinkingLevel).catch(() => { throw homeOptionsError('Could not load local models.'); });
     const latest = settings.get();
     if (!isCurrent() || latest.thinkingLevel !== defaults.thinkingLevel) throw homeOptionsError('The device or defaults changed. Reopen the model picker.');
     const maximumPermission = runtime.homePermissionMaximum();
-    return homeChatOptionsSchema.parse({ models: models.filter((model) => enabledModelIdentity(latest.disabledModels, `${model.provider}/${model.id}`)),
+    const visible = models.filter((model) => enabledModelIdentity(latest.disabledModels, `${model.provider}/${model.id}`));
+    return homeChatOptionsSchema.parse({ models: request.includeHidden ? models : visible, ...(visible.length < models.length ? { hasHiddenModels: true } : {}),
       defaultModel: latest.defaultModel, defaultPermission: effectivePermission(latest.defaultSessionPermission, maximumPermission), maximumPermission });
   });
   handle(executionHomeChannels.startChat, (event, input) => {
@@ -1060,39 +1070,50 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
       const targetIsCurrent = () => current?.() === true && selection?.current() === true && Boolean(owner && !owner.isDestroyed())
         && BrowserWindow.fromWebContents(event.sender) === owner
         && (connections ? connections.localTargetGeneration === request.generation : request.generation === 0);
+      const staleCheckout = homeOptionsError('The folder or checkout changed. Choose the folder again.');
+      // Activation wraps errors to include rollback failures, so identity alone
+      // cannot carry the stale checkout signal back to the Home draft.
+      let checkoutChanged = false;
+      const reselectFolder = (message = staleCheckout.normalized.message) => {
+        if (selection?.ownerId === event.sender.id) homeSelections.delete(request.selectionId);
+        return startHomeChatResultSchema.parse({ status: 'not-started', message, reselectFolder: true });
+      };
       const assertCheckout = () => {
         if (!selection || !targetIsCurrent()) throw homeOptionsError('The initiating device or window changed. The draft was kept.');
-        const before = readHomeFolderIdentity(selection.root);
-        const checkout = readHomeCheckout(selection.root);
-        const after = readHomeFolderIdentity(selection.root);
-        if ([before, after].some((identity) => identity.ino !== selection.ino || identity.dev !== selection.dev)
-          || checkout.identity !== selection.checkout.identity || !targetIsCurrent()) {
-          throw homeOptionsError('The selected folder or checkout changed. Choose it again. The draft was kept.');
-        }
+        try {
+          const before = readHomeFolderIdentity(selection.root);
+          const checkout = readHomeCheckout(selection.root);
+          const after = readHomeFolderIdentity(selection.root);
+          if ([before, after].every((identity) => identity.ino === selection.ino && identity.dev === selection.dev)
+            && checkout.identity === selection.checkout.identity && targetIsCurrent()) return;
+        } catch { /* Missing and replaced folders also need a fresh selection. */ }
+        checkoutChanged = true;
+        throw staleCheckout;
       };
       try {
         if (!owner || !selection || selection.root !== request.projectPath || selection.checkout.branch !== request.branch
           || selection.ownerId !== event.sender.id || selection.generation !== request.generation || !targetIsCurrent()) {
-          return result('not-started', 'Choose the folder again before sending. The draft was kept.');
+          return reselectFolder();
         }
         if (/^\s*(?:\/|(?:hyp3rc0d3|hypercode):)/iu.test(request.text)) return result('not-started', 'Start the chat with a message. Run commands from the chat composer.');
         assertCheckout();
         if (permissionRank[choices.level] > permissionRank[runtime.homePermissionMaximum()]) return result('not-started', 'That access level exceeds the local host limit.');
+        assertChoicesCurrent();
         const models = await readHomeModels(defaults.thinkingLevel).catch(() => []);
         if (!models.some((model) => model.provider === choices.model.provider && model.id === choices.model.id)) {
           return result('not-started', 'That model is unavailable on this PC. Choose an available model.');
         }
         const assertTarget = () => { assertCheckout(); assertChoicesCurrent(); };
         assertTarget();
-        const activation = await projects.prepareHomeOpenPath(request.projectPath, owner, assertTarget);
+        const activation = await projects.prepareHomeOpenPath(request.projectPath, owner, assertTarget, choices.level);
         if (!activation?.project.trusted) return result('not-started', 'The folder must be trusted before starting a chat.');
-        if (activation.project.path !== request.projectPath) return result('not-started', 'The folder changed. Choose it again.');
+        if (activation.project.path !== request.projectPath) return reselectFolder();
         activation.assertStartup();
         const previous = runtime.getState(false);
         const state = !activation.freshTrust && previous.project?.path === request.projectPath && previous.project.trusted && !previous.project.agentId
           ? previous : await activatePreparedProject(activation, activationServices, 'changing projects', 'open', activation.assertStartup);
         if (state.project?.path !== request.projectPath || !state.project.trusted || state.project.agentId) {
-          return result('not-started', 'The selected folder is no longer available for a new chat.');
+          return reselectFolder();
         }
         assertCheckout();
         projects.assertTrustedProject(request.projectPath);
@@ -1148,6 +1169,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
           : sessionId ? result('unconfirmed', 'Delivery could not be confirmed. Review the chat before sending again.', sessionId)
             : result('not-started', 'The host did not accept the prompt. The draft was kept.');
       } catch (error) {
+        if (!sessionId && checkoutChanged) return reselectFolder(error instanceof PiDesktopError ? error.normalized.message : undefined);
         return sessionId ? result('unconfirmed', 'Delivery could not be confirmed. Review the chat before sending again.', sessionId)
           : result('not-started', error instanceof PiDesktopError ? error.normalized.message
             : 'Could not verify or open the selected folder and checkout. The draft was kept.');
@@ -1158,7 +1180,8 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     emptyInputSchema.parse(input);
     return queueProjectActivation.run(async () => {
       const activation = await projects.prepareSelect(BrowserWindow.fromWebContents(event.sender) ?? undefined);
-      if (!activation) return runtimeStateSchema.parse(runtime.getState());
+      // Cancellation must be distinct from explicitly re-opening the active project.
+      if (!activation) return null;
       await activatePreparedProject(activation, activationServices, 'changing projects');
       await applyPendingRecovery(runtime, recovery);
       return runtimeStateSchema.parse(runtime.getState());
@@ -1612,12 +1635,14 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   handle(ipcChannels.gitSwitchWorktree, async (event, input) => queueProjectActivation.run(async () => {
     assertProjectActivationIdle(runtime, 'changing worktrees');
     const current = runtime.getState(false);
-    const selectedPath = await git.resolveWorktree(gitWorktreeInputSchema.parse(input).path);
+    const { path, choice } = gitWorktreeInputSchema.parse(input);
+    const selectedPath = await git.resolveWorktree(path, choice);
     assertProjectActivationIdle(runtime, 'changing worktrees');
     if (current.project?.path === selectedPath) return runtimeStateSchema.parse(current);
     const activation = await projects.prepareOpenPath(selectedPath, BrowserWindow.fromWebContents(event.sender) ?? undefined);
     if (!activation) return runtimeStateSchema.parse(current);
-    return runtimeStateSchema.parse(await activatePreparedProject(activation, activationServices, 'changing worktrees'));
+    const verifyWorktree = async () => { await git.resolveWorktree(selectedPath, choice); };
+    return runtimeStateSchema.parse(await activatePreparedProject(activation, { ...activationServices, verifyWorktree }, 'changing worktrees'));
   }));
   handle(ipcChannels.gitCreateWorktreeSession, async (_event, input) => queueProjectActivation.run(async () => {
     assertProjectActivationIdle(runtime, 'creating an isolated worktree session');
@@ -1631,7 +1656,8 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     const worktree = await git.createWorktree(selectedText);
     try {
       const activation = await projects.prepareDerivedWorktree(worktree.path, sourceProjectPath);
-      const state = await activatePreparedProject(activation, activationServices, 'creating an isolated worktree session');
+      const verifyWorktree = async () => { await git.resolveWorktree(worktree.path, { branch: worktree.branch, head: worktree.head }); };
+      const state = await activatePreparedProject(activation, { ...activationServices, verifyWorktree }, 'creating an isolated worktree session');
       return gitWorktreeSessionResultSchema.parse({ state, selectedText, worktree: { ...worktree, current: true } });
     } catch (error) {
       return discardCreatedWorktreeAfterFailure(error, () => git.discardCreatedWorktree(worktree));
@@ -1643,27 +1669,24 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     if (!current.project?.trusted) {
       throw new PiDesktopError({ code: 'PROJECT_NOT_TRUSTED', message: 'Trust the active project before opening a branch in its own worktree.', retryable: false });
     }
-    const { name } = gitBranchNameInputSchema.parse(input);
+    const { name, reviewId } = gitReviewedBranchInputSchema.parse(input);
     const sourceProjectPath = current.project.path;
-    const worktreePath = await git.openBranchWorktree(name);
+    const worktree = await git.openBranchWorktree(name, reviewId);
     try {
-      const activation = await projects.prepareDerivedWorktree(worktreePath, sourceProjectPath);
-      return runtimeStateSchema.parse(await activatePreparedProject(activation, activationServices, 'opening a branch worktree'));
+      const activation = await projects.prepareDerivedWorktree(worktree.path, sourceProjectPath);
+      const verifyWorktree = async () => { await git.resolveWorktree(worktree.path, { branch: name, head: worktree.head }); };
+      return runtimeStateSchema.parse(await activatePreparedProject(activation, { ...activationServices, verifyWorktree }, 'opening a branch worktree'));
     } catch (error) {
-      return discardCreatedWorktreeAfterFailure(error, () => git.discardCreatedWorktree({ path: worktreePath, branch: null }));
+      return discardCreatedWorktreeAfterFailure(error, () => git.discardCreatedWorktree(worktree, { keepBranch: true }));
     }
   }));
   handle(ipcChannels.gitDeleteBranch, async (event, input) => queueProjectActivation.run(async () => {
-    const { name } = gitBranchNameInputSchema.parse(input);
+    const { name, reviewId } = gitReviewedBranchInputSchema.parse(input);
     const current = runtime.getState(false);
     if (!current.project?.trusted) {
       throw new PiDesktopError({ code: 'PROJECT_NOT_TRUSTED', message: 'Trust the active project before deleting branches.', retryable: false });
     }
-    const worktrees = await git.worktrees();
-    const held = worktrees.find((worktree) => worktree.branch === name);
-    if (held && held.path === worktrees[0]?.path) {
-      throw new PiDesktopError({ code: 'INVALID_REQUEST', message: `${name} is checked out in the primary worktree. Switch that worktree to another branch first.`, retryable: false });
-    }
+    const { held, primary } = await git.reviewBranchRemoval(name, reviewId);
     const running = held ? runtime.runningSessionsForPath(held.path) : [];
     if (running.length > 0) {
       const titles = running.map((session) => `“${session.title}”`).join(', ');
@@ -1672,7 +1695,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     let state = current;
     if (held?.current) {
       assertProjectActivationIdle(runtime, 'deleting the active branch');
-      const activation = await projects.prepareOpenPath(worktrees[0]!.path, BrowserWindow.fromWebContents(event.sender) ?? undefined);
+      const activation = await projects.prepareOpenPath(primary!.path, BrowserWindow.fromWebContents(event.sender) ?? undefined);
       if (!activation) return runtimeStateSchema.parse(current);
       state = await activatePreparedProject(activation, activationServices, 'deleting the active branch');
     }
@@ -1680,7 +1703,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
       const closeProjectPath = (runtime as unknown as { closeProjectPath?: (projectPath: string) => Promise<void> }).closeProjectPath;
       await closeProjectPath?.(held.path);
     }
-    await git.deleteBranch(name);
+    await git.deleteBranch(name, reviewId);
     return runtimeStateSchema.parse(state);
   }));
   handle(ipcChannels.gitHistory, (event, input) => core

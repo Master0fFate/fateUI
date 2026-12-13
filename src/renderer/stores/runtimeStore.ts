@@ -191,11 +191,29 @@ interface RuntimeStore extends WorkspaceViewState {
   setRuntime: (state: RuntimeState) => void;
   hydrateRuntime: (state: RuntimeState) => void;
   beginSessionSwitch: (sessionId: string) => number | null;
-  completeSessionSwitch: (generation: number, state: RuntimeState) => boolean;
+  completeSessionSwitch: (generation: number, state: RuntimeState, origin: RuntimeState, targetId: string) => boolean;
   cancelSessionSwitch: (generation: number, state: RuntimeState) => boolean;
   applyEvents: (events: PiEvent[]) => void;
   prependHistory: (sessionId: string, before: number, page: HistoryPage) => void;
   releaseHistory: () => void;
+}
+
+// Visible order is copy-on-write. Its entries have stable kinds, so another
+// token or replacement log can't change whether a detail control is needed.
+const visibleDetails = new WeakMap<readonly string[], boolean>();
+
+export function selectHasConversationDetails({ visibleTimelineOrder, timelineById }: RuntimeStore): boolean {
+  const cached = visibleDetails.get(visibleTimelineOrder);
+  if (cached !== undefined) return cached;
+  for (let i = visibleTimelineOrder.length - 1; i >= 0; i--) {
+    const kind = timelineById[visibleTimelineOrder[i]!]?.kind;
+    if (kind === 'reasoning' || kind === 'tool') {
+      visibleDetails.set(visibleTimelineOrder, true);
+      return true;
+    }
+  }
+  visibleDetails.set(visibleTimelineOrder, false);
+  return false;
 }
 
 function boundOutput(output: string): { output: string; outputTruncated: boolean } {
@@ -226,19 +244,25 @@ function boundLiveText(value: string): string {
   return `${value.slice(0, Math.ceil(available / 2))}${marker}${value.slice(-Math.floor(available / 2))}`;
 }
 
-function coalesceAdjacentStreamDelta(events: readonly PiEvent[], startIndex: number): { event: PiEvent; lastIndex: number } {
+function coalesceAdjacentStreamDelta(events: readonly PiEvent[], startIndex: number, sequence: number): { event: PiEvent; lastIndex: number } {
   const first = events[startIndex]!;
-  if (first.cursor !== undefined || (first.type !== 'assistant.text' && first.type !== 'assistant.reasoning')) return { event: first, lastIndex: startIndex };
+  if ((first.type !== 'assistant.text' && first.type !== 'assistant.reasoning') || (first.cursor !== undefined && first.cursor <= sequence)) {
+    return { event: first, lastIndex: startIndex };
+  }
+  let cursor = first.cursor;
   let delta = first.delta;
   let lastIndex = startIndex;
   while (lastIndex + 1 < events.length) {
     const next = events[lastIndex + 1]!;
-    if (next.cursor !== undefined || next.type !== first.type || next.messageId !== first.messageId) break;
+    if (next.type !== first.type || next.messageId !== first.messageId) break;
+    // Keep stale, duplicate and mixed cursors as individual ordering barriers.
+    if (cursor === undefined ? next.cursor !== undefined : next.cursor === undefined || next.cursor <= cursor) break;
+    cursor = next.cursor;
     delta += next.delta;
     lastIndex += 1;
   }
   return {
-    event: lastIndex === startIndex ? first : { ...first, delta },
+    event: lastIndex === startIndex ? first : { ...first, delta, ...(cursor === undefined ? {} : { cursor }) },
     lastIndex,
   };
 }
@@ -781,12 +805,20 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
     });
     return generation;
   },
-  completeSessionSwitch: (generation, runtime) => {
+  completeSessionSwitch: (generation, runtime, origin, targetId) => {
+    if (!origin.project || origin.project.path !== runtime.project?.path || runtime.sessionId !== targetId) return false;
     let completed = false;
     set((current) => {
       if (current.source === 'network') return current;
       const pending = current.pendingSessionSwitch;
-      if (!pending || pending.generation !== generation || pending.projectPath !== runtime.project?.path || pending.sessionId !== runtime.sessionId) return current;
+      // state.changed may have confirmed this switch before the request returns.
+      // Keep that newer state and acknowledge only the exact navigation intent.
+      if (!pending) {
+        completed = current.sessionSwitchGeneration === generation && current.runtime.project?.path === runtime.project?.path
+          && current.runtime.sessionId === targetId;
+        return current;
+      }
+      if (pending.generation !== generation || pending.projectPath !== runtime.project?.path || pending.sessionId !== targetId) return current;
       completed = true;
       const projection = indexed(runtime.messages, runtime.tools);
       const subagents = indexedSubagents(runtime.subagents);
@@ -976,7 +1008,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
     };
 
     for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
-      const merged = coalesceAdjacentStreamDelta(events, eventIndex);
+      const merged = coalesceAdjacentStreamDelta(events, eventIndex, sequence);
       const event = merged.event;
       eventIndex = merged.lastIndex;
       const crossesSessionBoundary = event.type === 'state.changed'

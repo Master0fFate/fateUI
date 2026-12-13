@@ -10,13 +10,15 @@ export default defineConfig({
     },
     outDir: path.resolve('dist/main'),
     emptyOutDir: true,
+    license: { fileName: 'MAIN_LICENSES.md' },
     target: 'node22',
     minify: 'oxc',
     rollupOptions: {
-      // Chord carries native async-context identity shared by external Pi modules.
-      // Do not duplicate it (or Durable's storage/context bindings) in the host bundle.
+      // Share Pi's model providers, Durable storage and Chord context with
+      // the SDK, using the same external modules as the independent host.
       external: (id) => id === '@earendil-works/pi-durable' || id.startsWith('@earendil-works/pi-durable/')
         || id === '@earendil-works/chord' || id.startsWith('@earendil-works/chord/')
+        || id === '@earendil-works/pi-ai'
         || id === 'electron' || id.startsWith('node:') || id === 'yauzl' || id === 'node-pty' || id === 'transcribe-cpp' || id === 'uiohook-napi' || id === '@earendil-works/pi-coding-agent' || id.startsWith('@modelcontextprotocol/sdk/'),
     },
   },

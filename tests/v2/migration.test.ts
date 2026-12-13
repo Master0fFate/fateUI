@@ -188,9 +188,9 @@ describe('explicit native state migration', () => {
     const { DatabaseSync } = await import('node:sqlite');
     const database = new DatabaseSync(path.join(staging, 'durable', 'v1', 'state.sqlite'));
     try {
-      const row = database.prepare('SELECT content FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').get(JSON.stringify('fate.state.queue'));
+      const row = database.prepare('SELECT content FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').get('fate.state.queue');
       const queue = JSON.parse(String(row?.content)); queue.messages[0].text = 'Modified outside the approved import';
-      database.prepare('UPDATE document_revisions SET content = ? WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').run(JSON.stringify(queue), JSON.stringify('fate.state.queue'));
+      database.prepare('UPDATE document_revisions SET content = ? WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').run(JSON.stringify(queue), 'fate.state.queue');
     } finally { database.close(); }
     await expect(f.service.apply(plan)).rejects.toThrow(/changed|digest|mismatch|corrupt/i);
     await expect(fs.stat(path.join(f.paths.dataRoot, 'durable'))).rejects.toMatchObject({ code: 'ENOENT' });

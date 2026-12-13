@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { PiEvent, RuntimeState, SubagentRun, SubagentWorkflowLivenessReport } from '../../shared/contracts/ipc';
 import { createTeamRuntime, projectTeam } from '../../main/pi/multi-agent/AgentTeamStore';
-import { MAX_LIVE_IMAGE_CHARACTERS, MAX_LIVE_TIMELINE_ENTITIES, MAX_LIVE_TOOL_OUTPUT, useRuntimeStore } from './runtimeStore';
+import { MAX_LIVE_IMAGE_CHARACTERS, MAX_LIVE_TIMELINE_ENTITIES, MAX_LIVE_TOOL_OUTPUT, selectHasConversationDetails, useRuntimeStore } from './runtimeStore';
 
 const resetRuntime = (sessionId: string) => ({
   status: 'ready' as const,
@@ -115,6 +115,50 @@ describe('runtimeStore event reducer', () => {
     expect(useRuntimeStore.getState().runtime.sessionId).toBe('session-b');
     expect(useRuntimeStore.getState().messagesById['new-session']?.text).toBe('fresh');
     expect(useRuntimeStore.getState().sequence).toBe(2);
+  });
+
+  it('does not re-read history to update the details button for each token', () => {
+    const { applyEvents, hydrateRuntime } = useRuntimeStore.getState();
+    applyEvents(Array.from({ length: 500 }, (_, index) => ({
+      type: 'message.completed' as const, role: 'user' as const, messageId: String(index), text: 'Question', timestamp: index,
+    })));
+    let reads = 0;
+    const observed = new Proxy(useRuntimeStore.getState().timelineById, {
+      get(target, key, receiver) { reads++; return Reflect.get(target, key, receiver); },
+    });
+    const details = () => selectHasConversationDetails({ ...useRuntimeStore.getState(), timelineById: observed });
+    expect(details()).toBe(false);
+    applyEvents([{ type: 'assistant.text', delta: 'First', messageId: 'answer', timestamp: 501 }]);
+    expect(details()).toBe(false);
+    reads = 0;
+    for (let cursor = 1; cursor <= 20; cursor++) {
+      applyEvents([{ type: 'assistant.text', delta: ' text', cursor, messageId: 'answer', timestamp: 501 + cursor }]);
+      expect(details()).toBe(false);
+    }
+    expect(reads).toBe(0);
+    applyEvents([{ type: 'tool.started', toolCallId: 'check', input: '{}', name: 'check', timestamp: 522 }]);
+    expect(details()).toBe(true);
+    expect(reads).toBeLessThanOrEqual(1);
+    hydrateRuntime(resetRuntime('empty'));
+    expect(selectHasConversationDetails(useRuntimeStore.getState())).toBe(false);
+    applyEvents([{ type: 'assistant.reasoning', delta: 'thinking', messageId: 'other', timestamp: 523 }]);
+    expect(selectHasConversationDetails(useRuntimeStore.getState())).toBe(true);
+  });
+
+  it('keeps the first timestamp and last cursor through adjacent deltas and skips stale runs', () => {
+    const { applyEvents } = useRuntimeStore.getState();
+    const chunk = (cursor: number, delta: string, timestamp: number): PiEvent => ({
+      type: 'assistant.text', cursor, delta, timestamp, messageId: 'reply',
+    });
+    applyEvents([chunk(5, 'first', 10), chunk(6, ' part', 20), chunk(9, ' last', 30)]);
+    expect(useRuntimeStore.getState().messagesById.reply).toMatchObject({ text: 'first part last', timestamp: 10 });
+    expect(useRuntimeStore.getState().sequence).toBe(9);
+    applyEvents([chunk(8, 'stale', 40), chunk(9, 'dup', 50), chunk(10, '!', 60),
+      { type: 'assistant.reasoning', messageId: 'reply', timestamp: 70, delta: 'a', cursor: 11 },
+      { type: 'assistant.reasoning', messageId: 'reply', timestamp: 80, delta: 'b', cursor: 12 }]);
+    expect(useRuntimeStore.getState().messagesById.reply?.text).toBe('first part last!');
+    expect(useRuntimeStore.getState().reasoningByMessageId.reply).toBe('ab');
+    expect(useRuntimeStore.getState().sequence).toBe(12);
   });
 
   it('updates only the streamed message entity across a batched delta', () => {

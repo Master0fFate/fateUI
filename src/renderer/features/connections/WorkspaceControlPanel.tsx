@@ -7,7 +7,8 @@ import { SelectControl } from '../../components/SelectControl';
 import { useUiStore } from '../../stores/uiStore';
 import './connections.css';
 
-const permissionOptions = [{ value: 'read-only', label: 'Read only' }, { value: 'edit', label: 'Edit' }, { value: 'full-access', label: 'Full access' }];
+// The companion supports reductions only, even when the host ceiling is higher.
+const permissionOptions = [{ value: 'read-only', label: 'Read only' }, { value: 'edit', label: 'Edit' }] as const;
 
 export interface WorkspaceControlPanelProps {
   id: string;
@@ -63,7 +64,10 @@ export function WorkspaceControlPanel(props: WorkspaceControlPanelProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [newLevel, setNewLevel] = useState<PermissionLevel>('edit');
+  const [newLevel, setNewLevel] = useState<PermissionLevel>('read-only');
+  const reductions = permissionLevel === 'full-access' ? permissionOptions
+    : permissionLevel === 'edit' ? permissionOptions.slice(0, 1) : [];
+  const canReduce = reductions.some(({ value }) => value === newLevel);
   const [takeoverReview, setTakeoverReview] = useState(false);
   const [challenge, setChallenge] = useState<WireResultOf<'permission.issue'> | null>(null);
   const [now, setNow] = useState(() => estimatedHostTime());
@@ -78,10 +82,10 @@ export function WorkspaceControlPanel(props: WorkspaceControlPanelProps) {
   useEffect(() => { heading.current?.focus(); }, []);
   useEffect(() => {
     usedChallenges.current.clear(); challengeScope.current = null; takeoverScope.current = null;
-    setChallenge(null); setTakeoverReview(false); setError(null); setMessage(null);
+    setChallenge(null); setTakeoverReview(false); setError(null); setMessage(null); setNewLevel('read-only');
     // Scope changes can remove the focused review action. Keep focus inside the live panel.
     if (document.activeElement?.closest('.connection-inline-review') || challenge || takeoverReview) heading.current?.focus();
-  }, [scopeKey, ready]);
+  }, [scopeKey, ready, permissionLevel]);
   useEffect(() => {
     if (!challenge) return;
     const updateHostTime = () => setNow(current.current.estimatedHostTime?.() ?? Date.now());
@@ -125,7 +129,7 @@ export function WorkspaceControlPanel(props: WorkspaceControlPanelProps) {
     }
   };
   const requestPermission = async () => {
-    if (!permissionReady || !sessionId || !permissionLevel || newLevel === permissionLevel || inFlight.current || challenge || takeoverReview || reviewLimitReached) return;
+    if (!permissionReady || !sessionId || !permissionLevel || !canReduce || inFlight.current || challenge || takeoverReview || reviewLimitReached) return;
     const key = scopeKey;
     const checked = methodCatalog['permission.issue'].inputSchema.safeParse({ sessionId, action: 'runtime.setPermission', oldLevel: permissionLevel, newLevel });
     if (!checked.success) { setError('Permission scope is invalid. Refresh before requesting review.'); return; }
@@ -197,7 +201,7 @@ export function WorkspaceControlPanel(props: WorkspaceControlPanelProps) {
   }}>
     <h2 id={titleId} ref={heading} tabIndex={-1}>Workspace controls</h2>
     <p>Host: {hostName} · Workspace: {workspace?.label ?? 'none selected'} · Session: {sessionId ?? 'none selected'}</p>
-    <p>Control permits only host-authorized actions; it does not raise the host permission cap. Provider login stays on the execution host.</p>
+    <p>Shared session · Changes affect all connected clients.</p>
     {!ready && <p>State is not current. New mutations are disabled; review the connection and refresh first. Work, including paid work, may continue on the host.</p>}
     <div className="connection-actions">
       {onLogin && <button type="button" onClick={onLogin}>Sign in to host</button>}
@@ -221,13 +225,13 @@ export function WorkspaceControlPanel(props: WorkspaceControlPanelProps) {
           }}>Confirm takeover</button></div>
       </div>}
     </fieldset>
-    <fieldset><legend>Scoped permission review</legend>
-      <p>Current permission: {permissionLevel ?? 'unknown'}. Reducing permission does not retroactively sandbox an active external operation.</p>
+    {reductions.length > 0 && canApprovePermission ? <fieldset><legend>Reduce permission</legend>
+      <p>Current permission: {permissionLevel}. A reduction affects future actions. Existing processes may continue.</p>
       <label><span>Requested permission</span>
-        <SelectControl compact={compactMode} label="Requested permission" value={newLevel} options={permissionOptions} disabled={!permissionReady || busy || Boolean(challenge) || takeoverReview} onValueChange={(value) => {
+        <SelectControl compact={compactMode} label="Requested permission" value={canReduce ? newLevel : ''} options={reductions} disabled={!permissionReady || busy || Boolean(challenge) || takeoverReview} onValueChange={(value) => {
           const level = methodCatalog['permission.issue'].inputSchema.shape.newLevel.parse(value); setNewLevel(level);
         }} /></label>
-      <button ref={permissionButton} type="button" disabled={!permissionReady || busy || Boolean(challenge) || takeoverReview || newLevel === permissionLevel || reviewLimitReached} onClick={() => void requestPermission()}>Request permission review</button>
+      <button ref={permissionButton} type="button" disabled={!permissionReady || busy || Boolean(challenge) || takeoverReview || !canReduce || reviewLimitReached} onClick={() => void requestPermission()}>Request permission review</button>
       {reviewLimitReached && <p>Permission review limit reached for this view. Refresh the host scope before requesting another challenge.</p>}
       {challenge && <div className="connection-inline-review" role="group" aria-label="Permission confirmation">
         <p>Host: {hostName} · Workspace: {workspace?.label} · Session: {challenge.sessionId}</p>
@@ -236,7 +240,7 @@ export function WorkspaceControlPanel(props: WorkspaceControlPanelProps) {
         <div className="connection-actions"><button ref={cancel} type="button" onClick={cancelPermission}>Cancel</button>
           <button type="button" disabled={!challengeCurrent || busy} onClick={() => void confirmPermission()}>Confirm permission change</button></div>
       </div>}
-    </fieldset>
+    </fieldset> : <p>{permissionLevel === 'read-only' ? 'Read-only · Higher access requires a host-granted session.' : 'Host permission changes unavailable.'}</p>}
     {originalRequestId && <div className="connection-inline-review" role="group" aria-label="Original command review">
       <p>Original request: {originalRequestId}. An unknown outcome is not a failed execution. Do not resend.</p>
       <button type="button" disabled={!ready || busy || !onReviewOriginal} onClick={() => void reviewOriginal()}>Review original request</button>

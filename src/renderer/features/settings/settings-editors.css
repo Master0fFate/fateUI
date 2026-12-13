@@ -1,0 +1,54 @@
+.settings-nav button[data-unsaved]::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  position: absolute;
+  inset-inline-end: 6px;
+  top: 6px;
+  border-radius: 50%;
+  background: var(--theme-accent);
+}
+.settings-editor-row { min-width: 0; margin-inline: 0; }
+.settings-editor-row:has(.settings-editor-actions) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  column-gap: 12px;
+}
+.settings-editor-row .settings-editor-actions {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  gap: 4px;
+}
+.settings-editor-row .settings-card-head { min-width: 0; padding-block: 0; border-bottom: none; }
+.settings-editor-row .settings-card-head strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.settings-editor-row .settings-card-grid { grid-column: 1 / -1; }
+.settings-editor-error { color: var(--theme-danger); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.settings-editor-row .settings-input-row input[aria-invalid="true"] { border-color: var(--theme-danger); }
+.settings-editor-row .settings-card-actions .icon-button { min-width: 28px; min-height: 28px; }
+.settings-editor-row .settings-card-actions .icon-button[aria-expanded="true"] { color: var(--theme-accent); }
+.settings-editor-row .settings-card-actions .tooltip-trigger--icon:last-child { margin-left: auto; }
+:root[data-skin-id="default"] .settings-dialog :is(.settings-card, .settings-empty-card) {
+  margin-top: 0;
+  padding: 14px 0;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--theme-border);
+  border-radius: 0;
+}
+:root[data-skin-id="default"] .settings-dialog .settings-card-status {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .settings-editor-row .settings-card-grid { grid-template-columns: minmax(0, 1fr); }
+  .settings-editor-row .settings-card-grid .custom-select-trigger { width: 100%; }
+}
+@media (max-width: 500px) {
+  .settings-editor-row:has(.settings-editor-actions) { column-gap: 0; }
+  .settings-editor-row .settings-editor-actions { gap: 0; }
+  .settings-editor-row .settings-toggle { gap: 4px; }
+  #settings-panel-code .settings-editor-row .settings-card-head small { white-space: normal; overflow-wrap: anywhere; }
+  .settings-nav button[data-unsaved]::after { inset-inline-end: 1px; top: 3px; }
+}

@@ -19,7 +19,9 @@
 .learning-dialog .primary-button { width: auto; height: 32px; padding: 0 14px; font-size: 11px; }
 .learning-dialog pre { margin: 12px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.7; max-height: 280px; overflow: auto; }
 .learning-dialog code { overflow-wrap: anywhere; }
-.learning-warning { border-left: 3px solid var(--theme-accent); padding-left: 12px; }
+.learning-warning { display: flex; gap: 7px; align-items: flex-start; overflow-wrap: anywhere; }
+.learning-warning > svg { flex: none; margin-top: calc(.5lh - 7px); color: var(--theme-warning); }
+.learning-warning[role="alert"] > svg { color: var(--theme-danger); }
 :root[data-compact-mode="true"] .learning-dialog { width: min(calc(100vw - 24px), 680px); }
 :root[data-compact-mode="true"] .learning-body { padding: 10px 14px 14px; }
 :root[data-compact-mode="true"] .learning-dialog h2 { font-size: 13px; }

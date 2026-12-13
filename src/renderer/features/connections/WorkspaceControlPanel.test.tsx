@@ -9,7 +9,7 @@ const challengeId = '22222222-2222-4222-8222-222222222222';
 const workspace = { workspaceId: '33333333-3333-4333-8333-333333333333', workspaceGeneration: 1, label: 'Project' };
 const requestId = '44444444-4444-4444-8444-444444444444.1700000000000.55555555-5555-4555-8555-555555555555';
 function challenge(): WireResultOf<'permission.issue'> {
-  return { challengeId, sessionId, oldLevel: 'edit', newLevel: 'full-access', expiresAt: Date.now() + 60_000 };
+  return { challengeId, sessionId, oldLevel: 'edit', newLevel: 'read-only', expiresAt: Date.now() + 60_000 };
 }
 function props(overrides: Partial<WorkspaceControlPanelProps> = {}): WorkspaceControlPanelProps {
   return {
@@ -18,17 +18,17 @@ function props(overrides: Partial<WorkspaceControlPanelProps> = {}): WorkspaceCo
     onClose: vi.fn(), onRefresh: vi.fn(async () => undefined), onClaim: vi.fn(async () => undefined),
     onRenew: vi.fn(async () => undefined), onRelease: vi.fn(async () => undefined), onTakeover: vi.fn(async () => undefined),
     onRequestPermission: vi.fn(async () => challenge()),
-    onRespondPermission: vi.fn(async () => ({ applied: true as const, sessionId, level: 'full-access' as const })),
+    onRespondPermission: vi.fn(async () => ({ applied: true as const, sessionId, level: 'read-only' as const })),
     ...overrides,
   };
 }
-async function chooseFullAccess() {
+async function chooseReadOnly() {
   const user = userEvent.setup();
   await user.click(screen.getByRole('combobox', { name: 'Requested permission' }));
-  await user.click(await screen.findByRole('option', { name: 'Full access' }));
+  await user.click(await screen.findByRole('option', { name: 'Read only' }));
 }
 async function openPermissionReview() {
-  await chooseFullAccess();
+  await chooseReadOnly();
   fireEvent.click(screen.getByRole('button', { name: 'Request permission review' }));
   await screen.findByRole('group', { name: 'Permission confirmation' });
 }
@@ -91,16 +91,33 @@ describe('WorkspaceControlPanel', () => {
     await waitFor(() => expect(values.onTakeover).toHaveBeenCalledOnce());
   });
 
+  it('offers only reductions and removes the picker at read-only', async () => {
+    const values = props({ controlGeneration: 4, permissionLevel: 'full-access' });
+    const panel = render(<WorkspaceControlPanel {...values} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox', { name: 'Requested permission' }));
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Read only', 'Edit']);
+    await user.click(screen.getByRole('option', { name: 'Edit' }));
+    panel.rerender(<WorkspaceControlPanel {...values} permissionLevel="edit" />);
+    await user.click(screen.getByRole('combobox', { name: 'Requested permission' }));
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Read only']);
+    await user.keyboard('{Escape}');
+    panel.rerender(<WorkspaceControlPanel {...values} permissionLevel="read-only" />);
+    expect(screen.queryByRole('combobox', { name: 'Requested permission' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Higher access requires/)).toBeVisible();
+    expect(values.onRequestPermission).not.toHaveBeenCalled();
+  });
+
   it('sends exact scoped issue/confirm schemas and consumes the challenge once', async () => {
     const values = props({ controlGeneration: 4 });
     render(<WorkspaceControlPanel {...values} />);
     await openPermissionReview();
-    expect(values.onRequestPermission).toHaveBeenCalledWith({ sessionId, action: 'runtime.setPermission', oldLevel: 'edit', newLevel: 'full-access' });
+    expect(values.onRequestPermission).toHaveBeenCalledWith({ sessionId, action: 'runtime.setPermission', oldLevel: 'edit', newLevel: 'read-only' });
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
     const confirm = screen.getByRole('button', { name: 'Confirm permission change' });
     fireEvent.click(confirm); fireEvent.click(confirm);
     await waitFor(() => expect(values.onRespondPermission).toHaveBeenCalledOnce());
-    expect(values.onRespondPermission).toHaveBeenCalledWith({ challengeId, sessionId, action: 'runtime.setPermission', oldLevel: 'edit', newLevel: 'full-access' });
+    expect(values.onRespondPermission).toHaveBeenCalledWith({ challengeId, sessionId, action: 'runtime.setPermission', oldLevel: 'edit', newLevel: 'read-only' });
     expect(screen.queryByRole('group', { name: 'Permission confirmation' })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Request permission review' })).toHaveFocus());
   });
@@ -132,7 +149,7 @@ describe('WorkspaceControlPanel', () => {
     let resolve!: (value: WireResultOf<'permission.issue'>) => void;
     const values = props({ controlGeneration: 4, onRequestPermission: vi.fn(() => new Promise<WireResultOf<'permission.issue'>>((done) => { resolve = done; })) });
     const view = render(<WorkspaceControlPanel {...values} />);
-    await chooseFullAccess();
+    await chooseReadOnly();
     fireEvent.click(screen.getByRole('button', { name: 'Request permission review' }));
     view.rerender(<WorkspaceControlPanel {...values} scopeKey="different-host" />);
     await act(async () => { resolve(challenge()); });
@@ -143,7 +160,7 @@ describe('WorkspaceControlPanel', () => {
   it('expires visible challenges without automatically sending a decision', async () => {
     const values = props({ controlGeneration: 4, onRequestPermission: vi.fn(async () => ({ ...challenge(), expiresAt: Date.now() + 500 })) });
     render(<WorkspaceControlPanel {...values} />);
-    await chooseFullAccess();
+    await chooseReadOnly();
     vi.useFakeTimers();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Request permission review' })); });
     await act(async () => { vi.advanceTimersByTime(1000); });
@@ -156,7 +173,7 @@ describe('WorkspaceControlPanel', () => {
     const values = props({ controlGeneration: 4, estimatedHostTime: () => hostTime,
       onRequestPermission: vi.fn(async () => ({ ...challenge(), expiresAt: 1600 })) });
     render(<WorkspaceControlPanel {...values} />);
-    await chooseFullAccess();
+    await chooseReadOnly();
     vi.useFakeTimers();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Request permission review' })); });
     const confirm = screen.getByRole('button', { name: 'Confirm permission change' });

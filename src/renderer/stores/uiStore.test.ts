@@ -7,6 +7,7 @@ describe('UI store', () => {
     useUiStore.setState({
       leftWidth: 264,
       rightWidth: 332,
+      wideLayout: null,
       sidebarCollapsed: false,
       sidebarTab: 'sessions',
       inspectorCollapsed: false,
@@ -30,6 +31,38 @@ describe('UI store', () => {
     useUiStore.getState().setRightWidth(1);
     expect(useUiStore.getState().leftWidth).toBe(LEFT_MAX);
     expect(useUiStore.getState().rightWidth).toBe(RIGHT_MIN);
+  });
+
+  it('fits a navigation rail beside Files and restores both desktop panes after zooming', () => {
+    const ui = useUiStore.getState();
+    ui.openInspectorTab('files');
+    ui.setPaneLayout('rail');
+    expect(useUiStore.getState()).toMatchObject({ sidebarCollapsed: true, inspectorCollapsed: false, inspectorTab: 'files' });
+    ui.toggleSidebar();
+    expect(useUiStore.getState()).toMatchObject({ sidebarCollapsed: false, inspectorCollapsed: false });
+    ui.setPaneLayout('single');
+    expect(useUiStore.getState()).toMatchObject({ sidebarCollapsed: true, inspectorCollapsed: true });
+    ui.setPaneLayout('rail');
+    expect(useUiStore.getState()).toMatchObject({ sidebarCollapsed: true, inspectorCollapsed: false });
+    ui.setPaneLayout('wide');
+    expect(useUiStore.getState()).toMatchObject({ sidebarCollapsed: false, inspectorCollapsed: false, wideLayout: null });
+  });
+
+  it('keeps only one drawer visible when zoomed and saves the original desktop preferences', () => {
+    const ui = useUiStore.getState();
+    ui.toggleInspector();
+    ui.setPaneLayout('single');
+    expect(useUiStore.getState()).toMatchObject({ sidebarCollapsed: true, inspectorCollapsed: true });
+    ui.toggleSidebar();
+    expect(useUiStore.getState()).toMatchObject({ sidebarCollapsed: false, inspectorCollapsed: true });
+    ui.openInspectorTab('files');
+    expect(useUiStore.getState()).toMatchObject({ sidebarCollapsed: true, inspectorCollapsed: false });
+    ui.setPaneLayout('single');
+    const saved = JSON.parse(localStorage.getItem('pi-desktop-ui-v1')!).state;
+    expect(saved).toMatchObject({ sidebarCollapsed: false, inspectorCollapsed: true, inspectorTab: 'files' });
+    expect(saved).not.toHaveProperty('wideLayout');
+    ui.setPaneLayout('wide');
+    expect(useUiStore.getState()).toMatchObject({ sidebarCollapsed: false, inspectorCollapsed: true, inspectorTab: 'files' });
   });
 
   it('shares transient playback state without coupling it to pane state', () => {

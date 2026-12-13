@@ -8,10 +8,10 @@ import { LearningDraftsRail } from '../learning/LearningDraftsRail';
 import { LearningIndicator } from '../learning/LearningIndicator';
 import { learningDraftKey, useLearningStore } from '../learning/learningStore';
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, CornerUpLeft, FileText, FolderOpen, GitFork, Globe2, Hash, History, ImagePlus, LoaderCircle, MessageSquarePlus, Mic, Pencil, Plug, Plus, Shield, ShieldCheck, Sparkles, Square, Target, Trash2, X, Zap } from 'lucide-react';
-import { type ChangeEvent, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, CornerDownRight, CornerUpLeft, FileText, FolderOpen, GitFork, Globe2, Hash, History, ImagePlus, KeyRound, LoaderCircle, MessageSquare, MessageSquarePlus, Mic, Pencil, Plug, Plus, Shield, ShieldCheck, Sparkles, Square, Target, Trash2, X, Zap } from 'lucide-react';
+import { type ChangeEvent, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { sessionMessagingCommand, type BrowserAnnotation, type FileEntry, type PromptInput, type QueueMutationInput, type SpeechStreamUpdate } from '../../../shared/contracts/ipc';
+import { sessionMessagingCommand, thinkingLevelSchema, type BrowserAnnotation, type FileEntry, type PromptInput, type QueuedMessage, type QueueMutationInput, type RuntimeState, type SpeechStreamUpdate } from '../../../shared/contracts/ipc';
 import { readSessionReference, type SessionReferenceAttachment } from '../../../shared/sessionReferences';
 import { permissionLabels } from '../../lib/permissionLabels';
 import { thinkingLabel } from '../../lib/thinkingLabel';
@@ -22,7 +22,7 @@ import { SelectControl } from '../../components/SelectControl';
 import { currentNetworkScope, useRuntimeStore } from '../../stores/runtimeStore';
 import { selectGitStatusView, useWorkspaceStore } from '../../stores/workspaceStore';
 import { useUiStore } from '../../stores/uiStore';
-import { useGoalMaxStore } from '../../stores/goalMaxStore';
+import { captureGoalUpdate, useGoalMaxStore } from '../../stores/goalMaxStore';
 import { useBrowserStore } from '../../stores/browserStore';
 import { GoalMaxRail } from '../goalmaxxing/GoalMaxRail';
 import { GoalMaxTaskStrip } from '../goalmaxxing/GoalMaxTaskStrip';
@@ -32,6 +32,7 @@ import { useComputerUseSwitch } from '../computerUseSwitch';
 import { ContextWheel } from './ContextWheel';
 import { EffortSlider } from './EffortSlider';
 import { ComposerPresentation, useComposerMetrics } from './ComposerInput';
+import { NetworkQueue } from './NetworkQueue';
 import { QuestionCard } from './QuestionCard';
 import { sessionMentionContext, findSessionMentions, type SessionMention } from './agentMentions';
 import { fileTagContext, fileTagText, findFileTags } from './fileTags';
@@ -62,6 +63,7 @@ interface Attachment {
 interface SessionDraft {
   text: string;
   textRevision: number;
+  unsentEdits?: QueuedMessage[];
   images: Attachment[];
   imagesRevision: number;
   browserAnnotationIds: string[];
@@ -71,6 +73,7 @@ interface SessionDraft {
   forkNotice: string | null;
   selectionStart: number;
   selectionEnd: number;
+  selectionDirection?: HTMLTextAreaElement['selectionDirection'];
   scrollTop: number;
 }
 
@@ -93,7 +96,11 @@ const sessionDraftListeners = new Set<(key: string, draft: SessionDraft) => void
 let cachedDraftImageBytes = 0;
 
 function draftImageBytes(draft: SessionDraft): number {
-  return draft.images.reduce((total, image) => total + image.bytes, 0);
+  let bytes = draft.images.reduce((total, image) => total + image.bytes, 0);
+  for (const edit of draft.unsentEdits ?? []) {
+    for (const image of edit.images ?? []) bytes += Math.floor(image.data.length * 3 / 4);
+  }
+  return bytes;
 }
 
 function cacheSessionDraft(key: string, draft: SessionDraft, notify = true): void {
@@ -172,7 +179,17 @@ const MAX_TOTAL_ATTACHMENT_BYTES = 15_000_000;
 const MAX_ATTACHMENT_DIMENSION = 8_192;
 const MAX_TOTAL_ATTACHMENT_PIXELS = 24_000_000;
 const supportedImageTypes = new Set<Attachment['mimeType']>(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp']);
-const thinkingLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+const thinkingLevels = thinkingLevelSchema.options;
+
+function sameChat(a: RuntimeState, b: RuntimeState): boolean {
+  return a.sessionId === b.sessionId && a.project?.path === b.project?.path;
+}
+
+function sameReasoningTarget(a: RuntimeState, b: RuntimeState): boolean {
+  const x = a.pendingModel ?? a.model;
+  const y = b.pendingModel ?? b.model;
+  return sameChat(a, b) && x?.provider === y?.provider && x?.id === y?.id;
+}
 const MIN_COMPOSER_INPUT_HEIGHT = 30;
 const COMPACT_MIN_COMPOSER_INPUT_HEIGHT = 26;
 const COMPOSER_RESIZE_STEP = 18;
@@ -259,6 +276,7 @@ type WebDraft = {
   text: string; textRevision: number; uncertainId: string | null;
   attachments: WebTextAttachment[]; projectFiles: string[];
   submission?: WebSubmission | undefined;
+  editingQueue?: boolean;
 };
 const webDrafts = new Map<string, WebDraft>();
 const webDraftListeners = new Set<(key: string, draft: WebDraft) => void>();
@@ -292,7 +310,7 @@ export function isComposerProjectReference(value: string): boolean {
 }
 
 /** The shared conversation keeps one composer slot; browser input is plain text only. */
-export function Composer(props: { onOpenProject: () => void; connectRequest?: number; connectionControlsMounted?: boolean }) {
+export function Composer(props: { onOpenProject: () => void; connectRequest?: number; connectionControlsMounted?: boolean; networkModelControls?: ReactNode }) {
   const web = getWebApiOptional();
   const selected = useWebWorkspaceStore((state) => state.selected);
   // Subscribe to the header, not only sessionId: an epoch-only transition must remount the scoped draft.
@@ -304,27 +322,48 @@ export function Composer(props: { onOpenProject: () => void; connectRequest?: nu
   const scopeKey = JSON.stringify([web.authenticatedSessionId, web.origin, web.serverEpoch, selected?.workspaceId,
     selected?.workspaceGeneration, sessionId]);
   return <BoundedComposer key={scopeKey} scopeKey={scopeKey} workspace={selected} sessionId={sessionId ?? null}
-    connectionControlsMounted={props.connectionControlsMounted ?? false} />;
+    connectionControlsMounted={props.connectionControlsMounted ?? false} networkModelControls={props.networkModelControls} />;
 }
 
-function useComposerOverlay(form: RefObject<HTMLFormElement | null>) {
+function useComposerOverlay(form: RefObject<HTMLFormElement | null>, onNarrowChange?: (narrow: boolean) => void) {
   useLayoutEffect(() => {
-    const wrap = form.current?.closest<HTMLElement>('.composer-wrap');
+    const editor = form.current;
+    const wrap = editor?.closest<HTMLElement>('.composer-wrap');
     const workspace = wrap?.closest<HTMLElement>('.welcome');
-    if (!wrap || !workspace) return;
-    const update = () => workspace.style.setProperty('--composer-overlay-space', `${Math.ceil(wrap.getBoundingClientRect().height) + 40}px`);
+    if (!editor || !wrap || !workspace) return;
+    // The Tools popover is portaled outside the composer container. Use the same
+    // measured width for both placements so each action has only one tab stop.
+    let wasNarrow = false;
+    const update = () => {
+      const { width, height } = wrap.getBoundingClientRect();
+      const gap = Number.parseFloat(getComputedStyle(wrap).bottom) || 0;
+      const bounds = editor.getBoundingClientRect();
+      // The editor stays at the bottom. Its transient menus may cover queued
+      // rows, but must stop below the workspace title and status controls.
+      const available = bounds.top - workspace.getBoundingClientRect().top - 36;
+      wrap.style.setProperty('--composer-form-height', `${Math.ceil(bounds.height)}px`);
+      wrap.style.setProperty('--composer-menu-height', `${Math.max(0, Math.floor(available))}px`);
+      workspace.style.setProperty('--composer-overlay-space', `${Math.ceil(height + gap) + Math.min(gap, 20)}px`);
+      const narrow = width <= 430;
+      if (width > 0 && narrow !== wasNarrow) {
+        wasNarrow = narrow;
+        onNarrowChange?.(narrow);
+      }
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(wrap);
+    observer.observe(editor);
+    observer.observe(workspace);
     return () => {
       observer.disconnect();
       workspace.style.removeProperty('--composer-overlay-space');
     };
-  }, [form]);
+  }, [form, onNarrowChange]);
 }
 
-function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMounted }: {
-  scopeKey: string; workspace: WebWorkspace | null; sessionId: string | null; connectionControlsMounted: boolean;
+function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMounted, networkModelControls }: {
+  scopeKey: string; workspace: WebWorkspace | null; sessionId: string | null; connectionControlsMounted: boolean; networkModelControls?: ReactNode;
 }) {
   const web = getWebApiOptional()!;
   const snapshot = useWebWorkspaceStore((state) => state.snapshot);
@@ -345,7 +384,6 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   const form = useRef<HTMLFormElement>(null);
   const contextFieldset = useRef<HTMLFieldSetElement>(null);
   const contextToggle = useRef<HTMLButtonElement>(null);
-  useComposerOverlay(form);
   useLayoutEffect(() => {
     if (!contextOpen) return;
     const fieldset = contextFieldset.current;
@@ -364,12 +402,22 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   const [message, setMessage] = useState<string | null>(() => initialPendingReview.kind === 'blocked'
     ? `Pending command recovery is blocked (${initialPendingReview.reason}). Review the original request without replaying it. Do not send another prompt.`
     : initialPendingReview.kind === 'match' ? `Recovered original request ${initialPendingReview.value.requestId}. Review its status before any new prompt.` : null);
-  const [busy, setBusy] = useState(false);
+  const [operationBusy, setBusy] = useState(false);
+  const [editingQueue, setEditingQueue] = useState(() => Boolean(webDrafts.get(scopeKey)?.editingQueue));
+  const busy = operationBusy || editingQueue;
+  const [admitted, setAdmitted] = useState(false);
+  const focusRestored = useRef(false);
+  useEffect(() => {
+    if (!admitted) return;
+    const timer = window.setTimeout(() => setAdmitted(false), 2400);
+    return () => window.clearTimeout(timer);
+  }, [admitted]);
   useEffect(() => {
     const synchronize = (key: string, next: WebDraft) => {
       if (key !== scopeKey) return;
       setDraft(next.text); setUncertainId(next.uncertainId);
       setAttachments(next.attachments); setProjectFiles(next.projectFiles);
+      setEditingQueue(Boolean(next.editingQueue));
     };
     webDraftListeners.add(synchronize);
     return () => { webDraftListeners.delete(synchronize); };
@@ -386,10 +434,14 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
       textRevision: (current?.textRevision ?? 0) + (text !== (current?.text ?? draft) ? 1 : 0), uncertainId: requestId,
       attachments: current?.attachments ?? attachments, projectFiles: current?.projectFiles ?? projectFiles });
   };
-  const ready = phase === 'observing' && web.isConnected && workspace !== null && sessionId !== null
+  const sameSession = web.isConnected && workspace !== null && sessionId !== null
     && snapshot?.header.sessionId === sessionId && snapshot.header.selectionRevision !== undefined
     && snapshot.header.serverEpoch === epoch && snapshot.header.workspaceId === workspace.workspaceId
     && snapshot.header.workspaceGeneration === workspace.workspaceGeneration;
+  const ready = phase === 'observing' && sameSession;
+  // A background snapshot refresh must not throw away the next keystroke.
+  // Admission still needs a current, fully confirmed selection and lease.
+  const canWriteDraft = ready || phase === 'synchronizing' && sameSession;
   // expiresAt bounds snapshot page assembly, not an already acknowledged live view.
   // The adapter rejects incomplete/expired assembly before publishing this snapshot.
   const controlling = ready && web.control !== null;
@@ -520,7 +572,8 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
     const submission = captureSubmission();
     const text = submission.text.trim();
     if (isRetiredSubagentStop(text)) { setMessage(retiredSubagentStopNotice); return; }
-    setBusy(true); setMessage(null);
+    focusRestored.current = Boolean(form.current?.contains(document.activeElement));
+    setBusy(true); setMessage(null); setAdmitted(false);
     const current = webDrafts.get(scopeKey);
     cacheWebDraft(scopeKey, { text: submission.text, textRevision: submission.textRevision, uncertainId,
       attachments: current?.attachments ?? attachments, projectFiles: current?.projectFiles ?? projectFiles, submission });
@@ -534,7 +587,7 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
         clearPromptRecord(receipt.requestId);
         setRecoveryBlocked(false);
         settleAcceptedDraft(submission, receipt.requestId);
-        setMessage(`Prompt admitted for this session (request ${receipt.requestId}). This does not mean the run finished.`);
+        setAdmitted(true);
       } else { clearPromptRecord(receipt.requestId); setRecoveryBlocked(false); setMessage('The host did not accept this prompt. Your draft remains.'); }
       await refresh(web);
     } catch (error) {
@@ -628,16 +681,53 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
     : branchFact && branchFact.key === confirmedScope ? branchFact.branch : null;
   const contextCount = attachments.length + projectFiles.length;
   const hasExpiredContext = attachments.some((item) => item.expiresAt <= web.estimatedHostTime);
-  return <div className="composer-wrap composer-wrap--network"><ComposerPresentation source="network" formRef={form}
+  const draftOccupied = busy || recoveryBlocked || Boolean(uncertainId || draft || projectReference || contextCount);
+  const editQueued = async (id: string, text: string) => {
+    if (draftOccupied || !sameSelection()) return;
+    const current = webDrafts.get(scopeKey);
+    if (current?.text || current?.attachments.length || current?.projectFiles.length || current?.editingQueue) return;
+    // Reserve only this editor, including across remounts. The host receipt
+    // acknowledges removal but does not contain the original queue text.
+    const reserved: WebDraft = { text: '', textRevision: current?.textRevision ?? 0, attachments: [], projectFiles: [],
+      uncertainId: null, editingQueue: true };
+    cacheWebDraft(scopeKey, reserved);
+    setMessage(null);
+    let restored = false;
+    try {
+      await useRuntimeStore.getState().runNetworkMutation(web, 'queue.control', async (scope) => {
+        const receipt = await web.mutateQueue(scope, { id, action: 'edit' });
+        restored = receipt.operation === 'runtime.queue' && receipt.outcome === 'applied' && receipt.sessionId === sessionId;
+        return receipt;
+      });
+    } finally {
+      if (webDrafts.get(scopeKey) === reserved) {
+        focusRestored.current = restored;
+        cacheWebDraft(scopeKey, { ...reserved, editingQueue: false, ...(restored ? { text, textRevision: reserved.textRevision + 1 } : {}) });
+      }
+    }
+  };
+  useLayoutEffect(() => {
+    if (!focusRestored.current || busy || !ready) return;
+    focusRestored.current = false;
+    if (document.activeElement === document.body || form.current?.contains(document.activeElement)) {
+      form.current?.querySelector('textarea')?.focus({ preventScroll: true });
+    }
+  }, [busy, ready]);
+  return <>
+    {connectionControlsMounted && <NetworkQueue draftOccupied={draftOccupied} onEdit={(id, text) => void editQueued(id, text)} />}
+    <div className="composer-wrap composer-wrap--network"><ComposerPresentation source="network" formRef={form}
     formProps={{ 'aria-label': 'Browser prompt composer', onKeyDown: (event) => {
       if (event.key !== 'Escape' || !contextOpen || !(contextFieldset.current?.contains(event.target as Node) || event.target === contextToggle.current)) return;
       event.preventDefault();
       setContextOpen(false);
       contextToggle.current?.focus();
     } }}
-    input={{ id: 'web-prompt', 'aria-label': 'Message to selected host session', placeholder: 'Message the selected session…', value: draft, maxLength: 16_384, rows: 1,
-      onChange: (event) => save(event.target.value, uncertainId), disabled: !ready || busy || Boolean(uncertainId) || recoveryBlocked }}
-    action={{ label: 'Send prompt', content: <ArrowUp size={18} aria-hidden="true" />,
+    input={{ id: 'web-prompt', 'aria-label': 'Message to selected host session', placeholder: 'Message the selected session…', value: draft, maxLength: 200_000, rows: 1,
+      onChange: (event) => { setAdmitted(false); save(event.target.value, uncertainId); },
+      disabled: !canWriteDraft || busy || Boolean(uncertainId) || recoveryBlocked }}
+    action={{ label: 'Send prompt', content: admitted && !draft
+      ? <Check className="composer-accepted" size={18} aria-hidden="true" />
+      : <ArrowUp size={18} aria-hidden="true" />, attributes: { 'data-mode': 'send' },
       disabled: !controlling || recoveryBlocked || busy || !draft.trim() || Boolean(uncertainId) || !web.supports('runtime.prompt') }}
     submitKey={sendMessageWithModifier ? 'modifier-enter' : 'enter'} onAction={() => void send()}>
     {({ input, sendAction }) => <>
@@ -684,9 +774,9 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
           {branchLabel && <span title={`Branch: ${branchLabel}`}><ChevronRight className="composer-crumb" size={12} aria-hidden="true" /><MiddleEllipsis value={branchLabel} /></span>}
         </div>
       </div>
-      {modelLabel && <div className="composer-model-fact" title={`Current host session model: ${modelLabel}${effortLabel ? ` · Reasoning: ${effortLabel}` : ''}`}>
+      {networkModelControls ?? (modelLabel && <div className="composer-model-fact" title={`Current host session model: ${modelLabel}${effortLabel ? ` · Reasoning: ${effortLabel}` : ''}`}>
         <MiddleEllipsis value={modelLabel} />{effortLabel && <span className="model-pill-effort">{effortLabel}</span>}
-      </div>}
+      </div>)}
     </div>
     {contextCount > 0 && <p className="composer-network-note" role="status">Text context: {contextCount} attached{hasExpiredContext ? ' · expired attachment; remove and attach again before sending' : ''}</p>}
     {nonPromptPending && pendingValue && <p className="composer-network-note" role="status">
@@ -699,8 +789,9 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
       <button type="button" disabled={!ready || busy} onClick={() => void review()}>Review original request</button>
     </>}
     {message && <p role="status" className="composer-network-note">{message}</p>}
+    <span className="visually-hidden" role="status">{admitted && 'Prompt admitted for this session.'}</span>
     </>}
-  </ComposerPresentation></div>;
+  </ComposerPresentation></div></>;
 }
 
 function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject: () => void; connectRequest?: number }) {
@@ -710,6 +801,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const [browserAnnotationIds, setBrowserAnnotationIds] = useState<string[]>([]);
   const [sessionReferences, setSessionReferences] = useState<SessionReferenceAttachment[]>([]);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [narrowToolbar, setNarrowToolbar] = useState(false);
   const [sessionDropActive, setSessionDropActive] = useState(false);
   const [previewImage, setPreviewImage] = useState<Attachment | null>(null);
   const [providerLoginOpen, setProviderLoginOpen] = useState(false);
@@ -773,9 +865,9 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const promptOptimizationCancelled = useRef(false);
   const promptOptimizationEpoch = useRef(0);
   const pendingDraftSelection = useRef<{ key: string | null; text: string; start: number; end: number; scrollTop: number; focus?: boolean; direction?: 'forward' | 'backward' | 'none' } | null>(null);
-  const forkNoticeRef = useRef(forkNotice);
   const caretPositionRef = useRef(caretPosition);
   const selectionEndRef = useRef(caretPosition);
+  const selectionDirectionRef = useRef<HTMLTextAreaElement['selectionDirection']>('none');
   const draftScrollTopRef = useRef(0);
   const submittingRef = useRef(false);
   const optimizingPromptRef = useRef(false);
@@ -801,6 +893,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     models: state.runtime.models,
     thinkingLevel: state.runtime.thinkingLevel,
     pendingThinkingLevel: state.runtime.pendingThinkingLevel,
+    nextThinkingLevels: state.runtime.nextThinkingLevels,
+    nextThinkingLevel: state.runtime.nextThinkingLevel,
     hyp3rc0d3: state.runtime.hyp3rc0d3,
     permissionLevel: state.runtime.permissionLevel,
     providerLogin: state.runtime.providerLogin,
@@ -825,12 +919,12 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     });
   }, [browserAnnotationIds, browserAnnotations]);
   const activeGoal = useGoalMaxStore((state) => state.goal);
-  const setActiveGoal = useGoalMaxStore((state) => state.setGoal);
   const sessionStarted = useRuntimeStore((state) => state.messageOrder.length > 0);
   const heldQueueItems = queue.held ?? [];
   const recoveredQueueItems = queue.recovered ?? [];
   const recoveredQueueIds = new Set(recoveredQueueItems.map((item) => item.id));
-  const queuedItems = [...recoveredQueueItems, ...heldQueueItems, ...(queue.items ?? [])];
+  const [unsentEdits, setUnsentEdits] = useState(cachedActiveDraft?.unsentEdits);
+  const queuedItems = [...(unsentEdits ?? []), ...recoveredQueueItems, ...heldQueueItems, ...(queue.items ?? [])];
   const heldQueueIds = new Set(heldQueueItems.map((item) => item.id));
   const goalUpdates = activeGoal ? [...activeGoal.steering].reverse() : [];
   const compactMode = useUiStore((state) => state.compactMode);
@@ -851,12 +945,29 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const isLiveModel = speech.enabled && speech.liveTranscription
     && Boolean(speechStatus?.models.find((model) => model.id === speech.modelId)?.streaming);
   const connected = runtime.status === 'ready';
+  const canType = connected || runtime.status === 'auth-required';
+  useEffect(() => {
+    // Native project selection replaces the Home editor. Don't take focus
+    // away from a dialog, an inspector, or a terminal that the user chose.
+    const ui = useUiStore.getState();
+    if (canType && runtime.project?.trusted && document.activeElement === document.body
+      && !ui.settingsOpen && !ui.paletteOpen && !ui.terminalOpen && !ui.browserOpen
+      && !document.querySelector('[role="dialog"]')) textarea.current?.focus({ preventScroll: true });
+  }, [canType, runtime.project?.path, runtime.project?.trusted]);
   const nextModel = runtime.pendingModel ?? runtime.model;
-  const nextThinkingLevel = thinkingDraft ?? runtime.pendingThinkingLevel ?? runtime.thinkingLevel;
+  // Rapid slider changes can be queued behind a slow IPC response. A different
+  // model or chat gets its own queue, including its own pending indicator.
+  const reasoningTarget = JSON.stringify([runtime.project?.path, runtime.sessionId, nextModel?.provider, nextModel?.id]);
+  useLayoutEffect(() => {
+    thinkingQueue.current = { running: false, next: null };
+    setThinkingDraft(null);
+  }, [reasoningTarget]);
+  const availableThinking = runtime.nextThinkingLevels ?? thinkingLevels;
+  const nextThinkingLevel = thinkingDraft ?? runtime.nextThinkingLevel ?? runtime.pendingThinkingLevel ?? runtime.thinkingLevel;
   const hyp3rc0d3 = runtime.hyp3rc0d3 === true;
   const hyp3rc0d3Available = typeof getDesktopApiOptional()?.setHyp3rc0d3 === 'function';
   const imageCapable = connected && nextModel?.supportsImages === true;
-  const reasoningCapable = connected && nextModel?.reasoning === true;
+  const reasoningCapable = connected && nextModel?.reasoning === true && availableThinking.length > 0;
   const hyp3rc0d3Reason = !hyp3rc0d3Available ? 'Hyp3rc0d3 needs the desktop app' : 'Adaptive agent workflows · hypercode: or hyp3rc0d3:';
   const permissionLevel = runtime.permissionLevel ?? 'edit';
   const permissionLabel = permissionLabels[permissionLevel];
@@ -869,7 +980,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const liveAgentMessageTarget = liveAgentTarget !== null;
   const sendButtonStops = !liveAgentMessageTarget && !hasPendingPrompt && (activeSessionRunning || goalCancelable || childWorkActive);
   const canFork = Boolean(runtime.sessionCapabilities?.fork && forkPoint && !activeSessionRunning && !runtime.sessionOperation);
-  const branchLocked = sessionStarted || Boolean(forkPoint) || !connected || activeSessionRunning || Boolean(runtime.sessionOperation);
+  const branchLocked = sessionStarted || Boolean(forkPoint) || !canType || !runtime.project?.trusted || activeSessionRunning || Boolean(runtime.sessionOperation);
   const forkTooltip = forking
     ? 'Creating the new session…'
     : runtime.sessionOperation
@@ -921,27 +1032,27 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     .filter((session) => !session.active && !session.path.startsWith('live:'))
     .slice(0, 50)
     .map((session) => ({ id: session.id, title: session.title, projectPath: runtime.project?.path ?? '' })), [runtime.project?.path, runtime.sessions]);
-  forkNoticeRef.current = forkNotice;
   caretPositionRef.current = caretPosition;
 
-  const saveActiveDraft = useCallback((key: string) => {
-    const current = sessionDrafts.current.get(key) ?? emptySessionDraft();
+  const saveSelection = useCallback((key: string) => {
+    // Text and attachments are already cached on change. Never resurrect a
+    // cleared draft or overwrite a newer revision as an editor unmounts.
+    const current = sessionDrafts.current.get(key);
+    if (!current || current.textRevision !== draftRevision.current) return;
     cacheSessionDraft(key, {
       ...current,
-      text: draftRef.current,
-      textRevision: draftRevision.current,
-      images: imagesRef.current,
-      imagesRevision: imagesRevision.current,
-      browserAnnotationIds: browserAnnotationIdsRef.current,
-      browserAnnotationsRevision: browserAnnotationsRevision.current,
-      sessionReferences: sessionReferencesRef.current,
-      sessionReferencesRevision: sessionReferencesRevision.current,
-      forkNotice: forkNoticeRef.current,
       selectionStart: caretPositionRef.current,
       selectionEnd: selectionEndRef.current,
+      selectionDirection: selectionDirectionRef.current,
       scrollTop: draftScrollTopRef.current,
     }, false);
   }, []);
+  // Home unmounts the session editor. A session switch within the workspace
+  // saves the selection below, but navigating Home never changes this key.
+  useLayoutEffect(() => () => {
+    const key = activeDraftKey.current;
+    if (key !== null) saveSelection(key);
+  }, [saveSelection]);
   const updateDraftForKey = useCallback((key: string | null, next: string) => {
     if (key === null) return;
     const current = sessionDrafts.current.get(key) ?? emptySessionDraft();
@@ -1124,8 +1235,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       browserAnnotationsRevision.current = next.browserAnnotationsRevision;
       sessionReferencesRef.current = next.sessionReferences ?? [];
       sessionReferencesRevision.current = next.sessionReferencesRevision ?? 0;
-      forkNoticeRef.current = next.forkNotice;
       setDraft(next.text);
+      setUnsentEdits(next.unsentEdits);
       setImages(next.images);
       setBrowserAnnotationIds(next.browserAnnotationIds);
       setSessionReferences(next.sessionReferences ?? []);
@@ -1160,7 +1271,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   useLayoutEffect(() => {
     const previousKey = activeDraftKey.current;
     if (previousKey === activeSessionDraftKey) return;
-    if (previousKey !== null) saveActiveDraft(previousKey);
+    if (previousKey !== null) saveSelection(previousKey);
     activeDraftKey.current = activeSessionDraftKey;
     draftHistory.current = { key: activeSessionDraftKey, undo: [], redo: [] };
     const next = activeSessionDraftKey === null
@@ -1177,11 +1288,12 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     browserAnnotationsRevision.current = next.browserAnnotationsRevision;
     sessionReferencesRef.current = next.sessionReferences ?? [];
     sessionReferencesRevision.current = next.sessionReferencesRevision ?? 0;
-    forkNoticeRef.current = next.forkNotice;
     caretPositionRef.current = next.selectionStart;
     selectionEndRef.current = next.selectionEnd;
+    selectionDirectionRef.current = next.selectionDirection ?? 'none';
     draftScrollTopRef.current = next.scrollTop;
     setDraft(next.text);
+    setUnsentEdits(next.unsentEdits);
     setImages(next.images);
     setBrowserAnnotationIds(next.browserAnnotationIds);
     setSessionReferences(next.sessionReferences ?? []);
@@ -1199,9 +1311,10 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       text: next.text,
       start,
       end: Math.min(next.text.length, Math.max(start, next.selectionEnd)),
+      direction: next.selectionDirection ?? 'none',
       scrollTop: next.scrollTop,
     };
-  }, [activeSessionDraftKey, saveActiveDraft]);
+  }, [activeSessionDraftKey, saveSelection]);
 
   useLayoutEffect(() => {
     const pending = pendingDraftSelection.current;
@@ -1212,12 +1325,19 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     input.scrollTop = pending.scrollTop;
     caretPositionRef.current = pending.start;
     selectionEndRef.current = pending.end;
+    selectionDirectionRef.current = input.selectionDirection;
     draftScrollTopRef.current = pending.scrollTop;
     pendingDraftSelection.current = null;
   }, [activeSessionDraftKey, draft]);
 
   useEffect(() => {
-    if (!composerDraftRequest) return;
+    if (!composerDraftRequest || useUiStore.getState().composerDraftRequest?.id !== composerDraftRequest.id) return;
+    const target = composerDraftRequest.target;
+    const current = useRuntimeStore.getState().runtime;
+    if (target && (target.generation !== getDesktopConnectionState()?.generation || target.path !== current.project?.path || target.sessionId !== current.sessionId)) {
+      clearComposerDraftRequest(composerDraftRequest.id);
+      return;
+    }
     const targetKey = activeDraftKey.current;
     const input = textarea.current;
     const currentDraft = draftRef.current;
@@ -1253,19 +1373,20 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     clearComposerFollowUpRequest(composerFollowUpRequest.id);
     const current = useRuntimeStore.getState();
     const source = composerFollowUpRequest.source;
+    const review = source.kind === 'review';
     const targetKey = sessionDraftKey(source.projectPath, source.sessionId, current.runtime.sessions);
     if (current.source !== source.source || getWebApiOptional()
       || (getDesktopConnectionState()?.generation ?? null) !== source.connectionGeneration
       || current.runtime.project?.path !== source.projectPath || current.runtime.sessionId !== source.sessionId
       || current.pendingSessionSwitch || targetKey === null || activeDraftKey.current !== targetKey) {
-      showToast({ kind: 'error', title: 'Session changed', message: 'The answer was not added to the composer.' });
+      showToast({ kind: 'error', title: 'Session changed', message: review ? 'The review was not added to this draft.' : 'The answer was not added to the composer.' });
       return;
     }
     if (optimizingPromptRef.current || submittingRef.current || liveAgentBusy || voiceStateRef.current !== 'idle') {
-      showToast({ kind: 'warning', title: 'Composer busy', message: 'Finish the current composer action, then add the answer again. Your draft was not changed.' });
+      showToast({ kind: 'warning', title: 'Composer busy', message: review ? 'Review skipped. The composer is busy.' : 'Finish the current composer action, then add the answer again. Your draft was not changed.' });
       return;
     }
-    if (!composerFollowUpRequest.text.trim() || composerFollowUpRequest.text.length > 32_000) {
+    if (!composerFollowUpRequest.text.trim() || (!review && composerFollowUpRequest.text.length > 32_000)) {
       showToast({ kind: 'error', title: 'Follow-up unavailable', message: 'The answer could not be added. Your draft was not changed.' });
       return;
     }
@@ -1282,10 +1403,18 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     updateDraftForKey(targetKey, nextDraft);
     updateForkNoticeForKey(targetKey, null);
     setCaretPosition(nextDraft.length);
-    showToast({ kind: 'info', title: 'Review draft', message: 'The answer was appended to this conversation’s draft, not sent.' });
+    if (!review) showToast({ kind: 'info', title: 'Review draft', message: 'The answer was appended to this conversation’s draft, not sent.' });
   }, [clearComposerFollowUpRequest, composerFollowUpRequest, liveAgentBusy, showToast, updateDraftForKey, updateForkNoticeForKey]);
 
-  useComposerOverlay(composer);
+  const onNarrowChange = useCallback((narrow: boolean) => {
+    const form = composer.current;
+    if (narrow && form?.querySelector('.voice-button:focus:not([aria-busy="true"], [aria-pressed="true"])')) {
+      form.querySelector<HTMLButtonElement>('.composer-tools-toggle')?.focus({ preventScroll: true });
+    }
+    setAttachMenuOpen(false);
+    setNarrowToolbar(narrow);
+  }, []);
+  useComposerOverlay(composer, onNarrowChange);
 
   const maxInputHeight = useCallback(() => {
     const form = composer.current;
@@ -1296,7 +1425,11 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     const measuredInputHeight = input.getBoundingClientRect().height || minComposerInputHeight;
     const fixedHeight = Math.max(compactMode ? 52 : 71, formHeight - measuredInputHeight);
     const workspaceHeight = workspace?.getBoundingClientRect().height || window.innerHeight;
-    return Math.max(minComposerInputHeight, Math.floor(workspaceHeight * 0.5 - fixedHeight));
+    // Keep at least one row of activity reachable when the draft grows in
+    // a short window. The user can scroll the other queued items in place.
+    const hasActivity = form.parentElement?.querySelector('.composer-rails:not(.composer-questions):not(:empty)');
+    const formLimit = hasActivity ? Math.min(workspaceHeight * 0.5, workspaceHeight - 190) : workspaceHeight * 0.5;
+    return Math.max(minComposerInputHeight, Math.floor(formLimit - fixedHeight));
   }, [compactMode, minComposerInputHeight]);
 
   const autoSizeInput = useCallback((contentHeight: number, layoutChanged: boolean) => {
@@ -1311,6 +1444,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     if (!workspace) return;
     const observer = new ResizeObserver(() => setInputHeight((current) => Math.min(current, maxInputHeight())));
     observer.observe(workspace);
+    const activity = composer.current?.parentElement?.querySelector('.composer-rails:not(.composer-questions)');
+    if (activity) observer.observe(activity);
     return () => observer.disconnect();
   }, [maxInputHeight]);
 
@@ -1424,6 +1559,11 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       return;
     }
     const commandWithoutAuth = runtimeNow.status === 'auth-required' && /^\/reload$/iu.test(text);
+    if (runtimeNow.status === 'auth-required' && !commandWithoutAuth && text) {
+      // Authentication never authorizes sending a draft. The user submits again once connected.
+      void openProviderLogin();
+      return;
+    }
     if (!text || runtimeNow.status !== 'ready' && !commandWithoutAuth || submittingRef.current || !getFateApiOptional()) return;
     submittingRef.current = true;
     if (mounted.current) {
@@ -1464,6 +1604,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       if (voiceAttempt.current) return;
       const goalCommand = parseGoalMaxCommand(text);
       if (goalCommand) {
+        const setActiveGoal = captureGoalUpdate();
         if (submittedImages.length > 0 || submittedBrowserAnnotationIds.length > 0 || submittedSessionReferences.length > 0) throw new Error('Remove image, browser annotation, and session attachments before using GoalMax commands.');
         const currentGoal = useGoalMaxStore.getState().goal;
         if (goalCommand.kind === 'view') {
@@ -1550,6 +1691,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     ) return;
     try {
       if (cancellableGoal && typeof getFateApiOptional()?.controlGoalMax === 'function') {
+        const setActiveGoal = captureGoalUpdate();
         const goal = await getFateApi().controlGoalMax({ action: 'cancel', reason: 'Cancelled from the composer stop button.' });
         if (mounted.current) setActiveGoal(goal);
       } else {
@@ -2242,6 +2384,33 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     });
   }, [endVoiceAttempt]);
 
+  const restoreQueueEdit = (key: string, learningKey: string, edit: QueuedMessage) => {
+    const current = sessionDrafts.current.get(key) ?? emptySessionDraft();
+    const remaining = (current.unsentEdits ?? []).filter((item) => item.id !== edit.id);
+    // The host has removed this message. Keep it separate if the user started
+    // another draft while the request was in flight, including after a remount.
+    if (current.text.trim() || current.images.length || current.browserAnnotationIds.length || current.sessionReferences.length) {
+      cacheSessionDraft(key, { ...current, unsentEdits: [...remaining, edit] });
+      return;
+    }
+    if (edit.learning) useLearningStore.getState().setTurn(learningKey, edit.learning);
+    const end = edit.text.length;
+    if (mounted.current && activeDraftKey.current === key) {
+      const focus = document.activeElement === document.body || document.activeElement === textarea.current
+        || document.activeElement?.classList.contains('queued-message-edit');
+      pendingDraftSelection.current = { key, text: edit.text, start: end, end, scrollTop: 0, focus: Boolean(focus) };
+    }
+    cacheSessionDraft(key, {
+      ...current, unsentEdits: remaining, text: edit.text, textRevision: current.textRevision + 1,
+      selectionStart: end, selectionEnd: end, selectionDirection: 'none', scrollTop: 0,
+      images: (edit.images ?? []).map((image) => ({ ...image, bytes: Math.floor(image.data.length * 3 / 4), pixels: 0 })),
+      imagesRevision: current.imagesRevision + 1,
+      browserAnnotationIds: (edit.browserAnnotations ?? []).map(({ id }) => id),
+      browserAnnotationsRevision: current.browserAnnotationsRevision + 1,
+      sessionReferences: (edit.sessionReferences ?? []).map((reference) => ({ ...reference })),
+      sessionReferencesRevision: current.sessionReferencesRevision + 1,
+    });
+  };
   const mutateQueuedMessage = async (id: string, action: QueueMutationInput['action']) => {
     if (!getFateApiOptional() || queueBusyRef.current) return;
     if (action === 'edit' && (draftRef.current.trim() || imagesRef.current.length > 0 || browserAnnotationIdsRef.current.length > 0 || sessionReferencesRef.current.length > 0)) {
@@ -2249,46 +2418,38 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       textarea.current?.focus({ preventScroll: true });
       return;
     }
+    const originKey = activeDraftKey.current;
+    const originRuntime = useRuntimeStore.getState().runtime;
+    const originSessionId = originRuntime.sessionId;
+    const originProjectPath = originRuntime.project?.path;
+    if (originKey === null || originKey !== sessionDraftKey(originProjectPath ?? null, originSessionId, originRuntime.sessions)) return;
+    const learningKey = learningDraftKey(originProjectPath, originSessionId);
+    const local = sessionDrafts.current.get(originKey);
+    const edit = local?.unsentEdits?.find((item) => item.id === id);
+    if (local && edit) {
+      if (action === 'edit') restoreQueueEdit(originKey, learningKey, edit);
+      if (action === 'cancel') cacheSessionDraft(originKey, { ...local, unsentEdits: (local.unsentEdits ?? []).filter((item) => item !== edit) });
+      setComposerError(null);
+      return;
+    }
     if (typeof getFateApiOptional()?.mutateQueuedMessage !== 'function') {
       setComposerError('Restart Fate UI to edit queued messages.');
       return;
     }
-    const originRuntime = useRuntimeStore.getState().runtime;
-    const originSessionId = originRuntime.sessionId;
-    const originProjectPath = originRuntime.project?.path;
     queueBusyRef.current = true;
     setQueueBusyId(id);
     setComposerError(null);
     try {
       const result = await getFateApi().mutateQueuedMessage({ id, action });
-      if (!mounted.current) return;
       const current = useRuntimeStore.getState().runtime;
       const selectionIsOrigin = current.sessionId === originSessionId && current.project?.path === originProjectPath;
       const resultIsCurrent = current.sessionId === result.state.sessionId && current.project?.path === result.state.project?.path;
-      if (!selectionIsOrigin && !resultIsCurrent) return;
-      useRuntimeStore.getState().setRuntime(result.state);
-      if (result.restored) {
-        if (result.restored.learning) {
-          const current = useRuntimeStore.getState().runtime;
-          useLearningStore.getState().setTurn(learningDraftKey(current.project?.path, current.sessionId), result.restored.learning);
-        }
-        updateDraft(result.restored.text);
-        updateImages((result.restored.images ?? []).map((image) => ({
-          ...image,
-          bytes: Math.floor(image.data.length * 3 / 4),
-          pixels: 0,
-        })));
-        updateBrowserAnnotations((result.restored.browserAnnotations ?? []).map(({ id: annotationId }) => annotationId));
-        updateSessionReferences((result.restored.sessionReferences ?? []).map((reference) => ({ ...reference })));
-        requestAnimationFrame(() => {
-          if (!mounted.current) return;
-          textarea.current?.focus({ preventScroll: true });
-          const end = result.restored?.text.length ?? 0;
-          textarea.current?.setSelectionRange(end, end);
-        });
-      }
+      if (selectionIsOrigin && resultIsCurrent) useRuntimeStore.getState().setRuntime(result.state);
+      if (result.restored) restoreQueueEdit(originKey, learningKey, {
+        id, behavior: 'followUp', createdAt: Date.now(), ...result.restored,
+      });
     } catch (error) {
-      if (mounted.current) setComposerError(error instanceof Error ? error.message : 'The queued message could not be changed.');
+      if (mounted.current && activeDraftKey.current === originKey) setComposerError(error instanceof Error ? error.message : 'The queued message could not be changed.');
     } finally {
       queueBusyRef.current = false;
       if (mounted.current) setQueueBusyId(null);
@@ -2314,6 +2475,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     setGoalUpdateBusyId(id);
     setComposerError(null);
     try {
+      const setActiveGoal = captureGoalUpdate();
       const goal = await getFateApi().removeGoalMaxSteering({ steeringId: id });
       if (mounted.current) setActiveGoal(goal);
       if (action === 'edit' && originDraftKey !== null) {
@@ -2418,22 +2580,24 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   };
 
   const changeModel = async (value: string) => {
-    if (!getFateApiOptional() || modelBusyRef.current) return;
-    const origin = useRuntimeStore.getState().runtime;
+    const api = getFateApiOptional();
+    const { runtime: origin, sessionSwitchGeneration } = useRuntimeStore.getState();
+    if (!api || modelBusyRef.current || useRuntimeStore.getState().pendingSessionSwitch) return;
+    const active = () => {
+      const current = useRuntimeStore.getState();
+      return mounted.current && getFateApiOptional() === api && current.source === 'desktop'
+        && sessionSwitchGeneration === current.sessionSwitchGeneration && sameChat(current.runtime, origin);
+    };
     const model = origin.models.find((candidate) => `${candidate.provider}/${candidate.id}` === value);
     if (!model) return;
     modelBusyRef.current = true;
     setModelBusy(true);
     setComposerError(null);
     try {
-      const state = await getFateApi().setModel(model.provider, model.id);
-      if (!mounted.current) return;
-      const current = useRuntimeStore.getState().runtime;
-      const selectionIsOrigin = current.sessionId === origin.sessionId && current.project?.path === origin.project?.path;
-      const resultIsCurrent = current.sessionId === state.sessionId && current.project?.path === state.project?.path;
-      if (selectionIsOrigin || resultIsCurrent) useRuntimeStore.getState().setRuntime(state);
+      const state = await api.setModel(model.provider, model.id);
+      if (active() && sameChat(state, origin)) useRuntimeStore.getState().setRuntime(state);
     } catch (error) {
-      if (mounted.current) setComposerError(error instanceof Error ? error.message : 'The model could not be changed.');
+      if (active()) setComposerError(error instanceof Error ? error.message : 'The model could not be changed.');
     } finally {
       modelBusyRef.current = false;
       if (mounted.current) setModelBusy(false);
@@ -2441,33 +2605,37 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   };
 
   const changeThinking = async (level: typeof thinkingLevels[number]) => {
-    if (!getFateApiOptional()) return;
-    const origin = useRuntimeStore.getState().runtime;
+    const api = getFateApiOptional();
+    const { runtime: origin, sessionSwitchGeneration } = useRuntimeStore.getState();
+    if (!api || modelBusyRef.current || useRuntimeStore.getState().pendingSessionSwitch) return;
     const selectedModel = origin.pendingModel ?? origin.model;
-    if (!selectedModel?.reasoning && level !== 'off') return;
+    if (!selectedModel?.reasoning || (origin.nextThinkingLevels && !origin.nextThinkingLevels.includes(level))) return;
     const queue = thinkingQueue.current;
+    const active = () => {
+      const current = useRuntimeStore.getState();
+      return mounted.current && thinkingQueue.current === queue && getFateApiOptional() === api
+        && current.source === 'desktop' && sessionSwitchGeneration === current.sessionSwitchGeneration
+        && sameReasoningTarget(current.runtime, origin);
+    };
     queue.next = level;
     setThinkingDraft(level);
     setComposerError(null);
     if (queue.running) return;
     queue.running = true;
     try {
-      while (queue.next !== null) {
+      while (queue.next !== null && active()) {
         const target = queue.next;
         queue.next = null;
-        const state = await getFateApi().setThinkingLevel(target);
-        if (!mounted.current) return;
-        const current = useRuntimeStore.getState().runtime;
-        const selectionIsOrigin = current.sessionId === origin.sessionId && current.project?.path === origin.project?.path;
-        const resultIsCurrent = current.sessionId === state.sessionId && current.project?.path === state.project?.path;
-        if (selectionIsOrigin || resultIsCurrent) useRuntimeStore.getState().setRuntime(state);
+        const state = await api.setThinkingLevel(target);
+        if (!active() || !sameReasoningTarget(state, origin)) return;
+        useRuntimeStore.getState().setRuntime(state);
       }
     } catch (error) {
-      queue.next = null;
-      if (mounted.current) setComposerError(error instanceof Error ? error.message : 'The reasoning level could not be changed.');
+      if (active()) setComposerError(error instanceof Error ? error.message : 'The reasoning level could not be changed.');
     } finally {
+      queue.next = null;
       queue.running = false;
-      if (mounted.current) setThinkingDraft(null);
+      if (mounted.current && thinkingQueue.current === queue) setThinkingDraft(null);
     }
   };
 
@@ -2529,6 +2697,29 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       : !draft.trim() ? 'Write a prompt to improve it'
         : advancedPromptImprovement ? 'Advanced: explore the project read-only, then improve the prompt with the findings'
           : 'Improve prompt with the selected model';
+  const closeToolsAndFocusEditor = () => {
+    focusEditorAfterAttach.current = true;
+    setAttachMenuOpen(false);
+  };
+  // Keep cancellation and recording controls in reach while work is in progress.
+  const improveInTools = narrowToolbar && !optimizingPrompt;
+  const voiceInTools = narrowToolbar && voiceState === 'idle';
+  const improveAction = (
+    <AppTooltip content={optimizingPrompt ? 'Cancel prompt improvement' : improveTooltip} wrapTrigger>
+      <button className="voice-button prompt-optimize-button" type="button" data-advanced={advancedPromptImprovement || undefined}
+        aria-label={optimizingPrompt ? 'Cancel prompt improvement' : 'Improve prompt'} aria-busy={optimizingPrompt}
+        disabled={!optimizingPrompt && improveDisabled} onClick={() => {
+          if (improveInTools) closeToolsAndFocusEditor();
+          void (optimizingPrompt ? cancelOptimizePrompt() : optimizePrompt());
+        }}>
+        {improveInTools ? <><Sparkles size={14} aria-hidden="true" /><span>Improve prompt</span></> : (
+          <ActionContent text={optimizingPrompt ? 'stop' : 'tune'} shortText={optimizingPrompt ? 'x' : 'fx'}>
+            {optimizingPrompt ? <X size={16} aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
+          </ActionContent>
+        )}
+      </button>
+    </AppTooltip>
+  );
   const voiceAction = speech.enabled && (
     <AppTooltip
       content={!hasCapability('microphone') ? unavailableExplanation.microphone : voiceState === 'recording' ? (voiceLag ? 'Transcription is falling behind — stop soon to keep your text' : 'Stop and transcribe') : voiceState === 'downloading' ? `Downloading local model… ${voiceDownloadProgress}%` : speechDownload ? 'Wait for the voice model download to finish or cancel it in Settings.' : voiceState === 'preparing' ? 'Preparing microphone…' : voiceState === 'transcribing' ? 'Transcribing locally…' : 'Voice input'}
@@ -2539,10 +2730,16 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         aria-label={voiceState === 'recording' ? 'Stop voice recording' : voiceState === 'downloading' || speechDownload ? 'Voice unavailable while a model downloads' : voiceState === 'transcribing' ? 'Transcribing voice' : 'Start voice recording'}
         aria-pressed={voiceState === 'recording'}
         disabled={!hasCapability('microphone') || !connected || Boolean(speechDownload) || voiceState === 'preparing' || voiceState === 'downloading' || voiceState === 'transcribing'}
-        onClick={() => voiceState === 'recording' ? stopVoiceRecording() : void startVoiceRecording()}
+        onClick={() => {
+          if (voiceInTools) closeToolsAndFocusEditor();
+          if (voiceState === 'recording') stopVoiceRecording();
+          else void startVoiceRecording();
+        }}
         aria-busy={voiceState === 'preparing' || voiceState === 'downloading' || voiceState === 'transcribing'}
       >
-        <ActionContent text={voiceState === 'recording' ? 'stop mic' : voiceState === 'idle' ? 'mic' : 'mic...'}><Mic size={17} aria-hidden="true" /></ActionContent>
+        {voiceInTools ? <><Mic size={14} aria-hidden="true" /><span>Start voice recording</span></> : (
+          <ActionContent text={voiceState === 'recording' ? 'stop mic' : voiceState === 'idle' ? 'mic' : 'mic...'}><Mic size={17} aria-hidden="true" /></ActionContent>
+        )}
       </button>
     </AppTooltip>
   );
@@ -2560,7 +2757,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
               </button>;
             })}
           </div>
-          <div className="slash-suggestions-hints" aria-hidden="true"><span><b>↑↓</b> Navigate</span><span><b>Enter</b> Tag</span><span><b>Esc</b> Close</span></div>
         </div>
       )}
       {mentionMenuOpen && mentionContext && (
@@ -2591,9 +2787,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
               </button>
             ))}
           </div>
-          <div className="slash-suggestions-hints" aria-hidden="true">
-            <span><b>↑↓</b> Navigate</span><span><b>Enter</b> Mention</span><span><b>Esc</b> Close</span>
-          </div>
         </div>
       )}
       {slashMenuOpen && commandContext && (
@@ -2613,29 +2806,28 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                   type="button"
                   role="option"
                   aria-selected={index === activeCommandIndex}
+                  aria-label={`${slashCommandLabel(command)} · ${source}`}
+                  aria-describedby={`slash-description-${index}`}
                   data-active={index === activeCommandIndex}
-                  onMouseEnter={() => setSelectedCommandIndex(index)}
+                  onMouseMove={() => { if (index !== activeCommandIndex) setSelectedCommandIndex(index); }}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => selectSlashCommand(command)}
                 >
                   <Icon size={14} aria-hidden="true" />
                   <span className="slash-suggestion-copy icon-label">
                     <strong>{slashCommandLabel(command)}</strong>
-                    <small>{slashCommandDescription(command)}</small>
+                    <small id={`slash-description-${index}`}>{slashCommandDescription(command)}</small>
                   </span>
                   <em>{source}</em>
                 </button>
               );
             })}
           </div>
-          <div className="slash-suggestions-hints" aria-hidden="true">
-            <span><b>↑↓</b> Navigate</span><span><b>Enter</b> Attach</span><span><b>Esc</b> Close</span>
-          </div>
+          {selectedCommand && <div className="slash-command-preview" aria-hidden="true">{slashCommandDescription(selectedCommand)}</div>}
         </div>
       )}
-      <div className="composer-rails">
-      <LearningDraftsRail />
       {runtime.questionnaire && runtime.questionnaire.sessionId === runtime.sessionId && (
+        <div className="composer-rails composer-questions">
         <QuestionCard questionnaire={runtime.questionnaire} onAnswer={async (input) => {
           if (typeof getDesktopApiOptional()?.answerQuestion !== 'function') throw new Error('Restart Fate UI to answer questions.');
           await getDesktopApi().answerQuestion(input);
@@ -2643,7 +2835,10 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
           if (typeof getDesktopApiOptional()?.previousQuestion !== 'function') throw new Error('Restart Fate UI to change answers.');
           await getDesktopApi().previousQuestion(input);
         }} />
+        </div>
       )}
+      <div className="composer-rails">
+      <LearningDraftsRail />
       {goalUpdates.length > 0 && (
         <details className="goalmax-saved-instructions">
           <summary className="composer-rail-header"><span className="composer-rail-mark"><Symbol text="[s]"><CornerUpLeft size={13} aria-hidden="true" /></Symbol></span><span className="composer-rail-copy">Saved goal instructions · {goalUpdates.length}</span><ChevronDown size={12} aria-hidden="true" /></summary>
@@ -2675,17 +2870,19 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         <section className="queued-messages" aria-label="Queued messages" aria-live="polite">
           {queuedItems.map((item) => {
             const busy = queueBusyId === item.id;
+            const unsent = unsentEdits?.includes(item);
+            const DeliveryIcon = item.behavior === 'steer' ? Zap : CornerDownRight;
             const held = heldQueueIds.has(item.id);
             const recovered = recoveredQueueIds.has(item.id);
             return (
               <div className="queued-message" key={item.id} data-behavior={item.behavior} data-held={held || undefined}>
-                <span className="composer-rail-mark"><Symbol text={item.behavior === 'steer' ? '[>]' : '[q]'}><CornerUpLeft size={13} aria-hidden="true" /></Symbol></span>
+                <span className="composer-rail-mark"><Symbol text={item.behavior === 'steer' ? '[>]' : '[q]'}><MessageSquare size={13} aria-hidden="true" /></Symbol></span>
                 <AppTooltip content={item.text}><span className="queued-message-preview icon-label">{item.text}</span></AppTooltip>
                 <div className="queued-message-actions">
                   {item.images?.length ? <span className="queued-message-attachments">{item.images.length} image{item.images.length === 1 ? '' : 's'}</span> : null}
                   {item.browserAnnotations?.length ? <span className="queued-message-attachments">{item.browserAnnotations.length} page note{item.browserAnnotations.length === 1 ? '' : 's'}</span> : null}
                   {item.sessionReferences?.length ? <span className="queued-message-attachments">{item.sessionReferences.length} session{item.sessionReferences.length === 1 ? '' : 's'}</span> : null}
-                  {recovered ? <AppTooltip content={item.requestedModel ? `Requested ${item.requestedModel.provider}/${item.requestedModel.id}${item.requestedThinkingLevel ? ` · ${item.requestedThinkingLevel}` : ''}. Check settings before resending.` : 'Delivery is uncertain. Restore to the composer to review; this does not send.'}><span className="queued-message-status">Recovered</span></AppTooltip> : <AppTooltip content={item.behavior === 'steer' ? 'Steer mode · switch to follow-up' : 'Follow-up mode · switch to steer'} wrapTrigger>
+                  {unsent ? <span className="queued-message-status">Draft</span> : recovered ? <AppTooltip content={item.requestedModel ? `Requested ${item.requestedModel.provider}/${item.requestedModel.id}${item.requestedThinkingLevel ? ` · ${item.requestedThinkingLevel}` : ''}. Check settings before resending.` : 'Delivery is uncertain. Restore to the composer to review; this does not send.'}><span className="queued-message-status">Recovered</span></AppTooltip> : <AppTooltip content={item.behavior === 'steer' ? 'Steer mode · switch to follow-up' : 'Follow-up mode · switch to steer'} wrapTrigger>
                     <button
                       className="queued-message-behavior"
                       type="button"
@@ -2696,14 +2893,14 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                       disabled={Boolean(queueBusyId)}
                       onClick={() => void mutateQueuedMessage(item.id, item.behavior === 'steer' ? 'followUp' : 'steer')}
                     >
-                      <ActionContent text={item.behavior === 'steer' ? 'steer' : 'next'}><CornerUpLeft size={13} aria-hidden="true" /></ActionContent>
+                      <ActionContent text={item.behavior === 'steer' ? 'steer' : 'next'}><DeliveryIcon size={13} aria-hidden="true" /></ActionContent>
                     </button>
                   </AppTooltip>}
-                  <AppTooltip content="Edit message" wrapTrigger>
-                    <button className="queued-message-edit" type="button" aria-label={`Edit queued message: ${item.text}`} disabled={Boolean(queueBusyId)} onClick={() => void mutateQueuedMessage(item.id, 'edit')}><ActionContent text="edit"><Pencil size={13} aria-hidden="true" /></ActionContent></button>
+                  <AppTooltip content={unsent ? 'Restore draft' : 'Edit message'} wrapTrigger>
+                    <button className="queued-message-edit" type="button" aria-label={`${unsent ? 'Restore draft' : 'Edit queued message'}: ${item.text}`} disabled={Boolean(queueBusyId)} onClick={() => void mutateQueuedMessage(item.id, 'edit')}><ActionContent text="edit"><Pencil size={13} aria-hidden="true" /></ActionContent></button>
                   </AppTooltip>
-                  <AppTooltip content="Cancel queued message" wrapTrigger>
-                    <button className="queued-message-cancel" type="button" aria-label={`Cancel queued message: ${item.text}`} disabled={Boolean(queueBusyId)} onClick={() => void mutateQueuedMessage(item.id, 'cancel')}>
+                  <AppTooltip content={unsent ? 'Discard draft' : 'Cancel queued message'} wrapTrigger>
+                    <button className="queued-message-cancel" type="button" aria-label={`${unsent ? 'Discard draft' : 'Cancel queued message'}: ${item.text}`} disabled={Boolean(queueBusyId)} onClick={() => void mutateQueuedMessage(item.id, 'cancel')}>
                       <ActionContent text={busy ? '~' : 'x'}>{busy ? <LoaderCircle className="tool-spinner" size={13} /> : <Trash2 size={13} aria-hidden="true" />}</ActionContent>
                     </button>
                   </AppTooltip>
@@ -2755,6 +2952,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             updateDraft(event.target.value);
             caretPositionRef.current = event.target.selectionStart;
             selectionEndRef.current = event.target.selectionEnd;
+            selectionDirectionRef.current = event.target.selectionDirection;
             draftScrollTopRef.current = Math.max(0, event.target.scrollTop);
             setCaretPosition(event.target.selectionStart);
             setSlashDismissed(false); setMentionDismissed(false); setFileTagDismissed(false);
@@ -2762,6 +2960,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
           onSelect: (event) => {
             caretPositionRef.current = event.currentTarget.selectionStart;
             selectionEndRef.current = event.currentTarget.selectionEnd;
+            selectionDirectionRef.current = event.currentTarget.selectionDirection;
             setCaretPosition(event.currentTarget.selectionStart);
           },
           onScroll: (event) => {
@@ -2772,8 +2971,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             if (optimizingPromptRef.current) { event.preventDefault(); return; }
             pasteImages(event);
           },
-          placeholder: connected ? runtime.streaming ? 'Ask for follow-up changes…' : 'Message the agent' : runtime.status === 'auth-required' ? 'Type /login to connect a provider…' : 'Open and trust a project to begin…',
-          rows: 1, disabled: !connected && runtime.status !== 'auth-required',
+          placeholder: connected ? runtime.streaming ? 'Ask for follow-up changes…' : 'Message the agent' : runtime.status === 'auth-required' ? 'Draft a message…' : 'Open and trust a project to begin…',
+          rows: 1, disabled: !canType,
         }}
         action={{
           label: liveAgentMessageTarget ? 'Send message to saved session' : sendButtonStops ? goalCancelable ? 'Cancel goal' : 'Stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Queue follow-up message' : 'Send message',
@@ -2872,7 +3071,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                   textarea.current?.focus({ preventScroll: true });
                 }}>
                 <div className="composer-tools-list">
-                  <button type="button" disabled={!connected} onClick={() => { focusEditorAfterAttach.current = true; setAttachMenuOpen(false); startResourceTag(); }}>
+                  <button type="button" disabled={!connected} onClick={() => { closeToolsAndFocusEditor(); startResourceTag(); }}>
                     <Hash size={14} aria-hidden="true" /><span>Tag project file or folder</span>
                   </button>
                   <button type="button" disabled={!imageCapable || images.length >= 4} onClick={() => { setAttachMenuOpen(false); fileInput.current?.click(); }}>
@@ -2885,10 +3084,12 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                     </div>
                   </details>
                   {runtime.sessionCapabilities?.fork && forkPoint && (
-                    <button type="button" aria-label="Create new session from latest prompt" title={forkTooltip} disabled={!canFork || forking} onClick={() => { focusEditorAfterAttach.current = true; setAttachMenuOpen(false); void forkConversation(); }}>
+                    <button type="button" aria-label="Create new session from latest prompt" title={forkTooltip} disabled={!canFork || forking} onClick={() => { closeToolsAndFocusEditor(); void forkConversation(); }}>
                       {forking ? <LoaderCircle className="tool-spinner" size={14} /> : <GitFork size={14} aria-hidden="true" />}<span>New session from prompt</span>
                     </button>
                   )}
+                  {improveInTools && improveAction}
+                  {voiceInTools && voiceAction}
                 </div>
               </Popover.Content>
             </Popover.Portal>
@@ -2898,16 +3099,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             {connected && <ContextWheel usage={runtime.contextUsage}
               {...(runtime.model ? { fallbackWindow: runtime.model.contextWindow } : {})}
               {...(stagedContextWindow ? { windowOverride: stagedContextWindow } : {})} />}
-            <AppTooltip content={optimizingPrompt ? 'Cancel prompt improvement' : improveTooltip} wrapTrigger>
-              <button className="voice-button prompt-optimize-button" type="button" data-advanced={advancedPromptImprovement || undefined}
-                aria-label={optimizingPrompt ? 'Cancel prompt improvement' : 'Improve prompt'} aria-busy={optimizingPrompt}
-                disabled={!optimizingPrompt && improveDisabled} onClick={() => void (optimizingPrompt ? cancelOptimizePrompt() : optimizePrompt())}>
-                <ActionContent text={optimizingPrompt ? 'stop' : 'tune'} shortText={optimizingPrompt ? 'x' : 'fx'}>
-                  {optimizingPrompt ? <X size={16} aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
-                </ActionContent>
-              </button>
-            </AppTooltip>
-            {voiceAction}
+            {!improveInTools && improveAction}
+            {!voiceInTools && voiceAction}
             {voiceState !== 'idle' && <span id="voice-send-instructions" role="status" className="visually-hidden">{voiceSendReason}</span>}
             {sendButtonStops && <span id="streaming-send-instructions" className="visually-hidden">Click to {goalCancelable ? 'cancel the persistent goal and stop its work' : 'stop Pi'}.</span>}
             <AppTooltip content={voiceState !== 'idle' && !sendButtonStops ? voiceSendReason : liveAgentMessageTarget ? `Send to ~${liveAgentTarget.handle}` : sendButtonStops ? goalCancelable ? 'Click to cancel goal' : 'Click to stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Click queues the follow-up message' : sendMessageWithModifier ? 'Send · Ctrl/⌘ Enter' : 'Send · Enter'}>
@@ -2981,10 +3174,14 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                   <MiddleEllipsis value={runtime.project?.name ?? 'Open project'} />
                 </button>
               </AppTooltip>
-              <BranchChip locked={branchLocked} />
+              <BranchChip key={activeSessionDraftKey ?? runtime.project?.path} locked={branchLocked} />
             </div>
           </div>
-                <Popover.Root
+                {runtime.status === 'auth-required' && getDesktopApiOptional()?.initializeProviderLogin ? (
+                  <button type="button" className="model-pill model-connect" onClick={() => void openProviderLogin()}>
+                    <KeyRound size={14} aria-hidden="true" /><MiddleEllipsis value="Connect provider" />
+                  </button>
+                ) : <Popover.Root
                   open={modelMenuOpen}
                   onOpenChange={setModelMenuOpen}
                 >
@@ -3040,19 +3237,19 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                         {reasoningMenu ? (
                           <SelectControl
                             label="Reasoning level"
-                            disabled={!reasoningCapable || modelBusy}
+                            disabled={!reasoningCapable || availableThinking.length < 2 || modelBusy}
                             value={reasoningCapable ? nextThinkingLevel : 'off'}
-                            options={(reasoningCapable ? thinkingLevels : ['off'] as const).map((level) => ({ value: level, label: reasoningCapable ? thinkingLabel(level) : 'Not supported' }))}
+                            options={(reasoningCapable ? availableThinking : ['off'] as const).map((level) => ({ value: level, label: reasoningCapable ? thinkingLabel(level) : 'Not supported' }))}
                             contentClassName="context-picker model-select-content"
                             onValueChange={(value) => void changeThinking(value as typeof thinkingLevels[number])}
                           />
                         ) : (
-                          <EffortSlider levels={thinkingLevels} value={reasoningCapable ? nextThinkingLevel : 'off'} label="Reasoning level" disabled={!reasoningCapable} format={(level) => reasoningCapable ? thinkingLabel(level) : 'Not supported'} onChange={(level) => void changeThinking(level)} />
+                          <EffortSlider key={reasoningTarget} levels={reasoningCapable ? availableThinking : ['off']} value={reasoningCapable ? nextThinkingLevel : 'off'} label="Reasoning level" disabled={!reasoningCapable || modelBusy} format={(level) => reasoningCapable ? thinkingLabel(level) : 'Not supported'} onChange={(level) => void changeThinking(level)} />
                         )}
                       </div>
                     </Popover.Content>
                   </Popover.Portal>
-                </Popover.Root>
+                </Popover.Root>}
 
         </div>
         </>}

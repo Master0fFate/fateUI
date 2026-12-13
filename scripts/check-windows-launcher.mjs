@@ -57,9 +57,23 @@ try {
   const env = { ...isolated.env, FATE_LAUNCH_CAPTURE: capture, FATE_LAUNCH_USER_DATA: path.join(isolated.root, 'electron-data') };
   const literal = path.join(installed, 'zażółć ^ % & (literal) $x ; ! path');
   for (const shell of ['cmd', 'powershell']) {
+    for (const flag of ['--help', '-h']) {
+      await fs.rm(capture, { force: true });
+      const help = await launch(shell, [flag], env);
+      const connect = await launch(shell, ['connect', flag], env);
+      assert.equal(help.code, 0, help.stderr);
+      assert.match(help.stdout, /--project PATH/u);
+      assert.match(help.stdout, /fate-server --help/u);
+      assert.equal(connect.code, 0, connect.stderr);
+      assert.match(connect.stdout, /fate connect PROFILE\r?\n.*Settings.*Hosts/u);
+      await assert.rejects(fs.access(capture), { code: 'ENOENT' });
+      records.push({ shell, flag, help, connect });
+    }
     for (const test of [
       { args: [literal, '--new-instance'], expected: ['--project=' + literal, '--new-instance'] },
       { args: ['--', 'serve'], expected: ['--project=' + path.join(installed, 'serve')] },
+      { args: ['--', '--help'], expected: ['--project=' + path.join(installed, '--help')] },
+      { args: ['help'], expected: ['--project=' + path.join(installed, 'help')] },
       { args: ['--project', literal], expected: ['--project=' + literal] },
       { args: ['--project=' + literal], expected: ['--project=' + literal] },
       { args: [path.join(installed, 'tail with spaces') + '\\'], expected: ['--project=' + path.join(installed, 'tail with spaces') + '\\'] },
@@ -68,6 +82,7 @@ try {
       { args: ['connect', 'fixture'], expected: ['--connection-profile=fixture'] },
       { args: ['plain&literal'], expected: ['--project=' + path.join(installed, 'plain&literal')] },
       { args: ['--unknown'] }, { args: ['--new-instance', '--new-instance'] },
+      { args: ['--help', 'extra'] }, { args: ['connect', '--help', 'extra'] },
       { args: ['--project'] }, { args: ['connect', '--evil'] },
       { args: ['-LaunchArgs', 'unexpected'] },
       { args: ['bad|path'] },

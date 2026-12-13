@@ -54,7 +54,7 @@ describe('native durable state repositories', () => {
     const { open, profileOwner } = await fixture();
     const store = await open(); await store.close();
     const db = new DatabaseSync(store.filename);
-    db.prepare('UPDATE document_revisions SET version = 99 WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').run(JSON.stringify('fate.state.profile')); db.close();
+    db.prepare('UPDATE document_revisions SET version = 99 WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').run('fate.state.profile'); db.close();
     const originalClose = SqliteStorage.prototype.close;
     const close = vi.spyOn(SqliteStorage.prototype, 'close').mockImplementation(async function (this: SqliteStorage, context) {
       await originalClose.call(this, context);
@@ -145,7 +145,7 @@ describe('native durable state repositories', () => {
     await store.createTasks().save(tasks(), null);
     await store.close();
     let db = new DatabaseSync(store.filename);
-    db.prepare("UPDATE document_revisions SET version = 99 WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)").run(JSON.stringify('fate.state.tasks'));
+    db.prepare("UPDATE document_revisions SET version = 99 WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)").run('fate.state.tasks');
     db.close();
     store = await open();
     await expect(store.createTasks().load('/project', 'session')).rejects.toThrow(/newer version/u);
@@ -153,7 +153,7 @@ describe('native durable state repositories', () => {
     expect(await store.createTasks().loadHealth('/project', 'session')).toEqual({ state: 'invalid' });
     await store.close();
     db = new DatabaseSync(store.filename);
-    db.prepare("UPDATE document_revisions SET version = 1, content = ? WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)").run('{"schemaVersion":1,"projectPath":"/project","sessionId":"session","state":{"broken":true}}', JSON.stringify('fate.state.tasks'));
+    db.prepare("UPDATE document_revisions SET version = 1, content = ? WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)").run('{"schemaVersion":1,"projectPath":"/project","sessionId":"session","state":{"broken":true}}', 'fate.state.tasks');
     db.close();
     store = await open();
     await expect(store.createTasks().load('/project', 'session')).rejects.toThrow();
@@ -222,7 +222,7 @@ describe('native durable state repositories', () => {
     await store.close(); store = await open();
     const db = new DatabaseSync(store.filename, { readOnly: true });
     try {
-      const row = db.prepare('SELECT content FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').get(JSON.stringify('fate.state.goal-archive'));
+      const row = db.prepare('SELECT content FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').get('fate.state.goal-archive');
       expect(JSON.parse(String(row?.content))).toMatchObject({ state, briefs: { [brief.ref]: 'Synthetic source brief' } });
     } finally { db.close(); }
     await store.createGoals().deleteSession('/project', 'session');
@@ -233,7 +233,7 @@ describe('native durable state repositories', () => {
     const { open } = await fixture(); const store = await open();
     await store.createGoals().save(goal(), null);
     const db = new DatabaseSync(store.filename);
-    db.exec("CREATE TRIGGER reject_archive BEFORE INSERT ON documents WHEN NEW.kind = '\"fate.state.goal-archive\"' BEGIN SELECT RAISE(ABORT, 'archive disk failure'); END"); db.close();
+    db.exec("CREATE TRIGGER reject_archive BEFORE INSERT ON documents WHEN NEW.kind = 'fate.state.goal-archive' BEGIN SELECT RAISE(ABORT, 'archive disk failure'); END"); db.close();
     await expect(store.createGoals().archiveAndClear(goal())).rejects.toThrow(/archive disk failure/u);
     await store.close();
     const reopened = await open();
@@ -296,9 +296,9 @@ describe('explicit native durable import', () => {
     if (phase === 'ready') await store.finishImport({ requestId: plan.requestId, sourceDigest: plan.sourceDigest, expectedSessions: 1 });
     await store.close();
     const db = new DatabaseSync(store.filename);
-    const row = db.prepare('SELECT content FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').get(JSON.stringify('fate.state.queue'));
+    const row = db.prepare('SELECT content FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').get('fate.state.queue');
     const changed = JSON.parse(String(row?.content)); changed.messages[0].text = 'Valid but unplanned changed draft';
-    db.prepare('UPDATE document_revisions SET content = ? WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').run(JSON.stringify(changed), JSON.stringify('fate.state.queue')); db.close();
+    db.prepare('UPDATE document_revisions SET content = ? WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').run(JSON.stringify(changed), 'fate.state.queue'); db.close();
     await expect(verifyCompletedDurableImport({ dataRoot, profileOwner, importPlan: plan, snapshots: [source] })).rejects.toThrow(/payload digest mismatch/u);
     if (phase === 'pending') {
       const resumed = await open({ mode: 'import', importPlan: plan });
@@ -312,9 +312,9 @@ describe('explicit native durable import', () => {
     const store = await open({ mode: 'import', importPlan: plan });
     await store.importSessionSnapshot(plan.requestId, source); await store.finishImport({ requestId: plan.requestId, sourceDigest: plan.sourceDigest, expectedSessions: 1 }); await store.close();
     const db = new DatabaseSync(store.filename);
-    const row = db.prepare('SELECT content FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').get(JSON.stringify(`fate.state.${kind}`));
+    const row = db.prepare('SELECT content FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').get(`fate.state.${kind}`);
     const changed = JSON.parse(String(row?.content)); changed.state.updatedAt += 1;
-    db.prepare('UPDATE document_revisions SET content = ? WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').run(JSON.stringify(changed), JSON.stringify(`fate.state.${kind}`)); db.close();
+    db.prepare('UPDATE document_revisions SET content = ? WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').run(JSON.stringify(changed), `fate.state.${kind}`); db.close();
     await expect(verifyCompletedDurableImport({ dataRoot, profileOwner, importPlan: plan, snapshots: [source] })).rejects.toThrow(/payload digest mismatch/u);
   });
 
@@ -338,9 +338,9 @@ describe('explicit native durable import', () => {
     let store = await open({ mode: 'import', importPlan: plan });
     await store.importSessionSnapshot(plan.requestId, source); await store.close();
     const db = new DatabaseSync(store.filename);
-    const row = db.prepare('SELECT content FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').get(JSON.stringify('fate.state.profile'));
+    const row = db.prepare('SELECT content FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').get('fate.state.profile');
     const broken = JSON.parse(String(row?.content)); broken.completed = {};
-    db.prepare('UPDATE document_revisions SET content = ? WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').run(JSON.stringify(broken), JSON.stringify('fate.state.profile')); db.close();
+    db.prepare('UPDATE document_revisions SET content = ? WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').run(JSON.stringify(broken), 'fate.state.profile'); db.close();
     store = await open({ mode: 'import', importPlan: plan });
     await expect(store.importSessionSnapshot(plan.requestId, source)).rejects.toThrow(/unaccounted existing/u);
     await expect(store.finishImport({ requestId: plan.requestId, sourceDigest: plan.sourceDigest, expectedSessions: 1 })).rejects.toThrow(/incomplete/u);
@@ -391,7 +391,7 @@ describe('explicit native durable import', () => {
     const db = new DatabaseSync(store.filename, { readOnly: true });
     try {
       expect(db.prepare('SELECT count(*) AS n FROM tasks').get()?.n).toBe(0);
-      expect(db.prepare('SELECT count(*) AS n FROM documents WHERE kind = ?').get(JSON.stringify('fate.state.goal-archive'))?.n).toBe(1);
+      expect(db.prepare('SELECT count(*) AS n FROM documents WHERE kind = ?').get('fate.state.goal-archive')?.n).toBe(1);
     } finally { db.close(); }
   });
 
@@ -400,7 +400,7 @@ describe('explicit native durable import', () => {
     const plan = { requestId: 'failure-import', sourceDigest: 'a'.repeat(64), sessions: [{ key: durableSessionKey(source.projectPath, source.sessionId), digest: durableImportDigest(source) }] };
     let store = await open({ mode: 'import', importPlan: plan });
     let db = new DatabaseSync(store.filename);
-    db.exec("CREATE TRIGGER reject_import BEFORE INSERT ON documents WHEN NEW.kind = '\"fate.state.goal\"' BEGIN SELECT RAISE(ABORT, 'import disk failure'); END"); db.close();
+    db.exec("CREATE TRIGGER reject_import BEFORE INSERT ON documents WHEN NEW.kind = 'fate.state.goal' BEGIN SELECT RAISE(ABORT, 'import disk failure'); END"); db.close();
     await expect(store.importSessionSnapshot(plan.requestId, source)).rejects.toThrow(/import disk failure/u);
     await store.close();
     db = new DatabaseSync(store.filename); db.exec('DROP TRIGGER reject_import');

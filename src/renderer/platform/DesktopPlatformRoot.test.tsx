@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 // Renderer state tests only. App/API stubs do not prove native/SSH acceptance.
 const fixture = vi.hoisted(() => ({
@@ -14,15 +14,18 @@ vi.mock('../app/App', async () => {
   const { HostSettings } = await import('../features/connections/HostSettings');
   return { App: () => <div className="app-shell" data-testid="fixture-workbench"><HostSettings /></div> };
 });
-vi.mock('./api', () => ({
+vi.mock('./api', () => {
+  const connections = { listConnectionProfiles: fixture.list, selectConnectionProfile: fixture.select,
+    pickConnectionCredential: fixture.pick, saveSshConnectionProfile: fixture.save };
+  return {
   subscribeDesktopConnection: () => () => undefined,
   getDesktopConnectionRevision: () => 1,
   getDesktopConnectionState: () => fixture.state,
-  getDesktopConnectionsOptional: () => ({ listConnectionProfiles: fixture.list, selectConnectionProfile: fixture.select,
-    pickConnectionCredential: fixture.pick, saveSshConnectionProfile: fixture.save }),
+  getDesktopConnectionsOptional: () => connections,
   getFateApiOptional: () => null,
   initializeDesktopConnections: fixture.initialize,
-}));
+  };
+});
 import { DesktopPlatformRoot } from './DesktopPlatformRoot';
 beforeEach(() => {
   fixture.list.mockReset().mockResolvedValue([]); fixture.initialize.mockReset().mockResolvedValue(undefined);
@@ -31,10 +34,25 @@ beforeEach(() => {
 it('discloses list initialization failure for a local target even with no loaded profiles', async () => {
   fixture.list.mockRejectedValueOnce(new Error('private backend detail must not be displayed'));
   render(<DesktopPlatformRoot />); await screen.findByTestId('fixture-workbench');
-  expect(screen.getByRole('alert')).toHaveTextContent('saved execution host is unavailable');
+  expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t refresh saved hosts');
+  expect(screen.queryByText('No saved hosts')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry saved hosts' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(screen.getByText('No saved hosts')).toBeVisible();
+  expect(fixture.initialize).toHaveBeenCalledOnce();
+  expect(fixture.list).toHaveBeenCalledTimes(2);
   expect(document.body.textContent).not.toContain('private backend detail');
   expect(fixture.state.kind).toBe('local'); expect(fixture.select).not.toHaveBeenCalled();
   expect(fixture.pick).not.toHaveBeenCalled(); expect(fixture.save).not.toHaveBeenCalled();
+});
+it('retains explicit host choices when the active selection cannot be read', async () => {
+  fixture.initialize.mockRejectedValueOnce(new Error('private backend detail'));
+  fixture.list.mockResolvedValueOnce([{ id: '30000000-0000-4000-8000-000000000001', label: 'Build box', hostId: '30000000-0000-4000-8000-000000000002' }] as never);
+  render(<DesktopPlatformRoot />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('saved execution host is unavailable');
+  expect(screen.getByRole('tabpanel')).toHaveTextContent('Build box');
+  expect(document.body.textContent).not.toContain('private backend detail');
+  expect(fixture.select).not.toHaveBeenCalled();
 });
 it('keeps a genuinely empty local host page without an error, a selector or a target change', async () => {
   render(<DesktopPlatformRoot />); await screen.findByTestId('fixture-workbench');

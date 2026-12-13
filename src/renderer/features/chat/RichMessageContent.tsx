@@ -437,14 +437,22 @@ const markdownPlugins = [remarkGfm, remarkAgentMentions];
 const markdownComponents = { a: AgentMentionLink, img: MarkdownImage, pre: MermaidAwarePre };
 const MarkdownBody = memo(ReactMarkdown);
 
+// A single paragraph beginning with a letter and free of Markdown syntax
+// renders as a text node. GFM also recognizes bare www links.
+function isPlainParagraph(text: string): boolean {
+  return /^\p{L}[\p{L}\p{M}\p{N} ,.:!?;'"()—–’-]*$/u.test(text) && !/www\./iu.test(text) && !text.endsWith(' ');
+}
+
 export const AssistantMarkdown = memo(function AssistantMarkdown({ text, images = [], interpretOpenUI = false, allowMedia = true, isStreaming = false, stateKey, onFollowUp }: { text: string; images?: RuntimeImage[] | undefined; interpretOpenUI?: boolean | undefined; allowMedia?: boolean | undefined; isStreaming?: boolean | undefined; stateKey?: string | undefined; onFollowUp?: ((text: string) => void) | undefined }) {
   return (
     <div className="markdown-content">
-      <MarkdownContext.Provider value={{ enabled: interpretOpenUI, allowMedia, text, isStreaming, stateKey, onFollowUp }}>
-        <MarkdownBody remarkPlugins={markdownPlugins} urlTransform={safeMarkdownUrl} components={markdownComponents}>
-          {text}
-        </MarkdownBody>
-      </MarkdownContext.Provider>
+      {isPlainParagraph(text) ? <p>{text}</p> : (
+        <MarkdownContext.Provider value={{ enabled: interpretOpenUI, allowMedia, text, isStreaming, stateKey, onFollowUp }}>
+          <MarkdownBody remarkPlugins={markdownPlugins} urlTransform={safeMarkdownUrl} components={markdownComponents}>
+            {text}
+          </MarkdownBody>
+        </MarkdownContext.Provider>
+      )}
       {allowMedia && images.length > 0 ? <div className="chat-image-grid"><MessageImages images={images} /></div> : null}
     </div>
   );

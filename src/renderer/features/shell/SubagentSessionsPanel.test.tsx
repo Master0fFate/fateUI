@@ -597,7 +597,8 @@ describe('network agent navigation', () => {
 
     const { container } = render(<SubagentSessionsPanel />);
 
-    expect(screen.getByRole('status')).toHaveTextContent('Agents and tasks are not current. Host work may continue.');
+    expect(screen.getByRole('status')).toHaveTextContent(phase === 'synchronizing' ? 'Loading agents…' : 'Agents and tasks unavailable');
+    expect(screen.queryByText(/No teams|No agents|No tasks/)).not.toBeInTheDocument();
     expect(screen.queryByText('No child sessions')).not.toBeInTheDocument();
     expect(container.querySelectorAll('[data-network-focus="true"]')).toHaveLength(0);
     expect(f.api.readTeams).not.toHaveBeenCalled();

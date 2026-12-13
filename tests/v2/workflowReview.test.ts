@@ -79,13 +79,13 @@ describe('explicit native UNKNOWN workflow review', () => {
     expect(await fs.readdir(f.recordRoot)).toEqual([`review-${plan.id}.json`]);
     expect(harness).not.toHaveBeenCalled(); expect(model).not.toHaveBeenCalled();
   });
-  it('names a pre-1.5.0 receipt version mismatch with an actionable recovery error and leaves the receipt on disk', async () => {
+  it('names a pre-1.10.0 receipt version mismatch with an actionable recovery error and leaves the receipt on disk', async () => {
     const f = await fixture(); await f.create(); const plan = await f.service.prepare(); await f.service.acknowledge(plan);
     const target = path.join(f.recordRoot, `review-${plan.id}.json`);
-    const record = JSON.parse(await fs.readFile(target, 'utf8')); record.plan.nativeSdkVersion = '1.4.0';
+    const record = JSON.parse(await fs.readFile(target, 'utf8')); record.plan.nativeSdkVersion = '1.5.0';
     await fs.writeFile(target, JSON.stringify(record)); const before = await fs.readFile(target);
     await expect(f.inspect()).rejects.toBeInstanceOf(NativeWorkflowReviewVersionMismatchError);
-    await expect(f.inspect()).rejects.toThrow('pi-durable 1.4.0');
+    await expect(f.inspect()).rejects.toThrow('pi-durable 1.5.0');
     await expect(f.inspect()).rejects.toThrow(`review-*.json under ${f.recordRoot}`);
     await expect(f.inspect()).rejects.toThrow('stop the host');
     await expect(f.admit(`workflow-${'f'.repeat(64)}.sqlite`)).rejects.toBeInstanceOf(NativeWorkflowReviewVersionMismatchError);

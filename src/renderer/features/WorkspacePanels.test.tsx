@@ -157,6 +157,20 @@ describe('workspace inspector panels', () => {
     expect(searchFiles).not.toHaveBeenCalled();
   });
 
+  it('only reports a clean tree after a successful Git read and can retry a failed read', async () => {
+    const getGitStatus = vi.fn(async () => ({
+      repository: true, branch: 'main', upstream: null, pushTarget: null, ahead: 0, behind: 0, changes: [], additions: 0, deletions: 0, truncated: false,
+    })).mockRejectedValueOnce(new Error('Git failed'));
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { getGitStatus } as unknown as PiDesktopApi });
+    await useWorkspaceStore.getState().initialize('C:/project', 'changes');
+    render(<ChangesPanel />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Git status unavailable');
+    expect(screen.queryByText('Working tree clean')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Working tree clean')).toBeInTheDocument();
+    expect(getGitStatus).toHaveBeenCalledTimes(2);
+  });
+
   it('retains the diff while refreshing and clears it when the file is no longer changed', async () => {
     const getGitStatus = vi.fn(async () => ({ repository: true, branch: 'main', upstream: 'origin/main', pushTarget: 'origin/main', ahead: 0, behind: 0, changes: [], additions: 0, deletions: 0, truncated: false }));
     const getGitDiff = vi.fn();
@@ -206,7 +220,8 @@ describe('workspace inspector panels', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh Git status' }));
     await vi.waitFor(() => expect(getGitStatus).toHaveBeenCalledOnce());
-    await vi.waitFor(() => expect(useUiStore.getState().toast).toMatchObject({ title: 'Git status refreshed' }));
+    await screen.findByText(/Git status refreshed/);
+    expect(useUiStore.getState().toast?.title).not.toBe('Git status refreshed');
 
     fireEvent.click(screen.getByRole('button', { name: 'Switch to branch history' }));
     await vi.waitFor(() => expect(getGitHistory).toHaveBeenCalledOnce());
@@ -228,10 +243,24 @@ describe('workspace inspector panels', () => {
     expect(screen.getByRole('button', { name: 'Git push' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh detached HEAD status' }));
     await vi.waitFor(() => expect(getGitStatus).toHaveBeenCalledOnce());
-    await vi.waitFor(() => expect(useUiStore.getState().toast).toMatchObject({
-      title: 'Git status refreshed',
-      message: 'Detached HEAD status is current.',
-    }));
+    await screen.findByText(/Git status refreshed.*Detached HEAD/);
+    expect(useUiStore.getState().toast?.title).not.toBe('Git status refreshed');
+  });
+
+  it('distinguishes a worktree read failure from an empty list and keeps Retry in the picker', async () => {
+    const listGitWorktrees = vi.fn().mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce([
+      { path: '/schedule', branch: 'schedule', current: false, head: null, detached: false, bare: false },
+    ]);
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { listGitWorktrees } });
+    useWorkspaceStore.setState({ git: { repository: true, branch: 'main', upstream: null, pushTarget: null, ahead: 0, behind: 0, changes: [], additions: 0, deletions: 0, truncated: false } });
+    render(<ChangesPanel />);
+    fireEvent.click(screen.getByRole('button', { name: /Change worktree/ }));
+    const picker = within(await screen.findByRole('dialog'));
+    const retry = await picker.findByRole('button', { name: 'Retry worktrees' });
+    expect(picker.queryByText('No registered worktrees')).not.toBeInTheDocument();
+    fireEvent.click(retry);
+    expect(await picker.findByRole('button', { name: /schedule/ })).toHaveFocus();
+    expect(picker.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('keeps aggregate metrics in the header and opens file and combined bounded diffs', async () => {
@@ -257,7 +286,7 @@ describe('workspace inspector panels', () => {
     const worktree = screen.getByLabelText(`Change worktree. Current branch: ${branch}`);
     expect(worktree).toHaveTextContent(branch);
     fireEvent.click(worktree);
-    expect(await screen.findByText('Changing worktrees reopens Pi at that project root.')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Worktrees' })).toHaveTextContent('Open Pi in worktree');
     render(<ChangeRow change={{ path: 'src/changed.ts', indexStatus: ' ', workTreeStatus: 'M', additions: 1, deletions: 0, binary: false }} selected={false} onSelect={vi.fn()} />);
     expect(screen.getAllByLabelText('Modified file').length).toBeGreaterThan(0);
     expect(container.querySelector('.change-counts')).not.toBeInTheDocument();

@@ -678,7 +678,7 @@ export function MusicPlayerDock() {
           <div className="music-transport">
             <AppTooltip content="Previous"><button type="button" aria-label="Previous track" disabled={!queue || trackIndex === 0 || busy} onClick={() => move(-1)}><ActionContent text="<"><SkipBack size={16} /></ActionContent></button></AppTooltip>
             <AppTooltip content={playing ? 'Pause' : 'Play'}><button className="music-play" type="button" aria-label={playing ? 'Pause music' : 'Play music'} disabled={!stream || busy} onClick={() => void togglePlayback()}>
-              <ActionContent text={busy ? 'wait' : playing ? '||' : 'play'}>{busy ? <LoaderCircle className="tool-spinner" size={16} /> : playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}</ActionContent>
+              <ActionContent text={busy ? 'wait' : playing ? '||' : 'play'}>{busy ? <LoaderCircle className="tool-spinner" size={16} /> : playing ? <Pause size={17} /> : <Play size={17} />}</ActionContent>
             </button></AppTooltip>
             <AppTooltip content="Next"><button type="button" aria-label="Next track" disabled={!queue || trackIndex >= queue.tracks.length - 1 || busy} onClick={() => move(1)}><ActionContent text=">"><SkipForward size={16} /></ActionContent></button></AppTooltip>
           </div>

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import { defineDoc, defineDocFamily } from '@earendil-works/pi-durable';
-import type { JsonRepresentation } from '@earendil-works/chord';
+import type { JsonRepresentation } from '@earendil-works/chord/json';
 import { queuedMessageSchema } from '../../shared/contracts/ipc';
 import { taskListSchema } from '../../shared/contracts/tasks';
 import { GOALMAX_BRIEF_LIMIT, GOALMAX_MAX_SNAPSHOT_BYTES, goalMaxStateSchema } from '../../shared/contracts/goalmaxxing';

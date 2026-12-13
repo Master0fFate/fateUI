@@ -1,5 +1,5 @@
 import type { BrowserWindow } from 'electron';
-import type { ProjectState } from '../../shared/contracts/ipc';
+import type { PermissionLevel, ProjectState } from '../../shared/contracts/ipc';
 import { desktopFateDataRoot } from '../../core/FatePaths';
 import { canonicalizeProjectPath, ProjectTrustService, type ProjectActivation } from '../../core/projects/ProjectTrustService';
 import { PiDesktopError } from '../pi/errors';
@@ -37,8 +37,8 @@ export class ProjectService extends ProjectTrustService {
     return this.prepareProjectPath(projectPath, this.desktop.trustDecision(owner));
   }
 
-  async prepareHomeOpenPath(projectPath: string, owner: BrowserWindow, assertCurrent: () => void): Promise<(ProjectActivation & { assertStartup(): void; freshTrust: boolean }) | null> {
-    const native = this.desktop.trustDecision(owner);
+  async prepareHomeOpenPath(projectPath: string, owner: BrowserWindow, assertCurrent: () => void, level: PermissionLevel): Promise<(ProjectActivation & { assertStartup(): void; freshTrust: boolean }) | null> {
+    const native = this.desktop.trustDecision(owner, level);
     let receipt: string | null = null;
     const assertStartup = () => {
       assertCurrent();

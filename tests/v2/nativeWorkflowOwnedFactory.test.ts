@@ -63,20 +63,21 @@ describe('owned native workflow factory and unsafe callbacks', () => {
   it('never opens execution when the bootstrap native fence write is refused', async () => {
     const backing = new MemoryStorage();
     const storage = wrap(backing, { commit: async (batches: readonly (readonly StorageWrite[])[], receive: (index: number, seq: number) => void, ctx: typeof BACKGROUND_CONTEXT) =>
-      ({ ...await backing.commit(batches, receive, ctx), refused: new Error('Synthetic refused bootstrap fence write') }), close: async () => {} });
+      ({ ...await backing.commit(batches, receive, ctx), kind: 'refused', refused: new Error('Synthetic refused bootstrap fence write') }), close: async () => {} });
     const scope = new NativeWorkflowScheduler({ ...input, storage, assertOwnership: async () => {} });
     await expect(scope.run(work, new AbortController().signal)).rejects.toBeInstanceOf(NativeExecutionUnknownError);
     expect((await backing.scanTasks({}, 10, undefined, BACKGROUND_CONTEXT)).items).toEqual([]);
   });
 
-  it('poisons the fence when a guarded commit resolves a refusal and returns the result unchanged', async () => {
-    const refusal = new Error('Synthetic refused native commit');
-    const result = { stored: 1, refused: refusal };
-    const storage = wrap(new MemoryStorage(), { commit: async () => result });
-    const fence = new NativeExecutionFence(async () => {});
-    await expect(fence.guardStorage(storage).commit([], () => {}, BACKGROUND_CONTEXT)).resolves.toBe(result);
-    await expect(fence.assertAdmission()).rejects.toBeInstanceOf(NativeExecutionUnknownError);
-  });
+  it.each([new Error('Synthetic refused native commit'), undefined, false])(
+    'poisons the fence when a guarded commit resolves a refusal (%s) and returns the result unchanged', async (refusal) => {
+      const result = { kind: 'refused' as const, stored: 1, refused: refusal };
+      const storage = wrap(new MemoryStorage(), { commit: async () => result });
+      const fence = new NativeExecutionFence(async () => {});
+      await expect(fence.guardStorage(storage).commit([], () => {}, BACKGROUND_CONTEXT)).resolves.toBe(result);
+      await expect(fence.assertAdmission()).rejects.toBeInstanceOf(NativeExecutionUnknownError);
+    },
+  );
 
   it('does not classify pre-admission invalid input or normal pre-admission cancellation as unsafe', async () => {
     const unsafe: unknown[] = [];

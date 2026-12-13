@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import type { RuntimeState, TokenMetrics, TokenUsageSample } from '../../../shared/contracts/ipc';
+import { formatGoalDuration, goalElapsedMs } from '../../../shared/goalTime';
 import { useGoalMaxStore } from '../../stores/goalMaxStore';
 import { useUiStore } from '../../stores/uiStore';
 import { InspectorSectionHeading } from './InspectorPrimitives';
@@ -40,12 +41,6 @@ function formatCost(value: number): string {
   return `$${integerFormatter.format(value)}`;
 }
 
-function formatGoalDuration(milliseconds: number): string {
-  const minutes = Math.max(0, Math.round(milliseconds / 60_000));
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  return `${hours}h ${minutes % 60}m`;
-}
 
 function inputTokens(usage: Pick<TokenMetrics, 'input' | 'cacheRead' | 'cacheWrite'>): number {
   return usage.input + usage.cacheRead + usage.cacheWrite;
@@ -242,7 +237,7 @@ export function ContextPanel({ runtime }: { runtime: ContextPanelRuntime }) {
   useEffect(() => {
     if (!goal || goal.status === 'completed' || goal.status === 'cancelled') return undefined;
     setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, [goal?.id, goal?.status]);
   const context = runtime.contextUsage;
@@ -316,7 +311,7 @@ export function ContextPanel({ runtime }: { runtime: ContextPanelRuntime }) {
           <InspectorSectionHeading icon={Target} title="Goal budget" detail={goal.budget.source === 'user-explicit' ? 'User-set limits' : goal.budget.source === 'system-hard-limit' ? 'System policy' : 'No explicit limit'} />
           <dl>
             <div><dt>Tokens</dt><dd>{formatTokens(goal.tokensUsed)} / {goal.budget.tokenLimit === null ? 'none' : formatTokens(goal.budget.tokenLimit)}</dd></div>
-            <div><dt>Time</dt><dd>{formatGoalDuration(goal.elapsedMs + (goal.startedAt && goal.status !== 'completed' && goal.status !== 'cancelled' ? Math.max(0, now - goal.updatedAt) : 0))} / {goal.budget.timeLimitMs === null ? 'none' : formatGoalDuration(goal.budget.timeLimitMs)}</dd></div>
+            <div><dt>Time</dt><dd>{formatGoalDuration(Math.floor(goalElapsedMs(goal, now) / 1000) * 1000)} / {goal.budget.timeLimitMs === null ? 'none' : formatGoalDuration(goal.budget.timeLimitMs)}</dd></div>
             <div><dt>Source</dt><dd>{goal.budget.source ?? 'none'}</dd></div>
             <div><dt>Verification</dt><dd>{goal.verificationLevel}</dd></div>
             <div><dt>Agents</dt><dd>{goal.agentStrategy}</dd></div>

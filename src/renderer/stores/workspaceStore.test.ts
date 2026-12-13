@@ -78,7 +78,7 @@ const reset = () => useWorkspaceStore.setState({
   query: '', searchResults: [], searchTruncated: false, searching: false, selectedFile: null, preview: null,
   previewLoading: false, git: status(), gitLoading: false, gitOperation: null, worktrees: [], worktreesLoading: false,
   history: null, historyLoading: false, commitDetails: {}, commitDetailsLoading: new Set(), selectedCommit: null,
-  selectedChange: null, diff: null, diffLoading: false, combinedDiff: null, combinedDiffLoading: false, error: null,
+  selectedChange: null, reviewDrafts: new Map(), diff: null, diffLoading: false, combinedDiff: null, combinedDiffLoading: false, error: null,
 });
 
 describe('workspaceStore Git request invalidation', () => {
@@ -86,6 +86,22 @@ describe('workspaceStore Git request invalidation', () => {
     reset();
     Reflect.deleteProperty(window, 'piDesktop');
     resetFateApi();
+  });
+
+  it('isolates unsaved review notes by project and ignores late saves of an older draft', async () => {
+    const { initialize, setReviewDraft } = useWorkspaceStore.getState();
+    const draft = { anchor: { start: 2, end: 2, side: 'modified' as const }, text: 'First', head: 'a', fingerprint: 'b', previous: null };
+    const next = { ...draft, text: 'Latest' };
+    const read = () => useWorkspaceStore.getState().reviewDrafts.get('hours');
+    setReviewDraft('C:/project', 'hours', draft, undefined);
+    setReviewDraft('C:/project', 'hours', next, draft);
+    setReviewDraft('C:/project', 'hours', null, draft);
+    await initialize('C:/project', null);
+    expect(read()).toBe(next);
+    await initialize('C:/other', null);
+    expect(read()).toBeUndefined();
+    setReviewDraft('C:/project', 'hours', next, undefined);
+    expect(read()).toBeUndefined();
   });
 
   it('initializes shared file and Git reads with an injected fake and no preload bridge', async () => {
@@ -369,6 +385,30 @@ describe('workspaceStore Git request invalidation', () => {
     expect(useWorkspaceStore.getState()).toMatchObject({ history: null, commitDetails: {}, error: null });
   });
 
+  it.each([false, true])('preserves a newer selection while a hunk revert completes (more hunks: %s)', async (moreHunks) => {
+    const revert = deferred<{ path: string; status: GitStatus }>();
+    const nextDiff = deferred<GitDiff>();
+    const change = (path: string) => ({ path, indexStatus: ' ', workTreeStatus: 'M', additions: 1, deletions: 1, binary: false });
+    Object.defineProperty(window, 'piDesktop', {
+      configurable: true,
+      value: {
+        revertGitHunk: () => revert.promise,
+        getGitDiff: (path: string) => path === 'a' ? Promise.resolve(diff('a')) : nextDiff.promise,
+      } as unknown as PiDesktopApi,
+    });
+    useWorkspaceStore.setState({
+      selectedChange: 'a', diff: { ...diff('a'), reviewId: 'a'.repeat(64) },
+      git: { ...status(), changes: [change('a'), change('b')] },
+    });
+    const mutation = useWorkspaceStore.getState().revertHunk('a', 0, '@@ -1 +1 @@', 'edited', false);
+    const selection = useWorkspaceStore.getState().selectChange('b');
+    revert.resolve({ path: 'a', status: { ...status(), changes: moreHunks ? [change('a'), change('b')] : [change('b')] } });
+    await Promise.resolve();
+    nextDiff.resolve(diff('b'));
+    await Promise.all([mutation, selection]);
+    expect(useWorkspaceStore.getState()).toMatchObject({ selectedChange: 'b', diff: diff('b'), diffLoading: false, error: null });
+  });
+
   it('reverts a selected path and drops it from the review set', async () => {
     const nextStatus = status('main');
     Object.defineProperty(window, 'piDesktop', {
@@ -377,6 +417,7 @@ describe('workspaceStore Git request invalidation', () => {
     });
     useWorkspaceStore.setState({
       selectedChange: 'src/a.ts',
+      diff: { ...diff('src/a.ts'), reviewId: 'a'.repeat(64) },
       reviewedPaths: new Set(['src/a.ts']),
       git: status('dirty'),
     });

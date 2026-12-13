@@ -50,12 +50,28 @@ export function isGoalMaxCriterionEvidence(evidence: GoalMaxEvidence): boolean {
   return evidence.current && evidence.source !== 'verifier';
 }
 
+/** Ledger order disambiguates edits in the same millisecond. Observed time
+ * also excludes an older child result that arrived after the edit. */
+export function criterionEvidenceFilter(goal: GoalMaxState): (criterionId: string, evidenceId: string) => boolean {
+  if (!goal.criterionEdits?.length) return () => true;
+  const edits = new Map(goal.criterionEdits.map((edit) => [edit.criterionId, edit]));
+  const entries = new Map(goal.evidence.map(({ id, timestamp }, index) => [id, { index, timestamp }]));
+  return (criterionId, evidenceId) => {
+    const edit = edits.get(criterionId);
+    if (!edit) return true;
+    const item = entries.get(evidenceId);
+    const previous = edit.lastEvidenceId ? entries.get(edit.lastEvidenceId) : undefined;
+    return !!item && item.timestamp >= edit.changedAt && (!previous || item.index > previous.index);
+  };
+}
+
 export function reconcileGoalMaxReferences(goal: GoalMaxState): GoalMaxState {
   const criteria = goal.criteria.slice(0, GOALMAX_MAX_CRITERIA);
   const criterionIds = new Set(criteria.map((criterion) => criterion.id));
+  const eligible = criterionEvidenceFilter(goal);
   const evidence = goal.evidence.slice(-GOALMAX_MAX_EVIDENCE).map((item) => ({
     ...item,
-    criterionIds: item.criterionIds.filter((id) => criterionIds.has(id)),
+    criterionIds: item.criterionIds.filter((id) => criterionIds.has(id) && eligible(id, item.id)),
   }));
   const evidenceIds = new Set(evidence.map((item) => item.id));
   const childAssignments = goal.childAssignments.slice(0, GOALMAX_MAX_ASSIGNMENTS).map((assignment) => ({
@@ -65,7 +81,7 @@ export function reconcileGoalMaxReferences(goal: GoalMaxState): GoalMaxState {
   }));
   const ownerNodeIds = new Set(childAssignments.map((assignment) => assignment.nodeId));
   const normalizedCriteria = criteria.map((criterion) => {
-    const retainedEvidenceIds = criterion.evidenceIds.filter((id) => evidenceIds.has(id));
+    const retainedEvidenceIds = criterion.evidenceIds.filter((id) => evidenceIds.has(id) && eligible(criterion.id, id));
     return {
       ...criterion,
       evidenceIds: retainedEvidenceIds,
@@ -85,6 +101,7 @@ export function reconcileGoalMaxReferences(goal: GoalMaxState): GoalMaxState {
   return {
     ...goal,
     criteria: normalizedCriteria,
+    ...(goal.criterionEdits && { criterionEdits: goal.criterionEdits.filter((edit) => criterionIds.has(edit.criterionId)) }),
     evidence: normalizedEvidence,
     childAssignments,
     steering: goal.steering.slice(-GOALMAX_MAX_STEERING),

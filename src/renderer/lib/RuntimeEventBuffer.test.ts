@@ -29,6 +29,61 @@ describe('stream presentation', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('shows a first token immediately, then groups only updates before the next paint deadline', async () => {
+    vi.useFakeTimers();
+    const apply = vi.fn();
+    const buffer = new RuntimeEventBuffer(apply, () => 0, () => true, 16);
+    buffer.enqueue([text(1)]);
+    expect(apply).toHaveBeenCalledExactlyOnceWith([text(1)]);
+    expect(vi.getTimerCount()).toBe(0);
+    const output = (cursor: number): PiEvent => ({
+      type: 'tool.updated', toolCallId: 'read', output: String(cursor), timestamp: cursor, cursor,
+    });
+    await vi.advanceTimersByTimeAsync(4);
+    buffer.enqueue([output(2), text(3)]);
+    await vi.advanceTimersByTimeAsync(11);
+    buffer.enqueue([text(4), output(5)]);
+    expect(apply).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(apply).toHaveBeenLastCalledWith([text(3), text(4), output(5)]);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(20);
+    buffer.enqueue([text(6)]);
+    expect(apply).toHaveBeenLastCalledWith([text(6)]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('presents completion immediately and clears pending output and cadence when switching sessions', async () => {
+    vi.useFakeTimers();
+    const apply = vi.fn();
+    const buffer = new RuntimeEventBuffer(apply, () => 0, () => true, 16);
+    const stop: PiEvent = { type: 'run.completed', runId: 'demo', aborted: true, timestamp: 3, cursor: 3 };
+    buffer.enqueue([text(1)]);
+    buffer.enqueue([text(2)]);
+    buffer.enqueue([stop]);
+    expect(apply).toHaveBeenLastCalledWith([text(2), stop]);
+    expect(vi.getTimerCount()).toBe(0);
+    buffer.enqueue([text(4)]);
+    expect(apply).toHaveBeenLastCalledWith([text(4)]);
+    buffer.enqueue([text(5)]);
+    buffer.clear();
+    buffer.enqueue([text(6)]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(apply.mock.calls).toEqual([[[text(1)]], [[text(2), stop]], [[text(4)]], [[text(6)]]]);
+  });
+
+  it('discards superseded known tool snapshots within the same immediate batch', () => {
+    vi.useFakeTimers();
+    const apply = vi.fn();
+    const buffer = new RuntimeEventBuffer(apply, () => 0, (id) => id === 'check');
+    const log = (cursor: number): PiEvent => ({ type: 'tool.updated', toolCallId: 'check', output: String(cursor), timestamp: cursor, cursor });
+    const events = [log(1), text(2), log(3), text(4), log(5)];
+    buffer.enqueue(events);
+    expect(apply).toHaveBeenCalledExactlyOnceWith([text(2), text(4), log(5)]);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(events).toHaveLength(5);
+  });
+
   it.each([64, 200])('batches streams without losing order or extending the %i ms deadline', async (delay) => {
     vi.useFakeTimers();
     const apply = vi.fn();
@@ -115,14 +170,16 @@ describe('stream presentation', () => {
       const state = useRuntimeStore.getState();
       return { cursor: state.sequence, output: state.toolsById.tool?.output, text: state.messagesById.answer?.text };
     };
-    useRuntimeStore.getState().hydrateRuntime(initial);
+    useRuntimeStore.getState().hydrateRuntime({ ...initial, sessionId: 'reference' });
     useRuntimeStore.getState().applyEvents(events);
     const expected = snapshot();
-    useRuntimeStore.getState().hydrateRuntime({ ...initial, sessionId: 'buffered' });
-    const buffer = new RuntimeEventBuffer(useRuntimeStore.getState().applyEvents, () => 200, () => true);
-    buffer.enqueue(events);
-    await vi.advanceTimersByTimeAsync(200);
-    expect(snapshot()).toEqual(expected);
+    for (const delay of [0, 64, 200]) {
+      useRuntimeStore.getState().hydrateRuntime({ ...initial, sessionId: 'buffered-' + delay });
+      const buffer = new RuntimeEventBuffer(useRuntimeStore.getState().applyEvents, () => delay, () => true);
+      buffer.enqueue(events);
+      if (delay) await vi.advanceTimersByTimeAsync(delay);
+      expect(snapshot()).toEqual(expected);
+    }
   });
 
   it('releases superseded large output instead of hitting the character cap', async () => {

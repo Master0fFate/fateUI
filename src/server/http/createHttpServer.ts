@@ -132,7 +132,7 @@ export async function createHttpServer(options: HttpServiceOptions): Promise<Htt
     response.once('finish', () => { options.logger?.write({ method: route, requestId, workspaceId,
       code: diagnosticCode ?? (response.statusCode === 200 ? 'OK' : response.statusCode === 401 ? 'UNAUTHENTICATED'
         : response.statusCode === 403 ? 'FORBIDDEN' : response.statusCode === 429 ? 'BUSY'
-          : response.statusCode === 400 || response.statusCode === 404 ? 'INVALID_REQUEST' : 'INTERNAL_ERROR'),
+          : [400, 404, 406].includes(response.statusCode) ? 'INVALID_REQUEST' : 'INTERNAL_ERROR'),
       durationMs: Math.max(0, Date.now() - started), count: 1 }); });
     const processing = (async () => {
       const path = apiPath(request);
@@ -149,7 +149,7 @@ export async function createHttpServer(options: HttpServiceOptions): Promise<Htt
       if (!path.startsWith('/api/')) {
         if (staticAssets && (request.method === 'GET' || request.method === 'HEAD')) {
           if (!options.ready()) throw new ProtocolFault('BUSY');
-          await staticAssets(path, oneHeader(request, 'host')!, response);
+          await staticAssets(path, oneHeader(request, 'host')!, response, request.headers['accept-encoding']);
         } else respond(response, 404, { error: safeError('INVALID_REQUEST') });
         return;
       }

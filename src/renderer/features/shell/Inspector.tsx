@@ -1,10 +1,14 @@
+import { PreviewSizeButton } from '../files/PreviewSizeButton';
 import * as Tabs from '@radix-ui/react-tabs';
-import { Activity, BriefcaseBusiness, Files, GitCompareArrows, Info, LayoutDashboard, MessagesSquare, Play, Settings2, Sparkles, Target } from 'lucide-react';
-import { lazy, useEffect } from 'react';
+import { Activity, ArrowDown, ArrowUp, BriefcaseBusiness, Check, Files, GitBranch, GitCommitHorizontal, GitCompareArrows, Info, LayoutDashboard, MessagesSquare, Play, Settings2, Sparkles, Target } from 'lucide-react';
+import { lazy, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AppTooltip } from '../../components/AppTooltip';
+import { IconButton } from '../../components/IconButton';
+import { HostReadStatus } from '../../components/HostReadStatus';
 import { DeferredPanel } from '../../components/DeferredPanel';
 import { ChangesPanel } from '../diffs/ChangesPanel';
+import { gitCounts } from '../diffs/gitCounts';
 import { FilesPanel } from '../files/FilesPanel';
 import { LazyDiffViewer } from '../files/LazyMonaco';
 import { ResourcesPanel } from '../resources/ResourcesPanel';
@@ -40,8 +44,10 @@ const webDestinations = [
   { ...work, tabs: [files, changes] },
   { ...run, tabs: [{ ...agents, label: 'Agents / Tasks', shortLabel: 'Tasks' }, goal, monitor] },
 ] as const;
-function RichRead<T>({ state, children }: { state: ReadView<T>; children: (value: T) => React.ReactNode }) {
-  if (state.status !== 'ready') return <p role={state.status === 'error' ? 'alert' : 'status'}>Host read {state.status}. Refresh to retry. Unknown is not empty.</p>;
+function RichRead<T>({ label, state, retry, children }: {
+  label: string; state: ReadView<T>; retry?: () => void; children: (value: T) => React.ReactNode;
+}) {
+  if (state.status !== 'ready') return <HostReadStatus label={label} status={state.status} {...(retry ? { retry } : {})} />;
   return <>{children(state.value)}</>;
 }
 function HostGitDetails() {
@@ -52,31 +58,82 @@ function HostGitDetails() {
   const views = useWorkspaceStore((state) => state.hostGit);
   const load = useWorkspaceStore((state) => state.loadNetworkGit);
   const status = selectGitStatusView(useWorkspaceStore.getState(), source);
+  const counts = gitCounts(status);
   useEffect(() => { if (web && phase === 'observing') void load(web); }, [web, snapshot, phase, load]);
-  if (!web || !currentNetworkScope() || views.scopeKey !== currentNetworkScope()?.key) return <p role="status">Git is not current. Refresh a selected session snapshot.</p>;
-  return <section className="monitor-dashboard" aria-label="Host Git details"><h2>Git status</h2>
-    <RichRead state={views.status}>{() => status ? <><p>{status.repository ? `Branch: ${status.branch || '(detached)'} · ahead ${status.ahead} · behind ${status.behind}` : 'No repository in this workspace.'}</p>
-      <p>Changes: {status.changes.length}{status.truncated ? ' (partial)' : ''} · +{status.additions} −{status.deletions}</p>
-      <ul>{status.changes.map((change) => <li key={change.path}>{change.indexStatus}{change.workTreeStatus} {change.oldPath ? `${change.oldPath} → ` : ''}{change.path}
-        <button type="button" aria-label={`Review diff ${change.path}`} onClick={() => void useWorkspaceStore.getState().readNetworkDiff(web, change.path)}>Review diff</button>
-        {views.reviewedPaths.has(change.path) && <span> · reviewed in this view</span>}
-      </li>)}</ul><button type="button" onClick={() => void useWorkspaceStore.getState().readNetworkDiff(web, null)}>Review combined diff</button></> : null}</RichRead>
-    {(views.diff.status !== 'unavailable' || views.combined.status !== 'unavailable') && <section aria-label="Host Git diff">
-      {views.diff.status !== 'unavailable' && <RichRead state={views.diff}>{(diff) => <><h3>{diff.path}</h3>{diff.state === 'text'
-        ? <><pre aria-label="Original text">{diff.original ?? ''}</pre><pre aria-label="Modified text">{diff.modified ?? ''}</pre>
-          <LazyDiffViewer original={diff.original ?? ''} modified={diff.modified ?? ''} language={diff.language} path={diff.path} />
-          <button type="button" onClick={() => useWorkspaceStore.getState().markNetworkReviewed(diff.path)}>Toggle reviewed</button></>
-        : <p>Diff {diff.state}; text is not available. This file is not marked reviewed.</p>}{diff.mediaOmitted && <p>Media omitted.</p>}</>}</RichRead>}
-      {views.combined.status !== 'unavailable' && <RichRead state={views.combined}>{(diff) => <><pre>{diff.patch}</pre>{diff.truncated && <p>Combined diff is partial; this is not a complete review.</p>}</>}</RichRead>}
-      <p>Reviewed markers are local inspection notes for this snapshot, not host approval or verification.</p>
+  const scope = currentNetworkScope();
+  if (!web || !scope || views.scopeKey !== scope.key) return <p className="inspector-empty" role="status">
+    {scope || phase === 'synchronizing' ? 'Loading changes…' : 'Git status unavailable'}
+  </p>;
+  const reload = () => { void load(web); };
+  if (!web.supports('git.read')) return <section className="host-git" aria-label="Host Git details">
+    <p role="status">Git unavailable on this host</p>
+  </section>;
+  return <section className="host-git" aria-label="Host Git details">
+    <RichRead label="changes" state={views.status} retry={reload}>{() => status?.repository ? <>
+      <header className="host-git-branch">
+        <GitBranch size={15} aria-hidden="true" />
+        <strong>{status.branch || 'Detached HEAD'}</strong>
+        <span aria-label={`${status.ahead} ahead, ${status.behind} behind`}>
+          <ArrowUp size={12} aria-hidden="true" />{status.ahead}<ArrowDown size={12} aria-hidden="true" />{status.behind}
+        </span>
+      </header>
+      <div className="host-git-stat">
+        <span>{status.changes.length ? `${status.changes.length} changed${status.truncated ? ' (partial)' : ''}`
+          : status.truncated ? 'Partial status' : 'Clean'}</span>
+        {status.changes.length > 0 && <>
+          <AppTooltip content={`${counts.added.label} · ${counts.removed.label}`}>
+            <span role="img" aria-label={`${counts.added.label}, ${counts.removed.label}`}>{counts.added.text} {counts.removed.text}</span>
+          </AppTooltip>
+          <IconButton label="Review combined diff" terminalLabel="diff" onClick={() => void useWorkspaceStore.getState().readNetworkDiff(web, null)}>
+            <GitCompareArrows size={16} />
+          </IconButton>
+        </>}
+      </div>
+      <ul>{status.changes.map((change) => <li key={change.path}>
+        <button type="button" className="host-git-entry" aria-label={`Review diff ${change.path}`}
+          onClick={() => void useWorkspaceStore.getState().readNetworkDiff(web, change.path)}>
+          <code>{change.indexStatus}{change.workTreeStatus}</code>
+          <span>{change.oldPath && `${change.oldPath} → `}{change.path}</span>
+          {views.reviewedPaths.has(change.path) && <Check size={14} aria-label="Reviewed in this view" />}
+        </button>
+      </li>)}</ul>
+    </> : <p>No repository in this workspace.</p>}</RichRead>
+    {(views.diff.status !== 'unavailable' || views.combined.status !== 'unavailable') && <section className="host-git-preview" aria-label="Host Git diff">
+      {views.diff.status !== 'unavailable' && <RichRead label="diff" state={views.diff}>{(diff) => <><div className="preview-heading"><span>{diff.path}</span>{diff.state === 'text' && <PreviewSizeButton />}</div>{diff.state === 'text'
+        ? <><div className="host-diff-viewer"><LazyDiffViewer original={diff.original ?? ''} modified={diff.modified ?? ''} language={diff.language} path={diff.path} /></div>
+          <details><summary>Plain text</summary>
+            <h4>Original</h4><pre aria-label="Original text">{diff.original ?? ''}</pre>
+            <h4>Modified</h4><pre aria-label="Modified text">{diff.modified ?? ''}</pre>
+          </details>
+          <button type="button" className="host-mark-reviewed" aria-pressed={views.reviewedPaths.has(diff.path)}
+            onClick={() => useWorkspaceStore.getState().markNetworkReviewed(diff.path)}>
+            <Check size={14} aria-hidden="true" /> Reviewed in this view
+          </button></>
+        : <p>Diff {diff.state} · Text unavailable</p>}{diff.mediaOmitted && <p>Media omitted.</p>}</>}</RichRead>}
+      {views.combined.status !== 'unavailable' && <RichRead label="combined diff" state={views.combined} retry={() => void useWorkspaceStore.getState().readNetworkDiff(web, null)}>{(diff) => <><div className="preview-heading"><span>Combined diff</span><PreviewSizeButton /></div><pre>{diff.patch}</pre>{diff.truncated && <p>Combined diff is partial.</p>}</>}</RichRead>}
     </section>}
-    <h2>Git history</h2><RichRead state={views.history}>{(history) => <><p>HEAD: {history.head ?? 'none'}{history.truncated ? ' · history partial' : ''}</p><ol>{history.commits.map((commit) => <li key={commit.hash}>
-      <strong>{commit.subject}</strong> · {commit.hash.slice(0, 12)} · {commit.authorName} · {new Date(commit.authoredAt).toLocaleString()}
-      <button type="button" aria-label={`Inspect commit ${commit.hash}`} onClick={() => void useWorkspaceStore.getState().readNetworkCommit(web, commit.hash)}>Inspect commit</button>
-    </li>)}</ol></>}</RichRead>
-    {views.commit.status !== 'unavailable' && <RichRead state={views.commit}>{(commit) => <section aria-label="Host commit details"><h3>{commit.subject}</h3><p>{commit.hash} · {commit.filesChanged} files · +{commit.additions} −{commit.deletions}</p>
-      <ul>{commit.files.map((file) => <li key={file.path}>{file.status} {file.path}</li>)}</ul>{commit.filesTruncated && <p>Commit file list is partial.</p>}</section>}</RichRead>}
-    <p>Direct native Git commit/revert is unavailable on the network. Approved mutations use Team workspace review, checkpoint and integrate gates in Agents / Tasks.</p>
+    <RichRead label="history" state={views.history} retry={reload}>{(history) => <>
+      <h2>History{history.truncated && ' (partial)'}</h2>
+      {history.head && <p className="host-git-head" title={history.head}>HEAD · {history.head.slice(0, 10)}</p>}
+      <ol>{history.commits.map((commit) => <li key={commit.hash}>
+        <button type="button" className="host-git-entry" aria-label={`Inspect commit ${commit.hash}`}
+          aria-expanded={views.commit.status === 'ready' && views.commit.value.hash === commit.hash}
+          onClick={() => void useWorkspaceStore.getState().readNetworkCommit(web, commit.hash)}>
+          <GitCommitHorizontal size={15} aria-hidden="true" />
+          <span>{commit.subject}<small title={new Date(commit.authoredAt).toLocaleString()}>
+            {commit.hash.slice(0, 8)} · {commit.authorName} · {new Date(commit.authoredAt).toLocaleDateString()}
+          </small></span>
+        </button>
+        {views.commit.status === 'ready' && views.commit.value.hash === commit.hash && <section aria-label="Host commit details">
+          <code>{commit.hash}</code>
+          <p>{views.commit.value.filesChanged} {views.commit.value.filesChanged === 1 ? 'file' : 'files'} · +{views.commit.value.additions} −{views.commit.value.deletions}</p>
+          <ul>{views.commit.value.files.map((file) => <li key={file.path}>{file.status} {file.path}</li>)}</ul>
+          {views.commit.value.filesTruncated && <p>Commit file list is partial.</p>}
+        </section>}
+      </li>)}</ol>
+    </>}</RichRead>
+    {views.commit.status === 'loading' && <p role="status">Loading commit…</p>}
+    {views.commit.status === 'error' && <p role="alert">Couldn’t load the commit.</p>}
   </section>;
 }
 function RuntimeContextPanel() {
@@ -87,6 +144,7 @@ function RuntimeContextPanel() {
 export function Inspector(_props: InspectorProps = {}) {
   const { TabContent } = useSkinComponents();
   const web = getWebApiOptional();
+  const withoutPi = useRuntimeStore((state) => state.runtime.project?.trusted === false) && !web;
   const snapshot = useRuntimeStore((state) => state.snapshot);
   const selected = useRuntimeStore((state) => state.selected);
   const webPhase = useRuntimeStore((state) => state.phase);
@@ -100,6 +158,12 @@ export function Inspector(_props: InspectorProps = {}) {
     + (state.runtime.agentTeams ?? []).reduce((count, team) => count + team.activeTurns, 0));
   const activeChildren = web ? 0 : desktopActiveChildren; // Bounded rows are not lifecycle counts.
   const selectedTab = useUiStore((state) => state.inspectorTab);
+  // Each refreshed snapshot remounts the agent list. Carry only the focus
+  // target across that boundary, restricted to the newly confirmed scope.
+  const [savedTask, setSavedTask] = useState<{ scopeKey: string; focus: { id: string } | 'new' } | null>(null);
+  useEffect(() => {
+    if (savedTask && (selectedTab !== 'sessions' || currentNetworkScope()?.key !== savedTask.scopeKey)) setSavedTask(null);
+  }, [selectedTab, savedTask, snapshot]);
   const setActiveTab = useUiStore((state) => state.setInspectorTab);
   const openDestination = useUiStore((state) => state.openInspectorDestination);
   const availableDestinations = web ? webDestinations : destinations;
@@ -119,9 +183,18 @@ export function Inspector(_props: InspectorProps = {}) {
       <Tabs.List aria-label={`${activeDestination.label} views`} className="inspector-secondary-tabs" data-host-tabs={web ? true : undefined}>{activeDestination.tabs.map(({ value, label, shortLabel, icon: Icon }) => <AppTooltip content={label} side="bottom" sideOffset={6} wrapTrigger triggerClassName="inspector-secondary-tooltip" key={value}>
         <Tabs.Trigger value={value} className="inspector-secondary-trigger" aria-label={value === 'sessions' ? web ? 'Agents / Tasks' : `Subagent sessions${activeChildren > 0 ? `, ${activeChildren} active` : ''}` : label}>
           <TabContent label={label} shortLabel={shortLabel} active={activeTab === value} labelClassName="inspector-secondary-label" icon={<Icon size={13} strokeWidth={1.75} aria-hidden="true" />} /></Tabs.Trigger></AppTooltip>)}</Tabs.List>
-      <Tabs.Content value="changes" className="tab-content">{web ? <HostGitDetails /> : <ChangesPanel />}</Tabs.Content>
-      <Tabs.Content value="files" className="tab-content"><FilesPanel /></Tabs.Content>
-      <Tabs.Content value="sessions" className="tab-content"><DeferredPanel label="agent sessions" className="inspector-empty"><SubagentSessionsPanel key={web ? confirmed?.header.snapshotId : undefined} /></DeferredPanel></Tabs.Content>
+      <Tabs.Content value="changes" className="tab-content">{web ? <HostGitDetails /> : withoutPi
+        ? <div className="inspector-empty"><GitBranch size={21} /><strong>Git requires project trust</strong></div>
+        : <ChangesPanel />}</Tabs.Content>
+      <Tabs.Content value="files" className="tab-content">{withoutPi
+        ? <div className="inspector-empty"><Files size={21} /><strong>Files require project trust</strong></div>
+        : <FilesPanel />}</Tabs.Content>
+      <Tabs.Content value="sessions" className="tab-content">
+        <DeferredPanel label="agent sessions" className="inspector-empty">
+          <SubagentSessionsPanel key={web ? confirmed?.header.snapshotId : undefined}
+            restore={savedTask && savedTask.scopeKey === currentNetworkScope()?.key ? savedTask.focus : null} onSaved={setSavedTask} />
+        </DeferredPanel>
+      </Tabs.Content>
       <Tabs.Content value="monitor" className="tab-content">{web && !confirmed ? <p className="inspector-empty" role="status">Monitor is not current. Last confirmed {snapshot ? new Date(snapshot.header.capturedAt).toLocaleString() : 'unknown'}; host work may continue. Reconnect or refresh before review.</p>
         : web && !webScope ? <p className="inspector-empty">Monitor requires a confirmed selected session. Unknown does not mean no active work.</p>
           : <MonitorDashboardPanel key={web ? confirmed?.header.snapshotId : undefined} {...(webScope ? { webScope } : {})} />}</Tabs.Content>

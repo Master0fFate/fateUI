@@ -89,6 +89,25 @@ function makeMulti(getAgentWorkspacePolicy: () => { preferredMode: 'shared' | 'w
 }
 
 describe('MultiProjectPiRuntime multi-folder', () => {
+  it('only reuses a live folder while its trust choice matches', async () => {
+    const { multi, created } = makeMulti();
+    const folder = { path: '/proj-A', name: 'A', trusted: false };
+    const trusted = { ...folder, trusted: true };
+    try {
+      expect(await multi.openProject(folder)).toMatchObject({ status: 'disconnected', project: folder });
+      expect(created).not.toHaveBeenCalled();
+      expect(await multi.openProject(trusted)).toMatchObject({ status: 'ready', project: trusted });
+      expect(await multi.openProject(trusted)).toMatchObject({ status: 'ready', project: trusted });
+      expect(created).toHaveBeenCalledOnce();
+      expect(await multi.focusProject(folder)).toMatchObject({ status: 'disconnected', project: folder, sessionId: null });
+      expect(await multi.openProject(folder)).toMatchObject({ status: 'disconnected', project: folder });
+      expect(await multi.focusProject(trusted)).toMatchObject({ status: 'disconnected', project: trusted });
+      expect(created).toHaveBeenCalledOnce();
+      expect(await multi.openProject(trusted)).toMatchObject({ status: 'ready', project: trusted });
+      expect(created).toHaveBeenCalledTimes(2);
+    } finally { await multi.dispose(); }
+  });
+
   it('threads the immutable host cap into boot, focused and background runtime owners', async () => {
     const { multi, sessionPermissions } = makeMulti(undefined, { maximumLevel: 'read-only' });
     try {

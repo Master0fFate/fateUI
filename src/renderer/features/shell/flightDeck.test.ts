@@ -30,6 +30,7 @@ describe('Flight Deck selectors', () => {
     expect(selectActivityPulse({ ...base, runtime: runtime(), teams: [{ ...backgroundTeam, nodes: [] }] }).label).toBe('Write lease active');
     expect(selectActivityPulse({ ...base, runtime: runtime(), tools: [{ ...rootTool, status: 'running' }] }).label).toBe('Editing src/old.ts');
     expect(selectActivityPulse({ ...base, runtime: runtime(), changedFiles: 2 })).toMatchObject({ label: 'Ready', evidence: ['2 changed'] });
+    expect(selectActivityPulse({ ...base, runtime: runtime(), truncatedChanges: true })).toMatchObject({ evidence: ['2+ changed'] });
     expect(selectActivityPulse({ ...base, runtime: runtime(), changedFiles: 0 }).label).toBe('Ready');
   });
 

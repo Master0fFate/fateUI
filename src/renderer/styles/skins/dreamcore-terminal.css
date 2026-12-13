@@ -106,7 +106,7 @@
 .terminal-prompt-heading small { font: inherit; }
 .terminal-prompt-prefix { position: absolute; top: 3px; left: 0; color: var(--theme-accent); font: 13px/1.65 var(--font-code); }
 :root[data-skin="dreamcore"] .composer-input-shell:has(.terminal-prompt-prefix) textarea { padding-inline-start: 20px; }
-:root[data-skin="dreamcore"] .composer-entry-row { gap: 4px; white-space: nowrap; }
+:root[data-skin="dreamcore"] .composer-entry-row { column-gap: 4px; white-space: nowrap; }
 :root[data-skin="dreamcore"] .composer-entry-row :is(button.composer-tools-toggle, button.voice-button, .send-button) {
   width: auto; min-width: 28px; height: 28px; flex: none; padding: 0 3px; border: 0; border-radius: 0;
   background: transparent; font: 11px/1.4 var(--font-code); box-shadow: none; transform: none;

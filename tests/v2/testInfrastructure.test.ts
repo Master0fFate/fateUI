@@ -137,6 +137,16 @@ describe('isolated v2 test infrastructure', () => {
     });
   });
 
+  test.each(['run-browser-smoke.mjs', 'run-web-tests.mjs'])('%s reports an invalid explicit browser before starting a runner', (script) => {
+    const result = spawnSync(process.execPath, [path.resolve('scripts', script)], {
+      env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: path.join(privateTestRoot(), 'missing-browser-cache'), FATE_WEB_CHROMIUM_EXECUTABLE: 'chromium' },
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr.trim()).toBe('FATE_WEB_CHROMIUM_EXECUTABLE must be a nonempty absolute executable path.');
+    expect(result.stdout).toBe('');
+  });
+
   test('web browser selection preserves newest installed cache discovery when no override is supplied', async () => {
     await withBrowserSelectionFixture(async (fixture) => {
       expect(selectWebBrowser({ PLAYWRIGHT_BROWSERS_PATH: fixture.cache }))

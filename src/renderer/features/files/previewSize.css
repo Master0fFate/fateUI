@@ -1,0 +1,25 @@
+.preview-heading > span:first-child { flex: 1; min-width: 0; }
+.preview-heading button.preview-size { min-width: 24px; min-height: 24px; background: transparent; color: var(--theme-muted); }
+.preview-heading button.preview-size:hover { color: var(--theme-accent); }
+.preview-heading .preview-size:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: -2px; }
+
+/* Use the current grid and drawer. Resizing does not write desktop pane preferences. */
+.app-shell[data-expanded-preview] > :is(.sidebar, .workspace, .resize-handle),
+.pane-drawer[data-expanded-preview] > .pane-close,
+[data-expanded-preview] .inspector :is(.inspector-primary-nav, .inspector-secondary-tabs),
+[data-expanded-preview] .changes-panel > :not(.working-tree-preview, .workspace-error),
+[data-expanded-preview] .working-tree-preview > .horizontal-resize-handle,
+[data-expanded-preview] .files-panel > :not(.file-preview, .workspace-error),
+[data-expanded-preview] .host-git > :not(.host-git-preview) { display: none; }
+.app-shell[data-expanded-preview] > .inspector { grid-column: 1 / -1; grid-row: 1; border: 0; }
+.pane-drawer[data-expanded-preview] { width: 100vw; }
+[data-expanded-preview] .file-preview { min-height: 0; }
+[data-expanded-preview] .host-git-preview { display: flex; flex-direction: column; min-height: 100%; }
+[data-expanded-preview] .host-diff-viewer { flex: 1; min-height: 150px; }
+[data-expanded-preview] .preview-heading { min-height: 35px; }
+:root[data-platform="darwin"] .app-shell:not(.app-shell--web)[data-expanded-preview] .inspector { padding-top: 36px; }
+
+:root[data-skin-id="default"] .file-row.selected { background: transparent; font-weight: 600; }
+:root[data-skin-id="default"] .file-row.selected svg { color: var(--theme-text); }
+:root[data-skin-id="default"] .file-row:focus-visible { outline: 1px solid var(--theme-accent); outline-offset: -2px; }
+:root[data-skin-id="default"] .files-panel .preview-heading { gap: 4px; }

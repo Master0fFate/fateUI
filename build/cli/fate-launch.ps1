@@ -62,6 +62,15 @@ try {
   foreach ($value in $LaunchArgs) {
     if ($value -cmatch '(fo1|fc1|fb1|fs1|ft1|fx1)_' -or $value -match '[\x00\r\n]' -or $value.Length -gt 32768) { throw 'Invalid command-line value. Do not pass credentials.' }
   }
+  if ($LaunchArgs.Count -eq 1 -and $LaunchArgs[0] -cin @('--help', '-h')) {
+    'fate [--new-instance] [--project PATH | PATH]'
+    'fate [--new-instance] -- PATH'
+    'fate connect PROFILE'
+    ''
+    'With no path, Fate UI opens the current directory.'
+    'Server commands require a separate install. See fate-server --help.'
+    exit 0
+  }
   $modes = @('init','serve','web','--web','provider','auth-code','access-key','doctor','tls')
   if ($LaunchArgs.Count -gt 0 -and $modes -ccontains $LaunchArgs[0]) {
     # Get-Command returns EVERY application match on PATH (several Node installs,
@@ -84,6 +93,11 @@ try {
   }
   $desktop = Join-Path $PSScriptRoot '../../fate-ui.exe'
   if ($LaunchArgs.Count -gt 0 -and $LaunchArgs[0] -ceq 'connect') {
+    if ($LaunchArgs.Count -eq 2 -and $LaunchArgs[1] -cin @('--help', '-h')) {
+      'fate connect PROFILE'
+      'Use a saved profile ID from Settings > Hosts.'
+      exit 0
+    }
     if ($LaunchArgs.Count -ne 2 -or $LaunchArgs[1] -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' -or $LaunchArgs[1] -cmatch '(fo1|fc1|fb1|fs1|ft1|fx1)_') { throw 'Use fate connect PROFILE.' }
     Run-Program $desktop @('--connection-profile=' + $LaunchArgs[1]) $false
     exit 0
@@ -100,7 +114,7 @@ try {
         $i++; if ($i -ge $LaunchArgs.Count) { throw 'Missing project path.' }; $value = $LaunchArgs[$i]
         if ($value.StartsWith('-')) { throw 'Missing project path.' }
       } elseif ($value.StartsWith('--project=')) { $value = $value.Substring(10); if ($value.StartsWith('-')) { throw 'Missing project path.' } }
-      elseif ($value.StartsWith('-')) { throw 'Unknown option.' }
+      elseif ($value.StartsWith('-')) { throw 'Unknown option. Run fate --help.' }
     }
     if (!$value -or $null -ne $project) { throw 'Use one project path.' }
     $project = $value

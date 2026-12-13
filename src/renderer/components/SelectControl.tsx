@@ -1,6 +1,6 @@
 import * as Select from '@radix-ui/react-select';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSkinComponents } from '../skins/SkinProvider';
 
 export interface SelectOption {
@@ -52,9 +52,30 @@ export function SelectControl({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const listEngagedRef = useRef(false);
   const normalizedQuery = query.trim().toLowerCase();
+
+  // The list can already be visible while the parent dialog still owns
+  // Radix's document listener. Keep Escape with this open picker.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || !(event.target instanceof Node)) return;
+      if (!contentRef.current?.contains(event.target) && !triggerRef.current?.contains(event.target) && event.target !== document.body) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.isComposing) return;
+      if (searchable && query) {
+        listEngagedRef.current = false;
+        setQuery('');
+      } else setOpen(false);
+    };
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [open, query, searchable]);
 
   const filteredMatches = useMemo(() => {
     if (!searchable || !normalizedQuery) return options;
@@ -142,12 +163,13 @@ export function SelectControl({
       disabled={disabled}
       onValueChange={onValueChange}
     >
-      <Select.Trigger className={`custom-select-trigger${compact ? ' custom-select-trigger--compact' : ''} ${className}`.trim()} aria-label={label} autoFocus={autoFocus}>
-        <Select.Value placeholder={placeholder} />
+      <Select.Trigger ref={triggerRef} className={`custom-select-trigger${compact ? ' custom-select-trigger--compact' : ''} ${className}`.trim()} aria-label={label} autoFocus={autoFocus}>
+        <Select.Value placeholder={placeholder ?? options.find((option) => option.value === '')?.label} />
         <Select.Icon className="custom-select-chevron"><Symbol text="v"><ChevronDown size={compact ? 11 : 13} /></Symbol></Select.Icon>
       </Select.Trigger>
       <Select.Portal>
         <Select.Content
+          ref={contentRef}
           className={`custom-select-content${compact ? ' custom-select-content--compact' : ''} ${contentClassName}`.trim()}
           position="popper"
           side={side}

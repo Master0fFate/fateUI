@@ -4,7 +4,7 @@ Fate UI includes an opt-in MCP client built on the official Model Context Protoc
 
 1. Open **Settings → MCP**.
 2. Add a local command (executable plus JSON array of arguments) or an HTTPS endpoint. A local `http://localhost` endpoint is also allowed.
-3. Enable the server and save. Select **Test saved server** to start it once and check its tool catalog. This explicit user action works even if the current agent session is Read-only. Reopen the project to load the changed list into new session runtimes.
+3. Enable the server and choose **Save MCP servers**. Select **Test saved server** to start it once and check its tool catalog. This explicit user action works even if the current agent session is Read-only. Reopen the project to load the changed list into new session runtimes.
 4. In a **Full access** session, ask the agent to list the server's tools. It uses `fate_mcp` to list, then call a named tool. A Full access child can use the same bridge if its caller and tool allowlists permit it. Read-only and Edit files agents cannot connect, even to list tools.
 
 Config is stored globally in `~/.pi/fateGUI/mcp-servers.json` (or `$FATE_GUI_DATA_DIR/mcp-servers.json`). It is separate from Pi CLI's MCP bridge configuration. No server is enabled by default. If a local server needs Node, Python, or another runtime, install that runtime separately; Fate UI does not download or update third-party server programs. Pin package versions in `npx` arguments where possible.

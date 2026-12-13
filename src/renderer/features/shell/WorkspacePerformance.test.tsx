@@ -61,8 +61,9 @@ describe('Workspace runtime subscriptions', () => {
     act(() => useRuntimeStore.setState((current) => ({
       runtime: { ...current.runtime, project: { path: '/project-a', name: 'Project B', trusted: false } },
     })));
-    expect(screen.getByRole('button', { name: 'Open browser' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Open terminal' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Open browser' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open terminal' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Review project trust' })).toBeEnabled();
 
     act(() => useRuntimeStore.setState((current) => ({
       runtime: {

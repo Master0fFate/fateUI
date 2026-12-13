@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import path from 'node:path';
 import { homedir, tmpdir } from 'node:os';
-import { resolveDevelopmentProfile } from './dev-profile.mjs';
+import { developmentDesktopEnvironment, resolveDevelopmentProfile } from './dev-profile.mjs';
 
 describe('resolveDevelopmentProfile', () => {
   it('uses a deterministic isolated Electron profile for each checkout', () => {
@@ -14,6 +14,11 @@ describe('resolveDevelopmentProfile', () => {
     expect(first.electronUserData).toBe(path.join(first.profileRoot, 'electron'));
     expect(first.fateGuiData).toBe(path.join(homedir(), '.pi', 'fateGUI'));
     expect(second.fateGuiData).toBe(first.fateGuiData);
+    for (const profile of [first, second]) {
+      const env = developmentDesktopEnvironment(profile, {});
+      expect(env.FATE_GUI_DATA_DIR).toBe(profile.fateGuiData);
+      expect(env.FATE_LOCK_DIR).toBeUndefined(); // use the desktop's default lock root
+    }
   });
 
   it('honors explicit development and Fate data overrides', () => {
@@ -25,5 +30,9 @@ describe('resolveDevelopmentProfile', () => {
     expect(profile.profileRoot).toBe(path.resolve(tmpdir(), 'custom-fate-profile'));
     expect(profile.electronUserData).toBe(path.resolve(tmpdir(), 'custom-fate-profile', 'electron'));
     expect(profile.fateGuiData).toBe(path.resolve(tmpdir(), 'custom-fate-data'));
+    const overrides = { FATE_LOCK_DIR: path.join(tmpdir(), 'locks'), VITE_DEV_SERVER_URL: 'http://127.0.0.1:6001' };
+    expect(developmentDesktopEnvironment(profile, overrides)).toEqual({
+      ...overrides, FATE_GUI_DATA_DIR: profile.fateGuiData,
+    });
   });
 });

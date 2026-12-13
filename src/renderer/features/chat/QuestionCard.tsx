@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, SendHorizontal } from 'lucide-react';
 import type { PendingQuestionnaire, QuestionnaireAnswerInput, QuestionnaireBackInput } from '../../../shared/contracts/ipc';
 
 export interface QuestionCardProps {
@@ -25,7 +25,8 @@ function CurrentQuestion({ questionnaire, onAnswer, onBack }: QuestionCardProps)
   const [busy, setBusy] = useState(false);
   const { given } = questionnaire;
   const [draft, setDraft] = useState(given?.source === 'custom' ? given.answer : '');
-  const selected = given?.source === 'option' ? given.answer : null;
+  const custom = draft.trim();
+  const selected = given?.source === 'option' && !custom ? given.answer : null;
   const [error, setError] = useState(false);
 
   useLayoutEffect(() => {
@@ -62,10 +63,10 @@ function CurrentQuestion({ questionnaire, onAnswer, onBack }: QuestionCardProps)
 
   const isFirst = questionnaire.index === 0;
   const isLast = questionnaire.index === questionnaire.total - 1;
-  const forward = draft.trim()
-    ? { text: draft.trim(), source: 'custom' as const }
+  const forward = custom
+    ? { text: custom, source: 'custom' as const }
     : selected ? { text: selected, source: 'option' as const } : null;
-  const canGoForward = !isLast && forward !== null;
+  const forwardLabel = isLast ? 'Submit answer' : 'Next question';
 
   function answer(value: string, source: 'option' | 'custom') {
     const text = source === 'custom' ? value.trim() : value;
@@ -79,7 +80,7 @@ function CurrentQuestion({ questionnaire, onAnswer, onBack }: QuestionCardProps)
   }
 
   function goForward() {
-    if (canGoForward) answer(forward.text, forward.source);
+    if (forward) answer(forward.text, forward.source);
   }
 
   async function send(request: () => Promise<unknown>) {
@@ -108,13 +109,14 @@ function CurrentQuestion({ questionnaire, onAnswer, onBack }: QuestionCardProps)
             <button className="question-card-nav-button" type="button" aria-label="Previous question" title="Previous question" disabled={busy || isFirst} onClick={goBack}>
               <ChevronLeft size={14} aria-hidden="true" />
             </button>
-            <button className="question-card-nav-button" type="button" aria-label="Next question" title={canGoForward ? 'Next question' : isLast ? 'Last question' : 'Answer to continue'} disabled={busy || !canGoForward} onClick={goForward}>
-              <ChevronRight size={14} aria-hidden="true" />
+            <button className="question-card-nav-button" type="button" aria-label={forwardLabel} title={forwardLabel} disabled={busy || !forward} onClick={goForward}>
+              {isLast ? <SendHorizontal size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
             </button>
           </>}
-          <button className="question-card-nav-button question-card-toggle" type="button" aria-expanded={!collapsed} aria-controls={bodyId} aria-label={collapsed ? 'Expand question' : 'Collapse question'} onClick={() => setCollapsed(!collapsed)}>
+          <button className="question-card-nav-button question-card-toggle" type="button" aria-expanded={!collapsed} aria-controls={bodyId}
+            aria-label={collapsed ? 'Expand question' : 'Collapse question'} title={collapsed ? 'Expand question' : 'Collapse question'} onClick={() => setCollapsed(!collapsed)}>
             {collapsed ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-            {collapsed ? 'Expand' : 'Collapse'}
+            <span>{collapsed ? 'Expand' : 'Collapse'}</span>
           </button>
         </div>
       </div>
@@ -125,6 +127,7 @@ function CurrentQuestion({ questionnaire, onAnswer, onBack }: QuestionCardProps)
           {questionnaire.options.map((option, index) => (
             <button className="question-card-option" type="button" key={index} aria-pressed={option.label === selected} disabled={busy} onClick={() => answer(option.label, 'option')}>
               <span>{option.label}</span>
+              {option.label === selected && <Check className="question-card-check" size={14} aria-hidden="true" />}
               {option.description && <small>{option.description}</small>}
             </button>
           ))}

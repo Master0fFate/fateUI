@@ -1,3 +1,5 @@
+import { GitPullRequest, LoaderCircle, X } from 'lucide-react';
+import { AppTooltip, restoreTriggerFocus } from '../../components/AppTooltip';
 import { useRef, useState } from 'react';
 import { getDesktopApiOptional, getWebApiOptional } from '../../platform/api';
 import { isReviewHead } from './diffNoteModel';
@@ -42,9 +44,10 @@ function checkSummary(status: Extract<Status, { kind: 'available' }>) {
 export function PullRequestStatus({ project, head, branch, busy }: { project: string; head: string | null; branch: string; busy: boolean }) {
   const [lookup, setLookup] = useState<Lookup | null>(() => recentResults.get(project) ?? null);
   const inFlight = useRef(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const requestStatus = async () => {
     const read = getLocalPullRequestReader();
-    if (!read || !isReviewHead(head) || busy || inFlight.current) return;
+    if (!read || !isReviewHead(head) || !branch || busy || inFlight.current) return;
     inFlight.current = true;
     setLookup({ head, branch, phase: 'loading' });
     try {
@@ -72,16 +75,22 @@ export function PullRequestStatus({ project, head, branch, busy }: { project: st
     : '';
   const checkedAt = result?.kind === 'available' ? new Date(result.checkedAt) : null;
   const blocked = !head || !branch || busy || lookup?.phase === 'loading';
-  return (
-    <div className="diff-pr-status" role="group" aria-label="GitHub pull request status">
+  return <>
+    <AppTooltip content={head ? 'Check pull request status' : 'A committed HEAD is required'}>
+      <button ref={trigger} className="git-remote-button git-pr-check" type="button" aria-disabled={blocked} aria-busy={loading}
+        aria-label="Check pull request status" onClick={() => void requestStatus()}>
+        {loading ? <LoaderCircle size={14} className="tool-spinner" aria-hidden="true" /> : <GitPullRequest size={14} aria-hidden="true" />}
+      </button>
+    </AppTooltip>
+    {lookup && <div className="diff-pr-status" role="group" aria-label="GitHub pull request status">
       <div className="diff-pr-status-copy" role="status" data-stale={stale || undefined} data-result={result?.kind === 'available' || undefined}>
-        <span className="diff-pr-status-primary" title={result?.kind === 'available' ? result.title : undefined}>
-          <strong>{result?.kind === 'available' ? `PR #${result.number}` : 'PR status'}</strong>
-          {result?.kind === 'available' && <span className="diff-pr-title">{result.title}</span>}
-        </span>
-        <span title={checkedAt ? `Checked ${checkedAt.toLocaleString()}` : undefined}>{statusText || ` · ${summary}`}{checkedAt && <> · <time dateTime={checkedAt.toISOString()}>{checkedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time></>}</span>
+        {result?.kind === 'available' && <span className="diff-pr-status-primary" title={result.title}>
+          <strong>PR #{result.number}</strong><span className="diff-pr-title">{result.title}</span>
+        </span>}
+        <span title={checkedAt ? `Checked ${checkedAt.toLocaleString()}` : undefined}>{statusText || summary}{checkedAt && <> · <time dateTime={checkedAt.toISOString()}>{checkedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time></>}</span>
       </div>
-      <button className="diff-review-button" type="button" aria-disabled={blocked} aria-label="Check pull request status" title={head ? `Check GitHub for ${head}` : 'A committed HEAD is required'} onClick={() => void requestStatus()}>Check PR</button>
-    </div>
-  );
+      {!loading && <AppTooltip content="Dismiss pull request status"><button type="button" className="git-remote-button" aria-label="Dismiss pull request status"
+        onClick={() => { recentResults.delete(project); setLookup(null); restoreTriggerFocus(trigger.current); }}><X size={14} aria-hidden="true" /></button></AppTooltip>}
+    </div>}
+  </>;
 }

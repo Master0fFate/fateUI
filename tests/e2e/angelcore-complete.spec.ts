@@ -186,7 +186,7 @@ test('Angelcore styles populated surfaces and never wraps the composer toolbar w
 
     const dialog = await settings(page);
     await expect(dialog.getByRole('combobox', { name: 'Interface font' })).toContainText('JetBrains Mono');
-    await dialog.getByRole('tab', { name: /Compaction/ }).click();
+    await dialog.getByRole('tab', { name: /^General$/ }).click();
     await dialog.getByRole('checkbox', { name: /^Compact mode/ }).check();
     await dialog.getByRole('button', { name: 'Save changes' }).click();
     await dialog.getByRole('button', { name: 'Close settings' }).click();

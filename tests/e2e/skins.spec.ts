@@ -164,14 +164,17 @@ test('Skins previews independently, preserves live work, and restores after rest
       canvas: document.documentElement.style.getPropertyValue('--theme-canvas'),
     }))).toEqual({ skin: 'dreamcore', theme: 'monochrome', canvas: '#050505' });
 
-    await settings.getByRole('tab', { name: /Compaction/u }).click();
+    await settings.getByRole('tab', { name: /^General$/u }).click();
     await settings.getByRole('checkbox', { name: /^Compact mode/u }).click();
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.compactMode)).toBe('true');
     await settings.getByRole('tab', { name: /Skins/u }).click();
     await skin.click();
     await page.getByRole('option', { name: /^Default/u }).click();
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.skin)).toBe('default');
-    expect(await page.locator('.composer-surface').evaluate((element) => getComputedStyle(element).borderRadius)).not.toBe('0px');
+    await expect.poll(() => page.locator('.composer-surface').evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [style.borderRadius, style.borderWidth, style.borderStyle, style.backgroundColor];
+    })).toEqual(['18px', '1px', 'solid', 'rgba(0, 0, 0, 0)']);
     await expect(page.locator('.terminal-prompt-heading')).toHaveCount(0);
     await expect(page.locator('.workspace-terminal-toggle svg')).toHaveCount(1);
 
@@ -210,14 +213,14 @@ test('Skins previews independently, preserves live work, and restores after rest
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1280);
 
     await settings.getByRole('tab', { name: /General/u }).click();
-    const performanceMode = settings.getByRole('checkbox', { name: /Performance mode/u });
+    const performanceMode = settings.getByRole('radio', { name: 'Reduced' });
     await performanceMode.check();
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.reduceMotion)).toBe('true');
     await expect.poll(() => page.locator('.app-shell').evaluate((element) => ({
       transitionProperty: getComputedStyle(element).transitionProperty,
       transitionDuration: getComputedStyle(element).transitionDuration,
     }))).toEqual({ transitionProperty: 'none', transitionDuration: '0s' });
-    await performanceMode.uncheck();
+    await settings.getByRole('radio', { name: 'Full' }).check();
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.reduceMotion)).toBe('false');
     await settings.getByRole('tab', { name: /Skins/u }).click();
 
@@ -239,7 +242,7 @@ test('Skins previews independently, preserves live work, and restores after rest
     await page.screenshot({ path: await evidenceOutputPath('dreamcore-skin-workspace-compact.png'), animations: 'disabled' });
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await settings.getByRole('tab', { name: /Compaction/u }).click();
+    await settings.getByRole('tab', { name: /^General$/u }).click();
     await settings.getByRole('checkbox', { name: /^Compact mode/u }).uncheck();
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.compactMode)).toBe('false');
     await settings.getByRole('tab', { name: /Skins/u }).click();

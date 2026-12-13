@@ -8,8 +8,9 @@ export type CliCommand =
 const modes = new Set(['init', 'serve', 'web', 'connect', 'provider', 'auth-code', 'access-key', 'doctor', 'migrate', 'workflow-review', 'tls']);
 const profilePattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/u;
 export class CliUsageError extends Error {
-  constructor(scope: 'arguments' | 'desktop' = 'arguments') {
+  constructor(scope: 'arguments' | 'desktop' | 'unknown' = 'arguments') {
     super(scope === 'desktop' ? 'This mode requires the desktop launcher. Use fate-server help.'
+      : scope === 'unknown' ? 'Unknown fate-server command. Use fate-server help.'
       : 'Invalid CLI mode or argument. Use fate-server help.');
   }
 }
@@ -33,7 +34,8 @@ export function parseCliArgs(argv: readonly string[], entry: 'desktop' | 'server
   const first = argv[0];
   if (first === '--web') { mode = 'web'; index++; }
   else if (first && modes.has(first)) { mode = first as CliMode | 'connect'; index++; }
-  if (entry === 'server' && (mode === 'desktop' || mode === 'connect')) throw new CliUsageError('desktop');
+  if (entry === 'server' && mode === 'connect') throw new CliUsageError('desktop');
+  if (entry === 'server' && mode === 'desktop') throw new CliUsageError('unknown');
   let verb: string | null = null;
   if (mode === 'provider' || mode === 'access-key') {
     verb = argv[index++] ?? null;

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { LocalNoteDraft } from '../features/diffs/diffNoteModel';
 import type { Capability, WireResultOf } from '../../shared/protocol/methods';
 import { currentNetworkScope, useRuntimeStore, type NetworkWorkspaceApi, type ReadView, type RegisteredWorkspace } from './runtimeStore';
 interface HostGitViews {
@@ -123,8 +124,10 @@ interface WorkspaceStore {
   gitOperation: GitOperation | null;
   worktrees: GitWorktree[];
   worktreesLoading: boolean;
+  worktreesFailed: boolean;
   branches: GitBranchRef[];
   branchesLoading: boolean;
+  branchesFailed: boolean;
   history: GitHistory | null;
   historyLoading: boolean;
   commitDetails: Record<string, GitCommitDetails>;
@@ -133,6 +136,9 @@ interface WorkspaceStore {
   selectedChange: string | null;
   reviewedPaths: Set<string>;
   reviewPathRequest: { projectPath: string; path: string; nonce: number } | null;
+  /** Unsaved notes stay in this local project only. Never included in the prompt or stored on disk. */
+  reviewDrafts: ReadonlyMap<string, LocalNoteDraft>;
+  setReviewDraft: (project: string, path: string, draft: LocalNoteDraft | null, previous: LocalNoteDraft | undefined) => void;
   reviewNotice: string | null;
   diff: GitDiff | null;
   hunks: GitHunksResult | null;
@@ -158,7 +164,7 @@ interface WorkspaceStore {
   loadCombinedDiff: () => Promise<void>;
   runGitOperation: (operation: GitOperation) => Promise<GitOperationResult>;
   revertPath: (path: string) => Promise<void>;
-  revertHunk: (path: string, index: number, header: string) => Promise<void>;
+  revertHunk: (path: string, index: number, header: string, expectedText: string, staged: boolean) => Promise<void>;
   selectChange: (path: string, retainPreview?: boolean) => Promise<void>;
   toggleReviewed: (path: string) => void;
   requestReviewPath: (projectPath: string, path: string, nonce: number) => void;
@@ -198,9 +204,9 @@ function derivedGitReset(git: GitStatus): Partial<WorkspaceStore> {
   return {
     git,
     worktrees: [],
-    worktreesLoading: false,
+    worktreesLoading: false, worktreesFailed: false,
     branches: [],
-    branchesLoading: false,
+    branchesLoading: false, branchesFailed: false,
     history: null,
     historyLoading: false,
     commitDetails: {},
@@ -212,9 +218,28 @@ function derivedGitReset(git: GitStatus): Partial<WorkspaceStore> {
     reviewNotice: null,
     diff: null,
     diffLoading: false,
+    hunks: null,
     combinedDiff: null,
     combinedDiffLoading: false,
   };
+}
+
+/** A revert only invalidates working-tree reads. Honor a newer selection, even if it is still loading. */
+async function finishRevert(path: string, git: GitStatus, notice: string | null) {
+  const { selectedChange, reviewedPaths, combinedDiff, combinedDiffLoading, selectChange, loadCombinedDiff } = useWorkspaceStore.getState();
+  gitStatusRequestSequence += 1;
+  combinedDiffRequestSequence += 1;
+  fileDiffRequestSequence += 1;
+  const reviewed = new Set(reviewedPaths);
+  reviewed.delete(path);
+  const keep = selectedChange && git.changes.some((change) => change.path === selectedChange);
+  useWorkspaceStore.setState({
+    git, gitLoading: false, reviewedPaths: reviewed, hunks: null,
+    reviewNotice: selectedChange === path ? notice : null, combinedDiff: null, combinedDiffLoading: false,
+    ...(keep ? {} : { selectedChange: null, diff: null, diffLoading: false }),
+  });
+  if (keep) await selectChange(selectedChange, true);
+  else if (combinedDiff || combinedDiffLoading) await loadCombinedDiff();
 }
 
 function isCurrentGitGeneration(projectPath: string, generation: number): boolean {
@@ -275,6 +300,11 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     if (!captured || !api.isConnected || !api.supports('git.read') || get().hostGit.scopeKey !== captured.key) return;
     const request = ++hostCommitRequest;
     const generation = hostGitRequest;
+    const { commit } = get().hostGit;
+    if (commit.status === 'ready' && commit.value.hash === hash) {
+      set({ hostGit: { ...get().hostGit, commit: { status: 'unavailable' } } });
+      return;
+    }
     set({ hostGit: { ...get().hostGit, commit: { status: 'loading' } } });
     try {
       const value = await api.readGitCommitDetails(captured.scope, hash);
@@ -360,9 +390,9 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   gitLoading: false,
   gitOperation: null,
   worktrees: [],
-  worktreesLoading: false,
+  worktreesLoading: false, worktreesFailed: false,
   branches: [],
-  branchesLoading: false,
+  branchesLoading: false, branchesFailed: false,
   history: null,
   historyLoading: false,
   commitDetails: {},
@@ -389,9 +419,9 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       set({
         projectPath, directories: {}, expanded: new Set(), loadingDirectories: new Set(), treeTruncated: new Set(),
         query: '', searchResults: [], searchTruncated: false, searching: false, selectedFile: null, preview: null,
-        previewLoading: false, git: null, gitLoading: false, gitOperation: null, worktrees: [], worktreesLoading: false, branches: [], branchesLoading: false,
+        previewLoading: false, git: null, gitLoading: false, gitOperation: null, worktrees: [], worktreesLoading: false, worktreesFailed: false, branches: [], branchesLoading: false, branchesFailed: false,
         history: null, historyLoading: false, commitDetails: {}, commitDetailsLoading: new Set(), selectedCommit: null,
-        selectedChange: null, reviewedPaths: new Set(), reviewPathRequest: null, reviewNotice: null,
+        selectedChange: null, reviewedPaths: new Set(), reviewDrafts: new Map(), reviewPathRequest: null, reviewNotice: null,
         diff: null, diffLoading: false, combinedDiff: null, combinedDiffLoading: false, error: null,
       });
     }
@@ -543,9 +573,9 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     set({
       gitLoading: true,
       worktrees: [],
-      worktreesLoading: false,
+      worktreesLoading: false, worktreesFailed: false,
       branches: [],
-      branchesLoading: false,
+      branchesLoading: false, branchesFailed: false,
       history: null,
       historyLoading: false,
       commitDetails: {},
@@ -615,12 +645,12 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     if (!expectedProject || get().worktreesLoading) return;
     const generation = gitGeneration;
     const requestSequence = ++worktreesRequestSequence;
-    set({ worktreesLoading: true, error: null });
+    set({ worktreesLoading: true, worktreesFailed: false });
     try {
       const worktrees = await getFateApi().listGitWorktrees();
       if (isCurrentGitGeneration(expectedProject, generation) && requestSequence === worktreesRequestSequence) set({ worktrees, worktreesLoading: false });
-    } catch (error) {
-      if (isCurrentGitGeneration(expectedProject, generation) && requestSequence === worktreesRequestSequence) set({ worktreesLoading: false, error: messageOf(error) });
+    } catch {
+      if (isCurrentGitGeneration(expectedProject, generation) && requestSequence === worktreesRequestSequence) set({ worktrees: [], worktreesLoading: false, worktreesFailed: true });
     }
   },
 
@@ -630,12 +660,12 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     if (!expectedProject || !desktop?.listGitBranches || get().branchesLoading) return;
     const generation = gitGeneration;
     const requestSequence = ++branchesRequestSequence;
-    set({ branchesLoading: true, error: null });
+    set({ branchesLoading: true, branchesFailed: false });
     try {
       const branches = await desktop.listGitBranches();
       if (isCurrentGitGeneration(expectedProject, generation) && requestSequence === branchesRequestSequence) set({ branches, branchesLoading: false });
-    } catch (error) {
-      if (isCurrentGitGeneration(expectedProject, generation) && requestSequence === branchesRequestSequence) set({ branchesLoading: false, error: messageOf(error) });
+    } catch {
+      if (isCurrentGitGeneration(expectedProject, generation) && requestSequence === branchesRequestSequence) set({ branches: [], branchesLoading: false, branchesFailed: true });
     }
   },
 
@@ -702,7 +732,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     const generation = gitGeneration;
     const requestSequence = ++combinedDiffRequestSequence;
     fileDiffRequestSequence += 1;
-    set({ selectedChange: null, diff: null, diffLoading: false, combinedDiff: null, combinedDiffLoading: true, error: null });
+    set({ selectedChange: null, diff: null, hunks: null, diffLoading: false, combinedDiff: null, combinedDiffLoading: true, error: null });
     try {
       const combinedDiff = await getFateApi().getGitCombinedDiff();
       if (isCurrentGitGeneration(expectedProject, generation) && requestSequence === combinedDiffRequestSequence) set({ combinedDiff, combinedDiffLoading: false });
@@ -735,40 +765,42 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     if (!getFateApiOptional() || typeof getFateApi().revertGitPath !== 'function') {
       throw new Error('Path revert is unavailable.');
     }
+    const { diff, diffLoading, git } = get();
+    if (diffLoading || diff?.path !== path || !diff.reviewId) throw new Error('Review the current file before reverting it.');
+    const change = diff.reviewChange ?? git?.changes.find((entry) => entry.path === path);
+    const renameFrom = change?.indexStatus === 'R' ? change.oldPath : undefined;
     const generation = gitGeneration;
     set({ error: null });
-    const result = await getFateApi().revertGitPath(path);
+    const result = await getFateApi().revertGitPath({ path, reviewId: diff.reviewId, renameFrom });
     if (!isCurrentGitGeneration(expectedProject, generation)) return;
-    gitGeneration += 1;
-    const reviewedPaths = new Set(get().reviewedPaths);
-    reviewedPaths.delete(path);
-    const stillSelected = result.status.changes.some((change) => change.path === get().selectedChange);
-    set({
-      git: result.status,
-      reviewedPaths,
-      selectedChange: stillSelected ? get().selectedChange : null,
-      diff: stillSelected ? get().diff : null,
-      reviewNotice: `${path} restored to HEAD or removed if it was untracked.`,
-    });
+    const stillChanged = result.status.changes.some((entry) => entry.path === path || (renameFrom && entry.path === renameFrom));
+    await finishRevert(path, result.status, null);
+    if (stillChanged || !result.status.repository) throw new Error('The path still has changes. Review the current diff.');
   },
 
-  revertHunk: async (path, index, header) => {
+  revertHunk: async (path, index, header, expectedText, staged) => {
     const expectedProject = get().projectPath;
     if (!expectedProject) throw new Error('Open a project before rejecting a hunk.');
     const desktop = getDesktopApiOptional();
     if (!desktop?.revertGitHunk) throw new Error('Hunk revert is unavailable.');
     const generation = gitGeneration;
     set({ error: null });
-    const result = await desktop.revertGitHunk({ path, index, header });
+    const { diff, diffLoading } = get();
+    if (diffLoading || diff?.path !== path || !diff.reviewId) throw new Error('Review the current file before reverting it.');
+    const result = await desktop.revertGitHunk({ path, index, header, expectedText, staged, reviewId: diff.reviewId });
     if (!isCurrentGitGeneration(expectedProject, generation)) return;
-    gitGeneration += 1;
-    const reviewedPaths = new Set(get().reviewedPaths);
-    reviewedPaths.delete(path);
-    const stillChanged = result.status.changes.some((change) => change.path === path);
-    set({ git: result.status, reviewedPaths, reviewNotice: `Hunk ${index + 1} of ${path} reverted.`, ...(stillChanged ? {} : { selectedChange: null, diff: null, hunks: null }) });
-    if (stillChanged) await get().selectChange(path);
+    await finishRevert(path, result.status, `Hunk ${index + 1} of ${path} reverted.`);
   },
 
+  reviewDrafts: new Map(),
+  setReviewDraft: (project, path, draft, previous) => {
+    const state = get();
+    if (state.projectPath !== project || state.reviewDrafts.get(path) !== previous) return;
+    const reviewDrafts = new Map(state.reviewDrafts);
+    if (draft) reviewDrafts.set(path, draft);
+    else reviewDrafts.delete(path);
+    set({ reviewDrafts });
+  },
   toggleReviewed: (path) => {
     if (!get().git?.changes.some((change) => change.path === path)) return;
     const reviewedPaths = new Set(get().reviewedPaths);

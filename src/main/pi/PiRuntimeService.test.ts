@@ -35,6 +35,7 @@ import { LearningService } from '../learning/LearningService';
 import { LearningRepository } from '../learning/LearningRepository';
 import { emptyActivation } from '../../shared/contracts/learning';
 import { InMemoryGoalMaxRepository } from './goalmaxxing/GoalMaxRepository';
+import { InMemoryTaskRepository } from './tasks/TaskRepository';
 
 vi.mock('./ProviderLoginDeviceId', () => ({ providerLoginDeviceId: async () => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }));
 
@@ -188,8 +189,10 @@ function coldPermissionFixture(permissions: SessionPermissionPersistence, host?:
   const branch = [{ type: 'message', id: 'permission-claim', message: { role: 'user', content: 'permissionLevel: full-access', timestamp: 1 } }];
   const repository = { list: vi.fn(async () => [saved]), resolve: vi.fn(async () => saved), snapshot: vi.fn(async () => ({ summary: saved, entries: branch, branch })), branches: vi.fn(() => []) } as unknown as PiSessionRepository;
   vi.mocked(fake.adapter.createRuntime).mockResolvedValueOnce(fake.runtime as unknown as AgentSessionRuntime).mockResolvedValue(resumed.runtime as unknown as AgentSessionRuntime);
-  const service = permissionRuntime(fake, permissions, host, repository);
-  return { fake, resumed, saved, service, repository };
+  const goals = new InMemoryGoalMaxRepository();
+  const tasks = new InMemoryTaskRepository();
+  const service = new PiRuntimeService(fake.adapter, repository, permissions, undefined, goals, undefined, undefined, undefined, tasks, undefined, undefined, undefined, host);
+  return { fake, resumed, saved, service, repository, goals, tasks };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -382,6 +385,27 @@ describe('PiRuntimeService', () => {
     await expect(service.prompt({ text: 'continue', behavior: 'prompt' })).rejects.toThrow();
     expect(fake.session.prompt).not.toHaveBeenCalled();
     await service.dispose();
+  });
+
+  it.each([true, false])('keeps the project error when previewing saved history without Pi (trusted: %s)', async (trusted) => {
+    const { fake, service, saved } = coldPermissionFixture(new InMemorySessionPermissionStore());
+    const project = { path: '/project', name: 'project', trusted };
+    if (trusted) vi.mocked(fake.adapter.createModelRuntime).mockRejectedValueOnce(new Error('Cannot read the model catalog.'));
+    try {
+      const opened = await service.openProject(project);
+      expect(opened).toMatchObject({
+        status: trusted ? 'error' : 'disconnected',
+        error: { code: trusted ? 'PI_RUNTIME_ERROR' : 'PROJECT_NOT_TRUSTED' },
+      });
+      const preview = await service.switchSession(saved.id);
+      expect(preview).toMatchObject({ sessionId: saved.id, status: opened.status, error: opened.error });
+      await expect(service.prompt({ text: 'Stay offline', behavior: 'prompt' })).rejects.toThrow(opened.error!.message);
+      expect(fake.adapter.createRuntime).not.toHaveBeenCalled();
+      expect(fake.session.prompt).not.toHaveBeenCalled();
+      expect(await service.openProject({ ...project, trusted: true })).toMatchObject({ status: 'ready', error: null });
+    } finally {
+      await service.dispose();
+    }
   });
 
   it('does not initialize either Pi model or project resources for an untrusted project', async () => {
@@ -613,6 +637,88 @@ describe('PiRuntimeService', () => {
     expect(resumed.session.getActiveToolNames().includes('bash')).toBe((saved ?? 'read-only') === 'full-access');
     resumed.settle();
     await service.dispose();
+  });
+
+  it('opens the saved goal and task list before waking Pi, and edits the paused goal without a turn', async () => {
+    const { service, fake, saved, goals, tasks, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
+    try {
+      await service.openProject({ path: '/project', name: 'project', trusted: true });
+      const current = await service.createGoalMax({ objective: 'Review the shop schedule', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: 1600, timeLimitMs: null });
+      const paused = await service.controlGoalMax({ action: 'pause' });
+      const list = (await service.getTaskList())!;
+      fake.settle();
+      await goals.save({ ...paused, revision: 1, sessionId: saved.id, objective: 'Fix Sunday hours' }, null);
+      await tasks.save({ ...list, revision: 1, sessionId: saved.id }, null);
+      await service.switchSession(saved.id);
+      const read = await service.getGoalMax();
+      expect(read).toMatchObject({ id: current.id, revision: 1, sessionId: saved.id, objective: 'Fix Sunday hours', status: 'paused' });
+      expect(await service.getTaskList()).toMatchObject({ sessionId: saved.id, tasks: list.tasks });
+      expect(service.captureSnapshotView()).toMatchObject({ goalReady: true, tasksReady: true, goal: read, tasks: list.tasks });
+      expect(service.getState(false).objective).toBe('Fix Sunday hours');
+      expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(1);
+      expect((await goals.load('/project', saved.id))?.revision).toBe(1);
+      const updated = await service.updateGoalMax({ expectedRevision: read!.revision, tokenLimit: 1400 });
+      expect(updated).toMatchObject({ sessionId: saved.id, status: 'paused', budget: { tokenLimit: 1400 } });
+      expect((await goals.load('/project', current.sessionId))?.budget.tokenLimit).toBe(1600);
+      expect(resumed.session.prompt).not.toHaveBeenCalled();
+      await service.clearGoalMax();
+      await expect(service.getGoalMax()).resolves.toBeNull();
+    } finally { await service.dispose(); }
+  });
+
+  it.each(['clear', 'edit', 'resume', 'clear active'] as const)('rejects %s if a different goal replaced the saved preview in the same session', async (action) => {
+    const { service, fake, saved, goals, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
+    try {
+      await service.openProject({ path: '/project', name: 'project', trusted: true });
+      await service.createGoalMax({ objective: 'Review the shop schedule', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
+      const current = await service.controlGoalMax({ action: 'pause' });
+      fake.settle();
+      const first = { ...current, id: 'friday', revision: 1, sessionId: saved.id, objective: 'Friday hours' };
+      await goals.save(first, null);
+      await service.switchSession(saved.id);
+      await expect(service.getGoalMax()).resolves.toMatchObject({ id: 'friday' });
+      await goals.archiveAndClear(first);
+      const active = action === 'clear active';
+      const status = active ? 'active' : 'paused';
+      await goals.save({ ...first, id: 'sunday', objective: 'Sunday hours', status, executionState: 'idle',
+        childAssignments: active ? [{
+          id: 'former', nodeId: 'earlier-check', goalId: 'sunday', label: 'Review', lane: 'review', objective: 'Check the weekend',
+          status: 'completed', permissionLevel: 'read-only', requestedModel: null, effectiveModel: null,
+          requestedThinking: null, effectiveThinking: null, startedAt: null, endedAt: null, evidenceIds: [], criterionIds: [],
+        }] : [],
+      }, null);
+      const change = action.startsWith('clear') ? service.clearGoalMax() : action === 'edit' ? service.updateGoalMax({ expectedRevision: 1, tokenLimit: 1200 })
+        : service.controlGoalMax({ action: 'resume' });
+      await expect(change).rejects.toThrow(/goal changed/iu);
+      // Exercise child reconciliation and the continuation scheduler's next tick.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(resumed.session.sendCustomMessage).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ triggerTurn: true }));
+      expect((await goals.load('/project', saved.id))).toMatchObject({ id: 'sunday', objective: 'Sunday hours', status, budget: { tokenLimit: null } });
+      await expect(service.getGoalMax()).resolves.toMatchObject({ id: 'sunday' });
+      expect(resumed.session.prompt).not.toHaveBeenCalled();
+    } finally { await service.dispose(); }
+  });
+
+  it('can create the first task and goal in a saved session, launching only the explicitly requested work', async () => {
+    const { service, saved, fake, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
+    try {
+      await service.openProject({ path: '/project', name: 'project', trusted: true });
+      await service.switchSession(saved.id);
+      await expect(service.getGoalMax()).resolves.toBeNull();
+      expect(await service.getTaskList()).toBeNull();
+      const list = await service.createTask({ title: 'Review opening hours' });
+      expect((await service.getTaskList())?.tasks[0]).toMatchObject({ title: 'Review opening hours' });
+      expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(1);
+      await service.clearTasks();
+      expect(list.sessionId).toBe(saved.id);
+      const goal = await service.createGoalMax({ objective: 'Review Sunday hours', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: 1500, timeLimitMs: null });
+      expect(goal).toMatchObject({ sessionId: saved.id, permission: { permissionLevel: 'read-only' } });
+      expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(2);
+      expect(resumed.session.prompt).toHaveBeenCalledExactlyOnceWith('Review Sunday hours', expect.any(Object));
+      expect(fake.session.prompt).not.toHaveBeenCalled();
+      await service.controlGoalMax({ action: 'pause' });
+      resumed.settle();
+    } finally { await service.dispose(); }
   });
 
   it('clamps cold and materialized grants to the same host cap', async () => {

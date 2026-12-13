@@ -3,6 +3,7 @@ import type { GoalMaxEvent } from '../../../shared/contracts/goalmaxxing';
 import { isTaskListGateSatisfied, type TaskEvent } from '../../../shared/contracts/tasks';
 import { GoalMaxCoordinator, type GoalMaxCoordinatorHost, type GoalMaxRuntimeChild, type GoalMaxRuntimeSnapshot } from './GoalMaxCoordinator';
 import { InMemoryGoalMaxRepository } from './GoalMaxRepository';
+import { goalMaxCapsule } from './GoalMaxPrompt';
 import { TaskService } from '../tasks/TaskService';
 import { InMemoryTaskRepository } from '../tasks/TaskRepository';
 
@@ -493,6 +494,143 @@ describe('GoalMax coordinator', () => {
     expect((await coordinator.statusForModel('session-1')).details.status).toBe('active');
     expect(coordinator.hasRunnableGoal('session-1')).toBe(true);
     await coordinator.dispose();
+  });
+
+  it.each(['completion-candidate', 'blocked', 'progress'] as const)('keeps Pause through a late %s report and the end of the admitted turn', async (outcome) => {
+    const { coordinator, host, runtime } = fixture();
+    try {
+      await coordinator.create({ objective: 'Check the Friday schedule', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
+      await captureTestPlan(coordinator);
+      runtime.streaming = true; runtime.idle = false;
+      coordinator.observeSessionEvent('session-1', { type: 'agent_start' } as never);
+      await coordinator.control({ action: 'pause', reason: 'Waiting for approval' });
+      const report = await coordinator.report('session-1', { outcome, summary: 'End of turn', ...(outcome === 'blocked' ? { blocker: 'Needs review' } : {}) });
+      runtime.streaming = false; runtime.idle = true;
+      coordinator.observeSessionEvent('session-1', { type: 'agent_settled' } as never);
+      await vi.waitFor(() => expect(coordinator.get('/project', 'session-1')?.continuation.lastSettledAt).toEqual(expect.any(Number)));
+      expect(host.continueGoal).not.toHaveBeenCalled();
+      expect(host.verifyGoal).not.toHaveBeenCalled();
+      expect(host.abortGoal).not.toHaveBeenCalled();
+      expect(report.details.status).toBe('paused');
+      expect(report.text).toMatch(/paused/iu);
+      expect(coordinator.get('/project', 'session-1')).toMatchObject({
+        status: 'paused', executionState: 'idle', blockedReason: 'Waiting for approval', continuation: { pending: false },
+      });
+      await coordinator.control({ action: 'resume' });
+      await vi.waitFor(() => expect(host.continueGoal).toHaveBeenCalledTimes(1));
+    } finally { await coordinator.dispose(); }
+  });
+
+  it.each(['title', 'description'] as const)('detaches old proof only from a rewritten criterion %s', async (field) => {
+    const { coordinator } = fixture();
+    try {
+      await coordinator.create({ objective: 'Check the Friday schedule', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
+      await addCompletionEvidence(coordinator);
+      const paused = await coordinator.control({ action: 'pause' });
+      const original = paused.criteria[0]!;
+      expect(original.status).toBe('satisfied');
+      const edited = await coordinator.update({
+        expectedRevision: paused.revision,
+        criteria: paused.criteria.map(({ id, title, description, required }) => ({
+          id, title, description, required, ...(original.id === id ? { [field]: 'Confirm the Sunday holiday hours' } : {}),
+        })),
+      });
+      expect(edited.status).toBe('paused');
+      expect(edited.criteria[0]).toMatchObject({ status: 'pending', evidenceIds: [], ownerNodeIds: [] });
+      expect(edited.evidence.find((item) => item.id === original.evidenceIds[0])?.criterionIds).toEqual(expect.arrayContaining([paused.criteria[1]!.id]));
+      expect(edited.evidence.every((item) => !item.criterionIds.includes(edited.criteria[0]!.id))).toBe(true);
+      expect(edited.criteria[1]).toMatchObject({ id: paused.criteria[1]!.id, status: 'satisfied', evidenceIds: paused.criteria[1]!.evidenceIds });
+      await coordinator.control({ action: 'resume' });
+      const result = await coordinator.requestCompletion('session-1', { summary: 'Previous checks passed.' });
+      expect(result.details.status).not.toBe('completed');
+      expect(result.text).toContain(edited.criteria[0]!.title);
+    } finally { await coordinator.dispose(); }
+  });
+
+  it('counts paused time through edits and names a fractional minute limit accurately', async () => {
+    const { coordinator, host } = fixture();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_750_000_000_000);
+    try {
+      const initial = await coordinator.create({ objective: 'Check the Friday schedule', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: 90_000 });
+      clock.mockReturnValue(initial.startedAt! + 60_000);
+      const paused = await coordinator.control({ action: 'pause' });
+      clock.mockReturnValue(initial.startedAt! + 360_000);
+      const edited = await coordinator.update({ expectedRevision: paused.revision, objective: 'Check the Friday hours' });
+      expect(edited.elapsedMs).toBe(360_000);
+      expect(goalMaxCapsule(edited)).toContain('user time limit 1m 30s');
+      await coordinator.control({ action: 'resume' });
+      clock.mockRestore();
+      await vi.waitFor(() => expect(coordinator.get('/project', 'session-1')?.status).toBe('budget-limited'));
+      expect(host.continueGoal).not.toHaveBeenCalled();
+    } finally { clock.mockRestore(); await coordinator.dispose(); }
+  });
+
+  it.each(['missing', 'pass', 'unavailable'] as const)('checks a paused goal once with %s evidence, never starting a new root turn', async (outcome) => {
+    const { coordinator, host } = fixture();
+    try {
+      await coordinator.create({ objective: 'Check the Friday schedule', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
+      if (outcome !== 'missing') await addCompletionEvidence(coordinator);
+      if (outcome === 'unavailable') vi.mocked(host.verifyGoal).mockRejectedValueOnce(new Error('No reviewer available'));
+      await coordinator.control({ action: 'pause', reason: 'Waiting for approval' });
+      const checked = await coordinator.control({ action: 'verify' });
+      expect(checked.status).toBe(outcome === 'pass' ? 'completed' : 'paused');
+      expect(checked.evidence.at(-1)).toMatchObject({ kind: 'verification' });
+      expect(checked.continuation.pending).toBe(false);
+      expect(host.verifyGoal).toHaveBeenCalledTimes(outcome === 'missing' ? 0 : 1);
+      expect(host.continueGoal).not.toHaveBeenCalled();
+      if (outcome !== 'pass') {
+        expect(checked.blockedReason).toBe('Waiting for approval');
+        await coordinator.control({ action: 'resume' });
+        await vi.waitFor(() => expect(host.continueGoal).toHaveBeenCalledOnce());
+      }
+    } finally { await coordinator.dispose(); }
+  });
+
+  it.each(['sync', 'owner', 'explicit'] as const)('does not reassign an old child result to a rewritten criterion on %s', async (kind) => {
+    const { coordinator } = fixture();
+    try {
+      const goal = await coordinator.create({ objective: 'Review Friday hours\n- Review Friday hours', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+      const now = Math.max(Date.now(), goal.createdAt + 1);
+      const child: GoalMaxRuntimeChild = {
+        nodeId: 'hours', label: 'Shop editor', objective: 'Review Friday hours', status: 'completed',
+        permissionLevel: 'read-only', requestedModel: null, effectiveModel: null, requestedThinking: null, effectiveThinking: null,
+        startedAt: now, endedAt: now + 10, result: 'Friday checked', error: null,
+        observations: [{ key: 'read-friday', kind: 'runtime', title: 'Reviewed Friday hours', summary: 'Friday checked.', timestamp: now + 5, meaningful: true, exitCode: 0 }],
+      };
+      coordinator.syncChildren('session-1', [child]);
+      await vi.waitFor(() => expect(coordinator.get('/project', 'session-1')?.childAssignments).toHaveLength(1));
+      const paused = await coordinator.control({ action: 'pause' });
+      const old = paused.childAssignments[0]!;
+      expect(old.criterionIds).toHaveLength(1);
+      const edited = await coordinator.update({ expectedRevision: paused.revision, criteria: [{
+        id: old.criterionIds[0]!, title: 'Review Sunday hours', description: 'Review Sunday hours', required: true,
+      }] });
+      const replacement = edited.criteria[0]!;
+      coordinator.unbind('session-1');
+      await coordinator.bind('/project', 'session-1');
+      coordinator.syncChildren('session-1', [child]);
+      const result = await coordinator.report('session-1', { outcome: 'progress', summary: 'Review complete',
+        ownerAssignments: kind === 'owner' ? [{ criterionId: replacement.id, nodeId: child.nodeId }] : [],
+        criterionUpdates: [{
+          criterionId: replacement.id, status: 'satisfied', evidenceIds: kind === 'explicit' ? old.evidenceIds : [],
+        }],
+      });
+      expect(result.details.criteria[0]).toMatchObject({ title: 'Review Sunday hours', evidenceIds: [], ownerNodeIds: kind === 'owner' ? ['hours'] : [], status: 'active' });
+      expect(result.rejections).toHaveLength(1);
+      expect(old.evidenceIds).toHaveLength(1);
+      if (kind === 'owner') {
+        const fresh = { ...child.observations[0]!, key: 'sun', title: 'Sunday hours', summary: 'Checked Sunday', timestamp: Date.now() };
+        const delayed = { ...fresh, key: 'late', title: 'Friday hours', timestamp: edited.updatedAt - 1 };
+        coordinator.syncChildren('session-1', [{ ...child, observations: [...child.observations, delayed, fresh] }]);
+        await vi.waitFor(() => expect(coordinator.get('/project', 'session-1')?.criteria[0]?.evidenceIds).toHaveLength(1));
+        const checked = await coordinator.report('session-1', { outcome: 'progress', summary: 'Checked Sunday',
+          criterionUpdates: [{ criterionId: replacement.id, status: 'satisfied', evidenceIds: [] }] });
+        const newId = checked.details.evidence.find((item) => item.title.includes('Sunday hours'))?.id;
+        expect(newId).toBeDefined();
+        expect(checked.details.criteria[0]).toMatchObject({ status: 'satisfied', evidenceIds: [newId] });
+        expect(checked.details.evidence.find((item) => item.id === old.evidenceIds[0])?.criterionIds).toEqual([]);
+      }
+    } finally { await coordinator.dispose(); }
   });
 
   it('pauses future continuations without aborting the active root turn', async () => {

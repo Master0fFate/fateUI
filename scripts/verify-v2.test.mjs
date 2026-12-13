@@ -19,6 +19,17 @@ test('verification scopes are explicit and artifact work is never implicitly ena
   assert(verificationPlan(parseVerificationArgs(['--artifacts'])).gates.some((gate) => gate.id === 'server-package'));
 });
 
+test('builds exercise production bundles while test drivers stay in test mode', () => {
+  const { gates } = verificationPlan(parseVerificationArgs(['--artifacts']), 'linux');
+  assert.deepEqual(gates.filter((gate) => gate.nodeEnv === 'production').map((gate) => gate.id), [
+    'build-main', 'build-preload', 'build-renderer', 'build-server', 'build-web', 'build-cli',
+    'server-smoke', 'build-e2e', 'server-package',
+  ]);
+  for (const id of ['v2', 'unit', 'network', 'desktop', 'browser']) {
+    assert.equal(gates.find((gate) => gate.id === id).nodeEnv, 'test');
+  }
+});
+
 test('a focused pass never becomes release readiness or substitutes for missing human/native gates', () => {
   const plan = verificationPlan(parseVerificationArgs(['--scope', 'core']));
   const passed = plan.gates.map((gate) => ({ id: gate.id, status: 'passed', code: 0, signal: null }));

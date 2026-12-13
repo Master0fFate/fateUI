@@ -7,7 +7,7 @@ import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useProjectStore } from '../../stores/projectStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
-import { DesktopHomeProvider } from '../../platform/desktopHome';
+import { DesktopHomeProvider, useDesktopHomeView } from '../../platform/desktopHome';
 import { Sidebar } from './Sidebar';
 
 const session = (id: string, title: string, active: boolean, attention?: SessionSummary['attention']): SessionSummary => ({
@@ -145,6 +145,29 @@ describe('Sidebar sessions', () => {
     expect(screen.getByRole('button', { name: /^Third/u })).toBeInTheDocument();
   });
 
+  it('leaves Home when the session event confirms a switch before its request resolves', async () => {
+    const pending = Promise.withResolvers<RuntimeState>();
+    const switched = ready({
+      sessionId: 's2', sessionFile: '/sessions/s2.jsonl',
+      sessions: [session('s1', 'First', false), session('s2', 'Second', true)],
+    });
+    const switchSession = vi.fn(() => pending.promise);
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { switchSession } as unknown as PiDesktopApi });
+    function View() { return <output>{useDesktopHomeView()}</output>; }
+    render(<DesktopHomeProvider><View /><Sidebar collapsed={false} onToggle={vi.fn()} /></DesktopHomeProvider>);
+    expect(screen.getByText('home')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Second/u }));
+    expect(switchSession).toHaveBeenCalledWith('s2');
+    act(() => useRuntimeStore.getState().applyEvents([{
+      type: 'state.changed', state: { ...switched, messages: [{ id: 'later', role: 'user', text: 'Newer event', timestamp: 2 }] },
+      messagesIncluded: true, timestamp: 2,
+    }]));
+    expect(useRuntimeStore.getState().pendingSessionSwitch).toBeNull();
+    await act(async () => pending.resolve(switched));
+    expect(screen.getByText('session')).toBeInTheDocument();
+    expect(useRuntimeStore.getState().runtime.messages[0]?.text).toBe('Newer event');
+  });
+
   it('updates the selected session shell immediately while the desktop history load is pending', async () => {
     let finishSwitch: ((state: RuntimeState) => void) | undefined;
     const initial = ready({ messages: [{ id: 'old', role: 'user', text: 'Old conversation', timestamp: 1 }] });
@@ -212,7 +235,7 @@ describe('Sidebar sessions', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent(tooltipCopy);
   });
 
-  it('shows the full session title to the right and includes branch plus relative activity', async () => {
+  it('shows the live branch only on the current session in the matching project, keeping relative activity on every row', async () => {
     useWorkspaceStore.setState({
       git: { repository: true, branch: 'fate/session-feedback', upstream: null, pushTarget: null, ahead: 0, behind: 0, changes: [], additions: 0, deletions: 0, truncated: false },
     });
@@ -220,8 +243,13 @@ describe('Sidebar sessions', () => {
     const { container } = render(<Sidebar collapsed={false} onToggle={vi.fn()} />);
 
     const openSecond = screen.getByRole('button', { name: /^Second/u });
-    expect(openSecond).toHaveTextContent(/fate\/session-feedback.*updated.*ago/u);
+    const openFirst = screen.getByRole('button', { name: /^First/u });
+    expect(openFirst).toHaveTextContent(/fate\/session-feedback.*updated.*ago/u);
+    expect(openSecond).not.toHaveTextContent('fate/session-feedback');
+    expect(openSecond).toHaveAccessibleName(/Second.*2 messages.*updated.*ago/u);
     expect(openSecond.querySelector('time')).toHaveAttribute('dateTime', '2025-01-02T00:00:00.000Z');
+    act(() => useWorkspaceStore.setState({ projectPath: '/different-folder' }));
+    expect(openFirst).not.toHaveTextContent('fate/session-feedback');
     await user.hover(openSecond.closest<HTMLElement>('.tooltip-trigger')!);
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip).toHaveTextContent('Second');
@@ -342,6 +370,21 @@ describe('Sidebar sessions', () => {
     await user.hover(tooltipTrigger!);
 
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Wait for “Second” to finish');
+  });
+
+  it('does not switch back when a delete finishes after another chat opens', async () => {
+    let finish!: (state: RuntimeState) => void;
+    const deleteSession = vi.fn(() => new Promise<RuntimeState>((resolve) => { finish = resolve; }));
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { deleteSession } as unknown as PiDesktopApi });
+    const user = userEvent.setup();
+    render(<Sidebar collapsed={false} onToggle={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Delete Second' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(deleteSession).toHaveBeenCalledWith('s2', undefined);
+    act(() => useRuntimeStore.getState().setRuntime(ready({ sessionId: 's3', sessions: [session('s3', 'Third', true)] })));
+    await act(async () => finish(ready({ sessions: [session('s1', 'First', true)] })));
+    expect(useRuntimeStore.getState().runtime.sessionId).toBe('s3');
+    expect(screen.getByRole('button', { name: /^Third/u })).toHaveAttribute('aria-current', 'true');
   });
 
   it('does not let a background running count lock actions for the idle selected session', async () => {
@@ -528,6 +571,31 @@ describe('Sidebar sessions', () => {
     expect(screen.getByRole('button', { name: 'Expand other' }).closest('.folder-group')).not.toHaveClass('folder-group--active');
   });
 
+  it('does not prepare hidden chat rows in either density when only folder counts are visible', async () => {
+    const readCount = vi.fn(() => 5);
+    const item = session('s1', 'Quarterly report', true);
+    Object.defineProperty(item, 'messageCount', { get: readCount, enumerable: true });
+    useRuntimeStore.getState().setRuntime(ready({ sessions: [item] }));
+    useProjectStore.setState({
+      projects: [{ path: '/project', name: 'project' }, { path: '/other', name: 'other' }],
+      expandedByPath: { '/project': false, '/other': false },
+    });
+    const user = userEvent.setup();
+    readCount.mockClear();
+    render(<Sidebar collapsed={false} onToggle={vi.fn()} />);
+
+    expect(screen.getByRole('button', { name: 'project 1' })).toBeVisible();
+    act(() => useUiStore.setState({ compactSessions: true }));
+    expect(readCount).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Expand project' }));
+    expect(readCount).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /^Quarterly report/u })).toBeVisible();
+    readCount.mockClear();
+    act(() => useProjectStore.getState().toggleExpanded('/other'));
+    expect(screen.getByRole('button', { name: 'Collapse other' })).toBeVisible();
+    expect(readCount).not.toHaveBeenCalled();
+  });
+
   it('hides session rows while a folder is collapsed but keeps its count chip', () => {
     useRuntimeStore.getState().setRuntime(ready({
       sessionId: 'active',
@@ -570,6 +638,33 @@ describe('Sidebar sessions', () => {
     await waitFor(() => expect(listProjectSessions).toHaveBeenCalledWith('/other'));
     expect(screen.queryByRole('group', { name: 'Active sessions in other' })).not.toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'other 300' })).toBeInTheDocument();
+  });
+
+  it('checks for background changes without rebuilding an unchanged visible chat list', async () => {
+    const readCount = vi.fn(() => 8);
+    const active = session('s1', 'Pending review', true);
+    Object.defineProperty(active, 'messageCount', { get: readCount, enumerable: true });
+    useRuntimeStore.getState().setRuntime(ready({ sessions: [active] }));
+    useProjectStore.setState({
+      projects: [{ path: '/project', name: 'project' }, { path: '/other', name: 'other' }],
+      expandedByPath: { '/project': true, '/other': false },
+    });
+    const listProjectSessions = vi.fn(async () => [session('o1', 'Other', false)]);
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { listProjectSessions } as unknown as PiDesktopApi });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await act(async () => { render(<Sidebar collapsed={false} onToggle={vi.fn()} />); });
+      expect(screen.getByRole('button', { name: 'other 1' })).toBeInTheDocument();
+      readCount.mockClear();
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      expect(listProjectSessions).toHaveBeenCalledTimes(2);
+      expect(readCount).not.toHaveBeenCalled();
+      listProjectSessions.mockResolvedValue([]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      expect(screen.getByRole('button', { name: 'other 0' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('invalidates a pending preview request when the sidebar refreshes', async () => {
@@ -615,6 +710,44 @@ describe('Sidebar sessions', () => {
     expect(screen.queryByText('Other unread')).not.toBeInTheDocument();
     // The count chip still reflects the disk total.
     expect(await screen.findByRole('button', { name: 'other 3' })).toBeInTheDocument();
+  });
+
+  it('removes the last preview and resets the count when a background folder is emptied', async () => {
+    useProjectStore.setState({
+      projects: [{ path: '/project', name: 'project' }, { path: '/other', name: 'other' }],
+      expandedByPath: { '/project': true, '/other': true },
+    });
+    let items = [session('other-session', 'Archived work', false)];
+    const listProjectSessions = vi.fn(async () => items);
+    const deleteSession = vi.fn(async () => { items = []; return ready(); });
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { listProjectSessions, deleteSession } as unknown as PiDesktopApi });
+    const user = userEvent.setup();
+    render(<Sidebar collapsed={false} onToggle={vi.fn()} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Actions for Archived work' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete Archived work' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(deleteSession).toHaveBeenCalledWith('other-session', '/other');
+    expect(await screen.findByRole('button', { name: 'other 0' })).toBeVisible();
+    expect(screen.queryByText('Archived work')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^First/u })).toBeVisible();
+  });
+
+  it('uses the latest edited session title when returning a previously previewed folder to the background', async () => {
+    const project = { path: '/project', name: 'project', trusted: true };
+    const other = { path: '/other', name: 'other', trusted: true };
+    useProjectStore.setState({ projects: [project, other], expandedByPath: { '/project': true, '/other': true } });
+    const listProjectSessions = vi.fn(async () => [session('o1', 'Obsolete title', false)]);
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { listProjectSessions } as unknown as PiDesktopApi });
+    render(<Sidebar collapsed={false} onToggle={vi.fn()} />);
+    expect(await screen.findByText('Obsolete title')).toBeVisible();
+
+    act(() => useRuntimeStore.getState().setRuntime(ready({ project: other, sessionId: 'o1', sessions: [session('o1', 'New title', true)] })));
+    expect(screen.getByText('New title')).toBeVisible();
+    act(() => useRuntimeStore.getState().setRuntime(ready({ project })));
+    expect(screen.queryByText('Obsolete title')).not.toBeInTheDocument();
+    expect(screen.getByText('New title')).toBeVisible();
+    expect(listProjectSessions).toHaveBeenCalledTimes(1);
   });
 
   it('opens the active folder and reveals its sessions when its name is clicked', async () => {
@@ -761,6 +894,7 @@ describe('Sidebar sessions', () => {
 
     expect(screen.getByText('Project one')).toBeInTheDocument();
     expect(screen.getByText('Project two')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'project 2' })).toBeVisible();
     expect(screen.queryByText('Loading sessions…')).not.toBeInTheDocument();
   });
 

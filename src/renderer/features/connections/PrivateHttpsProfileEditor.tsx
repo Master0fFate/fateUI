@@ -1,11 +1,12 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import { Plus, Replace } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { savePrivateHttpsProfileSchema } from '../../../shared/contracts/connectionEditor';
 import type { ConnectionProfile, DesktopConnectionApi } from '../../../shared/contracts/connections';
 
 type EditorApi = Pick<DesktopConnectionApi, 'pickConnectionCredential' | 'savePrivateHttpsConnectionProfile'>;
-export function PrivateHttpsProfileEditor({ api, onSaved, replace }: {
-  api: EditorApi; onSaved: () => Promise<void>; replace?: ConnectionProfile;
+export function PrivateHttpsProfileEditor({ api, onSaved, replace, displayName }: {
+  api: EditorApi; onSaved: () => Promise<void>; replace?: ConnectionProfile; displayName?: string;
 }) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false), [selectionId, setSelectionId] = useState<string | null>(null);
@@ -31,8 +32,11 @@ export function PrivateHttpsProfileEditor({ api, onSaved, replace }: {
   };
   const refresh = async () => { await onSaved(); setOpen(false); };
   return <Dialog.Root open={open} onOpenChange={changeOpen}>
-    <Dialog.Trigger asChild><button type="button" className="settings-inline-action"
-      aria-label={replace ? `Replace ${replace.label}` : undefined}>{replace ? 'Replace' : 'Add private HTTPS host'}</button></Dialog.Trigger>
+    <Dialog.Trigger asChild><button type="button" className={replace ? 'icon-button' : 'settings-inline-action'}
+      title={replace ? `Replace ${displayName ?? replace.label}` : undefined}
+      aria-label={replace ? `Replace ${displayName ?? replace.label}` : 'Add private HTTPS host'}>
+      {replace ? <Replace size={15} aria-hidden="true" /> : <><Plus size={13} aria-hidden="true" />Add private HTTPS host</>}
+    </button></Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="dialog-overlay ssh-profile-overlay" />
       <Dialog.Content className="agent-workspace-dialog ssh-profile-dialog" aria-busy={busy}

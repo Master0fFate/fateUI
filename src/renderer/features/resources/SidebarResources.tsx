@@ -9,7 +9,6 @@ import {
   Library,
   LoaderCircle,
   Search,
-  Sparkles,
   TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
@@ -19,7 +18,7 @@ import { useSkinComponents } from '../../skins/SkinProvider';
 import { useBrowserStore } from '../../stores/browserStore';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
-import { openResource, piSearchItems, useResourceSearch, type ResourceSearchItem, type ResourceSurface } from './resourceSearch';
+import { useOpenResource, piSearchItems, useResourceSearch, type ResourceSearchItem, type ResourceSurface } from './resourceSearch';
 
 interface ResourceTypeItem {
   surface: ResourceSurface;
@@ -37,6 +36,7 @@ interface SidebarResourcesProps {
 }
 
 export function SidebarResources({ onOpenProject, projectSelectionBusy }: SidebarResourcesProps) {
+  const openResource = useOpenResource();
   const { ActionContent } = useSkinComponents();
   const project = useRuntimeStore((state) => state.runtime.project);
   const commands = useRuntimeStore((state) => state.runtime.commands);
@@ -50,8 +50,9 @@ export function SidebarResources({ onOpenProject, projectSelectionBusy }: Sideba
   const resourceTypes: ResourceTypeItem[] = [
     {
       surface: 'files', label: 'Files', detail: 'Browse and preview project files',
-      status: project ? gitChanges > 0 ? `${gitChanges} changed` : 'Ready' : 'Open project', tone: project ? 'success' : 'muted', icon: FolderTree,
-      ...(project ? {} : { disabledReason: 'Open a project to browse files.' }),
+      status: project?.trusted ? gitChanges > 0 ? `${gitChanges} changed` : 'Ready' : project ? 'Trust required' : 'Open project',
+      tone: project?.trusted ? 'success' : 'muted', icon: FolderTree,
+      ...(project?.trusted ? {} : { disabledReason: project ? 'Files require project trust.' : 'Open a project to browse files.' }),
     },
     {
       surface: 'browser', label: 'Browser', detail: 'Built-in Chromium workspace',
@@ -83,7 +84,7 @@ export function SidebarResources({ onOpenProject, projectSelectionBusy }: Sideba
       </div>
 
       {query.trim() ? (
-        <ResourceSearchResults query={query} search={search} />
+        <ResourceSearchResults search={search} />
       ) : (
         <>
           <div className="resource-type-list">
@@ -125,25 +126,20 @@ export function SidebarResources({ onOpenProject, projectSelectionBusy }: Sideba
               ))}
             </ResourcePreviewGroup>
           )}
-
-
-          {!project && (
-            <div className="resource-onboarding-note"><Sparkles size={14} /><span><strong>Open a project to connect resources.</strong><small>Pi Library remains searchable when runtime resources are available.</small></span></div>
-          )}
         </>
       )}
     </section>
   );
 }
 
-function ResourceSearchResults({ query, search }: { query: string; search: ReturnType<typeof useResourceSearch> }) {
+function ResourceSearchResults({ search }: { search: ReturnType<typeof useResourceSearch> }) {
   return (
     <div className="resource-search-results" aria-live="polite">
       <div className="sidebar-section-heading"><span>Matches</span><em>{search.items.length}{search.truncated ? '+' : ''}</em></div>
       {search.error && <div className="sidebar-inline-error" role="alert">File search unavailable: {search.error}</div>}
       {search.items.map((item) => <ResourceResultButton key={item.id} item={item} />)}
       {!search.searching && !search.error && search.items.length === 0 && (
-        <div className="sidebar-tab-empty compact"><Search size={19} /><strong>No resources found</strong><p>Nothing matches “{query.trim()}”.</p></div>
+        <div className="sidebar-tab-empty compact"><Search size={19} /><strong>No resources found</strong></div>
       )}
     </div>
   );
@@ -159,6 +155,7 @@ function ResourcePreviewGroup({ title, count, children }: { title: string; count
 }
 
 export function ResourceResultButton({ item }: { item: ResourceSearchItem }) {
+  const openResource = useOpenResource();
   const Icon = iconFor(item);
   return (
     <button

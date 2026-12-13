@@ -1,4 +1,5 @@
 import { getTerminalApiOptional, getWebApiOptional, hasCapability } from '../../platform/api';
+import type { PermissionLevel } from '../../../shared/contracts/ipc';
 import { MANUAL_TERMINAL_WARNING, type ManualTerminalApi } from '../../../shared/contracts/terminal';
 import { unavailableExplanation } from '../../platform/capabilityPolicy';
 import '@xterm/xterm/css/xterm.css';
@@ -9,7 +10,9 @@ import { useEffect, useRef, useState } from 'react';
 import { writeClipboardText } from '../../lib/clipboard';
 import { useUiStore } from '../../stores/uiStore';
 
-export function TerminalPanel() {
+export function TerminalPanel({ networkPermission }: {
+  networkPermission?: PermissionLevel | null;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [start, setStart] = useState<{ api: ManualTerminalApi; scope: string } | null>(null);
@@ -17,9 +20,17 @@ export function TerminalPanel() {
   const api = getTerminalApiOptional();
   const web = getWebApiOptional();
   const scope = web ? `${web.serverEpoch}:${web.workspace?.workspaceId}:${web.workspace?.workspaceGeneration}:${web.control}` : 'local-desktop';
-  const approved = Boolean(api && start && start.api === api && start.scope === scope);
-  const canStart = Boolean(api && (!web || web.isConnected && web.workspace && web.control !== null));
+  const controlled = !web || Boolean(web.isConnected && web.workspace && web.control !== null);
+  const readOnly = web && networkPermission === 'read-only';
+  const approved = Boolean(api && start && start.api === api && start.scope === scope && controlled && !readOnly);
+  const canStart = controlled && (!web || networkPermission === 'edit' || networkPermission === 'full-access');
   const executionHost = web ? `${web.hostName ?? 'Fate host'} · ${web.origin} · ${web.workspace?.label ?? 'No workspace selected'}` : 'This computer';
+
+  // A refresh may temporarily hide the current permission. Block new starts
+  // while it settles, and discard consent on actual loss of authority.
+  useEffect(() => {
+    if (start && !approved) setStart(null);
+  }, [start, approved]);
 
   useEffect(() => {
     if (!host.current || !approved || !api) return;
@@ -140,12 +151,16 @@ export function TerminalPanel() {
     <section className="terminal-panel" aria-label="Manual integrated terminal">
       <header><span><TerminalSquare size={14} /><span className="icon-label">Terminal</span></span><em title={executionHost}>Unsandboxed · {web?.hostName ?? 'This computer'}</em><button type="button" aria-label="Close terminal" onClick={() => setOpen(false)}><X size={14} /></button></header>
       {!hasCapability('manualTerminal') || !api ? <div className="terminal-error">{unavailableExplanation.manualTerminal}</div>
-        : !approved ? <div className="terminal-error">
+        : !approved ? <div className="terminal-consent">
           <strong>Manual shell · {executionHost}</strong>
           <p>{MANUAL_TERMINAL_WARNING}</p>
-          {web && !canStart && <p>Claim control of a connected workspace before starting.</p>}
-          <button type="button" onClick={() => setOpen(false)}>Cancel</button>
-          <button type="button" disabled={!canStart} onClick={() => { setError(null); setStart({ api, scope }); }}>Start manual shell</button>
+          {!controlled ? <p>Claim control of a connected workspace before starting.</p>
+            : readOnly ? <p>Read-only session · Choose a session with host-granted Edit access.</p>
+            : !canStart && <p role="status">Waiting for host permissions…</p>}
+          <div className="connection-actions">
+            <button type="button" onClick={() => setOpen(false)}>Cancel</button>
+            <button type="button" disabled={!canStart} onClick={() => { setError(null); setStart({ api, scope }); }}>Start manual shell</button>
+          </div>
         </div> : <>{error && <div className="terminal-error" role="alert">{error}</div>}<div ref={host} className="terminal-host" /></>}
     </section>
   );

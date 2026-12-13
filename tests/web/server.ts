@@ -43,6 +43,7 @@ const adapter = new FakePiSdkAdapter();
 const server = await phase('authenticated-startup', () => startAuthenticatedNodeServerWithFactory({ profile: { profileId: 'web-acceptance', home },
   ...(statePersistence === undefined ? {} : { statePersistence }),
   workspaces: [projects.a, projects.b], host: '127.0.0.1', port, browserOrigins: [proxyOrigin],
+  ...(process.env.FATE_WEB_WRITABLE_SESSION === '1' ? { defaultSessionPermission: 'edit' as const } : {}),
   flags: { terminal: terminalEnabled, ...(terminalEnabled ? { terminalWarningAccepted: true } : {}), browser: false }, maxPermission: 'edit' },
 async (options) => {
   const core = await phase('core-load', () => createFateCore({ ...options, adapter,

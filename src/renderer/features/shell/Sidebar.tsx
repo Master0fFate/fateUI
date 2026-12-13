@@ -15,6 +15,8 @@ import {
   GripVertical,
   GitBranchPlus,
   GitFork,
+  Library,
+  MessageCircle,
   MessageSquarePlus,
   MoreHorizontal,
   Pencil,
@@ -25,9 +27,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { type DragEvent as ReactDragEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type DragEvent as ReactDragEvent, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import { useShallow } from 'zustand/react/shallow';
+import { shallow } from 'zustand/vanilla/shallow';
 import type { RuntimeState, SessionBranch, SessionSummary } from '../../../shared/contracts/ipc';
 import { serializeSessionReference, SESSION_REFERENCE_TRANSFER_TYPE } from '../../../shared/sessionReferences';
 import { AppTooltip } from '../../components/AppTooltip';
@@ -52,6 +55,29 @@ interface SidebarProps {
 }
 
 const MAX_CACHED_PROJECT_SESSIONS = 250;
+
+interface FolderPreview {
+  items: SessionSummary[];
+  total: number;
+}
+
+// The count and rows must change together, including when the last chat goes away.
+function updatePreview(
+  previews: Record<string, FolderPreview | null>,
+  path: string,
+  sessions: SessionSummary[],
+): Record<string, FolderPreview | null> {
+  let items = sessions;
+  if (sessions.length > MAX_CACHED_PROJECT_SESSIONS) {
+    const priority = sessions.filter((session) => session.active || session.attention);
+    const rest = MAX_CACHED_PROJECT_SESSIONS - priority.length;
+    items = rest <= 0 ? priority : priority.concat(sessions.filter((session) => !session.active && !session.attention).slice(0, rest));
+  }
+  const previous = previews[path];
+  if (previous?.total === sessions.length && previous.items.length === items.length
+    && items.every((item, index) => shallow(item, previous.items[index]))) return previews;
+  return { ...previews, [path]: { items, total: sessions.length } };
+}
 
 function navigateFolderMenu(event: KeyboardEvent<HTMLDivElement>): void {
   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
@@ -110,7 +136,7 @@ function WebSidebar({ collapsed, onToggle }: SidebarProps) {
   const selected = useWebWorkspaceStore((state) => state.selected);
   const select = useWebWorkspaceStore((state) => state.select);
   const phase = useWebWorkspaceStore((state) => state.phase);
-  return <aside className={`sidebar ${collapsed ? 'sidebar--collapsed' : ''}`} aria-label="Primary navigation">
+  return <aside className={`sidebar host-sidebar ${collapsed ? 'sidebar--collapsed' : ''}`} aria-label="Primary navigation">
     <div className="brand-row"><strong aria-label="Fate UI">ƒ {collapsed ? '' : 'Fate UI'}</strong>
       <IconButton label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} terminalLabel={collapsed ? '>' : '<'} onClick={onToggle}>
         {collapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
@@ -121,15 +147,53 @@ function WebSidebar({ collapsed, onToggle }: SidebarProps) {
       <IconButton label="Host settings" terminalLabel="cfg" onClick={() => openSettings('hosts')}><Settings size={17} /></IconButton>
     </nav>}
     {!collapsed && <div className="sidebar-expanded-sections">
-      <strong>Registered workspaces</strong>
+      <strong>Workspaces</strong>
       {workspaces.length === 0 ? <p>{phase === 'observing' ? 'No registered workspaces returned.' : 'Workspace list is not confirmed. Reconnect or refresh.'}</p> : <nav aria-label="Registered workspaces">
         {workspaces.map((workspace) => <button type="button" className="folder-open" key={`${workspace.workspaceId}:${workspace.workspaceGeneration}`}
           aria-current={view === 'session' && selected?.workspaceId === workspace.workspaceId ? 'page' : undefined}
-          title={workspace.label} onClick={() => { select(workspace); home?.getState().openSession(); }}><MiddleEllipsis value={workspace.label} /></button>)}
+          title={workspace.label} onClick={() => {
+            select(workspace);
+            home?.getState().openSession();
+            if (useUiStore.getState().wideLayout) useUiStore.getState().setSidebarCollapsed(true);
+          }}><Folder size={15} aria-hidden="true" /><MiddleEllipsis value={workspace.label} /></button>)}
       </nav>}
-      <p>Workspaces are registered on the host. Select sessions in the shared conversation. Native project opening, provider login and memory administration stay host-local.</p>
     </div>}
   </aside>;
+}
+
+// Format the absolute date only when the user opens the tooltip.
+function SessionDetails({ session, context, reason }: { session: SessionSummary; context: string; reason: string | null }) {
+  return [session.title, context, new Date(session.modifiedAt).toLocaleString(), reason].filter(Boolean).join('\n');
+}
+
+// Build the normalized set once per immutable store update. A chevron click
+// only re-renders the affected folder, even when other folders have many chats.
+const expandedKeys = new WeakMap<Record<string, boolean>, Set<string>>();
+function expandedFolderPaths(paths: Record<string, boolean>): Set<string> {
+  let keys = expandedKeys.get(paths);
+  if (!keys) {
+    keys = new Set(Object.keys(paths).filter((path) => paths[path]).map(projectPathKey));
+    expandedKeys.set(paths, keys);
+  }
+  return keys;
+}
+
+interface SessionFolderProps {
+  project: KnownProject;
+  active: boolean;
+  renderHeader: (project: KnownProject, active: boolean, expanded: boolean) => ReactNode;
+  renderChildren: (project: KnownProject, active: boolean) => ReactNode;
+}
+
+function SessionFolder({ project, active, renderHeader, renderChildren }: SessionFolderProps) {
+  const key = projectPathKey(project.path);
+  const expanded = useProjectStore((state) => expandedFolderPaths(state.expandedByPath).has(key));
+  return (
+    <section className={`folder-group${active ? ' folder-group--active' : ''}${expanded ? ' folder-group--expanded' : ''}`}>
+      {renderHeader(project, active, expanded)}
+      {expanded && renderChildren(project, active)}
+    </section>
+  );
 }
 
 function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
@@ -156,7 +220,10 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   const showToast = useUiStore((state) => state.showToast);
   const requestComposerDraft = useUiStore((state) => state.requestComposerDraft);
   const musicPlaying = useUiStore((state) => state.musicPlaying);
-  const gitBranch = useWorkspaceStore((state) => state.git?.repository && state.git.branch ? state.git.branch : null);
+  const gitBranch = useWorkspaceStore((state) => {
+    if (!state.git?.repository || !state.projectPath || !runtime.project) return null;
+    return projectPathKey(state.projectPath) === projectPathKey(runtime.project.path) ? state.git.branch : null;
+  });
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<'manual' | 'recent' | 'oldest' | 'alphabetical'>('recent');
   const [manualOrder, setManualOrder] = useState<string[]>([]);
@@ -185,7 +252,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   const sessionsProjectPath = useRef(runtime.project?.path ?? null);
   const projectNavigationGeneration = useRef(0);
   const navigationIntent = useRef(0);
-  const wasSidebarCollapsed = useRef(collapsed);
+  const previewsHidden = useRef(collapsed || sidebarTab !== 'sessions');
   const capabilities = runtime.sessionCapabilities;
   const activeSessionRunning = runtime.activeSessionRunning ?? runtime.streaming;
   const anySessionRunning = activeSessionRunning || (runtime.runningSessionCount ?? 0) > 0;
@@ -278,7 +345,6 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     }
     return () => { if (timer) clearTimeout(timer); };
   }, [collapsed]);
-  const relativeNow = useMinuteNow(!collapsed && sessions.length > 0);
   useEffect(() => {
     const projectPath = runtime.project?.path;
     const canSearchRuntime = Boolean(getFateApiOptional()) && typeof getFateApiOptional()?.listSessions === 'function';
@@ -419,10 +485,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     void pending
       .then((state) => {
         const latest = useRuntimeStore.getState();
-        const confirmedByEvent = latest.pendingSessionSwitch === null && latest.sessionSwitchGeneration === generation
-          && state.project?.path === origin.project?.path && state.sessionId === session.id
-          && latest.runtime.project?.path === state.project?.path && latest.runtime.sessionId === session.id;
-        if (latest.completeSessionSwitch(generation, state) || confirmedByEvent) {
+        if (latest.completeSessionSwitch(generation, state, origin, session.id)) {
           if (mounted.current && intent === navigationIntent.current) home?.getState().openSession(homeNavigation);
         } else latest.cancelSessionSwitch(generation, state);
       })
@@ -448,8 +511,8 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     if (!getFateApiOptional() || typeof getDesktopApiOptional()?.selectProject !== 'function') return;
     invokeState('Project selection', async () => {
       const state = await getDesktopApi().selectProject();
-      if (state.project) {
-        setSidebarCollapsed(false);
+      if (state?.project) {
+        if (!useUiStore.getState().wideLayout) setSidebarCollapsed(false);
         useProjectStore.getState().setExpanded(state.project.path, true);
       }
       return state;
@@ -477,6 +540,12 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     const id = editingSessionId;
     if (invokeState('Renaming session', () => getFateApi().renameSession(id, name))) setEditingSessionId(null);
   };
+  // Deletion is non-blocking. A reply can describe the session that was
+  // focused at request time even after the user has moved to a different one.
+  const reconcileDeletion = (state: RuntimeState) => {
+    const current = useRuntimeStore.getState().runtime;
+    if (current.project?.path === state.project?.path && current.sessionId === state.sessionId) setRuntime(state);
+  };
   const deleteSession = (sessionId: string, projectPath?: string) => {
     if (!getFateApiOptional()) return;
     // Non-blocking: a delete only removes one saved session. Locking the whole
@@ -487,8 +556,9 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     void getFateApi().deleteSession(sessionId, projectPath)
       .then((state) => {
         if (!mounted.current) return;
-        setRuntime(state);
-        if (projectPath) refreshPreviews([projectPath]);
+        reconcileDeletion(state);
+        const target = projectPath ?? runtime.project?.path;
+        if (target && target !== useRuntimeStore.getState().runtime.project?.path) loadPreview(target, 'refresh');
       })
       .catch((error: unknown) => {
         if (mounted.current) showToast({ kind: 'error', title: 'Deleting session failed', message: sidebarErrorMessage(error, 'The session could not be deleted.') });
@@ -503,14 +573,14 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
       .then(async (result) => {
         if (!mounted.current) return;
         setConfirmingDeleteAll(null);
-        refreshPreviews([project.path]);
+        loadPreview(project.path, 'refresh');
         if (isActiveProject(project.path)) {
           // The IPC result only carries counts; pull the authoritative state
           // (which the main process refreshed before replying) so the active
           // list never waits on the state.changed event to catch up.
           try {
             const state = await getFateApi().getRuntimeState();
-            if (mounted.current) setRuntime(state);
+            if (mounted.current) reconcileDeletion(state);
           } catch {
             // The main-process state.changed event reconciles the list instead.
           }
@@ -731,7 +801,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   const compactMode = useUiStore((state) => state.compactMode);
   const compactSessions = useUiStore((state) => state.compactSessions);
   const projects = useProjectStore((state) => state.projects);
-  const expandedByPath = useProjectStore((state) => state.expandedByPath);
+  const relativeNow = useMinuteNow(!collapsed && sidebarTab === 'sessions' && (sessions.length > 0 || projects.length > 1));
   const forgetProject = useProjectStore((state) => state.forgetProject);
   const reorderProjects = useProjectStore((state) => state.reorderProjects);
   const toggleFolderExpanded = useProjectStore((state) => state.toggleExpanded);
@@ -755,40 +825,47 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     }
   }, [activeProjectKey, activeProjectPath, runtime.sessionId]);
   const isActiveProject = (path: string) => projectPathKey(path) === activeProjectKey;
-  const [previewsByPath, setPreviewsByPath] = useState<Record<string, SessionSummary[]>>({});
-  const [previewCountByPath, setPreviewCountByPath] = useState<Record<string, number>>({});
-  const [previewStateByPath, setPreviewStateByPath] = useState<Record<string, 'idle' | 'loading' | 'error'>>({});
+  // Missing means loading, null means a failed initial load.
+  const [previewsByPath, setPreviewsByPath] = useState<Record<string, FolderPreview | null>>({});
   const [draggingFolderPath, setDraggingFolderPath] = useState<string | null>(null);
   const [dragOverFolderPath, setDragOverFolderPath] = useState<string | null>(null);
-  const [previewRefreshTick, setPreviewRefreshTick] = useState(0);
   const [folderScrollParent, setFolderScrollParent] = useState<HTMLDivElement | null>(null);
-  const previewInFlight = useRef<Set<string>>(new Set());
-  const previewRequestGeneration = useRef<Map<string, number>>(new Map());
-  const loadedPaths = useRef<Set<string>>(new Set());
-  const refreshPreviews = (paths?: readonly string[]) => {
-    const targets = paths ?? projects.map((project) => project.path);
-    for (const path of targets) {
-      if (!path) continue;
-      const key = projectPathKey(path);
-      loadedPaths.current.delete(key);
-      if (previewInFlight.current.delete(key)) {
-        previewRequestGeneration.current.set(key, (previewRequestGeneration.current.get(key) ?? 0) + 1);
-      }
-    }
-    setPreviewRefreshTick((tick) => tick + 1);
+  // Each listing owns a unique token. A forced refresh supersedes that
+  // token. An ordinary timer never cancels a slow read that's still useful.
+  const previewRequests = useRef(new Map<string, symbol | 'loaded'>());
+  const loadPreview = (path: string, mode: 'initial' | 'periodic' | 'refresh') => {
+    const key = projectPathKey(path);
+    const pending = previewRequests.current.get(key);
+    if (mode === 'initial' && pending) return;
+    if (mode === 'periodic' && typeof pending === 'symbol') return;
+    const api = getFateApiOptional();
+    if (typeof api?.listProjectSessions !== 'function') return;
+    const token = globalThis.Symbol();
+    previewRequests.current.set(key, token);
+    const current = () => mounted.current && previewRequests.current.get(key) === token;
+    void api.listProjectSessions(path)
+      .then((items) => {
+        if (!current()) return;
+        previewRequests.current.set(key, 'loaded');
+        setPreviewsByPath((state) => updatePreview(state, path, items));
+      })
+      .catch(() => {
+        if (!current()) return;
+        previewRequests.current.delete(key);
+        setPreviewsByPath((state) => state[path] !== undefined ? state : { ...state, [path]: null });
+      });
   };
-
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const folderMatchesQuery = (project: KnownProject) => Boolean(normalizedQuery) && project.name.toLocaleLowerCase().includes(normalizedQuery);
   const visibleProjects = normalizedQuery ? projects.filter((project) => isActiveProject(project.path) || folderMatchesQuery(project)) : projects;
-  const storedFolderExpansion = (path: string): boolean | undefined => {
-    const key = projectPathKey(path);
-    return Object.entries(expandedByPath).find(([storedPath]) => projectPathKey(storedPath) === key)?.[1];
-  };
-  const folderExpanded = (path: string) => storedFolderExpansion(path) ?? false;
   const folderSessionCount = (path: string): number | undefined => {
-    if (isActiveProject(path)) return sessions.length;
-    return previewCountByPath[path] ?? previewsByPath[path]?.length;
+    if (isActiveProject(path)) {
+      if (!normalizedQuery && !sessions.length && (runtime.status === 'disconnected' || runtime.status === 'initializing')) {
+        return previewsByPath[path]?.total ?? 0;
+      }
+      return sessions.length;
+    }
+    return previewsByPath[path]?.total;
   };
 
   useEffect(() => {
@@ -801,123 +878,62 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     if (!hasExpansionState) store.setExpanded(project.path, true);
   }, [runtime.project?.path, runtime.project?.name]);
 
-  // Cache the active folder's live session list so that when focus moves to
-  // another folder, the outgoing folder keeps showing the sessions it just had
-  // instead of flashing "Scanning sessions…" → "No sessions yet" while its
-  // disk listing reloads in the background. Defined BEFORE the preview-loading
-  // effect so it runs first on an active-folder change and marks the outgoing
-  // folder loaded before the loader below can re-fetch it.
-  const activeSessionsCacheRef = useRef<Map<string, SessionSummary[]>>(new Map());
+  // Keep one live snapshot, then seed the outgoing preview with the same
+  // bounded history used for disk reads. A late listing must not replace it.
+  const liveFolder = useRef<{ path: string; items: SessionSummary[] } | null>(null);
   useEffect(() => {
-    const path = runtime.project?.path;
-    if (path && runtime.sessions && runtime.sessions.length > 0) {
-      activeSessionsCacheRef.current.set(path, runtime.sessions);
-    }
-  }, [runtime.project?.path, runtime.sessions]);
-  const prevActivePathRef = useRef<string | null>(null);
-  useEffect(() => {
-    const prev = prevActivePathRef.current;
-    prevActivePathRef.current = activeProjectPath;
-    if (!prev || prev === activeProjectPath) return;
-    const cached = activeSessionsCacheRef.current.get(prev);
-    if (!cached || cached.length === 0) return;
-    // Seed the outgoing folder's preview from its last-known live sessions and
-    // mark it loaded so the loader below does not re-fetch it (and cannot
-    // clobber it with a transient empty result). The periodic refresh still
-    // reconciles it.
-    setPreviewsByPath((state) => (state[prev] ? state : { ...state, [prev]: cached }));
-    setPreviewCountByPath((state) => (state[prev] !== undefined ? state : { ...state, [prev]: cached.length }));
-    setPreviewStateByPath((state) => ({ ...state, [prev]: 'idle' }));
-    loadedPaths.current.add(projectPathKey(prev));
-  }, [activeProjectPath]);
-
-  useEffect(() => {
-    if (!normalizedQuery && previewRefreshTick > 0) {
-      for (const project of projects) {
-        if (!isActiveProject(project.path) && (expandedByPath[project.path] ?? false)) loadedPaths.current.delete(projectPathKey(project.path));
+    const previous = liveFolder.current;
+    if (previous && previous.path !== activeProjectPath) {
+      liveFolder.current = null;
+      const key = projectPathKey(previous.path);
+      if (useProjectStore.getState().projects.some((project) => projectPathKey(project.path) === key)) {
+        previewRequests.current.set(key, 'loaded');
+        setPreviewsByPath((state) => updatePreview(state, previous.path, previous.items));
       }
     }
+    if (activeProjectPath && runtime.sessions && (runtime.sessions.length > 0 || runtime.status === 'ready' || runtime.status === 'auth-required')) {
+      liveFolder.current = { path: activeProjectPath, items: runtime.sessions };
+    }
+  }, [activeProjectPath, runtime.sessions, runtime.status]);
+
+  useEffect(() => {
+    const hidden = collapsed || sidebarTab !== 'sessions';
+    const reopened = previewsHidden.current && !hidden;
+    previewsHidden.current = hidden;
+    if (hidden) return;
     for (const project of projects) {
       if (isActiveProject(project.path) || (normalizedQuery && !folderMatchesQuery(project))) continue;
-      // Background project summaries are also loaded while their folder is
-      // collapsed so an active run or unread result can remain visible.
-      // Dedupe via refs only: resolved previews must not live in this effect's
-      // dependency array or a project focus change invalidates its own fetch.
-      const path = project.path;
-      const pathKey = projectPathKey(path);
-      if (loadedPaths.current.has(pathKey) || previewInFlight.current.has(pathKey)) continue;
-      if (!getFateApiOptional() || typeof getFateApiOptional()?.listProjectSessions !== 'function') continue;
-      previewInFlight.current.add(pathKey);
-      const requestGeneration = (previewRequestGeneration.current.get(pathKey) ?? 0) + 1;
-      previewRequestGeneration.current.set(pathKey, requestGeneration);
-      loadedPaths.current.add(pathKey);
-      setPreviewStateByPath((state) => ({ ...state, [path]: 'loading' }));
-      void getFateApi().listProjectSessions(path)
-        .then((items) => {
-          if (!mounted.current || previewRequestGeneration.current.get(pathKey) !== requestGeneration || !useProjectStore.getState().projects.some((candidate) => projectPathKey(candidate.path) === pathKey)) return;
-          const priority = items.filter((session) => session.active || Boolean(session.attention));
-          const cached = items.length <= MAX_CACHED_PROJECT_SESSIONS
-            ? items
-            : [...priority, ...items.filter((session) => !session.active && !session.attention)]
-              .slice(0, Math.max(MAX_CACHED_PROJECT_SESSIONS, priority.length));
-          setPreviewsByPath((state) => {
-            // Don't replace a session list the user is already looking at with
-            // an empty result from a background read that landed mid-focus-change.
-            // Keep the last-known list; the periodic refresh reconciles it.
-            if (items.length === 0 && state[path] && state[path].length > 0) return state;
-            return { ...state, [path]: cached };
-          });
-          setPreviewCountByPath((state) => {
-            if (items.length === 0 && (state[path] ?? 0) > 0) return state;
-            return { ...state, [path]: items.length };
-          });
-          setPreviewStateByPath((state) => ({ ...state, [path]: 'idle' }));
-        })
-        .catch(() => {
-          if (!mounted.current || previewRequestGeneration.current.get(pathKey) !== requestGeneration || !useProjectStore.getState().projects.some((candidate) => projectPathKey(candidate.path) === pathKey)) return;
-          setPreviewStateByPath((state) => ({ ...state, [path]: 'error' }));
-          loadedPaths.current.delete(pathKey);
-        })
-        .finally(() => {
-          if (previewRequestGeneration.current.get(pathKey) === requestGeneration) previewInFlight.current.delete(pathKey);
-        });
+      // Collapsed folders also display their total number of sessions.
+      loadPreview(project.path, reopened && !normalizedQuery ? 'refresh' : 'initial');
     }
-  }, [projects, activeProjectPath, expandedByPath, previewRefreshTick, query]);
+  }, [projects, activeProjectPath, query, collapsed, sidebarTab]);
 
   useEffect(() => {
     const knownKeys = new Set(projects.map((project) => projectPathKey(project.path)));
-    const prune = <T,>(state: Record<string, T>): Record<string, T> => {
+    setPreviewsByPath((state) => {
       const entries = Object.entries(state).filter(([path]) => knownKeys.has(projectPathKey(path)));
       return entries.length === Object.keys(state).length ? state : Object.fromEntries(entries);
-    };
-    setPreviewsByPath(prune);
-    setPreviewCountByPath(prune);
-    setPreviewStateByPath(prune);
-    for (const key of [...loadedPaths.current]) if (!knownKeys.has(key)) loadedPaths.current.delete(key);
-    for (const key of [...previewInFlight.current]) {
-      if (!knownKeys.has(key)) {
-        previewInFlight.current.delete(key);
-        previewRequestGeneration.current.set(key, (previewRequestGeneration.current.get(key) ?? 0) + 1);
-      }
+    });
+    for (const key of previewRequests.current.keys()) {
+      if (!knownKeys.has(key)) previewRequests.current.delete(key);
     }
   }, [projects]);
 
   useEffect(() => {
-    const reopened = wasSidebarCollapsed.current && !collapsed;
-    wasSidebarCollapsed.current = collapsed;
-    if (reopened && !query.trim()) refreshPreviews();
-  }, [collapsed, query]);
-
-  useEffect(() => {
-    if (collapsed || query.trim()) return undefined;
-    const tick = () => { if (!document.hidden) refreshPreviews(); };
+    if (collapsed || sidebarTab !== 'sessions' || query.trim()) return undefined;
+    const targets = projects.filter((project) => !isActiveProject(project.path));
+    if (!targets.length) return undefined;
+    const tick = () => {
+      if (document.hidden) return;
+      for (const project of targets) loadPreview(project.path, 'periodic');
+    };
     const timer = window.setInterval(tick, 15_000);
     document.addEventListener('visibilitychange', tick);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [collapsed, query, projects]);
+  }, [collapsed, query, projects, sidebarTab, activeProjectKey]);
 
   const switchToProject = (path: string) => {
     if (isActiveProject(path)) return;
@@ -931,8 +947,12 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     // sessions; the incoming folder becomes active.
     runFolderFocus(path, () => focus(path));
   };
-  const openFolder = (project: KnownProject) => {
-    if (!folderExpanded(project.path)) toggleFolderExpanded(project.path);
+  const toggleFolder = (project: KnownProject, expanded: boolean) => {
+    toggleFolderExpanded(project.path);
+    if (!expanded && previewsByPath[project.path] === null) loadPreview(project.path, 'refresh');
+  };
+  const openFolder = (project: KnownProject, expanded: boolean) => {
+    if (!expanded) toggleFolder(project, expanded);
     if (!isActiveProject(project.path)) switchToProject(project.path);
     else home?.getState().openSession();
   };
@@ -1066,49 +1086,13 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
         </form>
       );
     }
-    if (compactSessions) {
-      return (
-        <div
-          key={session.id}
-          className={`session-row session-row--compact${session.active ? ' session-row--current' : ''}${draggingSessionId === session.id ? ' dragging' : ''}${dragOverSessionId === session.id ? ' drag-over' : ''}`} aria-current={session.active ? 'page' : undefined}
-          draggable={!query}
-          onDragStart={(event) => beginSessionDrag(event, session, runtime.project?.path)}
-          onDragEnter={() => { if (draggingSessionId !== session.id) setDragOverSessionId(session.id); }}
-          onDragOver={(event) => { if (!query) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } }}
-          onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragOverSessionId(null); }}
-          onDragEnd={() => { setDraggingSessionId(null); setDragOverSessionId(null); }}
-          onDrop={(event) => { event.preventDefault(); reorderSession(session.id); setDragOverSessionId(null); }}
-        >
-          <AppTooltip content={`${session.title}${!session.active && operationUnavailableReason ? `\n${operationUnavailableReason}` : ''}`} side="right" sideOffset={8} wrapTrigger triggerClassName="session-open-tooltip">
-            <button className="session-open session-open--compact" type="button" disabled={session.active && !atHome || replacementBusy} onClick={() => switchSession(session)}>
-              <span className="session-title-label">{session.parentSessionPath && <GitFork size={11} aria-label="Forked session" />}{session.title}</span>
-            </button>
-          </AppTooltip>
-          {session.active && <span className="session-current-label">Current</span>}
-          {!session.active && session.attention && (
-            <AppTooltip content={attentionLabels[session.attention]} side="right" sideOffset={6}>
-              <span className="session-attention-dot session-status-label" data-attention={session.attention} role="img" aria-label={attentionLabels[session.attention]}>{attentionShortLabels[session.attention]}</span>
-            </AppTooltip>
-          )}
-          <Popover.Root>
-            <AppTooltip content="Session actions">
-              <Popover.Trigger asChild>
-                <button className="session-menu-trigger" type="button" aria-label={`Actions for ${session.title}`}><MoreHorizontal size={14} /></button>
-              </Popover.Trigger>
-            </AppTooltip>
-            <Popover.Portal>
-              <Popover.Content className="session-action-menu" side="top" align="end" sideOffset={6} onOpenAutoFocus={(event) => event.preventDefault()}>
-                {renderSessionActions(session, true)}
-              </Popover.Content>
-            </Popover.Portal>
-          </Popover.Root>
-        </div>
-      );
-    }
+    const branch = session.active && !atHome && session.id === runtime.sessionId ? gitBranch : null;
+    const fork = session.parentSessionPath ? `Fork of ${sessionTitleByPath.get(session.parentSessionPath) ?? 'another session'}` : null;
+    const context = [branch, fork].filter(Boolean).join(' · ');
     return (
       <div
         key={session.id}
-        className={`session-row${session.active ? ' session-row--current' : ''}${draggingSessionId === session.id ? ' dragging' : ''}${dragOverSessionId === session.id ? ' drag-over' : ''}`} aria-current={session.active ? 'page' : undefined}
+        className={`session-row${session.active && !atHome ? ' session-row--current' : ''}${draggingSessionId === session.id ? ' dragging' : ''}${dragOverSessionId === session.id ? ' drag-over' : ''}`} aria-current={session.active && !atHome ? 'page' : undefined}
         draggable={!query}
         onDragStart={(event) => beginSessionDrag(event, session, runtime.project?.path)}
         onDragEnter={() => { if (draggingSessionId !== session.id) setDragOverSessionId(session.id); }}
@@ -1118,44 +1102,30 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
         onDrop={(event) => { event.preventDefault(); reorderSession(session.id); setDragOverSessionId(null); }}
       >
         <AppTooltip
-          content={`${session.title}${!session.active && operationUnavailableReason ? `\n${operationUnavailableReason}` : ''}`}
+          content={<SessionDetails session={session} context={context} reason={session.active ? null : operationUnavailableReason} />}
           side="right"
           sideOffset={8}
           wrapTrigger
           triggerClassName="session-open-tooltip"
         >
-          <button className="session-open" type="button" disabled={session.active && !atHome || replacementBusy} onClick={() => switchSession(session)}>
+          <button className="session-open" type="button" aria-current={session.active && !atHome || undefined} disabled={session.active && !atHome || replacementBusy} onClick={() => switchSession(session)}>
             <span>{session.parentSessionPath && <GitFork size={11} aria-label="Forked session" />}{session.parentSessionPath ? <span className="session-title-label icon-label">{session.title}</span> : session.title}</span>
-            <small title={`Updated ${new Date(session.modifiedAt).toLocaleString()}`}>{session.parentSessionPath ? `Fork of ${sessionTitleByPath.get(session.parentSessionPath) ?? 'another session'} · ` : ''}{gitBranch ? `${gitBranch} · ` : ''}{session.messageCount} messages · updated <time dateTime={session.modifiedAt}>{formatRelativeTime(session.modifiedAt, relativeNow)}</time></small>
+            <small className="session-metadata">
+              {context && <bdi>{context}</bdi>}
+              <MessageCircle size={12} aria-hidden="true" />
+              {session.messageCount}
+              <span className="visually-hidden"> {session.messageCount === 1 ? 'message' : 'messages'} · updated </span>
+              <time dateTime={session.modifiedAt}>{formatRelativeTime(session.modifiedAt, relativeNow)}</time>
+            </small>
           </button>
         </AppTooltip>
-        {session.active && <span className="session-current-label">Current</span>}
+        {session.active && !atHome && <span className="session-current-label"><Check size={16} aria-hidden="true" /><span>Current</span></span>}
         {!session.active && session.attention && (
           <AppTooltip content={attentionLabels[session.attention]} side="right" sideOffset={6}>
             <span className="session-attention-dot session-status-label" data-attention={session.attention} role="img" aria-label={attentionLabels[session.attention]}>{attentionShortLabels[session.attention]}</span>
           </AppTooltip>
         )}
         {renderSessionActions(session, false)}
-      </div>
-    );
-  };
-  const renderSessionListItem = (session: SessionSummary) => {
-    const row = renderSessionRow(session);
-    const branches = runtime.branches;
-    if (session.id !== runtime.sessionId || editingSessionId === session.id || confirmingDeleteId === session.id || capabilities?.navigate !== true || !branches || branches.length <= 1) return row;
-    return (
-      <div className="session-row-with-paths" key={`session-with-paths-${session.id}`}>
-        {row}
-        <ConversationPaths
-          branches={branches}
-          busy={replacementBusy}
-          pendingId={forkActionBranchId ?? navigatingBranchId}
-          onSelect={navigateConversationPath}
-          onAction={runForkAction}
-          confirmingDeleteId={confirmingForkDeleteId}
-          onCancelDelete={() => setConfirmingForkDeleteId(null)}
-          compact={compactSessions}
-        />
       </div>
     );
   };
@@ -1192,7 +1162,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     return (
       <div
         key={session.id}
-        className={`session-row session-row--preview${session.active ? (asActiveFolder ? ' session-row--current' : ' session-row--last-active') : ''}${asActiveFolder && draggingSessionId === session.id ? ' dragging' : ''}${asActiveFolder && dragOverSessionId === session.id ? ' drag-over' : ''}`} aria-current={asActiveFolder && session.active ? 'page' : undefined}
+        className={`session-row session-row--preview${session.active && !atHome ? (asActiveFolder ? ' session-row--current' : ' session-row--last-active') : ''}${asActiveFolder && draggingSessionId === session.id ? ' dragging' : ''}${asActiveFolder && dragOverSessionId === session.id ? ' drag-over' : ''}`} aria-current={asActiveFolder && session.active && !atHome ? 'page' : undefined}
         draggable={!query}
         onDragStart={(event) => beginSessionDrag(event, session, project.path)}
         onDragEnd={() => { setDraggingSessionId(null); setDragOverSessionId(null); }}
@@ -1204,12 +1174,12 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
         } : {})}
       >
         <AppTooltip content={`${session.title}${asActiveFolder && !session.active && operationUnavailableReason ? `\n${operationUnavailableReason}` : ''}`} side="right" sideOffset={8} wrapTrigger triggerClassName="session-open-tooltip">
-          <button className="session-preview-open" type="button" disabled={disabled} onClick={() => localRuntimeReady ? switchSession(session) : focusForeignSession(project, session)} title={openTitle}>
+          <button className="session-preview-open" type="button" aria-current={asActiveFolder && session.active && !atHome || undefined} disabled={disabled} onClick={() => localRuntimeReady ? switchSession(session) : focusForeignSession(project, session)} title={openTitle}>
             <span className="session-preview-title">{session.parentSessionPath && <GitFork size={10} aria-label="Forked session" />}{session.title}</span>
             <small>{session.messageCount} {session.messageCount === 1 ? 'message' : 'messages'} · {formatRelativeTime(session.modifiedAt, relativeNow)}</small>
           </button>
         </AppTooltip>
-        {asActiveFolder && session.active && <span className="session-current-label">Current</span>}
+        {asActiveFolder && session.active && !atHome && <span className="session-current-label"><Check size={16} aria-hidden="true" /><span>Current</span></span>}
         {!(asActiveFolder && session.active) && session.attention && (
           <AppTooltip content={attentionLabels[session.attention]} side="right" sideOffset={6}>
             <span className="session-attention-dot session-attention-dot--preview session-status-label" data-attention={session.attention} role="img" aria-label={attentionLabels[session.attention]}>{attentionShortLabels[session.attention]}</span>
@@ -1230,29 +1200,44 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
       </div>
     );
   };
+  const renderSessionListItem = (session: SessionSummary, project: KnownProject) => {
+    const row = compactSessions ? renderCompactSessionRow(session, project, true) : renderSessionRow(session);
+    const branches = runtime.branches;
+    if (session.id !== runtime.sessionId || editingSessionId === session.id || confirmingDeleteId === session.id || capabilities?.navigate !== true || !branches || branches.length <= 1) return row;
+    return (
+      <div className="session-row-with-paths" key={`session-with-paths-${session.id}`}>
+        {row}
+        <ConversationPaths
+          branches={branches}
+          busy={replacementBusy}
+          pendingId={forkActionBranchId ?? navigatingBranchId}
+          onSelect={navigateConversationPath}
+          onAction={runForkAction}
+          confirmingDeleteId={confirmingForkDeleteId}
+          onCancelDelete={() => setConfirmingForkDeleteId(null)}
+          compact={compactSessions}
+        />
+      </div>
+    );
+  };
   const renderPreviewRows = (project: KnownProject, suppliedItems?: SessionSummary[]) => {
-    const state = previewStateByPath[project.path];
-    const items = suppliedItems ?? previewsByPath[project.path];
-    // Treat a never-loaded folder (state === undefined) the same as 'loading'
-    // so it reads "Scanning…" instead of jumping straight to "No sessions yet".
-    const effectiveState = state ?? 'loading';
-    if (effectiveState === 'loading' && !items) return <div key="state" className="folder-preview-state">Scanning sessions…</div>;
-    if (effectiveState === 'error' && !items) return <div key="state" className="folder-preview-state folder-preview-state--error">Couldn’t read sessions for this folder.</div>;
-    if (!items || items.length === 0) return <div key="state" className="folder-preview-state">No sessions yet — open this folder to start.</div>;
+    const preview = previewsByPath[project.path];
+    const items = suppliedItems ?? preview?.items;
+    if (!items && preview === null) return <div key="state" className="folder-preview-state folder-preview-state--error">Couldn’t read sessions for this folder.</div>;
+    if (!items) return <div key="state" className="folder-preview-state">Scanning sessions…</div>;
+    if (!items.length) return <div key="state" className="folder-preview-state">No sessions yet</div>;
     // Apply the same sort as the active folder so the list is 1:1 regardless of focus.
     const sortedItems = [...items].sort(compareSessions);
     const renderPreview = (session: SessionSummary) => renderCompactSessionRow(session, project, isActiveProject(project.path));
-    const total = suppliedItems ? suppliedItems.length : previewCountByPath[project.path] ?? items.length;
+    const total = preview?.items === items ? preview.total : items.length;
     const list = sortedItems.length > 100
       ? folderScrollParent
         ? <Virtuoso customScrollParent={folderScrollParent} data={sortedItems} defaultItemHeight={27} itemContent={(_index, session) => renderPreview(session)} />
         : <div className="folder-preview-state">Preparing session list…</div>
       : sortedItems.map(renderPreview);
-    return <>{list}{total > sortedItems.length && <div className="folder-preview-state">Showing {sortedItems.length} of {total} — open this folder to load all sessions.</div>}</>;
+    return <>{list}{total > sortedItems.length && <div className="folder-preview-state">{sortedItems.length} of {total} sessions</div>}</>;
   };
-  const renderFolderHeader = (project: KnownProject) => {
-    const isActive = isActiveProject(project.path);
-    const expanded = folderExpanded(project.path);
+  const renderFolderHeader = (project: KnownProject, isActive: boolean, expanded: boolean) => {
     const count = isActive && folderMatchesQuery(project) ? (runtime.sessions?.length ?? folderSessionCount(project.path)) : folderSessionCount(project.path);
     const matchIndex = normalizedQuery ? project.name.toLocaleLowerCase().indexOf(normalizedQuery) : -1;
     return (
@@ -1272,23 +1257,23 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
         onDragEnd={() => { setDraggingFolderPath(null); setDragOverFolderPath(null); }}
         onDrop={(event) => { event.preventDefault(); reorderFolder(project.path); setDragOverFolderPath(null); }}
       >
-        <button className="folder-chevron" type="button" aria-label={expanded ? `Collapse ${project.name}` : `Expand ${project.name}`} onClick={() => toggleFolderExpanded(project.path)}>
+        <button className="folder-chevron" type="button" aria-label={expanded ? `Collapse ${project.name}` : `Expand ${project.name}`} onClick={() => toggleFolder(project, expanded)}>
           <Symbol text={expanded ? '-' : '+'}>{expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</Symbol>
         </button>
-        <AppTooltip content={`Move ${project.name} folder up (ArrowUp/ArrowDown)`} wrapTrigger>
+        {projects.length > 1 && <AppTooltip content={`Move ${project.name} folder up (ArrowUp/ArrowDown)`} wrapTrigger>
           <button className="folder-reorder" type="button" aria-label={`Move ${project.name} folder up`} onClick={() => reorderFolderByKeyboard(project.path, -1)} onKeyDown={(event) => {
             if (event.key === 'ArrowUp') { event.preventDefault(); reorderFolderByKeyboard(project.path, -1); }
             if (event.key === 'ArrowDown') { event.preventDefault(); reorderFolderByKeyboard(project.path, 1); }
           }}><Symbol text=":"><GripVertical size={12} aria-hidden="true" /></Symbol></button>
-        </AppTooltip>
-        <button className="folder-open" type="button" disabled={replacementBusy} onClick={() => openFolder(project)} title={project.path} aria-current={isActive ? 'true' : undefined}>
+        </AppTooltip>}
+        <button className="folder-open" type="button" disabled={replacementBusy} onClick={() => openFolder(project, expanded)} title={project.path} aria-current={isActive ? 'true' : undefined}>
           <Symbol text="/"><Folder size={14} aria-hidden="true" /></Symbol>
           {matchIndex < 0 ? <MiddleEllipsis className="folder-name" value={project.name} />
              : <span className="folder-name">{project.name.slice(0, matchIndex)}<mark>{project.name.slice(matchIndex, matchIndex + normalizedQuery.length)}</mark>{project.name.slice(matchIndex + normalizedQuery.length)}</span>}
           {count !== undefined && <span className="folder-count">{count}</span>}
         </button>
         <div className="folder-header-actions">
-          <AppTooltip content="New session" wrapTrigger>
+          <AppTooltip content={home ? 'New chat' : 'New session'} wrapTrigger>
             <button className="folder-new-session" type="button" aria-label={`New session in ${project.name}`} disabled={replacementBusy} onClick={() => createSessionInFolder(project)}><Symbol text="+"><Plus size={13} /></Symbol></button>
           </AppTooltip>
           <Popover.Root open={openFolderMenuPath === project.path} onOpenChange={(open) => setOpenFolderMenuPath(open ? project.path : null)}>
@@ -1301,7 +1286,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
               <Popover.Content className="folder-action-menu" role="menu" aria-label={`Actions for ${project.name}`} align="end" sideOffset={6} collisionPadding={8} onKeyDown={navigateFolderMenu} onCloseAutoFocus={(event) => {
                 if (folderDialogOpening.current) { event.preventDefault(); folderDialogOpening.current = false; }
               }}>
-                <Popover.Close asChild><button type="button" role="menuitem" aria-label="Open this folder" className="folder-action-item" disabled={replacementBusy} onClick={() => openFolder(project)}><ActionContent text="open folder">Open this folder</ActionContent></button></Popover.Close>
+                <Popover.Close asChild><button type="button" role="menuitem" aria-label="Open this folder" className="folder-action-item" disabled={replacementBusy} onClick={() => openFolder(project, expanded)}><ActionContent text="open folder">Open this folder</ActionContent></button></Popover.Close>
                 <Popover.Close asChild><button type="button" role="menuitem" aria-label="Reveal in file manager" className="folder-action-item" disabled={replacementBusy} onClick={() => revealFolder(project.path)}><ActionContent text="reveal folder">Reveal in file manager</ActionContent></button></Popover.Close>
                 <Popover.Close asChild><button type="button" role="menuitem" aria-label="Delete all sessions" className="folder-action-item folder-action-item--danger" disabled={replacementBusy} onClick={() => {
                   folderDialogOpening.current = true;
@@ -1317,87 +1302,33 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     );
   };
 
-  const renderFolderGroup = (project: KnownProject) => {
-    const isActive = isActiveProject(project.path);
-    // While the focused folder is disconnected (lazy preview) or still
-    // initializing its Pi runtime, render the lightweight preview rows from the
-    // cached/seeded session list instead of the empty in-memory runtime list.
-    // This stops the session list from vanishing into "Loading…" every time a
-    // folder's agent re-spawns after being idle-evicted.
-    const previewOnly = isActive && (runtime.status === 'disconnected' || runtime.status === 'initializing');
-    const cachedPreview = previewsByPath[project.path];
+  // Only build rows for the expanded folder that owns them. A hidden list can
+  // contain every chat in the workspace and a full set of actions per chat.
+  const renderFolderChildren = (project: KnownProject, isActive: boolean) => {
+    if (!isActive) return <div className="folder-children folder-preview-list">{renderPreviewRows(project)}</div>;
     const matchingFolder = folderMatchesQuery(project);
-    const displayedSessions = isActive && matchingFolder ? [...(runtime.sessions ?? sessions)].sort(compareSessions) : sortedSessions;
-    const activePreviewItems = matchingFolder || !normalizedQuery
-      ? displayedSessions.length === 0 && cachedPreview && cachedPreview.length > 0 ? cachedPreview : displayedSessions
-      : displayedSessions;
-    const expanded = folderExpanded(project.path);
-    const sessionList = displayedSessions.length > 100
-      ? folderScrollParent
-        ? <Virtuoso customScrollParent={folderScrollParent} data={displayedSessions} defaultItemHeight={compactSessions ? 33 : 69} itemContent={(_index, session) => renderSessionListItem(session)} />
-        : <div className="folder-preview-state">Preparing session list…</div>
-      : displayedSessions.map(renderSessionListItem);
-    // Compact active folder uses the SAME unified preview-style rows as inactive
-    // folders, so the design does not visibly change when a folder gains focus.
-    // Conversation paths still render beneath the active session's row.
-    const renderCompactActiveItem = (session: SessionSummary) => {
-      const row = renderCompactSessionRow(session, project, true);
-      const branches = runtime.branches;
-      if (session.id !== runtime.sessionId || editingSessionId === session.id || confirmingDeleteId === session.id || capabilities?.navigate !== true || !branches || branches.length <= 1) return row;
-      return (
-        <div className="session-row-with-paths" key={`compact-with-paths-${session.id}`}>
-          {row}
-          <ConversationPaths
-            branches={branches}
-            busy={replacementBusy}
-            pendingId={forkActionBranchId ?? navigatingBranchId}
-            onSelect={navigateConversationPath}
-            onAction={runForkAction}
-            confirmingDeleteId={confirmingForkDeleteId}
-            onCancelDelete={() => setConfirmingForkDeleteId(null)}
-            compact
-          />
-        </div>
-      );
-    };
-    const compactActiveList = displayedSessions.length > 100
-      ? folderScrollParent
-        ? <Virtuoso customScrollParent={folderScrollParent} data={displayedSessions} defaultItemHeight={27} itemContent={(_index, session) => renderCompactActiveItem(session)} />
-        : <div className="folder-preview-state">Preparing session list…</div>
-      : displayedSessions.map((session) => renderCompactActiveItem(session));
-    const emptyTitle = runtime.status === 'initializing' ? 'Loading sessions…' : normalizedQuery && !matchingFolder ? 'No matching sessions' : 'No sessions yet';
-    const emptyDetail = runtime.status === 'initializing' ? 'Reading this folder’s saved Pi sessions.' : runtime.status === 'auth-required' ? 'Saved sessions remain available; authenticate to prompt Pi.' : 'Create a session to start working with Pi.';
-    // Compact sessions keep the density of a session row: one line, no icon block.
-    const emptySessions = compactSessions
-      ? <div className="folder-preview-state" title={emptyDetail}>{emptyTitle}</div>
-      : (
-        <div className="empty-sessions empty-sessions--inline">
-          <FileText size={19} />
-          <p>{emptyTitle}</p>
-          <span>{emptyDetail}</span>
-        </div>
-      );
-    return (
-      <section className={`folder-group${isActive ? ' folder-group--active' : ''}${expanded ? ' folder-group--expanded' : ''}`} key={project.path}>
-        {renderFolderHeader(project)}
-        {expanded && isActive && !previewOnly && !compactSessions && (
-          <div className="session-list folder-children" aria-label="Sessions">
-            {sessionList}
-            {displayedSessions.length === 0 && emptySessions}
-          </div>
-        )}
-        {expanded && isActive && !previewOnly && compactSessions && (
-          <div className="folder-children folder-preview-list">
-            {displayedSessions.length === 0 ? emptySessions : compactActiveList}
-          </div>
-        )}
-        {expanded && (!isActive || previewOnly) && (
-          <div className="folder-children folder-preview-list">
-            {renderPreviewRows(project, previewOnly ? activePreviewItems : undefined)}
-          </div>
-        )}
-      </section>
-    );
+    const items = matchingFolder ? [...(runtime.sessions ?? sessions)].sort(compareSessions) : sortedSessions;
+    if (runtime.status === 'disconnected' || runtime.status === 'initializing') {
+      // Keep the last preview while the focused folder's agent starts again.
+      const cached = previewsByPath[project.path]?.items;
+      const preview = (matchingFolder || !normalizedQuery) && !items.length && cached?.length ? cached : items;
+      return <div className="folder-children folder-preview-list">{renderPreviewRows(project, preview)}</div>;
+    }
+
+    const emptyTitle = normalizedQuery && !matchingFolder ? 'No matching sessions' : 'No sessions yet';
+    const renderItem = (session: SessionSummary) => renderSessionListItem(session, project);
+    const content = items.length === 0
+      ? compactSessions
+        ? <div className="folder-preview-state">{emptyTitle}</div>
+        : <div className="empty-sessions empty-sessions--inline"><FileText size={19} /><p>{emptyTitle}</p></div>
+      : items.length <= 100
+        ? items.map(renderItem)
+        : folderScrollParent
+          ? <Virtuoso customScrollParent={folderScrollParent} data={items} defaultItemHeight={compactSessions ? 27 : 69} itemContent={(_index, session) => renderItem(session)} />
+          : <div className="folder-preview-state">Preparing session list…</div>;
+    return compactSessions
+      ? <div className="folder-children folder-preview-list">{content}</div>
+      : <div className="session-list folder-children" aria-label="Sessions">{content}</div>;
   };
 
   const openNewChat = home ? () => home.getState().openHomeForNewChat(homeSeedFromRuntime(runtime)) : createSession;
@@ -1430,7 +1361,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
                 </div>
               )}
             </div>
-            <span>{runtime.project?.name ?? 'No project open'}</span>
+            {!atHome && runtime.project && <span title={runtime.project.path}>{runtime.project.name}</span>}
           </div>
         )}
         {!collapsed && renderExpanded && <AppTooltip content="Settings" wrapTrigger triggerClassName="sidebar-settings-tooltip">
@@ -1448,18 +1379,18 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
           <Tabs.Root value={sidebarTab} onValueChange={(value) => setSidebarTab(value as typeof sidebarTab)} className="sidebar-tabs">
             <Tabs.Content value="sessions" className="sidebar-tab-content sidebar-session-panel">
           <div className="sidebar-tab-toolbar session-toolbar">
-            <label className="session-search sidebar-search">
+            {projects.length > 0 ? <label className="session-search sidebar-search">
               <Symbol text="/"><Search size={15} aria-hidden="true" /></Symbol>
-              <input className="icon-label" type="search" aria-label="Search sessions" placeholder="Search sessions" value={query} onChange={(event) => setQuery(event.target.value)} disabled={!runtime.project} />
-            </label>
-            <AppTooltip content="New session" wrapTrigger triggerClassName="sidebar-toolbar-action sidebar-toolbar-action--primary session-toolbar-action--new">
+              <input className="icon-label" type="search" aria-label="Search sessions" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)} disabled={!runtime.project} />
+            </label> : <span className="session-list-heading">No sessions yet</span>}
+            <AppTooltip content={home ? 'New chat' : 'New session'} wrapTrigger triggerClassName="sidebar-toolbar-action sidebar-toolbar-action--primary session-toolbar-action--new">
               <button type="button" aria-label={home ? 'New chat' : 'New session'} disabled={newChatDisabled} onClick={openNewChat}><ActionContent text="new"><Plus size={15} /></ActionContent></button>
             </AppTooltip>
             <AppTooltip content="Open project" wrapTrigger triggerClassName="sidebar-toolbar-action session-toolbar-action--open">
               <button type="button" aria-label="Open project" disabled={replacementBusy} onClick={selectProject}><ActionContent text="open"><FolderOpen size={15} /></ActionContent></button>
             </AppTooltip>
           </div>
-          <div className="session-sort-row">
+          {projects.length > 0 && <div className="session-sort-row">
             <SelectControl
               compact={compactMode}
               label="Sort sessions"
@@ -1474,23 +1405,19 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
               ]}
               onValueChange={(value) => setSort(value as typeof sort)}
             />
-          </div>
+          </div>}
 
           <div ref={setFolderScrollParent} className="folder-list" aria-label="Projects">
-            {visibleProjects.map((project) => renderFolderGroup(project))}
-            {projects.length === 0 && (
-              <div className="empty-sessions">
-                <FileText size={19} />
-                <p>No sessions yet</p>
-                {runtime.status === 'auth-required' && <span>Type /login to connect a provider.</span>}
-              </div>
-            )}
+            {sidebarTab === 'sessions' && visibleProjects.map((project) => (
+              <SessionFolder key={project.path} project={project} active={isActiveProject(project.path)}
+                renderHeader={renderFolderHeader} renderChildren={renderFolderChildren} />
+            ))}
           </div>
             </Tabs.Content>
             <Tabs.Content value="resources" className="sidebar-tab-content"><SidebarResources onOpenProject={selectProject} projectSelectionBusy={replacementBusy} /></Tabs.Content>
             <Tabs.List className="sidebar-primary-nav" aria-label="Sidebar destinations">
-              <Tabs.Trigger value="sessions" className="sidebar-primary-trigger" aria-label="Sessions"><TabContent label="Sessions" active={sidebarTab === 'sessions'} /></Tabs.Trigger>
-              <Tabs.Trigger value="resources" className="sidebar-primary-trigger" aria-label="Resources"><TabContent label="Resources" active={sidebarTab === 'resources'} /></Tabs.Trigger>
+              <Tabs.Trigger value="sessions" className="sidebar-primary-trigger" aria-label="Sessions"><TabContent icon={<MessageCircle size={16} aria-hidden="true" />} label="Sessions" active={sidebarTab === 'sessions'} /></Tabs.Trigger>
+              <Tabs.Trigger value="resources" className="sidebar-primary-trigger" aria-label="Resources"><TabContent icon={<Library size={16} aria-hidden="true" />} label="Resources" active={sidebarTab === 'resources'} /></Tabs.Trigger>
             </Tabs.List>
           </Tabs.Root>
         </div>
@@ -1500,7 +1427,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
         <AppTooltip content="Settings" wrapTrigger triggerClassName="sidebar-settings-tooltip">
           <button className="sidebar-settings-button sidebar-settings-rail-button" type="button" aria-label="Settings" onClick={() => openSettings(true)}><ActionContent text="cfg"><Settings size={18} /></ActionContent></button>
         </AppTooltip>
-        <AppTooltip content="New session" wrapTrigger>
+        <AppTooltip content={home ? 'New chat' : 'New session'} wrapTrigger>
           <button className="new-session icon-only" type="button" aria-label={home ? 'New chat' : 'New session'} disabled={newChatDisabled} onClick={openNewChat}><ActionContent text="new"><MessageSquarePlus size={17} /></ActionContent></button>
         </AppTooltip>
         <AppTooltip content="Open project" wrapTrigger><button type="button" aria-label="Open project" disabled={replacementBusy} onClick={selectProject}><ActionContent text="dir"><FolderOpen size={18} /></ActionContent></button></AppTooltip>

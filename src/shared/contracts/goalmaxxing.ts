@@ -188,6 +188,12 @@ export const goalMaxStateSchema = z.object({
   verificationLevel: goalMaxVerificationLevelSchema,
   agentStrategy: goalMaxAgentStrategySchema,
   criteria: z.array(goalMaxCriterionSchema).min(1).max(GOALMAX_MAX_CRITERIA),
+  // Saved with the goal only. Host views still use the public criterion shape.
+  criterionEdits: z.array(z.object({
+    criterionId: boundedIdSchema,
+    changedAt: z.number().int().nonnegative().safe(),
+    lastEvidenceId: boundedIdSchema.nullable(),
+  }).strict()).max(GOALMAX_MAX_CRITERIA).optional(),
   taskPlanCaptured: z.boolean().optional(),
   budget: goalMaxBudgetSchema,
   permission: goalMaxPermissionSnapshotSchema,

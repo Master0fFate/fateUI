@@ -9,7 +9,7 @@ import {
   SessionManager,
   SettingsManager,
   type AgentSessionRuntime,
-  type ModelRuntime,
+  ModelRuntime,
 } from '@earendil-works/pi-coding-agent';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PiRuntimeService, type PiSdkAdapter } from './PiRuntimeService';
@@ -87,7 +87,7 @@ describe('large saved-session cold-to-live resume', () => {
   it('keeps the full original SDK tree and compaction context across a lazy switch and first prompt', async () => {
     const captured: Array<{ sessionId: string; messages: string[] }> = [];
     const managerOpens: string[] = [];
-    const streamSimple = vi.fn((_requestModel: Model<'openai-completions'>, context: { messages: unknown[] }, options?: { sessionId?: string }) => {
+    const streamSimple = vi.fn<ModelRuntime['streamSimple']>((_requestModel, context, options) => {
       captured.push({ sessionId: options?.sessionId ?? '', messages: context.messages.map((message) => JSON.stringify(message)) });
       const answer: AssistantMessage = {
         role: 'assistant', api: model.api, provider: model.provider, model: model.id,
@@ -99,13 +99,20 @@ describe('large saved-session cold-to-live resume', () => {
       queueMicrotask(() => { stream.push({ type: 'start', partial: answer }); stream.push({ type: 'done', reason: 'stop', message: answer }); });
       return stream;
     });
-    const modelRuntime = {
-      getModel: (provider: string, id: string) => provider === model.provider && id === model.id ? model : undefined,
-      getAvailable: async () => [model],
-      hasConfiguredAuth: () => true, // fake only; no auth store is read
-      refresh: async () => ({ aborted: false, errors: new Map() }),
-      streamSimple,
-    } as unknown as ModelRuntime;
+    const modelRuntime = await ModelRuntime.create({
+      credentials: {
+        async read() { return undefined; }, async list() { return []; },
+        async modify() { throw new Error('Offline credentials are read-only'); }, async delete() {},
+      },
+      modelsPath: null, modelsStorePath: path.join(home, 'models-cache'),
+      allowModelNetwork: false, refreshOnCreate: false,
+    });
+    modelRuntime.getModel = (provider, id) => provider === model.provider && id === model.id ? model : undefined;
+    modelRuntime.getPhysicalModel = modelRuntime.getModel;
+    modelRuntime.getAvailable = async () => [model];
+    modelRuntime.getAvailableSnapshot = () => [model];
+    modelRuntime.hasConfiguredAuth = () => true;
+    modelRuntime.streamSimple = streamSimple;
     const adapter: PiSdkAdapter = {
       supportsDirectSessionRuntime: true,
       createModelRuntime: async () => modelRuntime,
@@ -128,7 +135,8 @@ describe('large saved-session cold-to-live resume', () => {
     offlineAdapter = adapter;
     const service = new PiRuntimeService(adapter, repository);
     try {
-      await service.openProject({ path: projectPath, name: 'Fixture project', trusted: true });
+      const opened = await service.openProject({ path: projectPath, name: 'Fixture project', trusted: true });
+      expect(opened.status, opened.error?.message).toBe('ready');
       const cold = await service.switchSession(sessionId);
       expect(cold.sessionId).toBe(sessionId);
       expect(cold.sessionFile).toBe(sessionFile);
@@ -180,7 +188,8 @@ describe('large saved-session cold-to-live resume', () => {
   it('refuses a missing saved file rather than prompting a new SDK session under the cold selection', async () => {
     const service = new PiRuntimeService(offlineAdapter, repository);
     try {
-      await service.openProject({ path: projectPath, name: 'Fixture project', trusted: true });
+      const opened = await service.openProject({ path: projectPath, name: 'Fixture project', trusted: true });
+      expect(opened.status, opened.error?.message).toBe('ready');
       const cold = await service.switchSession(sessionId);
       expect(cold.sessionId).toBe(sessionId);
       await rm(sessionFile);

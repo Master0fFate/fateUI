@@ -100,15 +100,16 @@
 
 .word-review-note {
   margin-block-start: 8px;
-  padding: 8px 12px;
-  border-inline-start: 2px solid var(--theme-accent);
-  background: var(--theme-raised);
+  padding-block: 4px;
   font-size: 13px;
 }
 
 .word-review-note > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--theme-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .word-review .word-review-button {

@@ -177,6 +177,9 @@ describe('production deferred panel source contracts (no runtime execution)', ()
     expect(ui).toMatch(/inspectorTab:\s*'changes'/u);
     const inspector = readFileSync(resolve(directory, '../features/shell/Inspector.tsx'), 'utf8');
     expect(inspector).toContain("import { ChangesPanel } from '../diffs/ChangesPanel'");
-    expect(inspector).toContain('<Tabs.Content value="changes" className="tab-content">{web ? <HostGitDetails /> : <ChangesPanel />}</Tabs.Content>');
+    const changes = inspector.split('<Tabs.Content value="changes"')[1]!.split('</Tabs.Content>')[0]!;
+    expect(changes).toContain('web ? <HostGitDetails /> : withoutPi');
+    expect(changes).toContain(': <ChangesPanel />');
+    expect(changes).not.toContain('DeferredPanel');
   });
 });

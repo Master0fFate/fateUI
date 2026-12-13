@@ -454,6 +454,18 @@ describe('conversation components', () => {
     expect(screen.getByLabelText('Conversation timeline')).toHaveAttribute('data-visible-entry-count', '2');
   });
 
+  it('reuses the visible order until there are adjacent waits for the same targets', () => {
+    useRuntimeStore.getState().applyEvents([
+      { type: 'tool.started', toolCallId: 'wait-a', name: 'subagent_manage', input: '{"action":"wait","runIds":["@review"]}', timestamp: 1 },
+      { type: 'message.completed', messageId: 'next', role: 'assistant', text: 'Ready to review', timestamp: 2 },
+      { type: 'tool.started', toolCallId: 'wait-b', name: 'subagent_manage', input: '{"action":"wait","runIds":["@review"]}', timestamp: 3 },
+    ]);
+    const { visibleTimelineOrder, timelineById, toolsById } = useRuntimeStore.getState();
+    const display = coalesceSubagentWaitPolls(visibleTimelineOrder, timelineById, toolsById);
+    expect(display.order).toBe(visibleTimelineOrder);
+    expect(display.waitPollCountById).toEqual({});
+  });
+
   it('coalesces adjacent subagent wait polls in the timeline without dropping runtime history', () => {
     useRuntimeStore.getState().applyEvents([
       { type: 'tool.started', toolCallId: 'wait-1', name: 'subagent_manage', input: '{"action":"wait","runIds":["@review-1"],"until":"activity","timeoutSeconds":10}', timestamp: 1 },
@@ -821,6 +833,29 @@ describe('conversation components', () => {
     expect(screen.getByLabelText('Message Pi')).toHaveValue('/review #"src/example file.ts" ');
     await user.click(screen.getByRole('button', { name: 'Send message' }));
     expect(prompt).toHaveBeenCalledWith({ text: '/review #"src/example file.ts"', behavior: 'prompt' });
+  });
+
+  it('distinguishes a failed branch read from an empty repository and retries before making an action available', async () => {
+    const listGitBranches = vi.fn().mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce([
+      { name: 'topic', kind: 'local', current: false, worktreePath: null, upstream: null },
+    ]);
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { listGitBranches } });
+    const git = { repository: true, branch: 'main', upstream: null, pushTarget: null, ahead: 0, behind: 0, changes: [], additions: 0, deletions: 0, truncated: false };
+    useWorkspaceStore.setState({ projectPath: '/project', git });
+    const user = userEvent.setup();
+    const { unmount } = render(<Composer onOpenProject={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Branch: main' }));
+    const picker = within(screen.getByRole('dialog', { name: 'Branch' }));
+    const filter = picker.getByLabelText('Filter branches');
+    await user.type(filter, 'topic');
+    expect(picker.queryByRole('button', { name: /Create/ })).not.toBeInTheDocument();
+    await user.click(await picker.findByRole('button', { name: 'Retry branches' }));
+    await waitFor(() => expect(filter).toHaveFocus());
+    await user.keyboard('{ArrowDown}');
+    expect(await picker.findByRole('button', { name: /^topic/ })).toHaveFocus();
+    expect(listGitBranches).toHaveBeenCalledTimes(2);
+    unmount();
+    useWorkspaceStore.setState({ projectPath: null, git: null, branches: [] });
   });
 
   it('shows the branch chip for repositories, switches on an empty session, and locks once the session starts', async () => {
@@ -1635,12 +1670,16 @@ describe('conversation components', () => {
     expect(screen.getAllByRole('button', { name: `Cancel queued message: ${queued.text}` })).toHaveLength(1);
     const mode = screen.getByRole('switch', { name: `Follow-up queued message: ${queued.text}` });
     expect(mode).toHaveTextContent('');
+    const previousMark = mode.querySelector('svg')?.innerHTML;
+    expect(previousMark).toBeTruthy();
     await user.click(mode);
 
     expect(mutateQueuedMessage).toHaveBeenCalledWith({ id: queued.id, action: 'steer' });
     const steerMode = await screen.findByRole('switch', { name: `Steer queued message: ${queued.text}` });
     expect(steerMode).toBeEnabled();
     expect(steerMode).toHaveTextContent('');
+    expect(steerMode.querySelector('svg')).toBeInTheDocument();
+    expect(steerMode.querySelector('svg')?.innerHTML).not.toBe(previousMark);
   });
 
   it('keeps legacy goal instructions collapsed instead of presenting them as pending messages', async () => {
@@ -1716,6 +1755,44 @@ describe('conversation components', () => {
     await waitFor(() => expect(screen.getByLabelText('Message Pi')).toHaveFocus());
   });
 
+  it.each(['other project', 'Home', 'new text'])('keeps a late queue edit in its original draft after moving to %s', async (destination) => {
+    const queued = { id: '00000000-0000-4000-8000-000000000002', behavior: 'followUp' as const, text: 'Replace the hours', createdAt: 1 };
+    const state = ready({ streaming: true, queue: { steering: 0, followUp: 0, items: [] } });
+    const restored = { text: queued.text };
+    let finish!: () => void;
+    const result = new Promise<{ state: RuntimeState; restored: typeof restored }>((resolve) => {
+      finish = () => resolve({ state, restored });
+    });
+    const mutateQueuedMessage = vi.fn(() => result);
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { mutateQueuedMessage } as unknown as PiDesktopApi });
+    useRuntimeStore.setState({ runtime: state, queue: { steering: 0, followUp: 1, items: [queued] } });
+    const user = userEvent.setup();
+    const view = render(<Composer onOpenProject={vi.fn()} />);
+    const input = () => screen.getByLabelText('Message Pi');
+    await user.click(screen.getByRole('button', { name: `Edit queued message: ${queued.text}` }));
+    if (destination === 'Home') view.unmount();
+    else {
+      if (destination === 'other project') act(() => useRuntimeStore.getState().setRuntime(ready({
+        project: { path: '/second', name: 'second', trusted: true },
+      })));
+      await user.type(input(), 'Another thought');
+    }
+    await act(async () => { finish(); await result; });
+    if (destination === 'Home') render(<Composer onOpenProject={vi.fn()} />);
+    else {
+      expect(input()).toHaveValue('Another thought');
+      if (destination === 'other project') {
+        expect(useRuntimeStore.getState().runtime.project?.path).toBe('/second');
+        act(() => useRuntimeStore.getState().setRuntime(state));
+      } else {
+        await user.clear(input());
+        await user.click(screen.getByRole('button', { name: `Restore draft: ${queued.text}` }));
+      }
+    }
+    expect(input()).toHaveValue(queued.text);
+    expect(mutateQueuedMessage).toHaveBeenCalledOnce();
+  });
+
   it('grows and shrinks the message input with content, then scrolls at its cap', async () => {
     render(<div className="welcome"><Composer onOpenProject={vi.fn()} /></div>);
     const input = screen.getByLabelText('Message Pi');
@@ -1769,6 +1846,57 @@ describe('conversation components', () => {
     act(() => useRuntimeStore.setState({ runtime: ready({ model: current, models: [alternate] }) }));
     expect(screen.getAllByRole('option')).toHaveLength(1);
     expect(screen.getByRole('option', { name: /Fast Model/u })).toBeInTheDocument();
+  });
+
+  it('coalesces repeated reasoning adjustments for the same chat and respects a fixed-level model', async () => {
+    let finish!: (result: RuntimeState) => void;
+    const pending = new Promise<RuntimeState>((resolve) => { finish = resolve; });
+    const state = ready({ nextThinkingLevels: ['off', 'low', 'medium', 'high'] });
+    useRuntimeStore.setState({ runtime: state });
+    const setThinkingLevel = vi.fn(async (level: RuntimeState['thinkingLevel']): Promise<RuntimeState> => ({ ...state, pendingThinkingLevel: level }))
+      .mockImplementationOnce(() => pending);
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { setThinkingLevel } as unknown as PiDesktopApi });
+    render(<Composer onOpenProject={vi.fn()} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Model and reasoning settings' }));
+    const slider = screen.getByRole('slider', { name: 'Reasoning level' });
+    fireEvent.keyDown(slider, { key: 'End' });
+    fireEvent.keyDown(slider, { key: 'Home' });
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    expect(setThinkingLevel.mock.calls).toEqual([['high']]);
+    await act(async () => { finish({ ...state, pendingThinkingLevel: 'high' }); await pending; });
+    expect(setThinkingLevel.mock.calls).toEqual([['high'], ['low']]);
+    expect(useRuntimeStore.getState().runtime.pendingThinkingLevel).toBe('low');
+    act(() => useRuntimeStore.setState({ runtime: ready({ nextThinkingLevels: ['high'], nextThinkingLevel: 'high' }) }));
+    expect(slider).toHaveAttribute('aria-valuetext', 'High');
+    expect(slider).toHaveAttribute('aria-disabled', 'true');
+    expect(slider).toHaveAttribute('aria-valuemax', '0');
+    fireEvent.keyDown(slider, { key: 'Home' });
+    expect(setThinkingLevel).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['session', 'project', 'model'] as const)('drops queued effort adjustments after switching %s while the first adjustment is pending', async (switchTo) => {
+    let finish!: (result: RuntimeState) => void;
+    const pending = new Promise<RuntimeState>((resolve) => { finish = resolve; });
+    const state = ready({ nextThinkingLevels: ['off', 'low', 'medium', 'high'] });
+    useRuntimeStore.setState({ runtime: state });
+    const setThinkingLevel = vi.fn(() => pending);
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { setThinkingLevel } as unknown as PiDesktopApi });
+    render(<Composer onOpenProject={vi.fn()} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Model and reasoning settings' }));
+    const slider = screen.getByRole('slider', { name: 'Reasoning level' });
+    fireEvent.keyDown(slider, { key: 'End' });
+    fireEvent.keyDown(slider, { key: 'Home' });
+    expect(setThinkingLevel).toHaveBeenCalledWith('high');
+    const next = ready({
+      sessionId: switchTo === 'session' ? 's2' : state.sessionId,
+      project: switchTo === 'project' ? { name: 'new', path: '/new', trusted: true } : state.project,
+      pendingModel: switchTo === 'model' ? { ...state.model!, id: 'alternate' } : null,
+      nextThinkingLevels: ['low', 'high'], nextThinkingLevel: 'low',
+    });
+    act(() => useRuntimeStore.setState({ runtime: next }));
+    await act(async () => { finish({ ...state, pendingThinkingLevel: 'high' }); await pending; });
+    expect(setThinkingLevel).toHaveBeenCalledTimes(1);
+    expect(useRuntimeStore.getState().runtime).toEqual(next);
   });
 
   it('keeps model and reasoning selectors enabled while streaming and reports staged-next semantics honestly', async () => {

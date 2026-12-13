@@ -1,5 +1,6 @@
 import { getWebApiOptional } from '../../platform/api';
-import { TaskControlsPanel } from '../goalmaxxing/GoalMaxTaskStrip';
+import { HostReadStatus } from '../../components/HostReadStatus';
+import { TaskControlsPanel, type TaskControls } from '../goalmaxxing/GoalMaxTaskStrip';
 import {
   Bot,
   Brain,
@@ -104,10 +105,10 @@ function StatusIcon({ status, size = 13 }: { status: AgentDisplayStatus; size?: 
   if (status === 'standby') return <Symbol text="[=]"><Pause size={size} aria-hidden="true" /></Symbol>;
   if (status === 'blocked' || status === 'queued') return <Symbol text="[ ]"><Clock3 size={size} aria-hidden="true" /></Symbol>;
   if (status === 'running') return (
-    <svg className="subagent-running-dots" width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-      <rect x="1" y="6" width="4" height="4" />
-      <rect x="6" y="6" width="4" height="4" />
-      <rect x="11" y="6" width="4" height="4" />
+    <svg className="subagent-running-dots" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true">
+      <rect x="1.5" y="6.5" width="3" height="3" />
+      <rect x="6.5" y="6.5" width="3" height="3" />
+      <rect x="11.5" y="6.5" width="3" height="3" />
     </svg>
   );
   if (status === 'completed') return <Symbol text="[x]"><Check size={size} aria-hidden="true" /></Symbol>;
@@ -578,11 +579,11 @@ function AgentTeamOverview({ teams, jump }: { teams: ReturnType<typeof visibleTe
   );
 }
 
-export function SubagentSessionsPanel() {
+export function SubagentSessionsPanel(controls: Partial<TaskControls>) {
   const source = useRuntimeStore((state) => state.source);
-  return source === 'network' ? <NetworkAgentProjection /> : <DesktopSubagentSessionsPanel />;
+  return source === 'network' ? <NetworkAgentProjection {...controls} /> : <DesktopSubagentSessionsPanel />;
 }
-function NetworkAgentProjection() {
+function NetworkAgentProjection(controls: Partial<TaskControls>) {
   const web = getWebApiOptional();
   const snapshot = useRuntimeStore((state) => state.snapshot);
   const phase = useRuntimeStore((state) => state.phase);
@@ -599,11 +600,18 @@ function NetworkAgentProjection() {
     row.focus({ preventScroll: true }); row.scrollIntoView?.({ block: 'nearest' });
   }, [target, views.teams, views.scopeKey]);
   useEffect(() => { if (web && phase === 'observing') void useRuntimeStore.getState().loadNetworkViews(web, 'agents'); }, [web, snapshot, phase]);
-  if (!web || !currentNetworkScope() || views.scopeKey !== currentNetworkScope()?.key) return <p role="status">Agents and tasks are not current. Host work may continue.</p>;
-  return <section className="subagent-sessions" aria-label="Host agents and tasks"><h2>Teams</h2>
-    {views.teams.status === 'ready' ? <>{views.teams.value.truncated && <p>Team list is partial.</p>}{views.teams.value.teams.map((team) => <section key={team.id} className="agent-tree-branch" aria-label={`Team ${team.id}`}>
+  const scope = currentNetworkScope();
+  if (!web || !scope || views.scopeKey !== scope.key) return <p className="inspector-empty" role="status">
+    {scope || phase === 'synchronizing' ? 'Loading agents…' : 'Agents and tasks unavailable'}
+  </p>;
+  const reload = () => { void useRuntimeStore.getState().loadNetworkViews(web, 'agents'); };
+  return <section className="host-agents" aria-label="Host agents and tasks">
+    <TaskControlsPanel {...controls} />
+    <h2>Teams</h2>
+    {views.teams.status === 'ready' ? <>{views.teams.value.truncated ? <p>Partial team list</p>
+      : !views.teams.value.teams.length && <p>No teams</p>}{views.teams.value.teams.map((team) => <section key={team.id} className="agent-tree-branch" aria-label={`Team ${team.id}`}>
       <h3>{team.id} · {team.status}{team.selected ? ' · Current' : ''} · {team.activeTurns} active turns</h3>
-      {team.nodesTruncated && <p>Node list is partial. Missing rows do not prove work is stopped.</p>}
+      {team.nodesTruncated && <p>Partial node list</p>}
       <ol aria-label={`Team tree ${team.id}`}>{team.nodes.filter((node) => node.status !== 'released').map((node) => <li key={node.id} className="agent-tree-node" tabIndex={-1}
         ref={(element) => { const key = `${team.id}:${node.id}`; if (element) nodeRefs.current.set(key, element); else nodeRefs.current.delete(key); }}
         data-team-id={team.id} data-node-id={node.id} data-network-focus={target?.kind === 'team-node' && target.teamId === team.id && target.nodeId === node.id || undefined}>
@@ -611,16 +619,16 @@ function NetworkAgentProjection() {
           <summary><strong>{node.path}</strong> · @{node.handle} · {node.status} · {permissionLabels[node.permissionLevel]}
             {team.activeTurns > 0 && team.writerNodeId === node.id ? ' · Write lease active' : null}
           </summary>
-          <p>Parent: {node.parentNodeId ?? 'root'} · unread {node.unreadMessages}{node.currentTaskId ? ` · task ${node.currentTaskId}` : ''}</p>
+          <p>Parent {node.parentNodeId ?? 'root'} · {node.unreadMessages} unread{node.currentTaskId ? ` · task ${node.currentTaskId}` : ''}</p>
           {target?.kind === 'team-node' && target.teamId === team.id && target.nodeId === node.id && <small className="network-focus-label">Selected from Monitor</small>}
           {node.id !== team.rootNodeId ? <AgentWorkspaceDetails team={team} node={node} /> : null}
         </details>
       </li>)}</ol>
-    </section>)}</> : <p role="status">Team read {views.teams.status}. Unknown is not empty.</p>}
-    <h2>Agents</h2>{views.agents.status === 'ready' ? <>{views.agents.value.truncated && <p>Agent list is partial.</p>}<ol>{views.agents.value.agents.map((agent) => <li key={agent.id}>
+    </section>)}</> : <HostReadStatus status={views.teams.status} label="teams" retry={reload} />}
+    <h2>Agents</h2>{views.agents.status === 'ready' ? <>{views.agents.value.truncated ? <p>Partial agent list</p>
+      : !views.agents.value.agents.length && <p>No agents</p>}<ol>{views.agents.value.agents.map((agent) => <li key={agent.id}>
       <strong>{agent.id}</strong> · {agent.status} · {new Date(agent.updatedAt).toLocaleString()}{agent.workflowId ? ` · workflow ${agent.workflowId}` : ''}
-    </li>)}</ol><p>Transcripts and mailbox availability are not included in this bounded read.</p></> : <p role="status">Agent read {views.agents.status}. Unknown is not empty.</p>}
-    <TaskControlsPanel />
+    </li>)}</ol></> : <HostReadStatus status={views.agents.status} label="agents" retry={reload} />}
   </section>;
 }
 function DesktopSubagentSessionsPanel() {

@@ -1,9 +1,33 @@
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { SessionManager, type AgentSession, type SessionInfo } from '@earendil-works/pi-coding-agent';
 import { describe, expect, it, vi } from 'vitest';
-import { isSafeSessionPath, PiSessionRepository, projectSessionDirectory, sessionDisplayTitle } from './PiSessionRepository';
+import { isSafeSessionPath, persistHyp3rc0d3Session, PiSessionRepository, projectSessionDirectory, sessionDisplayTitle } from './PiSessionRepository';
+
+it('persists Hypercode before a first prompt in a new project and keeps the session writable', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'fate-empty-project-'));
+  try {
+    const directory = projectSessionDirectory(root, path.join(root, 'sessions'));
+    const manager = SessionManager.create(root, directory);
+    const file = manager.getSessionFile()!;
+    expect(statSync(directory, { throwIfNoEntry: false })).toBeUndefined();
+    manager.appendCustomEntry('prior-setting', { value: 7 });
+    persistHyp3rc0d3Session(manager, true);
+    const reopened = SessionManager.open(file, directory, root);
+    expect(reopened.getSessionId()).toBe(manager.getSessionId());
+    expect(reopened.getEntries()).toMatchObject([
+      { type: 'custom', customType: 'prior-setting', data: { value: 7 } },
+      { type: 'custom', customType: 'fate-hyp3rc0d3', data: { enabled: true } },
+    ]);
+    manager.appendMessage({ role: 'user', content: 'first prompt', timestamp: 1 });
+    persistHyp3rc0d3Session(manager, false);
+    const entries = SessionManager.open(file, directory, root).getBranch();
+    expect(entries).toHaveLength(4);
+    expect(entries[2]).toMatchObject({ type: 'message', message: { role: 'user', content: 'first prompt' } });
+    expect(entries[3]).toMatchObject({ customType: 'fate-hyp3rc0d3', data: { enabled: false } });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 /**
  * A realistic session store layout: `<sessionsRoot>/--<encoded project>--/<name>.jsonl`,
@@ -289,6 +313,100 @@ describe('PiSessionRepository', () => {
     } finally {
       rmSync(sessionsRoot, { recursive: true, force: true });
     }
+  });
+
+  it('skips large tool and custom payloads but keeps escaped roles and titles in CRLF transcripts', async () => {
+    const { sessionsRoot, sessionDir } = sessionStore();
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      const large = 'unused-payload'.repeat(2_000);
+      const lines = [
+        JSON.stringify({ type: 'session', version: 3, id: 'older', timestamp: '2025-01-01', cwd: '/project' }),
+        JSON.stringify({ type: 'custom', data: large }),
+        JSON.stringify({ type: 'message', message: { role: 'toolResult', content: large } }),
+        JSON.stringify({ type: 'message', message: { role: 'user', content: 'First prompt ' + 'a'.repeat(2_048) } })
+          .replace('"user"', '"\\u0075ser"'),
+        JSON.stringify({ type: 'message', message: { role: 'assistant', content: 'Find reply ' + 'b'.repeat(2_048) } }),
+        JSON.stringify({ type: 'session_info', name: 'Cafe', extra: 'c'.repeat(2_048) })
+          .replace('"session_info"', '"session\\u005finfo"'),
+      ];
+      writeFileSync(path.join(sessionDir, 'older.jsonl'), lines.join('\r\n') + '\r\n');
+      const repository = new PiSessionRepository(undefined, sessionsRoot);
+      expect(await repository.list('/project', null)).toMatchObject([
+        { id: 'older', messageCount: 2, title: 'Cafe', firstMessage: expect.stringMatching(/^First prompt/) },
+      ]);
+      expect(await repository.list('/project', null, 'find reply')).toHaveLength(1);
+      expect(parse.mock.calls.some(([line]) => line.includes('unused-payload'))).toBe(false);
+    } finally {
+      parse.mockRestore();
+      rmSync(sessionsRoot, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['', 'calendar'])('revalidates expired listings and only reparses changed files (query "%s")', async (query) => {
+    const { sessionsRoot, sessionDir } = sessionStore();
+    const file = (key: string) => path.join(sessionDir, key + '.jsonl');
+    const stamp = new Date('2025-02-04T12:00:00.000Z');
+    let now = stamp.getTime();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const parse = vi.spyOn(JSON, 'parse');
+    const headers = () => parse.mock.calls.filter(([text]) => text.startsWith('{"type":"session",')).length;
+    const write = (target: string, id: string, cwd = '/project') => {
+      const timestamp = stamp.toISOString();
+      writeFileSync(file(target), [
+        { type: 'session', version: 3, id, timestamp, cwd },
+        { type: 'message', id: 'm1', parentId: null, timestamp, message: { role: 'user', content: 'calendar ' + id } },
+      ].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+      utimesSync(file(target), stamp, stamp);
+    };
+    try {
+      const repository = new PiSessionRepository(undefined, sessionsRoot);
+      const ids = async () => (await repository.list('/project', null, query)).map(row => row.id).sort();
+      write('one', 'first');
+      write('two', 'other');
+      expect(await ids()).toEqual(['first', 'other']);
+      expect(headers()).toBe(2);
+      now += 3_000;
+      expect(await ids()).toEqual(['first', 'other']);
+      expect(headers()).toBe(2);
+      write('replacement', 'third'); // same length and mtime, new file identity
+      renameSync(file('replacement'), file('one'));
+      now += 3_000;
+      expect(await ids()).toEqual(['other', 'third']);
+      expect(headers()).toBe(3);
+      write('one', 'third', '/foreign');
+      rmSync(file('two'));
+      write('four', 'added');
+      now += 3_000;
+      expect(await ids()).toEqual(['added']);
+      const readCount = headers();
+      repository.invalidate('/project');
+      expect(await ids()).toEqual(['added']);
+      expect(headers()).toBeGreaterThan(readCount);
+    } finally {
+      parse.mockRestore();
+      clock.mockRestore();
+      rmSync(sessionsRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('finds an older title and first prompt after recent chats fill the transcript index', async () => {
+    const { sessionsRoot, sessionDir } = sessionStore();
+    try {
+      const text = 'x'.repeat(64_000);
+      const recent = Array.from({ length: 315 }, (_, index) => info(sessionDir, {
+        id: String(index), path: path.join(sessionDir, index + '.jsonl'), allMessagesText: text,
+      }));
+      const original = info(sessionDir, {
+        id: 'first', name: 'Spring delivery', firstMessage: 'Reconcile café receipts',
+        modified: new Date('2024-09-18'), allMessagesText: 'archived notes',
+      });
+      const source = { list: vi.fn(async () => [...recent, original]), rename: vi.fn() };
+      const repository = new PiSessionRepository(source, sessionsRoot);
+      for (const query of ['spring delivery', 'CAFÉ RECEIPTS']) {
+        expect((await repository.list('/project', null, query)).map(row => row.id)).toEqual(['first']);
+      }
+    } finally { rmSync(sessionsRoot, { recursive: true, force: true }); }
   });
 
   it('does not retain or even read full conversation search text for ordinary sidebar listings', async () => {

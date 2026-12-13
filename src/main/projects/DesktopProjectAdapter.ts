@@ -1,6 +1,15 @@
 import { dialog, shell, type BrowserWindow, type OpenDialogOptions } from 'electron';
 import type { ProjectTrustPort } from '../../core/ports';
+import type { PermissionLevel } from '../../shared/contracts/ipc';
 import { PiDesktopError } from '../pi/errors';
+
+const accessSummary = {
+  'read-only': 'Read-only disables agent edits and shell commands.',
+  edit: 'Edit files allows agent edits in this folder without shell commands.',
+  'full-access': 'Full access lets the agent run commands and access files outside this folder as you.',
+} satisfies Record<PermissionLevel, string>;
+
+const dialogText = (value: string) => value.replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu, '�');
 
 /** Native UI stays here; the portable trust store never receives a BrowserWindow. */
 export class DesktopProjectAdapter {
@@ -14,21 +23,28 @@ export class DesktopProjectAdapter {
     return result.canceled ? null : result.filePaths[0] ?? null;
   }
 
-  trustDecision(owner?: BrowserWindow): ProjectTrustPort {
+  trustDecision(owner?: BrowserWindow, chatAccess?: PermissionLevel): ProjectTrustPort {
     return {
-      decide: async ({ name }) => {
+      decide: async ({ name, path }) => {
+        const buttons = chatAccess ? ['Trust and start chat', 'Cancel'] : ['Trust and open', 'Open without Pi', 'Cancel'];
+        const cancelId = buttons.length - 1;
         const prompt = {
           type: 'warning' as const,
           title: 'Trust this project?',
-          message: `Do you trust “${name}”?`,
-          detail: `With healthy permission storage, new ordinary local Pi sessions use the default permission in Settings, subject to host limits. Full access can run shell commands and access files outside the project with your account's permissions. Choose a permission in the composer for an individual session; saved permissions restore within the host limit. Trusted project settings, skills, prompts, and configured packages may be loaded. Fate UI blocks project-local Pi extensions, but enabled language servers can run project code. The manual terminal is separate and is not sandboxed.`,
-          buttons: ['Trust and open', 'Open without Pi', 'Cancel'],
-          defaultId: 2,
-          cancelId: 2,
+          message: `Trust “${dialogText(name || path)}”?`,
+          detail: [
+            dialogText(path),
+            'Fate UI remembers trust for this folder. Project packages and language servers may run code.',
+            chatAccess ? accessSummary[chatAccess] : `Check agent access in the composer. ${accessSummary['full-access']}`,
+            'The manual terminal runs separately as you.',
+          ].join('\n\n'),
+          buttons,
+          defaultId: cancelId,
+          cancelId,
           noLink: true,
         };
         const confirmation = owner ? await dialog.showMessageBox(owner, prompt) : await dialog.showMessageBox(prompt);
-        return confirmation.response === 2 ? 'cancel' : confirmation.response === 0 ? 'trust' : 'open-without-pi';
+        return confirmation.response === 0 ? 'trust' : !chatAccess && confirmation.response === 1 ? 'open-without-pi' : 'cancel';
       },
     };
   }

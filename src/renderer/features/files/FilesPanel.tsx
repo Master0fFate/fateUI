@@ -1,3 +1,4 @@
+import { PreviewSizeButton } from './PreviewSizeButton';
 import { ChevronDown, ChevronRight, ExternalLink, File, FileWarning, Folder, FolderOpen, Search } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import { Virtuoso } from 'react-virtuoso';
@@ -20,13 +21,14 @@ function FileRow({ entry, selected, expanded, loading, disabled, onActivate }: {
   const { Symbol } = useSkinComponents();
   const Icon = entry.kind === 'directory' ? (expanded ? FolderOpen : Folder) : File;
   return <AppTooltip content={entry.reference.kind === 'desktop-path' ? entry.reference.path : entry.name}>
-    <button type="button" className={`file-row${selected ? ' selected' : ''}`} disabled={disabled}
+    <button type="button" className={`file-row${selected ? ' selected' : ''}`} aria-current={selected || undefined} disabled={disabled}
       aria-expanded={entry.kind === 'directory' ? expanded : undefined}
       style={{ paddingLeft: 9 + entry.depth * 15 }} onClick={() => onActivate(entry)}>
       <Symbol text={entry.kind === 'directory' ? expanded ? '-' : '+' : ' '}>{entry.kind === 'directory'
         ? (expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />) : <span className="file-row-spacer" />}</Symbol>
       <Symbol text={loading ? '...' : entry.kind === 'directory' ? '/' : ':'}><Icon size={14} className={loading ? 'file-row-loading' : ''} /></Symbol>
       <span className="icon-label">{entry.name}</span>{entry.symlink && <em className="icon-label">link</em>}
+      {selected && <ChevronRight className="open-file-mark" size={16} aria-hidden="true" />}
     </button>
   </AppTooltip>;
 }
@@ -45,6 +47,7 @@ function PreviewState() {
   return <div className="file-preview">
     <div className="preview-heading"><AppTooltip content={preview.path}><span>{preview.path}</span></AppTooltip>
       {preview.state === 'text' && preview.openable && <AppTooltip content="Open in the system editor"><button type="button" aria-label="Open in the system editor" onClick={() => void open()}><ActionContent text="edit"><ExternalLink size={13} aria-hidden="true" /></ActionContent></button></AppTooltip>}
+      {preview.state !== 'binary' && preview.state !== 'large' && <PreviewSizeButton />}
     </div>
     <div className="preview-body">
       {preview.state === 'text' && <LazyFileViewer value={preview.content ?? ''} language={preview.language} path={preview.path} />}
@@ -100,9 +103,11 @@ export function FilesPanel() {
   if (web && (!scope || !snapshot || phase !== 'observing')) return <p className="inspector-empty" role="status">Host files are not current. Refresh a selected workspace; host work may continue.</p>;
   if (!web && !project) return <div className="inspector-empty"><Folder size={24} /><strong>No project files</strong><p>Open a project to browse its file tree.</p></div>;
   const shownError = web ? hostFiles.error : error;
+  const hostFileName = web && hostFiles.selected
+    ? Object.values(hostFiles.directories).flatMap((dir) => dir.entries).find((entry) => entry.resourceId === hostFiles.selected)?.name
+    : null;
   return <div ref={panelRef} className="files-panel" aria-label={web ? 'Host files' : undefined}>
-    {web ? <p className="bounded-note">Host-scoped resources only. File search and native opening are unavailable.</p>
-      : <label className="file-search"><Symbol text="/"><Search size={13} /></Symbol><input className="icon-label" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search project files" aria-label="Search project files" />{searching && <span className="preview-spinner" />}</label>}
+    {!web && <label className="file-search"><Symbol text="/"><Search size={13} /></Symbol><input className="icon-label" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search project files" aria-label="Search project files" />{searching && <span className="preview-spinner" />}</label>}
     {shownError && <div className="workspace-error" role="alert">{shownError}</div>}
     <div className="file-tree" aria-label="Project file tree" style={{ flexBasis: treeHeight }}>
       {visible.length > 0 ? <Virtuoso data={visible} computeItemKey={(_index, entry) => entry.id}
@@ -116,8 +121,8 @@ export function FilesPanel() {
       {!web && !query.trim() && treeTruncated.size > 0 && <div className="bounded-note">Some directories contain more than 2,000 entries and are shown partially</div>}
     </div>
     <HorizontalResizeHandle label="Resize file tree and preview" value={treeHeight} minimum={minimum} maximum={maximum} onChange={resizeTree} onReset={() => resizeTree(240)} />
-    {web ? <div className="file-preview"><div className="preview-heading">Text preview · host file</div>
+    {web ? <div className="file-preview"><div className="preview-heading"><span>{hostFileName ?? 'Host file'}</span>{hostFiles.preview && <PreviewSizeButton />}</div>
       <pre className="preview-body">{hostFiles.previewLoading ? 'Reading host file…' : hostFiles.preview
-        ? hostFiles.preview.content + (hostFiles.preview.truncated ? '\n… Text preview truncated by the host.' : '') : 'Select a supported text file to read it.'}</pre></div> : <PreviewState />}
+        ? hostFiles.preview.content + (hostFiles.preview.truncated ? '\n… Text preview truncated by the host.' : '') : 'Select a text file'}</pre></div> : <PreviewState />}
   </div>;
 }

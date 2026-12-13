@@ -1,6 +1,10 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron';
+import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { describe, expect, it, vi } from 'vitest';
+import { promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 vi.mock('electron', () => ({
   app: { getPath: vi.fn(), getVersion: vi.fn(), isPackaged: false },
@@ -14,6 +18,7 @@ vi.mock('electron', () => ({
 }));
 
 import { ipcChannels, type ProjectState, type RuntimeState } from '../../shared/contracts/ipc';
+import { executionHomeChannels, homeFolderSchema } from '../../shared/contracts/executionHome';
 import type { MutationAttestationLedger } from '../pi/provenance/MutationAttestationLedger';
 import type { ProjectActivation } from '../projects/ProjectService';
 import { activatePreparedProject, assertProjectActivationIdle, createProjectActivationGate, createProjectActivationQueue, createProjectPathFocuser, createProjectPathOpener, discardCreatedWorktreeAfterFailure, registerIpc, resolveAttestationQuery } from './registerIpc';
@@ -131,6 +136,111 @@ describe('runtime event sink transport hardening', () => {
 
     getAllWindows.mockReset();
     getAllWindows.mockReturnValue([]);
+  });
+});
+
+describe('Home branch IPC', { timeout: 30_000 }, () => {
+  function registerHome(root: string, dependencies: { runtime?: object; files?: object; settings?: object; projects?: object } = {}) {
+    const handlers = new Map<string, (event: Electron.IpcMainInvokeEvent, input: unknown) => Promise<unknown>>();
+    vi.mocked(ipcMain.handle).mockImplementation((channel, handler) => { handlers.set(channel, handler as never); });
+    const connections = { isLocal: true, localTargetGeneration: 1, subscribe: vi.fn(), routeLegacy: (_channel: string, local: () => unknown) => local() };
+    const runtime = { ...dependencies.runtime, setEventSink: vi.fn(), setGoalEventSink: vi.fn(), setTaskEventSink: vi.fn() };
+    registerIpc({ runtime, connections, projects: { pickHomeFolder: async () => root, ...dependencies.projects }, files: dependencies.files ?? {}, git: {}, settings: dependencies.settings ?? {},
+      terminal: { setEventSink: vi.fn() }, logs: { write: vi.fn() }, music: { setDurationSink: vi.fn() },
+      speech: { setEventSink: vi.fn(), setStreamSink: vi.fn() }, hotkey: {}, updates: {}, browser: {}, attestations: {},
+      rendererPolicy: { documentUrl: 'file:///fate/index.html', developmentOrigin: null },
+    } as never);
+    vi.mocked(BrowserWindow.fromWebContents).mockReturnValue({ isDestroyed: () => false } as Electron.BrowserWindow);
+    const frame = { url: 'file:///fate/index.html', isDestroyed: () => false };
+    const sender = Object.assign(new EventEmitter(), { id: 1, mainFrame: frame, isDestroyed: () => false });
+    const invoke = (channel: string, input: unknown) => handlers.get(channel)!({ sender, senderFrame: frame } as unknown as Electron.IpcMainInvokeEvent, input);
+    const inspect = async () => homeFolderSchema.parse(await invoke(executionHomeChannels.inspectFolder, {}));
+    const select = (selectionId: string, branch: string) => invoke(executionHomeChannels.selectBranch, { selectionId, branch });
+    return { invoke, inspect, select, connections, sender };
+  }
+
+  it.each([false, true])('invalidates a changed checkout during activation, including after a rollback error (%s)', async (rollbackFails) => {
+    const root = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'fate-home-race-')));
+    onTestFinished(() => fs.rm(root, { force: true, recursive: true, maxRetries: 5 }));
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', ...args], { cwd: root, stdio: 'pipe' });
+    git('init', '-b', 'main');
+    git('commit', '--allow-empty', '-m', 'base');
+    git('branch', 'other');
+    const deps = services();
+    const candidate = activation({ path: root, name: 'shop', trusted: true });
+    if (rollbackFails) candidate.rollback.mockRejectedValueOnce(new Error('Could not restore project metadata'));
+    deps.files.setRoot.mockImplementationOnce(async () => { git('switch', 'other'); });
+    const model = { provider: 'Test', id: 'April' };
+    const { invoke, inspect } = registerHome(root, {
+      runtime: { ...deps.runtime, homePermissionMaximum: () => 'edit', readHomeChatModels: async () => [model] },
+      files: deps.files,
+      settings: { ...deps.settings, get: () => ({ thinkingLevel: 'medium', defaultSessionPermission: 'edit' }) },
+      projects: { prepareHomeOpenPath: async (_path: string, _owner: unknown, assertStartup: () => void) => ({ ...candidate, assertStartup }) },
+    });
+    const initial = await inspect();
+    const request = { generation: 1, projectPath: root, selectionId: initial.selectionId, branch: initial.branch, text: 'Change shop hours',
+      choices: { model, level: 'edit', thinkingLevel: 'medium' } };
+    const result = await invoke(executionHomeChannels.startChat, request);
+    expect(candidate.rollback).toHaveBeenCalledOnce();
+    expect(deps.files.setRoot).toHaveBeenLastCalledWith(previousProject.path);
+    expect(deps.runtime.openProject).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ status: 'not-started', reselectFolder: true, message: expect.stringMatching(/choose the folder again/iu) });
+    if (rollbackFails) expect(result).toMatchObject({ message: expect.stringContaining('Could not restore project metadata') });
+    git('switch', 'main');
+    await expect(invoke(executionHomeChannels.startChat, request)).resolves.toMatchObject({ status: 'not-started', reselectFolder: true });
+    expect(deps.runtime.openProject).not.toHaveBeenCalled();
+  });
+
+  it('keeps the selection on conflicts, rotates it once on success, and fences stale requests', async ({ onTestFinished }) => {
+    const root = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'fate-home-switch-')));
+    onTestFinished(() => fs.rm(root, { force: true, recursive: true, maxRetries: 5 }));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trim();
+    const file = path.join(root, 'notes.txt');
+    git('init', '-b', 'main');
+    git('config', 'user.name', 'Test');
+    git('config', 'user.email', 'test@example.test');
+    await fs.writeFile(file, 'original\n');
+    git('add', '--', 'notes.txt');
+    git('commit', '-m', 'base');
+    git('switch', '-c', 'topic');
+    await fs.writeFile(file, 'topic\n');
+    git('commit', '-am', 'topic');
+    git('switch', 'main');
+    git('branch', 'other');
+
+    const { inspect, select, connections, sender } = registerHome(root);
+    const first = await inspect();
+    expect(first.branch).toBe('main');
+    await fs.writeFile(file, 'staged\n');
+    git('add', '--', 'notes.txt');
+    await fs.writeFile(file, 'unstaged\n');
+    await expect(select(first.selectionId, 'topic')).resolves.toEqual({ status: 'conflict', file: 'notes.txt' });
+    expect(git('branch', '--show-current')).toBe('main');
+    expect(git('show', ':notes.txt')).toBe('staged');
+    expect(await fs.readFile(file, 'utf8')).toBe('unstaged\n');
+
+    const lock = path.join(root, '.git', 'index.lock');
+    await fs.writeFile(lock, 'busy', { flag: 'wx' });
+    await expect(select(first.selectionId, 'other')).resolves.toEqual({ status: 'failed' });
+    await fs.unlink(lock);
+    const [changed, replay] = await Promise.all([select(first.selectionId, 'other'), select(first.selectionId, 'main')]);
+    const second = homeFolderSchema.parse(changed);
+    expect(second.branch).toBe('other');
+    expect(second.selectionId).not.toBe(first.selectionId);
+    expect(replay).toEqual({ status: 'stale' });
+    expect(git('branch', '--show-current')).toBe('other');
+    expect(git('show', ':notes.txt')).toBe('staged');
+    expect(await fs.readFile(file, 'utf8')).toBe('unstaged\n');
+
+    git('commit', '-m', 'external change on same branch');
+    await expect(select(second.selectionId, 'main')).resolves.toEqual({ status: 'stale' });
+    const current = await inspect();
+    connections.localTargetGeneration++;
+    await expect(select(current.selectionId, 'main')).resolves.toEqual({ status: 'stale' });
+    const queued = select((await inspect()).selectionId, 'main');
+    sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+    await expect(queued).resolves.toEqual({ status: 'stale' });
+    expect(git('branch', '--show-current')).toBe('other');
   });
 });
 

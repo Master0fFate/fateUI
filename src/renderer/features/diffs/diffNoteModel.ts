@@ -14,6 +14,14 @@ export interface LocalDiffNote extends DiffLineRange {
   text: string;
 }
 
+export interface LocalNoteDraft {
+  anchor: DiffLineRange;
+  head: string;
+  fingerprint: string;
+  text: string;
+  previous: LocalDiffNote | null;
+}
+
 export const NOTE_TEXT_LIMIT = 4_000;
 export const NOTE_STORE_KEY = 'fate.desktop.diff-notes.v1';
 const NOTE_STORE_LIMIT = 750_000;

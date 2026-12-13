@@ -17,6 +17,8 @@ export function DesktopPlatformRoot() {
   const connections = getDesktopConnectionsOptional();
   const state = getDesktopConnectionState();
   const [profiles, setProfiles] = useState<readonly ConnectionProfile[]>([]);
+  const [profilesFailed, setProfilesFailed] = useState(false);
+  const profileRequest = useRef(0);
   const [initialized, setInitialized] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,9 +26,16 @@ export function DesktopPlatformRoot() {
   useEffect(() => {
     let active = true;
     if (!connections) { setInitialized(true); return; }
-    void Promise.all([initializeDesktopConnections(), connections.listConnectionProfiles()]).then(([, rows]) => {
-      if (active) { setProfiles(rows); setInitialized(true); }
-    }).catch(() => { if (active) { setError('The saved execution host is unavailable. Select a host explicitly; local fallback is disabled.'); setInitialized(true); } });
+    const request = ++profileRequest.current;
+    void Promise.allSettled([initializeDesktopConnections(), connections.listConnectionProfiles()]).then(([selection, list]) => {
+      if (!active) return;
+      if (selection.status === 'rejected') setError('The saved execution host is unavailable. Select a host to continue.');
+      if (request === profileRequest.current) {
+        setProfiles(list.status === 'fulfilled' ? list.value : []);
+        setProfilesFailed(list.status === 'rejected');
+      }
+      setInitialized(true);
+    });
     return () => { active = false; };
   }, [connections]);
   const host = useMemo<ExecutionHost | null>(() => {
@@ -39,7 +48,7 @@ export function DesktopPlatformRoot() {
       finally { busyRef.current = false; setBusy(false); }
     };
     return {
-      api: connections, state, profiles, busy, error,
+      api: connections, state, profiles, profilesFailed, busy, error,
       select: (id, connect = false) => void run(async () => {
         const current = getDesktopConnectionState();
         const selection = id === 'local' ? { kind: 'local' as const } : { kind: 'remote' as const, profileId: id };
@@ -50,9 +59,23 @@ export function DesktopPlatformRoot() {
       }),
       connect: () => void run(() => getFateApiOptional()!.remote!.connect()),
       disconnect: () => void run(() => getFateApiOptional()!.remote!.disconnect()),
-      reloadProfiles: async () => setProfiles(await connections.listConnectionProfiles()),
+      reloadProfiles: async (retiredId) => {
+        const request = ++profileRequest.current;
+        try {
+          const rows = await connections.listConnectionProfiles();
+          if (request !== profileRequest.current) return;
+          setProfiles(rows);
+          setProfilesFailed(false);
+        } catch (reason) {
+          if (request === profileRequest.current) {
+            if (retiredId) setProfiles((rows) => rows.filter(({ id }) => id !== retiredId));
+            setProfilesFailed(true);
+          }
+          throw reason;
+        }
+      },
     };
-  }, [connections, state, profiles, busy, error]);
+  }, [connections, state, profiles, profilesFailed, busy, error]);
   const ready = state?.kind === 'remote' && ['observing', 'controlling', 'synchronizing'].includes(state.status);
   const key = state ? `${state.kind}:${state.generation}:${state.profile?.id ?? ''}:${state.serverEpoch ?? ''}:${ready}` : 'selection-unconfirmed';
   return <ExecutionHostContext.Provider value={host}>

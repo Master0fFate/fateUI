@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { goalElapsedMs as elapsed } from '../../../shared/goalTime';
 import type { AgentSessionEvent, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import {
   GOALMAX_MAX_ASSIGNMENTS,
@@ -41,6 +42,7 @@ import {
   isGoalMaxTerminal,
   normalizeGoalMaxBrief,
   reconcileGoalMaxReferences,
+  criterionEvidenceFilter,
   transitionGoalMax,
 } from './GoalMaxStateMachine';
 
@@ -190,7 +192,16 @@ export class GoalMaxCoordinator {
     return createGoalMaxTools(this);
   }
 
-  async bind(projectPath: string, sessionId: string): Promise<GoalMaxState | null> {
+  /** History browsing must never recover a lease, rewrite state or schedule work. */
+  async preview(projectPath: string, sessionId: string): Promise<GoalMaxState | null> {
+    const restored = await this.repository.load(projectPath, sessionId);
+    if (!restored) return null;
+    const inhibited = this.failClosedStates.get(sessionId);
+    const goal = inhibited?.id === restored.id && inhibited.projectPath === projectPath ? inhibited : restored;
+    return this.recoveryView(goalMaxStateSchema.parse(normalizeGoalReferences(goal)));
+  }
+
+  async bind(projectPath: string, sessionId: string, resumeOnBind = true): Promise<GoalMaxState | null> {
     const key = goalKey(projectPath, sessionId);
     // Settlement failures retry from disk on rebind. A failed Stop control is
     // different: its process-local inhibition survives navigation until an
@@ -272,7 +283,7 @@ export class GoalMaxCoordinator {
     // This repairs a completion projection that could not be written before the
     // prior process exited. Cancelled goals are detached only by explicit clear.
     if (goal.status !== 'cancelled') await this.taskService?.syncGoal(goal.projectPath, goal.sessionId, goal).catch(() => undefined);
-    if (goal.status === 'active') this.schedule(goal, 'runtime-bind');
+    if (resumeOnBind && goal.status === 'active') this.schedule(goal, 'runtime-bind');
     return structuredClone(visibleGoal);
   }
 
@@ -459,7 +470,7 @@ export class GoalMaxCoordinator {
     } else if (input.action === 'checkpoint') {
       await this.checkpoint(runtime.sessionId, 'User requested checkpoint.');
     } else {
-      await this.requestVerification(runtime.sessionId, 'User requested verification.');
+      await this.requestVerification(goal, 'User requested verification.');
     }
     return this.get(runtime.projectPath, runtime.sessionId) ?? structuredClone(this.requireState(runtime.sessionId));
   }
@@ -490,12 +501,11 @@ export class GoalMaxCoordinator {
       const criteria = input.criteria
         ? input.criteria.map((criterion) => {
             const existing = criterion.id ? existingById.get(criterion.id) : undefined;
-            return createGoalMaxCriterion({
-              title: criterion.title,
-              description: criterion.description,
-              required: criterion.required,
-              ...(existing ? { id: existing.id, status: existing.status, evidenceIds: existing.evidenceIds, ownerNodeIds: existing.ownerNodeIds } : {}),
-            }, now);
+            const { title, description, required } = criterion;
+            if (existing && existing.title === title && existing.description === description && existing.required === required) return existing;
+            // A replacement is new work. A fresh identity also detaches reverse
+            // links from old evidence, child assignments and late reports.
+            return createGoalMaxCriterion({ title, description, required }, now);
           })
         : goal.criteria;
       const tokenLimit = input.tokenLimit === undefined ? goal.budget.tokenLimit : input.tokenLimit;
@@ -508,6 +518,12 @@ export class GoalMaxCoordinator {
         originalBriefRef: input.objective ? briefRef : goal.originalBriefRef,
         originalBriefHash: input.objective ? briefHash : goal.originalBriefHash,
         criteria,
+        ...(input.criteria && { criterionEdits: [
+          ...(goal.criterionEdits ?? []),
+          ...criteria.filter((item) => !existingById.has(item.id)).map(({ id }) => ({
+            criterionId: id, changedAt: now, lastEvidenceId: goal.evidence.at(-1)?.id ?? null,
+          })),
+        ] }),
         verificationLevel: input.verificationLevel ?? goal.verificationLevel,
         agentStrategy: input.agentStrategy ?? goal.agentStrategy,
         budget: { tokenLimit, timeLimitMs, source: tokenLimit !== null || timeLimitMs !== null ? 'user-explicit' as const : null },
@@ -868,6 +884,15 @@ export class GoalMaxCoordinator {
     await this.flushObservations(sessionId);
     const goal = this.requireState(sessionId);
     if (isGoalMaxTerminal(goal.status)) throw new Error('The current goal is already terminal.');
+    // The admitted turn can still send a report after the user presses Pause.
+    // Retain its observations without letting it resume work or start a verifier.
+    const record = (operation: (current: GoalMaxState, now: number) => GoalMaxState) => this.mutate(sessionId, (current, now) => {
+      if (current.id !== goal.id || isGoalMaxTerminal(current.status)) throw new GoalMaxOperationSuperseded();
+      const next = operation(current, now);
+      if (current.status !== 'paused') return next;
+      return { ...next, status: current.status, executionState: current.executionState, blockedReason: current.blockedReason,
+        continuation: current.continuation, failure: current.failure };
+    });
     const taskPlanCaptured = hasGoalMaxTaskPlan(goal);
     if (input.taskPlan) {
       if (input.outcome !== 'progress' || input.blocker || input.pendingTaskChanges || input.criterionUpdates?.length || input.resolvedFailures?.length || input.ownerAssignments?.length) {
@@ -877,7 +902,7 @@ export class GoalMaxCoordinator {
         throw new Error('The execution task plan is already captured. Update task progress instead of replacing it.');
       }
       const taskPlan = normalizeReportedTaskPlan(input.taskPlan, goal.objective);
-      await this.mutate(sessionId, (current, now) => {
+      await record((current, now) => {
         const criteria = taskPlan.map((task, index) => createGoalMaxCriterion({
           title: task.title,
           description: task.detail,
@@ -904,7 +929,8 @@ export class GoalMaxCoordinator {
         }, 'goal.updated', `${GOALMAX_TASK_PLAN_TIMELINE_PREFIX} ${taskPlan.length} implementation tasks.`, now);
       });
       this.clearFailClosedState(sessionId);
-      return { text: 'Execution task plan recorded. Continue with the first active task.', details: structuredClone(this.requireState(sessionId)), rejections: [] };
+      const updated = this.requireState(sessionId);
+      return { text: updated.status === 'paused' ? 'Task plan recorded. The goal remains paused.' : 'Execution task plan recorded. Continue with the first active task.', details: structuredClone(updated), rejections: [] };
     }
     if (input.pendingTaskChanges) {
       if (input.outcome !== 'progress' || input.blocker || input.criterionUpdates?.length || input.resolvedFailures?.length || input.ownerAssignments?.length) {
@@ -913,7 +939,7 @@ export class GoalMaxCoordinator {
       const addCount = input.pendingTaskChanges.add?.length ?? 0;
       const removeCount = new Set(input.pendingTaskChanges.removeCriterionIds ?? []).size;
       if (addCount === 0 && removeCount === 0) throw new Error('Pending task changes must add or remove at least one task.');
-      await this.mutate(sessionId, (current, now) => {
+      await record((current, now) => {
         const criteria = reconcilePendingTaskChanges(current, input.pendingTaskChanges!, now);
         const reactivated = current.status === 'blocked' || current.status === 'failed' || current.status === 'verifying'
           || current.status === 'budget-limited' || current.status === 'usage-limited';
@@ -942,7 +968,7 @@ export class GoalMaxCoordinator {
       if (input.resolvedFailures.length > 16 || new Set(input.resolvedFailures.map((item) => item.failedEvidenceId)).size !== input.resolvedFailures.length) {
         throw new Error('Resolve at most 16 distinct failed evidence records per report.');
       }
-      await this.mutate(sessionId, (current, now) => {
+      await record((current, now) => {
         let evidence = current.evidence;
         const summaries: string[] = [];
         for (const resolution of input.resolvedFailures!) {
@@ -980,8 +1006,9 @@ export class GoalMaxCoordinator {
       return { text: 'Failed verification superseded by the linked passing check. The failed record remains in the ledger as stale.', details: structuredClone(this.requireState(sessionId)), rejections: [] };
     }
     const rejections: GoalMaxUpdateRejection[] = [];
-    await this.mutate(sessionId, (current, now) => {
+    await record((current, now) => {
       const evidenceById = new Map(current.evidence.filter(evidenceSupportsCriterion).map((evidence) => [evidence.id, evidence]));
+      const eligible = criterionEvidenceFilter(current);
       const criterionIds = new Set(current.criteria.map((criterion) => criterion.id));
       const assignmentNodeIds = new Set(current.childAssignments.map((assignment) => assignment.nodeId));
       const updates = new Map((input.criterionUpdates ?? []).filter((update) => criterionIds.has(update.criterionId)).map((update) => [update.criterionId, update]));
@@ -998,7 +1025,8 @@ export class GoalMaxCoordinator {
         const update = updates.get(criterion.id);
         const assignedEvidenceIds = childAssignments.flatMap((assignment) => assignment.criterionIds.includes(criterion.id) ? assignment.evidenceIds : []);
         const requestedEvidenceIds = update?.evidenceIds ?? criterion.evidenceIds;
-        const validEvidenceIds = [...new Set([...requestedEvidenceIds, ...assignedEvidenceIds])].filter((id) => evidenceById.has(id)).slice(0, 64);
+        const validEvidenceIds = [...new Set([...requestedEvidenceIds, ...assignedEvidenceIds])]
+          .filter((id) => evidenceById.has(id) && eligible(criterion.id, id)).slice(0, 64);
         const proposed = update?.status ?? criterion.status;
         // BUG 3: a dropped "satisfied" update must be reported per criterion and
         // per evidence id, never silently demoted without an explanation.
@@ -1007,6 +1035,7 @@ export class GoalMaxCoordinator {
           const evidenceRejections: GoalMaxEvidenceRejection[] = requested.map((id) => {
             const item = current.evidence.find((candidate) => candidate.id === id);
             if (!item) return { evidenceId: id, reason: 'unknown' as const, detail: 'No evidence record with this id exists in the current ledger.' };
+            if (!eligible(criterion.id, id)) return { evidenceId: id, reason: 'stale' as const, detail: 'This evidence predates the edited criterion. Check it again.' };
             if (!item.current) return { evidenceId: id, reason: 'stale' as const, detail: 'The evidence is no longer current; a later workspace change or superseding run invalidated it.' };
             if (item.kind === 'verification') return { evidenceId: id, reason: 'verification' as const, detail: 'Verification evidence cannot satisfy a user-work criterion.' };
             if (item.exitCode !== undefined && item.exitCode !== 0) return { evidenceId: id, reason: 'exit-code' as const, detail: `The evidence exited with code ${item.exitCode}.` };
@@ -1055,7 +1084,9 @@ export class GoalMaxCoordinator {
         executionState: input.outcome === 'completion-candidate' ? 'waiting' : current.executionState,
         updatedAt: now,
       };
-      next = appendGoalMaxTimeline(next, input.outcome === 'blocked' ? 'goal.blocked' : input.outcome === 'completion-candidate' ? 'verification.started' : 'checkpoint.created', input.summary, now);
+      const event = current.status === 'paused' ? 'checkpoint.created'
+        : input.outcome === 'blocked' ? 'goal.blocked' : input.outcome === 'completion-candidate' ? 'verification.started' : 'checkpoint.created';
+      next = appendGoalMaxTimeline(next, event, input.summary, now);
       return next;
     });
     this.clearFailClosedState(sessionId);
@@ -1064,7 +1095,9 @@ export class GoalMaxCoordinator {
     const rejectionBlock = rejections.length === 0
       ? ''
       : `\nSatisfaction was not recorded for ${rejections.length} ${rejections.length === 1 ? 'criterion' : 'criteria'}:\n${rejectionLines}`.slice(0, 6_000);
-    const text = input.outcome === 'completion-candidate'
+    const text = updated.status === 'paused'
+      ? `Report recorded. The goal remains paused until the user resumes it.${rejectionBlock}`
+      : input.outcome === 'completion-candidate'
       ? `Completion candidate recorded. Verification will run after the current root turn settles.${rejectionBlock}`
       : input.outcome === 'blocked'
         ? `Goal blocked with an explicit reason. The objective remains persisted.${rejectionBlock}`
@@ -1204,7 +1237,7 @@ export class GoalMaxCoordinator {
       && goal.executionState === previewExecutionState) return;
 
     void this.mutate(sessionId, (current, now) => {
-      if (isGoalMaxTerminal(current.status)) throw new GoalMaxOperationSuperseded();
+      if (current.id !== goal.id || isGoalMaxTerminal(current.status)) throw new GoalMaxOperationSuperseded();
       let evidence = current.evidence;
       const evidenceByFingerprint = new Map(evidence.flatMap((item) => item.fingerprint ? [[item.fingerprint, item] as const] : []));
       let addedEvidence = 0;
@@ -1290,7 +1323,7 @@ export class GoalMaxCoordinator {
       const current = this.stateForSession(sessionId);
       const runtime = this.host.runtime(sessionId);
       const hasActiveChildren = current?.childAssignments.some((assignment) => assignment.status === 'running' || assignment.status === 'pending');
-      if (activeWorkflowCount(runtime) > 0) return;
+      if (current?.id !== goal.id || activeWorkflowCount(runtime) > 0) return;
       if (current?.status === 'active' && !hasActiveChildren && current.executionState === 'idle') this.schedule(current, 'children-settled');
       else if (current?.status === 'verifying' && !hasActiveChildren && current.executionState === 'idle' && runtime?.idle) void this.verify(sessionId).catch(() => undefined);
     }).catch(() => undefined);
@@ -1527,9 +1560,24 @@ export class GoalMaxCoordinator {
     return this.requireState(sessionId);
   }
 
-  private async requestVerification(sessionId: string, summary: string): Promise<void> {
+  private async requestVerification(requested: GoalMaxState, summary: string): Promise<void> {
+    const { sessionId } = requested;
     await this.flushObservations(sessionId);
+    if (requested.status === 'paused') {
+      const current = this.requireState(sessionId);
+      if (current.id !== requested.id || current.status !== 'paused') throw new GoalMaxOperationSuperseded();
+      if (this.executionInhibited(sessionId)) throw new Error('Review the session and resume the goal before verifying.');
+      const runtime = this.host.runtime(sessionId);
+      if (!runtime?.idle || runtime.streaming || runtime.queuedUserMessages || runtimeHasDelegatedWork(runtime)) {
+        throw new Error('Wait for the current turn to finish before checking this paused goal.');
+      }
+      // Keep Pause durable throughout the check, even on a crash or a failed
+      // verifier. Only a successful completion may change this status.
+      await this.verify(sessionId, requested.id);
+      return;
+    }
     await this.mutate(sessionId, (goal, now) => {
+      if (goal.id !== requested.id || goal.status === 'paused' || isGoalMaxTerminal(goal.status)) throw new GoalMaxOperationSuperseded();
       const base = goal.status === 'active' ? goal : { ...goal, status: 'active' as const };
       const verifying = transitionGoalMax(base, 'verifying', now);
       return appendGoalMaxTimeline({ ...verifying, revision: goal.revision + 1, phase: 'verification', blockedReason: null }, 'verification.started', summary, now);
@@ -1539,11 +1587,11 @@ export class GoalMaxCoordinator {
     if (runtime?.idle && !runtimeHasDelegatedWork(runtime)) await this.verify(sessionId);
   }
 
-  private verify(sessionId: string): Promise<void> {
+  private verify(sessionId: string, pausedGoalId?: string): Promise<void> {
     if (this.executionInhibited(sessionId)) return Promise.resolve();
     const running = this.verificationRuns.get(sessionId);
     if (running) return running;
-    const verification = this.performVerification(sessionId);
+    const verification = this.performVerification(sessionId, pausedGoalId);
     this.verificationRuns.set(sessionId, verification);
     void verification.finally(() => {
       if (this.verificationRuns.get(sessionId) === verification) this.verificationRuns.delete(sessionId);
@@ -1551,10 +1599,11 @@ export class GoalMaxCoordinator {
     return verification;
   }
 
-  private async performVerification(sessionId: string): Promise<void> {
+  private async performVerification(sessionId: string, pausedGoalId?: string): Promise<void> {
+    const expectedStatus = pausedGoalId ? 'paused' : 'verifying';
     await this.checkpoint(sessionId, 'Completion evidence reconciled before verification.');
     let goal = this.requireState(sessionId);
-    if (goal.status !== 'verifying') return;
+    if (goal.status !== expectedStatus || (pausedGoalId && goal.id !== pausedGoalId)) return;
     const admission = this.host.runtime(sessionId);
     if (admission && (!admission.idle || admission.streaming || admission.queuedUserMessages > 0 || runtimeHasDelegatedWork(admission))) return;
     const inputEpoch = this.userInputEpochs.get(sessionId) ?? 0;
@@ -1575,7 +1624,7 @@ export class GoalMaxCoordinator {
     const reportPass = deterministic.findings.length === 0 && verification?.verdict === 'pass';
     const report = verification?.report ?? deterministic.findings.join('\n');
     const latest = this.stateForSession(sessionId);
-    if (this.executionInhibited(sessionId) || !latest || latest.id !== goal.id || latest.status !== 'verifying') return;
+    if (this.executionInhibited(sessionId) || !latest || latest.id !== goal.id || latest.status !== expectedStatus) return;
     const workspace = await this.progressEngine.capture(goal.projectPath);
     const verificationInputsChanged = (current: GoalMaxState): boolean => (this.userInputEpochs.get(sessionId) ?? 0) !== inputEpoch
       || current.objective !== goal.objective
@@ -1596,7 +1645,7 @@ export class GoalMaxCoordinator {
       this.completionFenceConflicts.delete(sessionId);
     }
     try { await this.mutate(sessionId, (current, now) => {
-      if (current.id !== goal.id || current.status !== 'verifying') throw new GoalMaxOperationSuperseded();
+      if (current.id !== goal.id || current.status !== expectedStatus) throw new GoalMaxOperationSuperseded();
       const commitRuntime = this.host.runtime(sessionId);
       if (verificationInputsChanged(current) || (commitRuntime?.queuedUserMessages ?? 0) > 0 || commitRuntime?.streaming || runtimeHasDelegatedWork(commitRuntime)) throw new GoalMaxOperationSuperseded();
       const criterionIds = current.criteria.filter((criterion) => criterion.required && criterion.status !== 'waived').map((criterion) => criterion.id);
@@ -1632,9 +1681,15 @@ export class GoalMaxCoordinator {
               updatedAt: now,
             }
           : criterion);
-        const completed = transitionGoalMax({ ...current, ...accounting, evidence, criteria }, 'completed', now);
+        const completed = transitionGoalMax({ ...current, status: 'verifying', ...accounting, evidence, criteria }, 'completed', now);
         const verified = appendGoalMaxTimeline({ ...completed, revision: current.revision + 1, phase: 'handoff', executionState: 'idle' }, 'verification.passed', 'All required criteria passed the completion gate.', now);
         return appendGoalMaxTimeline(verified, 'goal.completed', 'GoalMax completed after independent verification.', now);
+      }
+      if (pausedGoalId) {
+        const reason = verifierFailure ?? (report.trim() || 'The checks did not pass.');
+        return appendGoalMaxTimeline({ ...current, ...accounting, evidence, revision: current.revision + 1, updatedAt: now,
+          executionState: 'idle', continuation: { ...current.continuation, pending: false } },
+        'verification.failed', `Goal remains paused. ${reason}`.slice(0, 1_000), now);
       }
       if (verifierFailure) {
         const active = transitionGoalMax({ ...current, ...accounting, evidence }, 'active', now);
@@ -1679,7 +1734,7 @@ export class GoalMaxCoordinator {
       }
     }
     goal = this.requireState(sessionId);
-    if (goal.status === 'active') this.schedule(goal, 'verification-failed');
+    if (!pausedGoalId && goal.status === 'active') this.schedule(goal, 'verification-failed');
   }
 
   reconcileRuntime(sessionId: string): void {
@@ -1953,7 +2008,9 @@ export class GoalMaxCoordinator {
     return this.serialize(sessionId, async () => {
       const current = this.requireState(sessionId);
       const source = hasGoalMaxTaskPlan(current) && current.taskPlanCaptured !== true ? { ...current, taskPlanCaptured: true } : current;
-      const next = goalMaxStateSchema.parse(normalizeGoalReferences(operation(structuredClone(source), Date.now())));
+      const now = Date.now();
+      const change = operation(structuredClone(source), now);
+      const next = goalMaxStateSchema.parse(normalizeGoalReferences({ ...change, elapsedMs: Math.max(change.elapsedMs, elapsed(source, now)) }));
       if (next.id !== current.id || next.sessionId !== current.sessionId || next.projectPath !== current.projectPath || next.revision !== current.revision + 1) {
         throw new Error('GoalMax mutations must preserve identity and increment one revision.');
       }
@@ -1986,10 +2043,10 @@ export class GoalMaxCoordinator {
         return appendGoalMaxTimeline({
           ...previous,
           revision: previous.revision + 1,
-          status: blocked ? 'blocked' : 'active',
+          status: previous.status === 'paused' ? 'paused' : blocked ? 'blocked' : 'active',
           phase: previous.phase === 'verification' ? 'implementation' : previous.phase,
           executionState: runtimeHasDelegatedWork(this.host.runtime(sessionId)) ? 'running-children' : 'idle',
-          blockedReason: blocked ? message : null,
+          blockedReason: previous.status === 'paused' ? previous.blockedReason : blocked ? message : null,
           failure: null,
           evidence,
           progress: workspace ? { ...previous.progress, latestWorkspaceFingerprint: workspace.fingerprint, changedFileCount: workspace.changedFileCount, latestEvidenceAt: evidence.at(-1)?.timestamp ?? previous.progress.latestEvidenceAt } : previous.progress,
@@ -2115,10 +2172,6 @@ function permissionSnapshot(runtime: GoalMaxRuntimeSnapshot, previous: GoalMaxSt
     revision: previous.revision + (changed ? 1 : 0),
     resolvedAt: now,
   };
-}
-
-function elapsed(goal: GoalMaxState, now: number): number {
-  return goal.startedAt === null ? goal.elapsedMs : Math.max(goal.elapsedMs, now - goal.startedAt);
 }
 
 function evidenceFromObservation(goal: GoalMaxState, observation: ToolObservation): GoalMaxEvidence {
@@ -2374,7 +2427,9 @@ function assignmentFromChild(goal: GoalMaxState, child: GoalMaxRuntimeChild): Go
     label: redactGoalMaxDiagnostic(child.label).slice(0, 160).trim(),
     lane: inferLane(child.objective),
     objective: redactGoalMaxDiagnostic(child.objective).slice(0, 4_000).trim(),
-    criterionIds: previous?.criterionIds.length ? previous.criterionIds : inferChildCriterionIds(goal, child.objective),
+    // Infer only once. An empty set may mean the user replaced this child's
+    // work. Repeating the heuristic would attach old proof to the new task.
+    criterionIds: previous?.criterionIds ?? inferChildCriterionIds(goal, child.objective),
     status: child.status,
     requestedModel: child.requestedModel,
     effectiveModel: child.effectiveModel,

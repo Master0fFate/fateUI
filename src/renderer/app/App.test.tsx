@@ -10,6 +10,7 @@ import { useBrowserStore } from '../stores/browserStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useProjectStore } from '../stores/projectStore';
 import { useGoalMaxStore } from '../stores/goalMaxStore';
+import { useTaskStore } from '../stores/taskStore';
 import { LEFT_MAX, LEFT_MIN, RIGHT_MAX, RIGHT_MIN, useUiStore } from '../stores/uiStore';
 import { App, hasBlockingBrowserOverlay, reconcileHydrationEvents } from './App';
 import { hasCapability, installFateApi, resetFateApi } from '../platform/api';
@@ -51,8 +52,41 @@ describe('browser overlay ownership', () => {
 });
 
 describe('first-launch shell', () => {
+  it('waits for the selected session to be confirmed before reading its goal and tasks', async () => {
+    const sessions = ['first', 'second'].map((id, index) => ({
+      id, title: id, firstMessage: 'Review hours', path: id + '.jsonl', messageCount: 2, active: index === 0,
+      createdAt: '2025-01-01T00:00:00.000Z', modifiedAt: '2025-01-02T00:00:00.000Z',
+    }));
+    const initial: RuntimeState = {
+      status: 'ready', project: { path: '/project', name: 'Shop', trusted: true }, sessionId: 'first', sessionFile: 'first.jsonl',
+      sessions, streaming: false, sessionOperation: false, model: null, models: [], thinkingLevel: 'medium', messages: [], commands: [], error: null,
+    };
+    const getGoalMax = vi.fn(async () => null);
+    const getTaskList = vi.fn(async () => null);
+    Object.defineProperty(window, 'piDesktop', {
+      configurable: true, value: { getRuntimeState: vi.fn(async () => initial), onEvents: vi.fn(() => () => undefined), getGoalMax, getTaskList },
+    });
+    useRuntimeStore.getState().setRuntime(initial);
+    render(<App />);
+    await waitFor(() => expect(getTaskList).toHaveBeenCalled());
+    getGoalMax.mockClear();
+    getTaskList.mockClear();
+    let generation: number | null = null;
+    await act(async () => { generation = useRuntimeStore.getState().beginSessionSwitch('second'); });
+    expect(generation).not.toBeNull();
+    expect(getGoalMax).not.toHaveBeenCalled();
+    expect(getTaskList).not.toHaveBeenCalled();
+    const switched = { ...initial, sessionId: 'second', sessionFile: 'second.jsonl', sessions: sessions.map((item) => ({ ...item, active: item.id === 'second' })) };
+    await act(async () => { useRuntimeStore.getState().completeSessionSwitch(generation!, switched, initial, 'second'); });
+    await waitFor(() => expect(getGoalMax).toHaveBeenCalledOnce());
+    expect(getTaskList).toHaveBeenCalledOnce();
+    expect(useGoalMaxStore.getState()).toMatchObject({ sessionId: 'second', loading: false });
+    expect(useTaskStore.getState()).toMatchObject({ sessionId: 'second', loading: false });
+  });
+
   beforeEach(() => {
     localStorage.clear();
+    useProjectStore.getState().clear();
     clearComposerSessionDrafts();
     delete document.documentElement.dataset.platform;
     delete document.documentElement.dataset.performanceMode;
@@ -111,6 +145,34 @@ describe('first-launch shell', () => {
     expect(within(screen.getByRole('tablist', { name: 'Sidebar destinations' })).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Sessions', 'Resources']);
     expect(within(screen.getByRole('tablist', { name: 'Work views' })).getAllByRole('tab').map((tab) => tab.getAttribute('aria-label'))).toEqual(['Changes', 'Files']);
     expect(screen.getByRole('button', { name: 'Model and reasoning settings' })).toBeDisabled();
+  });
+
+  it('can retry failed saved work reads without presenting an empty goal or starting a new one', async () => {
+    const user = userEvent.setup();
+    const runtime: RuntimeState = {
+      status: 'ready', project: { path: '/project', name: 'project', trusted: true }, sessionId: 'old', sessionFile: 'old.jsonl',
+      streaming: false, model: null, models: [], thinkingLevel: 'medium', messages: [], commands: [], error: null,
+    };
+    const getGoalMax = vi.fn(async () => null).mockRejectedValueOnce(new Error('private storage diagnostic'));
+    const getTaskList = vi.fn(async () => null).mockRejectedValueOnce(new Error('private storage diagnostic'));
+    const createGoalMax = vi.fn();
+    Object.defineProperty(window, 'piDesktop', {
+      configurable: true, value: { getRuntimeState: vi.fn(async () => runtime), onEvents: vi.fn(() => () => undefined), getGoalMax, getTaskList, createGoalMax },
+    });
+    useRuntimeStore.getState().setRuntime(runtime);
+    useUiStore.getState().openGoalMax();
+    render(<App />);
+    const reload = await screen.findByRole('button', { name: 'Retry goal' });
+    expect(screen.queryByText('No active goal')).not.toBeInTheDocument();
+    expect(screen.queryByText(/private storage/iu)).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Goal objective' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Retry tasks' }));
+    await user.click(reload);
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Goal objective' })).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Retry tasks' })).toBeNull();
+    expect(getGoalMax).toHaveBeenCalledTimes(2);
+    expect(getTaskList).toHaveBeenCalledTimes(2);
+    expect(createGoalMax).not.toHaveBeenCalled();
   });
 
   it('does not initialize optional local services for a client without native capabilities', async () => {

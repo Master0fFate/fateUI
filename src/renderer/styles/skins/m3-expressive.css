@@ -100,7 +100,7 @@
 :root[data-skin="m3-expressive"] .inspector-secondary-trigger[data-state="active"] { background: var(--theme-accent-soft); color: var(--theme-text); }
 :root[data-skin="m3-expressive"] .welcome--conversation .composer-wrap { bottom: 24px; width: min(calc(100% - 64px), var(--skin-content-width, 800px)); }
 :root[data-skin="m3-expressive"] .composer { --composer-surface: var(--theme-panel); }
-:root[data-skin="m3-expressive"] .composer-surface { border-color: color-mix(in srgb, var(--theme-accent) 48%, var(--theme-border)); border-radius: 36px; }
+:root[data-skin="m3-expressive"] .composer-surface { padding-inline: 12px; border-color: color-mix(in srgb, var(--theme-accent) 48%, var(--theme-border)); border-radius: 36px; }
 :root[data-skin="m3-expressive"] .composer-surface:focus-within { border-color: var(--theme-accent); }
 :root[data-skin="m3-expressive"] .composer-rails { --surface-surface-radius: 16px; --surface-control-radius: 12px; }
 :root[data-skin="m3-expressive"] .composer .send-button { flex: none; width: 48px; height: 48px; }

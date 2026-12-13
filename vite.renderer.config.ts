@@ -28,6 +28,8 @@ export default defineConfig(({ command }) => ({
   build: {
     outDir: path.resolve('dist/renderer'),
     emptyOutDir: true,
+    // Preserve notices for renderer packages delivered as Vite chunks only.
+    license: { fileName: 'RENDERER_LICENSES.md' },
     // Keep bundled fonts as local files so the strict font-src CSP never blocks
     // Vite-inlined data URLs and the stylesheet stays cheaper to parse.
     assetsInlineLimit: 0,

@@ -1,8 +1,11 @@
+import { EditorField, EditorStatus, useEditorValidation } from './EditorFields';
+import { EditorSaveAction, type EditorProps } from './EditorSaveAction';
+import { IconButton } from '../../components/IconButton';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { SelectControl } from '../../components/SelectControl';
 import { getDesktopApi } from '../../platform/api';
-import { HOOK_TIMEOUT_DEFAULT_SECONDS, hookEvents, type HookDefinition, type HookEvent } from '../../../shared/contracts/hooks';
+import { HOOK_TIMEOUT_DEFAULT_SECONDS, hookEvents, hookListSchema, type HookDefinition, type HookEvent } from '../../../shared/contracts/hooks';
 import { ipcErrorMessage } from '../../lib/ipcError';
 import { useUiStore } from '../../stores/uiStore';
 
@@ -28,7 +31,7 @@ const EVENT_HINT: Record<HookEvent, string> = {
 
 const EVENT_OPTIONS = hookEvents.map((name) => ({ value: name, label: EVENT_LABEL[name], detail: EVENT_HINT[name] }));
 
-export function HookSettings() {
+export function HookSettings(props: EditorProps) {
   const compact = useUiStore((state) => state.compactMode);
   const [saved, setSaved] = useState<Draft[]>([]);
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -47,26 +50,37 @@ export function HookSettings() {
     }).catch((error: unknown) => { if (active) setMessage(ipcErrorMessage(error, 'Hooks could not be loaded.')); });
     return () => { active = false; };
   }, []);
+  const { errorFor, showError } = useEditorValidation(drafts, setEditing);
   const dirty = JSON.stringify(drafts) !== JSON.stringify(saved);
-  const update = (index: number, patch: Partial<Draft>) => setDrafts((current) => current.map((item, position) => position === index ? { ...item, ...patch } : item));
+  const update = (index: number, patch: Partial<Draft>) => {
+    setMessage('');
+    setDrafts((current) => current.map((item, position) => position === index ? { ...item, ...patch } : item));
+  };
   const add = () => {
+    setMessage('');
     setEditing(drafts.length);
     setDrafts((items) => [...items, { name: '', enabled: true, event: 'PostToolUse', matcher: '', command: '', timeoutSeconds: String(HOOK_TIMEOUT_DEFAULT_SECONDS) }]);
   };
   const remove = (index: number) => {
+    setMessage('');
     setEditing(null);
     setDrafts((items) => items.filter((_, position) => position !== index));
   };
   const save = async () => {
+    if (!loaded || saving || !dirty) return;
+    setMessage('');
+    const result = hookListSchema.safeParse(drafts.map((draft) => {
+      const matchTools = draft.event === 'PreToolUse' || draft.event === 'PostToolUse';
+      const matcher = matchTools && draft.matcher.trim();
+      return {
+        name: draft.name.trim(), enabled: draft.enabled, event: draft.event, command: draft.command.trim(),
+        timeoutSeconds: Number(draft.timeoutSeconds), ...(matcher ? { matcher } : {}),
+      };
+    }));
+    if (!result.success) return showError(result.error.issues, setMessage);
     setSaving(true);
     try {
-      const hooks: HookDefinition[] = drafts.map((draft) => {
-        const timeoutSeconds = Number(draft.timeoutSeconds);
-        if (!Number.isInteger(timeoutSeconds)) throw new Error('Timeout must be a whole number of seconds.');
-        const matcher = draft.matcher.trim();
-        return { name: draft.name.trim(), enabled: draft.enabled, event: draft.event, command: draft.command.trim(), timeoutSeconds, ...(matcher ? { matcher } : {}) };
-      });
-      const stored = (await getDesktopApi().setHooks(hooks)).map(draftFor);
+      const stored = (await getDesktopApi().setHooks(result.data)).map(draftFor);
       setSaved(stored);
       setDrafts(stored);
       setEditing(null);
@@ -78,33 +92,33 @@ export function HookSettings() {
   return (
     <div className="settings-panel" role="tabpanel" id="settings-panel-hooks" aria-labelledby="settings-tab-hooks">
       <div className="settings-title">
-        <div><h3>Hooks</h3><p>Shell commands on tool events for every agent. Each gets JSON on stdin and runs in the project with your account.</p></div>
-        <button type="button" className="settings-providers-add" onClick={add}><Plus size={13} aria-hidden="true" /> Add hook</button>
+        <div><h3>Hooks</h3><p>Shell commands run as you for every agent. Events arrive as JSON on stdin.</p></div>
+        <button type="button" className="settings-providers-add" disabled={!loaded || saving} onClick={add}><Plus size={13} aria-hidden="true" /> Add hook</button>
       </div>
       {loaded && drafts.length === 0 && <p className="settings-empty">No hooks yet.</p>}
       {drafts.map((draft, index) => (
-        <section className="settings-card" key={index} aria-label={`Hook ${index + 1}`}>
+        <fieldset className="settings-card settings-editor-row" disabled={saving} key={index} aria-label={`Hook ${index + 1}`}>
           <label className="settings-toggle settings-card-head">
             <div><strong>{draft.name || `Hook ${index + 1}`}</strong><small>{EVENT_LABEL[draft.event]} · {EVENT_HINT[draft.event]}</small></div>
             <input type="checkbox" aria-label={`Enable hook ${index + 1}`} checked={draft.enabled} onChange={(event) => update(index, { enabled: event.target.checked })} />
             <span aria-hidden="true" />
           </label>
           {editing === index && <div className="settings-card-grid">
-            <label className="settings-input-row"><span>Name</span><input aria-label={`Hook ${index + 1} name`} value={draft.name} onChange={(event) => update(index, { name: event.target.value })} placeholder="format" /></label>
+            <EditorField label="Name" issue={errorFor(index, 'name')} autoFocus aria-label={`Hook ${index + 1} name`} value={draft.name} onChange={(event) => update(index, { name: event.target.value })} placeholder="format" />
             <div className="settings-input-row"><span>Event</span><SelectControl compact={compact} label={`Hook ${index + 1} event`} value={draft.event} options={EVENT_OPTIONS} onValueChange={(event) => update(index, { event: event as HookEvent })} /></div>
-            {(draft.event === 'PreToolUse' || draft.event === 'PostToolUse') && <label className="settings-input-row"><span>Tool matcher (regex)</span><input aria-label={`Hook ${index + 1} matcher`} value={draft.matcher} onChange={(event) => update(index, { matcher: event.target.value })} placeholder="^(write|edit)$" /></label>}
-            <label className="settings-input-row"><span>Timeout (seconds)</span><input aria-label={`Hook ${index + 1} timeout`} inputMode="numeric" value={draft.timeoutSeconds} onChange={(event) => update(index, { timeoutSeconds: event.target.value })} /></label>
-            <label className="settings-input-row settings-card-wide"><span>Command</span><input aria-label={`Hook ${index + 1} command`} value={draft.command} onChange={(event) => update(index, { command: event.target.value })} placeholder="jq -r .toolInput.path | xargs pnpm exec prettier --write" /></label>
+            {(draft.event === 'PreToolUse' || draft.event === 'PostToolUse') && <EditorField label="Tool matcher (regex)" issue={errorFor(index, 'matcher')} aria-label={`Hook ${index + 1} matcher`} value={draft.matcher} onChange={(event) => update(index, { matcher: event.target.value })} placeholder="^(write|edit)$" />}
+            <EditorField label="Timeout (seconds)" issue={errorFor(index, 'timeoutSeconds')} aria-label={`Hook ${index + 1} timeout`} inputMode="numeric" value={draft.timeoutSeconds} onChange={(event) => update(index, { timeoutSeconds: event.target.value })} />
+            <EditorField label="Command" issue={errorFor(index, 'command')} wide aria-label={`Hook ${index + 1} command`} value={draft.command} onChange={(event) => update(index, { command: event.target.value })} placeholder="jq -r .toolInput.path | xargs pnpm exec prettier --write" />
           </div>}
-          <div className="settings-card-actions">
-            <button type="button" className="settings-providers-add" aria-expanded={editing === index} onClick={() => setEditing(editing === index ? null : index)}><Pencil size={12} aria-hidden="true" /> Edit</button>
-            <button type="button" className="settings-providers-add" onClick={() => remove(index)}><Trash2 size={12} aria-hidden="true" /> Remove</button>
+          <div className="settings-card-actions settings-editor-actions">
+            <IconButton label={`Edit ${draft.name || 'hook'}`} terminalLabel="edit" aria-expanded={editing === index} onClick={() => setEditing(editing === index ? null : index)}><Pencil size={14} aria-hidden="true" /></IconButton>
+            <IconButton label={`Remove ${draft.name || 'hook'}`} terminalLabel="remove" onClick={() => remove(index)}><Trash2 size={14} aria-hidden="true" /></IconButton>
           </div>
-        </section>
+        </fieldset>
       ))}
-      {(dirty || message) && <div className="settings-card-actions settings-card-actions--panel">
-        {dirty && <button type="button" className="settings-inline-action" disabled={saving} onClick={() => void save()}>Save hooks</button>}
-        {message && <span className="settings-card-status" role="status">{message}</span>}
+      <EditorSaveAction {...props} editor="hooks" dirty={dirty} saving={saving} save={save} />
+      {message && <div className="settings-card-actions settings-card-actions--panel">
+        <EditorStatus message={message} />
       </div>}
     </div>
   );

@@ -15,6 +15,16 @@ interface AppTooltipProps {
   triggerClassName?: string;
 }
 
+// Returning from a dismissed panel should restore the focus ring without
+// immediately covering a neighboring control with the opener's tooltip.
+const restoring = new WeakSet<HTMLElement>();
+export function restoreTriggerFocus(target: HTMLElement | null | undefined): void {
+  if (!target?.isConnected) return;
+  restoring.add(target);
+  try { target.focus({ preventScroll: true }); }
+  finally { restoring.delete(target); }
+}
+
 /** Focus opens a tooltip for keyboard users only. A programmatic focus return
  * (a dialog closed by pointer restores its opener) must not raise a tooltip
  * over neighboring controls, where it would intercept the next click. */
@@ -26,7 +36,7 @@ function openOnKeyboardFocusOnly(event: FocusEvent<HTMLElement>): void {
   try { keyboard = focused.matches(':focus-visible'); }
   catch { /* An engine without the selector keeps the focus-open behavior. */ }
   // Radix skips its own focus handler for a default-prevented event.
-  if (!keyboard) event.preventDefault();
+  if (!keyboard || focused instanceof HTMLElement && restoring.has(focused)) event.preventDefault();
 }
 
 export function AppTooltip({
@@ -48,7 +58,7 @@ export function AppTooltip({
   return (
     <TooltipPrimitive.Provider delayDuration={delayDuration ?? 350} skipDelayDuration={150} disableHoverableContent={false}>
       <TooltipPrimitive.Root>
-        <TooltipPrimitive.Trigger asChild onFocus={openOnKeyboardFocusOnly}>{trigger}</TooltipPrimitive.Trigger>
+        <TooltipPrimitive.Trigger asChild data-app-tooltip="" onFocus={openOnKeyboardFocusOnly}>{trigger}</TooltipPrimitive.Trigger>
         <TooltipPrimitive.Portal>
           <TooltipPrimitive.Content
             className="tooltip"

@@ -60,7 +60,7 @@ describe('GoalMax inspector', () => {
     render(<GoalMaxInspector />);
 
     expect(screen.getByText('No active goal')).toBeVisible();
-    expect(screen.getByText('Start one with /goalmax followed by an objective.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start goal' })).toBeNull();
     expect(screen.queryByText('Selected from Monitor')).not.toBeInTheDocument();
   });
 
@@ -74,8 +74,7 @@ describe('GoalMax inspector', () => {
 
     render(<GoalMaxInspector />);
 
-    expect(screen.getByRole('status')).toHaveTextContent(phase === 'unselected'
-      ? 'Goal read unavailable. Refresh this workspace.' : 'Goal is not current; host work may continue.');
+    expect(screen.getByRole('status')).toHaveTextContent(phase === 'synchronizing' ? 'Loading goal…' : 'Goal unavailable');
     expect(screen.queryByText('No active goal')).not.toBeInTheDocument();
     expect(screen.queryByText('Debug the GoalMax lifecycle')).not.toBeInTheDocument();
     expect(f.api.readGoal).not.toHaveBeenCalled();

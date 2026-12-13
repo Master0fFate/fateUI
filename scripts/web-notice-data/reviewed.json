@@ -2,10 +2,10 @@
   "schema": 1,
   "scope": "Conservative exact-version text/byte attribution review, not legal certification. Changed or unknown forms/contributions require new review.",
   "packages": {
-    "@fontsource-variable/inter@5.3.0": {
+    "@fontsource-variable/inter@5.3.1": {
       "declaration": "OFL-1.1",
-      "integrity": "sha512-OupL48va4JNofb97w6NYeF9S7W/kHNKM0Er8Dem5nqi4jeOLrVJDoE8tZEpnMJmtkvNbB1EIPPwHcdkF6b1oUA==",
-      "manifestSha256": "1075dffa0a9ec739bdee2af296b481d2867d305d41be9e0439ca3313d3ad1298",
+      "integrity": "sha512-McJ04rv2/XRd98ijTMKdCTKTDn3DLEiKQ3ZwZ2/DZ+SZPLDVyBkmECYEOV322SwIljiiUzis+IZ6NxZ7+bUPQQ==",
+      "manifestSha256": "dd8f1b23ea3cf8ecdf349bfb635ff04d6d9b481f732e94340532668b94ab8aaa",
       "licenses": [
         "OFL-1.1"
       ],
@@ -17,10 +17,10 @@
       ],
       "review": "Exact published LICENSE: copyright attribution, OFL 1.1 preamble, definitions, all five conditions, termination and complete disclaimer reviewed."
     },
-    "@fontsource-variable/jetbrains-mono@5.3.0": {
+    "@fontsource-variable/jetbrains-mono@5.3.1": {
       "declaration": "OFL-1.1",
-      "integrity": "sha512-F32xpS2NsGYoQi2ADSkKTgpJj7ozajsGgDJ8woTnqjmIB+dxDIqImjl4pXZVEExu8UFZ2ndhmX18EBS/hdz3Lw==",
-      "manifestSha256": "68c4e5a9a0cdafbb8c8f2f992b35a0691451735f164a78948a47ea90eb5e57ab",
+      "integrity": "sha512-vMT6GZLekHGSS+WxmiIcIiA7rStudDPKVMNezDVonS/8cVB12vyF0bhGAHWWBJuTq4c8VYf36/N+eMLhlPsQBg==",
+      "manifestSha256": "392218d798cc52e11069c1a77c34dcf14a5c253e083b69f76c9e45777e0ee1bc",
       "licenses": [
         "OFL-1.1"
       ],
@@ -32,10 +32,10 @@
       ],
       "review": "Exact published LICENSE: copyright attribution, OFL 1.1 preamble, definitions, all five conditions, termination and complete disclaimer reviewed."
     },
-    "@fontsource-variable/montserrat@5.3.0": {
+    "@fontsource-variable/montserrat@5.3.1": {
       "declaration": "OFL-1.1",
-      "integrity": "sha512-7PaZoxaxrWLAyrhO46v65An9LhUhfkTExWLhfbywYZCnZEgg/W1rEHnlNmZKjNZ3nJTVYyicqxlJt10z/26yTA==",
-      "manifestSha256": "3e293ffad1125825073bb103c6f778dd6ea7ad6b3b1b4f9fb34ba7888cc4430b",
+      "integrity": "sha512-KlgXE1upHkZ4oVuzjI1RgIvHweICnltgti0Z5UA+Yq9bUuHb/1KL9NSeQlqNWLFNmvyfoeffak00DBmW1XfQRg==",
+      "manifestSha256": "8e61f3bbc1fab793277ed943ee496b890c52bcfaf425f89c5d8b9bedb7581a6c",
       "licenses": [
         "OFL-1.1"
       ],
@@ -47,10 +47,10 @@
       ],
       "review": "Exact published LICENSE: copyright attribution, OFL 1.1 preamble, definitions, all five conditions, termination and complete disclaimer reviewed."
     },
-    "@fontsource-variable/noto-sans-mono@5.3.0": {
+    "@fontsource-variable/noto-sans-mono@5.3.1": {
       "declaration": "OFL-1.1",
-      "integrity": "sha512-EgozyWG4nG2U1OT+zfdyHP1L8O0fUFMUBOilVF9urTshqIdfeGV9/FUQxaNHdPvHtV1cQCs1Ql0W1q93SiPK2w==",
-      "manifestSha256": "68d21006aeb14dee538163ad1a55e8f53aa4b7131c99f49d6e1fdf3b04dc7195",
+      "integrity": "sha512-RgJzbamLkmJQSLK5WrDpmX9H58ceFSk+HOm7f8LBBao9aRCt6LZWrAmgR4or9Rm0ceMOJjZuCLlW3j8izIAyYw==",
+      "manifestSha256": "6e370071380b88c45b60e6af360fefbe4b879ffe07c470f97bc00e043228ed91",
       "licenses": [
         "OFL-1.1"
       ],
@@ -62,10 +62,10 @@
       ],
       "review": "Exact published LICENSE: copyright attribution, OFL 1.1 preamble, definitions, all five conditions, termination and complete disclaimer reviewed."
     },
-    "@fontsource-variable/noto-sans@5.3.0": {
+    "@fontsource-variable/noto-sans@5.3.1": {
       "declaration": "OFL-1.1",
-      "integrity": "sha512-e3ZuxzY9AL2psXPZlhwhnYrHUHv6PMoyK9MQ7croF0CUgURLqu9EMjW7q2FgVLwij1tjLsIHQrnwQ8aUcg4BiA==",
-      "manifestSha256": "0fe282cf8aa68d205c5da233ddc103dead038f3dbb5f13e17a2cbbb540876c46",
+      "integrity": "sha512-0gTcGz9cgdVkek5D/eg611+2tb+cksWMBU76i/FJZmBIUraTDUDJKRiyxWGneubCbOUY1aQURcNzvzMFJBvQug==",
+      "manifestSha256": "7a6255c1700cfd218ce7229856314f2d1dd883fd62b7cd9d557f56281eedc5b3",
       "licenses": [
         "OFL-1.1"
       ],
@@ -77,10 +77,10 @@
       ],
       "review": "Exact published LICENSE: copyright attribution, OFL 1.1 preamble, definitions, all five conditions, termination and complete disclaimer reviewed."
     },
-    "@fontsource-variable/roboto-flex@5.3.0": {
+    "@fontsource-variable/roboto-flex@5.3.2": {
       "declaration": "OFL-1.1",
-      "integrity": "sha512-bOxckUy0qXNRjhV6e4pcHGSvptix4ZRD1uaj5Za8h+p3qrb2GL4U4TQdpVmPSy0SmqwldfD+JJqEKdF68EyiAw==",
-      "manifestSha256": "4ef4833594f229670817fe1a67bc563e318a7c31e641a6fe4e4bf19da88f32e0",
+      "integrity": "sha512-hRQUzyHXn/zsy0O1Ibwt7iR1STmAars/CoIKvCmriz/MACxgygIbOVhlPPg/iE4WigEdXW0FIB4KE+mE8lb4sg==",
+      "manifestSha256": "085e48f752cc329ca7a68a499837869316f56107f2cd9625a5df5a581e7a627d",
       "licenses": [
         "OFL-1.1"
       ],
@@ -92,10 +92,10 @@
       ],
       "review": "Exact published LICENSE: copyright attribution, OFL 1.1 preamble, definitions, all five conditions, termination and complete disclaimer reviewed."
     },
-    "@fontsource/poppins@5.3.0": {
+    "@fontsource/poppins@5.3.1": {
       "declaration": "OFL-1.1",
-      "integrity": "sha512-cms1nM7U6SN8epIV1WMVOV8VsA645aSm3wHfzIQnkk188U341ThbJGSl2Sv54V29gnDbT2arMPfLzvVIIVCceQ==",
-      "manifestSha256": "e038edc73e6c893aba2f46b15f94a055175b063766cfd895ec66a4a1a2381e3e",
+      "integrity": "sha512-sH7ktN6Hs8VatX6SgvQCVDXk3HonZZNMPhjJT3PaY/4qhzDWKDcqydQG/550sqbjiSLrEqHTsr0EnAT+zcgq/A==",
+      "manifestSha256": "79b55653916182d91cbf0228f5248f20af6707245195f3e0a14558bfd026a20e",
       "licenses": [
         "OFL-1.1"
       ],
@@ -513,10 +513,10 @@
       ],
       "review": "Exact published alternatives: full Apache 2.0 sections 1-9 and appendix; full MPL 2.0 sections 1-10 and both exhibits reviewed. Both original files retained; no legal election asserted."
     },
-    "dompurify@3.4.14": {
+    "dompurify@3.4.18": {
       "declaration": "(MPL-2.0 OR Apache-2.0)",
-      "integrity": "sha512-dVoH9z+MY+C9IilgGCk3YfFqjLi3fChm2OiKJMzh6axrJ5qwxqWaZamgmHrpv22CN/KdbZJuGEGgfQoL00LTdg==",
-      "manifestSha256": "3b33adf1d09d69dbb3174650e8e6786d55ec2a74d31ec8365a2f285e42cc04a8",
+      "integrity": "sha512-ofe3wI/uNm68HInABYFJYqQxRw1EaKAjNdrFVKqjUY+UZurvNd2L/HuQe097s/4RivWiZyP6tT7aoT8atjfhwg==",
+      "manifestSha256": "4eb5752aae4d86e973a94e58c4aa13ce93482af7bf3927d149c9e1a9f25fe22d",
       "licenses": [
         "Apache-2.0",
         "MPL-2.0"
@@ -531,7 +531,7 @@
           "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85"
         }
       ],
-      "review": "Exact published alternatives: full Apache 2.0 sections 1-9 and appendix; full MPL 2.0 sections 1-10 and both exhibits reviewed. Both original files retained; no legal election asserted."
+      "review": "Apache 2.0 and MPL 2.0 license texts match the reviewed 3.4.14 release byte for byte. The published package still declares both alternatives."
     },
     "internmap@2.0.3": {
       "declaration": "ISC",
@@ -599,12 +599,12 @@
     {
       "id": "\u0000rolldown/runtime.js",
       "tool": {
-        "package": "rolldown@1.2.4",
+        "package": "rolldown@1.2.19",
         "name": "rolldown",
-        "integrity": "sha512-rSr7irW0K7QRWzjdJXqZowkcRdDtjRduh43rBltnVKd0VFq839l1lJoDvGJb6gl7+4rTTCrPWu+YfujUL8Ug7w==",
-        "manifestSha256": "cea38cd16412ee2464164a9d70550fdf07c9039bc563aa6bde7f9566e6fc7baf",
-        "source": "dist/experimental-runtime-base.mjs",
-        "sourceSha256": "43e801e2a0ea81a50cfd48f9eb7659c5db77f4f0fd507c894d0b925fe3343982",
+        "integrity": "sha512-QIiV1J9d0pzN4jeeTH4sjPy0AZ6cAy2cG0ExeoE1+U8Rvj+hR3gYkokx0YbeUNGlZqiQJJ2utcETe0oKXwzsuA==",
+        "manifestSha256": "73ea5ca898ac22574e23d66e54dc9c5b3714f9d8c1be934412824d62f25e21fc",
+        "source": "dist/experimental-runtime.mjs",
+        "sourceSha256": "9aa8f6ba64988128b37f1d7e5d809f95a19124290bb3260e418e6b12ce58165b",
         "noticeFiles": [
           { "source": "LICENSE", "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734" },
           { "source": "THIRD-PARTY-LICENSE", "sha256": "a877291d800ed43692f3f9ae09d8e01cc6f7293ad39d43896059c188ffbb8b7c" }
@@ -612,24 +612,24 @@
       },
       "codeSha256": null,
       "outputSha256": [
-        "580ad8c58061a4dde99bde0a56905e382f0568516ee2f5b84dbfb52085709021",
-        "9d34135ce4ca010c793cef3c2eb2eb1614abe03585e70e2bffa4e27d37791b70"
+        "548d1dbf321e7d2ae804fcc158b588706a7c52f8ca175de1490c6ccb4dbe55b7",
+        "8c778d2d51eb10ec8ad21d7a1161d990861beeabf3239d369289ae04ddf454a8"
       ],
       "upstream": {
-        "url": "https://raw.githubusercontent.com/rolldown/rolldown/483c64833c0fb0d1b75f1339accf781c0a09b335/crates/rolldown/src/runtime/runtime-base.js",
-        "sha256": "43e801e2a0ea81a50cfd48f9eb7659c5db77f4f0fd507c894d0b925fe3343982"
+        "url": "https://raw.githubusercontent.com/rolldown/rolldown/b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab/crates/rolldown/src/runtime/runtime-base.js",
+        "sha256": "dce431abd7483c7b92a675b41958d6a2a2c8b13d2b13ee546a34935da7c7676d"
       },
-      "review": "Rolldown 1.2.4 exact tag source matches installed runtime-base byte-for-byte. Reviewed minified __commonJSMin, __exportAll, __copyProps and __toESM in the runtime-only chunk, and __exportAll in the TypeScript worker. Retain exact Rolldown, Rollup-contributor and Evan Wallace full MIT texts. ModuleInfo.code is null: accept only these exact reviewed complete output hashes, never a runtime prefix/name or a changed output."
+      "review": "Reviewed the Rolldown 1.2.19 tag and captured outputs. The installed experimental runtime includes __exportAll, __copyProps and __toESM. The runtime chunk also uses the tagged __commonJSMin with three callback arguments. The TypeScript worker uses __exportAll. ModuleInfo.code is null, so require these two exact complete output hashes and both notice files."
     },
     {
       "id": "\u0000vite/modulepreload-polyfill.js",
       "tool": {
-        "package": "rolldown@1.2.4",
+        "package": "rolldown@1.2.19",
         "name": "rolldown",
-        "integrity": "sha512-rSr7irW0K7QRWzjdJXqZowkcRdDtjRduh43rBltnVKd0VFq839l1lJoDvGJb6gl7+4rTTCrPWu+YfujUL8Ug7w==",
-        "manifestSha256": "cea38cd16412ee2464164a9d70550fdf07c9039bc563aa6bde7f9566e6fc7baf",
+        "integrity": "sha512-QIiV1J9d0pzN4jeeTH4sjPy0AZ6cAy2cG0ExeoE1+U8Rvj+hR3gYkokx0YbeUNGlZqiQJJ2utcETe0oKXwzsuA==",
+        "manifestSha256": "73ea5ca898ac22574e23d66e54dc9c5b3714f9d8c1be934412824d62f25e21fc",
         "source": "dist/plugins-index.mjs",
-        "sourceSha256": "7ea0031bc672cebbb82623c94cac87d03207c5bc605f19ff1263afc8917944da",
+        "sourceSha256": "07f1471dfb3743080ee4766bde798dd7aba678b7201cff0924941fa5a1d9f0de",
         "noticeFiles": [
           { "source": "LICENSE", "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734" },
           { "source": "THIRD-PARTY-LICENSE", "sha256": "a877291d800ed43692f3f9ae09d8e01cc6f7293ad39d43896059c188ffbb8b7c" }
@@ -637,30 +637,30 @@
       },
       "codeSha256": "dd838b55e315f155e8a0093fdc4a80b2da5f069c433fc49a15b9962807791374",
       "upstream": {
-        "url": "https://raw.githubusercontent.com/rolldown/rolldown/483c64833c0fb0d1b75f1339accf781c0a09b335/crates/rolldown_plugin_vite_module_preload_polyfill/src/module-preload-polyfill.js",
+        "url": "https://raw.githubusercontent.com/rolldown/rolldown/b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab/crates/rolldown_plugin_vite_module_preload_polyfill/src/module-preload-polyfill.js",
         "sha256": "dd838b55e315f155e8a0093fdc4a80b2da5f069c433fc49a15b9962807791374"
       },
-      "review": "Vite 8.2.2 invokes the locked Rolldown 1.2.4 built-in plugin. Exact generated module code matches the exact 1.2.4 source bytes, not a Vite virtual-module prefix."
+      "review": "Vite 8.2.6 uses the Rolldown 1.2.19 built-in polyfill. The captured module matches the tagged source byte for byte."
     },
     {
       "id": "\u0000vite/preload-helper.js",
       "tool": {
-        "package": "vite@8.2.2",
+        "package": "vite@8.2.6",
         "name": "vite",
-        "integrity": "sha512-cFKLV/PRgAUlIRm5WjMjJ86jrftzpqcgH+Us+DS8mI3CDNiH30Whrz8uHL3+MOLPAgqbMBAqWdAHAphOAM+z/Q==",
-        "manifestSha256": "4e41dd20c7a12e7e70915b235c0bf5b5158ec6709c1390804128af0867d6d6d9",
+        "integrity": "sha512-+4YoQBpUCk8NeFrUV/sgmJA/5RFoj+IFkDazfvidLg/wrP8h1ujnCfg9+IS8TLPaP4O5BDPJehyi9mDSrrzezQ==",
+        "manifestSha256": "f1102d5b963ba5120abb1efbaceee5ae0dea89b4b1ed3d965c6bc9e77c965606",
         "source": "dist/node/chunks/node.js",
-        "sourceSha256": "f64038f08022030b77efee87b6baa81933a7b77d820aaa64bc3262fda44d80b0",
+        "sourceSha256": "52d6c08fd82feef5598bda776f7033854c5c6ea0fa9f992fad846dea13199773",
         "noticeFiles": [
           { "source": "LICENSE.md", "sha256": "387dd7baa307083401a27c58c362c30832f5ba1dba84f10cc22c33401523f45c" }
         ]
       },
       "codeSha256": "05855045b81092e251467bcc931dcbc286ad9244262689f717e5bd365d083530",
       "upstream": {
-        "url": "https://raw.githubusercontent.com/vitejs/vite/de1111ab0be00879b404e7ed3b2a80e264edddc1/packages/vite/src/node/plugins/importAnalysisBuild.ts",
+        "url": "https://raw.githubusercontent.com/vitejs/vite/56682ec82a1736c2c3933e2218cd21c15dcb2658/packages/vite/src/node/plugins/importAnalysisBuild.ts",
         "sha256": "f8578a73cd04624556c13d13a094128b25a84d598ef8b921d90ce8aa17a2373e"
       },
-      "review": "Exact Vite 8.2.2 tag implementation getPreloadCode/preload reviewed against installed node.js and captured code, including modulepreload option and base /. Require both installed implementation bytes and complete captured generated-code hash."
+      "review": "The Vite 8.2.6 tag retains the reviewed preload and getPreloadCode implementation. Verified the installed source and the complete captured helper for modulepreload with base /."
     }
   ]
 }

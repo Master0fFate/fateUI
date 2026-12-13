@@ -111,6 +111,36 @@ describe('read-only owned workflow startup recovery', () => {
     expect(await f.fingerprints()).toEqual(before);
   });
 
+  it.each([1, 2])('reads schema %i without migration and preserves its documents on an owned upgrade', async (version) => {
+    const f = await fixture();
+    const saved = await f.create({ fence: 'active', task: 'pending', submission: true });
+    const sql = new DatabaseSync(saved.filename);
+    try {
+      // Pi Durable <1.8 stored the four index columns as JSON literals.
+      sql.exec('UPDATE documents SET kind=json_quote(kind), key_value=json_quote(key_value); ' +
+        'UPDATE tasks SET kind=json_quote(kind); UPDATE submissions SET request_id=json_quote(request_id) WHERE request_id IS NOT NULL');
+      sql.prepare('UPDATE durable_schema SET version=?').run(version);
+    } finally { sql.close(); }
+    const before = await f.fingerprints();
+    expect(await f.inspect()).toEqual({ blocked: [expect.objectContaining(saved.identity)], uncertainProfile: false });
+    expect(await f.fingerprints()).toEqual(before);
+    const upgraded = await openOwnedDurableStorage({ dataRoot: f.dataRoot, profileOwner: f.profileOwner, filename: path.basename(saved.filename) });
+    const session = createSession(upgraded.storage);
+    try {
+      expect(await session.snapshot(Identity, BACKGROUND_CONTEXT)).toMatchObject(saved.identity);
+      expect(await session.snapshot(Fence, BACKGROUND_CONTEXT)).toMatchObject({ state: 'active' });
+    } finally { await session.close(BACKGROUND_CONTEXT); }
+    const after = await f.fingerprints();
+    expect(await f.inspect()).toEqual({ blocked: [expect.objectContaining(saved.identity)], uncertainProfile: false });
+    expect(await f.fingerprints()).toEqual(after);
+    const reader = new DatabaseSync(saved.filename, { readOnly: true });
+    try {
+      expect(reader.prepare('SELECT version FROM durable_schema').get()?.version).toBe(3);
+      expect(reader.prepare('SELECT kind FROM tasks').get()?.kind).toBe('fixture.never-run');
+      expect(reader.prepare('SELECT request_id FROM submissions').get()?.request_id).toBe('synthetic');
+    } finally { reader.close(); }
+  });
+
   it('blocks native pending tasks and queued submissions despite an idle fence without reconciling them', async () => {
     const f = await fixture(); const task = await f.create({ task: 'pending' }); const submission = await f.create({ submission: true }); const before = await f.fingerprints();
     const result = await f.inspect();
@@ -131,7 +161,7 @@ describe('read-only owned workflow startup recovery', () => {
   it('fences the whole profile for missing or filename-mismatched workflow identity', async () => {
     const f = await fixture(); await f.create({ missingIdentity: true }); const saved = await f.create();
     const db = new DatabaseSync(saved.filename);
-    db.prepare("UPDATE document_revisions SET content=json_set(content,'$.workflowId','different') WHERE document_id IN (SELECT id FROM documents WHERE kind=?)").run(JSON.stringify('fate.workflow.identity')); db.close();
+    db.prepare("UPDATE document_revisions SET content=json_set(content,'$.workflowId','different') WHERE document_id IN (SELECT id FROM documents WHERE kind=?)").run('fate.workflow.identity'); db.close();
     const before = await f.fingerprints(); const result = await f.inspect();
     expect(result.uncertainProfile).toBe(true); expect(result.blocked).toHaveLength(2);
     expect(result.blocked.every((row) => row.workflowId === undefined)).toBe(true);

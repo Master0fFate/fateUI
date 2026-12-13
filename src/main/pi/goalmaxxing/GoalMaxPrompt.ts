@@ -1,4 +1,5 @@
 import type { GoalMaxState } from '../../../shared/contracts/goalmaxxing';
+import { formatGoalDuration } from '../../../shared/goalTime';
 import { AGENT_TEAM_MAX_MESSAGE_BYTES } from '../../../shared/contracts/multiAgent';
 import { GOALMAX_VERIFICATION_TITLE, hasGoalMaxTaskPlan } from './GoalMaxStateMachine';
 
@@ -52,7 +53,7 @@ export function goalMaxCapsule(goal: GoalMaxState): string {
   const steering = boundedItems(goal.steering.slice(-8), 5 * 1_024, (item) => `- ${item.text}`) || '- None';
   const blockers = clipUtf8(goal.blockedReason ?? 'None', 2 * 1_024);
   const tokenLimit = goal.budget.tokenLimit === null ? 'none' : goal.budget.tokenLimit.toLocaleString('en-US');
-  const timeLimit = goal.budget.timeLimitMs === null ? 'none' : `${Math.ceil(goal.budget.timeLimitMs / 60_000)}m`;
+  const timeLimit = goal.budget.timeLimitMs === null ? 'none' : formatGoalDuration(goal.budget.timeLimitMs);
   const agentPolicy = goal.agentStrategy === 'off' ? 'root only' : goal.agentStrategy === 'read-only' ? 'optional read-only delegation' : 'optional delegation';
   const capsule = [
     `GOALMAX OBJECTIVE · ${goal.status.toUpperCase()}`,

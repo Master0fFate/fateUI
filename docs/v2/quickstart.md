@@ -1,6 +1,8 @@
 # V2 candidate setup
 
-**Read [candidate status](current-status.md) and [security and limits](security-and-limits.md) before installation.** V2 is published as the pre-release 2.0.0-beta for beta testers, not as a final release. The procedures below reflect the implemented command grammar; their clean-fixture execution against the final candidate is pending. They are not package publication, migration or platform-acceptance receipts.
+Choose a host below. Check the [supported features](current-status.md#capability-matrix) and [security limits](security-and-limits.md) for your setup.
+
+**Upgrading a native Durable profile?** Close every app and host using it, then back up the profile before launching the new build. [Pi 1.10 upgrades SQLite to schema 3](../sdk-compatibility.md#upgrading-from-pi-15-to-110). Older builds cannot open it.
 
 ## Choose the execution host
 
@@ -8,11 +10,11 @@
 - **Local web:** a separate Node companion owns the project and serves a loopback login page. Closing the browser does not stop the host.
 - **Remote desktop:** use an SSH tunnel to a separately provisioned TLS companion, with its certificate fingerprint verified and pinned before sending the client credential.
 
-The network client has fewer capabilities than local desktop. In particular, it has no native browser, file reveal, voice or network manual terminal, and ordinary Git writes and rich media transport are unavailable. Review the full [capability matrix](current-status.md#capability-matrix).
+Use the local desktop for the built-in browser, native file reveal, voice or ordinary Git writes. The web client can open a terminal when the [host explicitly enables it](#local-web-login).
 
 ## Local desktop
 
-Use the [desktop installation guide](../../README.md#get-started-in-60-seconds) for a published desktop build. Only the 2.0.0-beta pre-release contains V2; the stable 1.1 downloads do not. For source work, use [development instructions](../development.md) and record the selected commit and exact dependencies.
+Follow the [desktop installation guide](../../README.md#get-started-in-60-seconds) for a published build or the [development instructions](../development.md) to run from source.
 
 ```sh
 fate /absolute/path/to/project
@@ -22,7 +24,7 @@ Review project trust before Pi initializes. New ordinary trusted local sessions 
 
 Later ordinary `fate` launches forward to the running app. **File → New Window** opens a synced view. `--new-instance` requests a separate Chromium slot, but another live core owning the same canonical Fate data root prevents startup. Do not use it as a guaranteed independent shared-data runtime or bypass the lock. See [sessions and processes](../sessions-and-processes.md).
 
-Pi 1.0 packages are present, but fresh unspecified profiles still select legacy storage. Use the [rollout explanation](current-status.md#pi-10-and-durable-rollout) before selecting native storage or reviewing migration. A flag alone does not convert existing data.
+New profiles default to `legacy-json`. Selecting `native-durable` does not convert existing data. See [storage and migration](current-status.md#storage-and-pi-durable).
 
 ## Node companion prerequisites
 
@@ -36,7 +38,7 @@ After the companion is installed with its command on PATH, use `fate-server` dir
 node "/absolute/path/Fate server/dist/cli/main.js" help
 ```
 
-Replace `help` with the same subcommand and arguments shown after `fate-server` below.
+Replace `help` with the same subcommand and arguments shown after `fate-server` below. For command-specific usage, run `fate-server web --help` or substitute another command for `web`. Both `--help` and `-h` work. On the desktop, `fate --help` and `fate connect --help` work without the companion installed.
 
 The desktop launcher delegates `init`, `serve`, `web`/`--web`, `provider`, `auth-code`, `access-key`, `tls` and `doctor` to the installed companion. It does not download one or use Electron as a hidden Node server. Use direct `fate-server` commands for migration and workflow review; do not assume every Node command is a desktop-launcher alias.
 
@@ -48,7 +50,7 @@ Choose a disposable workspace for first validation. Review it before granting tr
 fate-server web --profile local-web --workspace "/absolute/path/project" --trust-workspace --port 47119
 ```
 
-`web` initializes only a missing profile; it does not replace a corrupt profile or change an existing profile's workspace/port. CLI-created profiles default to a **read-only host maximum**, terminal disabled and browser integration disabled. This is stricter than the general server-composition default of Edit files. Browser control cannot raise the host maximum.
+`web` initializes only a missing profile and refuses to replace a corrupt profile. To reuse a profile, specify its registered workspace and omit `--port` to use its saved port. For a different workspace or port, choose a new profile name. CLI-created profiles default to a **read-only host maximum**, terminal disabled and browser integration disabled. This is stricter than the general server-composition default of Edit files. Browser control cannot raise the host maximum.
 
 To choose a different host maximum or native storage for a **new** profile, initialize it explicitly first:
 
@@ -68,7 +70,9 @@ fate-server doctor --profile local-web
 fate-server auth-code --profile local-web
 ```
 
-`doctor` is observational; it does not repair ownership or start a second runtime. `auth-code` requires the running host and an interactive private terminal, or a new file in an existing private directory:
+`doctor` observes the host without repairing ownership or starting a runtime. Exit status 0 means the diagnostic ran, even for a missing profile. Scripts can check stdout JSON for `profileConfiguration` equal to `valid` and `ownerResponse` equal to `authenticated-owner-response` to confirm that the configured host responded. Provider readiness is separate.
+
+`auth-code` requires the running host and an interactive private terminal, or a new file in an existing private directory:
 
 ```sh
 fate-server auth-code --profile local-web --out-file "/private/access/browser-code.txt"
@@ -76,7 +80,11 @@ fate-server auth-code --profile local-web --out-file "/private/access/browser-co
 
 Enter the one-use code in the login form before its five-minute expiry. Do not put it in a URL, command-line argument, screenshot or shared log. The code is exchanged in a POST body. The browser uses a scoped HttpOnly session cookie and an in-memory CSRF token; provider and owner secrets remain on the host.
 
-Choose a registered workspace. You begin as an observer; explicitly claim control before supported mutations. Shared selected-session state can change when another controller selects a session. Check the host, workspace, session, connection, control and permission display before acting. Permission reductions and elevations both require the scoped review and confirmation; the destination cannot exceed the host maximum. A lost response requires original-request review, not a new retry. See [limits](security-and-limits.md#control-permission-and-shared-selection).
+Choose a registered workspace. New clients start as observers. Use **Claim control** before sending a prompt. Another controller can change the shared selection. Check the host, workspace, session and permission before acting.
+
+In **Run → Agents / Tasks**, observers see the shared list. Controllers can add ordinary tasks or use the pencil to edit a task and **Save**. **Clear tasks** asks for confirmation. Manage criteria from **Run → Goal**. Starting a [goal](../goalmax.md) can launch automatic work and incur provider charges. Session permissions still govern what the agent can do.
+
+**Review controls** shows the session ID and any available permission reductions. Confirm a reduction only after checking the session and both levels. Remote clients cannot raise access on an existing session. A host operator can choose Edit for fresh sessions with `fate-server serve --profile NAME --default-session-permission edit` on a profile whose maximum allows Edit. Existing grants are preserved. If a response goes missing, review the original request before doing anything else. See [limits](security-and-limits.md#control-permission-and-shared-selection).
 
 To read text outside the current snapshot, open workspace controls and use **Saved history → Read from start**. **Next history page** replaces the previous page; it does not add archived items to the live conversation. Media and clipped items are labeled. If the saved file or selection changes, refresh and start again.
 
@@ -123,7 +131,7 @@ The provision command and ready output report `tlsPort` and `tlsFingerprint` (64
 
    Arrange an explicitly approved secure transfer of this client file to a private desktop location. The command does not transfer it. This is neither the SSH private key nor the server owner/provider credential.
 4. In the desktop app, open **Settings → Hosts** and select **Add SSH host**. Enter the SSH alias, remote TLS port, verified server ID, TLS fingerprint, workspace ID/generation and label. Use the native picker for the private client file, then explicitly confirm both the server ID and fingerprint. Saving a profile does not deploy, connect or start agent work.
-5. Select the saved host in **Settings → Hosts**, or use `fate connect PROFILE`, where `PROFILE` is the saved profile identifier. The main process owns the tunnel and credential read. It verifies identity, protocol, workspace and readiness before permitting work. Failure does not start a local agent as a fallback.
+5. Select the saved host in **Settings → Hosts**, or open the terminal icon beside its name to copy the exact `fate connect PROFILE` command. Copying leaves the active host unchanged. The command uses the saved profile ID. The server ID is listed separately. Matching labels include part of the profile ID to distinguish them. The main process owns the tunnel and credential read. It verifies identity, protocol, workspace and readiness before permitting work. Failure does not start a local agent as a fallback.
 
 Existing SSH profiles without a fingerprint remain saved but cannot connect. After independently verifying the fingerprint, select another host in the desktop app, then use **Settings → Hosts → Replace** on the old profile. Re-enter the SSH alias, TLS port, workspace ID/generation and credential file, verify the server ID and fingerprint, and confirm the replacement. To rotate the certificate, stop the host, run `fate-server tls rotate --profile remote`, independently verify the new fingerprint, restart the host, and replace the old desktop profile the same way. Replacement creates a new profile identifier, so update any `fate connect PROFILE` shortcuts. Old pins fail closed.
 

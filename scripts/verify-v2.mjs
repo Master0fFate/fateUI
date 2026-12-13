@@ -60,7 +60,13 @@ export function verificationPlan(options, platform = process.platform) {
     { id: 'platform-matrix', reason: 'Each advertised OS/architecture needs its own actual native evidence.' },
     { id: 'human-acceptance', reason: 'The user or maintainer must validate the exact candidate; automated checks do not sign human acceptance.' },
   );
-  return { scope: options.scope, gates, pending };
+  // The isolated environment defaults to test. Vite respects NODE_ENV even
+  // during a production build, including builds embedded in other scripts.
+  const steps = gates.map((gate) => ({
+    ...gate,
+    nodeEnv: gate.id.startsWith('build-') || gate.id === 'server-smoke' || gate.id === 'server-package' ? 'production' : 'test',
+  }));
+  return { scope: options.scope, gates: steps, pending };
 }
 
 export function verificationSummary(plan, results, unchanged, interrupted = null) {
@@ -113,10 +119,11 @@ export async function main(args = process.argv.slice(2)) {
     if (interrupted) break;
     const isolated = await createIsolatedEnvironment();
     if (interrupted) { await isolated.cleanup(); break; }
+    isolated.env.NODE_ENV = gate.nodeEnv;
     // Browser paths do not import the caller's credentials or unrelated state.
     for (const name of ['FATE_WEB_CHROMIUM_EXECUTABLE', 'PLAYWRIGHT_BROWSERS_PATH']) if (process.env[name] !== undefined) isolated.env[name] = process.env[name];
     let result;
-    const receipt = { id: gate.id, command: [process.execPath, ...gate.args], startedAt: new Date().toISOString() };
+    const receipt = { id: gate.id, nodeEnv: gate.nodeEnv, command: [process.execPath, ...gate.args], startedAt: new Date().toISOString() };
     try {
       if (gate.id === 'desktop') await configureLocalDisplay(isolated.env);
       if (interrupted) break;

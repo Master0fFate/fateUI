@@ -12,7 +12,7 @@ export function draftScopeKey(api: NetworkWorkspaceApi | null | undefined): stri
 }
 
 /** Each caller supplies a typed, bounded text-only cache. No RuntimeState or authority is cached. */
-export function useScopedDraft<T>(cache: Map<string, T>, key: string, initial: () => T): readonly [T, Dispatch<SetStateAction<T>>, () => void] {
+export function useScopedDraft<T>(cache: Map<string, T>, key: string, initial: () => T): readonly [T, Dispatch<SetStateAction<T>>, () => void, () => void] {
   const [draft, setDraft] = useState<T>(() => cache.get(key) ?? initial());
   useLayoutEffect(() => { setDraft(cache.get(key) ?? initial()); }, [cache, key]);
   const write: Dispatch<SetStateAction<T>> = (update) => setDraft((previous) => {
@@ -21,5 +21,7 @@ export function useScopedDraft<T>(cache: Map<string, T>, key: string, initial: (
     while (cache.size > 24) { const first = cache.keys().next().value; if (first === undefined) break; cache.delete(first); }
     return next;
   });
-  return [draft, write, () => { cache.delete(key); }] as const;
+  const drop = () => { cache.delete(key); };
+  const reset = () => { drop(); setDraft(initial()); };
+  return [draft, write, drop, reset] as const;
 }

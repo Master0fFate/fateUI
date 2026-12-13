@@ -11,7 +11,7 @@ const skins = [
   { id: 'm3-expressive', theme: 'm3-expressive', name: 'M3 Expressive' },
 ] as const;
 
-async function openQuestionnaire(skin: typeof skins[number], long = false) {
+async function openQuestionnaire(skin: typeof skins[number], long = false, revisit = false) {
   const root = await mkdtemp(path.join(tmpdir(), 'fate-questionnaire-'));
   const project = path.join(root, 'Questionnaire Preview');
   const userData = path.join(root, 'profile');
@@ -29,7 +29,7 @@ async function openQuestionnaire(skin: typeof skins[number], long = false) {
       ...process.env,
       PI_DESKTOP_E2E_PROJECT: project,
       PI_DESKTOP_E2E_USER_DATA: userData,
-      PI_DESKTOP_E2E_QUESTIONNAIRE: '1',
+      PI_DESKTOP_E2E_QUESTIONNAIRE: revisit ? 'revisit' : '1',
       ...(long ? { PI_DESKTOP_E2E_QUESTIONNAIRE_LONG: '1' } : {}),
       FATE_GUI_DATA_DIR: dataRoot,
       PI_OFFLINE: '1',
@@ -40,6 +40,38 @@ async function openQuestionnaire(skin: typeof skins[number], long = false) {
   await page.getByRole('button', { name: /Open project/u }).first().click();
   return { root, application, page };
 }
+
+test('revisiting an answer shows the actual choice and a pointer action on the last question', async () => {
+  const { root, application, page } = await openQuestionnaire(skins[0], false, true);
+  try {
+    const card = page.locator('.question-card');
+    const picked = card.getByRole('button', { name: 'Recent work' });
+    await expect(picked).toHaveAttribute('aria-pressed', 'true');
+    await expect(picked).toHaveCSS('box-shadow', 'none');
+    const marker = picked.locator('svg');
+    await expect(marker).toBeVisible();
+    await expect(marker).toHaveCSS('fill', 'none');
+    const offset = await picked.evaluate((row) => {
+      const range = document.createRange();
+      range.selectNodeContents(row.querySelector('span')!);
+      const label = range.getBoundingClientRect();
+      const icon = row.querySelector('svg')!.getBoundingClientRect();
+      return Math.abs((label.top + label.bottom - icon.top - icon.bottom) / 2);
+    });
+    expect(offset).toBeLessThanOrEqual(1);
+    await captureQuestionDetail(page, await evidenceOutputPath('questionnaire', 'revisited.png'));
+    const input = card.getByRole('textbox');
+    await input.fill('Show only starred projects');
+    await expect(marker).toHaveCount(0);
+    await expect(picked).toHaveAttribute('aria-pressed', 'false');
+    await expect(card.getByRole('button', { name: 'Submit answer' })).toBeEnabled();
+    await input.clear();
+    await expect(marker).toBeVisible();
+  } finally {
+    await application.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 async function captureQuestionDetail(page: Page, filePath: string) {
   const question = await page.locator('.question-card').boundingBox();

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createServer as createNetServer } from 'node:net';
 import { request as httpRequest } from 'node:http';
 import { promises as fs } from 'node:fs';
@@ -17,7 +18,7 @@ async function freePort(): Promise<number> {
     probe.close(() => resolve(address.port));
   }).once('error', reject));
 }
-async function fixture(enabled = true) {
+async function fixture(enabled = true, setup?: (root: string) => Promise<void>) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fate-web-static-'));
   fixtures.push(root);
   const built = path.join(root, 'built-web');
@@ -28,6 +29,7 @@ async function fixture(enabled = true) {
   await fs.mkdir(path.join(built, 'assets'));
   await fs.writeFile(path.join(built, 'assets', 'web-CuZ0_C5T.css'), 'body{color:white}');
   await fs.writeFile(path.join(workspace, 'private.txt'), 'NEVER_SERVE_WORKSPACE');
+  await setup?.(built);
   const port = await freePort();
   const server = await createHttpServer({ auth: {} as AuthService, host: '127.0.0.1', port, profileId: 'test',
     serverEpoch: 'epoch', ready: () => true, ...(enabled ? { staticDirectory: built } : {}) });
@@ -71,6 +73,85 @@ describe('WEB-01 fixed opt-in static directory', () => {
     expect(auth.headers.get('cache-control')).toBe('no-store');
     expect(auth.headers.get('x-content-type-options')).toBe('nosniff');
     expect(auth.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+
+  it('only caches build-indexed assets and negotiates lossless compression', async () => {
+    const file = 'assets/workspace-CuZ0_C5T.js';
+    const body = 'const schedule = "Friday · 10:00–18:00";\n'.repeat(1_000);
+    const digest = createHash('sha256').update(body).digest('hex');
+    const { url, built } = await fixture(true, async (root) => {
+      await fs.writeFile(path.join(root, file), body);
+      await fs.writeFile(path.join(root, '.fate-assets.json'), JSON.stringify({ [file]: digest, 'app.js': digest }));
+    });
+    const asset = url + '/' + file;
+    // Exercise cold concurrent requests within the HTTP service's eight-connection limit.
+    const simultaneous = await Promise.all(Array.from({ length: 6 }, () => fetch(asset, { headers: { 'Accept-Encoding': 'gzip' } })));
+    const head = await fetch(asset, { method: 'HEAD', headers: { 'Accept-Encoding': 'gzip' } });
+    expect(head.headers.get('content-encoding')).toBe('gzip');
+    expect(await head.text()).toBe('');
+    for (const response of simultaneous) {
+      expect(response.headers.get('content-length')).toBe(head.headers.get('content-length'));
+      expect(await response.text()).toBe(body);
+    }
+    for (const [header, expected] of [['br, gzip', 'br'], ['gzip;q=1, br;q=0.1', 'gzip'], ['br;q=0, *;q=1', 'gzip'],
+      ['gzip;q=0, br;q=0', null], ['br; q=0.2, identity;q=1', null], ['identity', null], ['br;q=bad', null]] as const) {
+      const response = await fetch(asset, { headers: { 'Accept-Encoding': header } });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+      expect(response.headers.get('vary')).toBe('Accept-Encoding');
+      expect(response.headers.get('content-encoding')).toBe(expected);
+      if (expected) expect(Number(response.headers.get('content-length'))).toBeLessThan(Buffer.byteLength(body) / 2);
+      expect(await response.text()).toBe(body);
+    }
+    expect((await fetch(url + '/.fate-assets.json')).status).toBe(404);
+    await fs.writeFile(path.join(built, 'app.js'), body);
+    for (const target of ['/', '/app.js', '/assets/web-CuZ0_C5T.css', '/api/auth/session']) {
+      const response = await fetch(url + target);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(response.headers.get('content-encoding')).toBeNull();
+      await response.text();
+    }
+    await fs.writeFile(path.join(built, file), 'replacement');
+    const stale = await fetch(asset);
+    expect(stale.headers.get('cache-control')).toBe('no-store');
+    expect(stale.headers.get('content-encoding')).toBeNull();
+    expect(await stale.text()).toBe('replacement');
+  });
+
+  it('respects clients that explicitly exclude identity, including small assets and HEAD', async () => {
+    const file = 'assets/tiny-CuZ0_C5T.js';
+    const body = 'export default 42;';
+    const digest = createHash('sha256').update(body).digest('hex');
+    const { url } = await fixture(true, async (root) => {
+      await fs.writeFile(path.join(root, file), body);
+      await fs.writeFile(path.join(root, '.fate-assets.json'), JSON.stringify({ [file]: digest }));
+    });
+    for (const method of ['GET', 'HEAD']) {
+      const asset = url + '/' + file;
+      const encoded = await fetch(asset, { method, headers: { 'Accept-Encoding': 'gzip, identity;q=0' } });
+      expect(encoded.status).toBe(200);
+      expect(encoded.headers.get('content-encoding')).toBe('gzip');
+      expect(await encoded.text()).toBe(method === 'GET' ? body : '');
+      for (const header of ['*;q=0', 'zstd, identity;q=0', 'gzip;q=0, br;q=0, identity;q=0']) {
+        const rejected = await fetch(asset, { method, headers: { 'Accept-Encoding': header } });
+        expect(rejected.status).toBe(406);
+        expect(rejected.headers.get('cache-control')).toBe('no-store');
+        expect(await rejected.text()).toBe('');
+      }
+      const plain = await fetch(asset, { method, headers: { 'Accept-Encoding': '*;q=0, identity;q=1' } });
+      expect(plain.status).toBe(200);
+      expect(plain.headers.get('content-encoding')).toBeNull();
+      expect(await plain.text()).toBe(method === 'GET' ? body : '');
+    }
+  });
+
+  it('falls back to uncached files when the optional build index is broken or oversized', async () => {
+    for (const data of ['bad-index', '[]', '{}'.padEnd(300_000)]) {
+      const { url } = await fixture(true, (root) => fs.writeFile(path.join(root, '.fate-assets.json'), data));
+      const response = await fetch(url + '/assets/web-CuZ0_C5T.css');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.text()).toBe('body{color:white}');
+    }
   });
 
   it('rejects raw or encoded traversal and never serves a workspace path', async () => {

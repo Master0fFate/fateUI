@@ -119,7 +119,7 @@ Keep the agent running on another machine with the Node companion. Work on it fr
 
 <img src="screenshots/fate-ui-angelcore.png" alt="Fate UI with the Angelcore skin, Monochrome palette, and a locally dithered conversation background" width="100%">
 
-<p align="center"><sub>Angelcore, Monochrome, and a personal dithered background. Same conversation and Git diff, different chrome.</sub></p>
+<p align="center"><sub>An earlier build with the Angelcore skin, Monochrome palette and a personal dithered background.</sub></p>
 
 You can change how Fate UI looks without changing how it works. Skins restyle the chrome. Colors, fonts, and a background stay independent, so Angelcore can sit on Monochrome, Default can keep a Pi theme, and an imported pack does not rewrite models, permissions, or the session.
 
@@ -140,7 +140,7 @@ Import a pack from **Settings → Skins**. Packs can restyle owned surfaces, bun
 
 ### Color, type, and background
 
-Pick a built-in palette, a custom `themes.json`, or a Pi theme from a trusted project. Interface font and code font are separate.
+New profiles start in Graphite. Choose another built-in palette, a custom `themes.json` or a Pi theme from a trusted project. Interface font and code font are separate.
 
 Drop in a PNG, JPEG, or WebP. Fate converts it on this machine to a still, palette-tinted dither behind the conversation. The original image is not uploaded or kept.
 
@@ -167,6 +167,8 @@ Get installers and `SHA256SUMS` from the [latest release](https://github.com/Mas
 
 ### 1. Install Fate UI
 
+**Using native Pi Durable?** Stop Fate UI and any host that owns the profile. [Back it up before upgrading to Pi 1.10](docs/sdk-compatibility.md#upgrading-from-pi-15-to-110). Older versions cannot reopen the upgraded database.
+
 - **Windows:** run the installer. Keep **Add Fate UI to PATH** selected for the `fate` command, then open a new terminal.
 - **macOS:** choose your architecture. The `.pkg` installs the app and the `fate` launcher; the `.dmg` lets you copy the app to Applications.
 - **Linux:** install the `.deb`, or make the AppImage executable and launch it. Use the **actual published filename** from Releases; a source-tree version does not mean its installer exists.
@@ -180,17 +182,21 @@ chmod +x Fate-UI-VERSION-Linux-x64.AppImage
 ./Fate-UI-VERSION-Linux-x64.AppImage
 ```
 
+If a pinned Linux shortcut stops opening Fate UI after an upgrade, unpin it and pin the new entry from Applications. The profile location and `fate` command are unchanged.
+
 ### 2. Connect your provider
 
-Choose **Connect your AI**, or use `/login` in an open project. Sign in using a supported provider’s OAuth flow or API key, then select a model.
+On Home choose **Connect provider** or enter `/login`. Sign in with a supported account or API key. The model picker appears once a model is available. If all models are hidden, **Enable models** opens their visibility settings.
 
-You can also add providers from the live **models.dev** catalog. Fate UI keeps provider credentials in the main process; raw keys are not exposed to renderer state.
+The provider dialog searches built-in providers and, when available, the **models.dev** catalog. Use the pricing icon beside a selected model to check published rates. Your provider plan determines the actual charge.
 
 **No separate Pi terminal installation is required.** Fate UI embeds the Pi SDK directly. Switching from Pi Terminal? Fate shares your Pi sessions, user settings, skills, prompts, and global extensions. It copies provider files on first use; if you already used Fate, open **Settings → MCP → Switch from Pi Terminal** to import missing provider entries and compatible global MCP servers. Keep `~/.pi/agent` and any third-party server runtimes when you uninstall the Pi command. [Migration checks and limits →](docs/mcp.md#existing-pi-agent-mcp-setups)
 
 ### 3. Open a project and start working
 
-Use **Open project**, or launch from your terminal:
+Use **Choose folder** to prepare a new chat. Type your request before or after choosing the folder. If setup is incomplete, Enter and the icon beside your draft perform only the next setup step. Check the folder, model and access level before sending with the up arrow. **Switch branch now** changes the local Git checkout immediately, including when agent access is Read-only.
+
+Use **Open project** to browse the workspace and sessions, or launch from your terminal.
 
 ```bash
 cd /path/to/project
@@ -198,7 +204,9 @@ fate
 # Or: fate /path/to/project
 ```
 
-Review the project trust decision and choose the agent’s permission level. For a first run, open a small repository and try this prompt:
+Run `fate --help` for desktop options or `fate connect --help` for saved profiles. Use `fate -- PATH` for folders named like a command or flag.
+
+For a first run, choose **Read-only** in a small project, send the following request, and review the trust prompt. Only trust folders whose code you are willing to run.
 
 ```text
 List the top-level files and tell me which command runs the project's tests.
@@ -216,15 +224,15 @@ Projects, session history, settings, and credentials are stored locally. **Promp
 
 | Boundary | What it means |
 | :-- | :-- |
-| Project trust | Choose **Trust**, **Open without Pi**, or **Cancel** when opening a project. |
+| Project trust | **Open project** offers **Trust and open**, **Open without Pi**, and **Cancel**. Sending from Home offers **Trust and start chat** and **Cancel**. Cancel keeps your draft. |
 | Read only | Fate's governed project-write and shell tools are unavailable. |
 | Edit files | Agent file operations remain project-confined; agent shell execution is unavailable. |
-| Full access | Default for ordinary trusted local sessions without a saved grant, unless a lower host or parent limit applies. Unsandboxed access with your account’s permissions. |
+| Full access | The initial default for fresh trusted local chats. This grants unsandboxed access with your account’s permissions. You can change the default in **Settings → Workspace**. |
 | Computer use | Off by default. Needs Full access, relaunches Fate UI elevated, and lets the agent see the screen and use the mouse and keyboard. The overlay shows only while the agent acts; its Stop button stops the session. |
 | Agent worktrees | Isolated Git checkouts, **not security sandboxes**. Integration is a separate action. |
 | Local credentials | Fate’s provider store is separate from Pi Terminal’s; existing credentials copy on first run, and missing entries can be imported later without replacing Fate values. |
 
-Saved per-session permissions restore only within the host's current limit. Missing records default to Full access within the host and parent limits; unreadable or corrupt permission storage blocks agent execution until repaired. Permission changes must be saved before increased authority takes effect. An incomplete write leaves a blocking intent record; do not delete it without repairing or reviewing the grant file. The manual terminal and trusted user extensions are separate host capabilities, not a general sandbox.
+Project trust and chat permissions are separate. Existing sessions without a saved grant fall back to Read-only. Saved grants restore within host and parent limits. Corrupt or unreadable permission storage blocks execution. A higher grant takes effect after a successful save. Preserve any incomplete write record for recovery. The manual terminal and trusted user extensions have separate authority.
 
 Keep important work backed up and review changes before merging or deploying. Activity links and local hash records aid investigation; they are not tamper-proof proof of authorship. [Architecture and security →](docs/architecture.md)
 

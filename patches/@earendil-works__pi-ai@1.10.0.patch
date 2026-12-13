@@ -1,7 +1,7 @@
 diff --git a/dist/api/openai-completions.js b/dist/api/openai-completions.js
 --- a/dist/api/openai-completions.js
 +++ b/dist/api/openai-completions.js
-@@ -671,8 +671,8 @@
+@@ -630,8 +630,8 @@
                  effort: model.thinkingLevelMap?.[options.reasoningEffort] ?? options.reasoningEffort,
              };
          }
@@ -11,4 +11,4 @@ diff --git a/dist/api/openai-completions.js b/dist/api/openai-completions.js
 +            openRouterParams.reasoning = { effort: model.thinkingLevelMap.off };
          }
      }
-     else if (compat.thinkingFormat === "ant-ling" && model.reasoning && options?.reasoningEffort) {
+     else if (compat.thinkingFormat === "together" && model.reasoning) {

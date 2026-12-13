@@ -1,6 +1,6 @@
 import { Server } from 'lucide-react';
 import { IconButton } from '../../components/IconButton';
-import { useExecutionHost } from '../../platform/executionHost';
+import { profileName, useExecutionHost } from '../../platform/executionHost';
 import { useUiStore } from '../../stores/uiStore';
 import { connectionMessage, connectionTone } from './ConnectionFeedback';
 
@@ -12,9 +12,10 @@ export function ExecutionHostButton() {
   const host = useExecutionHost();
   const openSettingsSection = useUiStore((state) => state.openSettingsSection);
   if (!host) return null;
-  const { state, error } = host;
+  const { state } = host;
+  const error = host.error ?? (host.profilesFailed ? 'Couldn’t load saved hosts.' : null);
   if (!error && state?.kind === 'local' && host.profiles.length === 0) return null;
-  const name = state?.kind === 'local' ? 'This computer' : state?.profile?.label ?? 'Selection unconfirmed';
+  const name = state?.kind === 'local' ? 'This computer' : state?.profile ? profileName(state.profile, host.profiles) : 'Selection unconfirmed';
   const tone = error || !state ? 'failed' : state.kind === 'local' ? 'local' : connectionTone(state);
   const detail = error ?? (state ? connectionMessage(state) : 'No local execution until a host is selected.');
   return (

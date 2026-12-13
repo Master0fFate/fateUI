@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { SetupOperatorError } from './setupErrors';
 import type { CliCommand } from './args';
 import { initializeHostProfile, readHostProfile, assertPrivateOutputPath, writePrivateHostOutput, configureCompanionTls } from './profile';
 import { createHostAdminClient, type HostAdminClient } from './adminClient';
@@ -92,10 +93,12 @@ export async function runHostCommand(command: HostCommand): Promise<void> {
   }
   const profile = await readHostProfile(command.profile);
   if (command.mode === 'serve' || command.mode === 'web') {
-    if (command.mode === 'web' && (!workspace || !profile.config.workspaces.includes(await fs.realpath(path.resolve(workspace))))) {
-      throw new Error('The web workspace is not registered in this host profile.');
+    if (command.mode === 'web') {
+      if (!workspace) throw new SetupOperatorError('workspaceUnavailable');
+      const root = await fs.realpath(path.resolve(workspace)).catch(() => { throw new SetupOperatorError('workspaceUnavailable'); });
+      if (!profile.config.workspaces.includes(root)) throw new SetupOperatorError('workspaceMismatch');
     }
-    if (portText && Number(portText) !== profile.config.port) throw new Error('The selected port does not match the host profile.');
+    if (portText && Number(portText) !== profile.config.port) throw new SetupOperatorError('portMismatch');
     const origin = option(command, 'tailscale-serve-origin');
     const servePort = option(command, 'tailscale-serve-port');
     const defaultSessionPermission = option(command, 'default-session-permission');

@@ -1,16 +1,44 @@
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
 import { CliUsageError, parseCliArgs } from './args';
+import { SetupOperatorError } from './setupErrors';
 import { ProviderLoginOperatorError } from './providerLogin';
 import { MigrationOperatorError } from './migrationErrors';
 import { WorkflowReviewOperatorError } from './workflowReviewErrors';
 class NodePrerequisiteError extends Error {
   constructor() { super('Install Node 22.19 or later for the separate fate-server companion.'); }
 }
-export const cliHelp = 'fate-server init --profile NAME --workspace PATH --trust-workspace [--port PORT] [--state-persistence legacy-json|native-durable] [--max-permission read-only|edit|full-access] [--manual-terminal --accept-unsandboxed-shell]\nfate-server serve --profile NAME [--default-session-permission read-only|edit] [--tailscale-serve-origin HTTPS_ORIGIN --tailscale-serve-port PORT]\nfate-server tls provision --profile NAME --port PORT\nfate-server tls rotate --profile NAME\nfate-server web --workspace PATH --trust-workspace [--profile NAME] [--tailscale-serve-origin HTTPS_ORIGIN --tailscale-serve-port PORT]\nfate-server provider login|status|cancel --profile NAME\nfate-server auth-code --profile NAME [--out-file PRIVATE_FILE]\nfate-server access-key create --profile NAME --workspace PATH --out-file PRIVATE_FILE\nfate-server access-key revoke --profile NAME --client-id ID\nfate-server doctor --profile NAME\nfate-server migrate [dry-run] (--desktop | --profile NAME) --backup-root ABS --source-version VERSION\nfate-server migrate prepare (--desktop | --profile NAME) --backup-root ABS --source-version VERSION --out-file PRIVATE_PLAN\nfate-server migrate apply (--desktop | --profile NAME) --backup-root ABS --source-version VERSION --plan-file PRIVATE_PLAN --plan-digest SHA256 --confirm-apply\nfate-server migrate rollback (--desktop | --profile NAME) --backup-root ABS --source-version VERSION --plan-file PRIVATE_PLAN --plan-digest SHA256 --confirm-rollback';
+const usage = [
+  'fate-server init --profile NAME --workspace PATH --trust-workspace [--port PORT] [--state-persistence legacy-json|native-durable] [--max-permission read-only|edit|full-access] [--manual-terminal --accept-unsandboxed-shell]',
+  'fate-server serve --profile NAME [--default-session-permission read-only|edit] [--tailscale-serve-origin HTTPS_ORIGIN --tailscale-serve-port PORT]',
+  'fate-server tls provision --profile NAME --port PORT',
+  'fate-server tls rotate --profile NAME',
+  'fate-server web --workspace PATH --trust-workspace [--profile NAME] [--port PORT] [--tailscale-serve-origin HTTPS_ORIGIN --tailscale-serve-port PORT]',
+  'fate-server provider login|status|cancel --profile NAME',
+  'fate-server auth-code --profile NAME [--out-file PRIVATE_FILE]',
+  'fate-server access-key create --profile NAME --workspace PATH --out-file PRIVATE_FILE',
+  'fate-server access-key revoke --profile NAME --client-id ID',
+  'fate-server doctor --profile NAME',
+  'fate-server migrate [dry-run] (--desktop | --profile NAME) --backup-root ABS --source-version VERSION',
+  'fate-server migrate prepare (--desktop | --profile NAME) --backup-root ABS --source-version VERSION --out-file PRIVATE_PLAN',
+  'fate-server migrate apply (--desktop | --profile NAME) --backup-root ABS --source-version VERSION --plan-file PRIVATE_PLAN --plan-digest SHA256 --confirm-apply',
+  'fate-server migrate rollback (--desktop | --profile NAME) --backup-root ABS --source-version VERSION --plan-file PRIVATE_PLAN --plan-digest SHA256 --confirm-rollback',
+  'fate-server workflow-review [inspect] (--desktop | --profile NAME)',
+  'fate-server workflow-review prepare (--desktop | --profile NAME) --out-file PRIVATE_PLAN',
+  'fate-server workflow-review acknowledge (--desktop | --profile NAME) --plan-file PRIVATE_PLAN --plan-digest SHA256 --acknowledge-unknown',
+];
+export const cliHelp = usage.join('\n');
+
 /** Plain Node entry. Never invokes Electron, downloads a runtime or resolves a desktop launcher. */
 export async function runCli(argv: readonly string[]): Promise<void> {
-  if (argv.length === 1 && ['help', '--help'].includes(argv[0]!)) { process.stdout.write(`${cliHelp}\nfate-server workflow-review [inspect] (--desktop | --profile NAME)\nfate-server workflow-review prepare (--desktop | --profile NAME) --out-file PRIVATE_PLAN\nfate-server workflow-review acknowledge (--desktop | --profile NAME) --plan-file PRIVATE_PLAN --plan-digest SHA256 --acknowledge-unknown\n`); return; }
+  if (argv.length === 1 && ['help', '--help', '-h'].includes(argv[0]!)) {
+    process.stdout.write(`${cliHelp}\n`); return;
+  }
+  if (argv.length === 2 && (argv[1] === '--help' || argv[1] === '-h')) {
+    const mode = argv[0] === '--web' ? 'web' : argv[0];
+    const matching = usage.filter((line) => line.split(' ')[1] === mode);
+    if (matching.length) { process.stdout.write(`${matching.join('\n')}\n`); return; }
+  }
   const [major, minor] = process.versions.node.split('.').map(Number);
   if (!major || major < 22 || major === 22 && (minor ?? 0) < 19) throw new NodePrerequisiteError();
   // Fixed launcher discovery only: no profile/credential IO, runtime startup,
@@ -44,7 +72,8 @@ function isMainEntry(): boolean {
 if (isMainEntry()) {
   try { await runCli(process.argv.slice(2)); }
   catch (error) {
-    process.stderr.write(error instanceof ProviderLoginOperatorError || error instanceof MigrationOperatorError || error instanceof WorkflowReviewOperatorError ? `${error.operatorMessage}\n`
+    process.stderr.write(error instanceof SetupOperatorError || error instanceof ProviderLoginOperatorError
+      || error instanceof MigrationOperatorError || error instanceof WorkflowReviewOperatorError ? `${error.operatorMessage}\n`
       : error instanceof CliUsageError || error instanceof NodePrerequisiteError ? `${error.message}\n`
       : 'Fate server command failed. Check the mode, host profile, running server and private file permissions.\n');
     process.exitCode = 1;

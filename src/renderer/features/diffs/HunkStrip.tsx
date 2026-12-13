@@ -1,7 +1,10 @@
 import * as Popover from '@radix-ui/react-popover';
 import { Check, MessageSquare, Undo2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { GitHunk } from '../../../shared/contracts/ipc';
+import { AppTooltip } from '../../components/AppTooltip';
+import { RevertAction } from './RevertAction';
+import { useReviewDraft } from './useReviewDraft';
 import { useUiStore } from '../../stores/uiStore';
 import { messageOf, useWorkspaceStore } from '../../stores/workspaceStore';
 import { describeDiffRange, type DiffLineRange } from './diffNoteModel';
@@ -24,9 +27,11 @@ function HunkNoteMenu({ hunk, active, ranges, open }: HunkNotes & { hunk: GitHun
   if (active && !editing) return <span />;
   const choices = show ? ranges(hunk) : [];
   return <Popover.Root open={show} onOpenChange={setShow}>
+    <AppTooltip content={editing ? 'Edit local note' : 'Add local note'}>
     <Popover.Trigger className="hunk-action diff-hunk-note" type="button" aria-label={`${editing ? 'Edit local note on' : 'Add local note to'} hunk ${hunk.index + 1}`} disabled={hunk.truncated}>
-      <MessageSquare size={11} aria-hidden="true" /> Note
+      <MessageSquare size={14} aria-hidden="true" />
     </Popover.Trigger>
+    </AppTooltip>
     <Popover.Portal>
       <Popover.Content className="diff-note-ranges" side="bottom" align="end" sideOffset={4} collisionPadding={10} aria-label="Changed ranges"
         onCloseAutoFocus={(event) => { if (picked.current) { picked.current = false; event.preventDefault(); } }}>
@@ -39,24 +44,33 @@ function HunkNoteMenu({ hunk, active, ranges, open }: HunkNotes & { hunk: GitHun
   </Popover.Root>;
 }
 
-export function HunkStrip({ path, notes }: { path: string; notes?: HunkNotes }) {
+export function HunkStrip({ path, ranges, staged, mixed, notes }: {
+  path: string;
+  ranges: HunkNotes['ranges'];
+  staged: boolean;
+  mixed: boolean;
+  notes?: Omit<HunkNotes, 'ranges'>;
+}) {
   const hunks = useWorkspaceStore((state) => state.hunks);
   const revertHunk = useWorkspaceStore((state) => state.revertHunk);
-  const requestComposerDraft = useUiStore((state) => state.requestComposerDraft);
+  const appendReview = useReviewDraft();
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
+  // The text preview and Git hunks are independent asynchronous reads.
+  const mismatch = useMemo(() => hunks?.hunks.some((hunk) => !hunk.truncated && ranges(hunk).length === 0), [hunks, ranges]);
   if (!hunks || hunks.path !== path || !hunks.tracked || hunks.hunks.length === 0) return null;
-  const toggleKept = (header: string) => setKept((current) => {
+  if (mismatch) return <div role="alert" className="review-notice">Diff changed. Refresh Git status.</div>;
+  const toggleKept = (text: string) => setKept((current) => {
     const next = new Set(current);
-    if (!next.delete(header)) next.add(header);
+    if (!next.delete(text)) next.add(text);
     return next;
   });
   const reject = async (hunk: GitHunk) => {
     if (busy) return;
     setBusy(hunk.header);
     try {
-      await revertHunk(path, hunk.index, hunk.header);
-      requestComposerDraft(rejectionFeedback(path, hunk), false, 'Rejected hunk feedback ready. Review it before sending.');
+      await revertHunk(path, hunk.index, hunk.header, hunk.text, staged);
+      appendReview(rejectionFeedback(path, hunk));
     } catch (caught) {
       useUiStore.getState().showToast({ kind: 'error', title: 'Revert failed', message: messageOf(caught) });
     } finally {
@@ -66,14 +80,24 @@ export function HunkStrip({ path, notes }: { path: string; notes?: HunkNotes }) 
   return (
     <div className="hunk-strip" role="list" aria-label="Hunks">
       {hunks.hunks.map((hunk) => {
-        const keptHunk = kept.has(hunk.header);
+        const keptHunk = kept.has(hunk.text);
         return (
           <div className="hunk-row" role="listitem" key={hunk.header} data-kept={keptHunk || undefined} data-local-notes={notes ? true : undefined}>
             <code className="hunk-header" title={hunk.text.split('\n').slice(0, 12).join('\n')}>{hunk.header}</code>
-            <span className="hunk-counts">+{hunk.newLines} −{hunk.oldLines}</span>
-            <button type="button" className="hunk-action" aria-pressed={keptHunk} aria-label={`Keep hunk ${hunk.index + 1}`} onClick={() => toggleKept(hunk.header)}><Check size={11} aria-hidden="true" /> Keep</button>
-            <button type="button" className="hunk-action" aria-label={`Reject hunk ${hunk.index + 1}`} disabled={busy !== null || hunk.truncated} title={hunk.truncated ? 'Too large to revert alone. Revert the whole file.' : 'Revert this hunk and draft feedback for the agent'} onClick={() => void reject(hunk)}><Undo2 size={11} aria-hidden="true" /> Reject</button>
-            {notes && <HunkNoteMenu hunk={hunk} {...notes} />}
+            <AppTooltip content={keptHunk ? 'Unmark reviewed' : 'Keep hunk'}>
+              <button type="button" className="hunk-action" aria-pressed={keptHunk} aria-label={`Keep hunk ${hunk.index + 1}`} onClick={() => toggleKept(hunk.text)}>
+                <Check size={14} aria-hidden="true" />
+              </button>
+            </AppTooltip>
+            <RevertAction hunk path={path} label={`Reject hunk ${hunk.index + 1}`} disabled={busy !== null || hunk.truncated}
+              detail={hunk.truncated ? 'Too large to revert alone.'
+                : staged ? 'Revert this staged hunk in the file and index, then draft feedback.'
+                  : mixed ? 'Revert this hunk in the working file and draft feedback. Staged edits stay in the index.'
+                    : `Revert hunk ${hunk.index + 1} and draft feedback for the agent.`}
+              onRevert={() => void reject(hunk)}>
+              <Undo2 size={14} aria-hidden="true" />
+            </RevertAction>
+            {notes && <HunkNoteMenu hunk={hunk} ranges={ranges} {...notes} />}
           </div>
         );
       })}

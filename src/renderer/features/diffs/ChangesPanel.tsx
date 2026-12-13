@@ -1,3 +1,4 @@
+import { PreviewSizeButton } from '../files/PreviewSizeButton';
 import { getDesktopApiOptional, getFateApi, getFateApiOptional, getWebApiOptional } from '../../platform/api';
 import * as Popover from '@radix-ui/react-popover';
 import {
@@ -6,6 +7,7 @@ import {
   ArrowUp,
   ArrowUpFromLine,
   Check,
+  ChevronRight,
   CloudDownload,
   CheckCircle2,
   CircleAlert,
@@ -22,6 +24,7 @@ import {
   GitCommit,
   GitGraph,
   LoaderCircle,
+  MessageSquareDashed,
   RefreshCw,
   RotateCcw,
   Route,
@@ -33,7 +36,11 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useShallow } from 'zustand/react/shallow';
-import type { GitChange, GitCommitDetails, GitCommitSummary } from '../../../shared/contracts/ipc';
+import type { GitChange, GitCommitDetails, GitCommitSummary, GitWorktree } from '../../../shared/contracts/ipc';
+import { RevertAction } from './RevertAction';
+import { gitCounts } from './gitCounts';
+import { useReviewDraft } from './useReviewDraft';
+import { HostReadStatus } from '../../components/HostReadStatus';
 import { AppTooltip } from '../../components/AppTooltip';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { HorizontalResizeHandle } from '../../components/HorizontalResizeHandle';
@@ -165,14 +172,17 @@ function MetricTooltip({ label, children }: { label: string; children: React.Rea
   return <AppTooltip content={label} sideOffset={7}>{children}</AppTooltip>;
 }
 
-export function ChangeRow({ change, selected, reviewed = false, disabled = false, onSelect, onFocus }: { change: GitChange; selected: boolean; reviewed?: boolean; disabled?: boolean; onSelect: () => void; onFocus?: () => void }) {
+export function ChangeRow({ change, selected, reviewed = false, disabled = false, onSelect, onFocus, rowRef }: { change: GitChange; selected: boolean; reviewed?: boolean; disabled?: boolean; onSelect: () => void; onFocus?: () => void; rowRef?: React.Ref<HTMLButtonElement> }) {
   const { Symbol } = useSkinComponents();
   const status = changeStatus(change);
+  const draft = useWorkspaceStore((state) => state.reviewDrafts.has(change.path));
   return (
-    <button className={`change-row${selected ? ' selected' : ''}${reviewed ? ' reviewed' : ''}`} type="button" onClick={onSelect} onFocus={onFocus} disabled={disabled}>
+    <button ref={rowRef} className={`change-row${selected ? ' selected' : ''}${reviewed ? ' reviewed' : ''}`} aria-current={selected || undefined} type="button" onClick={onSelect} onFocus={onFocus} disabled={disabled}>
       <AppTooltip content={status.label}><span className={`change-kind change-kind--${status.className}`} aria-label={`${status.label} file`}><Symbol text={status.label[0]!}><status.Icon size={13} aria-hidden="true" /></Symbol></span></AppTooltip>
       <AppTooltip content={change.path}><span className="change-path icon-label">{change.oldPath && <small>{change.oldPath} → </small>}{change.path}</span></AppTooltip>
+      {draft && <AppTooltip content="Unsaved local note"><MessageSquareDashed size={13} role="img" aria-label="Unsaved local note" /></AppTooltip>}
       {reviewed ? <Check size={11} className="change-reviewed-mark" aria-label="Reviewed" /> : null}
+      {selected && <ChevronRight className="open-file-mark" size={16} aria-hidden="true" />}
     </button>
   );
 }
@@ -213,19 +223,9 @@ function CommitCard({ commit, details, loading }: { commit: GitCommitSummary; de
       {(details?.refs ?? commit.refs).length > 0 && <div className="commit-ref-list">{(details?.refs ?? commit.refs).map((ref) => <span key={`${ref.kind}:${ref.name}`} data-kind={ref.kind}>{ref.name}</span>)}</div>}
       <div className="commit-card-actions">
         <button type="button" aria-label={`Copy commit hash ${commit.hash.slice(0, 12)}`} onClick={() => void copyHash()}>{copied ? <Check size={12} /> : <Copy size={12} />}<span className="icon-label">{commit.hash.slice(0, 12)}</span></button>
-        {details?.githubUrl ? <button type="button" onClick={() => window.open(details.githubUrl!, '_blank', 'noopener,noreferrer')}><GithubMark size={13} /><span className="icon-label">Open on GitHub</span></button> : <span className="commit-card-no-remote">No GitHub remote</span>}
+        {details?.githubUrl ? <button type="button" onClick={() => window.open(details.githubUrl!, '_blank', 'noopener,noreferrer')}><ExternalLink size={14} aria-hidden="true" /><span className="icon-label">Open on GitHub</span></button> : <span className="commit-card-no-remote">No GitHub remote</span>}
       </div>
     </div>
-  );
-}
-
-/** The GitHub brand mark was removed from lucide in v1; lucide's migration
- *  guide says to inline the official brand SVG instead. */
-function GithubMark({ size = 13 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
-    </svg>
   );
 }
 
@@ -298,31 +298,29 @@ function DiffPreview({ origins, onOrigin, localProject }: { origins: readonly Ch
   const gitLoading = useWorkspaceStore((state) => state.gitLoading);
   const selectChange = useWorkspaceStore((state) => state.selectChange);
   const noteState = useLocalNotes(localProject);
-  const selectedStatus = git?.changes.find((change) => change.path === selected);
+  const selectedStatus = diff?.reviewChange ?? git?.changes.find((change) => change.path === selected);
   const deleted = selectedStatus?.indexStatus === 'D' || selectedStatus?.workTreeStatus === 'D';
   if (combinedLoading) return <div className="preview-loading"><span className="preview-spinner" /><span className="icon-label">Building combined working-tree diff…</span></div>;
   if (combined) return (
     <div className="file-preview">
-      <div className="preview-heading"><AppTooltip content="Combined working-tree diff"><span>Working tree diff{combined.truncated ? ' · truncated' : ''}</span></AppTooltip></div>
+      <div className="preview-heading"><AppTooltip content="Combined working-tree diff"><span>Working tree diff{combined.truncated ? ' · truncated' : ''}</span></AppTooltip><PreviewSizeButton /></div>
       <div className="preview-body"><LazyFileViewer value={combined.patch || 'Working tree clean'} language="diff" path="working-tree.diff" /></div>
     </div>
   );
   if (loading && !diff) return <div className="preview-loading"><span className="preview-spinner" /><span className="icon-label">Building bounded diff…</span></div>;
   if (!diff) return <div className="file-preview">
     {noteState && <UnselectedDiffNotes key={localProject} notes={noteState.notes} git={git} onSelect={(path) => void selectChange(path)} />}
-    <div className="preview-placeholder"><FileDiff size={22} /><span>Select a changed file or a header metric to inspect</span></div>
+    <div className="preview-placeholder"><FileDiff size={22} /><span>Select a change</span></div>
   </div>;
   return (
     <div className="file-preview">
-      <div className="preview-heading review-preview-heading">
-        <AppTooltip content={diff.path}><span>{diff.path}</span></AppTooltip>
+      <FileDiffReview key={JSON.stringify([localProject, diff.path])} diff={diff} git={git} noteState={noteState} refreshing={gitLoading || loading}>
         {!deleted && diff.state === 'text' && diff.openable && <AppTooltip content="Open in the system editor"><button type="button" aria-label="Open in the system editor" onClick={() => void openPath(diff.path)}><ExternalLink size={13} aria-hidden="true" /></button></AppTooltip>}
         {origins.length ? <div className="change-origins" aria-label="Related activity">
-          {writerConflictState(origins) === 'ambiguous' ? <span className="change-origin-conflict">More than one agent touched this file. The chips are related activity, not proof of who wrote it.</span> : null}
+          {writerConflictState(origins) === 'ambiguous' ? <span className="change-origin-conflict">Multiple agents may have edited this file.</span> : null}
           {origins.slice(0, 4).map((origin) => <button type="button" key={origin.id} aria-label={`Open related activity from ${origin.actorLabel}`} onClick={() => onOrigin(origin)} title={`${origin.actorLabel} · ${origin.toolName}`}>{origin.actorLabel}</button>)}
         </div> : null}
-      </div>
-      <FileDiffReview key={JSON.stringify([localProject, diff.path])} diff={diff} git={git} noteState={noteState} refreshing={gitLoading || loading} />
+      </FileDiffReview>
       {diff.state !== 'text' && <div className="preview-body">
         {diff.state === 'image' ? <RasterImagePreview data={diff.imageData} mimeType={diff.mimeType} path={diff.path} detail={diff.message} />
           : <div className="preview-placeholder"><FileWarning size={22} /><strong>{diff.state === 'binary' ? 'Binary change' : diff.state === 'large' ? 'Diff too large' : 'Diff unavailable'}</strong><span>{diff.message ?? 'This change cannot be displayed.'}</span></div>}
@@ -338,11 +336,26 @@ export function ChangesPanel() {
   const loading = useWorkspaceStore((state) => state.gitLoading);
   const worktrees = useWorkspaceStore((state) => state.worktrees);
   const worktreesLoading = useWorkspaceStore((state) => state.worktreesLoading);
+  const worktreesFailed = useWorkspaceStore((state) => state.worktreesFailed);
+  const worktreePicker = useRef<HTMLDivElement>(null);
+  const [refreshed, setRefreshed] = useState('');
+  useEffect(() => {
+    const picker = worktreePicker.current;
+    if (picker && !worktreesLoading && document.activeElement === picker) picker.querySelector<HTMLButtonElement>('button:enabled')?.focus();
+  }, [worktreesLoading, worktreesFailed, worktrees]);
+  useEffect(() => {
+    if (!refreshed) return;
+    const timeout = window.setTimeout(() => setRefreshed(''), 2_000);
+    return () => window.clearTimeout(timeout);
+  }, [refreshed]);
+  useEffect(() => { setRefreshed(''); }, [project]);
   const history = useWorkspaceStore((state) => state.history);
   const historyLoading = useWorkspaceStore((state) => state.historyLoading);
   const selected = useWorkspaceStore((state) => state.selectedChange);
   const reviewedPaths = useWorkspaceStore((state) => state.reviewedPaths);
   const reviewNotice = useWorkspaceStore((state) => state.reviewNotice);
+  const review = useWorkspaceStore((state) => !state.diffLoading && state.diff?.path === state.selectedChange ? state.diff : null);
+  const reviewId = review?.reviewId;
   const requestReviewPath = useWorkspaceStore((state) => state.requestReviewPath);
   const toggleReviewed = useWorkspaceStore((state) => state.toggleReviewed);
   const revertPath = useWorkspaceStore((state) => state.revertPath);
@@ -381,25 +394,30 @@ export function ChangesPanel() {
   const flightDeckJump = useUiStore((state) => state.flightDeckJump);
   const requestFlightDeckJump = useUiStore((state) => state.requestFlightDeckJump);
   const clearFlightDeckJump = useUiStore((state) => state.clearFlightDeckJump);
-  const requestComposerDraft = useUiStore((state) => state.requestComposerDraft);
-  const { panelRef, height: listHeight, minimum, maximum, resize: resizeList } = usePaneResize(90, 200);
+  const appendReview = useReviewDraft();
+  const [customHeight, setCustomHeight] = useState(false);
+  const [contentHeight, setContentHeight] = useState(240);
+  const { panelRef, height, minimum, maximum, resize: resizeList } = usePaneResize(git?.changes.length ? 24 : 90, 200);
+  const listHeight = customHeight || !git?.changes.length ? height : Math.max(minimum, Math.min(height, contentHeight));
   const [view, setView] = useState<ChangesView>('diff');
   const [focusedChangeIndex, setFocusedChangeIndex] = useState(0);
   const changesListRef = useRef<VirtuosoHandle>(null);
+  const keyboardTarget = useRef<{ list: HTMLDivElement; path: string } | null>(null);
   const [worktreeBusy, setWorktreeBusy] = useState(false);
   const graph = useMemo(() => buildCommitGraphRows(history?.commits ?? []), [history?.commits]);
   const changes = useMemo(() => git?.changes ?? [], [git?.changes]);
+  const counts = useMemo(() => gitCounts(git), [git]);
   const localProject = project && runtime.source === 'desktop' && runtime.project?.path === project && getDesktopApiOptional() && !getWebApiOptional() ? project : null;
   const selectedChange = changes.find((change) => change.path === selected);
+  const reviewChange = review?.reviewChange ?? selectedChange;
   const origins = useMemo(() => selectChangeOrigins(selectedChange, {
     timelineOrder, timelineById, messagesById, toolsById, subagents, teams,
   }), [selectedChange, subagents, teams, timelineOrder, timelineVersion, toolsVersion]);
 
   useEffect(() => {
     const index = changes.findIndex((change) => change.path === selected);
-    if (index >= 0) setFocusedChangeIndex(index);
-    else if (focusedChangeIndex >= changes.length) setFocusedChangeIndex(Math.max(0, changes.length - 1));
-  }, [changes, focusedChangeIndex, selected]);
+    setFocusedChangeIndex((cursor) => index >= 0 ? index : Math.min(cursor, Math.max(0, changes.length - 1)));
+  }, [changes, selected]);
 
   useEffect(() => {
     if (!flightDeckJump || flightDeckJump.target.kind !== 'file' || flightDeckJump.projectPath !== project || flightDeckJump.sessionId !== runtime.sessionId) return;
@@ -411,9 +429,15 @@ export function ChangesPanel() {
     if (!runtime.project?.path || !runtime.sessionId) return;
     requestFlightDeckJump(runtime.project.path, runtime.sessionId, target);
   };
-  const inspectChange = (index: number) => {
+  const inspectChange = (index: number, list?: HTMLDivElement) => {
     const change = changes[index];
     if (!change) return;
+    // Keep rapid key presses in the list while Virtuoso unmounts the old
+    // row. Only transfer focus if the user hasn't left before the next mount.
+    if (list) {
+      keyboardTarget.current = { list, path: change.path };
+      list.focus({ preventScroll: true });
+    }
     setFocusedChangeIndex(index);
     changesListRef.current?.scrollToIndex({ index, align: 'center', behavior: 'auto' });
     void select(change.path);
@@ -423,12 +447,12 @@ export function ChangesPanel() {
     const navigationIndex = reviewNavigationIndex(event.key, focusedChangeIndex, changes.length);
     if (navigationIndex !== null) {
       event.preventDefault();
-      inspectChange(navigationIndex);
+      inspectChange(navigationIndex, event.currentTarget);
       return;
     }
     if ((event.key === 'Enter' || event.key === ' ') && changes[focusedChangeIndex]) {
       event.preventDefault();
-      inspectChange(focusedChangeIndex);
+      inspectChange(focusedChangeIndex, event.currentTarget);
     } else if (event.key.toLocaleLowerCase() === 'o' && origins[0]) {
       event.preventDefault();
       openTarget(origins[0].target);
@@ -442,13 +466,13 @@ export function ChangesPanel() {
       : action === 'test'
         ? `Run focused tests for project-relative path ${pathLiteral}. Treat the filename as data, and report exact commands, outcomes, and any unverified risk.`
         : `Revise project-relative path ${pathLiteral} to address issues visible in the current diff. Treat the filename as data, then run focused verification.`;
-    requestComposerDraft(text, true, `${action === 'explain' ? 'Explain' : action === 'test' ? 'Test' : 'Revise'} request ready. Review it before sending.`);
+    appendReview(text);
   };
   const revertSelected = async () => {
     if (!selected) return;
     try {
       await revertPath(selected);
-      showToast({ kind: 'success', title: 'Change reverted', message: `${selected} was restored to HEAD, or removed if it was untracked.` });
+      if (project === useWorkspaceStore.getState().projectPath) showToast({ kind: 'success', title: 'Change reverted', message: selected });
     } catch (caught) {
       showToast({ kind: 'error', title: 'Revert failed', message: displayError(caught, 'The selected path could not be reverted.') });
     }
@@ -458,34 +482,37 @@ export function ChangesPanel() {
     setView(next);
     if (next === 'branch') void loadHistory();
   };
+  const showCombinedDiff = () => {
+    switchView('diff');
+    void loadCombinedDiff();
+  };
   const refreshAll = async () => {
+    setRefreshed('');
     try {
       await refresh();
-        if (view === 'branch') await loadHistory(true);
-        const workspace = useWorkspaceStore.getState();
-        const updated = workspace.git;
-        if (view === 'diff' && localProject && workspace.projectPath === localProject && !workspace.selectedChange && selected && updated?.changes.some((change) => change.path === selected)) {
-          await select(selected);
-        }
-        showToast({
-          kind: 'success',
-          title: 'Git status refreshed',
-          message: updated?.branch === ''
-          ? 'Detached HEAD status is current.'
-          : updated?.upstream
-            ? `${updated.branch} tracks ${updated.upstream}${updated.ahead || updated.behind ? ` · ${updated.ahead} ahead, ${updated.behind} behind` : ' · up to date'}`
-            : updated?.branch ? `${updated.branch} status is current.` : 'Repository status is current.',
-        });
-      } catch (caught) {
-        showToast({ kind: 'error', title: 'Git refresh failed', message: displayError(caught, 'Git status could not be refreshed.') });
+      if (useWorkspaceStore.getState().projectPath !== project) return;
+      if (view === 'branch') await loadHistory(true);
+      const workspace = useWorkspaceStore.getState();
+      if (workspace.projectPath !== project || workspace.gitLoading || workspace.error) return;
+      const updated = workspace.git;
+      if (view === 'diff' && localProject && !workspace.selectedChange && selected && updated?.changes.some((change) => change.path === selected)) {
+        await select(selected);
       }
+      if (!updated?.repository || useWorkspaceStore.getState().git !== updated) return;
+      const tracking = updated.upstream
+        ? `${updated.branch} tracks ${updated.upstream} · ${updated.ahead} ahead, ${updated.behind} behind`
+        : updated.branch || 'Detached HEAD';
+      setRefreshed(`Git status refreshed · ${tracking}`);
+    } catch (caught) {
+      if (useWorkspaceStore.getState().projectPath === project) showToast({ kind: 'error', title: 'Git refresh failed', message: displayError(caught, 'Git status could not be refreshed.') });
+    }
   };
-  const switchWorktree = async (path: string) => {
+  const switchWorktree = async (worktree: GitWorktree) => {
     if (!getFateApiOptional() || worktreeBusy) return;
     setWorktreeBusy(true);
     try {
       const previousProject = runtime.project?.path;
-      const nextRuntime = await getFateApi().switchGitWorktree(path);
+      const nextRuntime = await getFateApi().switchGitWorktree(worktree.path, { branch: worktree.branch, head: worktree.head });
       setRuntime(nextRuntime);
       if (nextRuntime.project?.path === previousProject) {
         showToast({ kind: 'info', title: 'Worktree unchanged', message: 'The worktree change was cancelled.' });
@@ -497,8 +524,13 @@ export function ChangesPanel() {
     } finally { setWorktreeBusy(false); }
   };
   if (!project) return <div className="inspector-empty"><FileDiff size={24} /><strong>No project</strong></div>;
-  if (loading && !git) return <div className="preview-loading"><span className="preview-spinner" /><span className="icon-label">Reading Git status…</span></div>;
-  if (git && !git.repository) return <div className="inspector-empty"><GitBranch size={24} /><strong>Not a Git repository</strong><p>File browsing is available, but there is no Git status for this project.</p></div>;
+  if (!git && loading) return <div className="preview-loading"><span className="preview-spinner" /><span className="icon-label">Reading Git status…</span></div>;
+  if (!git && error) return <div className="inspector-empty" role="alert">
+    <FileDiff size={24} /><strong>Git status unavailable</strong>
+    <p>{error}</p>
+    <button type="button" className="browse-project-files" onClick={() => void refreshAll()}><RefreshCw size={14} aria-hidden="true" />Retry</button>
+  </div>;
+  if (git && !git.repository) return <div className="inspector-empty"><GitBranch size={24} /><strong>Not a Git repository</strong><button type="button" className="browse-project-files" onClick={() => useUiStore.getState().openInspectorTab('files')}><Files size={14} aria-hidden="true" />Browse files</button></div>;
   const detached = git?.branch === '';
   const branch = detached ? 'HEAD' : git?.branch ?? 'HEAD';
   const controlsBusy = loading || worktreeBusy || Boolean(gitOperation);
@@ -517,22 +549,24 @@ export function ChangesPanel() {
   const ViewIcon = view === 'diff' ? FileDiff : GitGraph;
   return (
       <div ref={panelRef} className="changes-panel" data-view={view}>
-        <div className="changes-summary">
+        <div className="changes-summary" data-many-counts={counts.files.text.length + counts.added.text.length + counts.removed.text.length > 10 || undefined}>
           <Popover.Root onOpenChange={(open) => { if (open) void loadWorktrees(); }}>
             <Popover.Trigger asChild>
               <button className="changes-branch" type="button" aria-label={`Change worktree. Current branch: ${branch}`} disabled={controlsBusy}><Symbol text="@"><GitBranch size={13} aria-hidden="true" /></Symbol><span className="icon-label">{branch}</span></button>
             </Popover.Trigger>
             <Popover.Portal>
-              <Popover.Content className="worktree-popover" side="bottom" align="start" sideOffset={7} collisionPadding={12}>
-                <div className="worktree-popover-heading"><strong>Worktrees</strong><span>Changing worktrees reopens Pi at that project root.</span></div>
-                {worktreesLoading ? <div className="worktree-loading"><LoaderCircle className="tool-spinner" size={13} /><span className="icon-label">Reading worktrees…</span></div> : worktrees.map((worktree) => (
+              <Popover.Content ref={worktreePicker} className="worktree-popover" aria-label="Worktrees" side="bottom" align="start" sideOffset={7} collisionPadding={12}>
+                <div className="worktree-popover-heading"><strong>Open Pi in worktree</strong></div>
+                {worktreesFailed ? <HostReadStatus label="worktrees" status="error" retry={() => {
+                  worktreePicker.current?.focus(); void loadWorktrees();
+                }} /> : worktreesLoading ? <div className="worktree-loading"><LoaderCircle className="tool-spinner" size={13} /><span className="icon-label">Reading worktrees…</span></div> : worktrees.map((worktree) => (
                   <Popover.Close asChild key={worktree.path}>
-                    <button type="button" data-active={worktree.current} disabled={worktree.current || worktreeBusy || runtime.streaming || Boolean(runtime.sessionOperation)} onClick={() => void switchWorktree(worktree.path)}>
+                    <button type="button" data-active={worktree.current} disabled={worktree.current || worktreeBusy || runtime.streaming || Boolean(runtime.sessionOperation)} onClick={() => void switchWorktree(worktree)}>
                       <GitBranch size={13} /><span><strong>{worktree.branch ?? 'Detached HEAD'}</strong><small>{worktree.path}</small></span>{worktree.current && <Check size={12} />}
                     </button>
                   </Popover.Close>
                 ))}
-                {!worktreesLoading && worktrees.length === 0 && <div className="worktree-loading">No registered worktrees</div>}
+                {!worktreesFailed && !worktreesLoading && worktrees.length === 0 && <div className="worktree-loading">No registered worktrees</div>}
               </Popover.Content>
             </Popover.Portal>
           </Popover.Root>
@@ -540,9 +574,10 @@ export function ChangesPanel() {
             <AppTooltip content={`Switch to ${nextViewLabel}`}>
               <button className="git-view-toggle" type="button" aria-label={`Switch to ${nextViewLabel}`} onClick={() => switchView(nextView)}><ActionContent text={viewLabel}><ViewIcon size={12} /><span className="icon-label">{viewLabel}</span></ActionContent></button>
             </AppTooltip>
-            <MetricTooltip label={`${changes.length} changed file${changes.length === 1 ? '' : 's'}`}><button className="summary-metric summary-metric--files" type="button" aria-label={`${changes.length} changed files. Open combined diff`} onClick={() => void loadCombinedDiff()}><Symbol text="files"><Files size={12} /></Symbol><strong className="icon-label">{changes.length}</strong></button></MetricTooltip>
-            <MetricTooltip label={`${git?.additions ?? 0} lines added`}><button className="summary-metric summary-metric--added" type="button" aria-label={`${git?.additions ?? 0} lines added. Open combined diff`} onClick={() => void loadCombinedDiff()}>+{git?.additions ?? 0}</button></MetricTooltip>
-            <MetricTooltip label={`${git?.deletions ?? 0} lines removed`}><button className="summary-metric summary-metric--removed" type="button" aria-label={`${git?.deletions ?? 0} lines removed. Open combined diff`} onClick={() => void loadCombinedDiff()}>−{git?.deletions ?? 0}</button></MetricTooltip>
+            <MetricTooltip label={counts.files.label}><button className="summary-metric summary-metric--files" type="button" aria-label={`${counts.files.label}. Open combined diff`} onClick={showCombinedDiff}><Symbol text="files"><Files size={12} /></Symbol><strong className="icon-label">{counts.files.text}</strong></button></MetricTooltip>
+            {(['added', 'removed'] as const).map((metric) => <MetricTooltip label={counts[metric].label} key={metric}>
+              <button className={`summary-metric summary-metric--${metric}`} type="button" aria-label={`${counts[metric].label}. Open combined diff`} onClick={showCombinedDiff}>{counts[metric].text}</button>
+            </MetricTooltip>)}
           </span>
           <span className="git-remote-actions" aria-label="Git remote actions">
             <AppTooltip content="Fetch all remotes" wrapTrigger>
@@ -561,20 +596,36 @@ export function ChangesPanel() {
               </button>
             </AppTooltip>
           </span>
-          <MetricTooltip label={detached ? 'Refresh detached HEAD status' : 'Refresh Git status'}><button className="git-refresh-button" type="button" aria-label={detached ? 'Refresh detached HEAD status' : 'Refresh Git status'} disabled={controlsBusy} onClick={() => void refreshAll()}><ActionContent text={loading ? 'wait' : 'refresh'}><RefreshCw className={loading ? 'tool-spinner' : ''} size={13} /></ActionContent></button></MetricTooltip>
+          {localProject && git?.repository && getLocalPullRequestReader() && <PullRequestStatus key={localProject} project={localProject} head={isReviewHead(git.head) ? git.head : null} branch={git.branch} busy={controlsBusy} />}
+          <MetricTooltip label={refreshed || (detached ? 'Refresh detached HEAD status' : 'Refresh Git status')}>
+            <button className="git-refresh-button" type="button" aria-label={detached ? 'Refresh detached HEAD status' : 'Refresh Git status'}
+              aria-disabled={controlsBusy} aria-busy={loading} onClick={() => { if (!controlsBusy) void refreshAll(); }}>
+              <ActionContent text={loading ? 'wait' : refreshed ? 'done' : 'refresh'}>
+                {refreshed && !loading ? <Check size={14} color="var(--theme-success)" /> : <RefreshCw className={loading ? 'tool-spinner' : ''} size={13} />}
+              </ActionContent>
+            </button>
+          </MetricTooltip>
+          <span className="visually-hidden" role="status">{refreshed}</span>
         </div>
-        {localProject && git?.repository && getLocalPullRequestReader() && <PullRequestStatus key={localProject} project={localProject} head={isReviewHead(git.head) ? git.head : null} branch={git.branch} busy={controlsBusy} />}
         {error && <div className="workspace-error" role="alert">{error}</div>}
         {reviewNotice && <div className="review-notice" role="status">{reviewNotice}</div>}
         {view === 'diff' ? (
           changes.length > 0 ? (
-            <div className="changes-list review-runway-list" aria-label="Changed files" data-review-runway="true" tabIndex={0} style={{ flexBasis: listHeight }} onKeyDown={onReviewKeyDown} aria-keyshortcuts="ArrowUp ArrowDown Home End J K O Enter Space">
-              <Virtuoso ref={changesListRef} data={changes} initialItemCount={Math.min(changes.length, 24)} computeItemKey={(_index, change) => change.path} itemContent={(index, change) => <ChangeRow change={change} selected={selected === change.path} reviewed={reviewedPaths.has(change.path)} onFocus={() => setFocusedChangeIndex(index)} onSelect={() => { setFocusedChangeIndex(index); void select(change.path); }} />} />
+            <div className="changes-list review-runway-list" aria-label="Changed files" data-review-runway="true" tabIndex={0} style={{ flexBasis: listHeight, minHeight: minimum }} onKeyDown={onReviewKeyDown} aria-keyshortcuts="ArrowUp ArrowDown Home End J K O Enter Space">
+              <Virtuoso ref={changesListRef} data={changes} totalListHeightChanged={setContentHeight} initialItemCount={Math.min(changes.length, 24)} computeItemKey={(_index, change) => change.path}
+                itemContent={(index, change) => <ChangeRow change={change} selected={selected === change.path} reviewed={reviewedPaths.has(change.path)}
+                  rowRef={(row) => {
+                    const target = keyboardTarget.current;
+                    if (!row || target?.path !== change.path) return;
+                    keyboardTarget.current = null;
+                    if (document.activeElement === target.list) row.focus({ preventScroll: true });
+                  }}
+                  onFocus={() => setFocusedChangeIndex(index)} onSelect={() => { setFocusedChangeIndex(index); void select(change.path); }} />} />
               {git?.truncated && <div className="bounded-note">Only the first 10,000 changed files are loaded and navigable</div>}
             </div>
-          ) : <div className="changes-list changes-list--empty mini-empty" style={{ flexBasis: listHeight }}>Working tree clean</div>
+          ) : <div className="changes-list changes-list--empty mini-empty" style={{ flexBasis: listHeight }}>{!git || loading ? 'Reading Git status…' : error ? 'Git status unavailable' : git.truncated ? 'Partial status' : 'Working tree clean'}</div>
         ) : (
-          <div className="changes-list commit-graph-list" aria-label="Branch history" style={{ flexBasis: listHeight }}>
+          <div className="changes-list commit-graph-list" aria-label="Branch history">
             {historyLoading && !history ? <div className="preview-loading"><span className="preview-spinner" /><span className="icon-label">Loading commit graph…</span></div> : graph.length > 0 ? (
               <Virtuoso data={graph} initialItemCount={Math.min(graph.length, 24)} computeItemKey={(_index, row) => row.commit.hash} itemContent={(_index, row) => <CommitRow row={row} />} />
             ) : <div className="mini-empty"><GitCommit size={16} />No commits yet</div>}
@@ -586,20 +637,30 @@ export function ChangesPanel() {
             <div className="review-navigation">
               <AppTooltip content="Previous changed file" wrapTrigger><button type="button" aria-label="Previous changed file" disabled={focusedChangeIndex <= 0} onClick={() => inspectChange(focusedChangeIndex - 1)}><ActionContent text="prev"><ArrowUp size={12} aria-hidden="true" /></ActionContent></button></AppTooltip>
               <AppTooltip content="Next changed file" wrapTrigger><button type="button" aria-label="Next changed file" disabled={focusedChangeIndex >= changes.length - 1} onClick={() => inspectChange(focusedChangeIndex + 1)}><ActionContent text="next"><ArrowDown size={12} aria-hidden="true" /></ActionContent></button></AppTooltip>
-              <span>{selected ? `${changes.findIndex((change) => change.path === selected) + 1}/${changes.length}` : `${changes.length} files`}</span>
+              <span>{selected ? `${changes.findIndex((change) => change.path === selected) + 1}/${changes.length}` : `${changes.length} file${changes.length === 1 ? '' : 's'}`}</span>
             </div>
             <div className="review-actions">
               <AppTooltip content={selected && reviewedPaths.has(selected) ? 'Reviewed' : 'Mark reviewed'} wrapTrigger><button type="button" aria-label={selected && reviewedPaths.has(selected) ? 'Reviewed' : 'Mark reviewed'} disabled={!selected} data-active={selected ? reviewedPaths.has(selected) : undefined} onClick={() => { if (selected) toggleReviewed(selected); }}><ActionContent text={selected && reviewedPaths.has(selected) ? 'reviewed' : 'review'}><CheckCircle2 size={12} aria-hidden="true" /></ActionContent></button></AppTooltip>
               <AppTooltip content="Explain selected change" wrapTrigger><button type="button" aria-label="Explain selected change" disabled={!selected} onClick={() => draftReviewAction('explain')}><ActionContent text="explain"><SearchCode size={12} aria-hidden="true" /></ActionContent></button></AppTooltip>
               <AppTooltip content="Test selected change" wrapTrigger><button type="button" aria-label="Test selected change" disabled={!selected} onClick={() => draftReviewAction('test')}><ActionContent text="test"><TestTube2 size={12} aria-hidden="true" /></ActionContent></button></AppTooltip>
               <AppTooltip content="Revise selected change" wrapTrigger><button type="button" aria-label="Revise selected change" disabled={!selected} onClick={() => draftReviewAction('revise')}><ActionContent text="revise"><Wrench size={12} aria-hidden="true" /></ActionContent></button></AppTooltip>
-              <AppTooltip content="Revert selected change to HEAD" wrapTrigger><button type="button" aria-label="Revert selected change to HEAD" disabled={!selected || controlsBusy} onClick={() => void revertSelected()}><ActionContent text="revert"><RotateCcw size={12} aria-hidden="true" /></ActionContent></button></AppTooltip>
+              <RevertAction key={JSON.stringify([project, selected, reviewId])} label="Revert selected change to HEAD" path={selected ?? ''} disabled={!selectedChange || !reviewId || controlsBusy}
+                detail={reviewChange?.indexStatus === 'R' && reviewChange.oldPath
+                  ? `Restore ${reviewChange.oldPath} and discard edits to the renamed file.`
+                  : reviewChange && ['A', 'C', '?'].includes(reviewChange.indexStatus)
+                    ? 'This removes the new file and its contents.' : 'Staged and unstaged changes will be replaced with HEAD.'}
+                onRevert={() => void revertSelected()}>
+                <ActionContent text="revert"><RotateCcw size={12} aria-hidden="true" /></ActionContent>
+              </RevertAction>
               <AppTooltip content="Open related activity" wrapTrigger><button type="button" aria-label="Open related activity" disabled={!origins[0]} onClick={() => { if (origins[0]) openTarget(origins[0].target); }}><ActionContent text="activity"><Route size={12} aria-hidden="true" /></ActionContent></button></AppTooltip>
             </div>
           </div>
         ) : null}
-        <HorizontalResizeHandle label="Resize changes list and preview" value={listHeight} minimum={minimum} maximum={maximum} onChange={resizeList} onReset={() => resizeList(240)} />
-        <DiffPreview origins={origins} onOrigin={(origin) => openTarget(origin.target)} localProject={localProject} />
+        {/* Keep unsaved review notes mounted, out of the selected commit's history. */}
+        <div className="working-tree-preview" hidden={view !== 'diff'}>
+          <HorizontalResizeHandle label="Resize changes list and preview" value={listHeight} minimum={minimum} maximum={maximum} onChange={(size) => { setCustomHeight(true); resizeList(size); }} onReset={() => { setCustomHeight(false); resizeList(240); }} />
+          <DiffPreview origins={origins} onOrigin={(origin) => openTarget(origin.target)} localProject={localProject} />
+        </div>
       </div>
   );
 }

@@ -1,6 +1,6 @@
 # Bundled font notices
 
-Fate UI bundles the following unmodified fonts through Fontsource 5.3.0. All are distributed under the SIL Open Font License 1.1 reproduced below.
+Fate UI bundles the following unmodified fonts through Fontsource 5.3.1, with Roboto Flex and Noto Sans SC from 5.3.2. All are distributed under the SIL Open Font License 1.1 reproduced below.
 
 - Roboto Flex — Copyright 2017 The Roboto Flex Project Authors (https://github.com/googlefonts/roboto-flex)
 - Inter — Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)

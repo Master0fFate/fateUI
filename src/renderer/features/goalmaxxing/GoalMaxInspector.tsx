@@ -7,24 +7,22 @@ import { useEffect, useRef, useState } from 'react';
 import './networkFocus.css';
 import { Virtuoso } from 'react-virtuoso';
 import type { GoalMaxCriterion, GoalMaxEvidence, GoalMaxState, GoalMaxTimelineEvent } from '../../../shared/contracts/goalmaxxing';
-import { selectGoalView, useGoalMaxStore } from '../../stores/goalMaxStore';
+import { formatGoalDuration, goalElapsedMs } from '../../../shared/goalTime';
+import { captureGoalUpdate, selectGoalView, useGoalMaxStore } from '../../stores/goalMaxStore';
 import { useUiStore } from '../../stores/uiStore';
 import { goalMaxStatusLabel } from './goalMaxPresentation';
 import { useSkinComponents } from '../../skins/SkinProvider';
-import { draftScopeKey, useScopedDraft } from './scopedDraft';
-const objectiveDrafts = new Map<string, string>();
+import { HostReadStatus } from '../../components/HostReadStatus';
+import { loadDesktopGoal } from '../../stores/desktopSessionRecords';
+import { AppTooltip } from '../../components/AppTooltip';
+import { draftScopeKey } from './scopedDraft';
+import { GoalStart } from './GoalStart';
 
 const integer = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 function compactNumber(value: number): string {
   if (value < 1_000) return integer.format(value);
   if (value < 1_000_000) return `${(value / 1_000).toFixed(value < 10_000 ? 1 : 0)}k`;
   return `${(value / 1_000_000).toFixed(value < 10_000_000 ? 1 : 0)}m`;
-}
-function duration(milliseconds: number): string {
-  const minutes = Math.floor(milliseconds / 60_000);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  return `${hours}h ${minutes % 60}m`;
 }
 function criterionIcon(status: GoalMaxCriterion['status']) {
   if (status === 'satisfied' || status === 'waived') return <Check size={12} />;
@@ -62,10 +60,9 @@ export function GoalMaxInspector() {
     && goal.criteria.some((criterion) => criterion.id === target.criterionId) ? target.criterionId : null;
   const [tab, setTab] = useState<'overview' | 'criteria' | 'evidence' | 'timeline'>('overview');
   useEffect(() => { if (focusCriterionId) setTab('criteria'); }, [focusCriterionId]);
-  const objectiveKey = draftScopeKey(web);
-  const [objective, setObjective, dropObjective] = useScopedDraft(objectiveDrafts, objectiveKey, () => '');
   const loading = useGoalMaxStore((state) => state.loading);
-  const setGoal = useGoalMaxStore((state) => state.setGoal);
+  const readFailed = useGoalMaxStore((state) => state.readFailed);
+  const loadedScope = useGoalMaxStore((state) => state.networkScopeKey);
   const showToast = useUiStore((state) => state.showToast);
   const openAgents = useUiStore((state) => state.openSubagentList);
   const [busy, setBusy] = useState<'checkpoint' | 'verify' | null>(null);
@@ -73,7 +70,7 @@ export function GoalMaxInspector() {
   useEffect(() => {
     if (!goal || goal.status === 'completed' || goal.status === 'cancelled') return undefined;
     setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, [goal?.id, goal?.status]);
   const control = async (action: 'checkpoint' | 'verify') => {
@@ -81,56 +78,66 @@ export function GoalMaxInspector() {
     if (web) { await useRuntimeStore.getState().runNetworkMutation(web, 'goal.control', (scope) => web.controlGoal(scope, { action })); return; }
     if (!getFateApiOptional() || typeof getFateApiOptional()?.controlGoalMax !== 'function') return;
     setBusy(action);
+    const setGoal = captureGoalUpdate();
     try { setGoal(await getFateApi().controlGoalMax({ action })); }
     catch (error) { showToast({ kind: 'error', title: action === 'verify' ? 'Verification failed to start' : 'Checkpoint failed', message: error instanceof Error ? error.message : 'Try again after the current operation settles.' }); }
     finally { setBusy(null); }
   };
-  const create = async () => {
-    if (!web || !objective.trim() || objectiveKey !== draftScopeKey(web)) return;
-    const ok = await useRuntimeStore.getState().runNetworkMutation(web, 'goal.control', (scope) => web.createGoal(scope, {
-      objective: objective.trim(), verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null,
-    }));
-    if (ok) { if (objectiveKey === draftScopeKey(web)) setObjective(''); dropObjective(); }
-  };
-  if (source === 'network' && (phase !== 'observing' || network.status !== 'ready')) return <section aria-label="Host goal details"><p role="status">{phase !== 'observing' ? 'Goal is not current; host work may continue.' : network.status === 'loading' ? 'Reading goal…' : 'Goal read unavailable. Refresh this workspace.'}</p></section>;
-  if (!goal) {
-    return <div className="inspector-empty goalmax-empty" aria-label={web ? 'Host goal details' : undefined}><Target size={24} /><strong>{loading ? 'Loading goal…' : 'No active goal'}</strong>
-      {web ? <form onSubmit={(event) => { event.preventDefault(); void create(); }}><label>Goal objective<textarea maxLength={200_000} value={objective} onChange={(event) => setObjective(event.target.value)} /></label>
-        <p>Normal verification, automatic agents, no admission budget selected. Host policy still applies; a running goal can incur provider cost.</p>
-        <button type="submit" disabled={!objective.trim() || !canMutateNetwork(web, 'goal.control')}>Create goal</button></form>
-        : <p>Start one with /goalmax followed by an objective.</p>}</div>;
+  if (source === 'network') {
+    const scope = currentNetworkScope();
+    if (!scope || scope.key !== loadedScope || network.status !== 'ready') {
+      const status = phase === 'synchronizing' ? 'loading' : !scope ? 'unavailable'
+        : scope.key !== loadedScope || network.status === 'ready' ? 'loading' : network.status;
+      return <section className="inspector-empty goalmax-empty" aria-label="Host goal details">
+        <HostReadStatus label="goal" status={status} retry={() => { if (web) void useGoalMaxStore.getState().loadNetwork(web); }} />
+      </section>;
+    }
   }
+  if (!web && readFailed) return <section className="inspector-empty goalmax-empty">
+    <HostReadStatus label="goal" status="error" retry={loadDesktopGoal} />
+  </section>;
+  if (!goal) return !web && loading ? <p className="inspector-empty" role="status">Loading goal…</p>
+    : <GoalStart key={draftScopeKey(web)} />;
   const required = goal.criteria.filter((criterion) => criterion.required && criterion.status !== 'waived');
   const satisfied = required.filter((criterion) => criterion.status === 'satisfied').length;
   const desktopGoal = 'childAssignments' in goal ? goal : null;
   const activeAssignments = desktopGoal?.childAssignments.filter((assignment) => assignment.status === 'running' || assignment.status === 'pending').length;
   const agentPolicy = desktopGoal?.agentStrategy === 'off' ? 'root only' : desktopGoal?.agentStrategy === 'read-only' ? 'read-only agents' : 'automatic agents';
   const controlDisabled = Boolean(busy) || networkBusy || Boolean(web && !canMutateNetwork(web, 'goal.control'));
+  const controls = !web || (web.control !== null && web.supports('goal.control'));
   return (
     <section className="goalmax-flight-deck" aria-label={web ? 'Host goal details' : 'Goal Flight Deck'}>
       <header className="goalmax-deck-header" data-status={goal.status}>
         <span className="goalmax-deck-mark"><Symbol text=">"><Target size={15} /></Symbol></span>
         <span><strong>{goalMaxStatusLabel(goal.status)}</strong><small>{goal.phase} · revision {goal.revision}</small></span>
-        <div>
-          <button type="button" aria-label="Checkpoint" disabled={controlDisabled || goal.status === 'completed' || goal.status === 'cancelled'} onClick={() => void control('checkpoint')}><ActionContent text={busy === 'checkpoint' ? 'wait' : 'checkpoint'}>{busy === 'checkpoint' ? <LoaderCircle className="tool-spinner" size={12} /> : <Gauge size={12} />}<span>Checkpoint</span></ActionContent></button>
-          <button type="button" aria-label="Verify" disabled={controlDisabled || goal.status === 'completed' || goal.status === 'cancelled'} onClick={() => void control('verify')}><ActionContent text={busy === 'verify' ? 'wait' : 'verify'}>{busy === 'verify' ? <LoaderCircle className="tool-spinner" size={12} /> : <TestTube2 size={12} />}<span>Verify</span></ActionContent></button>
-        </div>
+        {controls && goal.status !== 'completed' && goal.status !== 'cancelled' && <div>
+          <AppTooltip content="Checkpoint" wrapTrigger>
+            <button type="button" aria-label="Checkpoint" disabled={controlDisabled} onClick={() => void control('checkpoint')}>
+              <ActionContent text={busy === 'checkpoint' ? 'wait' : 'checkpoint'}>{busy === 'checkpoint' ? <LoaderCircle className="tool-spinner" size={15} /> : <Gauge size={15} />}</ActionContent>
+            </button>
+          </AppTooltip>
+          <AppTooltip content="Verify" wrapTrigger>
+            <button type="button" aria-label="Verify" disabled={controlDisabled} onClick={() => void control('verify')}>
+              <ActionContent text={busy === 'verify' ? 'wait' : 'verify'}>{busy === 'verify' ? <LoaderCircle className="tool-spinner" size={15} /> : <TestTube2 size={15} />}</ActionContent>
+            </button>
+          </AppTooltip>
+        </div>}
       </header>
       <Tabs.Root value={tab} onValueChange={(value) => { if (value === 'overview' || value === 'criteria' || value === 'evidence' || value === 'timeline') setTab(value); }} className="goalmax-deck-tabs">
-        <Tabs.List aria-label="Goal Flight Deck views"><Tabs.Trigger value="overview">Overview</Tabs.Trigger><Tabs.Trigger value="criteria">Criteria <span>{satisfied}/{required.length}</span></Tabs.Trigger><Tabs.Trigger value="evidence">Evidence</Tabs.Trigger><Tabs.Trigger value="timeline">Timeline</Tabs.Trigger></Tabs.List>
+        <Tabs.List aria-label="Goal Flight Deck views"><Tabs.Trigger value="overview">Overview</Tabs.Trigger><Tabs.Trigger value="criteria">Criteria <span>{satisfied}/{required.length}</span></Tabs.Trigger><Tabs.Trigger value="evidence">Evidence</Tabs.Trigger>{desktopGoal && <Tabs.Trigger value="timeline">Timeline</Tabs.Trigger>}</Tabs.List>
         <Tabs.Content value="overview" className="goalmax-deck-content">
           <section className="goalmax-objective"><span>Objective</span><p>{goal.objective}</p></section>
           {desktopGoal?.blockedReason ? <section className="goalmax-blocker" role="status"><CircleAlert size={14} /><span><strong>Needs attention</strong>{desktopGoal.blockedReason}</span></section> : null}
-          {'continuationPending' in goal && goal.continuationPending && <p>Continuation pending on host. This can continue after client loss.</p>}
+          {'continuationPending' in goal && goal.continuationPending && <p className="host-goal-pending" role="status">Queued on host · Continues after disconnect</p>}
           <dl className="goalmax-overview-facts">
             <div><dt>Criteria</dt><dd>{satisfied}/{required.length}</dd></div>
             {desktopGoal ? <><div><dt>Agents</dt><dd>{activeAssignments ? `${activeAssignments} active` : `${desktopGoal.childAssignments.length} linked`}</dd></div>
-            <div><dt>Tokens</dt><dd>{compactNumber(desktopGoal.tokensUsed)}</dd></div>
-            <div><dt>Elapsed</dt><dd>{duration(desktopGoal.elapsedMs + (desktopGoal.startedAt && desktopGoal.status !== 'completed' && desktopGoal.status !== 'cancelled' ? Math.max(0, now - desktopGoal.updatedAt) : 0))}</dd></div></> : <div><dt>Execution</dt><dd>{goal.executionState}</dd></div>}
+            <div><dt>Tokens</dt><dd>{compactNumber(desktopGoal.tokensUsed)}{desktopGoal.budget.tokenLimit && ` / ${compactNumber(desktopGoal.budget.tokenLimit)}`}</dd></div>
+            <div><dt>Elapsed</dt><dd>{formatGoalDuration(Math.floor(goalElapsedMs(desktopGoal, now) / 1000) * 1000)}{desktopGoal.budget.timeLimitMs && ` / ${formatGoalDuration(desktopGoal.budget.timeLimitMs)}`}</dd></div></> : <div><dt>Execution</dt><dd>{goal.executionState}</dd></div>}
           </dl>
           {desktopGoal ? <><section className="goalmax-policy"><ShieldCheck size={13} /><span><strong>{desktopGoal.permission.permissionLevel} · {agentPolicy}</strong><small>{desktopGoal.verificationLevel} verification · {desktopGoal.permission.projectTrusted ? 'trusted project' : 'untrusted project'} · policy r{desktopGoal.permission.revision}</small></span></section>
           <section className="goalmax-progress-ledger"><span>Progress</span><dl><div><dt>Meaningful turns</dt><dd>{desktopGoal.progress.meaningfulTurnCount}</dd></div><div><dt>Stalled</dt><dd>{desktopGoal.progress.noProgressTurnCount}</dd></div><div><dt>Steering</dt><dd>{desktopGoal.steering.length}</dd></div><div><dt>Changed files</dt><dd>{desktopGoal.progress.changedFileCount}</dd></div><div><dt>Continuations</dt><dd>{desktopGoal.continuation.attempt}</dd></div></dl></section>
-          <button className="goalmax-agents-link" type="button" onClick={openAgents}><Symbol text=">"><MessagesSquare size={13} /></Symbol><span>Open linked agents</span><em>{desktopGoal.childAssignments.length}</em></button></> : <p>Bounded host view. Detailed budgets, permission policy, telemetry and evidence content are not included; no completion is inferred.</p>}
+          <button className="goalmax-agents-link" type="button" onClick={openAgents}><Symbol text=">"><MessagesSquare size={13} /></Symbol><span>Open linked agents</span><em>{desktopGoal.childAssignments.length}</em></button></> : null}
         </Tabs.Content>
         <Tabs.Content value="criteria" className="goalmax-deck-content goalmax-criteria-list">
           {goal.criteria.map((criterion) => <CriterionRow key={criterion.id} criterion={criterion} focused={focusCriterionId === criterion.id} {...(desktopGoal ? { assignments: desktopGoal.childAssignments } : {})} />)}
@@ -138,9 +145,9 @@ export function GoalMaxInspector() {
         <Tabs.Content value="evidence" className="goalmax-deck-content goalmax-virtual-list">
           {goal.evidence.length ? <Virtuoso data={[...goal.evidence].reverse()} computeItemKey={(_index, evidence) => evidence.id} itemContent={(_index, evidence) => <EvidenceRow evidence={evidence} />} /> : <DeckEmpty icon={ListChecks} text="No evidence recorded" />}
         </Tabs.Content>
-        <Tabs.Content value="timeline" className="goalmax-deck-content goalmax-virtual-list">
-          {desktopGoal ? desktopGoal.timeline.length ? <Virtuoso data={desktopGoal.timeline} computeItemKey={(_index, event) => event.id} initialTopMostItemIndex={{ index: 'LAST', align: 'end', behavior: 'auto' }} followOutput="auto" itemContent={(index, event) => <TimelineRow event={event} first={index === 0} last={index === desktopGoal.timeline.length - 1} />} /> : <DeckEmpty icon={Route} text="No lifecycle events" /> : <p>Lifecycle history is not included in this bounded read.</p>}
-        </Tabs.Content>
+        {desktopGoal && <Tabs.Content value="timeline" className="goalmax-deck-content goalmax-virtual-list">
+          {desktopGoal.timeline.length ? <Virtuoso data={desktopGoal.timeline} computeItemKey={(_index, event) => event.id} initialTopMostItemIndex={{ index: 'LAST', align: 'end', behavior: 'auto' }} followOutput="auto" itemContent={(index, event) => <TimelineRow event={event} first={index === 0} last={index === desktopGoal.timeline.length - 1} />} /> : <DeckEmpty icon={Route} text="No lifecycle events" />}
+        </Tabs.Content>}
       </Tabs.Root>
     </section>
   );
@@ -150,7 +157,7 @@ function CriterionRow({ criterion, assignments, focused = false }: { criterion: 
   const { Symbol } = useSkinComponents();
   const rowRef = useRef<HTMLElement>(null);
   useEffect(() => { if (focused) { rowRef.current?.focus({ preventScroll: true }); rowRef.current?.scrollIntoView?.({ block: 'nearest' }); } }, [focused]);
-  const owners = assignments ? criterion.ownerNodeIds.flatMap((nodeId) => assignments.find((assignment) => assignment.nodeId === nodeId)?.label ?? []).join(', ') : 'Owner details omitted';
+  const owners = assignments ? criterion.ownerNodeIds.flatMap((nodeId) => assignments.find((assignment) => assignment.nodeId === nodeId)?.label ?? []).join(', ') : '';
   return <article ref={rowRef} tabIndex={-1} className="goalmax-criterion-row" data-criterion-id={criterion.id} data-network-criterion-id={criterion.id}
     data-network-focus={focused || undefined} aria-current={focused || undefined} data-status={criterion.status}><span><Symbol text={criterion.status === 'satisfied' ? '[x]' : criterion.status === 'failed' ? '[!]' : criterion.status === 'active' ? '[>]' : '[ ]'}>{criterionIcon(criterion.status)}</Symbol></span><div><strong>{criterion.title}</strong>{focused && <small className="network-focus-label">Selected from Monitor</small>}{criterion.description && criterion.description !== criterion.title ? <p>{criterion.description}</p> : null}<small>{owners || `${criterion.evidenceIds.length} evidence`}</small></div><em>{criterion.status}</em></article>;
 }

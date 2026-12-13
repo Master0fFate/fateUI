@@ -1,4 +1,5 @@
-import { FileText, Pencil, Plus, RotateCw } from 'lucide-react';
+import { PreviewSizeButton } from './PreviewSizeButton';
+import { FileText, MessageSquare, Pencil, Plus, RotateCw } from 'lucide-react';
 import { memo, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { MAX_WORD_NOTE_LENGTH, type WordReviewApi, type WordReviewParagraph, type WordReviewRun, type WordReviewView } from '../../../shared/contracts/wordReview';
 import { AppTooltip } from '../../components/AppTooltip';
@@ -53,7 +54,10 @@ const Paragraph = memo(function Paragraph({ paragraph, editing, editDisabled, on
       {headingLevel ? <div role="heading" aria-level={headingLevel} className="word-review-text" dir="auto">{content}</div>
         : <p className="word-review-text" dir="auto">{content}</p>}
       {!editing && <>
-        {note !== null && <div className="word-review-note"><span>Local note</span><p dir="auto">{note}</p></div>}
+        {note !== null && <div className="word-review-note">
+          <span><MessageSquare size={13} aria-hidden="true" />Local note</span>
+          <p dir="auto">{note}</p>
+        </div>}
         <button type="button" className="word-review-button word-review-note-action" ref={button} disabled={editDisabled}
           aria-label={`${note === null ? 'Add note' : 'Edit note'} for paragraph ${id}`} onClick={() => {
             setDraft(note ?? '');
@@ -110,7 +114,7 @@ export function WordReviewPreview({ path, api }: { path: string; api: WordReview
     setAnnouncement(note ? `Note saved for paragraph ${paragraphId}.` : `Note removed from paragraph ${paragraphId}.`);
   }, [api, path, revision]);
   return <section className="file-preview word-review" aria-labelledby={title}>
-    <header className="preview-heading"><AppTooltip content={path}><span>{path}</span></AppTooltip></header>
+    <header className="preview-heading"><AppTooltip content={path}><span>{path}</span></AppTooltip><PreviewSizeButton /></header>
     <div className="preview-body word-review-scroll">
       <div className="word-review-sheet">
         <header className="word-review-header">

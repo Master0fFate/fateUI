@@ -74,6 +74,25 @@ describe('profile path isolation', () => {
         try {
           expect(runtime.services.agentDir).toBe(paths.piAgentDir);
           expect(runtime.session.sessionManager.getSessionDir()).toBe(projectSessionDirectory(project, paths.sessionsRoot));
+          const manager = runtime.session.sessionManager;
+          expect(manager.getCustomSessionDir()).toBe(projectSessionDirectory(project, paths.sessionsRoot));
+          const file = manager.getSessionFile()!;
+          expect(path.dirname(file)).toBe(manager.getSessionDir());
+          await expect(lstat(paths.sessionsRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+          // Pi creates the directory on first write. Verify the actual destination without a provider call.
+          manager.appendMessage({ role: 'user', content: 'local ' + id, timestamp: 0 });
+          expect((await lstat(paths.sessionsRoot)).isDirectory()).toBe(true);
+          expect(await readFile(file, 'utf8')).toContain('local ' + id);
+          expect((await runtime.newSession()).cancelled).toBe(false);
+          const next = runtime.session.sessionManager;
+          expect(next.getSessionFile()).not.toBe(file);
+          expect(path.dirname(next.getSessionFile()!)).toBe(manager.getSessionDir());
+          next.appendMessage({ role: 'user', content: 'second ' + id, timestamp: 1 });
+          expect(await readFile(next.getSessionFile()!, 'utf8')).toContain('second ' + id);
+          expect((await runtime.switchSession(file, { cwdOverride: project })).cancelled).toBe(false);
+          expect(runtime.session.sessionManager.getCustomSessionDir()).toBe(manager.getSessionDir());
+          expect(runtime.session.sessionManager.getSessionFile()).toBe(file);
+          expect(await readFile(file, 'utf8')).not.toContain('second ' + id);
           expect(await readFile(path.join(paths.dataRoot, 'auth.json'), 'utf8')).not.toContain('desktop');
         } finally { await runtime.dispose(); }
       }
@@ -104,7 +123,8 @@ describe('profile path isolation', () => {
           const saved = await readFile(core.settings.getStoragePath(), 'utf8');
           expect(saved).toContain(id === 'alpha' ? 'light' : 'dark');
           expect(await readFile(path.join(paths.dataRoot, 'auth.json'), 'utf8')).not.toContain('desktop');
-          expect(await lstat(paths.sessionsRoot)).toMatchObject({ isDirectory: expect.any(Function) });
+          expect(path.dirname(state.sessionFile!)).toBe(projectSessionDirectory(project, paths.sessionsRoot));
+          await expect(lstat(paths.sessionsRoot)).rejects.toMatchObject({ code: 'ENOENT' });
         } finally { await core.dispose(); }
       }
       expect(await readFile(ambientAuth, 'utf8')).toContain('sentinel');

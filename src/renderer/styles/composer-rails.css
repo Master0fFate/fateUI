@@ -103,3 +103,13 @@
 :root .composer-wrap .composer-rails .queued-message[data-behavior="steer"] .composer-rail-mark { color: var(--theme-accent); }
 :root .composer-wrap .composer-rails :is(.composer-rail-header, .goalmax-task-strip-toggle):focus-visible { outline: 1px solid var(--theme-accent); outline-offset: -2px; }
 :root .composer-wrap .composer-rails .goalmax-task-strip-criteria { overscroll-behavior: contain; }
+
+/* Preserve the same row geometry in both densities without stacking filled cards. */
+:root[data-skin-id="default"] .composer-wrap .composer-rails :is(.queued-message, .goalmax-rail, .goalmax-task-strip, .goalmax-saved-instructions) {
+  border-radius: 0;
+  border-inline-color: transparent;
+  border-block-start-color: transparent;
+  background: transparent;
+}
+:root[data-skin-id="default"] .composer-wrap .composer-rails .queued-message .composer-rail-mark { color: var(--theme-muted); }
+:root[data-skin-id="default"] .composer-wrap .composer-rails .queued-message[data-behavior="steer"] .composer-rail-mark { color: var(--theme-accent); }

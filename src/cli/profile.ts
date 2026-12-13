@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import type { FatePaths } from '../core/FatePaths';
+import { PiDesktopError } from '../main/pi/errors';
+import { SetupOperatorError } from './setupErrors';
 import { createServerProfile } from '../core/storage/ServerProfile';
 import { OwnerLock, canonicalFuturePath } from '../core/ownership/OwnerLock';
 import { assertPrivateWindowsAcl, assertPrivateWindowsTree } from '../core/storage/WindowsPrivateAcl';
@@ -32,12 +34,13 @@ async function privateDirectory(directory: string): Promise<void> {
     || process.getuid && stat.uid !== process.getuid())) unavailable();
   await assertPrivateWindowsAcl(directory);
 }
+class OutputExistsError extends Error {}
 export async function assertPrivateOutputPath(target: string): Promise<void> {
   if (!path.isAbsolute(target) || path.normalize(target) !== target || /[\u0000\r\n]/u.test(target)) unavailable();
   // Reject aliases in existing parents, even if the final directory is private.
   if (await fs.realpath(path.dirname(target)).catch(unavailable) !== path.dirname(target)) unavailable();
   await privateDirectory(path.dirname(target));
-  try { await fs.lstat(target); unavailable(); }
+  try { await fs.lstat(target); throw new OutputExistsError('Private output already exists.'); }
   catch (error) { if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') throw error; }
 }
 async function syncDirectory(directory: string): Promise<void> {
@@ -60,6 +63,12 @@ function serverInput(descriptor: HostDescriptor, home?: string) {
     port: descriptor.port, ...(descriptor.tlsPort === undefined ? {} : { tlsPort: descriptor.tlsPort }), flags: descriptor.flags, maxPermission: descriptor.maxPermission,
     ...(descriptor.statePersistence === undefined ? {} : { statePersistence: descriptor.statePersistence }) };
 }
+function parseHostConfig(raw: ReturnType<typeof serverInput>): Promise<ServerConfig> {
+  return parseServerConfig(raw).catch((error: unknown) => {
+    if (error instanceof PiDesktopError && error.normalized.code === 'INVALID_PROJECT') throw new SetupOperatorError('workspaceUnavailable');
+    throw error;
+  });
+}
 /** No engine, auth store or credential copy. The profile lock covers the descriptor write. */
 export async function initializeHostProfile(input: { readonly profileId: string; readonly workspace: string; readonly trustAccepted: boolean;
   readonly port?: number; readonly home?: string; readonly statePersistence?: StatePersistenceBackend;
@@ -71,7 +80,7 @@ export async function initializeHostProfile(input: { readonly profileId: string;
     flags: { terminal: input.manualTerminal ?? false, browser: false,
       ...(input.acceptUnsandboxedShell === true ? { terminalWarningAccepted: true } : {}) } });
   const raw = serverInput(descriptor, input.home);
-  const config = await parseServerConfig(raw);
+  const config = await parseHostConfig(raw);
   const paths = config.paths;
   const root = path.dirname(paths.dataRoot);
   const owner = await OwnerLock.acquire(paths.lockRoot, 'profile', await canonicalFuturePath(root));
@@ -80,7 +89,11 @@ export async function initializeHostProfile(input: { readonly profileId: string;
     await privateDirectory(root);
     await assertPrivateWindowsTree(root);
     const saved = { ...descriptor, workspaces: [...config.workspaces] };
-    await writePrivateHostOutput(descriptorPath(paths), `${JSON.stringify(saved, null, 2)}\n`);
+    try { await writePrivateHostOutput(descriptorPath(paths), `${JSON.stringify(saved, null, 2)}\n`); }
+    catch (error) {
+      if (error instanceof OutputExistsError) throw new SetupOperatorError('existingProfile');
+      throw error;
+    }
     return { paths, config, input: serverInput(saved, input.home) };
   } finally { await owner.release(); }
 }
@@ -105,7 +118,7 @@ export async function readHostProfile(profileId: string, home?: string): Promise
   } finally { await handle.close(); }
   if (descriptor.profileId !== profileId) unavailable();
   const raw = serverInput(descriptor, home);
-  return { paths, config: await parseServerConfig(raw), input: raw };
+  return { paths, config: await parseHostConfig(raw), input: raw };
 }
 
 export async function configureCompanionTls(profileId: string, operation: 'provision' | 'rotate', port?: number, home?: string): Promise<{ port: number; fingerprint: string }> {

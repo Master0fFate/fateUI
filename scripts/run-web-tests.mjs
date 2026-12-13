@@ -52,8 +52,19 @@ export async function selectChromiumExecutable(inherited = process.env) {
   return { cache, executable };
 }
 
+export async function selectChromiumForCli() {
+  try {
+    return await selectChromiumExecutable();
+  } catch (error) {
+    console.error(error.message);
+    return null;
+  }
+}
+
 async function runWebTests(args) {
-  const { cache, executable } = await selectChromiumExecutable();
+  const browser = await selectChromiumForCli();
+  if (!browser) return 1;
+  const { cache, executable } = browser;
   const isolated = await createIsolatedEnvironment();
   // Chromium itself is not covered by Node's outbound guard. Any non-loopback
   // browser traffic hits this deny-only proxy, not the public network.
@@ -70,13 +81,13 @@ async function runWebTests(args) {
       FATE_WEB_DENY_PROXY: `http://127.0.0.1:${address.port}`, FATE_WEB_BUILD_ROOT: path.join(root, '.test-dist', 'web-acceptance'),
       FATE_WEB_PROJECT_ROOT: root };
     const guard = pathToFileURL(path.join(root, 'tests/network/loopbackGuard.mjs')).href;
-    const run = (entryArgs) => new Promise((resolve, reject) => {
-      active = spawn(process.execPath, ['--import', guard, ...entryArgs], { cwd: root, env, stdio: 'inherit', shell: false });
+    const run = (entryArgs, childEnv = env) => new Promise((resolve, reject) => {
+      active = spawn(process.execPath, ['--import', guard, ...entryArgs], { cwd: root, env: childEnv, stdio: 'inherit', shell: false });
       active.once('error', reject);
       active.once('exit', (code, signal) => { active = undefined; resolve(code ?? (signal === 'SIGINT' ? 130 : 1)); });
     });
     process.on('SIGINT', interrupt); process.on('SIGTERM', terminate);
-    const built = await run([path.join(root, 'tests/web/build.mjs')]);
+    const built = await run([path.join(root, 'tests/web/build.mjs')], { ...env, NODE_ENV: 'production' });
     return built === 0 ? await run([path.join(root, 'node_modules/@playwright/test/cli.js'), 'test',
       '--config', path.join(root, 'playwright.web.config.ts'), ...args]) : built;
   } finally {

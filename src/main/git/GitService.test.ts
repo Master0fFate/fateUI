@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FilesystemService } from '../files/FilesystemService';
 import { createPullRequestTools } from '../pi/git/PullRequestTools';
-import { GitService, githubRepositoryUrl, parseCredentialConfig, parseGitDecorations, parseGitHistory, parseGitWorktrees, parseNumstat, parsePorcelainStatus, pushBranchToOrigin, pushBranchToVerifiedUrl } from './GitService';
+import { GitService, githubRepositoryUrl, parseCredentialConfig, parseGitDecorations, parseGitHistory, parseGitWorktrees, parseNumstat, parsePorcelainStatus, pushBranchToOrigin, pushBranchToVerifiedUrl, readHomeCheckout, switchHomeBranch } from './GitService';
 
 const run = promisify(execFile);
 const temporary: string[] = [];
@@ -150,6 +150,52 @@ describe('GitService', { timeout: 30_000 }, () => {
       '-c', "credential.https://github.com.helper=!'C:\\Program Files\\GitHub CLI\\gh.exe' auth git-credential",
       '-c', 'credential.https://dev.azure.com.usehttppath=true',
     ]);
+  });
+
+  it('rejects a stale hunk when a later edit has the same header and only reverts reviewed content', async () => {
+    const root = await repository();
+    const file = path.join(root, 'hours.txt');
+    const original = 'Monday\nTuesday\nWednesday\n';
+    await fs.writeFile(file, original);
+    await run('git', ['add', '--', 'hours.txt'], { cwd: root });
+    await run('git', ['commit', '-m', 'Weekdays'], { cwd: root });
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const git = new GitService(files);
+    await fs.writeFile(file, original.replace('Tuesday', 'Friday'));
+    const first = (await git.hunks('hours.txt')).hunks[0]!;
+    const updated = original.replace('Tuesday', 'Saturday');
+    await fs.writeFile(file, updated);
+    const second = (await git.hunks('hours.txt')).hunks[0]!;
+    expect(first.header).toBe(second.header);
+    expect(first.text).not.toEqual(second.text);
+    await expect(git.revertHunk('hours.txt', 0, first.header, first.text)).rejects.toThrow(/working tree changed/iu);
+    expect(await fs.readFile(file, 'utf8')).toBe(updated);
+    await git.revertHunk('hours.txt', 0, second.header, second.text);
+    expect(await fs.readFile(file, 'utf8')).toBe(original);
+  });
+
+  it.skipIf(process.platform === 'win32').each([false, true])('rejects only the text hunk and preserves the executable bit (staged %s)', async (staged) => {
+    const root = await repository();
+    const file = path.join(root, 'report.txt');
+    await run('git', ['config', 'core.filemode', 'true'], { cwd: root });
+    await fs.writeFile(file, 'Tuesday\n', { mode: 0o644 });
+    await run('git', ['add', '--', 'report.txt'], { cwd: root });
+    await run('git', ['commit', '-m', 'Initial report'], { cwd: root });
+    await fs.writeFile(file, 'Friday\n');
+    await fs.chmod(file, 0o755);
+    if (staged) await run('git', ['add', '--', 'report.txt'], { cwd: root });
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const git = new GitService(files);
+    const preview = await git.diff('report.txt');
+    const hunk = (await git.hunks('report.txt')).hunks[0]!;
+    await git.revertHunk('report.txt', 0, hunk.header, hunk.text, { reviewId: preview.reviewId!, staged });
+    expect(await fs.readFile(file, 'utf8')).toBe('Tuesday\n');
+    expect((await run('git', ['show', ':report.txt'], { cwd: root })).stdout).toBe('Tuesday\n');
+    expect.soft((await fs.stat(file)).mode & 0o100).toBe(0o100);
+    expect((await run('git', ['ls-files', '--stage', '--', 'report.txt'], { cwd: root })).stdout)
+      .toMatch(staged ? /^100755 /u : /^100644 /u);
   });
 
   it('rejects a repository subdirectory before Git can treat it as the work tree', async () => {
@@ -390,12 +436,10 @@ describe('GitService', { timeout: 30_000 }, () => {
         await fs.writeFile(path.join(String(candidate), 'block'), 'occupied');
         return String(candidate);
       });
-    const remove = vi.spyOn(fs, 'rm').mockRejectedValueOnce(new Error('simulated cleanup failure'));
     const git = new GitService(files, managedRoot);
 
     const failure = await git.createWorktree('aggregate rollback').catch((error: unknown) => error);
     realpath.mockRestore();
-    remove.mockRestore();
     expect(failure).toBeInstanceOf(AggregateError);
     expect((failure as AggregateError).errors).toHaveLength(2);
     await expect(run('git', ['show-ref', '--verify', 'refs/heads/fate/aggregate-rollback'], { cwd: root })).rejects.toThrow();
@@ -729,6 +773,95 @@ describe('GitService', { timeout: 30_000 }, () => {
     await expect(git.diff('../outside')).rejects.toThrow('outside the active project');
   });
 
+  it('restores a staged deletion, including the index', async () => {
+    const root = await repository();
+    await fs.writeFile(path.join(root, 'hours.txt'), 'Friday\n');
+    await run('git', ['add', '--', 'hours.txt'], { cwd: root });
+    await run('git', ['commit', '-m', 'base'], { cwd: root });
+    await run('git', ['rm', '--', 'hours.txt'], { cwd: root });
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const git = new GitService(files);
+    const after = await git.revertPath('hours.txt');
+    expect(after.changes).toEqual([]);
+    expect(await fs.readFile(path.join(root, 'hours.txt'), 'utf8')).toBe('Friday\n');
+  });
+
+  it('reopens the current working tree preview alongside fresh hunks without a status refresh', async () => {
+    const root = await repository();
+    const hours = path.join(root, 'hours.txt');
+    await fs.writeFile(hours, 'Monday\n');
+    await run('git', ['add', '--', 'hours.txt'], { cwd: root });
+    await run('git', ['commit', '-m', 'base'], { cwd: root });
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const git = new GitService(files);
+    await fs.writeFile(hours, 'Friday\n');
+    expect(await git.diff('hours.txt')).toMatchObject({ modified: 'Friday\n' });
+    await fs.writeFile(hours, 'Saturday\n');
+    const [preview, hunks] = await Promise.all([git.diff('hours.txt'), git.hunks('hours.txt')]);
+    expect(hunks.hunks[0]?.text).toContain('+Saturday');
+    expect(preview).toMatchObject({ modified: 'Saturday\n' });
+  });
+
+  it('only reverts the reviewed file when its name contains brackets', async () => {
+    const root = await repository();
+    for (const name of ['[a].txt', 'a.txt']) await fs.writeFile(path.join(root, name), 'first\n');
+    await run('git', ['add', '--all'], { cwd: root });
+    await run('git', ['commit', '-m', 'base'], { cwd: root });
+    await fs.writeFile(path.join(root, '[a].txt'), 'Friday\n');
+    await fs.writeFile(path.join(root, 'a.txt'), 'Monday\n');
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const git = new GitService(files);
+    expect((await git.hunks('[a].txt')).hunks.map((hunk) => hunk.text)).toEqual([expect.stringContaining('+Friday')]);
+    await git.revertPath('[a].txt');
+    expect(await fs.readFile(path.join(root, '[a].txt'), 'utf8')).toBe('first\n');
+    expect(await fs.readFile(path.join(root, 'a.txt'), 'utf8')).toBe('Monday\n');
+  });
+
+  it('rejects file discard after the working copy or staged version changes under the confirmation', async () => {
+    const root = await repository();
+    const file = path.join(root, 'hours.txt');
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const git = new GitService(files);
+    await fs.writeFile(file, 'Friday\n');
+    const draft = await git.diff('hours.txt');
+    expect(draft.reviewId).toBeTruthy();
+    await fs.writeFile(file, 'Saturday\n');
+    await expect(git.revertPath('hours.txt', draft.reviewId)).rejects.toThrow(/changed/iu);
+    expect(await fs.readFile(file, 'utf8')).toBe('Saturday\n');
+    const reviewed = await git.diff('hours.txt');
+    await run('git', ['add', '--', 'hours.txt'], { cwd: root });
+    await expect(git.revertPath('hours.txt', reviewed.reviewId)).rejects.toThrow(/changed/iu);
+    expect(await fs.readFile(file, 'utf8')).toBe('Saturday\n');
+    const addition = await git.diff('hours.txt');
+    expect((await git.revertPath('hours.txt', addition.reviewId)).changes).toEqual([]);
+  });
+
+  it('restores a staged rename with its original path and refuses to overwrite a replacement there', async () => {
+    const root = await repository();
+    const file = path.join(root, 'hours.txt');
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const git = new GitService(files);
+    await fs.writeFile(file, 'Friday\n');
+    await run('git', ['add', '--', 'hours.txt'], { cwd: root });
+    await run('git', ['commit', '-m', 'base'], { cwd: root });
+    await run('git', ['mv', '--', 'hours.txt', 'friday.txt'], { cwd: root });
+    expect((await git.status()).changes[0]).toMatchObject({ path: 'friday.txt', oldPath: 'hours.txt' });
+    const review = await git.diff('friday.txt');
+    await fs.writeFile(file, 'replacement\n');
+    await expect(git.revertPath('friday.txt', review.reviewId, 'hours.txt')).rejects.toThrow(/original path/iu);
+    expect(await fs.readFile(file, 'utf8')).toBe('replacement\n');
+    await fs.unlink(file);
+    const restored = await git.revertPath('friday.txt', review.reviewId, 'hours.txt');
+    expect(restored.changes).toEqual([]);
+    expect(await fs.readFile(file, 'utf8')).toBe('Friday\n');
+    await expect(fs.stat(path.join(root, 'friday.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('reverts a tracked path to HEAD and deletes an untracked path', async () => {
     const root = await repository();
     await fs.writeFile(path.join(root, 'tracked.ts'), 'original\n');
@@ -746,6 +879,301 @@ describe('GitService', { timeout: 30_000 }, () => {
     const afterUntracked = await git.revertPath('fresh.ts');
     await expect(fs.stat(path.join(root, 'fresh.ts'))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(afterUntracked.changes.some((change) => change.path === 'fresh.ts')).toBe(false);
+  });
+
+  it.each(['untracked', 'ignored'])('Home keeps %s files that would be overwritten and permits unrelated edits', async (kind) => {
+    const root = await repository();
+    const git = (...args: string[]) => run('git', args, { cwd: root });
+    const file = path.join(root, 'private notes.txt');
+    await git('commit', '--allow-empty', '-m', 'base');
+    await git('branch', '-M', 'main');
+    await git('switch', '-c', 'topic');
+    await fs.writeFile(file, 'from topic\n');
+    await git('add', '--', 'private notes.txt');
+    await git('commit', '-m', 'topic');
+    await git('switch', 'main');
+    if (kind === 'ignored') await fs.writeFile(path.join(root, '.gitignore'), 'private notes.txt\n');
+    await fs.writeFile(file, 'keep this\n');
+    const before = readHomeCheckout(root);
+    expect(switchHomeBranch(root, 'topic', before)).toEqual({ status: 'conflict', file: 'private notes.txt' });
+    expect((await git('branch', '--show-current')).stdout.trim()).toBe('main');
+    expect(await fs.readFile(file, 'utf8')).toBe('keep this\n');
+
+    const moved = path.join(root, 'my notes.txt');
+    await fs.rename(file, moved);
+    expect(switchHomeBranch(root, 'topic', before)).toMatchObject({ branch: 'topic' });
+    expect((await git('branch', '--show-current')).stdout.trim()).toBe('topic');
+    expect(await fs.readFile(moved, 'utf8')).toBe('keep this\n');
+  });
+
+  it.each([false, true])('preserves ignored working files on a session checkout (create %s)', async (create) => {
+    const root = await repository();
+    const git = (...args: string[]) => run('git', args, { cwd: root });
+    const file = path.join(root, 'notes.txt');
+    await fs.writeFile(path.join(root, '.gitignore'), 'notes.txt\n');
+    await git('add', '.gitignore');
+    await git('commit', '-m', 'base');
+    await git('branch', '-M', 'main');
+    await git('switch', '-c', 'topic');
+    await fs.writeFile(file, 'from topic\n');
+    await git('add', '--force', 'notes.txt');
+    await git('commit', '-m', 'topic');
+    await git('switch', 'main');
+    await fs.writeFile(file, 'local working copy\n');
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const service = new GitService(files);
+    await expect(service.switchBranch(create ? { create, name: 'another', base: 'topic' } : { name: 'topic' })).rejects.toThrow();
+    expect(await fs.readFile(file, 'utf8')).toBe('local working copy\n');
+    expect((await git('branch', '--show-current')).stdout.trim()).toBe('main');
+    expect((await git('branch', '--list', 'another')).stdout).toBe('');
+  });
+
+  it('keeps new work in a linked worktree when removing its branch', async () => {
+    const root = await repository();
+    const git = (...args: string[]) => run('git', args, { cwd: root });
+    await git('commit', '--allow-empty', '-m', 'base');
+    const secondary = await fs.mkdtemp(path.join(os.tmpdir(), 'fate-linked-branch-'));
+    temporary.push(secondary);
+    await git('worktree', 'add', '-b', 'topic', secondary, 'HEAD');
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const service = new GitService(files);
+    const picked = (await service.listBranches()).find((ref) => ref.name === 'topic')!;
+    const file = path.join(secondary, 'unfinished.md');
+    await fs.writeFile(file, 'work in progress');
+    await expect(service.deleteBranch('topic', picked.reviewId!)).rejects.toThrow(/changes/u);
+    expect(await fs.readFile(file, 'utf8')).toBe('work in progress');
+    await run('git', ['add', '--', 'unfinished.md'], { cwd: secondary });
+    await expect(service.deleteBranch('topic', picked.reviewId!)).rejects.toThrow(/changes/u);
+    expect(await fs.readFile(file, 'utf8')).toBe('work in progress');
+    await run('git', ['commit', '-m', 'finished'], { cwd: secondary });
+    await expect(service.deleteBranch('topic', picked.reviewId!)).rejects.toThrow(/changed/u);
+    expect(await fs.readFile(file, 'utf8')).toBe('work in progress');
+    const updated = (await service.listBranches()).find((ref) => ref.name === 'topic')!;
+    await service.deleteBranch('topic', updated.reviewId!);
+    expect((await git('branch', '--list', 'topic')).stdout).toBe('');
+    await expect(fs.stat(secondary)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('rejects stale branch choices and a checkout that acquired unrelated edits', async () => {
+    const root = await repository();
+    const git = (...args: string[]) => run('git', args, { cwd: root });
+    await git('commit', '--allow-empty', '-m', 'initial');
+    await git('branch', '-M', 'main');
+    await git('branch', 'topic');
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const service = new GitService(files);
+    const picked = (await service.listBranches()).find((ref) => ref.name === 'topic')!;
+    await git('commit', '--allow-empty', '-m', 'next');
+    await git('branch', '-f', 'topic', 'HEAD');
+    await expect(service.switchBranch({ name: 'topic', reviewId: picked.reviewId })).rejects.toThrow(/changed/u);
+    await expect(service.deleteBranch('topic', picked.reviewId!)).rejects.toThrow(/changed/u);
+    const updated = (await service.listBranches()).find((ref) => ref.name === 'topic')!;
+    await fs.writeFile(path.join(root, 'schedule.md'), 'unfinished');
+    await expect(service.switchBranch({ name: 'topic', reviewId: updated.reviewId })).rejects.toThrow(/changes/u);
+    expect((await git('branch', '--show-current')).stdout.trim()).toBe('main');
+    expect(await fs.readFile(path.join(root, 'schedule.md'), 'utf8')).toBe('unfinished');
+  });
+
+  it('checks the selected branch even if another editor switches the same worktree to the same commit', async () => {
+    const root = await repository();
+    const git = (...args: string[]) => run('git', args, { cwd: root });
+    await git('commit', '--allow-empty', '-m', 'base');
+    const secondary = await fs.mkdtemp(path.join(os.tmpdir(), 'fate-linked-choice-'));
+    temporary.push(secondary);
+    await git('worktree', 'add', '-b', 'topic', secondary, 'HEAD');
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const service = new GitService(files);
+    const picked = (await service.listBranches()).find((ref) => ref.name === 'topic')!;
+    const expected = { branch: picked.name, reviewId: picked.reviewId };
+    const listed = (await service.worktrees()).find((worktree) => worktree.branch === 'topic')!;
+    await expect(service.resolveWorktree(secondary, expected)).resolves.toBe(picked.worktreePath);
+    await run('git', ['switch', '-c', 'other'], { cwd: secondary });
+    await expect(service.resolveWorktree(secondary, expected)).rejects.toThrow(/changed/u);
+    await expect(service.resolveWorktree(secondary, { branch: listed.branch, head: listed.head })).rejects.toThrow(/changed/u);
+    await expect(service.resolveWorktree(secondary, { branch: 'other', head: listed.head })).resolves.toBe(picked.worktreePath);
+  });
+
+  it('does not replace a vanished local choice with a remote when creating a linked worktree', async () => {
+    const root = await repository();
+    const git = (...args: string[]) => run('git', args, { cwd: root });
+    await git('commit', '--allow-empty', '-m', 'local');
+    await git('branch', 'topic');
+    await git('commit', '--allow-empty', '-m', 'remote');
+    await git('remote', 'add', 'origin', root);
+    await git('update-ref', 'refs/remotes/origin/topic', 'HEAD');
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const service = new GitService(files);
+    const picked = (await service.listBranches()).find((ref) => ref.name === 'topic')!;
+    await fs.writeFile(path.join(root, 'keep.txt'), 'local work');
+    await git('branch', '-m', 'topic', 'renamed');
+    await expect(service.openBranchWorktree('topic', picked.reviewId!)).rejects.toThrow(/changed/u);
+    expect((await git('branch', '--list', 'topic')).stdout).toBe('');
+    expect(await service.worktrees()).toHaveLength(1);
+    expect(await fs.readFile(path.join(root, 'keep.txt'), 'utf8')).toBe('local work');
+  });
+
+  it.each(['rename', 'move-local', 'move-remote'])('checks the reviewed tip after reserving the worktree directory (%s)', async (action) => {
+    const root = await repository();
+    const git = (...args: string[]) => run('git', args, { cwd: root });
+    await git('commit', '--allow-empty', '-m', 'first');
+    await git('remote', 'add', 'origin', root);
+    if (action !== 'move-remote') await git('branch', 'topic');
+    await git('update-ref', 'refs/remotes/origin/topic', 'HEAD');
+    await git('commit', '--allow-empty', '-m', 'second');
+    if (action === 'rename') await git('update-ref', 'refs/remotes/origin/topic', 'HEAD');
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const service = new GitService(files);
+    const picked = (await service.listBranches()).find((ref) => ref.name === 'topic')!;
+    await fs.writeFile(path.join(root, 'keep.txt'), 'local work');
+
+    // Simulate another editor changing the branch while the directory is allocated.
+    let moved = false;
+    const original = fs.realpath.bind(fs);
+    const reserve = vi.spyOn(fs, 'realpath').mockImplementation(async (filePath) => {
+      const resolved = await original(filePath);
+      if (!moved && path.basename(resolved).startsWith('fate-ui-worktree-')) {
+        moved = true;
+        if (action === 'rename') await git('branch', '-m', 'topic', 'renamed');
+        else await git('update-ref', action === 'move-remote' ? 'refs/remotes/origin/topic' : 'refs/heads/topic', 'HEAD');
+      }
+      return resolved;
+    });
+    try {
+      await expect(service.openBranchWorktree('topic', picked.reviewId!)).rejects.toThrow(/changed/u);
+    } finally {
+      reserve.mockRestore();
+    }
+    expect(moved).toBe(true);
+    if (action !== 'move-local') expect((await git('branch', '--list', 'topic')).stdout).toBe('');
+    expect(await service.worktrees()).toHaveLength(1);
+    expect(await fs.readFile(path.join(root, 'keep.txt'), 'utf8')).toBe('local work');
+  });
+
+  it.each(['edit', 'ignored', 'commit', 'switch'])('does not discard a worktree changed during activation (%s)', async (change) => {
+    const root = await repository();
+    await fs.writeFile(path.join(root, '.gitignore'), 'ignored.txt\n');
+    await run('git', ['add', '.gitignore'], { cwd: root });
+    await run('git', ['commit', '-m', 'first'], { cwd: root });
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const service = new GitService(files);
+    const opened = await service.createWorktree('unconfirmed');
+    const cwd = opened.path;
+    if (change === 'commit') await run('git', ['commit', '--allow-empty', '-m', 'local work'], { cwd });
+    else if (change === 'switch') await run('git', ['switch', '-c', 'work'], { cwd });
+    else await fs.writeFile(path.join(cwd, change + '.txt'), 'local work');
+    await expect(service.discardCreatedWorktree(opened)).rejects.toThrow(/changed|local changes/u);
+    expect(await service.worktrees()).toHaveLength(2);
+    if (change === 'edit' || change === 'ignored') expect(await fs.readFile(path.join(cwd, change + '.txt'), 'utf8')).toBe('local work');
+  });
+
+  it('only removes the branch created for the cancelled session', async () => {
+    const root = await repository();
+    const git = (...args: string[]) => run('git', args, { cwd: root });
+    await git('commit', '--allow-empty', '-m', 'first');
+    await git('branch', 'existing');
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const service = new GitService(files);
+    const selected = (await service.listBranches()).find((ref) => ref.name === 'existing')!;
+    const existing = await service.openBranchWorktree('existing', selected.reviewId!);
+    expect(existing.head).toBe((await git('rev-parse', 'existing')).stdout.trim());
+    await service.discardCreatedWorktree(existing, { keepBranch: true });
+    expect((await git('branch', '--list', 'existing')).stdout).toContain('existing');
+    const fresh = await service.createWorktree('new session');
+    await service.discardCreatedWorktree(fresh);
+    expect((await git('branch', '--list', fresh.branch!)).stdout).toBe('');
+    expect(await service.worktrees()).toHaveLength(1);
+  });
+
+  it.each([false, true])('honors the exact reviewed remote over checkout.defaultRemote (linked %s)', async (linked) => {
+    const root = await repository();
+    const git = (...args: string[]) => run('git', args, { cwd: root });
+    await git('commit', '--allow-empty', '-m', 'fork commit');
+    await git('remote', 'add', 'fork', root);
+    await git('update-ref', 'refs/remotes/fork/topic', 'HEAD');
+    const desired = (await git('rev-parse', 'HEAD')).stdout.trim();
+    await git('commit', '--allow-empty', '-m', 'origin commit');
+    await git('remote', 'add', 'origin', root);
+    await git('update-ref', 'refs/remotes/origin/topic', 'HEAD');
+    await git('config', 'checkout.defaultRemote', 'origin');
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const service = new GitService(files);
+    const listed = (await service.listBranches()).filter((ref) => ref.name === 'topic');
+    const picked = listed.find((ref) => ref.upstream === 'fork/topic')!;
+    if (linked) await fs.writeFile(path.join(root, 'keep.txt'), 'local work');
+    let cwd = root;
+    if (linked) cwd = (await service.openBranchWorktree('topic', picked.reviewId!)).path;
+    else await service.switchBranch({ name: 'topic', reviewId: picked.reviewId });
+    expect((await run('git', ['rev-parse', 'HEAD'], { cwd })).stdout.trim()).toBe(desired);
+    expect((await run('git', ['branch', '--show-current'], { cwd })).stdout.trim()).toBe('topic');
+    expect((await run('git', ['rev-parse', '--abbrev-ref', '@{upstream}'], { cwd })).stdout.trim()).toBe('fork/topic');
+    expect(listed.map((ref) => ref.upstream).sort()).toEqual(['fork/topic', 'origin/topic']);
+    if (linked) expect(await fs.readFile(path.join(root, 'keep.txt'), 'utf8')).toBe('local work');
+  });
+
+  it('Home omits ambiguous conflict labels and reports a single safe relative name', async () => {
+    const root = await repository();
+    const git = (...args: string[]) => run('git', args, { cwd: root });
+    const folder = path.join(root, 'docs');
+    const safe = path.join(folder, 'draft notes.txt');
+    const ambiguous = path.join(folder, process.platform === 'win32' ? 'draft\u202enotes.txt' : 'draft\nnotes.txt');
+    await fs.mkdir(folder);
+    for (const file of [safe, ambiguous]) await fs.writeFile(file, 'original\n');
+    await git('add', '--', 'docs');
+    await git('commit', '-m', 'base');
+    await git('branch', '-M', 'main');
+    await git('switch', '-c', 'topic');
+    for (const file of [safe, ambiguous]) await fs.writeFile(file, 'topic\n');
+    await git('commit', '-am', 'topic');
+    await git('switch', 'main');
+    const before = readHomeCheckout(root);
+    await fs.writeFile(ambiguous, 'local edit\n');
+    expect(switchHomeBranch(root, 'topic', before)).toEqual({ status: 'conflict' });
+    await fs.writeFile(safe, 'another local edit\n');
+    expect(switchHomeBranch(root, 'topic', before)).toEqual({ status: 'conflict' });
+    expect(await fs.readFile(ambiguous, 'utf8')).toBe('local edit\n');
+    await fs.writeFile(ambiguous, 'original\n');
+    expect(switchHomeBranch(root, 'topic', before)).toEqual({ status: 'conflict', file: 'docs/draft notes.txt' });
+    expect(await fs.readFile(safe, 'utf8')).toBe('another local edit\n');
+    expect((await git('branch', '--show-current')).stdout.trim()).toBe('main');
+  });
+
+  it('Home lists the exact branch name and switches to its tip even when a tag shares the name', async () => {
+    const root = await repository();
+    const git = (...args: string[]) => run('git', args, { cwd: root });
+    await git('commit', '--allow-empty', '-m', 'release tag');
+    await git('tag', 'release');
+    await git('commit', '--allow-empty', '-m', 'next revision');
+    await git('branch', 'release');
+    const before = readHomeCheckout(root);
+    expect(before.branches).toContain('release');
+    expect(before.branches).not.toContain('heads/release');
+    expect(switchHomeBranch(root, 'release', before)).toMatchObject({ branch: 'release', head: before.head });
+  });
+
+  it('Home refuses a vanished local branch even if Git could recreate it from a tracking ref', async () => {
+    const root = await repository();
+    const git = (...args: string[]) => run('git', args, { cwd: root });
+    await git('commit', '--allow-empty', '-m', 'base');
+    await git('branch', '-M', 'main');
+    await git('branch', 'topic');
+    await git('remote', 'add', 'origin', root);
+    await git('update-ref', 'refs/remotes/origin/topic', 'HEAD');
+    const before = readHomeCheckout(root);
+    await git('branch', '-d', 'topic');
+    expect(switchHomeBranch(root, 'topic', before)).toEqual({ status: 'stale' });
+    expect((await git('branch', '--show-current')).stdout.trim()).toBe('main');
+    expect((await git('branch', '--list', 'topic')).stdout).toBe('');
+    expect(switchHomeBranch(root, 'topic', readHomeCheckout(root))).toMatchObject({ branch: 'topic' });
+    expect((await git('rev-parse', '--abbrev-ref', '@{upstream}')).stdout.trim()).toBe('origin/topic');
   });
 
   it('lists, switches, tracks, and creates branches while surfacing git refusals and rejecting bad names', async () => {
@@ -772,9 +1200,10 @@ describe('GitService', { timeout: 30_000 }, () => {
     const git = new GitService(files);
 
     const listed = await git.listBranches();
-    expect(listed[0]).toEqual({ name: 'main', kind: 'local', current: true, worktreePath: null, upstream: 'origin/main' });
-    expect(listed).toContainEqual({ name: 'second', kind: 'local', current: false, worktreePath: await fs.realpath(secondWorktree), upstream: null });
-    expect(listed).toContainEqual({ name: 'remote-only', kind: 'remote', current: false, worktreePath: null, upstream: 'origin/remote-only' });
+    const reviewed = { reviewId: expect.stringMatching(/^[0-9a-f]{64}$/u) };
+    expect(listed[0]).toEqual({ ...reviewed, primaryWorktree: true, name: 'main', kind: 'local', current: true, worktreePath: null, upstream: 'origin/main' });
+    expect(listed).toContainEqual({ ...reviewed, name: 'second', kind: 'local', current: false, worktreePath: await fs.realpath(secondWorktree), upstream: null });
+    expect(listed).toContainEqual({ ...reviewed, name: 'remote-only', kind: 'remote', current: false, worktreePath: null, upstream: 'origin/remote-only' });
     expect(listed.filter((ref) => ref.name === 'main')).toHaveLength(1);
     expect(listed.some((ref) => ref.name === 'HEAD')).toBe(false);
 

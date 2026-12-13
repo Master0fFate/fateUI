@@ -1,12 +1,8 @@
 # Fate Compact
 
-**Status:** live behind **Settings → Interface → Compact mode**.  
-**On now:** whole workbench — Settings, chrome, chat, composer, inspector, lists, and dialogs.  
-**Off:** `DESIGN.md` look. No Compact CSS leaks into Off.  
-**Nested option:** Compact sessions (only while Compact mode is on).  
-**Flag:** `document.documentElement.dataset.compactMode` (`true` / `false`). One attribute. CSS only.  
-**Reference:** Settings dialog — start at **Agent → Providers**.  
-**Code:** `:root[data-compact-mode="true"]` in `src/renderer/styles/global.css`.
+Use **Settings → General → Density → Compact mode** for a denser workbench. It changes spacing in Settings, chat, the composer, the inspector, lists and dialogs. Compact sessions follows the master switch and can be set independently.
+
+Use **Settings → AI settings → Providers** as a reference. Styles in `src/renderer/styles/global.css` use `:root[data-compact-mode="true"]`. The Default layout is defined in [DESIGN.md](../DESIGN.md).
 
 This file is the operate-surface design system. It keeps Fate UI colors, type families, and calm charcoal atmosphere. It changes **density, rhythm, and chrome**.
 

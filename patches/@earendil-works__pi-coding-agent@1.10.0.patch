@@ -1,9 +1,9 @@
 diff --git a/dist/core/package-manager.d.ts b/dist/core/package-manager.d.ts
 --- a/dist/core/package-manager.d.ts
 +++ b/dist/core/package-manager.d.ts
-@@ -76,6 +76,8 @@
-     getInstalledPath(source: string, scope: "user" | "project"): string | undefined;
- }
+@@ -92,6 +92,8 @@
+  */
+ export type PackageCommandOutput = "inherit" | "capture";
  interface PackageManagerOptions {
 +    /** Default true. Server profiles exclude HOME and ancestor skills before discovery. */
 +    includeHomeAgentSkills?: boolean;
@@ -13,7 +13,7 @@ diff --git a/dist/core/package-manager.d.ts b/dist/core/package-manager.d.ts
 diff --git a/dist/core/package-manager.js b/dist/core/package-manager.js
 --- a/dist/core/package-manager.js
 +++ b/dist/core/package-manager.js
-@@ -635,6 +635,7 @@
+@@ -650,6 +650,7 @@
      cwd;
      agentDir;
      settingsManager;
@@ -21,15 +21,15 @@ diff --git a/dist/core/package-manager.js b/dist/core/package-manager.js
      builtinExtensions;
      globalNpmRoot;
      globalNpmRootCommandKey;
-@@ -643,6 +644,7 @@
+@@ -659,6 +660,7 @@
          this.cwd = resolvePath(options.cwd);
          this.agentDir = resolvePath(options.agentDir);
          this.settingsManager = options.settingsManager;
 +        this.includeHomeAgentSkills = options.includeHomeAgentSkills !== false;
          this.builtinExtensions = options.builtinExtensions ?? [];
+         this.commandOutput = options.commandOutput ?? "inherit";
      }
-     setProgressCallback(callback) {
-@@ -2137,7 +2139,9 @@
+@@ -2202,7 +2204,9 @@
          const userAgentsSkillsDir = join(getHomeDir(), ".agents", "skills");
          const projectTrusted = this.settingsManager.isProjectTrusted();
          const projectAgentsSkillDirs = projectTrusted
@@ -40,7 +40,7 @@ diff --git a/dist/core/package-manager.js b/dist/core/package-manager.js
              : [];
          const addResources = (resourceType, paths, metadata, overrides, baseDir) => {
              const target = this.getTargetMap(accumulator, resourceType);
-@@ -2169,13 +2173,15 @@
+@@ -2234,13 +2238,15 @@
          addResources("extensions", collectAutoExtensionEntries(userDirs.extensions), userMetadata, userOverrides.extensions, globalBaseDir);
          // User skills from ~/.pi/agent/
          addResources("skills", collectAutoSkillEntries(userDirs.skills, "pi"), userMetadata, userOverrides.skills, globalBaseDir);
@@ -78,7 +78,7 @@ diff --git a/dist/core/resource-loader.d.ts b/dist/core/resource-loader.d.ts
 diff --git a/dist/core/resource-loader.js b/dist/core/resource-loader.js
 --- a/dist/core/resource-loader.js
 +++ b/dist/core/resource-loader.js
-@@ -264,6 +264,7 @@
+@@ -270,6 +270,7 @@
          this.extensionFactories = factories.filter((input) => !isBuiltinExtension(input));
          this.builtinExtensions = new Map(factories.filter(isBuiltinExtension).map((input) => [input.name, input]));
          this.packageManager = new DefaultPackageManager({
@@ -87,10 +87,9 @@ diff --git a/dist/core/resource-loader.js b/dist/core/resource-loader.js
              agentDir: this.agentDir,
              settingsManager: this.settingsManager,
 diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
-index 2d847a8..1a0f4d0 100644
 --- a/dist/core/agent-session.d.ts
 +++ b/dist/core/agent-session.d.ts
-@@ -615,9 +615,16 @@ export declare class AgentSession {
+@@ -662,9 +662,16 @@
       * @param options.triggerTurn If true and not streaming, triggers a new LLM turn
       * @param options.deliverAs Delivery mode: "steer", "followUp", or "nextTurn"
       */
@@ -109,10 +108,9 @@ index 2d847a8..1a0f4d0 100644
      private _appendCustomMessage;
      /**
 diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
-index ccbb5a9..7e2a18c 100644
 --- a/dist/core/agent-session.js
 +++ b/dist/core/agent-session.js
-@@ -109,6 +109,9 @@ export class AgentSession {
+@@ -139,6 +139,9 @@
      _pendingNextTurnMessages = [];
      /** Context-only custom messages queued during a run, flushed once the current turn's tool results are in. */
      _pendingCustomMessages = [];
@@ -122,7 +120,7 @@ index ccbb5a9..7e2a18c 100644
      // Compaction state
      _compactionAbortController = undefined;
      _autoCompactionAbortController = undefined;
-@@ -698,6 +701,7 @@ export class AgentSession {
+@@ -757,6 +760,7 @@
          this._isAgentRunActive = false;
          this._isEmittingAgentSettled = true;
          try {
@@ -130,7 +128,7 @@ index ccbb5a9..7e2a18c 100644
              const aborted = this._agentRunAbortRequested;
              await this._extensionRunner.emit({ type: "agent_settled", aborted });
              this._emit({ type: "agent_settled", aborted });
-@@ -720,6 +724,13 @@ export class AgentSession {
+@@ -779,6 +783,13 @@
      }
      /** Internal handler for agent events - shared by subscribe and reconnect */
      _handleAgentEvent = async (event) => {
@@ -144,7 +142,7 @@ index ccbb5a9..7e2a18c 100644
          // An abort requested while the run was starting, e.g. during before_agent_start, stops it
          // here. agent_start is awaited before the first request.
          if (event.type === "agent_start" && this._agentRunAbortRequested)
-@@ -763,16 +774,16 @@ export class AgentSession {
+@@ -826,16 +837,16 @@
          }
          // Emit to extensions first, then notify public listeners.
          await this._emitExtensionEvent(event);
@@ -167,7 +165,7 @@ index ccbb5a9..7e2a18c 100644
                  event.message.role === "user" ||
                  event.message.role === "assistant" ||
                  event.message.role === "toolResult") {
-@@ -1444,11 +1455,20 @@ export class AgentSession {
+@@ -1533,11 +1544,20 @@
          let messages;
          try {
              messages = await this._prepareRun(trigger);
@@ -188,7 +186,7 @@ index ccbb5a9..7e2a18c 100644
              this._resolveIdleWaitIfIdle();
              throw error;
          }
-@@ -1498,12 +1518,14 @@ export class AgentSession {
+@@ -1587,12 +1607,14 @@
      async _prepareRun(trigger) {
          // Check if we need to compact before sending (catches aborted responses).
          // The starting message is sent below, so do not call agent.continue() here.
@@ -199,12 +197,12 @@ index ccbb5a9..7e2a18c 100644
              await this._checkCompaction(lastAssistant, false);
          }
          const selectedToolsBefore = this._baseSystemPromptOptions.selectedTools;
-         const result = await this._extensionRunner.emitBeforeAgentStart(trigger, this._baseSystemPromptOptions);
+         const result = await this._extensionRunner.emitBeforeAgentStart(trigger, this._currentBaseSystemPromptOptions());
 +        trigger.beforeAccept?.();
          // Handlers may edit event.systemPromptOptions.selectedTools or call setActiveTools(),
          // which updates the live loadout instead. An explicit edit wins; otherwise the live
          // loadout is authoritative, so a setActiveTools() call is not undone here.
-@@ -1528,7 +1550,8 @@ export class AgentSession {
+@@ -1617,7 +1639,8 @@
          }
          // Inject any pending "nextTurn" messages as context alongside the starting message
          messages.push(...this._pendingNextTurnMessages);
@@ -214,7 +212,7 @@ index ccbb5a9..7e2a18c 100644
          for (const msg of result.messages) {
              messages.push({
                  role: "custom",
-@@ -1859,7 +1882,12 @@ export class AgentSession {
+@@ -2003,7 +2026,12 @@
       * @param options.triggerTurn If true and not streaming, triggers a new LLM turn
       * @param options.deliverAs Delivery mode: "steer", "followUp", or "nextTurn"
       */
@@ -227,7 +225,7 @@ index ccbb5a9..7e2a18c 100644
          const appMessage = {
              role: "custom",
              customType: message.customType,
-@@ -1872,6 +1900,18 @@ export class AgentSession {
+@@ -2016,6 +2044,18 @@
          if (options?.deliverAs === "nextTurn") {
              this._pendingNextTurnMessages.push(appMessage);
          }
@@ -246,7 +244,7 @@ index ccbb5a9..7e2a18c 100644
          else if (this.isStreaming && options?.triggerTurn !== false) {
              if (options?.deliverAs === "followUp") {
                  this.agent.followUp(appMessage);
-@@ -1879,13 +1919,15 @@ export class AgentSession {
+@@ -2023,13 +2063,15 @@
              else {
                  this.agent.steer(appMessage);
              }
@@ -263,10 +261,12 @@ index ccbb5a9..7e2a18c 100644
          }
          else if (this.isStreaming) {
              // Appending now would put the message between an assistant tool call and its
-@@ -1898,6 +1940,20 @@ export class AgentSession {
-             this._appendCustomMessage(appMessage);
+@@ -2040,6 +2082,20 @@
          }
-     }
+         else {
+             this._appendCustomMessage(appMessage);
++        }
++    }
 +    _demoteLiveSteeringMessages(ended = false) {
 +        if (this._liveSteeringMessages.size === 0)
 +            return;
@@ -279,12 +279,10 @@ index ccbb5a9..7e2a18c 100644
 +    _flushAfterRunCustomMessages() {
 +        for (const message of this._afterRunCustomMessages.splice(0)) {
 +            this._appendCustomMessage(message);
-+        }
-+    }
+         }
+     }
      _appendCustomMessage(appMessage) {
-         this.sessionManager.appendCustomMessageEntry(appMessage.customType, appMessage.content, appMessage.display, appMessage.details);
-         this._refreshFinalizedContext();
-@@ -1995,6 +2051,7 @@ export class AgentSession {
+@@ -2139,6 +2195,7 @@
          this.abortBranchSummary();
          if (this._isBeforeSettle)
              this._abortDuringBeforeSettle = true;
@@ -295,7 +293,8 @@ index ccbb5a9..7e2a18c 100644
 diff --git a/dist/core/model-config.js b/dist/core/model-config.js
 --- a/dist/core/model-config.js
 +++ b/dist/core/model-config.js
-@@ -126,5 +126,8 @@ export class ModelConfig {
+@@ -134,6 +134,9 @@
+                 return new ModelConfig(new Map());
              return new ModelConfig(new Map(), `Failed to load models.json: ${error instanceof Error ? error.message : error}\n\nFile: ${path}`);
          }
 +        return ModelConfig.parse(content, path);
@@ -304,7 +303,7 @@ diff --git a/dist/core/model-config.js b/dist/core/model-config.js
          let parsed;
          try {
              parsed = JSON.parse(stripJsonComments(stripBom(content)));
-@@ -142,6 +145,7 @@ export class ModelConfig {
+@@ -150,6 +153,7 @@
          }
          const providers = new Map();
          for (const [providerId, provider] of Object.entries(parsed.providers)) {
@@ -321,7 +320,8 @@ diff --git a/dist/core/model-runtime.d.ts b/dist/core/model-runtime.d.ts
  import { type AuthStatus, type CompatibilityRequestConfig, type ProviderConfigInput } from "./provider-composer.ts";
  import { type ModelRoute, type ModelRouteReason, type VirtualModelDefinition } from "./virtual-models.ts";
  export interface CreateModelRuntimeOptions {
-@@ -7,5 +8,9 @@ export interface CreateModelRuntimeOptions {
+@@ -6,6 +7,10 @@
+     credentials?: CredentialStore;
      authPath?: string;
      modelsPath?: string | null;
 +    modelsJson?: {
@@ -334,7 +334,8 @@ diff --git a/dist/core/model-runtime.d.ts b/dist/core/model-runtime.d.ts
 diff --git a/dist/core/model-runtime.js b/dist/core/model-runtime.js
 --- a/dist/core/model-runtime.js
 +++ b/dist/core/model-runtime.js
-@@ -76,6 +76,8 @@ export class ModelRuntime {
+@@ -79,8 +79,10 @@
+     }
      static async create(options = {}) {
          const credentials = new RuntimeCredentials(options.credentials ?? DefaultAuthStorage.create(options.authPath));
 -        const modelsPath = options.modelsPath === null ? undefined : (options.modelsPath ?? join(getAgentDir(), "models.json"));
@@ -345,7 +346,9 @@ diff --git a/dist/core/model-runtime.js b/dist/core/model-runtime.js
 +            : await ModelConfig.load(modelsPath);
          const modelsStore = options.modelsStore ??
              (modelsPath
-@@ -574,6 +576,7 @@ export class ModelRuntime {
+                 ? new FileModelsStore(options.modelsStorePath ?? join(dirname(modelsPath), "models-store.json"))
+@@ -603,7 +605,8 @@
+         });
      }
      async refresh(options = {}) {
 -        this.config = await ModelConfig.load(this.modelsPath);
@@ -357,20 +360,20 @@ diff --git a/dist/core/model-runtime.js b/dist/core/model-runtime.js
 diff --git a/dist/core/provider-composer.js b/dist/core/provider-composer.js
 --- a/dist/core/provider-composer.js
 +++ b/dist/core/provider-composer.js
-@@ -162,5 +162,5 @@ function extensionModelFromDefinition(providerId, models, config, definition) {
+@@ -148,7 +148,7 @@
+     }
      return { ...definition, api: api, provider: providerId, baseUrl, headers: undefined };
  }
 -function applyModelsJson(providerId, baseModels, config) {
 +function applyModelsJson(providerId, baseModels, config, extension) {
      if (!config)
          return [...baseModels];
-@@ -190,8 +190,12 @@ function applyModelsJson(providerId, baseModels, config) {
-     });
+     if (config.oauth && !config.baseUrl) {
+@@ -178,7 +178,11 @@
      for (const definition of config.models ?? []) {
          const existingIndex = models.findIndex((model) => isModelType(model, "chat") && model.id === definition.id);
--        const defaults = findModelDefaults(models, definition.id, definition.api ?? config.api);
+         const defaults = findModelDefaults(models, definition.id, definition.api ?? config.api);
 -        const model = modelFromJson(providerId, definition, config, defaults);
-+        const defaults = findModelDefaults(models, definition.id, definition.api ?? config.api);
 +        const extensionModel = extension?.models?.find((model) => (model.type ?? "chat") === "chat" && model.id === definition.id);
 +        const model = modelFromJson(providerId, definition, config, {
 +            api: defaults?.api ?? extensionModel?.api ?? extension?.api,
@@ -379,7 +382,7 @@ diff --git a/dist/core/provider-composer.js b/dist/core/provider-composer.js
          if (existingIndex >= 0)
              models[existingIndex] = model;
          else
-@@ -338,7 +342,7 @@ export function validateExtensionProvider(providerId, base, modelsConfig, extension) {
+@@ -344,7 +348,7 @@
      if (extension.streamSimple && !extension.api) {
          throw new Error(`Provider ${providerId}: "api" is required when registering streamSimple.`);
      }
@@ -388,7 +391,7 @@ diff --git a/dist/core/provider-composer.js b/dist/core/provider-composer.js
  }
  /** Compose built-in, models.json, and extension layers without reading credentials. */
  export function composeModelProvider(providerId, base, modelConfig, extension) {
-@@ -348,10 +352,35 @@ export function composeModelProvider(providerId, base, modelConfig, extension) {
+@@ -352,10 +356,35 @@
      let extensionOAuthCredential;
      let refreshedExtensionModels;
      const currentExtension = () => extension && refreshedExtensionModels ? { ...extension, models: refreshedExtensionModels } : extension;
@@ -427,7 +430,7 @@ diff --git a/dist/core/provider-composer.js b/dist/core/provider-composer.js
          if (extensionOAuthCredential && extension?.oauth?.modifyModels) {
              // The extension hook is chat-only; other model types pass through untouched.
              models = [
-@@ -425,7 +454,7 @@ export function composeModelProvider(providerId, base, modelConfig, extension) {
+@@ -414,7 +443,7 @@
                      update: () => {
                          if (refreshed) {
                              // Validate before publishing the new synchronous list.

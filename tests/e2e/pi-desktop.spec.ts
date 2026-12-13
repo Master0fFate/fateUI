@@ -911,6 +911,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
       return {
         position: getComputedStyle(row).position,
         detailBackground: getComputedStyle(trigger).backgroundColor,
+        detailColor: getComputedStyle(trigger).color,
         rail: rect(rail),
         trigger: rect(trigger),
         workspace: rect(workspace),
@@ -927,8 +928,9 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     expect(railBeforeHover.workspace.right - railBeforeHover.rail.right).toBeLessThanOrEqual(24);
 
     await extensionDetails.hover();
-    await expect.poll(async () => (await readExtensionRailLayout()).detailBackground).not.toBe(railBeforeHover.detailBackground);
+    await expect.poll(async () => (await readExtensionRailLayout()).detailColor).not.toBe(railBeforeHover.detailColor);
     const railOnHover = await readExtensionRailLayout();
+    expect(railOnHover.detailBackground).toBe('rgba(0, 0, 0, 0)');
     expect(railOnHover.trigger.top).toBeGreaterThanOrEqual(railOnHover.rail.top);
     expect(railOnHover.trigger.bottom).toBeLessThanOrEqual(railOnHover.rail.bottom);
     expect(railOnHover.rail).toEqual(railBeforeHover.rail);
@@ -956,7 +958,11 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
       activeFolder.boundingBox(),
       page.locator('.sidebar').boundingBox(),
     ]);
-    expect(sessionListBox!.height).toBeGreaterThan(120);
+    const sessionRows = sessionList.locator('.session-row');
+    await expect(sessionRows).toHaveCount(2);
+    const rowHeights = await sessionRows.evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+    expect(Math.min(...rowHeights)).toBeGreaterThanOrEqual(48);
+    expect(sessionListBox!.height).toBeGreaterThanOrEqual(rowHeights[0]! + rowHeights[1]!);
     expect(sessionListBox!.y).toBeGreaterThanOrEqual(folderHeaderBox!.y + folderHeaderBox!.height);
     expect(sessionListBox!.y + sessionListBox!.height).toBeLessThanOrEqual(activeFolderBox!.y + activeFolderBox!.height);
     expect(activeFolderBox!.y + activeFolderBox!.height).toBeLessThanOrEqual(sidebarBox!.y + sidebarBox!.height);
@@ -971,6 +977,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
 
     const composerInput = page.getByLabel('Message Pi');
     const secondSessionRow = page.locator('.session-row').filter({ hasText: 'Second session' });
+    await secondSessionRow.locator('.session-open').click({ trial: true });
     await secondSessionRow.dragTo(page.locator('form.composer'));
     await expect(page.getByLabel('Attached session references')).toContainText('Second session');
     await page.getByRole('button', { name: 'Remove session reference: Second session' }).click();
@@ -1156,9 +1163,10 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
 
     await composerInput.blur();
     const surface = page.locator('.composer-surface');
-    const idleComposerBorder = await surface.evaluate((element) => getComputedStyle(element).borderTopColor);
+    const idleComposerBorder = await surface.evaluate((element) => getComputedStyle(element).borderBottomColor);
+    expect(await surface.evaluate((element) => getComputedStyle(element).borderBottomWidth)).not.toBe('0px');
     await composerInput.focus();
-    await expect.poll(() => surface.evaluate((element) => getComputedStyle(element).borderTopColor)).not.toBe(idleComposerBorder);
+    await expect.poll(() => surface.evaluate((element) => getComputedStyle(element).borderBottomColor)).not.toBe(idleComposerBorder);
     await composerInput.fill('/');
     const slashPicker = page.getByRole('listbox', { name: 'Skills and commands' });
     await expect(slashPicker).toBeVisible();
@@ -1365,7 +1373,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await page.getByLabel('Search commands').press('Enter');
     const settingsDialog = page.getByRole('dialog', { name: 'Settings' });
     await expect(settingsDialog).toBeVisible();
-    await expect(settingsDialog.getByText('Performance mode')).toBeVisible();
+    await expect(settingsDialog.getByRole('radiogroup', { name: 'Visual effects' })).toBeVisible();
     await settingsDialog.getByRole('tab', { name: /Skins/ }).click();
     const interfaceFontSelect = settingsDialog.getByRole('combobox', { name: 'Interface font' });
     await interfaceFontSelect.click();
@@ -1434,8 +1442,9 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
       const after = await settingsDialog.boundingBox();
       expect(before).toEqual(after);
     };
-    const performanceMode = settingsDialog.getByRole('checkbox', { name: /Performance mode/ });
-    const holyShitMode = settingsDialog.getByRole('checkbox', { name: /Holy sh\*t/ });
+    const performanceMode = settingsDialog.getByRole('radio', { name: 'Reduced' });
+    const minimalEffects = settingsDialog.getByRole('radio', { name: 'Minimal' });
+    const fullEffects = settingsDialog.getByRole('radio', { name: 'Full' });
     await expect(settingsDialog.getByRole('checkbox', { name: /^Reduce motion/iu })).toHaveCount(0);
     const readVisualProfile = () => page.evaluate(() => ({
       appBackgroundImage: getComputedStyle(document.querySelector<HTMLElement>('.app-shell')!).backgroundImage,
@@ -1455,11 +1464,11 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
       }))).toEqual({ performance: 'true', reduced: 'true' });
     });
     await assertSettingsGeometryStable(async () => {
-      await performanceMode.click();
+      await fullEffects.click();
       await expect.poll(() => page.evaluate(() => document.documentElement.dataset.performanceMode)).toBe('false');
     });
     await assertSettingsGeometryStable(async () => {
-      await holyShitMode.click();
+      await minimalEffects.click();
       await expect.poll(() => page.evaluate(() => ({
         holy: document.documentElement.dataset.holyShitMode,
         performance: document.documentElement.dataset.performanceMode,
@@ -1497,7 +1506,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     });
     expect(holyShitEscapes).toEqual([]);
     await assertSettingsGeometryStable(async () => {
-      await holyShitMode.click();
+      await fullEffects.click();
       await expect.poll(() => page.evaluate(() => document.documentElement.dataset.holyShitMode)).toBe('false');
     });
     expect(await readVisualProfile()).toEqual(normalVisualProfile);
@@ -1704,8 +1713,8 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await expect(page.getByRole('button', { name: 'Switch to branch history' })).toBeVisible();
     await expect(page.getByRole('button', { name: /Fetch all remotes|Pull current branch|Push current branch/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '2 changed files. Open combined diff' })).toHaveText('2');
-    await expect(page.getByRole('button', { name: '1 lines added. Open combined diff' })).toHaveText('+1');
-    await expect(page.getByRole('button', { name: '1 lines removed. Open combined diff' })).toHaveText('−1');
+    await expect(page.getByRole('button', { name: '1 line added. Open combined diff' })).toHaveText('+1');
+    await expect(page.getByRole('button', { name: '1 line removed. Open combined diff' })).toHaveText('−1');
     const changedFile = page.locator('button.change-row').filter({ hasText: 'src/example.ts' });
     await expect(changedFile).toBeVisible();
     await expect(changedFile.locator('.change-counts')).toHaveCount(0);
@@ -1730,8 +1739,13 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await expect(commitCard.getByRole('button', { name: 'Open on GitHub' })).toBeVisible();
     await fixtureCommit.click();
     await expect(page.getByLabel('Files changed in fixture')).toContainText('src/example.ts');
+    await expect(page.getByRole('img', { name: 'Preview of assets/icon.png' })).toBeHidden();
     await page.screenshot({ path: await evidenceOutputPath('pi-desktop-git-graph.png') });
     await page.getByRole('button', { name: 'Switch to working-tree diff' }).click();
+    await expect(page.getByRole('img', { name: 'Preview of assets/icon.png' })).toBeVisible();
+    await page.getByRole('button', { name: 'Switch to branch history' }).click();
+    await page.getByRole('button', { name: '2 changed files. Open combined diff' }).click();
+    await expect(page.getByText('Working tree diff', { exact: true })).toBeVisible();
 
     const worktreeSelector = page.getByRole('button', { name: 'Change worktree. Current branch: main' });
     await worktreeSelector.click();

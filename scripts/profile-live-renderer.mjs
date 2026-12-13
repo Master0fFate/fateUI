@@ -84,7 +84,8 @@ async function runProfile(iteration) {
       const source = location.url ? ` (${location.url}:${location.lineNumber ?? 0})` : '';
       consoleErrors.push(`console: ${message.text().slice(0, 1_000)}${source}`);
     });
-    await page.getByRole('heading', { name: 'Start with your AI connection' }).waitFor();
+    // Current Home and earlier release baselines have different headings.
+    // The enabled Open project button is the common entry to the measured task.
     await page.getByRole('button', { name: /Open project/u }).first().click();
     const composer = page.getByLabel('Message Pi');
     await composer.waitFor({ state: 'visible' });

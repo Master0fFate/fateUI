@@ -82,6 +82,34 @@ describe('QuestionCard', () => {
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ id: 'q1', index: 0, answer: 'Something else', source: 'custom' });
   });
 
+  it('marks only the answer that Next will use when revisiting a question', async () => {
+    const onAnswer = vi.fn().mockResolvedValue(undefined);
+    const given = { answer: 'New design', source: 'option' as const };
+    render(<QuestionCard questionnaire={{ ...questionnaire, given }} onAnswer={onAnswer} onBack={vi.fn()} />);
+    const chosen = screen.getByRole('button', { name: 'New design', pressed: true });
+    const custom = screen.getByRole('textbox');
+    fireEvent.change(custom, { target: { value: 'Another approach' } });
+    expect(chosen).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.change(custom, { target: { value: ' ' } });
+    expect(chosen).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Next question' }));
+    await act(async () => {});
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ id: 'q1', index: 0, ...given });
+  });
+
+  it('lets a pointer user submit a custom answer to the last question exactly once', async () => {
+    const onAnswer = vi.fn().mockResolvedValue(undefined);
+    render(<QuestionCard questionnaire={{ ...questionnaire, index: 2 }} onAnswer={onAnswer} onBack={vi.fn()} />);
+    const submit = screen.getByRole('button', { name: 'Submit answer' });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '  The last choice  ' } });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    await act(async () => {});
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ id: 'q1', index: 2, answer: 'The last choice', source: 'custom' });
+  });
+
   it('supports keyboard options and unlocks after a failed submission', async () => {
     const user = userEvent.setup();
     const onAnswer = vi.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValue(undefined);

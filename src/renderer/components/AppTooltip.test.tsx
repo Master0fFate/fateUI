@@ -1,9 +1,21 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { AppTooltip } from './AppTooltip';
+import { AppTooltip, restoreTriggerFocus } from './AppTooltip';
 
 describe('AppTooltip', () => {
+  it('restores focus without an overlay and resumes tooltips on the next keyboard visit', async () => {
+    const user = userEvent.setup();
+    render(<><AppTooltip content="Open panel" wrapTrigger><button type="button">Open</button></AppTooltip><button type="button">Next</button></>);
+    const opener = screen.getByRole('button', { name: 'Open' });
+    restoreTriggerFocus(opener);
+    expect(opener).toHaveFocus();
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    await user.tab();
+    await user.tab({ shift: true });
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Open panel');
+  });
+
   it('opens from keyboard focus and preserves explicit line breaks and long text', async () => {
     const user = userEvent.setup();
     render(

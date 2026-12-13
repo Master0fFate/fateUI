@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import type { NetworkWorkspaceApi } from '../../../client/NetworkWorkspaceApi';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { ConnectionStatus } from './ConnectionStatus';
@@ -7,22 +7,15 @@ import { NetworkHistory } from './NetworkHistory';
 
 /** One host-first status surface. The transport still owns every authority check. */
 export function NetworkConnectionControls({ api }: { api: NetworkWorkspaceApi }) {
+  const [open, setOpen] = useState(false);
   const id = useId();
   const selected = useRuntimeStore((state) => state.selected);
   const snapshot = useRuntimeStore((state) => state.snapshot);
   const phase = useRuntimeStore((state) => state.phase);
   const request = useRuntimeStore((state) => state.request);
   const pending = useRuntimeStore((state) => state.pendingReview);
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [, updateLeaseClock] = useState(0);
-  // Expiring authority is not an immortal label. This renders the adapter's
-  // calibrated lease getter; it does not renew control or send any request.
-  useEffect(() => {
-    const timer = window.setInterval(() => updateLeaseClock((tick) => tick + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
   const controls = snapshot?.header.controls;
   const sessionId = snapshot?.header.sessionId ?? null;
   const current = api.isConnected && phase === 'observing' && selected !== null && snapshot !== null;
@@ -46,14 +39,14 @@ export function NetworkConnectionControls({ api }: { api: NetworkWorkspaceApi })
       permissionLevel={controls?.permissionLevel ?? null} running={controls?.activeSessionRunning ?? null}
       lastConfirmedAt={snapshot?.header.capturedAt ?? null}
       lastConfirmedStatus={controls?.activeSessionRunning === true ? 'running' : controls?.status ?? null}
-      panelId={id} panelOpen={open} onOpenChange={setOpen} />
-    {!open && <div className="connection-actions">
-      <button type="button" disabled={!current || !api.supports('workspace.control') || busy || api.control !== null}
-        onClick={() => selected && void act(() => api.claimControl(selected))}>Claim control</button>
-      <button type="button" disabled={!current || busy || api.control === null}
-        onClick={() => selected && void act(() => api.releaseControl(selected))}>Release control</button>
-    </div>}
-    {open && <WorkspaceControlPanel id={id} hostName={hostName} workspace={selected} sessionId={sessionId}
+      panelId={id} panelOpen={open} onOpenChange={setOpen}
+      controlAction={!open && (api.control === null
+        ? <button type="button" disabled={!current || !api.supports('workspace.control') || busy}
+          onClick={() => selected && void act(() => api.claimControl(selected))}>Claim control</button>
+        : <button type="button" disabled={!current || busy}
+          onClick={() => selected && void act(() => api.releaseControl(selected))}>Release control</button>)} />
+    {open && <div className="connection-review">
+      <WorkspaceControlPanel id={id} hostName={hostName} workspace={selected} sessionId={sessionId}
       permissionLevel={controls?.permissionLevel ?? null} estimatedHostTime={() => api.estimatedHostTime}
       scopeKey={scopeKey} ready={current} controlGeneration={api.control} canControl={api.supports('workspace.control')}
       canApprovePermission={api.supports('permission.approve')} takeoverAllowed={api.takeoverAllowed === true}
@@ -63,8 +56,9 @@ export function NetworkConnectionControls({ api }: { api: NetworkWorkspaceApi })
       onRelease={() => { if (!selected) throw new Error('No host workspace'); return api.releaseControl(selected); }}
       onTakeover={() => { if (!selected) throw new Error('No host workspace'); return api.takeOverControl(selected); }}
       onRequestPermission={(input) => { if (!selected) throw new Error('No host workspace'); return api.requestPermissionApproval(selected, input); }}
-      onRespondPermission={(input) => { if (!selected) throw new Error('No host workspace'); return api.respondPermissionApproval(selected, input); }} />}
-    {open && current && selected && sessionId && <NetworkHistory key={scopeKey} api={api} workspace={selected} sessionId={sessionId} />}
+      onRespondPermission={(input) => { if (!selected) throw new Error('No host workspace'); return api.respondPermissionApproval(selected, input); }} />
+      {current && selected && sessionId && <NetworkHistory key={scopeKey} api={api} workspace={selected} sessionId={sessionId} />}
+    </div>}
     {error && <p role="alert">{error}</p>}
   </>;
 }

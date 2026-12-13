@@ -152,7 +152,10 @@ export class FakePiRuntimeService {
       status: this.project ? 'ready' : 'disconnected', project: this.project, sessionId: this.project ? this.activeSession : null,
       sessionFile: null, streaming: this.streaming || showQuestionnaire, activeSessionRunning: this.streaming || showQuestionnaire, model: this.project ? model : null, models: this.project ? [model] : [],
       ...(showQuestionnaire ? { questionnaire: {
-        id: 'aa000000-0000-4000-8000-000000000001', sessionId: this.activeSession, index: 0, total: 3,
+        id: 'aa000000-0000-4000-8000-000000000001', sessionId: this.activeSession, total: 3,
+        ...(process.env.PI_DESKTOP_E2E_QUESTIONNAIRE === 'revisit'
+          ? { index: 2, given: { answer: 'Recent work', source: 'option' as const } }
+          : { index: 0 }),
         question: longQuestionnaire
           ? 'When several projects are active, where should the dashboard open?\nKeep the choice clear even when the question takes more than one line.'
           : 'How should your dashboard open?',
@@ -270,14 +273,14 @@ export class FakePiRuntimeService {
     if (releaseShowcase && input.text === '__FATE_RELEASE_SHOWCASE__') {
       const now = Date.now();
       this.permissionLevel = 'edit';
-      Object.assign(this.sessions[0]!, { title: 'Search · case-insensitive queries', createdAt: new Date(now).toISOString(), modifiedAt: new Date(now).toISOString(), messageCount: 4 });
+      Object.assign(this.sessions[0]!, { title: 'Ignore case in search', createdAt: new Date(now).toISOString(), modifiedAt: new Date(now).toISOString(), messageCount: 4 });
       Object.assign(this.sessions[1]!, { title: 'Architecture notes', createdAt: new Date(now - 3_600_000).toISOString(), modifiedAt: new Date(now - 3_600_000).toISOString() });
       this.emitState();
       this.sink([
-        { type: 'message.completed', messageId: 'showcase-user', role: 'user', text: 'Make search ignore casing and surrounding whitespace. Keep the change focused and show me the diff.', timestamp: now },
+        { type: 'message.completed', messageId: 'showcase-user', role: 'user', text: 'Ignore case and extra spaces in search. Keep results in their original order.', timestamp: now },
         { type: 'tool.started', toolCallId: 'showcase-read', name: 'read', input: '{"path":"src/search.ts"}', timestamp: now + 1 },
         { type: 'tool.completed', toolCallId: 'showcase-read', name: 'read', output: 'Reviewed the search implementation and its public input/output contract.', error: false, timestamp: now + 2 },
-        { type: 'message.completed', messageId: 'showcase-assistant', role: 'assistant', text: '## A focused change, ready to review\n\nThe search function normalizes the query once before filtering.\n\n- Matches ignore letter casing and surrounding whitespace.\n- An empty query keeps the full list.\n- Input items remain unchanged.\n\nThe Git diff is open alongside this conversation. Review the change before committing it.', timestamp: now + 3 },
+        { type: 'message.completed', messageId: 'showcase-assistant', role: 'assistant', text: '`  MAP  ` now matches `Map`, `heatmap` and `ROADMAP`. A blank query returns every item.\n\n`src/search.ts` trims the query once and compares lowercase strings. Results keep their original spelling and order.', timestamp: now + 3 },
       ]);
       await this.createTask({ title: 'Inspect the search implementation', status: 'done' });
       await this.createTask({ title: 'Review the diff before committing', status: 'in-progress' });

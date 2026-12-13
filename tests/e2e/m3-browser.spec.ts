@@ -120,7 +120,7 @@ test('M3 browser capsules preserve real tabs, navigation and website styling in 
         await settings.getByRole('tab', { name: /Skins/u }).click();
         await settings.getByRole('combobox', { name: 'Interface theme' }).click();
         await page.getByRole('option', { name: new RegExp(`^${palette}`, 'u') }).press('Enter');
-        await settings.getByRole('tab', { name: /Compaction/u }).click();
+        await settings.getByRole('tab', { name: /^General$/u }).click();
         await settings.getByRole('checkbox', { name: /^Compact mode/u }).setChecked(compact);
         await settings.getByRole('button', { name: 'Save changes' }).click();
         await expect(settings.getByRole('button', { name: 'Save changes' })).toHaveAttribute('aria-busy', 'false');

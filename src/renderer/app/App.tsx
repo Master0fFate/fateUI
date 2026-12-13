@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { loadDesktopGoal, loadDesktopTasks } from '../stores/desktopSessionRecords';
 import { getFateApi, getFateApiOptional, getDesktopApi, getDesktopApiOptional, getWebApiOptional, hasCapability } from '../platform/api';
 import type { NetworkWorkspaceApi } from '../stores/runtimeStore';
 import { useRuntimeStore as useWebWorkspaceStore } from '../stores/runtimeStore';
@@ -16,6 +17,7 @@ import { useUiStore } from '../stores/uiStore';
 import { useGoalMaxStore } from '../stores/goalMaxStore';
 import { useTaskStore } from '../stores/taskStore';
 import { useBrowserStore } from '../stores/browserStore';
+import { DEFAULT_THEME_ID } from '../../shared/themes';
 import { fallbackThemes } from '../theme';
 import { attachBrowserAnnotationToSession, detachBrowserAnnotationFromSession } from '../features/chat/Composer';
 import { openBrowserLink } from '../features/browser/browserLink';
@@ -48,7 +50,7 @@ import { useLearningStore } from '../features/learning/learningStore';
 const LearningPanel = lazy(() => import('../features/learning/LearningPanel').then((module) => ({ default: module.LearningPanel })));
 const SettingsDialog = lazy(() => import('../features/settings/SettingsDialog').then((module) => ({ default: module.SettingsDialog })));
 import { AppShell } from './AppShell';
-import { homeSeedFromRuntime, toggleWorkspaceInspector, useDesktopHomeStore } from '../platform/desktopHome';
+import { homeSeedFromRuntime, toggleWorkspaceInspector, toggleWorkspaceTerminal, useDesktopHomeStore } from '../platform/desktopHome';
 
 function BrowserInitializer() {
   const projectPath = useRuntimeStore((state) => state.runtime.project?.path ?? null);
@@ -125,7 +127,7 @@ function BrowserInitializer() {
 }
 
 function WorkspaceInitializer() {
-  const projectPath = useRuntimeStore((state) => state.runtime.project?.path ?? null);
+  const projectPath = useRuntimeStore((state) => state.runtime.project?.trusted ? state.runtime.project.path : null);
   const initializeWorkspace = useWorkspaceStore((state) => state.initialize);
   const surface = useUiStore((state) => state.inspectorCollapsed
     ? null
@@ -139,7 +141,11 @@ function WorkspaceInitializer() {
     void initializeWorkspace(projectPath, surface).then(() => {
       const workspace = useWorkspaceStore.getState();
       const api = getFateApiOptional();
-      if (projectPath && workspace.projectPath === projectPath && !workspace.git && typeof api?.getGitStatus === 'function') return workspace.refreshGit();
+      // The Changes initializer already requests Git status. Other surfaces
+      // need it for the branch chip. refreshGit stores any failure for retry.
+      if (surface !== 'changes' && projectPath && workspace.projectPath === projectPath && !workspace.git && !workspace.gitLoading && typeof api?.getGitStatus === 'function') {
+        return workspace.refreshGit().catch(() => undefined);
+      }
       return undefined;
     });
   }, [initializeWorkspace, projectPath, surface]);
@@ -215,13 +221,12 @@ function DesktopInitializer() {
   const applyEvents = useRuntimeStore((state) => state.applyEvents);
   const applyGoalEvents = useGoalMaxStore((state) => state.applyEvents);
   const selectGoalSession = useGoalMaxStore((state) => state.selectSession);
-  const hydrateGoal = useGoalMaxStore((state) => state.hydrate);
   const selectTaskSession = useTaskStore((state) => state.selectSession);
-  const hydrateTask = useTaskStore((state) => state.hydrate);
   const applyTaskEvents = useTaskStore((state) => state.applyEvents);
   const projectPath = useRuntimeStore((state) => state.runtime.project?.path ?? null);
   const projectTrusted = useRuntimeStore((state) => state.runtime.project?.trusted ?? false);
   const sessionId = useRuntimeStore((state) => state.runtime.sessionId);
+  const selectingSession = useRuntimeStore((state) => state.pendingSessionSwitch !== null);
   const musicPlayerEnabled = useUiStore((state) => state.musicPlayerEnabled);
   const paletteOpen = useUiStore((state) => state.paletteOpen);
   const settingsOpen = useUiStore((state) => state.settingsOpen);
@@ -327,7 +332,7 @@ function DesktopInitializer() {
       if (!active) return;
       setThemeCatalog(fallbackThemes);
       applyVisualSettings(
-        { appearance: 'dark', skinId: 'default', themeId: 'midnight', interfaceFont: 'noto-sans', codeFont: 'jetbrains-mono', performanceMode: false, reduceMotion: false, holyShitMode: false, compactMode: false },
+        { appearance: 'dark', skinId: 'default', themeId: DEFAULT_THEME_ID, interfaceFont: 'noto-sans', codeFont: 'jetbrains-mono', performanceMode: false, reduceMotion: false, holyShitMode: false, compactMode: false },
         fallbackThemes,
         // A corrupt settings file must not overwrite the last good theme
         // snapshot, or the next launch would boot into the wrong palette.
@@ -338,40 +343,24 @@ function DesktopInitializer() {
     return () => { active = false; };
   }, [projectPath, projectTrusted]);
 
-  useEffect(() => {
-    const generation = selectGoalSession(projectPath, sessionId);
-    if (!projectPath || !sessionId || !getFateApiOptional() || typeof getFateApi().getGoalMax !== 'function') {
-      hydrateGoal(generation, null);
-      return;
-    }
-    let active = true;
-    void getFateApi().getGoalMax().then((goal) => {
-      if (active) hydrateGoal(generation, goal);
-    }).catch(() => {
-      if (active) hydrateGoal(generation, null);
-    });
-    return () => { active = false; };
-  }, [hydrateGoal, projectPath, selectGoalSession, sessionId]);
+  useLayoutEffect(() => {
+    selectGoalSession(projectPath, sessionId);
+    // The optimistic sidebar selection is visible before main has switched.
+    // Clear the previous rail now, but read only after confirmation or rollback.
+    if (selectingSession) return;
+    return loadDesktopGoal();
+  }, [projectPath, selectGoalSession, selectingSession, sessionId]);
 
   useEffect(() => {
     if (!getFateApiOptional() || typeof getFateApi().onGoalMaxEvents !== 'function') return undefined;
     return getFateApi().onGoalMaxEvents((events) => applyGoalEvents(events));
   }, [applyGoalEvents]);
 
-  useEffect(() => {
-    const generation = selectTaskSession(projectPath, sessionId);
-    if (!projectPath || !sessionId || !getFateApiOptional() || typeof getFateApi().getTaskList !== 'function') {
-      hydrateTask(generation, null);
-      return;
-    }
-    let active = true;
-    void getFateApi().getTaskList().then((list) => {
-      if (active) hydrateTask(generation, list);
-    }).catch(() => {
-      if (active) hydrateTask(generation, null);
-    });
-    return () => { active = false; };
-  }, [hydrateTask, projectPath, selectTaskSession, sessionId]);
+  useLayoutEffect(() => {
+    selectTaskSession(projectPath, sessionId);
+    if (selectingSession) return;
+    return loadDesktopTasks();
+  }, [projectPath, selectTaskSession, selectingSession, sessionId]);
 
   useEffect(() => {
     if (!getFateApiOptional() || typeof getFateApi().onTaskEvents !== 'function') return undefined;
@@ -400,7 +389,9 @@ function DesktopInitializer() {
     const bufferedSizes: number[] = [];
     let bufferedBytes = 0;
     let bufferOverflowed = false;
-    const presentation = new RuntimeEventBuffer(applyEvents, streamPresentationDelay, (id) => Boolean(useRuntimeStore.getState().toolsById[id]));
+    const presentation = new RuntimeEventBuffer(
+      applyEvents, streamPresentationDelay, (id) => Boolean(useRuntimeStore.getState().toolsById[id]), 1000 / 60,
+    );
     let gitRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleGitRefresh = () => {
       if (gitRefreshTimer) clearTimeout(gitRefreshTimer);
@@ -504,6 +495,8 @@ function DesktopInitializer() {
     const run = (command: AppCommand) => {
       const ui = useUiStore.getState();
       const runtime = useRuntimeStore.getState().runtime;
+      const draft = home?.getState();
+      const atHome = draft?.view === 'home';
       const unavailable = (title: string, message: string) => ui.showToast({ kind: 'info', title, message });
       const failed = (title: string, error: unknown, fallback: string) => ui.showToast({
         kind: 'error', title, message: appCommandErrorMessage(error, fallback),
@@ -515,11 +508,11 @@ function DesktopInitializer() {
         const navigation = home?.getState().navigation;
         if (!getDesktopApiOptional()) { unavailable('Project picker unavailable', 'Select a registered workspace on this host.'); return; }
         void getDesktopApi().selectProject().then((state) => {
-          if (!active) return;
+          if (!active || !state) return;
           setRuntime(state);
           if (state.project) {
             home?.getState().openSession(navigation);
-            ui.setSidebarCollapsed(false);
+            if (!useUiStore.getState().wideLayout) ui.setSidebarCollapsed(false);
           }
         }).catch((error: unknown) => failed('Could not open project', error, 'The project could not be opened.'));
       }
@@ -545,18 +538,14 @@ function DesktopInitializer() {
           .catch((error: unknown) => failed('Could not create session', error, 'The new session could not be created.'))
           .finally(() => { sessionReplacementBusy.current = false; });
       }
-      else if (command === 'focus-composer') {
-        const composer = document.querySelector<HTMLTextAreaElement>('#pi-composer');
-        if (runtime.status === 'ready' && composer && !composer.disabled) composer.focus();
-        else unavailable('Composer unavailable', 'Open and trust a project before focusing the composer.');
-      }
-      else if (command === 'focus-address') {
-        if (runtime.project?.trusted && ui.browserOpen) {
+      else if (command === 'focus-address' || command === 'focus-composer') {
+        if (command === 'focus-address' && !atHome && runtime.project?.trusted && ui.browserOpen) {
           requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.browser-address input')?.select());
         } else {
           const composer = document.querySelector<HTMLTextAreaElement>('#pi-composer');
-          if (runtime.status === 'ready' && composer && !composer.disabled) composer.focus();
-          else unavailable('No input to focus', 'Open and trust a project before focusing the browser address or composer.');
+          if (composer && !composer.disabled) composer.focus();
+          else if (command === 'focus-address') unavailable('No input to focus', 'Open and trust a project before focusing the browser address or composer.');
+          else unavailable('Composer unavailable', 'Open and trust a project before focusing the composer.');
         }
       }
       else if (command === 'toggle-browser') {
@@ -565,11 +554,15 @@ function DesktopInitializer() {
           unavailable('Browser unavailable', 'Open and trust a project before opening the Browser workspace.');
           return;
         }
+        if (atHome && ui.browserOpen) { draft.openSession(); return; }
         const opening = !ui.browserOpen;
         if (opening) {
           void getDesktopApi().setBrowserMode('agent').then((state) => {
+            if (!active || home?.getState().navigation !== draft?.navigation
+              || useRuntimeStore.getState().runtime.project?.path !== runtime.project?.path) return;
             useBrowserStore.getState().hydrate(state);
             ui.setBrowserOpen(true);
+            if (atHome) draft.openSession(draft.navigation);
           }).catch((error: unknown) => {
             const message = appCommandErrorMessage(error, 'The Browser workspace could not change state.');
             useBrowserStore.getState().setError(message);
@@ -580,7 +573,7 @@ function DesktopInitializer() {
         }
       }
       else if (command === 'stop-generation') {
-        if (!canStopSession(runtime)) {
+        if (atHome || !canStopSession(runtime)) {
           unavailable('Nothing to stop', 'Pi is not currently generating a response.');
           return;
         }
@@ -591,7 +584,7 @@ function DesktopInitializer() {
       else if (command === 'open-settings') ui.setSettingsOpen(true);
       else if (command === 'open-terminal') {
         if (!hasCapability('manualTerminal')) { unavailable('Terminal unavailable', unavailableExplanation.manualTerminal); return; }
-        if (runtime.project?.trusted) ui.toggleTerminal();
+        if (runtime.project?.trusted) toggleWorkspaceTerminal(home);
         else unavailable('Terminal unavailable', 'Open and trust a project before opening the manual terminal.');
       }
       else if (command === 'open-palette') ui.setPaletteOpen(true);
@@ -600,7 +593,7 @@ function DesktopInitializer() {
           unavailable('Export unavailable', 'Restart Fate UI to enable session export.');
           return;
         }
-        if (!runtime.sessionId) {
+        if (atHome || !runtime.sessionId) {
           unavailable('Nothing to export', 'Open a session before exporting it.');
           return;
         }
@@ -627,6 +620,7 @@ function DesktopInitializer() {
       const primary = event.metaKey || event.ctrlKey;
       let command: AppCommand | null = null;
       if (primary && event.key.toLocaleLowerCase() === 'k') command = 'open-palette';
+      else if (primary && event.key.toLocaleLowerCase() === 'l' && getDesktopApiOptional()) command = 'focus-address';
       else if (primary && event.key === '`') command = 'open-terminal';
       else if (primary && event.key === ',') command = 'open-settings';
       else if (primary && event.key.toLocaleLowerCase() === 'b' && event.shiftKey) command = 'toggle-browser';
@@ -635,6 +629,7 @@ function DesktopInitializer() {
       else if (primary && event.key.toLocaleLowerCase() === 'n') command = 'new-session';
       else if (
         event.key === 'Escape'
+        && home?.getState().view !== 'home'
         && !useUiStore.getState().paletteOpen
         && !useUiStore.getState().settingsOpen
         && !document.querySelector('[role="dialog"], [role="listbox"], [data-radix-popper-content-wrapper], .music-dock[data-open="true"]')

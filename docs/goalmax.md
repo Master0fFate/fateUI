@@ -4,11 +4,13 @@ GoalMax keeps a longer coding objective visible alongside its completion criteri
 
 ## Start and guide a goal
 
-Enter `/goalmax` followed by the objective, or use the goal controls in the workspace. Be specific about the behavior to deliver and the checks that would demonstrate success.
+In an open chat, choose **Run → Goal** and enter the objective. Open the sliders for verification, agent strategy and optional limits. Use whole tokens and minutes, including fractions such as `1.5` for 90 seconds. Limits are checked between turns. **Start goal** begins automatic work with the session's permissions and may incur provider charges. The chat draft stays separate.
+
+On desktop, `/goalmax` followed by the objective is also available. Be specific about the behavior to deliver and the checks that would demonstrate success.
 
 The compact goal rail opens the Goal Flight Deck. Use its overview, criteria, evidence, and timeline to inspect progress. The task strip below it shows the current task and expands into the task list. Ordinary tasks and goal-managed criteria remain distinct: marking an ordinary task done is not independent verification.
 
-- **Edit goal** changes the objective, criteria, verification level, or explicit limits.
+- **Edit goal** changes the objective, criteria, verification level, delegation or limits. Rewriting a criterion requires new proof for that item. Save keeps paused work paused. **Save & resume** can restart a blocked or limited goal.
 - **Pause** prevents future automatic continuations; active work can still finish.
 - **Resume** re-enables eligible continuations under current permissions and workspace policy.
 - **Verify** requests the configured verification flow, including an independent reviewer where required.
@@ -18,6 +20,8 @@ The compact goal rail opens the Goal Flight Deck. Use its overview, criteria, ev
 GoalMax can start work directly with the tools allowed by the session's selected permission and project policy. It does not require an up-front plan, a status call each turn, or delegation. A saved plan and progress reports are available when useful. **Auto** allows delegation but does not require it; **Read only** limits delegated agents and **Off** disables delegation. None changes the root's tool permissions.
 
 GoalMax may continue an active goal automatically when the runtime is ready. Pause or cancel it when you do not want further work.
+
+On a host, observers can follow progress. Controllers can start or change a goal when the host permits it. The host view omits some current settings. **Unchanged** keeps the saved value. Use the × beside a limit to remove it and the undo icon to keep it. If the host revision changes during editing, **Use host goal** replaces the local draft with the current version.
 
 ## Completion is a gate, not a confident sentence
 

@@ -1,4 +1,5 @@
-import { getFateApi, getFateApiOptional, getDesktopApi } from '../../platform/api';
+import { getFateApi, getFateApiOptional, getDesktopApi, getDesktopApiOptional, getDesktopConnectionState, getWebApiOptional } from '../../platform/api';
+import { useDesktopHomeStore } from '../../platform/desktopHome';
 import { useEffect, useMemo, useState } from 'react';
 import type { FileEntry, RuntimeState } from '../../../shared/contracts/ipc';
 import { useBrowserStore } from '../../stores/browserStore';
@@ -49,7 +50,7 @@ export function useResourceSearch(query: string, enabled = true): ResourceSearch
   const needle = query.trim().toLocaleLowerCase();
 
   useEffect(() => {
-    if (!enabled || !needle || !projectPath || !getFateApiOptional() || typeof getFateApiOptional()?.searchFiles !== 'function') {
+    if (!enabled || !needle || !projectPath || !projectTrusted || !getFateApiOptional() || typeof getFateApiOptional()?.searchFiles !== 'function') {
       setFileState({ entries: [], searching: false, truncated: false, error: null });
       return undefined;
     }
@@ -69,12 +70,12 @@ export function useResourceSearch(query: string, enabled = true): ResourceSearch
       });
     }, 140);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [enabled, needle, projectPath, query]);
+  }, [enabled, needle, projectPath, projectTrusted, query]);
 
   const staticSearchItems = useMemo(() => {
     const staticItems: ResourceSearchItem[] = [
-      ...surfaces.map((surface) => surface.surface === 'files' && !projectPath
-        ? { ...surface, disabledReason: 'Open a project to browse files.' }
+      ...surfaces.map((surface) => surface.surface === 'files' && !projectTrusted
+        ? { ...surface, disabledReason: projectPath ? 'Files require project trust.' : 'Open a project to browse files.' }
         : surface.surface === 'browser' && !projectTrusted
           ? { ...surface, disabledReason: 'Open and trust a project to use Browser.' }
           : surface.surface === 'terminal' && !projectTrusted
@@ -128,15 +129,27 @@ export function useResourceSearch(query: string, enabled = true): ResourceSearch
   return { items, searching: fileState.searching, truncated: fileState.truncated, error: fileState.error };
 }
 
-export async function openResource(item: ResourceSearchItem): Promise<void> {
+type OpenDialog = (show: () => void) => void;
+
+export function useOpenResource(openDialog: OpenDialog = (show) => show()) {
+  const home = useDesktopHomeStore();
+  return (item: ResourceSearchItem) => openResource(item, home, openDialog);
+}
+
+async function openResource(item: ResourceSearchItem, home: ReturnType<typeof useDesktopHomeStore>, openDialog: OpenDialog): Promise<void> {
   const ui = useUiStore.getState();
   const runtime = useRuntimeStore.getState().runtime;
+  const draft = home?.getState();
+  const revealWorkspace = () => {
+    if (draft?.view === 'home') draft.openSession(draft.navigation);
+  };
   try {
     if (item.kind === 'surface') {
       if (item.disabledReason) {
         ui.showToast({ kind: 'info', title: item.title, message: item.disabledReason });
         return;
       }
+      revealWorkspace();
       if (item.surface === 'files') {
         if (!runtime.project) throw new Error('Open a project before browsing files.');
         ui.openInspectorTab('files');
@@ -152,6 +165,7 @@ export async function openResource(item: ResourceSearchItem): Promise<void> {
     }
     if (item.kind === 'file') {
       if (!runtime.project) throw new Error('Open a project before browsing files.');
+      revealWorkspace();
       ui.openInspectorTab('files');
       await useWorkspaceStore.getState().initialize(runtime.project.path, 'files');
       await useWorkspaceStore.getState().selectFile(item.path);
@@ -160,17 +174,37 @@ export async function openResource(item: ResourceSearchItem): Promise<void> {
     if (item.kind === 'browser-tab') {
       if (!getFateApiOptional()) throw new Error('The Browser bridge is unavailable.');
       const state = await getDesktopApi().activateBrowserTab(item.tabId);
+      revealWorkspace();
       useBrowserStore.getState().hydrate(state, runtime.project?.path ?? null);
       ui.setBrowserOpen(true);
       return;
     }
     if (item.kind === 'pi') {
-      ui.requestComposerInsertion(`/${item.commandName} `);
-      ui.showToast({ kind: 'success', title: 'Added to composer', message: `${item.title} was inserted without sending it.` });
+      const connection = getDesktopConnectionState();
+      // Home is a prompt-only draft. A queued insertion there would be
+      // consumed by the next mounted session, possibly in another project.
+      if (draft?.view === 'home') {
+        if (item.commandName === 'login' && connection?.kind === 'local' && !getWebApiOptional()
+          && getDesktopApiOptional()?.initializeProviderLogin && !draft.attempt) {
+          openDialog(() => {
+            const current = home?.getState();
+            if (current?.view !== 'home' || current.navigation !== draft.navigation || current.attempt
+              || getDesktopConnectionState()?.generation !== connection.generation) return;
+            home?.setState({ providerGeneration: connection.generation, picker: null });
+          });
+        } else {
+          ui.showToast({ kind: 'info', title: item.title, message: 'Open a chat to use this command.' });
+        }
+        return;
+      }
+      ui.requestComposerInsertion(`/${item.commandName} `, {
+        generation: connection?.generation, path: runtime.project?.path, sessionId: runtime.sessionId,
+      });
       return;
     }
-    await switchSession(item.sessionId);
-    ui.setSidebarCollapsed(false);
+    if (!await switchSession(item.sessionId) || home?.getState().navigation !== draft?.navigation) return;
+    revealWorkspace();
+    if (!ui.wideLayout) ui.setSidebarCollapsed(false);
     ui.setSidebarTab('sessions');
   } catch (error) {
     ui.showToast({ kind: 'error', title: `Could not open ${item.title}`, message: messageOf(error) });
@@ -209,16 +243,20 @@ export function piSearchItems(
   return [...result.values()];
 }
 
-async function switchSession(sessionId: string): Promise<void> {
+async function switchSession(sessionId: string): Promise<boolean> {
   if (!getFateApiOptional()) throw new Error('The session bridge is unavailable.');
   const store = useRuntimeStore.getState();
   const origin = store.runtime;
+  if (store.source !== 'network' && !store.pendingSessionSwitch && origin.sessionId === sessionId
+    && origin.sessions?.some((session) => session.active && session.id === sessionId)) return true;
   const generation = store.beginSessionSwitch(sessionId);
-  if (generation === null) return;
+  if (generation === null) return false;
   try {
     const state = await getFateApi().switchSession(sessionId);
     const latest = useRuntimeStore.getState();
-    if (!latest.completeSessionSwitch(generation, state)) latest.cancelSessionSwitch(generation, state);
+    if (latest.completeSessionSwitch(generation, state, origin, sessionId)) return true;
+    latest.cancelSessionSwitch(generation, state);
+    return false;
   } catch (error) {
     useRuntimeStore.getState().cancelSessionSwitch(generation, origin);
     throw error;

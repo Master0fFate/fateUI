@@ -19,13 +19,13 @@ test('a folder skin imports into user data, previews, exports, survives restart,
   let application: Awaited<ReturnType<typeof launch>> | undefined;
   try {
     application = await launch();
+    const page = await application.firstWindow();
     await application.evaluate(({ dialog }, locations) => {
       dialog.showOpenDialog = (async (...args: unknown[]) => {
         const options = args.at(-1) as { title?: string };
         return { canceled: false, filePaths: [options.title === 'Export skin into folder' ? locations.exported : locations.source] };
       }) as typeof dialog.showOpenDialog;
     }, { source, exported });
-    const page = await application.firstWindow();
     await page.getByRole('button', { name: /Open project/ }).first().click();
     await page.getByLabel('Message Pi').fill('Keep this draft during the imported skin preview');
     const originalInput = await page.getByLabel('Message Pi').elementHandle();
@@ -36,6 +36,7 @@ test('a folder skin imports into user data, previews, exports, survives restart,
     await expect(settings.getByRole('button', { name: 'Preview Ashen Terminal', exact: true })).toBeEnabled();
     const installedPath = path.join(dataRoot, 'skins', 'ashen-terminal');
     expect(JSON.parse(await readFile(path.join(installedPath, 'skin.json'), 'utf8')).id).toBe('ashen-terminal');
+    await settings.getByText('Skin sources', { exact: true }).click();
     await expect(settings.getByText(path.join(dataRoot, 'skins'), { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.dataset.skinId)).toBe('default');
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('midnight');

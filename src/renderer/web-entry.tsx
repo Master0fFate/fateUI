@@ -3,6 +3,7 @@ import '@fontsource-variable/noto-sans-mono/wght.css';
 import '@fontsource-variable/jetbrains-mono/wght.css';
 import React, { useEffect, useRef, useState, type FormEvent, type ComponentType } from 'react';
 import ReactDOM from 'react-dom/client';
+import { ArrowRight, LogOut } from 'lucide-react';
 import { exchangeBrowserCode, recoverBrowserSession, WebFateApi, type BrowserSession } from '../client/WebFateApi';
 import { installWebFateApi } from './platform/api';
 import { SkinProvider } from './skins/SkinProvider';
@@ -103,16 +104,16 @@ function WebGateway() {
     } finally { active.uninstall(); }
   };
 
-  if (view.phase === 'workspace' && AppComponent) return <><button className="web-signout" type="button" onClick={() => void signOut()}>Sign out</button><AppComponent /></>;
-  return <main className="monitor-dashboard" aria-label="Fate browser login">
-    <h1>Fate UI</h1>
+  if (view.phase === 'workspace' && AppComponent) return <><button className="web-signout" type="button" aria-label="Sign out" title="Sign out" onClick={() => void signOut()}><LogOut size={17} /></button><AppComponent /></>;
+  return <main className="web-gateway" aria-label="Fate browser login">
+    <h1><span aria-hidden="true">ƒ</span> Fate UI</h1>
+    <p>{window.location.host}</p>
     {view.phase === 'recovering' || view.phase === 'connecting' ? <p role="status">{view.phase === 'recovering' ? 'Checking your browser session…' : 'Connecting to the authenticated host…'}</p> : null}
     {view.phase === 'login' ? <form onSubmit={(event) => void submit(event)} autoComplete="off">
-      <p>Enter a one-time code from the Fate host. This browser gets observer access, not host administration.</p>
       <label htmlFor="fate-bootstrap-code">One-time code</label>
-      <input id="fate-bootstrap-code" type="password" value={code} onChange={(event) => setCode(event.target.value)}
+      <input id="fate-bootstrap-code" placeholder="Code from host" autoFocus type="password" value={code} onChange={(event) => setCode(event.target.value)}
         autoComplete="off" spellCheck={false} required />
-      <button type="submit">Sign in</button>
+      <button type="submit" aria-label="Sign in" title="Sign in" disabled={!code.trim()}><ArrowRight size={22} /></button>
     </form> : null}
     {view.phase === 'error' || view.phase === 'incompatible' || view.phase === 'logout-uncertain'
       ? <button type="button" onClick={() => void recover()}>Reconnect to check the server session</button> : null}

@@ -41,11 +41,33 @@ describe('ProjectService.select', () => {
     expect(service.getCurrent()).toBeNull();
     expect(dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
       buttons: ['Trust and open', 'Open without Pi', 'Cancel'], defaultId: 2, cancelId: 2, noLink: true,
+      detail: expect.stringContaining(await realpath(projectPath)),
     }));
     vi.mocked(dialog.showMessageBox).mockResolvedValueOnce({ response: 1, checkboxChecked: false });
     await expect(service.openPath(projectPath)).resolves.toMatchObject({ trusted: false });
     await expect(fs.stat(path.join(dataRoot, 'trusted-projects.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
+
+  it.each([['read-only', 'Read-only'], ['edit', 'Edit files'], ['full-access', 'Full access']] as const)(
+    'shows only valid Home actions and the selected %s permission before trusting a project', async (level, label) => {
+      const dataRoot = await mkdtemp(path.join(tmpdir(), 'pi-desktop-state-'));
+      const root = await mkdtemp(path.join(tmpdir(), 'pi-desktop-project-'));
+      temporaryDirectories.push(dataRoot, root);
+      const projectPath = await realpath(root);
+      const owner = {} as Electron.BrowserWindow;
+      vi.mocked(dialog.showMessageBox).mockResolvedValueOnce({ response: 1, checkboxChecked: false });
+      const service = new ProjectService(dataRoot);
+      await expect(service.prepareHomeOpenPath(projectPath, owner, () => {}, level)).resolves.toBeNull();
+      expect(dialog.showMessageBox).toHaveBeenCalledWith(owner, expect.objectContaining({
+        buttons: ['Trust and start chat', 'Cancel'], defaultId: 1, cancelId: 1,
+        detail: expect.stringContaining(label),
+      }));
+      expect(service.getCurrent()).toBeNull();
+      await expect(fs.stat(path.join(dataRoot, 'trusted-projects.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+      vi.mocked(dialog.showMessageBox).mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+      const activation = await service.prepareHomeOpenPath(projectPath, owner, () => {}, level);
+      expect(activation).toMatchObject({ project: { path: projectPath, trusted: true }, freshTrust: true });
+    });
 
   it.each(['runtime', 'trust-save'])('restores the real project/trust/file state after failed %s activation', async (failure) => {
     const dataRoot = await mkdtemp(path.join(tmpdir(), 'pi-desktop-state-'));

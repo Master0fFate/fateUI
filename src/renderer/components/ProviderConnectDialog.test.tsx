@@ -1,5 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   ModelsDevListResult,
@@ -58,7 +59,7 @@ beforeEach(() => {
   bridge = {
     initializeProviderLogin: vi.fn(async () => ({ ...loginState } as never)),
     startProviderLogin: vi.fn(async () => ({ ...loginState } as never)),
-    cancelProviderLogin: vi.fn(() => ({ ...loginState } as never)),
+    cancelProviderLogin: vi.fn(async () => ({ ...loginState } as never)),
     respondProviderLogin: vi.fn(async () => ({ ...loginState } as never)),
     logoutProvider: vi.fn(async () => ({ ...loginState } as never)),
     listModelsDevProviders: vi.fn(async () => catalog),
@@ -127,7 +128,155 @@ describe('ProviderConnectDialog list', () => {
   });
 });
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+describe('ProviderConnectDialog catalog availability', () => {
+  it('keeps built-ins searchable in offline mode without offering a futile retry or exposing IPC details', async () => {
+    const user = userEvent.setup();
+    const logoRequest = vi.spyOn(HTMLImageElement.prototype, 'src', 'set');
+    const payload = JSON.stringify({ code: 'PI_RUNTIME_ERROR', message: 'models.dev is disabled because PI_OFFLINE is set.', retryable: true });
+    bridge.listModelsDevProviders = vi.fn().mockRejectedValue(new Error(`Error invoking remote method 'modelsdev:list': Error: ${payload}`));
+    render(<ProviderConnectDialog open onOpenChange={() => undefined} />);
+
+    const search = await screen.findByRole('textbox', { name: 'Search providers' });
+    expect(screen.getByRole('status')).toHaveTextContent(/offline mode.*built-in providers/i);
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(/modelsdev:list|PI_OFFLINE|PI_RUNTIME_ERROR|retryable|loaded live/i);
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+    await user.type(search, 'missing');
+    expect(screen.getByText(/no provider matches/i)).toBeInTheDocument();
+    await user.clear(search);
+    await user.type(search, '  AMAZON-bedrock  {Enter}');
+    expect(await screen.findByRole('button', { name: /use an api key/i })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('textbox')).toHaveFocus();
+    expect(screen.getByRole('textbox')).toHaveValue('  AMAZON-bedrock  ');
+    expect(logoRequest).not.toHaveBeenCalled();
+  });
+
+  it('initializes local sign-in before a project exists and handles a missing catalog bridge', async () => {
+    setRuntime({ providerLogin: null });
+    const init = deferred<{ providerLogin: ProviderLoginState }>();
+    bridge.initializeProviderLogin = vi.fn().mockReturnValue(init.promise);
+    delete bridge.listModelsDevProviders;
+    render(<ProviderConnectDialog open onOpenChange={() => undefined} />);
+    expect(await screen.findByRole('status')).toHaveTextContent(/loading providers/i);
+    await act(async () => init.resolve({ providerLogin: loginState }));
+    expect(screen.getByText('Amazon Bedrock')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(/loaded live/i);
+  });
+
+  it('keeps an updated runtime list when a slow initialization returns older sign-in options', async () => {
+    setRuntime({ providerLogin: undefined });
+    const init = deferred<{ providerLogin: ProviderLoginState }>();
+    bridge.initializeProviderLogin = vi.fn().mockReturnValue(init.promise);
+    delete bridge.listModelsDevProviders;
+    render(<ProviderConnectDialog open onOpenChange={() => undefined} />);
+    await screen.findByText('Loading providers…');
+    act(() => setRuntime({ providerLogin: { ...loginState, providers: loginState.providers.filter((row) => row.id === 'xai') } }));
+    await act(async () => init.resolve({ providerLogin: loginState }));
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByRole('option')).toHaveTextContent('xAI');
+  });
+
+  it('suppresses retry for a permanent failure and keeps the sign-in options', async () => {
+    bridge.listModelsDevProviders = vi.fn().mockRejectedValue(new Error(JSON.stringify({
+      code: 'INVALID_REQUEST', retryable: false, message: 'Internal reason /private/logs',
+    })));
+    render(<ProviderConnectDialog open onOpenChange={() => undefined} />);
+    expect(await screen.findByText('Amazon Bedrock')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Catalog unavailable');
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(/INVALID_REQUEST|private/i);
+  });
+
+  it('redacts a transient failure and keeps the selected built-in when a retry inserts new rows before it', async () => {
+    const user = userEvent.setup();
+    const next = deferred<ModelsDevListResult>();
+    bridge.listModelsDevProviders = vi.fn().mockRejectedValueOnce(new Error('fetch failed at /private/logs'))
+      .mockReturnValueOnce(next.promise);
+    render(<ProviderConnectDialog open onOpenChange={() => undefined} />);
+    const retry = await screen.findByRole('button', { name: /retry/i });
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(/private|loaded live/i);
+    await user.click(retry);
+    expect(screen.getByRole('textbox')).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('xAI');
+    await act(async () => next.resolve(catalog));
+    expect(screen.getByText('NVIDIA')).toBeInTheDocument();
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('xAI');
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('xAI');
+    expect(bridge.getModelsDevProvider).not.toHaveBeenCalled();
+  });
+
+  it('discards a late catalog across close and reopen and clears the previous query and selection', async () => {
+    const user = userEvent.setup();
+    const old = deferred<ModelsDevListResult>();
+    bridge.listModelsDevProviders = vi.fn().mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({ ...catalog, providers: catalog.providers.filter((row) => row.id !== 'crof') });
+    const view = (open: boolean) => <ProviderConnectDialog open={open} onOpenChange={() => undefined} />;
+    const { rerender } = render(view(true));
+    await user.type(await screen.findByRole('textbox'), 'bedrock');
+    await user.click(screen.getByText('Amazon Bedrock'));
+    rerender(view(false));
+    rerender(view(true));
+    expect(await screen.findByText('NVIDIA')).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    await act(async () => old.resolve(catalog));
+    expect(screen.queryByText('CrofAI')).toBeNull();
+    expect(screen.getByText('NVIDIA')).toBeInTheDocument();
+  });
+
+  it('ignores a previous detail request after going back and selecting a different provider', async () => {
+    const user = userEvent.setup();
+    const old = deferred<ModelsDevProviderDetail>();
+    bridge.getModelsDevProvider = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValueOnce(nvidiaDetail);
+    render(<ProviderConnectDialog open onOpenChange={() => undefined} />);
+    await user.click(await screen.findByText('CrofAI'));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByText('NVIDIA'));
+    expect(await screen.findByText('Llama X')).toBeInTheDocument();
+    await act(async () => old.resolve(crofDetail));
+    expect(screen.queryByText('Kimi K3')).toBeNull();
+    expect(screen.getByPlaceholderText('NVIDIA_API_KEY value')).toBeInTheDocument();
+  });
+});
+
 describe('ProviderConnectDialog sign-in flow', () => {
+  it('cancels a pending login on Escape, returns focus, and ignores a late completion on reopen', async () => {
+    const user = userEvent.setup();
+    const started = deferred<{ providerLogin: ProviderLoginState }>();
+    bridge.startProviderLogin = vi.fn().mockReturnValue(started.promise);
+    function Launcher() {
+      const [open, setOpen] = useState(false);
+      return <>
+        <button type="button" onClick={() => setOpen(true)}>Connect</button>
+        <ProviderConnectDialog open={open} onOpenChange={setOpen} />
+      </>;
+    }
+    render(<Launcher />);
+    const launcher = screen.getByRole('button', { name: 'Connect' });
+    await user.click(launcher);
+    await user.click(await screen.findByText('Amazon Bedrock'));
+    await user.click(screen.getByRole('button', { name: /use an api key/i }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(launcher).toHaveFocus());
+    expect(bridge.cancelProviderLogin).toHaveBeenCalledTimes(1);
+    await user.click(launcher);
+    expect(await screen.findByRole('textbox')).toHaveFocus();
+    await act(async () => started.resolve({ providerLogin: { ...loginState, providerId: 'amazon-bedrock' } }));
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Connect a provider');
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(launcher).toHaveFocus());
+    expect(bridge.cancelProviderLogin).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the sign-in methods for a builtin provider and starts an API-key login', async () => {
     const user = userEvent.setup();
     render(<ProviderConnectDialog open onOpenChange={() => undefined} />);
@@ -198,6 +347,7 @@ describe('ProviderConnectDialog sign-in flow', () => {
     const user = userEvent.setup();
     setRuntime({ modelsDevManaged: [{ id: 'crof', name: 'CrofAI', baseUrl: 'https://crof.ai/v1', envVar: 'CROF_API_KEY', api: 'openai-completions', modelCount: 20, addedAt: 1, checkedAt: 1, credentialConfigured: false }] });
     render(<ProviderConnectDialog open onOpenChange={() => undefined} />);
+    expect(await screen.findByRole('option', { name: /CrofAI/i })).toHaveTextContent('Added');
     await user.click(await screen.findByText('CrofAI'));
     const remove = await screen.findByRole('button', { name: /remove from fate ui/i });
     // The add flow is replaced by removal for already-managed providers.
@@ -208,6 +358,22 @@ describe('ProviderConnectDialog sign-in flow', () => {
 });
 
 describe('ProviderConnectDialog add flow', () => {
+  it('keeps the active provider open after a previous add finishes in the background', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const pending = deferred<ModelsDevMutationResult>();
+    bridge.addModelsDevProvider = vi.fn().mockReturnValue(pending.promise);
+    render(<ProviderConnectDialog open onOpenChange={onOpenChange} />);
+    await user.click(await screen.findByText('CrofAI'));
+    await user.click(await screen.findByRole('button', { name: /add \d+ models/i }));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByText('NVIDIA'));
+    await act(async () => pending.resolve(mutation));
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('NVIDIA');
+    expect(screen.getByRole('button', { name: /add \d+ models/i })).toBeEnabled();
+  });
+
   it('adds a catalog provider with an optional API key', async () => {
     const onNotice = vi.fn();
     const onOpenChange = vi.fn();

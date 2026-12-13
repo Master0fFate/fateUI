@@ -16,11 +16,16 @@ let nextToastId = 0;
 let nextComposerDraftRequestId = 0;
 let nextFlightDeckJumpNonce = 0;
 
-export interface ComposerFollowUpSource {
+export type ComposerFollowUpSource = {
   source: 'desktop';
   connectionGeneration: number | null;
   projectPath: string;
-  sessionId: string;
+} & ({ kind?: 'answer'; sessionId: string } | { kind: 'review'; sessionId: string | null });
+
+interface ComposerInsertionTarget {
+  generation: number | undefined;
+  path: string | undefined;
+  sessionId: string | null;
 }
 
 export interface FlightDeckJump {
@@ -41,7 +46,7 @@ export const BROWSER_PANE_MIN = 360;
 export const BROWSER_PANE_MAX = 2400;
 
 export type SidebarTab = 'sessions' | 'resources';
-export type SettingsSection = 'general' | 'skins' | 'compaction' | 'ai' | 'mcp' | 'hooks' | 'code' | 'usage' | 'hosts' | 'learning' | 'voice' | 'workspace' | 'system';
+export type SettingsSection = 'general' | 'skins' | 'ai' | 'mcp' | 'hooks' | 'code' | 'usage' | 'hosts' | 'learning' | 'voice' | 'workspace' | 'system';
 export type InspectorTab = 'changes' | 'files' | 'sessions' | 'resources' | 'context' | 'goal' | 'activity' | 'monitor';
 export type InspectorDestination = 'work' | 'run' | 'system';
 export type InspectorLastViews = Record<InspectorDestination, InspectorTab>;
@@ -66,9 +71,14 @@ interface UiState {
   leftWidth: number;
   rightWidth: number;
   sidebarCollapsed: boolean;
+  /** Save desktop preferences while one or both side panels use a drawer. */
+  wideLayout: { sidebarCollapsed: boolean; inspectorCollapsed: boolean; mode: 'rail' | 'single' } | null;
+  setPaneLayout: (mode: 'wide' | 'rail' | 'single') => void;
   sidebarTab: SidebarTab;
   inspectorCollapsed: boolean;
+  expandedPreview: string | null;
   paletteOpen: boolean;
+  findInChatRequest: number;
   settingsOpen: boolean;
   /** A one-time request to show a section. The dialog owns the section it shows. */
   settingsSectionRequest: SettingsSection | null;
@@ -88,7 +98,7 @@ interface UiState {
   speechDownload: SpeechDownloadProgress | null;
   speechStatus: SpeechStatus | null;
   toast: AppToastMessage | null;
-  composerDraftRequest: { id: number; text: string; selectAll: boolean; mode: 'replace' | 'insert'; notice?: string } | null;
+  composerDraftRequest: { id: number; text: string; selectAll: boolean; mode: 'replace' | 'insert'; notice?: string; target?: ComposerInsertionTarget } | null;
   composerFollowUpRequest: { id: number; text: string; source: ComposerFollowUpSource } | null;
   inspectorTab: InspectorTab;
   inspectorLastViews: InspectorLastViews;
@@ -102,6 +112,7 @@ interface UiState {
   toggleSidebar: () => void;
   toggleInspector: () => void;
   setPaletteOpen: (open: boolean) => void;
+  requestFindInChat: () => void;
   setSettingsOpen: (open: boolean) => void;
   openSettingsSection: (section: SettingsSection) => void;
   setTerminalOpen: (open: boolean) => void;
@@ -124,7 +135,7 @@ interface UiState {
   showToast: (toast: Omit<AppToastMessage, 'id'>) => void;
   dismissToast: () => void;
   requestComposerDraft: (text: string, selectAll?: boolean, notice?: string) => void;
-  requestComposerInsertion: (text: string, notice?: string) => void;
+  requestComposerInsertion: (text: string, target?: ComposerInsertionTarget) => void;
   clearComposerDraftRequest: (id: number) => void;
   requestComposerFollowUp: (source: ComposerFollowUpSource, text: string) => void;
   clearComposerFollowUpRequest: (id: number) => void;
@@ -145,11 +156,12 @@ interface UiState {
 const clamp = (value: number, minimum: number, maximum: number) =>
   Math.min(maximum, Math.max(minimum, value));
 
-function selectInspectorTab(state: Pick<UiState, 'inspectorLastViews'>, tab: InspectorTab | 'tools') {
+function selectInspectorTab(state: Pick<UiState, 'inspectorLastViews' | 'wideLayout'>, tab: InspectorTab | 'tools') {
   const inspectorTab = normalizeInspectorTab(tab);
   const destination = inspectorDestinationForTab(inspectorTab);
   return {
     inspectorTab,
+    ...(state.wideLayout ? { sidebarCollapsed: true } : {}),
     inspectorLastViews: { ...state.inspectorLastViews, [destination]: inspectorTab },
   };
 }
@@ -180,10 +192,23 @@ export const useUiStore = create<UiState>()(
     (set) => ({
       leftWidth: 264,
       rightWidth: 332,
+      wideLayout: null,
+      setPaneLayout: (mode) => set((state) => {
+        if (mode === (state.wideLayout?.mode ?? 'wide')) return state;
+        const { sidebarCollapsed, inspectorCollapsed } = state.wideLayout ?? state;
+        if (mode === 'wide') return { sidebarCollapsed, inspectorCollapsed, wideLayout: null };
+        return {
+          wideLayout: { sidebarCollapsed, inspectorCollapsed, mode },
+          sidebarCollapsed: true,
+          inspectorCollapsed: mode === 'single' || inspectorCollapsed,
+        };
+      }),
       sidebarCollapsed: false,
       sidebarTab: 'sessions',
       inspectorCollapsed: false,
+      expandedPreview: null,
       paletteOpen: false,
+      findInChatRequest: 0,
       settingsOpen: false,
       settingsSectionRequest: null,
       terminalOpen: false,
@@ -211,11 +236,18 @@ export const useUiStore = create<UiState>()(
       flightDeckJump: null,
       setLeftWidth: (leftWidth) => set({ leftWidth: clamp(leftWidth, LEFT_MIN, LEFT_MAX) }),
       setRightWidth: (rightWidth) => set({ rightWidth: clamp(rightWidth, RIGHT_MIN, RIGHT_MAX) }),
-      setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+      setSidebarCollapsed: (sidebarCollapsed) => set((state) => ({
+        sidebarCollapsed, ...(state.wideLayout?.mode === 'single' && !sidebarCollapsed ? { inspectorCollapsed: true } : {}),
+      })),
       setSidebarTab: (sidebarTab) => set({ sidebarTab }),
-      toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
-      toggleInspector: () => set((state) => ({ inspectorCollapsed: !state.inspectorCollapsed })),
+      toggleSidebar: () => set((state) => ({
+        sidebarCollapsed: !state.sidebarCollapsed, ...(state.wideLayout?.mode === 'single' ? { inspectorCollapsed: true } : {}),
+      })),
+      toggleInspector: () => set((state) => ({
+        inspectorCollapsed: !state.inspectorCollapsed, ...(state.wideLayout ? { sidebarCollapsed: true } : {}),
+      })),
       setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
+      requestFindInChat: () => set((state) => ({ findInChatRequest: state.findInChatRequest + 1 })),
       setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
       openSettingsSection: (settingsSectionRequest) => set({ settingsSectionRequest, settingsOpen: true }),
       setTerminalOpen: (terminalOpen) => set({ terminalOpen }),
@@ -238,7 +270,7 @@ export const useUiStore = create<UiState>()(
       showToast: (toast) => set({ toast: { ...toast, id: ++nextToastId } }),
       dismissToast: () => set({ toast: null }),
       requestComposerDraft: (text, selectAll = false, notice) => set({ composerDraftRequest: { id: ++nextComposerDraftRequestId, text, selectAll, mode: 'replace', ...(notice ? { notice } : {}) } }),
-      requestComposerInsertion: (text, notice) => set({ composerDraftRequest: { id: ++nextComposerDraftRequestId, text, selectAll: false, mode: 'insert', ...(notice ? { notice } : {}) } }),
+      requestComposerInsertion: (text, target) => set({ composerDraftRequest: { id: ++nextComposerDraftRequestId, text, selectAll: false, mode: 'insert', ...(target ? { target } : {}) } }),
       clearComposerDraftRequest: (id) => set((state) => state.composerDraftRequest?.id === id ? { composerDraftRequest: null } : state),
       requestComposerFollowUp: (source, text) => set({ composerFollowUpRequest: { id: ++nextComposerDraftRequestId, source, text } }),
       clearComposerFollowUpRequest: (id) => set((state) => state.composerFollowUpRequest?.id === id ? { composerFollowUpRequest: null } : state),
@@ -286,6 +318,7 @@ export const useUiStore = create<UiState>()(
       partialize: ({
         leftWidth,
         rightWidth,
+        wideLayout,
         sidebarCollapsed,
         sidebarTab,
         inspectorCollapsed,
@@ -297,9 +330,9 @@ export const useUiStore = create<UiState>()(
       }) => ({
         leftWidth,
         rightWidth,
-        sidebarCollapsed,
+        sidebarCollapsed: wideLayout?.sidebarCollapsed ?? sidebarCollapsed,
         sidebarTab,
-        inspectorCollapsed,
+        inspectorCollapsed: wideLayout?.inspectorCollapsed ?? inspectorCollapsed,
         inspectorTab,
         inspectorLastViews,
         browserOpen,

@@ -24,12 +24,13 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
   const rail = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<number | null>(null);
   const [settling, setSettling] = useState<number | null>(null);
-  const last = Math.max(1, levels.length - 1);
+  const last = Math.max(0, levels.length - 1);
+  const locked = disabled || last === 0;
   const index = Math.max(0, levels.indexOf(value));
-  const level = drag ?? settling ?? index;
-  const fraction = level / last;
+  const level = Math.min(last, drag ?? settling ?? index);
+  const fraction = last > 0 ? level / last : 0;
   const [settledLevel, setSettledLevel] = useState(level);
-  const shownLevel = drag !== null ? level : settledLevel;
+  const shownLevel = Math.min(last, drag !== null ? level : settledLevel);
   useEffect(() => {
     if (settledLevel === level) return;
     const timer = setTimeout(() => setSettledLevel(level), LABEL_FALLBACK_MS);
@@ -54,7 +55,7 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
     if (levels[clamped] !== value) onChange(levels[clamped]!);
   };
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (disabled || event.button !== 0) return;
+    if (locked || event.button !== 0) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     event.currentTarget.focus({ preventScroll: true });
     setDrag(stepTowards(level, positionAt(event), last));
@@ -72,7 +73,7 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
     if (event.propertyName === '--effort') setSettledLevel(level);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (disabled) return;
+    if (locked) return;
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? last : KEY_STEPS[event.key] === undefined ? null : level + KEY_STEPS[event.key]!;
     if (next === null) return;
     event.preventDefault();
@@ -82,13 +83,13 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
     <div
       className="effort-slider"
       role="slider"
-      tabIndex={disabled ? -1 : 0}
+      tabIndex={locked ? -1 : 0}
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={last}
       aria-valuenow={level}
       aria-valuetext={format(levels[level]!)}
-      aria-disabled={disabled || undefined}
+      aria-disabled={locked || undefined}
       data-dragging={drag !== null || undefined}
       data-level={level}
       data-max={level === last || undefined}

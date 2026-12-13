@@ -111,7 +111,7 @@ export function createAppWindowFactory(deps: AppWindowFactoryDeps): AppWindowFac
       minWidth: MINIMUM_WINDOW_SIZE.width,
       minHeight: MINIMUM_WINDOW_SIZE.height,
       show: false,
-      backgroundColor: '#11111b',
+      backgroundColor: '#0d0e10',
       title: 'Fate UI',
       frame: false,
       webPreferences: {

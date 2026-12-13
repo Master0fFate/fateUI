@@ -13,7 +13,7 @@ All paths must resolve inside the active project. Files are read from disk and s
 
 ## Servers
 
-Configure servers in **Settings → Code Intelligence**. The list is stored in `~/.pi/fateGUI/lsp-servers.json` (or `$FATE_GUI_DATA_DIR/lsp-servers.json`). Each entry maps file extensions to a command and arguments. The defaults cover TypeScript and JavaScript (`typescript-language-server --stdio`), Python (`pyright-langserver --stdio`), Rust (`rust-analyzer`), Go (`gopls`), and C/C++ (`clangd`).
+Configure servers in **Settings → Code Intelligence**. Choose **Save servers** to apply edits, including enable and disable switches. The list is stored in `~/.pi/fateGUI/lsp-servers.json` (or `$FATE_GUI_DATA_DIR/lsp-servers.json`). Each entry maps file extensions to a command and arguments. The defaults cover TypeScript and JavaScript (`typescript-language-server --stdio`), Python (`pyright-langserver --stdio`), Rust (`rust-analyzer`), Go (`gopls`), and C/C++ (`clangd`).
 
 Fate UI does not install servers. A command is resolved from the project's `node_modules/.bin` first, then PATH. A missing server is reported to the agent as unavailable, and the lookup is not retried for five minutes.
 

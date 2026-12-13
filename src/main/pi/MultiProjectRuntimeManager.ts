@@ -80,6 +80,10 @@ export class MultiProjectRuntimeManager<R> {
     return this.coordinator.has(projectPath);
   }
 
+  hasDifferentTrust(project: ProjectState): boolean {
+    return this.has(project.path) && this.projectStates.get(project.path)?.trusted !== project.trusted;
+  }
+
   get(projectPath: string): R | null {
     return this.coordinator.get(projectPath)?.runtime ?? null;
   }
@@ -114,12 +118,10 @@ export class MultiProjectRuntimeManager<R> {
 
   /** Open (or re-focus) a project for the existing desktop compatibility path. */
   async openProject(project: ProjectState, readState: (runtime: R) => RuntimeState): Promise<{ runtime: R; state: RuntimeState }> {
-    const existing = this.coordinator.get(project.path);
-    const previous = this.projectStates.get(project.path);
     // A folder opened without Pi is intentionally represented by a
     // disconnected runtime. If the user later trusts that same folder, replace
     // the disconnected context instead of reusing it forever.
-    if (existing && previous && previous.trusted !== project.trusted) {
+    if (this.hasDifferentTrust(project)) {
       await this.close(project.path);
     }
     this.projectStates.set(project.path, project);

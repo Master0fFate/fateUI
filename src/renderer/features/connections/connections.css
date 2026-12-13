@@ -1,67 +1,60 @@
 .connection-status,
 .workspace-control-panel {
   min-width: 0;
-  color: var(--theme-text, #ededed);
-  background: var(--theme-raised, #151515);
-  border: 1px solid var(--theme-border, #555);
+  color: var(--theme-text-soft);
   font-family: var(--font-interface, monospace);
-  font-size: var(--skin-composer-font-size, 11px);
+  font-size: 12px;
   line-height: 1.5;
 }
 .connection-status {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
-  padding: 4px 8px;
+  gap: 4px 10px;
+  padding: 2px 14px 6px;
+  border-bottom: 1px solid var(--theme-border);
 }
 .connection-status-copy {
   display: flex;
-  flex: 1 1 20ch;
+  min-width: 0;
+  flex: 1 1 22ch;
   flex-wrap: wrap;
-  gap: 2px 12px;
+  align-items: center;
+  gap: 2px 10px;
   overflow-wrap: anywhere;
+  color: var(--theme-muted);
 }
-.connection-status-copy strong { font-weight: 600; }
+.connection-status-copy strong { display: flex; align-items: center; gap: 6px; color: var(--theme-text); font-weight: 560; }
+.connection-status-copy svg { flex: none; color: var(--theme-accent); }
+.connection-workspace::before { content: '/'; margin-inline-end: 8px; }
+.connection-role { text-transform: capitalize; }
 .connection-status time { font: inherit; }
-.connection-warning { flex-basis: 100%; margin: 0; }
-.workspace-control-panel { padding: 8px; }
-.workspace-control-panel h2,
-.workspace-control-panel h3 { margin: 0 0 4px; font-size: inherit; }
-.workspace-control-panel p { margin: 4px 0; overflow-wrap: anywhere; }
-.workspace-control-panel fieldset { min-width: 0; margin: 8px 0; padding: 8px; border: 1px solid var(--theme-border, #555); }
-.workspace-control-panel legend { padding: 0 4px; }
-.connection-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-.connection-status button,
-.workspace-control-panel button:not(.custom-select-trigger),
-.workspace-control-panel input {
-  min-height: 28px;
-  max-width: 100%;
-  border: 1px solid var(--theme-border, #555);
-  border-radius: 0;
-  padding: 3px 8px;
-  background: var(--theme-raised, #151515);
-  color: inherit;
-  font: inherit;
+.connection-warning { flex-basis: 100%; margin: 0; color: var(--theme-text-soft); }
+.workspace-control-panel { padding-block: 4px; }
+.connection-review :is(h2, h3) { margin: 0 0 4px; font-size: 13px; font-weight: 560; }
+.connection-review p { margin: 4px 0; overflow-wrap: anywhere; }
+.workspace-control-panel fieldset { min-width: 0; margin: 10px 0; border: 0; padding: 0; }
+.workspace-control-panel legend { font-weight: 560; }
+.connection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.connection-status .connection-actions { margin-left: auto; }
+:is(.connection-status, .connection-review, .host-queue) button:not(.custom-select-trigger) {
+  display: inline-flex; min-height: 28px; min-width: 28px; max-width: 100%; align-items: center; justify-content: center;
+  padding: 2px; color: var(--theme-accent); font: inherit; cursor: pointer;
 }
-.workspace-control-panel label { display: block; margin: 4px 0; }
-.workspace-control-panel input { width: 100%; }
-.connection-status button,
-.workspace-control-panel button { cursor: pointer; }
-.connection-status button:focus-visible,
-.workspace-control-panel :is(button, input, [tabindex]):focus-visible {
-  outline: 2px solid var(--theme-text, #ededed);
-  outline-offset: 2px;
+:is(.connection-status, .connection-review, .host-queue) button:enabled:hover { color: var(--theme-text); }
+.workspace-control-panel label { display: inline-flex; align-items: center; flex-wrap: wrap; margin-right: 10px; gap: 8px; }
+:is(.connection-status, .connection-review, .host-queue) button:focus-visible {
+  outline: 2px solid var(--theme-accent); outline-offset: -2px;
 }
-.workspace-control-panel button:not(.custom-select-trigger):disabled { opacity: 0.6; cursor: not-allowed; }
-.connection-inline-review { border-left: 2px solid var(--theme-text, #ededed); padding: 4px 8px; margin: 8px 0; }
-.connection-error { border-left: 2px solid var(--theme-text, #ededed); padding-left: 8px; }
+:is(.connection-status, .connection-review, .host-queue) button:disabled { color: var(--theme-subtle); cursor: default; }
+.connection-inline-review { padding: 4px 0; margin: 8px 0; }
+.connection-error { color: var(--theme-danger); }
 .connection-command-list { list-style: none; margin: 0; padding: 0; }
 .connection-command-list > li { border-top: 1px solid var(--theme-border, #555); padding: 6px 0; overflow-wrap: anywhere; }
 @media (forced-colors: active) {
   .connection-status,
-  .workspace-control-panel,
-  .workspace-control-panel fieldset { border-color: CanvasText; }
+  .workspace-control-panel { border-color: CanvasText; }
   .connection-status button:focus-visible,
   .workspace-control-panel :is(button, input, [tabindex]):focus-visible { outline-color: Highlight; }
 }

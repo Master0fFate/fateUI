@@ -122,6 +122,32 @@ afterEach(() => {
 });
 
 describe('SettingsDialog feedback', () => {
+  it.each([true, false])('honors Escape during server save only after a successful write (%s)', async (success) => {
+    const bridge = installBridge(async (value) => value);
+    const server = { name: 'outline', enabled: false, extensions: ['.out'], command: 'outline', args: [] };
+    let finish!: () => void;
+    const setLspServers = vi.fn(() => new Promise<typeof server[]>((resolve, reject) => {
+      finish = () => success ? resolve([{ ...server, enabled: true }]) : reject(new Error('Could not write servers.'));
+    }));
+    Object.assign(bridge, { getLspServers: async () => [server], setLspServers });
+    const user = userEvent.setup();
+    render(<SettingsDialog />);
+    await user.click(await screen.findByRole('tab', { name: 'Code Intelligence' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Enable language server 1' }));
+    await user.click(screen.getByRole('button', { name: 'Save servers' }));
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+    await act(async () => finish());
+    if (success) {
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
+    } else {
+      expect(screen.getByText('Could not write servers.')).toBeVisible();
+      expect(screen.getByRole('checkbox', { name: 'Enable language server 1' })).toBeChecked();
+      expect(screen.getByRole('button', { name: 'Save servers' })).toBeEnabled();
+    }
+    expect(setLspServers).toHaveBeenCalledOnce();
+  });
+
   it('opens without a desktop adapter and explains that native settings are unavailable', async () => {
     const dispose = installFateApi({} as RendererFateApi);
     render(<SettingsDialog />);
@@ -152,6 +178,23 @@ describe('SettingsDialog feedback', () => {
     expect(bridge.getSpeechStatus).not.toHaveBeenCalled();
     expect(bridge.onSpeechDownload).not.toHaveBeenCalled();
     dispose();
+  });
+  it('checks for microphones on focus but only requests access after an explicit click', async () => {
+    installBridge(vi.fn(async (value) => value));
+    const enumerateDevices = vi.fn(async () => [{ kind: 'audioinput', deviceId: 'desk', label: '' }]);
+    const stop = vi.fn();
+    const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop }], getAudioTracks: () => [] }));
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { enumerateDevices, getUserMedia } });
+    const user = userEvent.setup();
+    render(<SettingsDialog />);
+    await user.click(await screen.findByRole('tab', { name: 'Voice' }));
+    await waitFor(() => expect(enumerateDevices).toHaveBeenCalled());
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(enumerateDevices.mock.calls.length).toBeGreaterThan(1));
+    expect(getUserMedia).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Allow microphone access' }));
+    await waitFor(() => expect(stop).toHaveBeenCalledOnce());
+    expect(getUserMedia).toHaveBeenCalledOnce();
   });
   it('still enumerates devices and reads native speech on supported desktop Voice tab', async () => {
     const bridge = installBridge(vi.fn(async (value) => value));
@@ -211,6 +254,45 @@ describe('SettingsDialog feedback', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(bridge.setSettings).toHaveBeenCalledWith(expect.objectContaining({ memoryLearning: { enabled: true, global: false, project: true } })));
   });
+  it('moves between named settings tabs with the keyboard and leaves one tab stop', async () => {
+    installBridge(vi.fn(async (value: AppSettings) => value));
+    const user = userEvent.setup();
+    render(<SettingsDialog />);
+    const general = await screen.findByRole('tab', { name: 'General' });
+    general.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('tab', { name: 'Skins', selected: true })).toHaveFocus();
+    await user.keyboard('{End}');
+    expect(screen.getByRole('tab', { name: 'System', selected: true })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(general).toHaveFocus();
+    expect(screen.getAllByRole('tab').filter((tab) => tab.tabIndex === 0)).toEqual([general]);
+    await user.keyboard('{ArrowUp}{Home}');
+    expect(general).toHaveFocus();
+  });
+
+  it('preserves fractional spend alerts and never silently clears an invalid amount', async () => {
+    const bridge = installBridge(vi.fn(async (value: AppSettings) => value), { ...settings, dailyBudgetUsd: 4 });
+    const user = userEvent.setup();
+    render(<SettingsDialog />);
+    const ai = await screen.findByRole('tab', { name: 'AI settings' });
+    await user.click(ai);
+    const budget = () => screen.getByRole('textbox', { name: 'Daily spend alert per project (USD)' });
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    await user.clear(budget());
+    await user.type(budget(), '-5');
+    await user.click(save);
+    expect(bridge.setSettings).not.toHaveBeenCalled();
+    expect(budget()).toHaveAttribute('aria-invalid', 'true');
+    await user.clear(budget());
+    await user.type(budget(), '0.25');
+    await user.click(screen.getByRole('tab', { name: 'General' }));
+    await user.click(ai);
+    expect(budget()).toHaveValue('0.25');
+    await user.click(save);
+    await waitFor(() => expect(bridge.setSettings).toHaveBeenCalledWith(expect.objectContaining({ dailyBudgetUsd: 0.25 })));
+  });
+
   it('keeps Save changes geometrically stable and confirms success in a themed toast', async () => {
     let finishSave: ((value: AppSettings) => void) | undefined;
     const setSettings = vi.fn(() => new Promise<AppSettings>((resolve) => { finishSave = resolve; }));
@@ -243,7 +325,8 @@ describe('SettingsDialog feedback', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     expect(setSettings).toHaveBeenCalledWith(expect.objectContaining({ themeId: piTheme.id }));
-    expect(screen.getByText(/Pi themes.*trust the project/iu)).toBeInTheDocument();
+    await user.click(screen.getByText('Skin sources'));
+    expect(screen.getByText(/Pi themes.*trust the project/iu)).toBeVisible();
   });
 
   it('previews, cancels, and saves skins without changing palette or font preferences', async () => {
@@ -296,13 +379,13 @@ describe('SettingsDialog feedback', () => {
     expect(screen.getByLabelText('Extended Unicode font preview')).toHaveTextContent('中文');
   });
 
-  it('runs Compact sessions standalone in the Compaction section while Compact mode stays a master switch', async () => {
+  it('runs Compact sessions standalone in General while Compact mode stays a master switch', async () => {
     const setSettings = vi.fn(async (value: AppSettings) => value);
     installBridge(setSettings);
     const user = userEvent.setup();
     render(<SettingsDialog />);
 
-    await user.click(await screen.findByRole('tab', { name: /Compaction/ }));
+    await user.click(await screen.findByRole('tab', { name: /^General$/ }));
     const compactMode = screen.getByRole('checkbox', { name: /^Compact mode/ });
     const compactSessions = screen.getByRole('checkbox', { name: /^Compact sessions/ });
 
@@ -335,14 +418,14 @@ describe('SettingsDialog feedback', () => {
     render(<SettingsDialog />);
     await user.click(await screen.findByRole('tab', { name: 'AI settings' }));
     expect(screen.getByRole('heading', { name: 'Agent workspaces' })).toBeVisible();
-    expect(screen.getByText(/Workspace preference for newly created agents/u)).toBeVisible();
+    expect(screen.getByText('New agents · Global')).toBeVisible();
     expect(screen.queryByRole('combobox', { name: 'Agent orchestration mode' })).not.toBeInTheDocument();
     expect(screen.queryByText(/Legacy subagents|Agent Teams V2/u)).not.toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Isolated worktree' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Shared checkout' })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Strict workspace mode' })).not.toBeChecked();
     expect(screen.getByText('Preferred: isolated worktree')).toBeVisible();
-    expect(screen.getByText(/agent can choose the other mode/u)).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'Strict workspace mode' })).toHaveAccessibleDescription(/agent can choose the other mode/u);
     await user.click(screen.getByText('How it works'));
     expect(screen.getByText(/Applies after saving to all newly created agents/u)).toBeVisible();
     expect(screen.getByText(/Strict mode also applies to resumed work/u)).toBeVisible();
@@ -362,7 +445,7 @@ describe('SettingsDialog feedback', () => {
     await user.click(screen.getByRole('radio', { name: 'Shared checkout' }));
     await user.click(screen.getByRole('checkbox', { name: 'Strict workspace mode' }));
     expect(screen.getByText('Required: shared checkout')).toBeVisible();
-    expect(screen.getByText(/agent must use your preferred mode/u)).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'Strict workspace mode' })).toHaveAccessibleDescription(/agent must use your preferred mode/u);
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ agentWorkspace: { preferredMode: 'shared', strict: true } })));
     expect(controlTeam).not.toHaveBeenCalled();
@@ -391,8 +474,8 @@ describe('SettingsDialog feedback', () => {
     render(<SettingsDialog />);
 
     await user.click(await screen.findByRole('tab', { name: 'AI settings' }));
-    expect(screen.getByText(/Fallbacks for the first Pi session opened in a project/)).toBeInTheDocument();
-    expect(screen.getByText(/Initial reasoning effort when a project starts without an active session/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'First session defaults' })).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Default thinking level' })).toBeVisible();
     expect(screen.queryByText('Sets the default reasoning effort for new sessions.')).not.toBeInTheDocument();
   });
 
@@ -403,10 +486,30 @@ describe('SettingsDialog feedback', () => {
 
     await user.click(await screen.findByRole('tab', { name: 'AI settings' }));
 
-    expect(screen.getByText('Detected automatically from the active provider.')).toBeInTheDocument();
-    expect(screen.getByText('Fate UI chooses at generation time')).toBeInTheDocument();
+    expect(screen.getByText(/requests go to another configured image provider/)).toBeInTheDocument();
+    expect(screen.getByText('Automatic provider')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Image generation provider' })).not.toBeInTheDocument();
     expect(await screen.findByText(/Models could not load here/iu)).toBeInTheDocument();
+  });
+
+  it('keeps an automatic success quiet and an automatic failure inspectable across settings tabs', async () => {
+    const bridge = installBridge(vi.fn(async (value) => value));
+    Object.assign(bridge, { getHooks: vi.fn(async () => []) });
+    const user = userEvent.setup();
+    const message = 'Fate UI is up to date. Installed version: 2.6.0';
+    const view = render(<SettingsDialog updateState={{ status: 'idle', revision: 1, message }} />);
+    await screen.findByRole('radio', { name: 'Reduced' });
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    const reason = 'Unable to check for updates.';
+    view.rerender(<SettingsDialog updateState={{ status: 'error', revision: 2, message: reason }} />);
+    await user.click(screen.getByRole('tab', { name: 'Hooks' }));
+    await screen.findByRole('button', { name: 'Add hook' });
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Update check failed/ }));
+    expect(await screen.findByText(reason)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'View GitHub Releases' })).toBeEnabled();
+    expect(bridge.openUpdateDownload).not.toHaveBeenCalled();
+    expect(bridge.checkForUpdates).not.toHaveBeenCalled();
   });
 
   it('checks for updates only on click and reports the installed version', async () => {
@@ -414,7 +517,7 @@ describe('SettingsDialog feedback', () => {
     const user = userEvent.setup();
     render(<SettingsDialog />);
 
-    await screen.findByRole('checkbox', { name: /Performance mode/ });
+    await screen.findByRole('radio', { name: 'Reduced' });
     expect(bridge.checkForUpdates).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Check for updates' }));
 
@@ -494,6 +597,7 @@ describe('SettingsDialog feedback', () => {
     expect(bridge.cancelUpdate).toHaveBeenCalledOnce();
     expect(receive).toHaveBeenCalledWith({ revision: 2, status: 'cancelled' });
     view.rerender(<SettingsDialog updateState={{ revision: 3, status: 'unavailable' }} />);
+    await user.click(screen.getByRole('button', { name: 'Updates unavailable' }));
     await user.click(screen.getByRole('button', { name: 'View GitHub Releases' }));
     expect(bridge.openUpdateDownload).toHaveBeenCalledOnce();
     expect(bridge.installUpdate).not.toHaveBeenCalled();
@@ -504,7 +608,7 @@ describe('SettingsDialog feedback', () => {
     const user = userEvent.setup();
     render(<SettingsDialog />);
 
-    await screen.findByRole('checkbox', { name: /Performance mode/ });
+    await screen.findByRole('radio', { name: 'Reduced' });
     expect(window.piDesktop.getDiagnostics).not.toHaveBeenCalled();
     expect(window.piDesktop.getLogs).not.toHaveBeenCalled();
 
@@ -520,11 +624,12 @@ describe('SettingsDialog feedback', () => {
     render(<SettingsDialog />);
 
     await user.click(await screen.findByRole('tab', { name: /Workspace/ }));
-    expect(screen.getByText('Full access is not sandboxed')).toBeVisible();
+    expect(screen.getByText(/Full access allows shell commands/)).toBeVisible();
     const permission = screen.getByRole('combobox', { name: 'Default permission for future sessions' });
     expect(permission).toHaveTextContent('Full access');
     await user.click(permission);
     await user.click(await screen.findByRole('option', { name: 'Read-only' }));
+    expect(screen.queryByText(/Full access allows shell commands/)).not.toBeInTheDocument();
     const modifierSending = screen.getByRole('checkbox', { name: /Ctrl\/⌘ Enter to send/ });
     await user.click(modifierSending);
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -540,7 +645,7 @@ describe('SettingsDialog feedback', () => {
     render(<SettingsDialog />);
 
     await user.click(await screen.findByRole('tab', { name: /Workspace/ }));
-    await user.click(screen.getByRole('checkbox', { name: /Advanced improve prompt/ }));
+    await user.click(screen.getByRole('checkbox', { name: 'Use project context to improve prompts' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     expect(setSettings).toHaveBeenCalledWith(expect.objectContaining({ advancedPromptImprovement: true }));
@@ -555,7 +660,8 @@ describe('SettingsDialog feedback', () => {
     render(<SettingsDialog />);
 
     await user.click(await screen.findByRole('tab', { name: /Voice/ }));
-    expect(await screen.findByText('GPU acceleration available')).toBeInTheDocument();
+    expect(await screen.findByText('GPU acceleration')).toBeInTheDocument();
+    expect(screen.getByText('Test Vulkan GPU')).toBeVisible();
     expect(screen.getByLabelText('Voice transcription models').querySelectorAll('.voice-model-row')).toHaveLength(3);
     await user.click(screen.getByRole('button', { name: 'Download English Live voice model' }));
     expect(window.piDesktop.downloadSpeechModel).toHaveBeenCalledWith('parakeet-unified');
@@ -569,14 +675,17 @@ describe('SettingsDialog feedback', () => {
     expect(setSettings).toHaveBeenCalledWith(expect.objectContaining({ speech: expect.objectContaining({ modelId: 'parakeet-unified' }) }));
   });
 
-  it('folds Reduced Motion into Performance mode and restores visuals after Holy sh*t is disabled', async () => {
+  it('previews three mutually exclusive effect levels and saves the per-skin override', async () => {
     const setSettings = vi.fn(async (value: AppSettings) => value);
     installBridge(setSettings);
     const user = userEvent.setup();
     render(<SettingsDialog />);
 
-    const performanceMode = await screen.findByRole('checkbox', { name: /Performance mode/ });
-    const holyShitMode = screen.getByRole('checkbox', { name: /Holy sh\*t/ });
+    const performanceMode = await screen.findByRole('radio', { name: 'Reduced' });
+    const minimalEffects = screen.getByRole('radio', { name: 'Minimal' });
+    const fullEffects = screen.getByRole('radio', { name: 'Full' });
+    expect(fullEffects).toBeChecked();
+    expect(screen.getByRole('radiogroup', { name: 'Visual effects' })).toBeVisible();
     expect(screen.queryByRole('checkbox', { name: /^Reduce motion/iu })).not.toBeInTheDocument();
 
     await user.click(performanceMode);
@@ -585,11 +694,14 @@ describe('SettingsDialog feedback', () => {
       expect(document.documentElement.dataset.reduceMotion).toBe('true');
     });
 
-    await user.click(holyShitMode);
+    await user.click(minimalEffects);
     await waitFor(() => expect(document.documentElement.dataset.holyShitMode).toBe('true'));
     await user.click(performanceMode);
     expect(document.documentElement.dataset.performanceMode).toBe('true');
-    await user.click(holyShitMode);
+    expect(minimalEffects).not.toBeChecked();
+    expect(performanceMode).toBeChecked();
+    expect(document.documentElement.dataset.holyShitMode).toBe('false');
+    await user.click(fullEffects);
     await waitFor(() => {
       expect(document.documentElement.dataset.holyShitMode).toBe('false');
       expect(document.documentElement.dataset.performanceMode).toBe('false');
@@ -603,12 +715,29 @@ describe('SettingsDialog feedback', () => {
     }));
   });
 
+  it('shows the effective legacy choice, accepts arrow keys and restores the original mode on Escape', async () => {
+    const save = vi.fn(async (value: AppSettings) => value);
+    installBridge(save, { ...settings, holyShitMode: true, performanceMode: true });
+    const user = userEvent.setup();
+    render(<SettingsDialog />);
+    const minimal = await screen.findByRole('radio', { name: 'Minimal' });
+    await waitFor(() => expect(minimal).toBeChecked());
+    expect(screen.getByRole('radio', { name: 'Reduced' })).not.toBeChecked();
+    minimal.focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('radio', { name: 'Reduced' })).toBeChecked();
+    await waitFor(() => expect(document.documentElement.dataset.holyShitMode).toBe('false'));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.documentElement.dataset.holyShitMode).toBe('true'));
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('shows a recoverable error toast and applies performance settings live', async () => {
     installBridge(vi.fn(async () => { throw new Error('Disk is read-only.'); }));
     const user = userEvent.setup();
     render(<SettingsDialog />);
 
-    const performanceMode = await screen.findByRole('checkbox', { name: /Performance mode/ });
+    const performanceMode = await screen.findByRole('radio', { name: 'Reduced' });
     await user.click(performanceMode);
     await waitFor(() => expect(document.documentElement.dataset.performanceMode).toBe('true'));
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
@@ -673,9 +802,9 @@ describe('SettingsDialog providers card (models.dev)', () => {
     await user.click(await screen.findByRole('button', { name: 'Show or hide CrofAI models' }));
 
     const modelsDialog = await screen.findByRole('dialog', { name: 'CrofAI models' });
-    expect(modelsDialog).toHaveTextContent('2 of 2 show in the model picker');
+    expect(modelsDialog).toHaveTextContent('2 of 2 enabled');
     await user.click(screen.getByRole('checkbox', { name: 'Show CrofAI: GLM-5 in the model picker' }));
-    expect(screen.getByRole('dialog', { name: 'CrofAI models' })).toHaveTextContent('1 of 2 show in the model picker');
+    expect(screen.getByRole('dialog', { name: 'CrofAI models' })).toHaveTextContent('1 of 2 enabled');
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(await screen.findByRole('button', { name: 'Show or hide CrofAI models' })).toHaveTextContent('1/2');
   });

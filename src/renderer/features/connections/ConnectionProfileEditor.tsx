@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, FolderClosed, KeyRound, LoaderCircle, Plus, Server, ShieldCheck, X } from 'lucide-react';
+import { Check, FolderClosed, KeyRound, LoaderCircle, Plus, Replace, Server, ShieldCheck, X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { saveSshProfileSchema } from '../../../shared/contracts/connectionEditor';
 import type { ConnectionProfile, DesktopConnectionApi } from '../../../shared/contracts/connections';
@@ -7,7 +7,9 @@ import { useSkinComponents } from '../../skins/SkinProvider';
 
 type ProfileEditorApi = Pick<DesktopConnectionApi, 'pickConnectionCredential' | 'saveSshConnectionProfile'>;
 type Pending = 'pick' | 'save' | 'refresh' | null;
-export function ConnectionProfileEditor({ api, onSaved, triggerClassName = 'settings-inline-action', replace }: { api: ProfileEditorApi; onSaved: () => Promise<void>; triggerClassName?: string; replace?: ConnectionProfile }) {
+export function ConnectionProfileEditor({ api, onSaved, triggerClassName = 'settings-inline-action', replace, displayName }: {
+  api: ProfileEditorApi; onSaved: () => Promise<void>; triggerClassName?: string; replace?: ConnectionProfile; displayName?: string;
+}) {
   const { ActionContent } = useSkinComponents();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null), firstField = useRef<HTMLInputElement>(null), pendingRef = useRef(false);
@@ -52,8 +54,10 @@ export function ConnectionProfileEditor({ api, onSaved, triggerClassName = 'sett
     else if (!pendingRef.current) { setOpen(true); setSelectionId(null); setTrust(false); setError(null); setTouched(new Set()); }
   }}>
     <Dialog.Trigger asChild>
-      <button ref={trigger} className={triggerClassName} type="button" disabled={busy} aria-label={replace ? `Replace ${replace.label}` : 'Add SSH host'}>
-        <Plus size={13} aria-hidden="true" /><ActionContent text={replace ? 'replace' : 'add ssh host'}>{replace ? 'Replace' : 'Add SSH host'}</ActionContent>
+      <button ref={trigger} className={replace ? 'icon-button' : triggerClassName} type="button" disabled={busy}
+        title={replace ? `Replace ${displayName ?? replace.label}` : undefined}
+        aria-label={replace ? `Replace ${displayName ?? replace.label}` : 'Add SSH host'}>
+        {replace ? <Replace size={15} aria-hidden="true" /> : <><Plus size={13} aria-hidden="true" /><ActionContent text="add ssh host">Add SSH host</ActionContent></>}
       </button>
     </Dialog.Trigger>
     <Dialog.Portal>

@@ -7,7 +7,7 @@ async function openInspectorFromHome(page: Page) {
   await expect(page.locator('[data-bridge-status="ready"]')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Start a new chat' })).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');
-  await page.getByRole('option', { name: 'Toggle inspector', exact: true }).click();
+  await page.getByRole('option', { name: 'Open inspector', exact: true }).click();
   return page.getByRole('complementary', { name: 'Project inspector' });
 }
 

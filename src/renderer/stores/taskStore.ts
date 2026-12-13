@@ -16,6 +16,7 @@ interface TaskStore {
   sessionId: string | null;
   list: TaskList | null;
   loading: boolean;
+  readFailed: boolean;
   selectionGeneration: number;
   selectSession: (projectPath: string | null, sessionId: string | null) => number;
   hydrate: (generation: number, list: TaskList | null) => boolean;
@@ -40,12 +41,13 @@ export const useTaskStore = create<TaskStore>((set) => ({
   sessionId: null,
   list: null,
   loading: false,
+  readFailed: false,
   selectionGeneration: 0,
   selectSession: (projectPath, sessionId) => {
     let generation = 0;
     set((state) => {
       generation = state.selectionGeneration + 1;
-      return { projectPath, sessionId, list: null, loading: Boolean(projectPath && sessionId), selectionGeneration: generation };
+      return { projectPath, sessionId, list: null, loading: Boolean(projectPath && sessionId), readFailed: false, selectionGeneration: generation };
     });
     return generation;
   },
@@ -56,9 +58,9 @@ export const useTaskStore = create<TaskStore>((set) => ({
       if (list && (list.projectPath !== state.projectPath || list.sessionId !== state.sessionId)) return state;
       applied = true;
       const parsed = list ? taskListSchema.parse(list) : null;
-      if (!parsed && state.list) return { loading: false };
-      if (parsed && state.list && state.list.revision > parsed.revision) return { loading: false };
-      return { list: parsed, loading: false };
+      if (!parsed && state.list) return { loading: false, readFailed: false };
+      if (parsed && state.list && state.list.revision > parsed.revision) return { loading: false, readFailed: false };
+      return { list: parsed, loading: false, readFailed: false };
     });
     return applied;
   },
@@ -66,7 +68,7 @@ export const useTaskStore = create<TaskStore>((set) => ({
     if (list && (list.projectPath !== state.projectPath || list.sessionId !== state.sessionId)) return state;
     const parsed = list ? taskListSchema.parse(list) : null;
     if (parsed && state.list && parsed.revision < state.list.revision) return state;
-    return { list: parsed, loading: false };
+    return { list: parsed, loading: false, readFailed: false };
   }),
   applyEvents: (events) => set((state) => {
     let list = state.list;
@@ -77,6 +79,6 @@ export const useTaskStore = create<TaskStore>((set) => ({
       if (!incoming) { list = null; continue; }
       if (!list || incoming.revision >= list.revision) list = incoming;
     }
-    return list === state.list ? state : { list };
+    return list === state.list ? state : { list, loading: false, readFailed: false };
   }),
 }));

@@ -9,14 +9,15 @@ import {
   CheckCircle2,
   CircleAlert,
   Cpu,
+  Circle,
   Gauge,
   GitBranch,
-  Folder,
   LockKeyhole,
   Plus,
   Palette,
-  Rows3,
+  RefreshCw,
   Save,
+  Check,
   ShieldCheck,
   Server,
   SlidersHorizontal,
@@ -29,9 +30,11 @@ import {
   Coins,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type InputHTMLAttributes, type ReactElement } from 'react';
+import type { EditorId, EditorState } from './EditorSaveAction';
 import type { AppSettings, Diagnostics, LogEntry, ModelInfo, SpeechDownloadProgress, SpeechHotkeyStatus, SpeechModelId, SpeechStatus, SpeechTier, UpdateCheckResult, UpdateState, VoiceHotkeyMode } from '../../../shared/contracts/ipc';
-import { defaultSpeechSettings } from '../../../shared/contracts/ipc';
+import { defaultSpeechSettings, thinkingLevelSchema } from '../../../shared/contracts/ipc';
+import { thinkingLabel } from '../../lib/thinkingLabel';
 import { defaultAgentWorkspacePolicy } from '../../../shared/contracts/multiAgent';
 import { defaultMemoryLearning, type LearningStorage } from '../../../shared/contracts/learning';
 import { useLearningStore } from '../learning/learningStore';
@@ -42,14 +45,17 @@ import { SkinPackSettings, type RemovedSkin } from './SkinPackSettings';
 import { McpSettings } from './McpSettings';
 import { HookSettings } from './HookSettings';
 import { LspSettings } from './LspSettings';
+import './settings-editors.css';
 import { UsageSettings } from './UsageSettings';
 import { HostSettings } from '../connections/HostSettings';
 import { useExecutionHost } from '../../platform/executionHost';
-import type { ThemeDefinition } from '../../../shared/themes';
+import { DEFAULT_THEME_ID, type ThemeDefinition } from '../../../shared/themes';
 import { applyVisualSettings } from '../../appearance';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { BackgroundSettings } from '../../background/BackgroundSettings';
-import { AppTooltip } from '../../components/AppTooltip';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { AppTooltip, restoreTriggerFocus } from '../../components/AppTooltip';
+import { IconButton } from '../../components/IconButton';
 import { ProviderLogo } from '../../components/ProviderLogo';
 import { SelectControl, type SelectOption } from '../../components/SelectControl';
 import { ipcErrorMessage } from '../../lib/ipcError';
@@ -63,11 +69,12 @@ import { ProviderConnectDialog } from '../../components/ProviderConnectDialog';
 import { ProviderModelsDialog } from './ProviderModelsDialog';
 import { enabledModelIdentity, modelIdentity, visibleModels } from '../../../shared/modelVisibility';
 import { formatReleaseDisplayVersion } from '../../../shared/releaseMetadata';
-import { presentUpdateState, updateActions } from './updatePresentation';
+import { updateActions } from './updatePresentation';
+import { UpdateNotice } from './UpdateNotice';
 
 const fallback: AppSettings = {
   appearance: 'dark', defaultModel: null, disabledModels: [], thinkingLevel: 'medium', defaultSessionPermission: 'full-access', agentTeamMode: 'v2', agentWorkspace: defaultAgentWorkspacePolicy, confirmRiskyCommands: true, piCodemode: false, dailyBudgetUsd: null,
-  terminalShell: null, reduceMotion: false, performanceMode: false, holyShitMode: false, musicPlayerEnabled: false, sendMessageWithModifier: false, compactMode: false, compactSessions: false, advancedPromptImprovement: false, crashTelemetryEnabled: false, betaUpdates: false, webSearchEnabled: true, skinId: 'default', themeId: 'midnight',
+  terminalShell: null, reduceMotion: false, performanceMode: false, holyShitMode: false, musicPlayerEnabled: false, sendMessageWithModifier: false, compactMode: false, compactSessions: false, advancedPromptImprovement: false, crashTelemetryEnabled: false, betaUpdates: false, webSearchEnabled: true, skinId: 'default', themeId: DEFAULT_THEME_ID,
   interfaceFont: 'noto-sans', codeFont: 'jetbrains-mono',
   speech: defaultSpeechSettings,
   memoryLearning: defaultMemoryLearning,
@@ -75,12 +82,24 @@ const fallback: AppSettings = {
   autonomousGitHubWatches: true,
 };
 
-type SettingsToast = { kind: 'success' | 'error'; title: string; message: string };
+type SettingsToast = { kind: 'success' | 'error'; title: string; message?: string };
 
+function PreferenceToggle({ label, hint, ...input }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint: string }) {
+  return <AppTooltip content={hint}>
+    <label className="settings-toggle">
+      <div><strong>{label}</strong></div>
+      <input {...input} type="checkbox" aria-description={hint} />
+      <span aria-hidden="true" />
+    </label>
+  </AppTooltip>;
+}
+
+const integrationEditors = [
+  { id: 'mcp', Editor: McpSettings }, { id: 'hooks', Editor: HookSettings }, { id: 'code', Editor: LspSettings },
+] as const;
 const sections = [
   { id: 'general', label: 'General', icon: SlidersHorizontal },
   { id: 'skins', label: 'Skins', icon: Palette },
-  { id: 'compaction', label: 'Compaction', icon: Rows3 },
   { id: 'ai', label: 'AI settings', icon: Cpu },
   { id: 'mcp', label: 'MCP', icon: GitBranch },
   { id: 'hooks', label: 'Hooks', icon: Webhook },
@@ -174,23 +193,34 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   const managedById = useMemo(() => new Map(managedProviders.map((provider) => [provider.id, provider])), [managedProviders]);
   // Managed providers keep their models.dev display name instead of the
   // prettified provider id ("CrofAI", not "Crof").
-  const providerGroups = useMemo(
-    () => groupModelsByProvider(models).map((group) => {
-      const managed = managedById.get(group.provider);
-      return managed ? { ...group, title: managed.name } : group;
-    }),
-    [models, managedById],
-  );
   const [addProviderOpen, setAddProviderOpen] = useState(false);
   const [modelsProviderId, setModelsProviderId] = useState<string | null>(null);
   const [catalogRetry, setCatalogRetry] = useState(0);
   const [catalogModels, setCatalogModels] = useState<ModelInfo[]>([]);
   const [catalogState, setCatalogState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const pickerModels = models.length ? models : catalogModels;
+  const providerGroups = useMemo(
+    () => groupModelsByProvider(pickerModels).map((group) => {
+      const managed = managedById.get(group.provider);
+      return managed ? { ...group, title: managed.name } : group;
+    }),
+    [pickerModels, managedById],
+  );
   const executionHost = useExecutionHost();
   const sectionRequest = useUiStore((state) => state.settingsSectionRequest);
   const [selectedSection, setActiveSection] = useState<SettingsSection>(() => useUiStore.getState().settingsSectionRequest ?? 'general');
   // Hosts exists only where the desktop can select an execution host.
   const activeSection = selectedSection === 'hosts' && !executionHost ? 'general' : selectedSection;
+  const [editorFooter, setEditorFooter] = useState<HTMLDivElement | null>(null);
+  const [editorStates, setEditorStates] = useState<Partial<Record<SettingsSection, EditorState>>>({});
+  const closeAfterSave = useRef<'close' | 'learning' | null>(null);
+  const [discardTarget, setDiscardTarget] = useState<'close' | 'learning' | null>(null);
+  const updateEditor = useCallback((id: EditorId, state: EditorState) => {
+    setEditorStates((current) => current[id] === state ? current : { ...current, [id]: state });
+  }, []);
+  const pendingEditors = sections.filter(({ id }) => editorStates[id]);
+  const editingList = integrationEditors.some(({ id }) => activeSection === id);
+  const preferencesLabel = pendingEditors.length ? 'Save preferences' : 'Save changes';
   useEffect(() => {
     if (!sectionRequest) return;
     setActiveSection(sectionRequest);
@@ -201,6 +231,10 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   const [skinCatalog, setSkinCatalog] = useState<SkinCatalog>(() => ({ skins: [...getSkinDefinitions()], storagePath: '', diagnostics: [] }));
   useEffect(() => setThemeCatalog(initialThemeCatalog), [initialThemeCatalog]);
   const [settings, setSettings] = useState<AppSettings>(fallback);
+  const [budgetText, setBudgetText] = useState<string | null>(null);
+  const budgetInput = useRef<HTMLInputElement>(null);
+  const budget = budgetText?.trim();
+  const budgetInvalid = Boolean(budget && (!/^(?:\d+\.?\d*|\.\d+)$/u.test(budget) || !Number.isFinite(Number(budget))));
   const [persistedSettings, setPersistedSettings] = useState<AppSettings>(fallback);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [discoveredSkins, setDiscoveredSkins] = useState<SkinDefinition[]>([]);
@@ -210,10 +244,12 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   const skinChoices = [...skinCatalog.skins, ...(savedLegacySkin ? [savedLegacySkin] : []), ...optionalSkins];
   const previewSkin = optionalSkins.find((skin) => skin.id === settings.skinId);
   const appearance = useMemo(() => resolveSkinAppearance(settings, previewSkin ? [previewSkin, ...skinCatalog.skins] : skinCatalog.skins), [settings, skinCatalog, previewSkin]);
+  const effects = appearance.holyShitMode ? 'minimal' : appearance.performanceMode || appearance.reduceMotion ? 'reduced' : 'full';
   const fontStatus = useSyncExternalStore(subscribeFontStatus, getFontStatus, getFontStatus);
   const interfaceFontOptions = useMemo(() => getFontOptions(skinCatalog.skins, 'interface'), [skinCatalog]);
   const codeFontOptions = useMemo(() => getFontOptions(skinCatalog.skins, 'code'), [skinCatalog]);
   const workspacePolicy = settings.agentWorkspace ?? fallback.agentWorkspace;
+  const strictHint = workspacePolicy.strict ? 'The agent must use your preferred mode.' : 'The agent can choose the other mode when needed.';
   const memoryLearning = settings.memoryLearning ?? defaultMemoryLearning;
   const [learningStorage, setLearningStorage] = useState<LearningStorage | null>(null);
   const learningProjectPath = useRuntimeStore((state) => state.runtime.project?.path);
@@ -252,16 +288,15 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   const canCheckForUpdates = updaterAvailable && typeof desktop?.checkForUpdates === 'function';
   const updateStatus = updateState?.status;
   const backgroundChecking = updateStatus === 'checking';
+  const checkBusy = checkingForUpdates || backgroundChecking;
   const downloadingUpdate = updateStatus === 'downloading';
   const updateAction = updateState?.action && updateActions[updateState.action];
   const installLabel = updateStatus === 'ready' ? updateAction?.label : updateStatus === 'handed-off' ? updateAction?.reopenLabel : null;
   const canCancelUpdate = updaterAvailable && Boolean(receiveUpdateState) && typeof desktop?.cancelUpdate === 'function' && (backgroundChecking || downloadingUpdate || updateStatus === 'ready');
   const canInstallUpdate = updaterAvailable && Boolean(installLabel && receiveUpdateState) && typeof desktop?.installUpdate === 'function';
   const showCheckButton = !downloadingUpdate && updateStatus !== 'ready' && updateStatus !== 'installing' && updateStatus !== 'handed-off';
-  const updatePresentation = presentUpdateState(updateState);
   const updateProgress = downloadingUpdate && updateState?.progress !== undefined ? Math.round(updateState.progress * 100) : null;
-  const showManualRelease = updaterAvailable && typeof desktop?.openUpdateDownload === 'function'
-    && (updateStatus === 'error' || updateStatus === 'unavailable' || (updateResult?.status === 'available' && (!updateStatus || updateStatus === 'idle')));
+  const canOpenRelease = updaterAvailable && typeof desktop?.openUpdateDownload === 'function';
   const [speechStatus, setSpeechStatus] = useState<SpeechStatus | null>(null);
   const [speechBusy, setSpeechBusy] = useState<SpeechModelId | null>(null);
   const [speechProgress, setSpeechProgress] = useState<SpeechDownloadProgress | null>(null);
@@ -272,6 +307,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   const [inputDevices, setInputDevices] = useState<MicrophoneDevice[]>([]);
   const [inputDevicesError, setInputDevicesError] = useState<string | null>(null);
   const [inputDevicesLoading, setInputDevicesLoading] = useState(false);
+  const allowMicrophone = useRef<(() => void) | null>(null);
   const settingsScroll = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const systemLoadStarted = useRef(false);
@@ -304,6 +340,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
         const defaultModel = enabledModelIdentity(nextSettings.disabledModels, nextSettings.defaultModel);
         const loaded = defaultModel === nextSettings.defaultModel ? nextSettings : { ...nextSettings, defaultModel };
         setSettings(loaded);
+        setBudgetText(null);
         setPersistedSettings(nextSettings);
         setSelectedProvider(defaultModel?.split('/')[0] ?? '');
         setSettingsLoaded(true);
@@ -405,32 +442,42 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
       return undefined;
     }
     let active = true;
+    let requestId = 0;
+    let requesting = false;
     const refresh = (requestAccess: boolean) => {
-      if (requestAccess) setInputDevicesLoading(true);
+      if (requesting) return;
+      const current = ++requestId;
+      requesting = requestAccess;
+      setInputDevicesLoading(requestAccess);
       setInputDevicesError(null);
       const operation = requestAccess
         ? requestMicrophoneDevices(mediaDevices)
         : enumerateMicrophones(mediaDevices);
       void operation.then((devices) => {
-        if (!active) return;
+        if (!active || current !== requestId) return;
         setInputDevices(devices);
       }).catch((error: unknown) => {
-        if (!active) return;
+        if (!active || current !== requestId) return;
         setInputDevices([]);
         setInputDevicesError(microphoneAccessError(error));
       }).finally(() => {
-        if (active && requestAccess) setInputDevicesLoading(false);
+        if (active && current === requestId) {
+          requesting = false;
+          setInputDevicesLoading(false);
+        }
       });
     };
+    // Enumerating is passive. Only a user gesture may open a temporary stream.
+    allowMicrophone.current = () => refresh(true);
     const handleDeviceChange = () => refresh(false);
-    const handleFocus = () => refresh(true);
-    refresh(true);
+    refresh(false);
     mediaDevices.addEventListener?.('devicechange', handleDeviceChange);
-    window.addEventListener('focus', handleFocus);
+    window.addEventListener('focus', handleDeviceChange);
     return () => {
       active = false;
+      allowMicrophone.current = null;
       mediaDevices.removeEventListener?.('devicechange', handleDeviceChange);
-      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('focus', handleDeviceChange);
     };
   }, [activeSection, open, voiceSupported]);
 
@@ -466,12 +513,17 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
 
   const save = async () => {
     if (!desktopSettingsAvailable || !settingsLoaded || saving) return;
+    if (budgetInvalid) {
+      chooseSection('ai');
+      requestAnimationFrame(() => budgetInput.current?.focus());
+      return;
+    }
     setSaving(true);
     setStatus('Saving changes…');
     setToast(null);
     try {
       const desktop = getDesktopApi();
-      const saved = await desktop.setSettings(settings);
+      const saved = await desktop.setSettings(budgetText === null ? settings : { ...settings, dailyBudgetUsd: budget ? Number(budget) : null });
       if (previewSkin && saved.skinId === previewSkin.id) {
         const committed = await desktop.getSkins().catch(() => null);
         if (committed) {
@@ -480,6 +532,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
         }
       }
       setSettings(saved);
+      setBudgetText(null);
       setPersistedSettings(saved);
       applyVisualSettings(saved, themeCatalog);
       setMusicPlayerEnabled(saved.musicPlayerEnabled);
@@ -491,7 +544,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
       setDisabledModels(saved.disabledModels ?? []);
       setSpeech(saved.speech);
       setStatus(null);
-      setToast({ kind: 'success', title: 'Settings saved', message: 'Your preferences are active.' });
+      setToast({ kind: 'success', title: 'Settings saved' });
     } catch (error) {
       setStatus(null);
       setToast({
@@ -555,50 +608,81 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
     }
   };
 
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen && settingsLoaded) {
+  const closeSettings = (target: 'close' | 'learning', discard = false) => {
+    if (pendingEditors.some(({ id }) => editorStates[id] === 'saving')) {
+      closeAfterSave.current = target;
+      return;
+    }
+    if (pendingEditors.length && !discard) {
+      setDiscardTarget(target);
+      return;
+    }
+    if (settingsLoaded) {
       applyVisualSettings(persistedSettings, themeCatalog);
       setCompactMode(resolveSkinAppearance(persistedSettings, skinCatalog.skins).compactMode);
       setCompactSessions(resolveSkinAppearance(persistedSettings, skinCatalog.skins).compactSessions);
     }
-    setOpen(nextOpen);
+    setEditorStates({});
+    closeAfterSave.current = null;
+    setDiscardTarget(null);
+    setOpen(false);
+    if (target === 'learning') useLearningStore.getState().show();
   };
 
+  // A fast Escape can arrive after the write but before its acknowledgement.
+  // Never dismiss failed or still-dirty lists, or a tab the user just entered.
   useEffect(() => {
-    if (!open || activeSection !== 'ai' || models.length > 0) return;
+    const target = closeAfterSave.current;
+    if (!target || pendingEditors.some(({ id }) => editorStates[id] === 'saving')) return;
+    closeAfterSave.current = null;
+    if (open && !pendingEditors.length) closeSettings(target);
+  }, [editorStates, open]);
+
+  useEffect(() => {
+    if (!open || activeSection !== 'ai' || models.length > 0 || addProviderOpen) return;
     const desktop = getDesktopApiOptional();
     const connection = getDesktopConnectionState();
     if (!desktop?.getHomeChatOptions || connection?.kind !== 'local') {
+      setCatalogModels([]);
       setCatalogState('error');
       return;
     }
     let active = true;
     setCatalogState('loading');
     setCatalogModels([]);
-    void desktop.getHomeChatOptions({ generation: connection.generation })
+    void desktop.getHomeChatOptions({ generation: connection.generation, includeHidden: true })
       .then((options) => {
         if (!active) return;
-        setCatalogModels(options.models.map((model): ModelInfo => ({ provider: model.provider, id: model.id, name: model.name, reasoning: model.reasoning, contextWindow: 0 })));
+        setCatalogModels(options.models.map((model): ModelInfo => ({
+          provider: model.provider, id: model.id, name: model.name, reasoning: model.reasoning,
+          thinkingLevels: model.thinkingLevels, contextWindow: model.contextWindow ?? 0,
+        })));
         setCatalogState('ready');
-        if (options.models[0]) setSelectedProvider((current) => current || options.models[0]!.provider);
       })
       .catch(() => { if (active) { setCatalogModels([]); setCatalogState('error'); } });
     return () => { active = false; };
-  }, [open, activeSection, models.length, catalogRetry]);
+  }, [open, activeSection, models.length, catalogRetry, addProviderOpen]);
 
   const chooseSection = (section: SettingsSection) => {
+    closeAfterSave.current = null;
     setActiveSection(section);
     if (settingsScroll.current) settingsScroll.current.scrollTop = 0;
   };
+  const availableSections = sections.filter(({ id }) => id !== 'hosts' || executionHost !== null);
 
   const disabledModels = settings.disabledModels ?? [];
-  const pickerModels = models.length ? models : catalogModels;
   const pickerGroups = groupModelsByProvider(visibleModels(pickerModels, disabledModels)).map((group) => {
     const managed = managedById.get(group.provider);
     return managed ? { ...group, title: managed.name } : group;
   });
   const selectedGroup = pickerGroups.find((group) => group.provider === selectedProvider);
   const selectedModel = visibleModels(pickerModels, disabledModels).find((model) => modelIdentity(model.provider, model.id) === settings.defaultModel);
+  // Match the SDK's effective level without overwriting a preference when
+  // browsing models with a narrower range (or no reasoning at all).
+  const allLevels = thinkingLevelSchema.options;
+  const levels = selectedModel?.thinkingLevels ?? (selectedModel?.reasoning === false ? ['off'] as const : allLevels);
+  const effectiveLevel = levels.find((level) => allLevels.indexOf(level) >= allLevels.indexOf(settings.thinkingLevel))
+    ?? levels.at(-1) ?? 'off';
   const modelsProvider = modelsProviderId
     ? providerGroups.find((group) => group.provider === modelsProviderId)
       ?? (managedById.get(modelsProviderId) ? { provider: modelsProviderId, title: managedById.get(modelsProviderId)!.name, models: [] as ModelInfo[] } : null)
@@ -619,7 +703,10 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   };
   const removeManagedProvider = (providerId: string) => {
     void getDesktopApi().removeModelsDevProvider(providerId)
-      .then((result) => setToast({ kind: 'success', title: `${result.providerName} removed`, message: 'The provider and its models were removed from Fate UI provider storage.' }))
+      .then((result) => {
+        setCatalogRetry((value) => value + 1);
+        setToast({ kind: 'success', title: `${result.providerName} removed`, message: 'Provider and models removed.' });
+      })
       .catch((error: unknown) => setToast({ kind: 'error', title: 'Provider not removed', message: ipcErrorMessage(error, 'The provider could not be removed. Try again.') }));
   };
 
@@ -666,25 +753,20 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   };
 
   const speechTierLabels: Record<SpeechTier, string> = {
-    mini: 'Fastest — instant results',
-    balanced: 'Balanced — speed and accuracy',
+    mini: 'Fastest',
+    balanced: 'Balanced',
     max: 'Highest accuracy',
   };
   const speechBackendLabel = !speechStatus
     ? (speechStatusError ? 'Hardware status unavailable' : 'Checking local hardware…')
-    : speechStatus.accelerated ? 'GPU acceleration available' : 'No hardware acceleration reported';
+    : speechStatus.accelerated ? 'GPU acceleration' : 'Local transcription';
   const hotkeyIssue = hotkeyStatus?.reason ?? (hotkeyStatus && !hotkeyStatus.pushToTalkAvailable && settings.speech.voiceHotkeyMode === 'push-to-talk'
     ? 'Push-to-talk is unavailable on this platform.' : null);
   const selectedInputUnavailable = Boolean(
     settings.speech.inputDeviceId
     && !inputDevices.some((device) => device.deviceId === settings.speech.inputDeviceId),
   );
-  const inputDeviceDetail = inputDevicesError
-    ?? (inputDevicesLoading
-      ? 'Requesting microphone permission…'
-      : inputDevices.length > 0
-        ? `${inputDevices.length} ${inputDevices.length === 1 ? 'microphone' : 'microphones'} available.`
-        : 'No named microphone inputs were detected.');
+  const unnamedMicrophones = inputDevices.length === 0 || inputDevices.some(({ label }) => !label);
   const inputDeviceOptions = [
     { value: '', label: 'System default' },
     ...(selectedInputUnavailable && settings.speech.inputDeviceId
@@ -719,10 +801,21 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   };
 
   return (
-    <Dialog.Root open={open} onOpenChange={handleOpenChange}>
+    <Dialog.Root open={open} onOpenChange={(next) => next ? setOpen(true) : closeSettings('close')}>
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-overlay" />
         <Dialog.Content className="settings-dialog" aria-describedby={undefined}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+            // After a choice Radix can leave focus on the departing option
+            // or on this surface for a frame before restoring the trigger.
+            const departing = event.target instanceof Element && event.target.closest('.custom-select-content[data-state="closed"]');
+            if (!departing && (event.defaultPrevented || event.target !== event.currentTarget)) return;
+            if (document.querySelector('[role="listbox"][data-state="open"], [role="alertdialog"]')) return;
+            event.preventDefault();
+            event.stopPropagation();
+            closeSettings('close');
+          }}
           onOpenAutoFocus={() => { returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
           onCloseAutoFocus={(event) => {
             // Settings can be opened outside a Radix Trigger (sidebar/hotkey).
@@ -730,7 +823,10 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
             event.preventDefault();
             const target = returnFocus.current;
             returnFocus.current = null;
-            if (target?.isConnected) target.focus({ preventScroll: true });
+            // A global Open project or New chat can replace the original
+            // composer while Settings is open. Return to the visible editor.
+            restoreTriggerFocus(target?.isConnected && target !== document.body && !target.matches(':disabled')
+              ? target : document.querySelector<HTMLElement>('#pi-composer:enabled, #web-prompt:enabled'));
           }}>
           <header className="settings-header">
             <Dialog.Title>Settings</Dialog.Title>
@@ -739,11 +835,26 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
 
           {desktopSettingsAvailable ? <>
           <div className="settings-layout">
-            <nav className="settings-nav" aria-label="Settings categories" role="tablist" aria-orientation="vertical">
-              {sections.filter(({ id }) => id !== 'hosts' || executionHost !== null).map(({ id, label, icon: Icon }) => (
-                <button key={id} type="button" role="tab" id={`settings-tab-${id}`} aria-selected={activeSection === id} aria-controls={`settings-panel-${id}`} onClick={() => chooseSection(id)}>
+            <nav className="settings-nav" aria-label="Settings categories" role="tablist" aria-orientation="vertical"
+              onKeyDown={(event) => {
+                if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                const index = availableSections.findIndex(({ id }) => id === activeSection);
+                const count = availableSections.length;
+                const target = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1
+                  : event.key === 'ArrowDown' ? (index + 1) % count : event.key === 'ArrowUp' ? (index + count - 1) % count : -1;
+                const next = availableSections[target];
+                if (!next) return;
+                event.preventDefault();
+                chooseSection(next.id);
+                event.currentTarget.querySelector<HTMLButtonElement>(`#settings-tab-${next.id}`)?.focus();
+              }}>
+              {availableSections.map(({ id, label, icon: Icon }) => (
+                <button key={id} type="button" role="tab" id={`settings-tab-${id}`} aria-label={label} title={label}
+                  data-unsaved={editorStates[id] ? true : undefined} aria-description={editorStates[id] ? 'Unsaved changes' : undefined}
+                  tabIndex={activeSection === id ? 0 : -1} aria-selected={activeSection === id} aria-controls={`settings-panel-${id}`} onClick={() => chooseSection(id)}>
                   <Symbol text={activeSection === id ? '>' : ' '}><Icon size={14} aria-hidden="true" /></Symbol>
                   <span><strong>{label}</strong></span>
+                  {activeSection === id && <Check className="settings-current" size={16} aria-hidden="true" />}
                 </button>
               ))}
             </nav>
@@ -751,14 +862,34 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
             <div ref={settingsScroll} className="settings-scroll">
               {activeSection === 'general' && (
                 <div className="settings-panel" role="tabpanel" id="settings-panel-general" aria-labelledby="settings-tab-general">
-                  <div className="settings-title"><div><h3>Performance</h3></div></div>
+                  <div className="settings-title"><div><h3 id="effects-title">Visual effects</h3></div></div>
+                  <div className="settings-effects" role="radiogroup" aria-labelledby="effects-title">
+                    {([
+                      { value: 'full', label: 'Full', hint: 'Use all skin effects' },
+                      { value: 'reduced', label: 'Reduced', hint: 'Reduce motion, blur and shadows' },
+                      { value: 'minimal', label: 'Minimal', hint: 'Remove effects and smooth scrolling' },
+                    ] as const).map(({ value, label, hint }) => (
+                      <AppTooltip key={value} content={hint}>
+                        <label>
+                          <input type="radio" name="visual-effects" aria-description={hint} value={value}
+                            checked={effects === value} onChange={() => setSettings(overrideSkinAppearance(settings, {
+                              performanceMode: value === 'reduced', reduceMotion: value === 'reduced', holyShitMode: value === 'minimal',
+                            }))} />
+                          {effects === value ? <CheckCircle2 size={16} aria-hidden="true" /> : <Circle size={16} aria-hidden="true" />}{label}
+                        </label>
+                      </AppTooltip>
+                    ))}
+                  </div>
+                  <div className="settings-title settings-title--spaced"><div><h3>Density</h3></div></div>
                   <div className="settings-group">
-                    <label className="settings-toggle"><div><strong>Performance mode</strong><small>Turns off motion, gradients, blur, and deep shadows.</small></div><input type="checkbox" checked={appearance.performanceMode || appearance.reduceMotion} onChange={(event) => setSettings(overrideSkinAppearance(settings, { performanceMode: event.target.checked, reduceMotion: event.target.checked }))} /><span aria-hidden="true" /></label>
-                    <label className="settings-toggle"><div><strong>Holy sh*t</strong><small>For very weak hardware: no gradients, shadows, blur, animation, or smooth scrolling.</small></div><input type="checkbox" checked={appearance.holyShitMode} onChange={(event) => setSettings(overrideSkinAppearance(settings, { holyShitMode: event.target.checked }))} /><span aria-hidden="true" /></label>
+                    <PreferenceToggle label="Compact mode" hint="Reduce spacing throughout this skin and set Compact sessions to match."
+                      checked={appearance.compactMode} onChange={(event) => setSettings(overrideSkinAppearance(settings, { compactMode: event.target.checked, compactSessions: event.target.checked }))} />
+                    <PreferenceToggle label="Compact sessions" hint="Use one line per session and group actions in a menu."
+                      checked={appearance.compactSessions} onChange={(event) => setSettings(overrideSkinAppearance(settings, { compactSessions: event.target.checked }))} />
                   </div>
                   <div className="settings-title settings-title--spaced"><div><h3>Ambient audio</h3></div></div>
                   <div className="settings-group">
-                    <label className="settings-toggle"><div><strong>Music player</strong><small>Lower-right dock. Plays HTTPS links and playlists through bundled yt-dlp.</small></div><input type="checkbox" checked={settings.musicPlayerEnabled} onChange={(event) => setSettings({ ...settings, musicPlayerEnabled: event.target.checked })} /><span aria-hidden="true" /></label>
+                    <label className="settings-toggle"><div><strong>Music player</strong></div><input type="checkbox" checked={settings.musicPlayerEnabled} onChange={(event) => setSettings({ ...settings, musicPlayerEnabled: event.target.checked })} /><span aria-hidden="true" /></label>
                   </div>
                 </div>
               )}
@@ -769,49 +900,30 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                   <div className="settings-group">
                     <div className="settings-theme-row"><div><strong>Skin</strong></div><SelectControl compact={appearance.compactMode} label="Interface skin" value={settings.skinId} className="settings-theme-select" options={skinChoices.map((skin) => ({ value: skin.id, label: skin.name, detail: skin.origin === 'pack' ? `Installed pack · ${builtInSkinName(skin.base)} · ${skin.version}` : skin.origin === 'official' ? `Official preset · ${skin.description}` : skin.description }))} onValueChange={(skinId) => setSettings({ ...settings, skinId: skinId as SkinId })} /></div>
                   </div>
-                  <SkinPackSettings catalog={skinCatalog} selectedId={settings.skinId} disabled={!settingsLoaded || saving} onSelect={(skinId) => setSettings((current) => ({ ...current, skinId }))} onCatalog={updateSkinCatalog} />
+                  <SkinPackSettings catalog={skinCatalog} selectedId={settings.skinId} disabled={!settingsLoaded || saving} onSelect={(skinId) => setSettings((current) => ({ ...current, skinId }))} onCatalog={updateSkinCatalog}
+                    onNotice={(title, message) => setToast({ kind: 'success', title, ...(message ? { message } : {}) })} />
                   <div className="settings-title settings-title--spaced"><div><h3>Color theme</h3></div></div>
                   <div className="settings-group">
-                    <div className="settings-theme-row"><div><strong>Palette</strong><small>Project Pi themes load after you trust the project.</small></div><SelectControl compact={appearance.compactMode} label="Interface theme" value={settings.themeId} className="settings-theme-select" options={themeCatalog.map((theme) => ({ value: theme.id, label: theme.name, detail: theme.tone === 'light' ? 'Light' : 'Dark' }))} onValueChange={(themeId) => setSettings({ ...settings, themeId })} /></div>
+                    <div className="settings-theme-row"><div><strong>Palette</strong></div><SelectControl compact={appearance.compactMode} label="Interface theme" value={settings.themeId} className="settings-theme-select" options={themeCatalog.map((theme) => ({ value: theme.id, label: theme.name, detail: theme.tone === 'light' ? 'Light' : 'Dark' }))} onValueChange={(themeId) => setSettings({ ...settings, themeId })} /></div>
                   </div>
                   <BackgroundSettings compact={appearance.compactMode} />
-                  <div className="settings-title settings-title--spaced"><div><h3>Typography</h3></div></div>
+                  <div className="settings-title settings-title--spaced"><div><h3>Skin typography</h3></div></div>
                   <button type="button" className="settings-inline-action" onClick={() => setSettings(resetSkinAppearance(settings))}>Use skin defaults</button>
-                  <p className="skin-pack-help">The selected skin supplies appearance defaults. Font and density changes override them for this skin only.</p>
                   {fontStatus.pending.length > 0 && <p className="skin-pack-help">Loading bundled skin font...</p>}
                   {Object.values(fontStatus.errors).map((error) => <p className="settings-error" role="alert" key={error}>{error}</p>)}
                   <div className="settings-group settings-font-group">
-                    <div className="settings-theme-row"><div><strong>Interface font</strong><small>Applies across navigation, settings, and conversation text.</small></div><SelectControl compact={appearance.compactMode} label="Interface font" value={fontStatus.fallback.interface ?? appearance.interfaceFont} className="settings-font-select" options={interfaceFontOptions} onValueChange={(interfaceFont) => setSettings(overrideSkinAppearance(settings, { interfaceFont }))} /></div>
-                    <div className="settings-theme-row"><div><strong>Code & terminal</strong><small>Used for code, tool output, diffs, and the integrated terminal.</small></div><SelectControl compact={appearance.compactMode} label="Code and terminal font" value={fontStatus.fallback.code ?? appearance.codeFont} className="settings-font-select" options={codeFontOptions} onValueChange={(codeFont) => setSettings(overrideSkinAppearance(settings, { codeFont }))} /></div>
+                    <div className="settings-theme-row"><div><strong>Interface font</strong></div><SelectControl compact={appearance.compactMode} label="Interface font" value={fontStatus.fallback.interface ?? appearance.interfaceFont} className="settings-font-select" options={interfaceFontOptions} onValueChange={(interfaceFont) => setSettings(overrideSkinAppearance(settings, { interfaceFont }))} /></div>
+                    <div className="settings-theme-row"><div><strong>Code & terminal</strong></div><SelectControl compact={appearance.compactMode} label="Code and terminal font" value={fontStatus.fallback.code ?? appearance.codeFont} className="settings-font-select" options={codeFontOptions} onValueChange={(codeFont) => setSettings(overrideSkinAppearance(settings, { codeFont }))} /></div>
                     <div className="settings-font-preview" aria-label="Extended Unicode font preview"><span lang="hr">Čć Đđ Šš Žž</span><span lang="ru">Привет</span><span lang="hi">नमस्ते</span><span lang="he" dir="rtl">שלום</span><span lang="zh-Hans">中文</span></div>
-                  </div>
-                </div>
-              )}
-
-              {activeSection === 'compaction' && (
-                <div className="settings-panel" role="tabpanel" id="settings-panel-compaction" aria-labelledby="settings-tab-compaction">
-                  <div className="settings-title"><div><h3>Compaction</h3></div></div>
-                  <div className="settings-group">
-                    <label className="settings-toggle"><div><strong>Compact mode</strong><small>Denser layout everywhere. Also sets every option below.</small></div><input type="checkbox" checked={appearance.compactMode} onChange={(event) => setSettings(overrideSkinAppearance(settings, { compactMode: event.target.checked, compactSessions: event.target.checked }))} /><span aria-hidden="true" /></label>
-                    <label className="settings-toggle"><div><strong>Compact sessions</strong><small>One-line rows grouped by folder, actions in a ⋯ menu. Works without Compact mode.</small></div><input type="checkbox" checked={appearance.compactSessions} onChange={(event) => setSettings(overrideSkinAppearance(settings, { compactSessions: event.target.checked }))} /><span aria-hidden="true" /></label>
                   </div>
                 </div>
               )}
 
               {activeSection === 'ai' && (
                 <div className="settings-panel" role="tabpanel" id="settings-panel-ai" aria-labelledby="settings-tab-ai">
-                  <div className="settings-title"><div><h3>Session defaults</h3><p>Fallbacks for the first Pi session opened in a project. Later sessions inherit the active composer settings.</p></div></div>
-                  <div className="settings-model-picker">
-                    <div className="settings-model-heading"><div><strong>Default model</strong></div>{selectedProvider && <span>{formatProviderName(selectedProvider)}</span>}</div>
-                    <div className="settings-model-controls">
-                      <div className="settings-select-field"><span>Provider</span><SelectControl compact={appearance.compactMode} label="Default provider" value={selectedProvider} options={[{ value: '', label: 'Automatic · Pi default' }, ...pickerGroups.map((group) => ({ value: group.provider, label: group.title, detail: `${group.models.length} ${group.models.length === 1 ? 'model' : 'models'}` }))]} onValueChange={chooseProvider} /></div>
-                      <div className="settings-select-field"><span>Model</span><SelectControl compact={appearance.compactMode} label="Default model" value={settings.defaultModel ?? ''} disabled={!selectedGroup} options={[{ value: '', label: 'Select a model' }, ...(selectedGroup?.models.map((model) => ({ value: modelIdentity(model.provider, model.id), label: model.name, ...(model.name === model.id ? {} : { detail: model.id }) })) ?? [])]} onValueChange={(value) => setSettings({ ...settings, defaultModel: value || null })} /></div>
-                    </div>
-                    <div className="settings-model-meta">{selectedModel ? <><span>{selectedModel.reasoning ? 'Reasoning' : 'Standard'}</span>{selectedModel.contextWindow > 0 && <span>{Math.round(selectedModel.contextWindow / 1000)}k context</span>}{selectedModel.supportsImages && <span>Images</span>}</> : catalogState === 'loading' ? <span>Loading models…</span> : catalogState === 'error' ? <><span>Models could not load here. Open a folder on this PC first so its catalog loads, then reopen this picker.</span><button type="button" className="settings-inline-action" onClick={() => setCatalogRetry((value) => value + 1)}>Retry</button></> : catalogState === 'ready' && pickerModels.length === 0 ? <span>No models available yet. Open a folder to load its model catalog, or sign in to a provider with /login, then reopen this picker.</span> : <span>Pi chooses the active provider and model.</span>}</div>
-                  </div>
                   <div className="settings-providers">
                     <div className="settings-providers-head">
-                      <div><strong>Providers</strong><small>Click a row to show or hide models. Set the default above. Rows with a key badge are managed by models.dev.</small></div>
+                      <div><strong>Providers</strong></div>
                       <button type="button" className="settings-providers-add" onClick={() => setAddProviderOpen(true)}><Plus size={13} aria-hidden="true" /> Add provider</button>
                     </div>
                     <div className="settings-providers-list">
@@ -840,60 +952,79 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                           <button type="button" className="settings-provider-remove" aria-label={`Remove ${managed.name} from Fate UI`} title="Remove this managed provider" onClick={() => removeManagedProvider(managed.id)}><X size={12} aria-hidden="true" /></button>
                         </div>
                       ))}
-                      {providerGroups.length === 0 && managedProviders.length === 0 && <div className="settings-provider-empty">No providers yet. Sign in with /login or add one from models.dev.</div>}
+                      {catalogState === 'ready' && providerGroups.length === 0 && managedProviders.length === 0 && <div className="settings-provider-empty">No connected providers</div>}
+                    </div>
+                  </div>
+                  <div className="settings-title settings-title--spaced"><div><h3>First session defaults</h3></div></div>
+                  <div className="settings-model-picker">
+                    {pickerGroups.length > 0 && <div className="settings-model-controls">
+                      <div className="settings-select-field"><span>Provider</span><SelectControl compact={appearance.compactMode} label="Default provider" value={selectedProvider} options={[{ value: '', label: 'Automatic' }, ...pickerGroups.map((group) => ({ value: group.provider, label: group.title, detail: `${group.models.length} ${group.models.length === 1 ? 'model' : 'models'}` }))]} onValueChange={chooseProvider} /></div>
+                      <div className="settings-select-field"><span>Model</span><SelectControl compact={appearance.compactMode} label="Default model" value={settings.defaultModel ?? ''} disabled={!selectedGroup} options={[{ value: '', label: 'Automatic' }, ...(selectedGroup?.models.map((model) => ({ value: modelIdentity(model.provider, model.id), label: model.name, ...(model.name === model.id ? {} : { detail: model.id }) })) ?? [])]} onValueChange={(value) => setSettings({ ...settings, defaultModel: value || null })} /></div>
+                    </div>}
+                    <div className="settings-model-meta" aria-live="polite">
+                      {selectedModel ? <>
+                        <span>{selectedModel.reasoning ? 'Reasoning' : 'Standard'}</span>
+                        {selectedModel.contextWindow > 0 && <span>{Math.round(selectedModel.contextWindow / 1000)}k context</span>}
+                        {selectedModel.supportsImages && <span>Images</span>}
+                      </> : !models.length && catalogState === 'loading' ? <span>Loading models…</span>
+                        : !models.length && catalogState === 'error' ? <>
+                          <span>Models could not load here.</span>
+                          <button type="button" className="settings-inline-action" onClick={() => setCatalogRetry((value) => value + 1)}>Retry</button>
+                        </> : !pickerGroups.length && pickerModels.length > 0 ? <span>All models hidden</span> : null}
                     </div>
                   </div>
                   <div className="settings-group">
-                    <div className="settings-select-row"><div><strong>Thinking level</strong><small>Initial reasoning effort when a project starts without an active session.</small></div><SelectControl compact={appearance.compactMode} label="Default thinking level" value={settings.thinkingLevel} className="settings-thinking-select" options={['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ value: level, label: level === 'xhigh' ? 'Extra high' : `${level[0]?.toUpperCase() ?? ''}${level.slice(1)}` }))} onValueChange={(value) => setSettings({ ...settings, thinkingLevel: value as AppSettings['thinkingLevel'] })} /></div>
+                    <div className="settings-select-row"><div><strong>Thinking level</strong></div>
+                      <SelectControl compact={appearance.compactMode} label="Default thinking level" value={effectiveLevel}
+                        className="settings-thinking-select" disabled={levels.length <= 1}
+                        options={levels.map((level) => ({ value: level, label: thinkingLabel(level) }))}
+                        onValueChange={(value) => setSettings({ ...settings, thinkingLevel: value as AppSettings['thinkingLevel'] })} />
+                    </div>
                   </div>
 
                   <div className="settings-title settings-title--spaced"><div><h3>Tools and budget</h3></div></div>
-                  <label className="settings-toggle">
-                    <div><strong>Codemode</strong><small>Lets the model script several tools in one call. Applies to new sessions.</small></div>
-                    <input type="checkbox" aria-label="Enable Pi codemode" checked={settings.piCodemode} onChange={(event) => setSettings({ ...settings, piCodemode: event.target.checked })} />
-                    <span aria-hidden="true" />
+                  <PreferenceToggle label="Codemode" hint="Run multiple tools in one call for new sessions."
+                    aria-label="Enable Pi codemode" checked={settings.piCodemode} onChange={(event) => setSettings({ ...settings, piCodemode: event.target.checked })} />
+                  <PreferenceToggle label="Web search via Parallel" hint="New sessions send search queries to search.parallel.ai."
+                    aria-label="Enable web search" checked={settings.webSearchEnabled} onChange={(event) => setSettings({ ...settings, webSearchEnabled: event.target.checked })} />
+                  <PreferenceToggle label="Resume chat when GitHub CI finishes" hint="Full-access agents in trusted local projects can start read-only CI watches automatically."
+                    aria-label="Allow autonomous GitHub watches" checked={settings.autonomousGitHubWatches === true} onChange={(event) => setSettings({ ...settings, autonomousGitHubWatches: event.target.checked })} />
+                  <label className="settings-input-row settings-budget">
+                    <span id="budget-label">Daily spend alert per project (USD)</span>
+                    <input ref={budgetInput} aria-labelledby="budget-label" inputMode="decimal"
+                      aria-invalid={budgetInvalid} aria-describedby={budgetInvalid ? 'budget-error' : undefined}
+                      value={budgetText ?? settings.dailyBudgetUsd ?? ''} placeholder="Off"
+                      onChange={(event) => setBudgetText(event.target.value)} />
+                    {budgetInvalid && <span role="alert" id="budget-error">Enter a nonnegative amount or leave blank.</span>}
                   </label>
-                  <label className="settings-toggle">
-                    <div><strong>Web search</strong><small>Sends search queries to Parallel (search.parallel.ai). Turning it on applies to new sessions.</small></div>
-                    <input type="checkbox" aria-label="Enable web search" checked={settings.webSearchEnabled} onChange={(event) => setSettings({ ...settings, webSearchEnabled: event.target.checked })} />
-                    <span aria-hidden="true" />
-                  </label>
-                  <label className="settings-toggle">
-                    <div><strong>Autonomous GitHub watches</strong><small>On by default. Eligible Full-access agents in trusted local projects can register bounded, read-only watches on their own, set the expiry, and are woken in the owning chat when CI finishes. Turn off to only allow watches started from your own prompt. This does not authorize actions on CI.</small></div>
-                    <input type="checkbox" aria-label="Allow autonomous GitHub watches" checked={settings.autonomousGitHubWatches === true} onChange={(event) => setSettings({ ...settings, autonomousGitHubWatches: event.target.checked })} />
-                    <span aria-hidden="true" />
-                  </label>
-                  <label className="settings-input-row"><span>Daily budget (USD)</span><input aria-label="Daily budget in USD" inputMode="decimal" value={settings.dailyBudgetUsd ?? ''} placeholder="No limit" onChange={(event) => { const value = Number(event.target.value); setSettings({ ...settings, dailyBudgetUsd: event.target.value.trim() === '' || !Number.isFinite(value) || value < 0 ? null : value }); }} /></label>
                   <section className="workspace-preference" aria-label="Agent workspace policy">
-                    <div className="settings-title settings-title--spaced"><div><h3>Agent workspaces</h3><p>Workspace preference for newly created agents.</p></div><span className="workspace-preference-scope">Global</span></div>
-                    <div className="workspace-preference-options" role="radiogroup" aria-label="Preferred workspace">
+                    <div className="settings-title settings-title--spaced"><div><h3>Agent workspaces</h3></div><span className="settings-value">New agents · Global</span></div>
+                    <div className="settings-effects" role="radiogroup" aria-label="Preferred workspace">
                       {([
-                        { mode: 'shared', title: 'Shared checkout', description: 'Work directly in the parent’s files.', Icon: Folder },
-                        { mode: 'worktree', title: 'Isolated worktree', description: 'A separate branch for each agent.', Icon: GitBranch },
-                      ] as const).map(({ mode, title, description, Icon }) => (
-                        <label className="workspace-preference-option" key={mode} data-selected={workspacePolicy.preferredMode === mode}>
-                          <input type="radio" name="agent-workspace-preference" aria-label={title} checked={workspacePolicy.preferredMode === mode} onChange={() => setSettings({ ...settings, agentWorkspace: { ...workspacePolicy, preferredMode: mode } })} />
-                          <span className="workspace-preference-option-heading"><Icon size={18} aria-hidden="true" /><span className="workspace-preference-radio" aria-hidden="true" /></span>
-                          <strong>{title}</strong><small>{description}</small>
-                        </label>
+                        { mode: 'shared', title: 'Shared checkout', description: 'Work directly in the parent’s files.' },
+                        { mode: 'worktree', title: 'Isolated worktree', description: 'A separate branch for each agent.' },
+                      ] as const).map(({ mode, title, description }) => (
+                        <AppTooltip key={mode} content={description}>
+                          <label>
+                            <input type="radio" name="agent-workspace-preference" aria-description={description} checked={workspacePolicy.preferredMode === mode} onChange={() => setSettings({ ...settings, agentWorkspace: { ...workspacePolicy, preferredMode: mode } })} />
+                            {workspacePolicy.preferredMode === mode ? <CheckCircle2 size={16} aria-hidden="true" /> : <Circle size={16} aria-hidden="true" />}{title}
+                          </label>
+                        </AppTooltip>
                       ))}
                     </div>
-                    <label className="settings-toggle workspace-preference-strict">
-                      <div><strong><ShieldCheck size={14} aria-hidden="true" />Strict mode</strong><small>{workspacePolicy.strict ? 'The agent must use your preferred mode.' : 'The agent can choose the other mode when needed.'}</small></div>
-                      <input type="checkbox" aria-label="Strict workspace mode" checked={workspacePolicy.strict} onChange={(event) => setSettings({ ...settings, agentWorkspace: { ...workspacePolicy, strict: event.target.checked } })} />
-                      <span aria-hidden="true" />
-                    </label>
+                    <PreferenceToggle label="Strict mode" hint={strictHint} aria-label="Strict workspace mode" checked={workspacePolicy.strict}
+                      onChange={(event) => setSettings({ ...settings, agentWorkspace: { ...workspacePolicy, strict: event.target.checked } })} />
                     <div className="workspace-preference-footer">
                       <span>{workspacePolicy.strict ? 'Required' : 'Preferred'}: {workspacePolicy.preferredMode === 'worktree' ? 'isolated worktree' : 'shared checkout'}</span>
-                      <details className="workspace-preference-details"><summary>How it works</summary><p>Applies after saving to all newly created agents. Strict mode also applies to resumed work; running work stays in place.</p><p>No project restart is needed for workspace policy changes. Worktrees start from committed files, not uncommitted changes, and are not security sandboxes.</p></details>
+                      <details className="workspace-preference-details"><summary>How it works</summary><p>Applies after saving to all newly created agents. Strict mode also applies to resumed work. Running work stays in place.</p><p>No project restart is needed for workspace policy changes. Worktrees start from committed files, not uncommitted changes, and are not security sandboxes.</p></details>
                     </div>
                   </section>
 
-                  <div className="settings-title settings-title--spaced"><div><h3>Image generation</h3><p>Detected automatically from the active provider.</p></div></div>
+                  <div className="settings-title settings-title--spaced"><div><h3>Image generation</h3></div></div>
                   <div className="image-provider-config">
                     <div className="image-provider-status" data-ready={true}>
                       <LockKeyhole size={13} aria-hidden="true" />
-                      <div><strong>Fate UI chooses at generation time</strong><span>Images use the active chat provider when it can generate them — including a custom OpenAI-compatible provider’s base URL and credential. Otherwise Fate UI falls back to another configured image-capable provider, and says so if none is available.</span></div>
+                      <div><strong>Automatic provider</strong><span>Uses the chat provider when supported. Otherwise, requests go to another configured image provider.</span></div>
                     </div>
                   </div>
                 </div>
@@ -901,12 +1032,15 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
 
               {activeSection === 'learning' && (
                 <div className="settings-panel" role="tabpanel" id="settings-panel-learning" aria-labelledby="settings-tab-learning">
-                  <div className="settings-title"><div><h3>Memory Learning</h3><p>Local reviewed memory. Off by default.</p></div></div>
+                  <div className="settings-title"><div><h3>Memory Learning</h3></div></div>
                   <div className="settings-group">
-                    <label className="settings-toggle"><div><strong>Enable</strong><small>Master switch. Stored data stays.</small></div><input type="checkbox" aria-label="Enable Memory Learning" checked={memoryLearning.enabled} onChange={(event) => setSettings({ ...settings, memoryLearning: { ...memoryLearning, enabled: event.target.checked } })} /><span aria-hidden="true" /></label>
-                    <label className="settings-toggle"><div><strong>Profile</strong><small>Your coding profile, all projects.</small></div><input type="checkbox" aria-label="Enable Profile memory" checked={memoryLearning.global} disabled={!memoryLearning.enabled} onChange={(event) => setSettings({ ...settings, memoryLearning: { ...memoryLearning, global: event.target.checked } })} /><span aria-hidden="true" /></label>
-                    <label className="settings-toggle"><div><strong>Project</strong><small>This repository’s briefing and notes.</small></div><input type="checkbox" aria-label="Enable Project memory" checked={memoryLearning.project} disabled={!memoryLearning.enabled} onChange={(event) => setSettings({ ...settings, memoryLearning: { ...memoryLearning, project: event.target.checked } })} /><span aria-hidden="true" /></label>
-                    <div className="settings-select-row"><div><strong>Review</strong><small>Edit approved memories.</small></div><button type="button" className="settings-inline-action" aria-label="Manage lessons, drafts & recent use" onClick={() => { setOpen(false); useLearningStore.getState().show(); }}>Open</button></div>
+                    <PreferenceToggle label="Enable local memory" hint="Turning memory off keeps stored data."
+                      aria-label="Enable Memory Learning" checked={memoryLearning.enabled} onChange={(event) => setSettings({ ...settings, memoryLearning: { ...memoryLearning, enabled: event.target.checked } })} />
+                    <PreferenceToggle label="Profile across all projects" hint="Use your coding preferences in every project."
+                      aria-label="Enable Profile memory" checked={memoryLearning.global} disabled={!memoryLearning.enabled} onChange={(event) => setSettings({ ...settings, memoryLearning: { ...memoryLearning, global: event.target.checked } })} />
+                    <PreferenceToggle label="Project notes" hint="Use notes and briefing for this repository."
+                      aria-label="Enable Project memory" checked={memoryLearning.project} disabled={!memoryLearning.enabled} onChange={(event) => setSettings({ ...settings, memoryLearning: { ...memoryLearning, project: event.target.checked } })} />
+                    <div className="settings-select-row"><div><strong>Review memory</strong></div><button type="button" className="settings-inline-action" aria-label="Manage lessons, drafts & recent use" onClick={() => closeSettings('learning')}>Open</button></div>
                   </div>
                   <section className="learning-storage-settings" aria-label="Memory storage locations">{learningStorage ? <dl><div><dt>Settings</dt><dd><code>{learningStorage.settingsFile}</code></dd></div><div><dt>Profile</dt><dd><code>{learningStorage.globalFile}</code></dd></div><div><dt>Project</dt><dd><code>{learningStorage.projectFile ?? 'Open a project'}</code></dd></div></dl> : <p className="settings-empty">Paths unavailable.</p>}</section>
                 </div>
@@ -914,22 +1048,28 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
 
               {activeSection === 'voice' && (voiceSupported ? (
                 <div className="settings-panel" role="tabpanel" id="settings-panel-voice" aria-labelledby="settings-tab-voice">
-                  <div className="settings-title"><div><h3>Voice input</h3><p>Private, on-device speech-to-text for the message composer.</p></div></div>
+                  <div className="settings-title"><div><h3>On-device voice input</h3></div></div>
                   <div className="settings-group">
-                    <label className="settings-toggle"><div><strong>Microphone button</strong><small>Show voice input beside Send. Audio stays on this device.</small></div><input type="checkbox" checked={settings.speech.enabled} onChange={(event) => setSettings({ ...settings, speech: { ...settings.speech, enabled: event.target.checked } })} /><span aria-hidden="true" /></label>
+                    <PreferenceToggle label="Microphone in composer" hint="Transcribe on this device. Audio stays local."
+                      checked={settings.speech.enabled} onChange={(event) => setSettings({ ...settings, speech: { ...settings.speech, enabled: event.target.checked } })} />
                   </div>
-                  <div className="settings-title settings-title--spaced"><div><h3>Input device</h3></div></div>
                   <div className="settings-group voice-device-group">
                     <div className="settings-theme-row">
-                      <div><strong>Microphone</strong><small>{inputDeviceDetail}</small></div>
+                      <div><strong>Microphone</strong></div>
                       <SelectControl compact={appearance.compactMode} label="Voice input device" value={settings.speech.inputDeviceId ?? ''} className="voice-device-select" disabled={inputDevicesLoading} options={inputDeviceOptions} onValueChange={(inputDeviceId) => setSettings({ ...settings, speech: { ...settings.speech, inputDeviceId: inputDeviceId || null } })} />
                     </div>
+                    {unnamedMicrophones && typeof navigator.mediaDevices?.getUserMedia === 'function' && (
+                      <button type="button" className="settings-providers-add" disabled={inputDevicesLoading} onClick={() => allowMicrophone.current?.()}>
+                        <Mic2 size={14} aria-hidden="true" />{inputDevicesLoading ? 'Requesting access…' : 'Allow microphone access'}
+                      </button>
+                    )}
+                    {inputDevicesError && <p className="settings-error" role="alert">{inputDevicesError}</p>}
                   </div>
                   <div className="voice-backend-status" data-accelerated={speechStatus?.accelerated ?? false}>
                     <Gauge size={13} aria-hidden="true" />
-                    <div><strong>{speechBackendLabel}</strong>{speechStatus && <span>Hardware backend: {speechStatus.backend}</span>}</div>
+                    <div><strong>{speechBackendLabel}</strong>{speechStatus && <span>{speechStatus.backend}</span>}</div>
                   </div>
-                  <div className="settings-title settings-title--spaced"><div><h3>Model power</h3><p>Pick a model per accuracy tier. Mini downloads automatically on first use. “Live” models show words while you speak.</p></div></div>
+                  <div className="settings-title settings-title--spaced"><div><h3>Transcription model</h3><p>Mini downloads on first use.</p></div></div>
                   <div className="voice-model-list" aria-label="Voice transcription models">
                     {speechStatus?.models.reduce<React.ReactElement[]>((rows, model, index, models) => {
                       const previous = models[index - 1];
@@ -941,8 +1081,8 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                       const percent = activeProgress ? Math.min(100, Math.round(activeProgress.downloadedBytes / activeProgress.totalBytes * 100)) : 0;
                       rows.push(
                         <div className="voice-model-row" data-selected={selected} key={model.id}>
-                          <button className="voice-model-choice" type="button" aria-pressed={selected} onClick={() => setSettings({ ...settings, speech: { ...settings.speech, modelId: model.id } })}>
-                            <span className="voice-model-copy"><strong>{model.model}</strong><AppTooltip content={model.detail}><small>{model.description} · {model.detail}</small></AppTooltip></span>
+                          <button className="voice-model-choice" type="button" aria-description={model.description} aria-pressed={selected} onClick={() => setSettings({ ...settings, speech: { ...settings.speech, modelId: model.id } })}>
+                            <span className="voice-model-copy"><strong>{model.model}</strong><AppTooltip content={model.description}><small>{model.detail}</small></AppTooltip></span>
                           </button>
                           <div className="voice-model-meta">
                             {model.streaming && <em className="voice-model-live">live</em>}
@@ -959,15 +1099,17 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                       ? <div className="voice-model-error" role="alert"><CircleAlert size={15} /><span className="icon-label">{speechStatusError}</span></div>
                       : <div className="settings-skeleton"><span /><span /><span /></div>)}
                   </div>
-                  <p className="voice-license-note">Models download from pinned Hugging Face releases, are SHA-256 verified before installation, and retain their upstream licenses. Supported hardware acceleration is used when stable; otherwise transcription uses CPU safety mode.</p>
-                  <div className="settings-title settings-title--spaced"><div><h3>Live transcription &amp; hotkey</h3><p>See voice input as you speak. Trigger it from any application with a global hotkey.</p></div></div>
+                  <details className="workspace-preference-details"><summary>Model downloads</summary><p>Fate UI verifies the SHA-256 checksum of each pinned Hugging Face release. Each model retains its original license.</p></details>
+                  <div className="settings-title settings-title--spaced"><div><h3>Recording</h3></div></div>
                   <div className="settings-group">
-                    <label className="settings-toggle"><div><strong>Live transcription</strong><small>Shows words while you speak, when the model supports it. Pauses are not sent.</small></div><input type="checkbox" checked={settings.speech.liveTranscription} onChange={(event) => setSettings({ ...settings, speech: { ...settings.speech, liveTranscription: event.target.checked } })} /><span aria-hidden="true" /></label>
-                    <label className="settings-toggle"><div><strong>Final accuracy pass</strong><small>Re-runs the full recording once after you stop, for a cleaner transcript. Costs time and CPU.</small></div><input type="checkbox" checked={settings.speech.finalAccuracyPass} onChange={(event) => setSettings({ ...settings, speech: { ...settings.speech, finalAccuracyPass: event.target.checked } })} /><span aria-hidden="true" /></label>
+                    <PreferenceToggle label="Live transcription" hint="Show words as you speak on supported models."
+                      checked={settings.speech.liveTranscription} onChange={(event) => setSettings({ ...settings, speech: { ...settings.speech, liveTranscription: event.target.checked } })} />
+                    <PreferenceToggle label="Final accuracy pass" hint="Run a second transcription after recording. Uses more time and CPU."
+                      checked={settings.speech.finalAccuracyPass} onChange={(event) => setSettings({ ...settings, speech: { ...settings.speech, finalAccuracyPass: event.target.checked } })} />
                   </div>
                   <div className="settings-group">
                     <div className="settings-theme-row voice-hotkey-row">
-                      <div><strong>Voice hotkey</strong><small>{settings.speech.voiceHotkey ? `Configured to ${settings.speech.voiceHotkeyMode === 'push-to-talk' ? 'hold for recording' : 'toggle recording'} with ${settings.speech.voiceHotkey}.` : 'Off — use the microphone button in the composer instead.'}</small></div>
+                      <div><strong>Global voice hotkey</strong></div>
                       <div className="voice-hotkey-controls">
                         <button type="button" className="voice-hotkey-capture" data-active={capturingHotkey || undefined} aria-pressed={capturingHotkey} onClick={() => setCapturingHotkey((value) => !value)}>{capturingHotkey ? 'Press keys…' : (settings.speech.voiceHotkey ?? 'Record')}</button>
                         {settings.speech.voiceHotkey && <button type="button" className="voice-hotkey-clear" aria-label="Clear voice hotkey" onClick={() => setSettings({ ...settings, speech: { ...settings.speech, voiceHotkey: null } })}><X size={14} /></button>}
@@ -985,35 +1127,43 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                 <div className="settings-panel" role="tabpanel" id="settings-panel-workspace" aria-labelledby="settings-tab-workspace">
                   <div className="settings-title"><div><h3>Permissions</h3></div></div>
                   <div className="settings-group">
-                    <div className="settings-select-row"><div><strong>Default for future sessions</strong><small>New ordinary trusted local sessions only. Host limits and other policies still apply.</small></div><SelectControl compact={appearance.compactMode} label="Default permission for future sessions" value={settings.defaultSessionPermission} options={permissionOptions} onValueChange={(value) => setSettings({ ...settings, defaultSessionPermission: value as AppSettings['defaultSessionPermission'] })} /></div>
+                    <div className="settings-select-row"><div><strong>New local sessions</strong></div><SelectControl compact={appearance.compactMode} label="Default permission for future sessions" value={settings.defaultSessionPermission} options={permissionOptions} onValueChange={(value) => setSettings({ ...settings, defaultSessionPermission: value as AppSettings['defaultSessionPermission'] })} /></div>
                   </div>
-                  <div className="settings-notice"><ShieldCheck size={14} /><div><strong>Full access is not sandboxed</strong><p>It can run shell commands and access host files. Change an individual session in the composer; existing sessions are not changed.</p></div></div>
+                  {settings.defaultSessionPermission === 'full-access' && <div className="settings-access-warning">
+                    <CircleAlert size={14} aria-hidden="true" /><span>Full access allows shell commands and files outside the project.</span>
+                  </div>}
                   {computerUse.supported && <div className="settings-group">
-                    <label className="settings-toggle"><div><strong>Computer use</strong><small>{computerUse.issue ?? (sessionRunning ? 'Stop Pi to change this.' : 'Pi sees your screen and controls the mouse and keyboard. Launches elevated for full OS control.')}</small></div><input type="checkbox" checked={computerUse.on} disabled={computerUse.busy || sessionRunning} onChange={(event) => { void computerUse.toggle(event.target.checked); }} /><span aria-hidden="true" /></label>
+                    <label className="settings-toggle"><div><strong>Computer use</strong><small>{computerUse.issue ?? (sessionRunning ? 'Stop Pi to change this.' : 'Elevated access to your screen, mouse and keyboard.')}</small></div><input type="checkbox" checked={computerUse.on} disabled={computerUse.busy || sessionRunning} onChange={(event) => { void computerUse.toggle(event.target.checked); }} /><span aria-hidden="true" /></label>
                   </div>}
                   <div className="settings-title settings-title--spaced"><div><h3>Terminal</h3></div></div>
                   <label className="settings-input-row"><span>Shell executable</span><input value={settings.terminalShell ?? ''} onChange={(event) => setSettings({ ...settings, terminalShell: event.target.value || null })} placeholder="System default" /></label>
                   <div className="settings-title settings-title--spaced"><div><h3>Message composer</h3></div></div>
                   <div className="settings-group">
-                    <label className="settings-toggle"><div><strong>Ctrl/⌘ Enter to send</strong><small>When enabled, Enter inserts a new line. When off, Enter sends and Shift+Enter inserts a new line.</small></div><input type="checkbox" checked={settings.sendMessageWithModifier} onChange={(event) => setSettings({ ...settings, sendMessageWithModifier: event.target.checked })} /><span aria-hidden="true" /></label>
-                    <label className="settings-toggle"><div><strong>Advanced improve prompt</strong><small>Reads the project before rewriting the prompt. Slower and uses more tokens.</small></div><input type="checkbox" checked={settings.advancedPromptImprovement} onChange={(event) => setSettings({ ...settings, advancedPromptImprovement: event.target.checked })} /><span aria-hidden="true" /></label>
-                    <label className="settings-toggle"><div><strong>Opt-in crash reports</strong><small>Writes a local file with stack, app version, and OS. No prompts or code.</small></div><input type="checkbox" checked={settings.crashTelemetryEnabled} onChange={(event) => setSettings({ ...settings, crashTelemetryEnabled: event.target.checked })} /><span aria-hidden="true" /></label>
+                    <PreferenceToggle label="Ctrl/⌘ Enter to send" hint="Enter inserts a line break when enabled."
+                      checked={settings.sendMessageWithModifier} onChange={(event) => setSettings({ ...settings, sendMessageWithModifier: event.target.checked })} />
+                    <PreferenceToggle label="Use project context to improve prompts" hint="Read project files before rewriting a prompt. Uses more tokens."
+                      checked={settings.advancedPromptImprovement} onChange={(event) => setSettings({ ...settings, advancedPromptImprovement: event.target.checked })} />
+                    <PreferenceToggle label="Local crash reports" hint="Store stack traces, app version and OS locally. Prompts and code are excluded."
+                      checked={settings.crashTelemetryEnabled} onChange={(event) => setSettings({ ...settings, crashTelemetryEnabled: event.target.checked })} />
                   </div>
                   <div className="settings-title settings-title--spaced"><div><h3>Keyboard shortcuts</h3></div></div>
-                  <dl className="settings-shortcuts"><div><dt>Command palette</dt><dd>Ctrl/⌘ K</dd></div><div><dt>Terminal</dt><dd>Ctrl/⌘ `</dd></div><div><dt>New session</dt><dd>Ctrl/⌘ N</dd></div><div><dt>Settings</dt><dd>Ctrl/⌘ ,</dd></div><div><dt>Stop generation</dt><dd>Esc</dd></div></dl>
+                  <dl className="settings-shortcuts"><div><dt>Command palette</dt><dd>Ctrl/⌘ K</dd></div><div><dt>Terminal</dt><dd>Ctrl/⌘ `</dd></div><div><dt>Open project</dt><dd>Ctrl/⌘ O</dd></div><div><dt>New chat</dt><dd>Ctrl/⌘ N</dd></div><div><dt>Settings</dt><dd>Ctrl/⌘ ,</dd></div><div><dt>Stop generation</dt><dd>Esc</dd></div></dl>
                 </div>
               )}
 
-              {activeSection === 'mcp' && <McpSettings />}
-              {activeSection === 'hooks' && <HookSettings />}
-              {activeSection === 'code' && <LspSettings />}
+              {integrationEditors.map(({ id, Editor }) => (activeSection === id || editorStates[id]) && (
+                <div key={id} hidden={activeSection !== id}>
+                  <Editor footer={activeSection === id ? editorFooter : null} onStateChange={updateEditor} />
+                </div>
+              ))}
               {activeSection === 'usage' && <UsageSettings />}
               {activeSection === 'hosts' && <HostSettings />}
               {activeSection === 'system' && (
                 <div className="settings-panel" role="tabpanel" id="settings-panel-system" aria-labelledby="settings-tab-system">
                   <div className="settings-title"><div><h3>Updates</h3></div></div>
                   <div className="settings-group">
-                    <label className="settings-toggle"><div><strong>Beta branch</strong><small>Check for updates also offers pre-releases.</small></div><input type="checkbox" checked={settings.betaUpdates} onChange={(event) => setSettings({ ...settings, betaUpdates: event.target.checked })} /><span aria-hidden="true" /></label>
+                    <PreferenceToggle label="Include pre-release updates" hint="Offer beta versions when checking for updates."
+                      checked={settings.betaUpdates} onChange={(event) => setSettings({ ...settings, betaUpdates: event.target.checked })} />
                   </div>
                   <div className="settings-title settings-title--spaced"><div><h3>Pi diagnostics</h3></div></div>
                   {diagnosticsError
@@ -1033,10 +1183,14 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
           {toast && (
             <div className={`settings-toast settings-toast--${toast.kind}`} role={toast.kind === 'error' ? 'alert' : 'status'}>
               {toast.kind === 'success' ? <CheckCircle2 size={17} aria-hidden="true" /> : <CircleAlert size={17} aria-hidden="true" />}
-              <div><strong>{toast.title}</strong><span>{toast.message}</span></div>
+              <div><strong>{toast.title}</strong>{toast.message && <span>{toast.message}</span>}</div>
               <button type="button" aria-label="Dismiss settings notification" onClick={() => setToast(null)}><X size={13} /></button>
             </div>
           )}
+          {discardTarget && <ConfirmDialog title="Discard unsaved changes?"
+            message={pendingEditors.map(({ label }) => label).join(' · ')}
+            cancelLabel="Keep editing" confirmLabel="Discard"
+            onCancel={() => setDiscardTarget(null)} onConfirm={() => closeSettings(discardTarget, true)} />}
           <ProviderConnectDialog
             open={addProviderOpen}
             onOpenChange={setAddProviderOpen}
@@ -1056,29 +1210,30 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
 
           <footer>
             <div className="settings-footer-status" aria-live="polite">
-              {releaseLabel ? <span className="settings-release-version" aria-label="Application version" title={releaseLabel}>{releaseLabel}</span> : null}
+              {(releaseLabel || showCheckButton) && <div className="settings-release">
+                {releaseLabel && <span className="settings-release-version" aria-label="Application version" title={releaseLabel}>{releaseLabel}</span>}
+                {showCheckButton && <IconButton type="button" label={checkBusy ? 'Checking for updates…' : 'Check for updates'} terminalLabel="updates"
+                  aria-busy={checkBusy} disabled={checkBusy || Boolean(updateCommand) || !canCheckForUpdates}
+                  title={!updaterAvailable ? unavailableExplanation.updater : undefined} onClick={() => void checkForUpdates()}>
+                  <RefreshCw size={13} className={checkBusy ? 'tool-spinner' : undefined} aria-hidden="true" />
+                </IconButton>}
+              </div>}
               {status || !settingsLoaded ? <span>{status ?? 'Loading settings…'}</span> : null}
-              {(updatePresentation?.title || (updateResult && updateResult.status !== 'available')) && (
-                <div className="update-check-result" role="status">
-                  <span>{updatePresentation?.title ?? updateResult?.message}</span>
-                  {updatePresentation?.detail && <span className="update-check-detail">{updatePresentation.detail}</span>}
-                </div>
-              )}
+              <UpdateNotice state={updateState} result={updateResult} openRelease={canOpenRelease ? openUpdateDownload : undefined} />
               {downloadingUpdate && <div className="update-download-progress">
                 <progress aria-label="Update download progress" max={100} value={updateProgress ?? undefined} />
                 {updateProgress !== null && <span aria-hidden="true">{updateProgress}%</span>}
               </div>}
-              {showManualRelease && <button type="button" className="update-download-link" onClick={() => void openUpdateDownload()}>
-                {updateResult?.status === 'available' && updateResult.productionVersion ? `View ${updateResult.productionVersion} release` : 'View GitHub Releases'}
-              </button>}
               {(canInstallUpdate || canCancelUpdate) && <div className="update-download-actions">
                 {canInstallUpdate && <button type="button" className="update-download-link" disabled={Boolean(updateCommand)} onClick={() => void runUpdateCommand('installUpdate')}>{installLabel}</button>}
                 {canCancelUpdate && <button type="button" className="update-check-link" disabled={Boolean(updateCommand)} onClick={() => void runUpdateCommand('cancelUpdate')}>{updateStatus === 'ready' ? 'Discard download' : 'Cancel update'}</button>}
               </div>}
             </div>
-            <div className="settings-footer-actions">
-              {showCheckButton && <button type="button" className="update-check-link" aria-busy={checkingForUpdates || backgroundChecking} disabled={checkingForUpdates || backgroundChecking || Boolean(updateCommand) || !canCheckForUpdates} title={!updaterAvailable ? unavailableExplanation.updater : undefined} onClick={() => void checkForUpdates()}>{checkingForUpdates || backgroundChecking ? 'Checking for updates…' : 'Check for updates'}</button>}
-              <button type="button" className="primary-button" aria-busy={saving} disabled={!settingsLoaded || saving} onClick={() => void save()}><Save size={14} /><span className="icon-label">Save changes</span></button>
+            <div className="settings-footer-actions" ref={setEditorFooter}>
+              {!editingList && activeSection !== 'hosts' && <button type="button" className="primary-button" aria-label={preferencesLabel} title={preferencesLabel}
+                aria-busy={saving} disabled={!settingsLoaded || saving} onClick={() => void save()}>
+                <Save size={14} aria-hidden="true" /><span className="icon-label">{preferencesLabel}</span>
+              </button>}
             </div>
           </footer>
           </> : <div className="settings-empty" role="status">Settings are unavailable on this client. Use the local desktop for host settings.</div>}

@@ -106,7 +106,10 @@ describe('T45 host-only profile and administration', () => {
     await fs.symlink(outside, file, process.platform === 'win32' ? 'junction' : 'file');
     await expect(readHostProfile('host', fixture.home)).rejects.toThrow();
     if (process.platform !== 'win32') {
-      const publicParent = path.join(fixture.root, 'public'); await fs.mkdir(publicParent, { mode: 0o755 });
+      const publicParent = path.join(fixture.root, 'public');
+      await fs.mkdir(publicParent);
+      // A restrictive umask can turn mkdir(0755) into a private directory.
+      await fs.chmod(publicParent, 0o755);
       await expect(writePrivateHostOutput(path.join(publicParent, 'secret'), 'synthetic')).rejects.toThrow();
       await expect(fs.stat(path.join(publicParent, 'secret'))).rejects.toMatchObject({ code: 'ENOENT' });
     }

@@ -1,0 +1,693 @@
+import { expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { captureWindow, test, type Home } from './homeFixture';
+
+const initialRequest = 'Which hours are listed for Friday?';
+const reply = 'Offline reply from Orchard.';
+const modelConfig = {
+  providers: {
+    orchard: {
+      baseUrl: 'http://127.0.0.1:1/v1', api: 'openai-completions', apiKey: 'offline-qa-example',
+      models: [
+        { id: 'spring', name: 'Orchard Spring', reasoning: true, contextWindow: 128000, maxTokens: 4000 },
+        { id: 'small', name: 'Orchard Small', reasoning: false, contextWindow: 64000, maxTokens: 1000,
+          cost: { input: 0.15, output: 0.6, cacheRead: 0, cacheWrite: 0 } },
+      ],
+    },
+  },
+};
+
+const button = (home: Home, name: string) => home.page.getByRole('button', { name, exact: true });
+const modelPath = (home: Home) => path.join(home.root, 'data', 'models.json');
+const editor = (home: Home) => home.page.getByRole('textbox', { name: 'Message to Pi', exact: true });
+
+async function configure(home: Home) {
+  await writeFile(modelPath(home), JSON.stringify(modelConfig));
+  await home.page.reload();
+  await expect(button(home, 'Model: Orchard Spring')).toBeEnabled({ timeout: 20_000 });
+}
+
+// The SDK and project activation are real. Replace only the provider's response
+// with an in-memory stream. No network destination is reachable from this fixture.
+async function installReply(home: Home, responses = [reply]) {
+  return home.app.evaluateHandle((_, responses) => {
+    const calls: string[] = [];
+    globalThis.fetch = async (input, request) => {
+      const url = typeof input === 'string' ? input : 'url' in input ? input.url : String(input);
+      if (url !== 'http://127.0.0.1:1/v1/chat/completions') throw new Error('Offline Home workflow');
+      const data = JSON.parse(String(request?.body)) as { model: string };
+      const answer = responses[calls.length % responses.length]!;
+      calls.push(data.model);
+      const chunk = (delta: Record<string, string>, reason: string | null = null) =>
+        'data: ' + JSON.stringify({
+          id: 'chatcmpl-demo', object: 'chat.completion.chunk', created: 1, model: data.model,
+          choices: [{ index: 0, delta, finish_reason: reason }],
+        }) + '\n\n';
+      return new Response(chunk({ role: 'assistant', content: answer }) + chunk({}, 'stop') + 'data: [DONE]\n\n',
+        { headers: { 'content-type': 'text/event-stream' } });
+    };
+    return calls;
+  }, responses);
+}
+
+async function checkControlIcons({ page }: Home, labels: string[]) {
+  const { fills, offsets } = await page.evaluate(() => {
+    const visible = (el: Element) => el.getBoundingClientRect().width && getComputedStyle(el).visibility === 'visible';
+    const fills = Array.from(document.querySelectorAll('svg.lucide, svg.subagent-running-dots'))
+      .filter(el => visible(el) && [...el.children].some(shape => getComputedStyle(shape).fill !== 'none'))
+      .map(el => el.getAttribute('class'));
+    const offsets: Record<string, number> = {};
+    for (const control of document.querySelectorAll(
+      '.sidebar-primary-trigger, .inspector-primary-trigger, .inspector-secondary-trigger, .settings-nav button, .settings-effects label, ' +
+      '.execution-folder, .execution-branch, .execution-access, .folder-open, button:has(> .composer-permission-label)',
+    )) {
+      const icon = control.querySelector('svg');
+      if (!icon || !visible(icon)) continue;
+      const text = document.createRange();
+      text.selectNodeContents(control.querySelector('strong, span') ?? control.lastChild!);
+      const label = text.getBoundingClientRect();
+      if (!label.width) continue;
+      const box = icon.getBoundingClientRect();
+      offsets[text.toString()] = (box.top + box.bottom - label.top - label.bottom) / 2;
+    }
+    return { fills, offsets };
+  });
+  expect.soft(fills).toEqual([]);
+  expect.soft(Object.keys(offsets)).toEqual(expect.arrayContaining(labels));
+  expect.soft(Object.entries(offsets).filter(([, delta]) => Math.abs(delta) > 1)).toEqual([]);
+}
+
+test('default workspace distinguishes speakers and current choices without colored rules', async ({ home }, info) => {
+  const { page, project, app } = home;
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: project, env: home.env });
+  git('init', '-q', '-b', 'main');
+  const hours = '# Opening hours\n\nMon–Thu  10:00–18:00\nFriday   10:00–17:00\nSaturday 10:00–15:00\n';
+  await writeFile(path.join(project, 'hours.md'), hours);
+  git('add', 'hours.md');
+  git('-c', 'user.name=Store', '-c', 'user.email=store@example.invalid', 'commit', '-qm', 'Add opening hours');
+  await writeFile(path.join(project, 'hours.md'), hours.replace('17:00', '18:00'));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1400, 900));
+  await configure(home);
+  const calls = await installReply(home, [
+    'Friday now closes at **18:00** in `hours.md`, one hour later than before. The Saturday hours are unchanged.',
+    'The shop is now open **10:00–18:00, Monday through Friday**. You could combine those weekdays into a single row.',
+  ]);
+  await expect.soft(page.locator('html')).toHaveAttribute('data-theme', 'graphite', { timeout: 1_000 });
+  await expect(page.locator('.execution-home-heading')).toHaveText('Start a new chat');
+  await captureWindow(home, info.outputPath('home-workspace.png'));
+  await checkControlIcons(home, ['Choose folder', 'Full access']);
+  await expect.soft(page.locator('html')).toHaveCSS('--theme-canvas', '#0d0e10', { timeout: 500 });
+  await button(home, 'Choose folder').click();
+  await expect(button(home, 'Shop Site')).toBeVisible();
+  await button(home, 'Access: Full access').click();
+  await button(home, 'Read-only').click();
+  await editor(home).fill('Review the new Friday hours');
+  await captureWindow(home, info.outputPath('home-ready.png'));
+  await checkControlIcons(home, ['Shop Site', 'main', 'Read-only']);
+  await button(home, 'Send message').click();
+  const timeline = page.getByLabel('Conversation timeline');
+  await expect(timeline).toContainText('one hour later', { timeout: 30_000 });
+  const target = page.locator('.change-row').filter({ hasText: 'hours.md' });
+  await target.click();
+  await expect(page.locator('.file-preview .modified .monaco-editor')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Message Pi', exact: true }).fill('What does that mean for the weekday schedule?');
+  await button(home, 'Send message').click();
+  await expect(timeline).toContainText('single row');
+  await expect(timeline.locator('.message-source')).toHaveText(['You', 'Orchard Spring', 'You', 'Orchard Spring']);
+  await expect(page.locator('.session-row--current')).toHaveCount(1);
+  const checkSessionActivity = async () => {
+    const currentRow = page.locator('.session-row--current .session-open');
+    await expect(currentRow).toHaveAccessibleName(/main.*4 messages.*updated/u);
+    const metadata = currentRow.locator('small');
+    await expect(metadata.locator('svg')).toHaveCSS('fill', 'none');
+    await expect(metadata.locator('time')).toHaveText(/now|ago/u);
+    const position = await metadata.evaluate((element) => {
+      const row = element.getBoundingClientRect();
+      const icon = element.querySelector('svg')!.getBoundingClientRect();
+      const time = element.querySelector('time')!.getBoundingClientRect();
+      return {
+        centered: Math.abs(icon.y + icon.height / 2 - time.y - time.height / 2) <= 1,
+        fits: icon.left >= row.left - 1 && icon.right < time.left && time.right <= row.right + 1,
+      };
+    });
+    expect(position).toEqual({ centered: true, fits: true });
+  };
+  await checkSessionActivity();
+  await page.mouse.move(900, 20);
+  await captureWindow(home, info.outputPath('workbench.png'));
+  await expect.soft(timeline).not.toContainText('ƒ', { timeout: 500 });
+  await checkControlIcons(home, ['Sessions', 'Work', 'Changes', 'Read-only']);
+  await expect.soft(timeline.locator('.chat-message--user').first()).toHaveCSS('border-inline-end-width', '0px', { timeout: 500 });
+  for (const selector of ['.session-row--current', '.change-row.selected']) {
+    await expect.soft(page.locator(selector)).toHaveCSS('box-shadow', 'none', { timeout: 500 });
+  }
+  await expect.soft(page.locator('.session-row--current .session-current-label svg')).toBeVisible({ timeout: 500 });
+  const current = page.locator('.inspector-primary-trigger[aria-current="page"]');
+  await expect.soft(current.locator('svg')).toBeVisible({ timeout: 500 });
+  await expect(page.locator('.inspector-secondary-trigger[data-state="active"]')).toHaveAccessibleName('Changes');
+  await page.keyboard.press('ControlOrMeta+,');
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await expect(settings.getByRole('radio', { name: 'Full' })).toBeVisible();
+  await expect(settings).toHaveCSS('opacity', '1');
+  await captureWindow(home, info.outputPath('workspace-preferences.png'));
+  await checkControlIcons(home, ['General', 'Full', 'Minimal']);
+  await expect.soft(settings.locator('.settings-effects label:has(input:checked) .lucide-circle-check')).toBeVisible({ timeout: 500 });
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeHidden();
+  await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0]!;
+    window.setContentSize(2240, 1440);
+    window.webContents.setZoomFactor(2);
+  });
+  await expect.poll(() => page.evaluate(() => window.devicePixelRatio)).toBe(2);
+  await expect(current).toBeVisible();
+  await checkControlIcons(home, ['Sessions', 'Work', 'Changes']);
+  await captureWindow(home, info.outputPath('workbench-zoom.png'));
+  const separator = page.getByRole('separator', { name: 'Resize sidebar' });
+  for (let step = 0; step < 5; step += 1) await separator.press('ArrowLeft');
+  await expect(separator).toHaveAttribute('aria-valuenow', '220');
+  await checkSessionActivity();
+  await page.keyboard.press('ControlOrMeta+,');
+  await expect(settings.getByRole('radio', { name: 'Full' })).toBeVisible();
+  await expect(settings).toHaveCSS('opacity', '1');
+  await checkControlIcons(home, ['General', 'Full', 'Minimal']);
+  expect(await calls.jsonValue()).toEqual(['spring', 'spring']);
+});
+
+test('returning to a saved session restores the paused goal, its tasks, and the draft without a provider turn', async ({ home }) => {
+  await configure(home);
+  const calls = await installReply(home);
+  const { page } = home;
+  await button(home, 'Choose folder').click();
+  await expect(button(home, 'Shop Site')).toBeVisible();
+  await editor(home).fill(initialRequest);
+  await button(home, 'Send message').click();
+  const replyRow = page.locator('.chat-message--assistant');
+  await expect(replyRow).toHaveText(reply, { timeout: 30_000 });
+  const composer = page.getByRole('textbox', { name: 'Message Pi', exact: true });
+  await composer.fill('Still drafting this');
+  await button(home, 'Run').click();
+  await page.getByRole('tab', { name: 'Goal', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Goal objective' }).fill('Review shop hours');
+  await button(home, 'Start goal').click();
+  const rail = page.getByRole('region', { name: 'Current GoalMax goal' });
+  await rail.getByRole('button', { name: 'Pause goal' }).click();
+  await expect(rail).toContainText('Paused');
+  await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).activeSessionRunning)).toBe(false);
+  const original = await page.evaluate(() => window.piDesktop.getGoalMax());
+  await page.keyboard.press('ControlOrMeta+n');
+  await editor(home).fill('Where do we list Saturday?');
+  await button(home, 'Send message').click();
+  await expect(replyRow).toHaveText(reply, { timeout: 30_000 });
+  await expect(rail).toHaveCount(0);
+  await expect(composer).toHaveValue('');
+  const before = await calls.jsonValue();
+  await page.locator('.session-open:not([aria-current])').click();
+  await expect(composer).toHaveValue('Still drafting this');
+  await expect(rail).toContainText('Review shop hours');
+  await expect(rail).toContainText('Paused');
+  await expect(page.getByRole('region', { name: 'Task list strip' })).toContainText('0/2');
+  await rail.getByRole('button', { name: 'Edit goal' }).click();
+  await page.getByRole('dialog', { name: 'Edit goal' }).getByLabel('Token limit').fill('1400');
+  await button(home, 'Save').click();
+  await expect(rail.getByRole('button', { name: 'Resume goal' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject({
+    id: original!.id, sessionId: original!.sessionId, status: 'paused', budget: { tokenLimit: 1400 },
+  });
+  expect(await calls.jsonValue()).toEqual(before);
+});
+
+test('starting a bounded goal from Run preserves a separate draft and the chosen limits', async ({ home }, info) => {
+  await configure(home);
+  const calls = await installReply(home);
+  const { page } = home;
+  await button(home, 'Choose folder').click();
+  await expect(button(home, 'Shop Site')).toBeVisible();
+  await editor(home).fill(initialRequest);
+  await button(home, 'Send message').click();
+  await expect(page.locator('.chat-message--assistant')).toHaveText(reply, { timeout: 30_000 });
+  const sessionEditor = page.getByRole('textbox', { name: 'Message Pi', exact: true });
+  await sessionEditor.fill('Another question');
+  await button(home, 'Run').click();
+  await page.getByRole('tab', { name: 'Goal', exact: true }).click();
+  const objective = page.getByRole('textbox', { name: 'Goal objective' });
+  await objective.fill('Review Friday hours');
+  await page.getByRole('tab', { name: 'Monitor', exact: true }).click();
+  await page.getByRole('tab', { name: 'Goal', exact: true }).click();
+  await expect(objective).toHaveValue('Review Friday hours');
+  await button(home, 'Goal settings').click();
+  await page.getByLabel('Token limit').fill('-150');
+  await page.getByLabel('Time · minutes').fill('1.5');
+  const start = button(home, 'Start goal');
+  await start.click();
+  await expect(page.getByLabel('Token limit')).toBeFocused();
+  expect(await page.evaluate(() => window.piDesktop.getGoalMax())).toBeNull();
+  expect(await calls.jsonValue()).toHaveLength(1);
+  await page.getByLabel('Token limit').fill('1500');
+  await page.getByLabel('Token limit').press('Enter');
+  await expect(objective).toHaveValue('Review Friday hours');
+  expect(await page.evaluate(() => window.piDesktop.getGoalMax())).toBeNull();
+  await page.getByRole('combobox', { name: 'Goal agent strategy' }).click();
+  await page.getByRole('option', { name: 'Off', exact: true }).click();
+  await expect(sessionEditor).toHaveValue('Another question');
+  await page.screenshot({ path: info.outputPath('start-goal.png') });
+  await start.click();
+  const rail = page.getByRole('region', { name: 'Current GoalMax goal' });
+  await expect(rail).toContainText('Review Friday hours');
+  await rail.getByRole('button', { name: 'Pause goal' }).click();
+  await expect(rail.getByRole('button', { name: 'Resume goal' })).toBeVisible();
+  await expect(sessionEditor).toHaveValue('Another question');
+  const saved = await page.evaluate(() => window.piDesktop.getGoalMax());
+  expect(saved).toMatchObject({ objective: 'Review Friday hours', agentStrategy: 'off', verificationLevel: 'normal',
+    budget: { tokenLimit: 1500, timeLimitMs: 90_000 } });
+  const facts = page.locator('.goalmax-overview-facts');
+  await expect(facts).toContainText('/ 1.5k');
+  await expect(facts).toContainText('/ 1m 30s');
+  await page.screenshot({ path: info.outputPath('paused-goal.png') });
+  await rail.getByRole('button', { name: 'Edit goal' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit goal' });
+  await expect(dialog.getByLabel('Time · minutes')).toHaveValue('1.5');
+  await page.screenshot({ path: info.outputPath('edit-goal.png') });
+  const zoom = (factor: number) => home.app.evaluate(({ BrowserWindow }, scale) => {
+    const window = BrowserWindow.getAllWindows()[0]!;
+    window.setContentSize(scale === 1 ? 1280 : 640, 760);
+    window.webContents.setZoomFactor(scale);
+  }, factor);
+  await zoom(2);
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(320);
+  await expect(dialog.getByRole('textbox', { name: 'Objective', exact: true })).toBeFocused();
+  const capture = (name: string) => captureWindow(home, info.outputPath(name));
+  await capture('goal-zoom.png');
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toBeInViewport({ ratio: 0.99 });
+  await dialog.locator('summary').click();
+  await dialog.getByRole('button', { name: 'Add criterion' }).click();
+  await expect(dialog.getByRole('textbox', { name: 'Criterion 3' })).toBeFocused();
+  await expect(save).toBeInViewport({ ratio: 0.99 });
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeInViewport({ ratio: 0.99 });
+  await capture('goal-zoom-actions.png');
+  expect(await dialog.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(rail.getByRole('button', { name: 'Edit goal' })).toBeFocused();
+  await zoom(1);
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1280);
+  await rail.getByRole('button', { name: 'Clear goal' }).click();
+  const clear = page.getByRole('button', { name: 'Cancel & clear' });
+  await clear.click();
+  await expect(rail).toHaveCount(0);
+  await expect(objective).toHaveValue('');
+  await expect(sessionEditor).toHaveValue('Another question');
+});
+
+test('searching for the active session on Home opens it without sending or losing either draft', async ({ home }) => {
+  await configure(home);
+  const calls = await installReply(home);
+  const { page } = home;
+  await button(home, 'Choose folder').click();
+  await expect(button(home, 'Shop Site')).toBeVisible();
+  await editor(home).fill(initialRequest);
+  await button(home, 'Send message').click();
+  await expect(page.locator('.chat-message--assistant')).toHaveText(reply, { timeout: 30_000 });
+  const sessionEditor = page.getByRole('textbox', { name: 'Message Pi', exact: true });
+  await sessionEditor.fill('Saved work');
+  await page.keyboard.press('ControlOrMeta+n');
+  await editor(home).fill('Another idea');
+  await page.keyboard.press('ControlOrMeta+k');
+  const search = page.getByRole('textbox', { name: 'Search commands and resources' });
+  await search.fill('Which hours');
+  await expect(page.getByRole('option', { name: /Which hours/u })).toHaveAttribute('aria-selected', 'true');
+  await search.press('Enter');
+  await expect(search).toBeHidden();
+  await expect(sessionEditor).toHaveValue('Saved work');
+  await expect(sessionEditor).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+n');
+  await expect(editor(home)).toHaveValue('Another idea');
+  expect(await calls.jsonValue()).toHaveLength(1);
+});
+
+test('Home promotes the first request and streamed reply exactly once and keeps them through the next turn', async ({ home }) => {
+  await configure(home);
+  const calls = await installReply(home);
+  const { page } = home;
+  await button(home, 'Choose folder').click();
+  await expect(button(home, 'Shop Site')).toBeVisible();
+  await button(home, 'Access: Full access').click();
+  await button(home, 'Read-only').click();
+  const pricing = button(home, 'Model pricing');
+  await pricing.click();
+  const rates = page.getByRole('dialog', { name: 'Model pricing' });
+  await expect(rates).toContainText('Charges depend on your provider plan');
+  await expect(rates).not.toContainText('$0');
+  await page.keyboard.press('Escape');
+  await button(home, 'Model: Orchard Spring').click();
+  const search = page.getByLabel('Filter models by name or provider');
+  await search.fill('small');
+  await search.press('Enter');
+  await expect(button(home, 'Model: Orchard Small')).toBeVisible();
+  await pricing.click();
+  await expect(rates).toContainText('List price per million tokens');
+  await expect(rates.locator('dd')).toHaveText(['$0.15', '$0.6']);
+  await page.keyboard.press('Escape');
+  await editor(home).fill(initialRequest);
+  // Escape returns keyboard focus to the picker. Its price hint must leave Send clickable.
+  await button(home, 'Model: Orchard Small').click();
+  await search.press('Escape');
+  await expect(button(home, 'Model: Orchard Small')).toBeFocused();
+  await button(home, 'Send message').click();
+  const timeline = page.getByLabel('Conversation timeline');
+  const users = timeline.locator('.chat-message--user');
+  const replies = timeline.locator('.chat-message--assistant');
+  await expect(replies).toHaveText([reply], { timeout: 30_000 });
+  await expect.soft(users).toHaveText([initialRequest]);
+  await expect(timeline.locator('.chat-message')).toHaveText([initialRequest, reply]);
+  const state = await page.evaluate(() => window.piDesktop.getRuntimeState());
+  expect(state.permissionLevel).toBe('read-only');
+  expect(state.model?.id).toBe('small');
+  expect(state.project?.path).toBe(home.project);
+  expect(await calls.jsonValue()).toEqual(['small']);
+  expect(await home.prompts.jsonValue()).toMatchObject({ trust: 1, directories: [true] });
+  const next = 'What about Saturday?';
+  await page.getByRole('textbox', { name: 'Message Pi', exact: true }).fill(next);
+  await button(home, 'Send message').click();
+  await expect(timeline.locator('.chat-message')).toHaveText([initialRequest, reply, next, reply]);
+  expect(await calls.jsonValue()).toEqual(['small', 'small']);
+  await expect(page.locator('.session-row .session-open[aria-current="true"], .session-row .session-preview-open[aria-current="true"]')).toHaveCount(1);
+  const timestamps = timeline.locator('time.message-time');
+  await expect(timestamps).toHaveCount(4);
+  await expect(timestamps.first()).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/u);
+  expect(await timestamps.first().ariaSnapshot()).toMatch(/\d{4}/u);
+  await expect(page.getByText(/System prompt .*tool schemas/u)).toHaveCount(0);
+  await expect(page.getByRole('status', { name: 'Pi extension status' })).toHaveCount(0);
+  const context = button(home, 'Context breakdown');
+  await context.click();
+  await expect(page.getByRole('dialog', { name: 'Context breakdown' })).toContainText('tool schemas');
+  await page.keyboard.press('Escape');
+  await expect(context).toBeFocused();
+});
+
+test('hidden models can be enabled in Settings before opening any project', async ({ home }) => {
+  await configure(home);
+  const { page } = home;
+  await editor(home).fill(initialRequest);
+  await button(home, 'Settings').click();
+  await page.getByRole('tab', { name: 'AI settings' }).click();
+  const orchard = page.getByRole('button', { name: /Show or hide Orchard models/iu });
+  await orchard.click({ timeout: 6_000 });
+  await button(home, 'Disable all').click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('All models hidden')).toBeVisible();
+  const save = async () => {
+    await button(home, 'Save changes').click();
+    await expect(page.getByText('Settings saved', { exact: true })).toBeVisible();
+    await button(home, 'Close settings').click();
+  };
+  await save();
+  await button(home, 'Enable models').click();
+  await expect(page.getByRole('tab', { name: 'AI settings' })).toHaveAttribute('aria-selected', 'true');
+  await orchard.click();
+  const enable = page.getByRole('checkbox', { name: 'Show Orchard Small in the model picker' });
+  await expect(enable).not.toBeChecked();
+  await enable.click();
+  await page.keyboard.press('Escape');
+  await save();
+  await expect(button(home, 'Model: Orchard Small')).toBeVisible();
+  await expect(editor(home)).toHaveValue(initialRequest);
+  await button(home, 'Model: Orchard Small').click();
+  await expect(page.getByRole('dialog', { name: 'Model for the next chat' })).not.toContainText('Orchard Spring');
+  expect(await home.prompts.jsonValue()).toMatchObject({ trust: 0, directories: [] });
+});
+
+test('a failed local catalog load offers a retry and keeps the unsent draft', async ({ home }) => {
+  await writeFile(modelPath(home), '{');
+  await home.page.reload();
+  const retry = button(home, 'Retry models');
+  await expect(retry).toBeVisible({ timeout: 10_000 });
+  await editor(home).fill(initialRequest);
+  await expect(home.page.getByRole('alert')).toHaveText('Couldn’t load models.');
+  await writeFile(modelPath(home), JSON.stringify(modelConfig));
+  await retry.click();
+  await expect(button(home, 'Model: Orchard Spring')).toBeVisible();
+  await expect(editor(home)).toHaveValue(initialRequest);
+  await expect(home.page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a checkout changed before Send clears the stale target and keeps a recoverable draft', async ({ home }) => {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: home.project, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main');
+  git('-c', 'user.name=Local QA', '-c', 'user.email=qa@localhost', 'commit', '-qm', 'Fixture', '--allow-empty');
+  await configure(home);
+  const calls = await installReply(home);
+  await button(home, 'Choose folder').click();
+  await expect(button(home, 'Branch: main')).toBeVisible();
+  await editor(home).fill(initialRequest);
+  git('switch', '-qc', 'holiday');
+  await editor(home).press('Enter');
+  await expect(home.page.getByRole('alert')).toContainText(/checkout changed/iu);
+  await expect(button(home, 'Choose folder')).toBeEnabled();
+  await expect(button(home, 'Send message')).toHaveCount(0);
+  await expect(editor(home)).toHaveValue(initialRequest);
+  expect(await calls.jsonValue()).toEqual([]);
+  expect(await home.prompts.jsonValue()).toMatchObject({ trust: 0 });
+  await button(home, 'Choose folder').click();
+  await expect(button(home, 'Branch: holiday')).toBeVisible();
+  await expect(button(home, 'Send message')).toBeEnabled();
+  expect(git('branch', '--show-current')).toBe('holiday');
+  expect(await calls.jsonValue()).toEqual([]);
+});
+
+test('cancelling native trust keeps the chosen permission, folder and draft without calling the provider', async ({ home }) => {
+  await configure(home);
+  const calls = await installReply(home);
+  const confirmations = await home.app.evaluateHandle(({ dialog }) => {
+    const requests: Electron.MessageBoxOptions[] = [];
+    dialog.showMessageBox = async (_owner: Electron.BaseWindow | Electron.MessageBoxOptions, options?: Electron.MessageBoxOptions) => {
+      if (options) requests.push(options);
+      return { response: options?.cancelId ?? 1, checkboxChecked: false };
+    };
+    return requests;
+  });
+  await button(home, 'Choose folder').click();
+  await expect(button(home, 'Shop Site')).toBeVisible();
+  await button(home, 'Access: Full access').click();
+  await button(home, 'Edit files').click();
+  await editor(home).fill(initialRequest);
+  await editor(home).press('Enter');
+  await expect(home.page.getByRole('alert')).toContainText('trusted');
+  await expect(editor(home)).toHaveValue(initialRequest);
+  await expect(button(home, 'Access: Edit files')).toBeEnabled();
+  await expect(button(home, 'Shop Site')).toBeEnabled();
+  expect(await calls.jsonValue()).toEqual([]);
+  const prompts = await confirmations.jsonValue();
+  expect(prompts).toEqual([expect.objectContaining({ buttons: ['Trust and start chat', 'Cancel'], defaultId: 1, cancelId: 1 })]);
+  expect(prompts[0]?.detail).toContain(home.project);
+  expect(prompts[0]?.detail).toContain('Edit files');
+  expect((await home.page.evaluate(() => window.piDesktop.getRuntimeState())).project).toBeNull();
+});
+
+test('find in chat reaches a saved message across 5000 entries without touching the draft or sending', async ({ home }, info) => {
+  const { page, project, root } = home;
+  await configure(home);
+  const calls = await installReply(home);
+  const id = randomUUID();
+  const folder = path.join(root, 'agent', 'sessions', '--' + project.replace(/^[/\\]/u, '').replace(/[/\\:]/gu, '-') + '--');
+  await mkdir(folder, { recursive: true });
+  const start = Date.now() - 50_000_000;
+  const stamp = new Date(start).toISOString();
+  const rows = [JSON.stringify({ type: 'session', version: 3, id, cwd: project, timestamp: stamp })];
+  for (let index = 0; index < 5_000; index++) {
+    const time = start + index * 9_000;
+    const text = index === 0 ? 'Winter shop hours archive' : index === 435 ? 'Rosemary crosscheck for Friday'
+      : index === 3468 ? 'Rosemary crosscheck for Sunday' : index === 2580
+        ? Array.from({ length: 170 }, (_, i) => i === 149 ? 'Lakeview annex' : 'Hours for store ' + (i + 1)).join('\n')
+        : 'Shop report #' + (index + 1);
+    const key = (n: number) => (0x14570000 + n).toString(16);
+    const content = [{ type: 'text', text }];
+    const message = index % 2 ? { role: 'assistant', timestamp: time, content, api: 'openai-completions', provider: 'orchard',
+      model: 'spring', stopReason: 'stop', usage: { input: 0, output: 0, totalTokens: 0, cacheRead: 0, cacheWrite: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } } : { role: 'user', timestamp: time, content };
+    rows.push(JSON.stringify({ type: 'message', id: key(index), parentId: index ? key(index - 1) : null,
+      timestamp: new Date(time).toISOString(), message }));
+  }
+  await writeFile(path.join(folder, stamp.replace(/[:.]/gu, '-') + '_' + id + '.jsonl'), rows.join('\n') + '\n');
+  await button(home, 'Open project').click();
+  await page.locator('.session-open').filter({ hasText: 'Winter shop' }).click();
+  await expect(page.getByText('Shop report #5000', { exact: true })).toBeInViewport();
+  await expect(page.locator('.conversation')).toHaveAttribute('data-entry-count', '5000');
+  const draft = page.getByRole('textbox', { name: 'Message Pi', exact: true });
+  await draft.fill('Keep this pending question');
+  const overlap = () => page.evaluate(() => {
+    const composer = document.querySelector('.welcome--conversation .composer-wrap')!.getBoundingClientRect();
+    const thread = document.querySelector('.conversation-virtuoso')!.getBoundingClientRect();
+    return Math.round(thread.bottom - composer.top);
+  });
+  await expect.soft.poll(overlap, { timeout: 500 }).toBeLessThanOrEqual(0);
+  await draft.press('ControlOrMeta+f');
+  const find = page.getByRole('searchbox', { name: 'Find in chat' });
+  await expect(find).toBeFocused({ timeout: 1_800 });
+  await find.fill('rosemary');
+  const match = page.locator('.timeline-row[data-find-match]');
+  await expect(match).toContainText('Rosemary crosscheck for Friday');
+  await expect(match).toBeInViewport({ ratio: 0.9 });
+  await expect(page.locator('.chat-find')).toContainText('1/2');
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get('fate-chat-match')?.size)).toBe(1);
+  await find.press('Enter');
+  await expect(match).toContainText('Rosemary crosscheck for Sunday');
+  await expect(match).toBeInViewport({ ratio: 0.9 });
+  await page.screenshot({ path: info.outputPath('find-chat.png') });
+  await find.press('Shift+Enter');
+  await expect(match).toContainText('Rosemary crosscheck for Friday');
+  await find.press('Escape');
+  await expect(find).toHaveCount(0);
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue('Keep this pending question');
+  await draft.press('ControlOrMeta+k');
+  await page.getByLabel('Search commands and resources').fill('Find in chat');
+  await page.getByRole('option', { name: 'Find in chat' }).click();
+  await expect(find).toBeFocused();
+  await find.fill('winter shop hours');
+  await expect(match).toHaveCount(0);
+  await page.getByRole('button', { name: /Search earlier messages/ }).click();
+  await expect(match).toContainText('Winter shop hours archive');
+  await expect(match).toBeInViewport({ ratio: 0.9 });
+  await expect(page.getByRole('button', { name: /Search earlier messages/ })).toHaveCount(0);
+  expect(await page.locator('.timeline-row').count()).toBeLessThan(150);
+  const scale = (factor: number) => home.app.evaluate(({ BrowserWindow }, zoom) => {
+    const win = BrowserWindow.getAllWindows()[0]!;
+    win.setSize(zoom === 1 ? 1280 : 640, 760);
+    win.webContents.setZoomFactor(zoom);
+  }, factor);
+  await scale(2);
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(320);
+  await find.fill('lakeview');
+  await expect(match).toContainText('Lakeview annex');
+  const visible = () => page.evaluate(() => {
+    const start = CSS.highlights.get('fate-chat-match')?.values().next().value;
+    const target = start instanceof Range && start.getBoundingClientRect();
+    const thread = document.querySelector('.conversation-virtuoso')!.getBoundingClientRect();
+    return !!target && target.top >= thread.top && target.bottom <= thread.bottom
+      && target.left >= thread.left && target.right <= thread.right;
+  });
+  await expect.poll(visible, { timeout: 2_500 }).toBe(true);
+  await expect.poll(overlap).toBeLessThanOrEqual(0);
+  await expect(button(home, 'Close find')).toBeInViewport({ ratio: 0.99 });
+  await captureWindow(home, info.outputPath('find-chat-zoom.png'));
+  await find.focus();
+  await find.press('ControlOrMeta+b');
+  const nav = page.getByRole('dialog', { name: 'Navigation' });
+  await expect(nav).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(nav.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(nav).not.toBeVisible();
+  await expect(find).toBeFocused({ timeout: 1_500 });
+  await expect(find).toHaveValue('lakeview');
+  await find.press('Escape');
+  await expect(draft).toBeFocused();
+  await draft.press('ControlOrMeta+f');
+  await expect(find).toBeFocused();
+  await scale(1);
+  await find.fill('No such message');
+  await expect(match).toHaveCount(0);
+  await expect(page.locator('.chat-find')).toContainText('No matches');
+  await find.press('ControlOrMeta+n');
+  await expect(find).toHaveCount(0);
+  await expect(editor(home)).toBeFocused();
+  await page.locator('.session-open').filter({ hasText: 'Winter shop' }).click();
+  await expect(find).toHaveCount(0);
+  await expect(draft).toHaveValue('Keep this pending question');
+  expect(await calls.jsonValue()).toEqual([]);
+});
+
+test('preferences and palette respect the same available reasoning levels as the model picker', async ({ home }) => {
+  await configure(home);
+  const { page } = home;
+  const calls = await installReply(home);
+  const combo = (name: string) => page.getByRole('combobox', { name, exact: true });
+  const option = (name: string) => page.getByRole('option', { name, exact: true });
+  const level = combo('Default thinking level');
+  for (const stage of ['Home', 'Session']) {
+    if (stage === 'Session') {
+      await button(home, 'Choose folder').click();
+      await editor(home).fill(initialRequest);
+      await button(home, 'Send message').click();
+      await expect(page.locator('.chat-message--assistant')).toHaveText(reply, { timeout: 30_000 });
+      await button(home, 'Open command palette').click();
+      await page.getByLabel('Search commands and resources').fill('Thinking level');
+      await expect(option('Thinking level: high')).toBeEnabled();
+      await expect.soft(option('Thinking level: max')).toHaveCount(0, { timeout: 800 });
+      await page.keyboard.press('Escape');
+    }
+    await page.keyboard.press('ControlOrMeta+,');
+    await page.getByRole('tab', { name: 'AI settings' }).click();
+    await combo('Default provider').click();
+    await page.getByRole('option', { name: /orchard/i }).first().click();
+    const model = combo('Default model');
+    await model.click();
+    await expect(option('Orchard Spring')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(model).toBeFocused();
+    await expect(level).toBeVisible();
+    await model.click();
+    await option('Orchard Spring').click();
+    await level.click();
+    await expect(option('High')).toBeVisible();
+    await expect.soft(option('Max')).toHaveCount(0, { timeout: 800 });
+    await option('High').click();
+    await model.click();
+    await option('Orchard Small').click();
+    await expect.soft(level).toBeDisabled({ timeout: 800 });
+    await expect.soft(level).toContainText('Off', { timeout: 800 });
+    await model.click();
+    await option('Orchard Spring').click();
+    await expect(level).toContainText('High');
+    await page.keyboard.press('Escape');
+    await expect(level).toHaveCount(0);
+  }
+  expect(await calls.jsonValue()).toEqual(['spring']);
+});
+
+test('the reasoning slider supports consecutive keys and retains a choice across models without reasoning', async ({ home }) => {
+  await configure(home);
+  const { page } = home;
+  const calls = await installReply(home);
+  const spring = button(home, 'Model: Orchard Spring');
+  const small = button(home, 'Model: Orchard Small');
+  const slider = page.getByRole('slider', { name: 'Reasoning level' });
+  const search = page.getByLabel('Filter models by name or provider');
+  await editor(home).fill('Keep this draft');
+  await spring.click();
+  await slider.focus();
+  await expect.soft(slider).toHaveAttribute('aria-valuemax', '4', { timeout: 1000 });
+  // An OpenAI-compatible model with no extended-level map tops out at High.
+  await page.keyboard.press('Home');
+  await expect(slider).toBeFocused({ timeout: 1800 });
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Off');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Low');
+  await page.keyboard.press('Escape');
+  await expect(spring).toBeFocused();
+  await expect(spring).toContainText('Low');
+  await spring.click();
+  await search.fill('small');
+  await search.press('Enter');
+  await small.click();
+  await expect(slider).toHaveCount(0);
+  await search.fill('spring');
+  await search.press('Enter');
+  await expect(spring).toContainText('Low');
+  await expect(editor(home)).toHaveValue('Keep this draft');
+  expect(await calls.jsonValue()).toEqual([]);
+  await button(home, 'Choose folder').click();
+  await button(home, 'Send message').click();
+  await expect(page.locator('.chat-message--assistant')).toHaveText(reply, { timeout: 30_000 });
+  expect((await page.evaluate(() => window.piDesktop.getRuntimeState())).thinkingLevel).toBe('low');
+  await button(home, 'Model and reasoning settings').click();
+  await expect(slider).toHaveAttribute('aria-valuemax', '4');
+  await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'High');
+  await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).pendingThinkingLevel)).toBe('high');
+});

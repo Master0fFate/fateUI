@@ -6,6 +6,20 @@ export function selectGoalView(state: GoalMaxStore, source: 'desktop' | 'network
   if (source === 'desktop') return state.goal;
   return state.networkScopeKey === currentNetworkScope()?.key && state.network.status === 'ready' ? state.network.value.goal : null;
 }
+
+/** Match an async desktop action to the original selection, even for a
+ * clear result (null) which carries no project, session or goal identity. */
+export function captureGoalUpdate() {
+  const { selectionGeneration, projectPath, sessionId, goal } = useGoalMaxStore.getState();
+  return (next: GoalMaxState | null) => {
+    const current = useGoalMaxStore.getState();
+    if (selectionGeneration !== current.selectionGeneration || projectPath !== current.projectPath || sessionId !== current.sessionId) return false;
+    // The corresponding goal event may already have arrived.
+    if (current.goal?.id !== goal?.id && current.goal?.id !== next?.id) return false;
+    current.setGoal(next);
+    return true;
+  };
+}
 import { GOALMAX_MAX_ASSIGNMENTS, GOALMAX_MAX_EVIDENCE, goalMaxStateSchema, type GoalMaxEvent, type GoalMaxState } from '../../shared/contracts/goalmaxxing';
 
 function evidenceOperationKey(evidence: GoalMaxState['evidence'][number]): string | null {
@@ -22,6 +36,7 @@ interface GoalMaxStore {
   sessionId: string | null;
   goal: GoalMaxState | null;
   loading: boolean;
+  readFailed: boolean;
   selectionGeneration: number;
   selectSession: (projectPath: string | null, sessionId: string | null) => number;
   hydrate: (generation: number, goal: GoalMaxState | null) => boolean;
@@ -46,12 +61,13 @@ export const useGoalMaxStore = create<GoalMaxStore>((set) => ({
   sessionId: null,
   goal: null,
   loading: false,
+  readFailed: false,
   selectionGeneration: 0,
   selectSession: (projectPath, sessionId) => {
     let generation = 0;
     set((state) => {
       generation = state.selectionGeneration + 1;
-      return { projectPath, sessionId, goal: null, loading: Boolean(projectPath && sessionId), selectionGeneration: generation };
+      return { projectPath, sessionId, goal: null, loading: Boolean(projectPath && sessionId), readFailed: false, selectionGeneration: generation };
     });
     return generation;
   },
@@ -62,9 +78,9 @@ export const useGoalMaxStore = create<GoalMaxStore>((set) => ({
       if (goal && (goal.projectPath !== state.projectPath || goal.sessionId !== state.sessionId)) return state;
       applied = true;
       const parsed = goal ? goalMaxStateSchema.parse(goal) : null;
-      if (!parsed && state.goal) return { loading: false };
-      if (parsed && state.goal?.id === parsed.id && state.goal.revision > parsed.revision) return { loading: false };
-      return { goal: parsed, loading: false };
+      if (!parsed && state.goal) return { loading: false, readFailed: false };
+      if (parsed && state.goal?.id === parsed.id && state.goal.revision > parsed.revision) return { loading: false, readFailed: false };
+      return { goal: parsed, loading: false, readFailed: false };
     });
     return applied;
   },
@@ -72,7 +88,7 @@ export const useGoalMaxStore = create<GoalMaxStore>((set) => ({
     if (goal && (goal.projectPath !== state.projectPath || goal.sessionId !== state.sessionId)) return state;
     const parsed = goal ? goalMaxStateSchema.parse(goal) : null;
     if (parsed && state.goal?.id === parsed.id && state.goal.revision > parsed.revision) return state;
-    return { goal: parsed, loading: false };
+    return { goal: parsed, loading: false, readFailed: false };
   }),
   applyEvents: (events) => set((state) => {
     let goal = state.goal;
@@ -111,6 +127,6 @@ export const useGoalMaxStore = create<GoalMaxStore>((set) => ({
         goal = { ...goal, revision: event.revision, tokensUsed: event.tokensUsed, elapsedMs: event.elapsedMs, updatedAt: event.timestamp };
       }
     }
-    return goal === state.goal ? state : { goal };
+    return goal === state.goal ? state : { goal, loading: false, readFailed: false };
   }),
 }));

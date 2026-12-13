@@ -10,7 +10,6 @@
 }
 
 .diff-pr-status,
-.diff-local-note-bar,
 .diff-local-actions {
   display: flex;
   align-items: center;
@@ -29,7 +28,7 @@
 
 .diff-review-button {
   flex: none;
-  min-height: 22px;
+  min-height: 24px;
   border: 1px solid transparent;
   border-radius: 5px;
   padding: 1px 5px;
@@ -55,10 +54,13 @@
   overflow: auto;
   scrollbar-width: thin;
 }
-.diff-local-note-bar { min-height: 22px; }
-.diff-local-note-bar > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.diff-local-note-bar > button:first-of-type:not(:only-of-type) { border-color: var(--theme-border); }
 .diff-note-anchor { color: var(--theme-text); font: 10px/1.4 var(--font-code); }
+.diff-note-saved { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 5px; padding-block: 2px; }
+.diff-note-saved > :not(.delete-note) { grid-column: 1; }
+.diff-note-saved .diff-note-text { margin: 0; }
+.diff-note-saved .delete-note { grid-column: 2; grid-row: 1 / span 2; }
+.diff-review-button.delete-note { display: inline-grid; place-items: center; min-width: 24px; }
+.diff-review-button.delete-note:hover:enabled { color: var(--theme-danger); }
 .diff-local-feedback { margin: 4px 0; overflow-wrap: anywhere; }
 .diff-note-text {
   max-height: 4.2em;
@@ -84,13 +86,9 @@
 }
 .diff-local-note-mark { border-inline-start: 2px solid var(--theme-accent); }
 
-.hunk-row[data-local-notes] { grid-template-columns: minmax(0, 1fr) auto auto auto auto; gap: 4px; padding-inline: 6px; }
+.hunk-row[data-local-notes] { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 4px; padding-inline: 6px; }
 .hunk-row[data-local-notes] .hunk-action { padding-inline: 4px; }
 .hunk-row[data-local-notes] .hunk-action svg { flex: none; }
-@container (max-width: 255px) {
-  .hunk-row[data-local-notes] { grid-template-columns: minmax(0, 1fr) auto auto auto; }
-  .hunk-row[data-local-notes] .hunk-counts { display: none; }
-}
 .diff-note-ranges {
   z-index: 90;
   display: grid;
@@ -112,3 +110,43 @@
 .diff-unselected-notes > summary { width: fit-content; cursor: pointer; }
 .diff-unselected-notes-list { max-height: 132px; overflow: auto; }
 .diff-unselected-notes-list > section { padding-block: 5px; border-top: 1px solid var(--theme-border); overflow-wrap: anywhere; }
+
+/* Keep the file and diff actions in the heading. Status gets a line only after a check. */
+.changes-panel { container: git-pane / inline-size; overflow-y: auto; overscroll-behavior: contain; }
+.changes-panel .changes-summary { flex-wrap: wrap; flex-basis: auto; min-height: 40px; padding-block: 4px; }
+.changes-summary .git-pr-check[aria-disabled="true"] { opacity: .48; cursor: default; }
+.changes-summary .diff-pr-status { flex: 1 0 100%; order: 2; padding: 3px 4px 0; border: 0; }
+.changes-summary .diff-pr-status-copy > span { display: block; }
+.changes-summary .diff-pr-status-primary { min-width: 0; gap: 6px; align-items: baseline; }
+.changes-summary .diff-pr-status-primary strong { flex: none; }
+:root[data-compact-mode="true"] .changes-panel .changes-summary { flex-basis: auto; min-height: 28px; padding-block: 2px; }
+:root[data-skin-id="default"] .changes-summary :is(.git-remote-button, .git-view-toggle) {
+  width: 24px; min-height: 24px; padding: 0; gap: 0;
+}
+:root[data-skin-id="default"] .changes-summary .git-view-toggle .icon-label { display: none; }
+:root[data-skin-id="default"] .changes-summary .summary-metric { padding-inline: 3px; font-size: 10px; }
+:root[data-skin-id="default"] .changes-summary .changes-branch { flex: 1 1 0; min-width: 50px; font-size: 11px; }
+:root[data-skin-id="default"] .changes-summary .git-remote-actions { flex: none; }
+:root[data-skin-id="default"] .changes-summary :is(.git-remote-button, .git-view-toggle, .git-refresh-button) svg { width: 14px; height: 14px; }
+:root[data-skin-id="default"] .review-runway-bar { justify-content: space-between; background: transparent; }
+:root[data-skin-id="default"] .review-preview-heading { gap: 0 3px; }
+:root[data-skin-id="default"] .review-preview-heading :is(.diff-review-button, button) { color: var(--theme-muted); background: transparent; min-width: 24px; min-height: 24px; }
+:root[data-skin-id="default"] .review-preview-heading button:hover:enabled { color: var(--theme-text); }
+:root[data-skin-id="default"] .review-preview-heading button[aria-pressed="true"] { color: var(--theme-accent); border-radius: 0; box-shadow: none; }
+:root[data-skin-id="default"] :is(.diff-review-button, .review-notice) { background: transparent; }
+:root[data-skin-id="default"] .review-notice { font: 11px/1.4 var(--font-interface); }
+:root[data-skin-id="default"] .diff-review-button[data-primary] { font-weight: 600; }
+:root[data-skin-id="default"] .diff-note-form textarea { border: 0; border-radius: 0; background: transparent; padding-inline: 0; }
+:root[data-skin-id="default"] .diff-note-form textarea:focus-visible { outline: none; box-shadow: inset 0 -1px var(--theme-accent); }
+:root[data-skin-id="default"] .change-origins button { color: var(--theme-accent); min-height: 24px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+@container git-pane (max-width: 318px) {
+  :root[data-skin-id="default"] .changes-summary .summary-counts { order: 1; flex-basis: 100%; }
+  :root[data-skin-id="default"] .changes-summary .git-view-toggle { margin-inline-end: auto; }
+}
+@container git-pane (max-width: 415px) {
+  :root[data-skin-id="default"] .changes-summary[data-many-counts] .summary-counts { order: 1; flex-basis: 100%; }
+  :root[data-skin-id="default"] .changes-summary[data-many-counts] .git-view-toggle { margin-inline-end: auto; }
+}
+@container git-pane (max-width: 278px) {
+  :root[data-skin-id="default"] .review-runway-bar { flex-wrap: wrap; gap: 2px; }
+}

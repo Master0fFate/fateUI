@@ -1,5 +1,6 @@
 import { ChevronsDownUp, ChevronsUpDown } from 'lucide-react';
 import { useState } from 'react';
+import { AppTooltip } from '../../components/AppTooltip';
 
 /** A command applies to the whole virtualized timeline, including rows not mounted yet. */
 export interface DetailExpansionCommand {
@@ -12,13 +13,13 @@ export const detailSessionKey = (projectPath: string | null, sessionId: string |
   sessionId === null ? null : JSON.stringify([projectPath, sessionId]);
 
 export function DetailExpansionToggle({ command, onToggle }: { command: DetailExpansionCommand; onToggle: () => void }) {
-  return <button className="conversation-detail-toggle" type="button"
-    aria-label={command.expanded ? 'Collapse all reasoning and tools' : 'Expand all reasoning and tools'}
-    onClick={onToggle}
-  >
-    {command.expanded ? <ChevronsDownUp size={11} aria-hidden="true" /> : <ChevronsUpDown size={11} aria-hidden="true" />}
-    <span>{command.expanded ? 'Collapse details' : 'Expand details'}</span>
-  </button>;
+  const label = command.expanded ? 'Collapse all reasoning and tools' : 'Expand all reasoning and tools';
+  const Icon = command.expanded ? ChevronsDownUp : ChevronsUpDown;
+  return <AppTooltip content={label}>
+    <button className="conversation-detail-toggle" type="button" aria-label={label} onClick={onToggle}>
+      <Icon size={15} aria-hidden="true" />
+    </button>
+  </AppTooltip>;
 }
 
 export function useDetailExpansion(command?: DetailExpansionCommand) {

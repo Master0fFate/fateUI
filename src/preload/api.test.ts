@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ipcChannels } from '../shared/contracts/ipc';
+import { executionHomeChannels } from '../shared/contracts/executionHome';
 
 const electron = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -117,6 +118,24 @@ describe('preload desktop bridge', () => {
 
     electron.invoke.mockResolvedValueOnce({ opened: false });
     await expect(piDesktopApi.openUpdateDownload()).rejects.toThrow();
+  });
+
+  it('accepts Home branch selections and bounded failure statuses without diagnostic text', async () => {
+    const request = { selectionId: 'aa984252-b654-48f5-9556-98082b787e11', branch: 'topic' };
+    const folder = { path: '/project', name: 'project', branch: 'topic', branches: ['main', 'topic'], selectionId: 'cd67dc1c-e2fe-4711-b512-d81f5bf505cd' };
+    for (const result of [folder, { status: 'conflict' }, { status: 'conflict', file: 'docs/draft notes.txt' }, { status: 'stale' }, { status: 'failed' }]) {
+      electron.invoke.mockResolvedValueOnce(result);
+      await expect(piDesktopApi.selectHomeBranch!(request)).resolves.toEqual(result);
+      expect(electron.invoke).toHaveBeenLastCalledWith(executionHomeChannels.selectBranch, request);
+    }
+    electron.invoke.mockResolvedValueOnce({ status: 'failed', stderr: 'raw diagnostic' });
+    await expect(piDesktopApi.selectHomeBranch!(request)).rejects.toThrow();
+    electron.invoke.mockResolvedValueOnce({ status: 'stale', file: 'notes.txt' });
+    await expect(piDesktopApi.selectHomeBranch!(request)).rejects.toThrow();
+    for (const file of ['/absolute', 'C:\\repo\\notes.txt', 'docs/../notes.txt', 'raw\ntext', 'bidi\u202e.txt', 'x'.repeat(161)]) {
+      electron.invoke.mockResolvedValueOnce({ status: 'conflict', file });
+      await expect(piDesktopApi.selectHomeBranch!(request)).rejects.toThrow();
+    }
   });
 
   it('opens a known project by path without a file dialog', async () => {

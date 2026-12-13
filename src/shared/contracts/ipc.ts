@@ -15,7 +15,7 @@ import {
 import { skinIdSchema, skinCatalogSchema, skinImportResultSchema, skinExportResultSchema } from '../skins';
 import { interfaceFontSchema, codeFontSchema } from '../skinFonts';
 import { skinAppearanceOverridesSchema } from '../skinStyles';
-import { themeCatalogSchema, type ThemeDefinition } from '../themes';
+import { DEFAULT_THEME_ID, themeCatalogSchema, type ThemeDefinition } from '../themes';
 import { agentTeamSchema, agentTeamControlInputSchema, agentWorkspacePolicySchema, childToolNameSchema, childToolNames, type AgentTeamControlInput } from './multiAgent';
 
 const AGENT_TEAM_MAX_RETAINED_TEAMS = 32;
@@ -367,6 +367,7 @@ export const modelInfoSchema = z.object({
   id: z.string().min(1).max(500),
   name: z.string().min(1).max(500),
   reasoning: z.boolean(),
+  thinkingLevels: z.array(thinkingLevelSchema).max(7).optional(),
   contextWindow: z.number().int().positive().max(2_147_483_647),
   supportsImages: z.boolean().optional(),
   api: z.string().min(1).max(100).optional(),
@@ -506,7 +507,10 @@ export const gitStatusSchema = z.object({
   deletions: z.number().int().nonnegative(),
   truncated: z.boolean(),
 });
+const gitReviewIdSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 export const gitDiffSchema = z.object({
+  reviewId: gitReviewIdSchema.optional(),
+  reviewChange: gitChangeSchema.pick({ path: true, oldPath: true, indexStatus: true, workTreeStatus: true }).optional(),
   path: z.string().min(1),
   head: gitReviewHeadSchema.nullable().optional(),
   state: z.enum(['text', 'image', 'binary', 'large', 'unavailable']),
@@ -540,16 +544,20 @@ export const gitBranchRefSchema = z.object({
   name: z.string().min(1).max(250),
   kind: z.enum(['local', 'remote']),
   current: z.boolean(),
+  reviewId: gitReviewIdSchema.optional(),
+  primaryWorktree: z.literal(true).optional(),
   worktreePath: z.string().min(1).max(32_768).nullable(),
   upstream: z.string().min(1).max(500).nullable(),
 }).strict();
 export const gitBranchListSchema = z.array(gitBranchRefSchema).max(2_000);
 export const gitSwitchBranchInputSchema = z.object({
   name: z.string().min(1).max(250),
+  reviewId: gitReviewIdSchema.optional(),
   create: z.boolean().optional(),
   base: z.string().min(1).max(250).optional(),
 }).strict();
 export const gitBranchNameInputSchema = z.object({ name: z.string().min(1).max(250) }).strict();
+export const gitReviewedBranchInputSchema = gitBranchNameInputSchema.extend({ reviewId: gitReviewIdSchema });
 export const gitWorktreeSessionResultSchema = z.object({
   state: z.lazy(() => runtimeStateSchema),
   selectedText: z.string().max(2_000),
@@ -595,10 +603,22 @@ export const gitOperationResultSchema = z.object({
   message: z.string().min(1).max(2_000),
   status: gitStatusSchema,
 }).strict();
-export const gitWorktreeInputSchema = z.object({ path: z.string().min(1).max(32_768) }).strict();
+export const gitWorktreeChoiceSchema = z.object({
+  branch: gitWorktreeSchema.shape.branch,
+  head: gitWorktreeSchema.shape.head.optional(),
+  reviewId: gitReviewIdSchema.optional(),
+}).strict();
+export type GitWorktreeChoice = z.infer<typeof gitWorktreeChoiceSchema>;
+export const gitWorktreeInputSchema = z.object({
+  path: z.string().min(1).max(32_768), choice: gitWorktreeChoiceSchema.optional(),
+}).strict();
 export const gitCommitInputSchema = z.object({ hash: gitHashSchema }).strict();
 export const gitOperationInputSchema = z.object({ operation: gitOperationSchema }).strict();
-export const gitRevertPathInputSchema = z.object({ path: z.string().min(1).max(4_096) }).strict();
+export const gitRevertPathInputSchema = z.object({
+  path: z.string().min(1).max(4_096),
+  reviewId: gitReviewIdSchema,
+  renameFrom: z.string().min(1).max(4_096).optional(),
+}).strict();
 export const gitRevertPathResultSchema = z.object({
   path: z.string().min(1).max(4_096),
   status: gitStatusSchema,
@@ -620,9 +640,12 @@ export const gitHunksResultSchema = z.object({
   hunks: z.array(gitHunkSchema).max(500),
 }).strict();
 export const gitRevertHunkInputSchema = z.object({
+  reviewId: gitReviewIdSchema,
+  staged: z.boolean(),
   path: z.string().min(1).max(4_096),
   index: z.number().int().nonnegative(),
   header: z.string().min(1).max(1_000),
+  expectedText: z.string().min(1).max(GIT_HUNK_TEXT_MAX),
 }).strict();
 
 export const recoveryNoticeSchema = z.object({
@@ -1149,6 +1172,8 @@ export const runtimeStateSchema = z.object({
   models: z.array(modelInfoSchema).max(2_000),
   thinkingLevel: thinkingLevelSchema,
   pendingThinkingLevel: thinkingLevelSchema.nullable().optional(),
+  nextThinkingLevels: z.array(thinkingLevelSchema).max(7).optional(),
+  nextThinkingLevel: thinkingLevelSchema.optional(),
   hyp3rc0d3: z.boolean().optional(),
   permissionLevel: permissionLevelSchema.optional(),
   providerLogin: providerLoginStateSchema.optional(),
@@ -1556,7 +1581,7 @@ const appSettingsObjectSchema = z.object({
   webSearchEnabled: z.boolean().default(true),
   skinId: skinIdSchema.default('default'),
   skinAppearanceOverrides: skinAppearanceOverridesSchema.optional(),
-  themeId: z.string().regex(/^[a-z0-9][a-z0-9-]{1,47}$/).default('catppuccin-mocha'),
+  themeId: z.string().regex(/^[a-z0-9][a-z0-9-]{1,47}$/).default(DEFAULT_THEME_ID),
   interfaceFont: interfaceFontSchema.default('noto-sans'),
   codeFont: codeFontSchema.default('jetbrains-mono'),
   speech: speechSettingsSchema.default(defaultSpeechSettings),
@@ -1759,7 +1784,7 @@ export interface PiDesktopApi extends LearningApi, DesktopConnectionApi, WordRev
   getWindowState: () => Promise<WindowState>;
   newWindow: () => Promise<void>;
   onWindowState: (listener: (state: WindowState) => void) => () => void;
-  selectProject: () => Promise<RuntimeState>;
+  selectProject: () => Promise<RuntimeState | null>;
   openProject: (projectPath: string, target?: ProjectSessionTarget) => Promise<RuntimeState>;
   focusProject: (projectPath: string) => Promise<RuntimeState>;
   closeProjectRuntime: (projectPath: string) => Promise<void>;
@@ -1867,14 +1892,14 @@ export interface PiDesktopApi extends LearningApi, DesktopConnectionApi, WordRev
   listGitWorktrees: () => Promise<GitWorktree[]>;
   listGitBranches: () => Promise<GitBranchRef[]>;
   switchGitBranch: (input: GitSwitchBranchInput) => Promise<GitStatus>;
-  switchGitWorktree: (path: string) => Promise<RuntimeState>;
+  switchGitWorktree: (path: string, choice?: GitWorktreeChoice) => Promise<RuntimeState>;
   createWorktreeSession: (entryId: string) => Promise<z.infer<typeof gitWorktreeSessionResultSchema>>;
-  openBranchWorktree: (name: string) => Promise<RuntimeState>;
-  deleteGitBranch: (name: string) => Promise<RuntimeState>;
+  openBranchWorktree: (name: string, reviewId: string) => Promise<RuntimeState>;
+  deleteGitBranch: (name: string, reviewId: string) => Promise<RuntimeState>;
   getGitHistory: () => Promise<GitHistory>;
   getGitCommitDetails: (hash: string) => Promise<GitCommitDetails>;
   runGitOperation: (operation: GitOperation) => Promise<GitOperationResult>;
-  revertGitPath: (path: string) => Promise<z.infer<typeof gitRevertPathResultSchema>>;
+  revertGitPath: (input: z.infer<typeof gitRevertPathInputSchema>) => Promise<z.infer<typeof gitRevertPathResultSchema>>;
   getGitHunks: (path: string) => Promise<z.infer<typeof gitHunksResultSchema>>;
   revertGitHunk: (input: z.infer<typeof gitRevertHunkInputSchema>) => Promise<z.infer<typeof gitRevertPathResultSchema>>;
   exportSession: () => Promise<z.infer<typeof sessionExportResultSchema>>;

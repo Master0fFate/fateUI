@@ -205,7 +205,8 @@ export class FakePiSdkAdapter implements PiSdkAdapter {
     };
     session.abort = async () => {
       this.record({ kind: 'cancel', sessionId });
-      if (control.refuseCancellation) {
+      // Runtime disposal also aborts idle sessions. Only an outstanding turn can refuse.
+      if (pending && control.refuseCancellation) {
         await control.barriers.wait('cancelFailure');
         this.record({ kind: 'cancelRefused', sessionId });
         throw new Error('Fake provider refused cancellation');

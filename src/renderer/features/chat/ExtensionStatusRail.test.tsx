@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RuntimeState } from '../../../shared/contracts/ipc';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { ExtensionStatusRail } from './ExtensionStatusRail';
@@ -52,6 +52,29 @@ describe('ExtensionStatusRail', () => {
 
     expect(screen.getByRole('status', { name: 'Pi extension status' })).toHaveTextContent('Review ready');
     expect(screen.queryByRole('button', { name: /extension details/u })).not.toBeInTheDocument();
+  });
+
+  it('lets the keyboard reveal even one extension line when it is truncated', async () => {
+    const user = userEvent.setup();
+    const text = 'Review ready after all the accessibility checks on the Friday schedule';
+    const width = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(480);
+    const visible = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(160);
+    try {
+      useRuntimeStore.getState().setRuntime(ready({
+        statuses: [{ key: 'review', text }], widgets: [], working: null, title: null,
+      }));
+      render(<ExtensionStatusRail />);
+      await user.tab();
+      const show = screen.getByRole('button', { name: 'Show full extension output' });
+      expect(show).toHaveFocus();
+      await user.keyboard('{Enter}');
+      expect(screen.getByRole('dialog', { name: 'Extension details' })).toHaveTextContent(text);
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(show).toHaveFocus());
+    } finally {
+      visible.mockRestore();
+      width.mockRestore();
+    }
   });
 
   it('prioritizes working text and exposes keyed, multiline provenance in bounded details', async () => {

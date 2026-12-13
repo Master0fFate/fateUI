@@ -133,8 +133,9 @@ describe('Workspace built-in browser', () => {
 
     render(<Workspace inspectorCollapsed={false} onToggleInspector={vi.fn()} />);
 
-    expect(screen.getByRole('button', { name: 'Open browser' })).toBeDisabled();
-    expect(screen.getByTestId('composer')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open browser' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Review project trust' })).toBeEnabled();
+    expect(screen.queryByTestId('composer')).not.toBeInTheDocument();
     expect(screen.queryByTestId('browser-workspace')).not.toBeInTheDocument();
   });
 });

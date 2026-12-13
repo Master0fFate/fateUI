@@ -48,6 +48,8 @@ export const customThemeFileSchema = z.union([
 export type ThemeDefinition = z.infer<typeof themeDefinitionSchema>;
 export type ThemeColors = z.infer<typeof themeColorsSchema>;
 
+export const DEFAULT_THEME_ID = 'graphite';
+
 export const builtInThemes: readonly ThemeDefinition[] = [
   {
     id: 'catppuccin-mocha', name: 'Catppuccin Mocha', tone: 'dark',
@@ -67,7 +69,7 @@ export const builtInThemes: readonly ThemeDefinition[] = [
   },
   {
     id: 'graphite', name: 'Graphite', tone: 'dark',
-    colors: { canvas: '#111214', panel: '#17191c', raised: '#202328', raisedHover: '#2a2e34', border: '#343941', borderStrong: '#4b535f', text: '#f1f2f4', textSoft: '#c9cdd2', muted: '#9299a3', subtle: '#69717c', accent: '#79a7ff', accentHover: '#98bbff', accentSoft: '#202d43', currentSession: '#2a3443', lastActiveSession: '#202328', onAccent: '#0c1524', success: '#66c993', warning: '#d6ae61', danger: '#e67882', shadow: '#050607' },
+    colors: { canvas: '#0d0e10', panel: '#131518', raised: '#1c1f24', raisedHover: '#262a30', border: '#2b2f36', borderStrong: '#454c56', text: '#f1f2f4', textSoft: '#c9cdd2', muted: '#9299a3', subtle: '#69717c', accent: '#79a7ff', accentHover: '#98bbff', accentSoft: '#202d43', currentSession: '#2a3443', lastActiveSession: '#1c1f24', onAccent: '#0c1524', success: '#66c993', warning: '#d6ae61', danger: '#e67882', shadow: '#050607' },
   },
   {
     id: 'forest', name: 'Forest', tone: 'dark',

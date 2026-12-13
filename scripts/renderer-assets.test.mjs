@@ -35,6 +35,45 @@ describe('renderer emitted-module integrity', () => {
     expect(findMissingEmittedModules(files).map(({ target }) => target)).toEqual(['assets/lazy.js', 'assets/worker.js']);
   });
 
+  it('checks re-exports, worker literals and escaped lazy imports in source order', () => {
+    const code = [
+      'export { a, b } from "./shared.js";',
+      'new URL(`worker-A1.mjs`,import.meta.url);',
+      'import(/* chunk */ `./\\u006cazy.js?worker`);',
+      'new URL("alternate.js",import.meta.url);',
+      'import(`./${name}.js`);',
+    ].join('\n');
+    expect(findMissingEmittedModules(new Map([['assets/main.mjs', code]])).map(({ target }) => target)).toEqual([
+      'assets/shared.js', 'assets/worker-A1.mjs', 'assets/lazy.js', 'assets/alternate.js',
+    ]);
+  });
+
+  it('checks unusual URL syntax once, even after a bundled reference in the same chunk', () => {
+    const code = [
+      'new URL("plain.js",import.meta.url);',
+      'new URL( /*worker*/ "../nested/\\x77orker.js?raw#hash" , /*base*/ import.meta.url);',
+      'new URL("./external.js",import.meta.url.href);',
+      'new URL(prefix + "variable.js", import.meta.url);',
+    ].join('\n');
+    expect(findMissingEmittedModules(new Map([['assets/main.js', code]])).map(({ target }) => target)).toEqual([
+      'assets/plain.js', 'nested/worker.js',
+    ]);
+  });
+
+  it('ignores lookalikes, preload bases and computed paths without executing a chunk', () => {
+    const code = [
+      'throw new Error("must never execute");',
+      'const label = "new URL(\'shadow.js\',import.meta.url)";',
+      'const signature = /import\\([^)]+\\)/;',
+      '/* import("./comment.js") */',
+      'new URL(name,import.meta.url);',
+      'load(callback, [],import.meta.url);',
+      'load(callback, data(),import.meta.url);',
+      'import("./maybe.js" + name);',
+    ].join('\n');
+    expect(findMissingEmittedModules(new Map([['main.js', code]]))).toEqual([]);
+  });
+
   it('checks copied byte assets as well as generated chunks in the build hook', () => {
     const bundle = {
       'assets/main.js': { type: 'chunk', code: 'new URL("worker.js", import.meta.url);' },

@@ -1,10 +1,12 @@
 # V2 candidate status
 
-**Status: published as the pre-release 2.0.0-beta "Radian" for beta testers; not the final 2.0.0 release. Updated 2026-10-05.** Read this page before following the [candidate setup guide](quickstart.md). Source support, an individual test result, a packaged target and release acceptance are different claims.
+See the [setup guide](quickstart.md) for this checkout, the [package manifest](../../package.json) for its source version and [Releases](https://github.com/Master0fFate/fateUI/releases) for published builds. Test and installer results apply only to the revisions that produced them.
 
 ## Source and version
 
-The published baseline is [`v2-native-pi-durable` commit `dcfadfc83c6be7f654f5fe8013f67eeedff1fc69`](https://github.com/Master0fFate/pi-fategui/commit/dcfadfc83c6be7f654f5fe8013f67eeedff1fc69). That branch is now merged into `main`, and the tag `v2.0.0-beta` is published from it as a pre-release. The hosted release run built, installed and smoke-checked the installers of that tag on all four runners. The final 2.0.0 release has not been made.
+### Release history
+
+The first V2 pre-release, `v2.0.0-beta` (Radian), was built from [commit `dcfadfc8`](https://github.com/Master0fFate/fateUI/commit/dcfadfc83c6be7f654f5fe8013f67eeedff1fc69). The hosted run built, installed and smoke-checked installers for that tag on all four runners.
 
 Two defects were found only when the hosted runners packaged V2 for the first time, and both are repaired in source. The installers omitted 165 runtime libraries: pnpm installs two peer variants of one Pi package version and lists the shared subtree under only one of them, and the packager remembered visited packages by name and version alone (`patches/app-builder-lib@26.15.3.patch`). The standard Pi themes were missing on a clean profile: Pi 1.0 writes its bundled themes with `okhsl()` colors, which the theme reader rejected. A developer profile with its own Pi themes hid that defect from the local packaged smoke, so the smoke now requires the two bundled themes by name.
 
@@ -16,13 +18,15 @@ Historical presentation evidence below belongs to [`4238ee090e6a2bb06d6447ae54dc
 
 The combined presentation increment passed 61 focused tests, full TypeScript checking and a web build; 143 emitted JavaScript files had no unresolved local modules. These local checks cover the repaired presentation scope. No browser/native/application run or hosted check/run result was recorded for that increment, and it does not supply full V2, backend or platform acceptance.
 
-The tip of `main` carries the stable version **2.3.0** (V2.3.0 - Hyper). Installed stable copies read `PRODVER` from `main` for their update check. While a later beta is in testing, the tip of `main` goes back to the stable version, as it did for `v2.0.0-beta`, `v2.0.1-beta` and `v2.2.0-beta`. `main` is the only branch; the earlier V2, verification and backup branches were merged or deleted, and the tag `archive/main-before-m4` keeps the old backup commits. Use exact published commits when comparing evidence.
+During the 2.3.0 (Hyper) release, `main` carried the stable version. Installed stable copies read `PRODVER` from `main` for update checks. The tag `archive/main-before-m4` keeps the old backup commits. Use exact published commits when comparing evidence.
 
 Historical M5 preparation does not establish current acceptance. Missing older unpublished source has not been recovered and contributes no current acceptance evidence.
 
-## Pi 1.0 and Durable rollout
+<a id="pi-10-and-durable-rollout"></a>
 
-The selected upstream packages are pinned to **1.0.0**. See [SDK compatibility](../sdk-compatibility.md) for the integration and carried patches.
+## Storage and Pi Durable
+
+The [SDK compatibility guide](../sdk-compatibility.md) lists the exact Pi, Durable and Chord versions. Before upgrading an existing native profile, [stop the host, back up the profile and check pending plans](../sdk-compatibility.md#upgrading-from-pi-15-to-110). The first writable open with Pi 1.10 upgrades SQLite to schema 3. Older builds need the backup.
 
 | Area | Current implementation and boundary |
 | :-- | :-- |
@@ -48,7 +52,7 @@ These are source-backed availability boundaries, **not a matrix of accepted plat
 | Files and text context | Native files and attachments | Registered-root tree/text preview and bounded text context; remote paths stay on the host |
 | Git | Native reads and actions | Status, diff and history reads; reviewed managed child-worktree operations are separately typed. Ordinary commit, revert, cleanup, fetch, pull and push remain unsupported |
 | Conversation history | Original Pi session history | Named `session.history` paging is connected to web and remote-desktop clients. Workspace controls provide an on-demand saved-text reader, retaining one bounded page; current selection, cursor lifetime and client authority are checked |
-| Permission changes | Host-owned grants and limits | Both reductions and elevations use the scoped one-use confirmation transaction. No-ops, stale authority and destinations above the host cap are denied. Focused backend tests pass; final native walkthrough remains pending |
+| Permission changes | Host-owned grants and limits | A scoped, one-use confirmation allows reductions. Remote increases are refused. Host operators can opt into Edit for new sessions within the profile limit. |
 | Manual terminal | Native unsandboxed human shell | Browser path implemented with explicit host opt-in, current control and pre-create warning. Real browser/PTY fixtures exercised both storage backends through a guarded host and separate owned native-I/O driver. Defaults remain off/read-only; native remote-desktop terminal remains unsupported. Same-process/package-native proof is a separate gate |
 | Built-in browser, native file reveal | Local desktop only | Unavailable; remote browser automation deferred |
 | Voice, hotkeys, ambient audio, native updates | Local desktop capabilities | Unavailable on the network workspace adapter; desktop updates do not update the remote host |

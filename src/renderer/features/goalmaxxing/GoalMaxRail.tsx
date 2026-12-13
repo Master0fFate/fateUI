@@ -1,12 +1,13 @@
 import { getFateApi, getFateApiOptional, getWebApiOptional } from '../../platform/api';
-import { canMutateNetwork, useRuntimeStore } from '../../stores/runtimeStore';
+import { canMutateNetwork, currentNetworkScope, useRuntimeStore } from '../../stores/runtimeStore';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Check, CircleAlert, LoaderCircle, Pause, Pencil, Play, Target, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GoalMaxControlInput, GoalMaxState } from '../../../shared/contracts/goalmaxxing';
-import { AppTooltip } from '../../components/AppTooltip';
-import { SelectControl } from '../../components/SelectControl';
-import { selectGoalView, useGoalMaxStore, type GoalView } from '../../stores/goalMaxStore';
+import { AppTooltip, restoreTriggerFocus } from '../../components/AppTooltip';
+import { GoalOptions, useGoalLimits } from './GoalOptions';
+import { beginGoalEdit, editConflicts, goalChanges, type EditableCriterion, type GoalEdit } from './goalEdits';
+import { captureGoalUpdate, selectGoalView, useGoalMaxStore, type GoalView } from '../../stores/goalMaxStore';
 import { useUiStore } from '../../stores/uiStore';
 import { goalMaxStatusLabel } from './goalMaxPresentation';
 import { useSkinComponents } from '../../skins/SkinProvider';
@@ -14,11 +15,8 @@ import { draftScopeKey, useScopedDraft } from './scopedDraft';
 
 const resumable = new Set<GoalMaxState['status']>(['paused', 'blocked', 'budget-limited', 'usage-limited', 'failed']);
 const terminal = new Set<GoalMaxState['status']>(['completed', 'cancelled']);
-type EditableCriterion = { id?: string; title: string; description: string; required: boolean };
-type EditorDraft = { objective: string; criteria: EditableCriterion[]; tokenLimit: string; timeMinutes: string;
-  verificationLevel: GoalMaxState['verificationLevel'] | ''; agentStrategy: GoalMaxState['agentStrategy'] | '';
-  editingRevision: number; tokenDirty: boolean; timeDirty: boolean };
-const editorDrafts = new Map<string, EditorDraft>();
+const editorDrafts = new Map<string, GoalEdit>();
+type SavedEdit = { scope: string; id: string };
 
 function RailStatusIcon({ goal }: { goal: GoalView }) {
   if (goal.status === 'completed') return <Check size={13} aria-hidden="true" />;
@@ -28,25 +26,44 @@ function RailStatusIcon({ goal }: { goal: GoalView }) {
 }
 
 export function GoalMaxRail() {
-  const { ActionContent, Symbol } = useSkinComponents();
   const source = useRuntimeStore((state) => state.source);
   useRuntimeStore((state) => state.phase);
-  const networkBusy = useRuntimeStore((state) => state.networkBusy);
   const web = getWebApiOptional();
   const goal = useGoalMaxStore((state) => selectGoalView(state, source));
-  const setGoal = useGoalMaxStore((state) => state.setGoal);
+  const [saved, setSaved] = useState<SavedEdit | null>(null);
+  const networkBusy = useRuntimeStore((state) => state.networkBusy);
+  const editTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!saved || networkBusy) return;
+    if (saved.scope !== currentNetworkScope()?.key) { setSaved(null); return; }
+    if (!goal) return;
+    if (saved.id === goal.id && document.activeElement === document.body) restoreTriggerFocus(editTrigger.current);
+    setSaved(null);
+  }, [goal, networkBusy, saved]);
+  return goal ? <GoalControls key={`${draftScopeKey(web)}:${goal.id}`} goal={goal} editTrigger={editTrigger} onSaved={setSaved} /> : null;
+}
+
+function GoalControls({ goal, editTrigger, onSaved }: {
+  goal: GoalView;
+  editTrigger: React.RefObject<HTMLButtonElement>;
+  onSaved: (saved: SavedEdit) => void;
+}) {
+  const { ActionContent, Symbol } = useSkinComponents();
+  const networkBusy = useRuntimeStore((state) => state.networkBusy);
+  const web = getWebApiOptional();
   const openGoalMax = useUiStore((state) => state.openGoalMax);
   const setEditorOpen = useUiStore((state) => state.setGoalEditorOpen);
   const showToast = useUiStore((state) => state.showToast);
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  if (!goal) return null;
+  useLayoutEffect(() => () => setEditorOpen(false), [setEditorOpen]);
 
   const control = async (input: GoalMaxControlInput) => {
     if (busy) return;
     if (web) { await useRuntimeStore.getState().runNetworkMutation(web, 'goal.control', (scope) => web.controlGoal(scope, input)); return; }
     if (!getFateApiOptional() || typeof getFateApiOptional()?.controlGoalMax !== 'function') return;
     setBusy(true);
+    const setGoal = captureGoalUpdate();
     try { setGoal(await getFateApi().controlGoalMax(input)); }
     catch (error) { showToast({ kind: 'error', title: 'Goal control failed', message: error instanceof Error ? error.message : 'The goal could not be changed.' }); }
     finally { setBusy(false); }
@@ -60,6 +77,7 @@ export function GoalMaxRail() {
     if (!getFateApiOptional() || typeof getFateApiOptional()?.clearGoalMax !== 'function') return;
     setBusy(true);
     try {
+      const setGoal = captureGoalUpdate();
       await getFateApi().clearGoalMax();
       setGoal(null);
       setConfirmClear(false);
@@ -70,6 +88,7 @@ export function GoalMaxRail() {
   const required = goal.criteria.filter((criterion) => criterion.required && criterion.status !== 'waived');
   const satisfied = required.filter((criterion) => criterion.status === 'satisfied').length;
   const unavailable = busy || networkBusy || Boolean(web && !canMutateNetwork(web, 'goal.control'));
+  const controls = !web || (web.control !== null && web.supports('goal.control'));
   const canPause = goal.status === 'active' || goal.status === 'verifying';
   const canResume = resumable.has(goal.status);
   const railObjective = goal.objective.length > 500 ? `${goal.objective.slice(0, 499).trimEnd()}…` : goal.objective;
@@ -85,16 +104,16 @@ export function GoalMaxRail() {
             <small>{goalMaxStatusLabel(goal.status)}</small>
           </button>
         </AppTooltip>
-        <div className="goalmax-rail-actions">
-          <AppTooltip content="Edit goal" wrapTrigger><button type="button" aria-label="Edit goal" disabled={unavailable || terminal.has(goal.status)} onClick={() => setEditorOpen(true)}><ActionContent text="edit"><Pencil size={14} /></ActionContent></button></AppTooltip>
+        {controls && <div className="goalmax-rail-actions">
+          <AppTooltip content="Edit goal" wrapTrigger><button ref={editTrigger} type="button" aria-label="Edit goal" disabled={unavailable || terminal.has(goal.status)} onClick={() => setEditorOpen(true)}><ActionContent text="edit"><Pencil size={14} /></ActionContent></button></AppTooltip>
           {canPause ? <AppTooltip content="Pause future goal continuations" wrapTrigger><button type="button" aria-label="Pause goal" disabled={unavailable} onClick={() => void control({ action: 'pause' })}><ActionContent text="pause"><Pause size={14} /></ActionContent></button></AppTooltip> : null}
           {canResume ? <AppTooltip content="Resume goal" wrapTrigger><button type="button" aria-label="Resume goal" disabled={unavailable} onClick={() => void control({ action: 'resume' })}><ActionContent text="run"><Play size={14} /></ActionContent></button></AppTooltip> : null}
           <AppTooltip content={terminal.has(goal.status) ? 'Clear goal' : 'Cancel work and clear goal'} wrapTrigger>
             <button type="button" aria-label="Clear goal" disabled={unavailable} onClick={() => terminal.has(goal.status) ? void clear() : setConfirmClear(true)}><ActionContent text={busy ? '~' : 'x'}>{busy ? <LoaderCircle className="tool-spinner" size={14} /> : <X size={14} />}</ActionContent></button>
           </AppTooltip>
-        </div>
+        </div>}
       </section>
-      <GoalMaxEditor key={`${draftScopeKey(web)}:${goal.id}`} goal={goal} />
+      <GoalMaxEditor goal={goal} onSaved={onSaved} />
       <Dialog.Root open={confirmClear} onOpenChange={(open) => { if (!busy && !networkBusy) setConfirmClear(open); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="dialog-overlay" />
@@ -109,17 +128,12 @@ export function GoalMaxRail() {
   );
 }
 
-function GoalMaxEditor({ goal }: { goal: GoalView }) {
+function GoalMaxEditor({ goal, onSaved }: { goal: GoalView; onSaved: (saved: SavedEdit) => void }) {
   const web = getWebApiOptional();
-  const desktopGoal = 'budget' in goal ? goal : null;
   useRuntimeStore((state) => state.networkBusy);
   const draftKey = `${draftScopeKey(web)}:${goal.id}`;
-  const initialDraft = (): EditorDraft => ({ objective: goal.objective,
-    criteria: goal.criteria.map(({ id, title, description, required }) => ({ id, title, description, required })),
-    tokenLimit: desktopGoal?.budget.tokenLimit?.toString() ?? '', timeMinutes: desktopGoal?.budget.timeLimitMs ? String(Math.round(desktopGoal.budget.timeLimitMs / 60_000)) : '',
-    verificationLevel: desktopGoal?.verificationLevel ?? '', agentStrategy: desktopGoal?.agentStrategy ?? '', editingRevision: goal.revision, tokenDirty: false, timeDirty: false });
-  const [draft, setDraft, dropDraft] = useScopedDraft(editorDrafts, draftKey, initialDraft);
-  const { objective, criteria, tokenLimit, timeMinutes, verificationLevel, agentStrategy, editingRevision } = draft;
+  const [draft, setDraft, dropDraft, resetDraft] = useScopedDraft(editorDrafts, draftKey, () => beginGoalEdit(goal));
+  const { objective, criteria } = draft;
   const setObjective = (objective: string) => setDraft((current) => ({ ...current, objective }));
   const setCriteria = (update: EditableCriterion[] | ((current: EditableCriterion[]) => EditableCriterion[])) => setDraft((current) => ({ ...current, criteria: typeof update === 'function' ? update(current.criteria) : update }));
   const unavailable = Boolean(web && !canMutateNetwork(web, 'goal.control'));
@@ -127,63 +141,70 @@ function GoalMaxEditor({ goal }: { goal: GoalView }) {
   const open = useUiStore((state) => state.goalEditorOpen);
   const setOpen = useUiStore((state) => state.setGoalEditorOpen);
   const showToast = useUiStore((state) => state.showToast);
-  const setGoal = useGoalMaxStore((state) => state.setGoal);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const initialized = useRef(false);
   const returnFocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (open) returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   }, [open]);
-  useEffect(() => {
-    if (!open) { initialized.current = false; return; }
-    if (initialized.current) return;
-    initialized.current = true;
-    if (!editorDrafts.has(draftKey)) setDraft(initialDraft());
-    setError(null);
-  }, [goal, open]);
-  const parsedBudget = useMemo(() => ({
-    tokenLimit: tokenLimit.trim() ? Number.parseInt(tokenLimit, 10) : null,
-    timeLimitMs: timeMinutes.trim() ? Number.parseInt(timeMinutes, 10) * 60_000 : null,
-  }), [timeMinutes, tokenLimit]);
+  useLayoutEffect(() => {
+    if (!open) { setError(null); return; }
+    if (!editorDrafts.has(draftKey)) resetDraft();
+  }, [goal, open, draftKey]);
+  const validation = useGoalLimits(draft);
+  const conflict = editConflicts(goal, draft);
+  const invalid = 'error' in validation.limits;
+  const changes = 'error' in validation.limits ? null : goalChanges(goal, draft, validation.limits);
+  const resume = resumable.has(goal.status) && goal.status !== 'paused';
+  const saveLabel = resume ? 'Save & resume' : 'Save';
+  const saveDisabled = saving || unavailable || conflict || terminal.has(goal.status) || !objective.trim() || (!invalid && !changes);
+  const criteriaSection = useRef<HTMLDetailsElement>(null);
+  const firstBlank = criteria.findIndex((criterion) => !criterion.title.trim());
+  const [checkCriteria, setCheckCriteria] = useState(false);
+  const focusNewCriterion = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusNewCriterion.current) return;
+    focusNewCriterion.current = false;
+    criteriaSection.current?.querySelectorAll('input')[criteria.length - 1]?.focus();
+  }, [criteria.length]);
+  const addCriterion = () => {
+    focusNewCriterion.current = true;
+    setCriteria((current) => [...current, { title: '', description: '', required: true }]);
+    setCheckCriteria(false);
+  };
   const save = async () => {
-    if (saving || !objective.trim() || criteria.length === 0 || criteria.some((criterion) => !criterion.title.trim())) return;
-    if ((parsedBudget.tokenLimit !== null && (!Number.isSafeInteger(parsedBudget.tokenLimit) || parsedBudget.tokenLimit <= 0)) || (parsedBudget.timeLimitMs !== null && (!Number.isSafeInteger(parsedBudget.timeLimitMs) || parsedBudget.timeLimitMs <= 0))) {
-      setError('Budgets must be positive whole numbers. Leave a field empty for no limit.');
+    if (saveDisabled || criteria.length === 0) return;
+    if (firstBlank !== -1) {
+      setCheckCriteria(true);
+      if (criteriaSection.current) {
+        criteriaSection.current.open = true;
+        criteriaSection.current.querySelectorAll('input')[firstBlank]?.focus();
+      }
       return;
     }
+    if (!changes) { validation.focusError(); return; }
+    if (draftScopeKey(web) + ':' + goal.id !== draftKey) return;
     if (web) {
-      if (draftScopeKey(web) + ':' + goal.id !== draftKey || goal.revision !== editingRevision) {
-        setError('Host goal changed. Your draft is kept. Use the current host goal before applying a different revision.'); return;
-      }
       setSaving(true); setError(null);
-      const ok = await useRuntimeStore.getState().runNetworkMutation(web, 'goal.control', (scope) => web.updateGoal(scope, {
-        expectedRevision: editingRevision, objective: objective.trim(),
-        criteria: criteria.map(({ id, title, description, required }) => ({ ...(id ? { id } : {}), title: title.trim(), description: description.trim(), required })),
-        ...(draft.tokenDirty ? { tokenLimit: parsedBudget.tokenLimit } : {}), ...(draft.timeDirty ? { timeLimitMs: parsedBudget.timeLimitMs } : {}),
-        ...(verificationLevel ? { verificationLevel } : {}), ...(agentStrategy ? { agentStrategy } : {}),
-      }));
-      if (ok) { dropDraft();
-        if (draftScopeKey(web) + ':' + goal.id === draftKey && selectGoalView(useGoalMaxStore.getState(), 'network')?.id === goal.id) setOpen(false);
-      } else setError('Goal change was not confirmed. Draft is kept. Review the original command or refresh.');
-      setSaving(false); return;
+      const ok = await useRuntimeStore.getState().runNetworkMutation(web, 'goal.control', (scope) => web.updateGoal(scope, changes));
+      if (ok) {
+        if (editorDrafts.get(draftKey) === draft) dropDraft();
+        const refreshed = currentNetworkScope();
+        if (refreshed && draftScopeKey(web) + ':' + goal.id === draftKey) {
+          onSaved({ scope: refreshed.key, id: goal.id });
+          if (selectGoalView(useGoalMaxStore.getState(), 'network')?.id === goal.id) setOpen(false);
+        }
+      } else setError('Save unconfirmed. Your draft is kept.');
+      setSaving(false);
+      return;
     }
-    if (!getFateApiOptional() || typeof getFateApiOptional()?.updateGoalMax !== 'function' || !verificationLevel || !agentStrategy) return;
+    if (typeof getFateApiOptional()?.updateGoalMax !== 'function') return;
     setSaving(true); setError(null);
     try {
-      const updated = await getFateApi().updateGoalMax({
-        expectedRevision: editingRevision,
-        objective: objective.trim(),
-        criteria: criteria.map(({ id, title, description, required }) => ({
-          ...(id ? { id } : {}), title: title.trim(), description: description.trim(), required,
-        })),
-        tokenLimit: parsedBudget.tokenLimit,
-        timeLimitMs: parsedBudget.timeLimitMs,
-        verificationLevel,
-        agentStrategy,
-      });
-      setGoal(updated);
-      dropDraft(); setOpen(false);
+      const setGoal = captureGoalUpdate();
+      const updated = await getFateApi().updateGoalMax(changes);
+      if (setGoal(updated)) setOpen(false);
+      if (editorDrafts.get(draftKey) === draft) dropDraft();
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : 'The goal could not be saved.';
       setError(message);
@@ -199,29 +220,37 @@ function GoalMaxEditor({ goal }: { goal: GoalView }) {
             event.preventDefault();
             const target = returnFocus.current;
             returnFocus.current = null;
-            if (target?.isConnected) target.focus({ preventScroll: true });
+            restoreTriggerFocus(target);
           }}>
-          <header><div><Dialog.Title>Edit goal</Dialog.Title><Dialog.Description id="goalmax-editor-description">Objective, criteria and limits.</Dialog.Description></div><Dialog.Close aria-label="Close goal editor"><ActionContent text="x"><X size={15} /></ActionContent></Dialog.Close></header>
-          <label className="goalmax-field"><span>Objective</span><textarea value={objective} maxLength={200_000} rows={6} onChange={(event) => setObjective(event.target.value)} autoFocus /></label>
-          <details className="goalmax-criteria-editor">
-            <summary>Criteria <span>{criteria.length}</span></summary>
-            <div>{criteria.map((criterion, index) => (
-              <div className="goalmax-criterion-edit" key={criterion.id ?? index}>
-                <input aria-label={`Criterion ${index + 1}`} value={criterion.title} maxLength={240} onChange={(event) => setCriteria((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item))} />
-                <button type="button" aria-label={`Remove criterion ${index + 1}`} disabled={criteria.length === 1} onClick={() => setCriteria((current) => current.filter((_item, itemIndex) => itemIndex !== index))}><ActionContent text="x"><X size={13} /></ActionContent></button>
-              </div>
-            ))}<button className="goalmax-add-criterion" type="button" aria-label="Add criterion" disabled={criteria.length >= 32} onClick={() => setCriteria((current) => [...current, { title: '', description: '', required: true }])}><ActionContent text="add">Add criterion</ActionContent></button></div>
-          </details>
-          {web && <p>Untouched budgets keep host values. Clearing a field removes that limit.</p>}
-          <div className="goalmax-budget-fields">
-            <label className="goalmax-field"><span>Token limit</span><input inputMode="numeric" placeholder={web ? 'Unchanged' : 'None'} value={tokenLimit} onChange={(event) => setDraft((current) => ({ ...current, tokenDirty: true, tokenLimit: event.target.value.replace(/[^0-9]/gu, '') }))} /></label>
-            <label className="goalmax-field"><span>Time · minutes</span><input inputMode="numeric" placeholder={web ? 'Unchanged' : 'None'} value={timeMinutes} onChange={(event) => setDraft((current) => ({ ...current, timeDirty: true, timeMinutes: event.target.value.replace(/[^0-9]/gu, '') }))} /></label>
-            <label className="goalmax-field"><span>Verification</span><SelectControl label="Verification level" value={verificationLevel} className="goalmax-verification-select" options={[...(web ? [{ value: '', label: 'Unchanged (host value omitted)' }] : []), { value: 'normal', label: 'Normal' }, { value: 'strict', label: 'Strict' }]} onValueChange={(value) => { if (value === '' || value === 'normal' || value === 'strict') setDraft((current) => ({ ...current, verificationLevel: value })); }} /></label>
-            <label className="goalmax-field"><span>Agents</span><SelectControl label="Goal agent strategy" value={agentStrategy} className="goalmax-verification-select" options={[...(web ? [{ value: '', label: 'Unchanged (host value omitted)' }] : []), { value: 'auto', label: 'Auto' }, { value: 'read-only', label: 'Read only' }, { value: 'off', label: 'Off' }]} onValueChange={(value) => { if (value === '' || value === 'auto' || value === 'read-only' || value === 'off') setDraft((current) => ({ ...current, agentStrategy: value })); }} /></label>
+          <header><div><Dialog.Title>Edit goal</Dialog.Title><Dialog.Description id="goalmax-editor-description" className="visually-hidden">Objective, criteria and limits.</Dialog.Description></div><Dialog.Close aria-label="Close goal editor" disabled={saving}><ActionContent text="x"><X size={15} /></ActionContent></Dialog.Close></header>
+          <div className="goalmax-edit-scroll">
+            <label className="goalmax-field"><span>Objective</span><textarea value={objective} maxLength={200_000} rows={6} disabled={saving} onChange={(event) => setObjective(event.target.value)} autoFocus /></label>
+            <details className="goalmax-criteria-editor" ref={criteriaSection}>
+              <summary>Criteria <span>{criteria.length}</span></summary>
+              <div>{criteria.map((criterion, index) => (
+                <div className="goalmax-criterion-edit" key={criterion.id ?? index}>
+                  <input aria-label={`Criterion ${index + 1}`} value={criterion.title} maxLength={240} disabled={saving} aria-invalid={checkCriteria && !criterion.title.trim() || undefined} onChange={(event) => setCriteria((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item))} />
+                  <button type="button" aria-label={`Remove criterion ${index + 1}`} disabled={saving || criteria.length === 1} onClick={() => setCriteria((current) => current.filter((_item, itemIndex) => itemIndex !== index))}><ActionContent text="x"><X size={13} /></ActionContent></button>
+                </div>
+              ))}<button className="goalmax-add-criterion" type="button" aria-label="Add criterion" disabled={saving || criteria.length >= 32} onClick={addCriterion}><ActionContent text="add">Add criterion</ActionContent></button></div>
+            </details>
+            {checkCriteria && firstBlank !== -1 && <p className="goalmax-dialog-error" role="alert">Criterion {firstBlank + 1} needs a title.</p>}
+            <GoalOptions draft={draft} validation={validation} hostEdit={Boolean(web)} disabled={saving}
+              onChange={(changes) => setDraft((current) => ({ ...current, ...changes }))} />
           </div>
           {error ? <p className="goalmax-dialog-error" role="alert">{error}</p> : null}
-          {web && goal.revision !== editingRevision && <p role="status">Host goal changed. Draft not applied.</p>}
-          <div className="goalmax-dialog-actions"><button className="settings-inline-action" type="button" aria-label={web ? 'Use host goal' : 'Reset'} disabled={saving} onClick={() => { setDraft(initialDraft()); setError(null); }}><ActionContent text="reset">{web ? 'Use host goal' : 'Reset'}</ActionContent></button><Dialog.Close aria-label="Cancel" disabled={saving}><ActionContent text="cancel">Cancel</ActionContent></Dialog.Close><button type="button" aria-label="Save" disabled={saving || unavailable || !objective.trim()} onClick={() => void save()}>{saving ? <LoaderCircle className="tool-spinner" size={14} /> : null}<ActionContent text="save">Save</ActionContent></button></div>
+          {conflict && !saving && <p role="status" className="goalmax-dialog-error">Goal changed. {web ? 'Use host goal' : 'Reset'} to load the latest version.</p>}
+          <div className="goalmax-dialog-actions">
+            <button type="button" className="settings-inline-action" aria-label={web ? 'Use host goal' : 'Reset'}
+              disabled={saving} onClick={() => { resetDraft(); setCheckCriteria(false); setError(null); }}>
+              <ActionContent text="reset">{web ? 'Use host goal' : 'Reset'}</ActionContent>
+            </button>
+            <Dialog.Close aria-label="Cancel" disabled={saving} onClick={resetDraft}><ActionContent text="cancel">Cancel</ActionContent></Dialog.Close>
+            <button type="button" aria-label={saveLabel} disabled={saveDisabled} onClick={() => void save()}>
+              {saving && <LoaderCircle className="tool-spinner" size={14} />}
+              <ActionContent text={resume ? 'save+run' : 'save'}>{saveLabel}</ActionContent>
+            </button>
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

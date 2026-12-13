@@ -22,13 +22,13 @@ export function createGitHandlers(git: GitService) {
     async switchBranch(input: unknown) { return gitStatusSchema.parse(await git.switchBranch(gitSwitchBranchInputSchema.parse(input))); },
     async runOperation(input: unknown) { return gitOperationResultSchema.parse(await git.runOperation(gitOperationInputSchema.parse(input).operation)); },
     async revertPath(input: unknown) {
-      const { path } = gitRevertPathInputSchema.parse(input);
-      return gitRevertPathResultSchema.parse({ path, status: await git.revertPath(path) });
+      const { path, reviewId, renameFrom } = gitRevertPathInputSchema.parse(input);
+      return gitRevertPathResultSchema.parse({ path, status: await git.revertPath(path, reviewId, renameFrom) });
     },
     async hunks(input: unknown) { return gitHunksResultSchema.parse(await git.hunks(filePathInputSchema.parse(input).path)); },
     async revertHunk(input: unknown) {
-      const { path, index, header } = gitRevertHunkInputSchema.parse(input);
-      return gitRevertPathResultSchema.parse({ path, status: await git.revertHunk(path, index, header) });
+      const { path, index, header, expectedText, reviewId, staged } = gitRevertHunkInputSchema.parse(input);
+      return gitRevertPathResultSchema.parse({ path, status: await git.revertHunk(path, index, header, expectedText, { reviewId, staged }) });
     },
   };
 }

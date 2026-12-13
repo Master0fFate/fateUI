@@ -50,7 +50,7 @@ describe('Node settings and skins without Electron', () => {
     await writeFile(path.join(source, 'background.png'), png);
     const packs = new SkinPackService(path.join(root, 'data'));
     await expect(packs.importFolder(source)).rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY', capability: 'skin-background-decoding' });
-    expect(await readdir(packs.storagePath)).toEqual([]);
+    await expect(readdir(packs.storagePath)).rejects.toMatchObject({ code: 'ENOENT' });
     await rm(path.join(source, 'background.png'));
     await writeFile(path.join(source, 'skin.json'), JSON.stringify(manifest));
     await expect(packs.importFolder(source)).resolves.toMatchObject({ importedId: 'pack:node-pack' });

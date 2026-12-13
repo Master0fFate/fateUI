@@ -25,7 +25,7 @@ Imports make a managed copy under:
 - macOS/Linux: `~/.pi/fateGUI/skins/<pack-id>/`
 - With a custom data root: `$FATE_GUI_DATA_DIR/skins/<pack-id>/`
 
-This is user data, not the application installation directory. **Open skins folder** opens the exact configured location. **Refresh packs** reloads edited manifests. Invalid packs are skipped with diagnostics; a missing saved pack falls back to Default without resetting unrelated settings.
+This is user data, not the application installation directory. Expand **Skin sources** to see the configured path. **Open skins folder** opens it directly. **Refresh packs** reloads edited manifests. Invalid packs are skipped with diagnostics; a missing saved pack falls back to Default without resetting unrelated settings.
 
 Import, export, and removal act on disk immediately. Preview/Save/Cancel affect selection, not installation. Removal asks for confirmation and resets a selected pack to Default; if its optional palette was selected, the palette also falls back. An existing ID is never silently overwritten: remove the old version or use a new ID. Exports create a new `<pack-id>` folder at the chosen destination.
 
@@ -188,7 +188,7 @@ Hyp3rc0d3 is a text button on the `Reasoning` row, immediately left of the slide
 
 Hooks: `.hyp3rc0d3-toggle` (`aria-pressed` reflects the state, `data-active` is present only while on, `disabled` when the next model has no reasoning or the host cannot change it). One property drives the look: `--hyp3rc0d3-ramp`, the gradient painted through the text, defaulting to `accent`, `accentHover`, `success`, `warning` and `danger`.
 
-Reduced motion, Performance mode and Holy Shit mode strip painted backgrounds, so there the word falls back to the solid palette accent instead of a ramp. Nothing runs while the popover is closed.
+With reduced motion or **Visual effects** set to **Reduced** or **Minimal**, the word uses the solid palette accent. Nothing runs while the popover is closed.
 
 Skins style it through the `hyp3rc0d3` surface entry: `padding` sets its hit area and `controlRadius` shapes the focus ring, while colours always come from the palette. Angelcore sets it in its interface type with tighter padding; M3 Expressive widens it.
 

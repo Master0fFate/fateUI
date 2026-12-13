@@ -12,16 +12,31 @@
 .workspace-host-button[data-tone="failed"] { color: var(--theme-danger); }
 
 /* Settings → Hosts: the shared Settings rows, plus the few parts those rows lack. */
-.settings-host-error { margin: 10px 0 0; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--theme-danger) 45%, var(--theme-border)); border-radius: var(--skin-control-radius, 7px); color: var(--theme-danger); background: color-mix(in srgb, var(--theme-danger) 8%, transparent); font-size: 11px; line-height: 1.5; }
+.settings-host-error { display: flex; align-items: center; gap: 6px; margin: 6px 0; color: var(--theme-danger); font-size: 12px; line-height: 1.5; }
 .settings-host-select { flex: 0 1 240px; min-width: 0; }
-.settings-host-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.settings-select-row > .settings-host-actions {
+  display: flex; flex: 0 1 auto; flex-flow: row wrap; justify-content: flex-end; align-items: center; gap: 4px;
+}
+.settings-host-actions .settings-inline-action { display: inline-flex; gap: 5px; align-items: center; }
+.saved-host-row strong { overflow-wrap: anywhere; }
+.saved-host-row .remove-host:hover { color: var(--theme-danger); }
+body .context-picker.host-command {
+  z-index: 110; --context-picker-width: 332px; display: grid; align-items: center; gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto; padding: 10px 12px;
+}
+.host-command code { font: 11px/1.45 var(--font-code); overflow-wrap: anywhere; user-select: all; }
+.host-command small, .host-command [role="alert"] { grid-column: 1 / -1; color: var(--theme-muted); font-size: 11px; }
+.host-command small code { display: block; font-size: 10px; }
+.host-command [role="alert"] { color: var(--theme-danger); }
+@media (max-width: 500px) {
+  .settings-select-row > .settings-host-actions { justify-content: flex-start; }
+  .saved-host-row.settings-select-row { gap: 4px; }
+  .saved-host-row .settings-host-actions { flex-shrink: 0; gap: 0; }
+}
 .settings-host-value { flex: none; color: var(--theme-muted); font-size: 11px; }
 .settings-host-value[data-active="true"] { color: var(--theme-accent); font-weight: 600; }
-.settings-select-row .settings-host-id { font-family: var(--font-code); font-size: 9px; overflow-wrap: anywhere; }
 .settings-host-add { display: inline-flex; align-items: center; gap: 6px; }
 .settings-inline-action:disabled { opacity: .55; cursor: not-allowed; }
-:root[data-skin="dreamcore"] .settings-host-error { border-radius: 0; }
-:root[data-skin="m3-expressive"] .settings-host-error { border-radius: 12px; }
 
 /* Same Radix portal/lifecycle and Team workspace-dialog frame, palette and row
    rhythm. The editor never expands the workbench's in-flow host rail. */

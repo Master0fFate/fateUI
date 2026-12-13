@@ -457,6 +457,8 @@ interface DeferredChildMessage {
 
 interface ColdSessionState {
   snapshot: SessionSnapshot;
+  goal: GoalMaxState | null | undefined;
+  wakingForGoal?: boolean;
   model: { provider: string; id: string } | null;
   thinkingLevel: ThinkingLevel;
   permissionLevel: PermissionLevel;
@@ -1627,7 +1629,7 @@ export class PiRuntimeService {
       tasksAvailable: Boolean(sessionAvailable && sessionId && this.tasks.hasLoaded(project.path, sessionId)),
       teams: sessionAvailable && sessionId ? this.agentTeams.getTeams(sessionId) : null,
       tasks: sessionAvailable && sessionId ? this.tasks.get(project.path, sessionId) : null,
-      goal: sessionAvailable && sessionId ? this.goalMax.get(project.path, sessionId) : null,
+      goal: sessionAvailable && sessionId ? this.selectedGoal(project.path, sessionId) : null,
       runtimeError: live?.stateError?.message ?? null,
       rootActivity: sessionId ? this.monitorEvents.get(sessionId) ?? [] : [],
     }, input);
@@ -2010,6 +2012,13 @@ export class PiRuntimeService {
 
   currentProject(): ProjectState | null { return this.project; }
 
+  private selectedGoal(projectPath: string, sessionId: string): GoalMaxState | null {
+    if (this.coldSession?.snapshot.summary.id === sessionId && this.project?.path === projectPath) {
+      return this.coldSession.goal ?? null;
+    }
+    return this.goalMax.get(projectPath, sessionId);
+  }
+
   getState(includeMessages = true): RuntimeState {
     const session = this.runtime?.session;
     const cold = this.coldSession;
@@ -2044,7 +2053,7 @@ export class PiRuntimeService {
       && (pendingToolCalls?.has(toolCallId) || this.normalizer.isToolRunning(toolCallId))),
     activeAssistantIndex > lastUserIndex ? activeAssistantIndex : -1, historyStart);
     deferOlderImages(messages, tools);
-    const activeGoal = selectedSessionId && this.project ? this.goalMax.get(this.project.path, selectedSessionId) : null;
+    const activeGoal = selectedSessionId && this.project ? this.selectedGoal(this.project.path, selectedSessionId) : null;
     let objective = activeGoal?.objective ?? this.objective;
     if (includeMessages && !activeGoal) {
       objective = '';
@@ -2055,6 +2064,9 @@ export class PiRuntimeService {
       this.objective = objective;
     }
     const coldModel = cold?.model ? this.modelRuntime?.getModel(cold.model.provider, cold.model.id) ?? null : null;
+    const nextModel = cold?.pendingModel ? this.coldSessionModel(cold) : this.selectedSlot?.pendingModel?.model ?? session?.model ?? coldModel;
+    const thinkingLevel = session?.thinkingLevel ?? cold?.pendingThinkingLevel ?? cold?.thinkingLevel ?? 'medium';
+    const pendingThinkingLevel = this.selectedSlot?.pendingThinkingLevel?.level ?? cold?.pendingThinkingLevel ?? null;
     const reportedContextUsage = sanitizeContextUsage(session?.getContextUsage?.());
     const contextUsageEstimate = this.selectedSlot?.contextUsageEstimate;
     const contextWindow = reportedContextUsage?.contextWindow
@@ -2105,8 +2117,12 @@ export class PiRuntimeService {
       model: session?.model ? toModelInfo(session.model) : coldModel ? toModelInfo(coldModel) : null,
       pendingModel: this.selectedSlot?.pendingModel?.info ?? cold?.pendingModel ?? null,
       models: this.models,
-      thinkingLevel: session?.thinkingLevel ?? cold?.pendingThinkingLevel ?? cold?.thinkingLevel ?? 'medium',
-      pendingThinkingLevel: this.selectedSlot?.pendingThinkingLevel?.level ?? cold?.pendingThinkingLevel ?? null,
+      thinkingLevel,
+      pendingThinkingLevel,
+      ...(nextModel ? {
+        nextThinkingLevels: getSupportedThinkingLevels(nextModel),
+        nextThinkingLevel: clampThinkingLevel(nextModel, pendingThinkingLevel ?? thinkingLevel),
+      } : {}),
       hyp3rc0d3: isHyp3rc0d3(selectedSessionId),
       permissionLevel: this.permissionLevel,
       providerLogin: this.providerLoginState(),
@@ -2156,10 +2172,11 @@ export class PiRuntimeService {
     const projectPath = state.project?.path;
     const sessionId = state.sessionId;
     if (!projectPath || !sessionId) return { state, goal: null, tasks: [], tasksReady: false, goalReady: false };
-    const goal = this.goalMax.get(projectPath, sessionId);
+    const goal = structuredClone(this.selectedGoal(projectPath, sessionId));
     const tasks = this.tasks.get(projectPath, sessionId);
     return { state, goal, tasks: tasks?.tasks ?? [], taskRevision: tasks?.revision ?? null,
-      goalReady: this.goalMax.hasLoaded(projectPath, sessionId), tasksReady: this.tasks.hasLoaded(projectPath, sessionId) };
+      goalReady: this.coldSession ? this.coldSession.goal !== undefined : this.goalMax.hasLoaded(projectPath, sessionId),
+      tasksReady: this.tasks.hasLoaded(projectPath, sessionId) };
   }
 
   getHydrationState(): RuntimeState {
@@ -2585,6 +2602,7 @@ export class PiRuntimeService {
     assertAdmission?: () => void, localChatWatch?: LocalChatIntent,
     verifyCheckout?: () => Promise<void>): Promise<PromptAcceptance> {
     if (this.hostStopping) throw new Error('The core is shutting down; prompts are closed.');
+    if (!this.modelRuntime && this.stateError) throw new PiDesktopError(this.stateError);
     const direct = !skipCommandExpansion && !preparedPrompt && !replayedMessage;
     if (direct && /^\/reload$/iu.test(input.text.trim())) {
       if (input.images?.length || input.browserAnnotations?.length || input.sessionReferences?.length || input.learning?.pins.length) {
@@ -3791,8 +3809,8 @@ export class PiRuntimeService {
     if (announce) this.emitState();
   }
 
-  private publishModelCatalog(available: readonly Parameters<typeof toModelInfo>[0][]): void {
-    const models = available.slice(0, 2_000).map(toModelInfo);
+  private publishModelCatalog(available: readonly SessionModel[]): void {
+    const models = available.slice(0, 2_000).map((model) => ({ ...toModelInfo(model), thinkingLevels: getSupportedThinkingLevels(model) }));
     this.synchronizeModelCatalog(models, false);
     this.modelCatalogListener?.(models);
   }
@@ -4031,31 +4049,67 @@ export class PiRuntimeService {
   async getGoalMax(): Promise<GoalMaxState | null> {
     const session = this.runtime?.session;
     const project = this.project;
+    const cold = this.coldSession;
+    if (cold && project?.trusted) {
+      if (cold.goal === undefined) cold.goal = await this.goalMax.preview(project.path, cold.snapshot.summary.id);
+      if (this.project !== project || this.coldSession !== cold) throw this.replacementSuperseded();
+      return structuredClone(cold.goal);
+    }
     if (!session || !project) return null;
-    return this.goalMax.get(project.path, session.sessionId) ?? this.goalMax.bind(project.path, session.sessionId);
+    return this.goalMax.hasLoaded(project.path, session.sessionId)
+      ? this.goalMax.get(project.path, session.sessionId) : this.goalMax.bind(project.path, session.sessionId);
+  }
+
+  private async wakeForGoal<T>(action: () => Promise<T>): Promise<T> {
+    const cold = this.coldSession;
+    if (!cold || cold.wakingForGoal) throw this.activeOperationError('changing the goal');
+    if (cold.goal === undefined) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Reload this goal before changing it.', retryable: true });
+    const project = this.project;
+    const generation = this.coldSelectionGeneration;
+    cold.wakingForGoal = true;
+    try {
+      await this.materializeColdSession();
+      if (project !== this.project || generation !== this.coldSelectionGeneration || this.coldSession
+        || this.selectedSessionId !== cold.snapshot.summary.id) throw this.replacementSuperseded();
+      // Reopening the transcript can restore a different goal, even one
+      // with the same revision. Never apply the preview's action to it.
+      if (!project || this.goalMax.get(project.path, cold.snapshot.summary.id)?.id !== cold.goal?.id) {
+        throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The saved goal changed. Review it before trying again.', retryable: true });
+      }
+      const result = await action();
+      if (project === this.project && generation === this.coldSelectionGeneration && this.selectedSessionId === cold.snapshot.summary.id) {
+        this.syncGoalChildren(cold.snapshot.summary.id);
+      }
+      return result;
+    } finally { delete cold.wakingForGoal; }
   }
 
   async createGoalMax(input: GoalMaxCreateInput): Promise<GoalMaxState> {
+    if (this.coldSession) return this.wakeForGoal(() => this.createGoalMax(input));
     const session = this.requireIdleSession('starting a goal');
     if (this.replacementActive || this.hasActiveAgentWork(session.sessionId)) throw this.activeOperationError('starting a goal');
     return this.goalMax.create(input, session.sessionId);
   }
 
   async controlGoalMax(input: GoalMaxControlInput): Promise<GoalMaxState> {
+    if (this.coldSession) return this.wakeForGoal(() => this.controlGoalMax(input));
     return this.goalMax.control(input, this.requireSession().sessionId);
   }
 
   async updateGoalMax(input: GoalMaxUpdateInput): Promise<GoalMaxState> {
+    if (this.coldSession) return this.wakeForGoal(() => this.updateGoalMax(input));
     this.requireSession();
     return this.goalMax.update(input);
   }
 
   async clearGoalMax(): Promise<GoalMaxClearResult> {
+    if (this.coldSession) return this.wakeForGoal(() => this.clearGoalMax());
     this.requireSession();
     return this.goalMax.clear();
   }
 
   async editGoalMaxSteering(input: GoalMaxSteeringEditInput): Promise<GoalMaxState> {
+    if (this.coldSession) return this.wakeForGoal(() => this.editGoalMaxSteering(input));
     this.requireSession();
     const session = this.runtime?.session;
     if (!session || !this.project) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'No active session is bound to a goal.', retryable: false });
@@ -4065,6 +4119,7 @@ export class PiRuntimeService {
   }
 
   async removeGoalMaxSteering(input: GoalMaxSteeringRemoveInput): Promise<GoalMaxState> {
+    if (this.coldSession) return this.wakeForGoal(() => this.removeGoalMaxSteering(input));
     this.requireSession();
     const session = this.runtime?.session;
     if (!session || !this.project) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'No active session is bound to a goal.', retryable: false });
@@ -4076,8 +4131,17 @@ export class PiRuntimeService {
   async getTaskList(): Promise<TaskList | null> {
     const session = this.runtime?.session;
     const project = this.project;
+    const cold = this.coldSession;
+    if (cold && project?.trusted) {
+      const sessionId = cold.snapshot.summary.id;
+      if (this.tasks.hasLoaded(project.path, sessionId)) return this.tasks.get(project.path, sessionId);
+      const publish = await this.tasks.prepareBinding(project.path, sessionId);
+      if (this.project !== project || this.coldSession !== cold) throw this.replacementSuperseded();
+      return publish();
+    }
     if (!session || !project) return null;
-    return this.tasks.get(project.path, session.sessionId) ?? this.tasks.bind(project.path, session.sessionId);
+    return this.tasks.hasLoaded(project.path, session.sessionId)
+      ? this.tasks.get(project.path, session.sessionId) : this.tasks.bind(project.path, session.sessionId);
   }
 
   async createTask(input: TaskCreateInput): Promise<TaskList> {
@@ -4119,13 +4183,20 @@ export class PiRuntimeService {
       ? await this.adapter.createHomeCatalogRuntime(signal) : this.modelRuntime ?? await this.adapter.createModelRuntime();
     const available = await runtime.getAvailable(undefined, { signal });
     signal.throwIfAborted();
+    if (!available.length && runtime.getError?.()) throw this.homeChoicesError('Could not load local models.');
     const models = new Map<string, HomeChatOptions['models'][number]>();
-    const disabled = this.disabledModelsSource();
+    // Settings must be able to re-enable a hidden model before a project is open.
+    // IPC filters the picker response, and starting a session rechecks visibility.
     for (const model of available) {
-      if (isModelDisabled(disabled, model.provider, model.id) || !model.provider || !model.id
+      if (!model.provider || !model.id
         || model.provider.length > 200 || model.id.length > 300 || /\p{Cc}/u.test(model.provider + model.id)) continue;
       models.set(`${model.provider}\0${model.id}`, { provider: model.provider, id: model.id, name: (model.name || model.id).replace(/\p{Cc}/gu, ' ').slice(0, 300),
-        reasoning: model.reasoning, thinkingLevel: clampThinkingLevel(model, thinkingLevel) });
+        reasoning: model.reasoning, thinkingLevel: clampThinkingLevel(model, thinkingLevel),
+        thinkingLevels: getSupportedThinkingLevels(model),
+        ...(Number.isSafeInteger(model.contextWindow) && model.contextWindow > 0 ? { contextWindow: model.contextWindow } : {}),
+        ...(model.cost && Number.isFinite(model.cost.input) && model.cost.input >= 0 && Number.isFinite(model.cost.output) && model.cost.output >= 0
+          && (model.cost.input > 0 || model.cost.output > 0) ? { pricing: { input: model.cost.input, output: model.cost.output } } : {}),
+      });
       if (models.size === 2_000) break;
     }
     return [...models.values()];
@@ -4606,7 +4677,11 @@ export class PiRuntimeService {
       const snapshot = await this.loadColdSession(projectPath, summary);
       if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath) throw this.replacementSuperseded();
       const settings = coldSessionSettings(snapshot.branch);
-      const children = await persistedChildUsage(snapshot.branch, summary.id, this.paths ? path.join(this.paths.dataRoot, 'agent-teams') : undefined);
+      const [children, goal, publishTasks] = await Promise.all([
+        persistedChildUsage(snapshot.branch, summary.id, this.paths ? path.join(this.paths.dataRoot, 'agent-teams') : undefined),
+        this.goalMax.preview(projectPath, summary.id).catch(() => undefined),
+        this.tasks.prepareBinding(projectPath, summary.id).catch(() => undefined),
+      ]);
       const pendingModel = this.coldPendingModels.get(summary.id) ?? null;
       const pendingThinkingLevel = this.coldPendingThinkingLevels.get(summary.id) ?? null;
       const permissionLevel = isArchivedAgentSession(snapshot.entries) ? 'read-only'
@@ -4618,7 +4693,7 @@ export class PiRuntimeService {
       this.clearColdSession(summary.id);
       hydrateHyp3rc0d3Session(summary.id, snapshot.hyp3rc0d3 ?? false);
       this.coldSession = {
-        snapshot,
+        snapshot, goal,
         ...settings,
         permissionLevel,
         permissionError: null,
@@ -4634,6 +4709,7 @@ export class PiRuntimeService {
       };
       if (!this.sessions.some((candidate) => candidate.id === summary.id)) this.sessions = [summary, ...this.sessions].slice(0, 1_000);
       this.selectedSlot = null;
+      publishTasks?.();
       this.acknowledgeSession(summary.id);
       this.syncBrowserRoot();
       if (current && !current.disposed) {
@@ -4647,7 +4723,10 @@ export class PiRuntimeService {
 
   private clearColdSession(nextSessionId?: string): void {
     const sessionId = this.coldSession?.snapshot.summary.id;
-    if (sessionId && sessionId !== nextSessionId && !this.findLiveSlot(sessionId)) forgetHyp3rc0d3Session(sessionId);
+    if (sessionId && sessionId !== nextSessionId && !this.findLiveSlot(sessionId)) {
+      forgetHyp3rc0d3Session(sessionId);
+      this.tasks.unbind(sessionId);
+    }
     this.coldSession = null;
   }
 
@@ -5649,7 +5728,10 @@ export class PiRuntimeService {
     if (this.project) {
       await this.tasks.bind(this.project.path, session.sessionId);
       if (!ownsSession()) return;
-      await this.goalMax.bind(this.project.path, session.sessionId);
+      // The requested control (especially Pause or Clear) must run before
+      // any automatic continuation of the restored snapshot.
+      const explicitGoalAction = this.coldSession?.snapshot.summary.id === session.sessionId && this.coldSession.wakingForGoal;
+      await this.goalMax.bind(this.project.path, session.sessionId, !explicitGoalAction);
     }
     if (!ownsSession()) return;
     this.syncGoalChildren(session.sessionId);
@@ -5697,6 +5779,9 @@ export class PiRuntimeService {
               home.promote();
               home.forwarded = true;
               home.markForwarded();
+              // The staged slot cannot publish message events before approval. Its
+              // user turn already exists, so hydrate it before streaming the reply.
+              this.emitState(true);
             }
             const stream = await learningStream(model, context, guardedOptions);
             return lazyStream(model, async () => stream, {
@@ -6230,6 +6315,16 @@ export class PiRuntimeService {
   }
 
   private requireSessionIdentity(): { projectPath: string; sessionId: string } {
+    const cold = this.coldSession;
+    if (cold && this.project?.trusted) {
+      const sessionId = cold.snapshot.summary.id;
+      assertExecutableSession(cold.snapshot.entries);
+      this.assertPermissionAdmission(cold);
+      if (this.replacementActive || !this.tasks.hasLoaded(this.project.path, sessionId)) {
+        throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Reopen this session before editing tasks.', retryable: true });
+      }
+      return { projectPath: this.project.path, sessionId };
+    }
     const session = this.requireSession();
     const projectPath = this.project?.path;
     if (!projectPath) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Open a project before editing tasks.', retryable: true });
@@ -6251,7 +6346,9 @@ export class PiRuntimeService {
     const execute = async (): Promise<RuntimeState> => {
       if (!ownsGeneration()) throw this.replacementSuperseded();
       this.replacementActive = true;
-      this.fallbackStateError = null;
+      // A disk preview works even if Pi never started. An empty catalog then
+      // says nothing about authentication. Keep the project error actionable.
+      if (this.modelRuntime) this.fallbackStateError = null;
       this.emitState();
       let failure: AppError | null = null;
       let finalState: RuntimeState | null = null;
@@ -6259,15 +6356,14 @@ export class PiRuntimeService {
         await operation();
         if (!ownsGeneration()) throw this.replacementSuperseded();
         this.mergeLiveSessionSummaries();
-        this.status = this.models.length > 0 ? 'ready' : 'auth-required';
       } catch (error) {
         if (!ownsGeneration()) throw this.replacementSuperseded();
         failure = error instanceof PiDesktopError ? error.normalized : normalizeError(error);
-        this.fallbackStateError = failure;
-        this.status = this.models.length > 0 ? 'ready' : 'auth-required';
+        if (this.modelRuntime) this.fallbackStateError = failure;
         this.emitError(failure);
       } finally {
         if (ownsGeneration()) {
+          if (this.modelRuntime) this.status = this.models.length > 0 ? 'ready' : 'auth-required';
           this.replacementActive = false;
           finalState = this.emitState(true);
         }
@@ -6882,6 +6978,9 @@ export class PiRuntimeService {
   }
 
   private syncGoalChildren(sessionId: string): void {
+    // Reconciliation can schedule a continuation when a saved child no longer
+    // exists. Wait for the preview identity check and the control to succeed.
+    if (this.coldSession?.wakingForGoal && this.coldSession.snapshot.summary.id === sessionId) return;
     if (!this.goalMax?.observesChildren(sessionId)) return;
     this.goalMax.syncChildren(sessionId, this.goalChildren(sessionId));
   }

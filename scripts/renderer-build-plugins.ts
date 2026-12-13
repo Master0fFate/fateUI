@@ -1,5 +1,6 @@
 import type { Plugin } from 'vite';
 import path from 'node:path';
+import { ImportType, initSync, parse } from 'es-module-lexer';
 import ts from 'typescript';
 
 const monacoWorkerService = '/monaco-editor/esm/vs/editor/browser/services/editorWorkerService.js';
@@ -31,15 +32,39 @@ export interface MissingEmittedModule {
   target: string;
 }
 
+// Match only Vite's unescaped, same-directory worker names. The lexer has
+// already identified a real import.meta token outside strings and comments.
+const bundledWorker = /\bnew URL\((['"`])([\w.-]+\.m?js)\1,$/u;
+
+function moduleReferences(code: string, importer: string) {
+  const refs: { specifier: string; asset?: true }[] = [];
+  const [imports] = parse(code, importer);
+  for (const entry of imports) {
+    if (entry.t !== ImportType.ImportMeta) {
+      if (entry.n) refs.push({ specifier: entry.n });
+      continue;
+    }
+    if (!code.startsWith('.url', entry.e)) continue;
+    const prefix = code.slice(Math.max(0, entry.s - 256), entry.s);
+    // Preload calls commonly pass an array, function call or identifier.
+    // None can be a literal first argument to new URL().
+    if (/[\w)\]],$/u.test(prefix)) continue;
+    const worker = bundledWorker.exec(prefix);
+    if (!worker || !code.startsWith('.url)', entry.e)) return undefined;
+    refs.push({ specifier: worker[2]!, asset: true });
+  }
+  return refs;
+}
+
 /** Inspect emitted code as data; never evaluate renderer or worker modules. */
 export function findMissingEmittedModules(files: ReadonlyMap<string, string>): MissingEmittedModule[] {
+  initSync();
   const missing: MissingEmittedModule[] = [];
   const literal = (node: ts.Node | undefined): string | undefined => node
     && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : undefined;
 
   for (const [importer, code] of files) {
     if (!/\.m?js$/u.test(importer)) continue;
-    const source = ts.createSourceFile(importer, code, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
     const check = (specifier: string | undefined, assetUrl = false): void => {
       if (!specifier || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(specifier)) return;
       if (!assetUrl && !specifier.startsWith('.')) return;
@@ -48,6 +73,15 @@ export function findMissingEmittedModules(files: ReadonlyMap<string, string>): M
       const target = path.posix.normalize(path.posix.join(path.posix.dirname(importer), pathname));
       if (!files.has(target)) missing.push({ importer, specifier, target });
     };
+    const refs = moduleReferences(code, importer);
+    if (refs) {
+      for (const ref of refs) check(ref.specifier, ref.asset);
+      continue;
+    }
+
+    // Unusual URL syntax (comments, escaping or query strings) gets the
+    // full parser. Avoid allocating an AST for every multi-megabyte worker.
+    const source = ts.createSourceFile(importer, code, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
     const visit = (node: ts.Node): void => {
       if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
         check(literal(node.moduleSpecifier));

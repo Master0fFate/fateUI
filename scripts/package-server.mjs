@@ -5,6 +5,7 @@ import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { init, parse } from 'es-module-lexer';
 import { smokePackage } from './smoke-server-package.mjs';
 import { createWebLicenseCapture, writeWebNotices } from './server-web-notices.mjs';
 import { sourceIdentity } from './source-identity.mjs';
@@ -71,11 +72,8 @@ export async function auditProductionImports(code, roots) {
   assert(!/FATE_FAKE_PROVIDER|--fake-provider|FakePiSdkAdapter|headlessSmokeRunner|V2_PROVIDER_BLOCKED/u.test(code),
     'A production server entry contains test-only activation.');
   const found = new Set();
-  // Use the existing build-time lexer. Text inside strings/comments cannot be an import.
-  const vitestRoot = await fs.realpath(path.join(root, 'node_modules/vitest'));
-  const mocker = createRequire(path.join(vitestRoot, 'package.json')).resolve('@vitest/mocker/package.json');
-  const lexer = createRequire(mocker)('es-module-lexer'); await lexer.init;
-  const [imports] = lexer.parse(code);
+  await init;
+  const [imports] = parse(code);
   for (const imported of imports) {
     if (imported.d === -2) continue; // import.meta
     assert(imported.n, 'Nonliteral production import requires explicit closure review.');
@@ -117,14 +115,14 @@ async function walk(directory, prefix = '') {
 
 // The published Pi 1.0 tarballs declare MIT but omit a LICENSE file. Keep the
 // exact tagged upstream terms, not merely their package.json declarations.
-const piLicenseSource = 'https://github.com/earendil-works/pi/blob/f9a26365568127461c47a07a37dcb42c140a3ac5/LICENSE';
-const piLicenseSha256 = '0457f5bcec3b3b211605dfb5d1a49042fd638f3686a410fe099c24a25af13c48';
+const piLicenseSource = 'https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/LICENSE';
+const piLicenseSha256 = '4780a6e9d4b2213784027092b8f305d49059728495fab1ddb93f3c6fb8b283c7';
 const piLicenseRoots = ['@earendil-works/chord', '@earendil-works/pi-ai', '@earendil-works/pi-coding-agent', '@earendil-works/pi-durable'];
 
 /** Source-only license closure check; an SDK upgrade must reverify this provenance. */
 export function retainedPiLicenseNotice(sourceNotices, roots) {
   sourceNotices = sourceNotices.replaceAll('\r\n', '\n'); // Windows text checkouts preserve identical terms.
-  for (const name of piLicenseRoots) assert.equal(roots[name], '1.5.0', `Unverified Pi license version: ${name}`);
+  for (const name of piLicenseRoots) assert.equal(roots[name], '1.10.0', `Unverified Pi license version: ${name}`);
   const start = sourceNotices.indexOf('## Pi native runtime\n');
   assert(start >= 0, 'Missing maintained Pi license notice.');
   const next = sourceNotices.indexOf('\n## ', start + 1);
@@ -132,7 +130,7 @@ export function retainedPiLicenseNotice(sourceNotices, roots) {
   assert(section.includes(piLicenseSource), 'Missing exact tagged Pi license provenance.');
   const license = /```text\n([\s\S]*?)\n```/u.exec(section)?.[1]?.trim();
   assert(license && hash(license) === piLicenseSha256, 'Maintained Pi license differs from verified upstream terms.');
-  return `\n## Native Pi 1.5.0 MIT license\n\n${piLicenseRoots.join(', ')}.\n\nVerified upstream source: ${piLicenseSource}\n\nFate's scoped SDK modifications are retained in the accompanying patches.\n\n${license}\n`;
+  return `\n## Native Pi 1.10.0 MIT license\n\n${piLicenseRoots.join(', ')}.\n\nVerified upstream source: ${piLicenseSource}\n\nFate's scoped SDK modifications are retained in the accompanying patches.\n\n${license}\n`;
 }
 
 async function inspectRuntime(stage, projection) {

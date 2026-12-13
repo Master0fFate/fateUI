@@ -1,19 +1,18 @@
 import { getDesktopApi, getDesktopApiOptional } from '../platform/api';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ArrowLeft, Check, ExternalLink, KeyRound, LoaderCircle, LogOut, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, ExternalLink, KeyRound, LoaderCircle, LogOut, RefreshCw, Search, ShieldCheck, Trash2, WifiOff, X } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type {
-  ModelsDevListResult,
   ModelsDevMutationResult,
   ModelsDevProviderDetail,
   ModelsDevProviderSummary,
   ProviderLoginState,
 } from '../../shared/contracts/ipc';
 import { useRuntimeStore } from '../stores/runtimeStore';
-import { ipcErrorMessage } from '../lib/ipcError';
+import { IconButton } from './IconButton';
+import { restoreTriggerFocus } from './AppTooltip';
 import { ProviderLogo, prefetchProviderLogos } from './ProviderLogo';
 import { SelectControl } from './SelectControl';
-import { useSkinComponents } from '../skins/SkinProvider';
 
 /**
  * The one provider window in Fate UI. Used by /login ("Connect a provider",
@@ -24,8 +23,7 @@ import { useSkinComponents } from '../skins/SkinProvider';
  * - The live models.dev catalog (~190 providers); picking one adds it with
  *   its full model list and an optional API key.
  *
- * The visual language follows the models.dev picker: logo · name · right-side
- * status, a detail page with a back button, and a foot note about live data.
+ * The sign-in list stays usable independently of the remote catalog.
  */
 
 interface ProviderConnectDialogProps {
@@ -63,17 +61,97 @@ function methodLabel(methods: readonly ('oauth' | 'api_key')[]): string {
   return parts.join(' · ');
 }
 
-export function ProviderConnectDialog({ open, onOpenChange, onNotice, onAdded }: ProviderConnectDialogProps) {
-  const { ActionContent } = useSkinComponents();
+function providerStatus(row: SelectableProvider): string {
+  if (row.kind === 'builtin') return row.configured ? 'Connected' : methodLabel(row.methods);
+  // Catalog membership alone cannot establish that credentials exist.
+  if (row.managed) return 'Added';
+  return row.configured ? 'Configured' : `${row.modelCount} models`;
+}
+
+type CatalogFailure = { message: string; retryable: boolean; offline?: boolean };
+type CatalogState =
+  | { status: 'loading' | 'unsupported' }
+  | { status: 'ready'; providers: ModelsDevProviderSummary[] }
+  | { status: 'failed'; error: CatalogFailure };
+
+// Electron can wrap a serialized AppError in its own exception. Use the
+// payload to distinguish recovery options, never as display copy.
+function catalogFailure(error: unknown, fallback: string): CatalogFailure {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const payload = raw.replace(/^Error invoking remote method '[^']+': (?:Error: )?/u, '');
+  let retryable = true;
+  let message = payload;
+  if (payload.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(payload) as { message?: unknown; retryable?: unknown; code?: unknown };
+      retryable = parsed.retryable !== false;
+      if (typeof parsed.message === 'string') message = parsed.message;
+      if (parsed.code === 'RUN_ACTIVE') return { message: 'Wait for the current operation to finish.', retryable };
+    } catch { /* An unrecognized error still gets a safe fallback. */ }
+  }
+  if (/\bPI_OFFLINE\b/u.test(message)) return { message: 'Offline mode', retryable: false, offline: true };
+  if (/\boffline\b/iu.test(message)) return { message: 'models.dev is offline', retryable };
+  return { message: fallback, retryable };
+}
+
+function useProviderCatalog() {
+  const [catalog, setCatalog] = useState<CatalogState>({ status: 'loading' });
+  const [ready, setReady] = useState(false);
+  const [request, setRequest] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    // The catalog tells us whether remote logos are allowed. Never hold
+    // local sign-in behind a slow catalog or logo download for over 200ms.
+    const timer = setTimeout(() => setReady(true), 200);
+    async function load() {
+      const desktop = getDesktopApiOptional();
+      if (typeof desktop?.listModelsDevProviders !== 'function') {
+        setCatalog({ status: 'unsupported' });
+        setReady(true);
+        return;
+      }
+      setCatalog({ status: 'loading' });
+      try {
+        const { providers } = await desktop.listModelsDevProviders();
+        if (!active) return;
+        setCatalog({ status: 'ready', providers });
+        const builtins = useRuntimeStore.getState().runtime.providerLogin?.providers ?? [];
+        await prefetchProviderLogos([...builtins, ...providers].map((provider) => provider.id), 200);
+      } catch (error) {
+        if (active) setCatalog({ status: 'failed', error: catalogFailure(error, 'Catalog unavailable') });
+      } finally {
+        if (active) setReady(true);
+      }
+    }
+    void load();
+    return () => { active = false; clearTimeout(timer); };
+  }, [request]);
+  return { catalog, ready, retry: () => setRequest((current) => current + 1) };
+}
+
+export function ProviderConnectDialog(props: ProviderConnectDialogProps) {
+  // Each opening owns its own catalog, pending requests and form values.
+  return props.open ? <OpenProviderConnectDialog {...props} /> : null;
+}
+
+function OpenProviderConnectDialog({ onOpenChange, onNotice, onAdded }: ProviderConnectDialogProps) {
   const providerLogin = useRuntimeStore((state) => state.runtime.providerLogin);
+  const [loginOnOpen] = useState(providerLogin);
+  const [initialLogin, setInitialLogin] = useState<ProviderLoginState | 'loading' | 'failed' | undefined>(
+    () => loginOnOpen?.providers.length ? undefined : 'loading',
+  );
   const managedProviders = useRuntimeStore((state) => state.runtime.modelsDevManaged) ?? [];
-  const [catalog, setCatalog] = useState<ModelsDevProviderSummary[] | null>(null);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
-  const [catalogLoading, setCatalogLoading] = useState(false);
+  const { catalog, ready, retry } = useProviderCatalog();
+  const listId = useId();
+  const search = useRef<HTMLInputElement>(null);
+  const detailTitle = useRef<HTMLHeadingElement>(null);
   const [query, setQuery] = useState('');
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectionRevision = useRef(0);
   const [detail, setDetail] = useState<ModelsDevProviderDetail | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailError, setDetailError] = useState<CatalogFailure | null>(null);
   const [apiKey, setApiKey] = useState('');
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
@@ -89,54 +167,37 @@ export function ProviderConnectDialog({ open, onOpenChange, onNotice, onAdded }:
   // snapshot plus an already-configured provider would close instantly.
   const loginAttemptRef = useRef<{ providerId: string; sawActive: boolean } | null>(null);
 
-  const login: ProviderLoginState = providerLogin ?? { status: 'idle', providers: [], providerId: null, providerName: null, method: null, prompt: null, message: null, deviceCode: null };
+  // The initialization reply can arrive before the first runtime event.
+  // Once a newer event arrives, it owns both the provider list and prompts.
+  const initial = providerLogin === loginOnOpen ? initialLogin : undefined;
+  const login: ProviderLoginState = (typeof initial === 'object' ? initial : providerLogin) ??
+    { status: 'idle', providers: [], providerId: null, providerName: null, method: null, prompt: null, message: null, deviceCode: null };
+  const loginUnavailable = initial === 'failed' || (login.status === 'error' && !login.providerId);
   const loginActive = login.status === 'working' || login.status === 'awaiting-input';
-  // Opening gate: logos for every provider we can already name are prefetched
-  // (capped at 200ms) before the window mounts, so it appears fully formed
-  // instead of visibly downloading logos. Catalog logos prefetch in the
-  // background as soon as their ids arrive.
-  const [ready, setReady] = useState(false);
   const returnFocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    if (open && ready) returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  }, [open, ready]);
+    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }, []);
 
   useEffect(() => {
-    if (!open) return;
     let active = true;
-    const knownIds = [...login.providers.map((provider) => provider.id), ...managedProviders.map((managed) => managed.id)];
-    void prefetchProviderLogos(knownIds, 200).finally(() => { if (active) setReady(true); });
-    // Fresh provider lists every open: Pi sign-in options and the live
-    // models.dev catalog. Neither is cached by the renderer. The sign-in
-    // refresh is skipped when a list is already present (for example the
-    // /login trigger just fetched it) to avoid a redundant round-trip.
-    if ((useRuntimeStore.getState().runtime.providerLogin?.providers?.length ?? 0) === 0) {
-      void getDesktopApiOptional()?.initializeProviderLogin()
-        .then((state) => {
-          if (active && state.providerLogin?.status === 'error') setStartError(state.providerLogin.message ?? 'Provider sign-in options could not load. Try again.');
-        })
-        .catch(() => { if (active) setStartError('Provider sign-in options could not load. Try again.'); });
+    // /login already initialized the sign-in options; Home and Settings may not have.
+    if (!loginOnOpen?.providers.length) {
+      const request = getDesktopApiOptional()?.initializeProviderLogin?.();
+      if (!request) setInitialLogin(undefined);
+      void request?.then((state) => { if (active) setInitialLogin(state.providerLogin); })
+        .catch(() => { if (active) setInitialLogin('failed'); });
     }
-    loadCatalog();
     return () => {
       active = false;
+      selectionRevision.current++;
       if (loginAttemptRef.current) {
         loginAttemptRef.current = null;
         void getDesktopApiOptional()?.cancelProviderLogin().catch(() => onNotice?.('error', 'Sign-in cancellation', 'Cancellation could not be confirmed. Check provider sign-in before retrying.'));
       }
-      setQuery(''); setSelectedId(null); setDetail(null); setDetailError(null);
-      setApiKey(''); setAdding(false); setAddError(null); setRemoving(false);
-      setValue(''); setStarted(false); setPendingStart(false); setStartError(null);
-      loginAttemptRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  // Warm catalog logos without gating the already-open window.
-  useEffect(() => {
-    if (!catalog) return;
-    void prefetchProviderLogos(catalog.map((summary) => summary.id), 200);
-  }, [catalog]);
+  }, [loginOnOpen]);
 
   useEffect(() => {
     const attempt = loginAttemptRef.current;
@@ -148,22 +209,6 @@ export function ProviderConnectDialog({ open, onOpenChange, onNotice, onAdded }:
       onOpenChange(false);
     }
   }, [login.status, login.providers, login.providerId, login.message, onOpenChange, onNotice, started, loginActive]);
-
-  const loadCatalog = () => {
-    setCatalogLoading(true); setCatalogError(null);
-    // Older bridges without the models.dev surface still serve sign-in rows.
-    if (typeof getDesktopApiOptional()?.listModelsDevProviders !== 'function') {
-      setCatalog(null);
-      setCatalogLoading(false);
-      return;
-    }
-    getDesktopApi().listModelsDevProviders()
-      .then((result: ModelsDevListResult) => { setCatalog(result.providers); setCatalogLoading(false); })
-      .catch((error: unknown) => {
-        setCatalogError(ipcErrorMessage(error, 'The models.dev catalog could not load. Check your connection and try again.'));
-        setCatalogLoading(false);
-      });
-  };
 
   const builtinById = useMemo(() => new Map(login.providers.map((provider) => [provider.id, provider])), [login.providers]);
   const managedIds = useMemo(() => new Set(managedProviders.map((managed) => managed.id)), [managedProviders]);
@@ -178,7 +223,7 @@ export function ProviderConnectDialog({ open, onOpenChange, onNotice, onAdded }:
       managed: managedIds.has(provider.id),
       modelCount: null,
     }));
-    for (const summary of catalog ?? []) {
+    for (const summary of catalog.status === 'ready' ? catalog.providers : []) {
       // Providers the Pi runtime already serves are reached through their
       // sign-in row; showing a second disabled catalog row is noise.
       if (builtinById.has(summary.id)) continue;
@@ -188,7 +233,7 @@ export function ProviderConnectDialog({ open, onOpenChange, onNotice, onAdded }:
         name: summary.name,
         methods: summary.envVar ? ['api_key' as const] : [],
         configured: summary.status !== 'available',
-        managed: summary.status === 'managed',
+        managed: managedIds.has(summary.id) || summary.status === 'managed',
         modelCount: summary.modelCount,
       });
     }
@@ -202,42 +247,87 @@ export function ProviderConnectDialog({ open, onOpenChange, onNotice, onAdded }:
   const selected = rows.find((row) => row.id === selectedId) ?? null;
   const selectedBuiltin = selected?.kind === 'builtin' ? builtinById.get(selected.id) ?? null : null;
   const selectedManaged = managedProviders.find((managed) => managed.id === selectedId) ?? null;
+  const highlightedIndex = visible.findIndex((row) => row.id === highlightedId);
+  const highlightedOption = highlightedIndex < 0 ? undefined : `${listId}-${highlightedIndex}`;
+  useLayoutEffect(() => {
+    if (highlightedOption && !selected) document.getElementById(highlightedOption)?.scrollIntoView({ block: 'nearest' });
+  }, [highlightedOption, selected]);
+  useLayoutEffect(() => {
+    if (selected?.kind === 'catalog') detailTitle.current?.focus({ preventScroll: true });
+  }, [selected?.id, selected?.kind]);
 
   const openDetail = (row: SelectableProvider) => {
+    const revision = ++selectionRevision.current;
+    setHighlightedId(row.id);
     setSelectedId(row.id);
     setDetail(null); setDetailError(null); setApiKey(''); setAddError(null);
+    setAdding(false); setRemoving(false);
     setValue(''); setStartError(null);
-    if (row.kind === 'catalog' && typeof getDesktopApiOptional()?.getModelsDevProvider === 'function') {
-      getDesktopApi().getModelsDevProvider(row.id)
-        .then((result: ModelsDevProviderDetail) => setDetail(result))
-        .catch((error: unknown) => setDetailError(ipcErrorMessage(error, 'This provider could not load. Try again.')));
+    if (row.kind !== 'catalog') return;
+    const desktop = getDesktopApiOptional();
+    if (typeof desktop?.getModelsDevProvider !== 'function') {
+      setDetailError({ message: 'Provider details unavailable', retryable: false });
+      return;
     }
+    void desktop.getModelsDevProvider(row.id)
+      .then((result) => {
+        if (selectionRevision.current !== revision) return;
+        if (result.id === row.id) setDetail(result);
+        else setDetailError({ message: 'Provider details unavailable', retryable: true });
+      })
+      .catch((error: unknown) => {
+        if (selectionRevision.current === revision) setDetailError(catalogFailure(error, 'Provider details unavailable'));
+      });
+  };
+
+  const navigate = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (!visible.length || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    const { key } = event;
+    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Enter') return;
+    event.preventDefault();
+    if (key === 'Enter') {
+      const row = visible[highlightedIndex] ?? visible[0];
+      if (row) openDetail(row);
+      return;
+    }
+    const index = key === 'ArrowDown' ? (highlightedIndex + 1) % visible.length
+      : highlightedIndex <= 0 ? visible.length - 1 : highlightedIndex - 1;
+    setHighlightedId(visible[index]!.id);
   };
 
   const add = () => {
     if (!selectedId || adding) return;
+    const revision = selectionRevision.current;
     setAdding(true); setAddError(null);
     const trimmedKey = apiKey.trim();
     getDesktopApiOptional()?.addModelsDevProvider(trimmedKey ? { providerId: selectedId, apiKey: trimmedKey } : { providerId: selectedId })
       .then((result: ModelsDevMutationResult) => {
-        onNotice?.('success', `${result.providerName} added`, `${result.modelCount} models are now available in Fate UI.`);
+        if (selectionRevision.current !== revision) return;
+        onNotice?.('success', `${result.providerName} added`, `${result.modelCount} models added to Fate UI.`);
         onAdded?.();
         onOpenChange(false);
       })
-      .catch((error: unknown) => setAddError(ipcErrorMessage(error, 'The provider could not be added. Try again.')))
-      .finally(() => setAdding(false));
+      .catch((error: unknown) => {
+        if (selectionRevision.current === revision) setAddError(catalogFailure(error, 'Provider add failed').message);
+      })
+      .finally(() => { if (selectionRevision.current === revision) setAdding(false); });
   };
 
   const removeManaged = () => {
     if (!selectedId || removing) return;
+    const revision = selectionRevision.current;
     setRemoving(true);
     getDesktopApiOptional()?.removeModelsDevProvider(selectedId)
       .then((result: ModelsDevMutationResult) => {
+        if (selectionRevision.current !== revision) return;
         onNotice?.('success', `${result.providerName} removed`, 'The provider and its models were removed from Fate UI provider storage.');
         setSelectedId(null);
+        if (catalog.status === 'ready') retry();
       })
-      .catch((error: unknown) => setAddError(ipcErrorMessage(error, 'The provider could not be removed. Try again.')))
-      .finally(() => setRemoving(false));
+      .catch((error: unknown) => {
+        if (selectionRevision.current === revision) setAddError(catalogFailure(error, 'Provider removal failed').message);
+      })
+      .finally(() => { if (selectionRevision.current === revision) setRemoving(false); });
   };
 
   const start = (method: 'oauth' | 'api_key') => {
@@ -287,7 +377,7 @@ export function ProviderConnectDialog({ open, onOpenChange, onNotice, onAdded }:
   };
 
   const cancelLogin = () => {
-    const shouldCancel = loginActive || pendingStart || loginAttemptRef.current !== null;
+    const shouldCancel = (loginActive && login.providerId === selectedBuiltin?.id) || pendingStart || loginAttemptRef.current !== null;
     loginAttemptRef.current = null;
     setStarted(false);
     setPendingStart(false);
@@ -302,88 +392,115 @@ export function ProviderConnectDialog({ open, onOpenChange, onNotice, onAdded }:
     onOpenChange(false);
   };
 
-  const blockingPrompt = login.status === 'awaiting-input' && login.prompt && login.prompt.type !== 'manual_code' ? login.prompt : null;
-  const working = pendingStart || login.status === 'working' || (login.status === 'awaiting-input' && login.prompt?.type === 'manual_code');
-  const manualPrompt = login.prompt?.type === 'manual_code' ? login.prompt : null;
-  const workingMessage = pendingStart && login.status === 'idle' ? 'Starting sign-in…' : login.message ?? 'Working…';
+  const currentLogin = login.providerId === selectedBuiltin?.id;
+  const blockingPrompt = currentLogin && login.status === 'awaiting-input' && login.prompt && login.prompt.type !== 'manual_code' ? login.prompt : null;
+  const manualPrompt = currentLogin && login.prompt?.type === 'manual_code' ? login.prompt : null;
+  const working = pendingStart || (currentLogin && loginActive);
+  const workingMessage = pendingStart && (!currentLogin || login.status === 'idle') ? 'Starting sign-in…' : login.message ?? 'Working…';
 
   return (
-    <Dialog.Root open={open && ready} onOpenChange={(next) => { if (!next) close(); }}>
+    <Dialog.Root open={ready} onOpenChange={(next) => { if (!next) close(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="provider-dialog-overlay" />
         <Dialog.Content className="provider-dialog-content" aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            if (!search.current) return;
+            event.preventDefault();
+            search.current.focus({ preventScroll: true });
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             const target = returnFocus.current;
             returnFocus.current = null;
-            if (target?.isConnected) target.focus({ preventScroll: true });
+            restoreTriggerFocus(target);
           }}>
           <div className="provider-dialog-head">
             {selected ? (
-              <button type="button" className="provider-dialog-back" onClick={() => { setSelectedId(null); setDetail(null); setDetailError(null); cancelLogin(); }}>
-                <ActionContent text="back"><ArrowLeft size={15} /><span>Back</span></ActionContent>
-              </button>
+              <IconButton type="button" label="Back" terminalLabel="back" onClick={() => {
+                selectionRevision.current++;
+                setSelectedId(null);
+                setDetail(null);
+                setApiKey('');
+                cancelLogin();
+              }}><ArrowLeft size={16} /></IconButton>
             ) : (
               <Dialog.Title className="provider-dialog-title">Connect a provider</Dialog.Title>
             )}
-            <Dialog.Close className="provider-dialog-close" aria-label="Close"><ActionContent text="x"><X size={15} /></ActionContent></Dialog.Close>
+            <IconButton type="button" label="Close" terminalLabel="x" onClick={close}><X size={16} /></IconButton>
           </div>
 
           {startError && <p className="provider-dialog-error" role="alert">{startError}</p>}
           {!selected && (
             <>
+              {loginUnavailable && <p className="provider-dialog-error" role="alert">Provider sign-in options could not load.</p>}
               <div className="provider-dialog-search">
                 <Search size={14} aria-hidden="true" />
                 <input
+                  ref={search}
                   value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder={catalogLoading ? 'Loading catalog…' : `Search ${rows.length} providers`}
+                  onChange={(event) => { setQuery(event.target.value); setHighlightedId(null); }}
+                  onKeyDown={navigate}
+                  placeholder={rows.length ? `Search ${rows.length} providers` : 'Search providers'}
                   autoFocus
                   aria-label="Search providers"
+                  aria-controls={listId}
+                  aria-activedescendant={highlightedOption}
+                  aria-autocomplete="list"
                 />
               </div>
-              <div className="provider-dialog-list" role="listbox" aria-label="Providers">
-                {catalogLoading && !catalog && (
-                  <div className="provider-dialog-state"><LoaderCircle className="provider-dialog-spinner" size={16} aria-hidden="true" /><span>Loading catalog…</span></div>
-                )}
-                {catalogError && (
-                  <div className="provider-dialog-state provider-dialog-state--error" role="alert">
-                    <span>{catalogError}</span>
-                    <button type="button" className="activity-refresh" aria-label="Retry" onClick={loadCatalog}><ActionContent text="retry"><RefreshCw size={13} /> Retry</ActionContent></button>
-                  </div>
-                )}
-                {visible.map((row) => (
+              <div id={listId} className="provider-dialog-list" role="listbox" aria-label="Providers">
+                {visible.map((row, index) => (
                   <button
                     key={`${row.kind}:${row.id}`}
+                    id={`${listId}-${index}`}
                     type="button"
                     role="option"
-                    aria-selected={false}
+                    tabIndex={-1}
+                    aria-selected={index === highlightedIndex}
                     className="provider-dialog-row"
                     data-kind={row.kind}
                     data-configured={row.configured || undefined}
                     onClick={() => openDetail(row)}
                   >
-                    <ProviderLogo providerId={row.id} size={16} />
+                    {catalog.status === 'ready' && <ProviderLogo providerId={row.id} size={16} />}
                     <span className="provider-dialog-row-name">{row.name}</span>
-                    <span className="provider-dialog-row-meta">
-                      {row.configured ? 'Connected' : row.kind === 'builtin' ? methodLabel(row.methods) : `${row.modelCount} models`}
-                    </span>
+                    <span className="provider-dialog-row-meta">{providerStatus(row)}</span>
                   </button>
                 ))}
-                {trimmedQuery && visible.length === 0 && !catalogError && (
-                  <div className="provider-dialog-state"><span>No provider matches “{query.trim()}”.</span></div>
-                )}
               </div>
-              <p className="provider-dialog-foot">Catalog from <a href="https://models.dev" target="_blank" rel="noreferrer">models.dev</a>, loaded live.</p>
+              {visible.length === 0 && initial !== 'loading' && catalog.status !== 'loading' && (
+                <div className="provider-dialog-state" role="status">{trimmedQuery ? `No provider matches “${query.trim()}”.` : 'No providers available.'}</div>
+              )}
+              {(catalog.status === 'loading' || initial === 'loading') && (
+                <div className="provider-dialog-foot" role="status">
+                  <LoaderCircle className="provider-dialog-spinner" size={13} aria-hidden="true" />
+                  {initial === 'loading' ? 'Loading providers…' : 'Loading catalog…'}
+                </div>
+              )}
+              {catalog.status === 'failed' && (
+                <div className="provider-dialog-foot" role="status">
+                  {catalog.error.offline && <WifiOff size={13} aria-hidden="true" />}
+                  <span>{catalog.error.message}</span>
+                  {rows.length > 0 && <span>· Built-in providers only</span>}
+                  {catalog.error.retryable && (
+                    <IconButton type="button" label="Retry" terminalLabel="retry" onClick={() => { search.current?.focus(); retry(); }}>
+                      <RefreshCw size={14} />
+                    </IconButton>
+                  )}
+                </div>
+              )}
+              {catalog.status === 'ready' && (
+                <div className="provider-dialog-foot"><a href="https://models.dev" target="_blank" rel="noreferrer">models.dev <ExternalLink size={10} /></a></div>
+              )}
             </>
           )}
 
           {selected && selected.kind === 'builtin' && (
             <div className="provider-dialog-detail">
               <div className="provider-dialog-detail-head">
-                <ProviderLogo providerId={selected.id} size={22} />
+                {catalog.status === 'ready' && <ProviderLogo providerId={selected.id} size={22} />}
                 <div>
-                  <strong>{selected.name}</strong>
+                  <Dialog.Title className="provider-dialog-title">{selected.name}</Dialog.Title>
                   <small>{selected.id} · {methodLabel(selected.methods) || 'Sign-in'}</small>
                 </div>
               </div>
@@ -414,23 +531,23 @@ export function ProviderConnectDialog({ open, onOpenChange, onNotice, onAdded }:
                   )}
                   <div className="provider-dialog-actions">
                     <span className="provider-dialog-assurance"><ShieldCheck size={13} aria-hidden="true" /> Stored locally</span>
-                    <button className="provider-dialog-add" type="submit" aria-label="Continue" disabled={!value}><ActionContent text="continue">Continue</ActionContent></button>
+                    <IconButton type="submit" label="Continue" terminalLabel="continue" disabled={!value}><ArrowRight size={16} /></IconButton>
                   </div>
                 </form>
               ) : working ? (
                 <div className="provider-dialog-working">
                   <LoaderCircle className="provider-dialog-spinner" size={17} aria-hidden="true" />
                   <div>
-                    <strong>{login.providerName ?? selected.name} sign-in</strong>
+                    <strong>{selected.name} sign-in</strong>
                     <p>{workingMessage}</p>
-                    {login.deviceCode && <code>{login.deviceCode.userCode}</code>}
+                    {currentLogin && login.deviceCode && <code>{login.deviceCode.userCode}</code>}
                   </div>
-                  <button type="button" className="activity-refresh" aria-label="Cancel" onClick={close}><ActionContent text="cancel">Cancel</ActionContent></button>
+                  <IconButton type="button" label="Cancel" terminalLabel="cancel" onClick={close}><X size={16} /></IconButton>
                 </div>
               ) : (
                 <div className="provider-dialog-methods">
-                  {selected.methods.map((method) => (
-                    <button key={method} type="button" className="provider-dialog-method" onClick={() => start(method)}>
+                  {selected.methods.map((method, index) => (
+                    <button key={method} autoFocus={index === 0} type="button" className="provider-dialog-method" onClick={() => start(method)}>
                       {method === 'oauth' ? <ExternalLink size={15} /> : <KeyRound size={15} />}
                       <span>
                         <strong>{method === 'oauth' ? 'Sign in in browser' : 'Use an API key'}</strong>
@@ -439,15 +556,16 @@ export function ProviderConnectDialog({ open, onOpenChange, onNotice, onAdded }:
                     </button>
                   ))}
                   {selected.configured && (
-                    <button type="button" className="provider-dialog-signout" aria-label={`Sign out of ${selected.name}`} onClick={() => void getDesktopApiOptional()?.logoutProvider(selected.id).catch(() => undefined)}>
-                      <ActionContent text="sign out"><LogOut size={14} /> Sign out of {selected.name}</ActionContent>
-                    </button>
+                    <IconButton type="button" terminalLabel="sign out" label={`Sign out of ${selected.name}`} onClick={() => void getDesktopApiOptional()?.logoutProvider(selected.id).catch(() => undefined)}>
+                      <LogOut size={15} />
+                    </IconButton>
                   )}
                   {selectedManaged && (
-                    <button type="button" className="provider-dialog-signout provider-dialog-signout--danger" aria-label="Remove from Fate UI" disabled={removing} onClick={removeManaged}>
-                      <ActionContent text="remove">{removing ? <LoaderCircle className="provider-dialog-spinner" size={14} /> : <X size={14} />} Remove from Fate UI</ActionContent>
-                    </button>
+                    <IconButton type="button" terminalLabel="remove" label="Remove from Fate UI" disabled={removing} onClick={removeManaged}>
+                      {removing ? <LoaderCircle className="provider-dialog-spinner" size={15} /> : <Trash2 size={15} />}
+                    </IconButton>
                   )}
+                  {addError && <p className="provider-dialog-error" role="alert">{addError}</p>}
                 </div>
               )}
               {manualPrompt && (
@@ -460,7 +578,7 @@ export function ProviderConnectDialog({ open, onOpenChange, onNotice, onAdded }:
                       <input type="text" value={value} maxLength={20_000} placeholder={manualPrompt.placeholder} autoComplete="off" onChange={(event) => setValue(event.target.value)} />
                     </label>
                     <div className="provider-dialog-actions">
-                      <button className="provider-dialog-add" type="submit" aria-label="Submit code" disabled={!value}><ActionContent text="submit">Submit code</ActionContent></button>
+                      <IconButton type="submit" label="Submit code" terminalLabel="submit" disabled={!value}><ArrowRight size={16} /></IconButton>
                     </div>
                   </form>
                 </details>
@@ -473,15 +591,15 @@ export function ProviderConnectDialog({ open, onOpenChange, onNotice, onAdded }:
               <div className="provider-dialog-detail-head">
                 <ProviderLogo providerId={selected.id} size={22} />
                 <div>
-                  <strong>{detail?.name ?? selected.name}</strong>
+                  <Dialog.Title className="provider-dialog-title" tabIndex={-1} ref={detailTitle}>{detail?.name ?? selected.name}</Dialog.Title>
                   <small>{selected.id} · {detail ? modelsDevApiLabel(detail.api) : '…'}</small>
                 </div>
               </div>
               {!detail && !detailError && <div className="provider-dialog-state"><LoaderCircle className="provider-dialog-spinner" size={16} aria-hidden="true" /><span>Loading provider details…</span></div>}
               {detailError && (
                 <div className="provider-dialog-state provider-dialog-state--error" role="alert">
-                  <span>{detailError}</span>
-                  <button type="button" className="activity-refresh" aria-label="Retry" onClick={() => openDetail(selected)}><ActionContent text="retry"><RefreshCw size={13} /> Retry</ActionContent></button>
+                  <span>{detailError.message}</span>
+                  {detailError.retryable && <IconButton type="button" label="Retry" terminalLabel="retry" onClick={() => openDetail(selected)}><RefreshCw size={14} /></IconButton>}
                 </div>
               )}
               {detail && (
@@ -511,9 +629,9 @@ export function ProviderConnectDialog({ open, onOpenChange, onNotice, onAdded }:
                       {addError && <p className="provider-dialog-error" role="alert">{addError}</p>}
                       <div className="provider-dialog-actions">
                         <span className="provider-dialog-assurance"><ShieldCheck size={13} aria-hidden="true" /> Added to Fate UI</span>
-                        <button type="button" className="provider-dialog-signout provider-dialog-signout--danger" aria-label="Remove from Fate UI" disabled={removing} onClick={removeManaged}>
-                          <ActionContent text="remove">{removing ? <LoaderCircle className="provider-dialog-spinner" size={14} /> : <X size={14} />} Remove from Fate UI</ActionContent>
-                        </button>
+                        <IconButton type="button" terminalLabel="remove" label="Remove from Fate UI" disabled={removing} onClick={removeManaged}>
+                          {removing ? <LoaderCircle className="provider-dialog-spinner" size={15} /> : <Trash2 size={15} />}
+                        </IconButton>
                       </div>
                     </>
                   ) : (
@@ -533,11 +651,9 @@ export function ProviderConnectDialog({ open, onOpenChange, onNotice, onAdded }:
                       {addError && <p className="provider-dialog-error" role="alert">{addError}</p>}
                       <div className="provider-dialog-actions">
                         <span className="provider-dialog-assurance"><ShieldCheck size={13} aria-hidden="true" /> Stored locally</span>
-                        <button type="button" className="provider-dialog-add" aria-label={adding ? 'Adding…' : `Add ${detail.models.length} models`} onClick={add} disabled={adding || detail.models.length === 0}>
-                          {adding
-                            ? <ActionContent text="adding"><LoaderCircle className="provider-dialog-spinner" size={14} /> Adding…</ActionContent>
-                            : <ActionContent text={`add ${detail.models.length}`}><Check size={14} /> Add {detail.models.length} models</ActionContent>}
-                        </button>
+                        <IconButton type="button" label={adding ? 'Adding…' : `Add ${detail.models.length} models`} terminalLabel={adding ? 'adding' : `add ${detail.models.length}`} onClick={add} disabled={adding || detail.models.length === 0}>
+                          {adding ? <LoaderCircle className="provider-dialog-spinner" size={15} /> : <Check size={16} />}
+                        </IconButton>
                       </div>
                     </>
                   )}

@@ -1,5 +1,6 @@
 import { getDesktopApiOptional, getDesktopConnectionState, getFateApi, getFateApiOptional, getWebApiOptional } from '../../platform/api';
-import { Brain, Check, CircleAlert, Copy, GitFork, PackageCheck, PackageOpen, Plug, RotateCcw } from 'lucide-react';
+import { Brain, Check, CircleAlert, Copy, GitFork, History, PackageCheck, PackageOpen, Plug, RotateCcw } from 'lucide-react';
+import { ChatFind } from './ChatFind';
 import { useLearningStore } from '../learning/learningStore';
 import { memo, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type Ref, type SetStateAction, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
@@ -18,9 +19,13 @@ export { AssistantMarkdown } from './RichMessageContent';
 
 const messageTimestampFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-function formatMessageTimestamp(timestamp: number): string {
-  if (!Number.isFinite(timestamp) || timestamp <= 0) return 'Time unavailable';
-  return messageTimestampFormatter.format(timestamp);
+const messageTimeFormatter = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
+function formatMessageTimestamp(timestamp: number) {
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime()) || timestamp <= 0) return { full: 'Time unavailable', short: 'Time unavailable' };
+  const full = messageTimestampFormatter.format(date);
+  const short = date.toDateString() === new Date().toDateString() ? messageTimeFormatter.format(date) : full;
+  return { full, short, iso: date.toISOString() };
 }
 
 const MAX_FORK_POINT_TEXT = 2_000;
@@ -85,20 +90,37 @@ function forkEntryForRow(messageId: string, messageOrder: readonly string[], mes
   return forkEntryAtIndex(index, messageOrder, messagesById, forkPoints);
 }
 
+type State = ReturnType<typeof useRuntimeStore.getState>;
+
+// The mounted rows share these controls. Avoid building and comparing a
+// separate object for each one every time another token arrives.
+function rowControls(runtime: State['runtime']) {
+  return {
+    sessionId: runtime.sessionId,
+    projectPath: runtime.project?.path ?? null,
+    streaming: runtime.streaming,
+    modelName: runtime.model?.name ?? 'Assistant',
+    forkPoints: runtime.forkPoints,
+    forkCapable: Boolean(runtime.sessionCapabilities?.fork),
+    sessionOperation: Boolean(runtime.sessionOperation),
+  };
+}
+const sharedControls = new WeakMap<State['runtime'], ReturnType<typeof rowControls>>();
+function selectRowControls({ runtime }: State) {
+  let controls = sharedControls.get(runtime);
+  if (!controls) {
+    controls = rowControls(runtime);
+    sharedControls.set(runtime, controls);
+  }
+  return controls;
+}
+
 export const MessageRow = memo(function MessageRow({ messageId }: { messageId: string }) {
   const { ActionContent, MessageHeading } = useSkinComponents();
-  const { message, sessionId, projectPath, streaming, streamingThisMessage, modelName, forkPoints, forkMessageOrder, forkCapable, sessionOperation } = useRuntimeStore(useShallow((state) => ({
-    message: state.messagesById[messageId],
-    sessionId: state.runtime.sessionId,
-    projectPath: state.runtime.project?.path ?? null,
-    streaming: state.runtime.streaming,
-    streamingThisMessage: state.runtime.streaming && state.messageOrder.at(-1) === messageId,
-    modelName: state.runtime.model?.name ?? 'Assistant',
-    forkPoints: state.runtime.forkPoints,
-    forkMessageOrder: state.runtime.forkPoints?.length ? state.messageOrder : EMPTY_MESSAGE_ORDER,
-    forkCapable: Boolean(state.runtime.sessionCapabilities?.fork),
-    sessionOperation: Boolean(state.runtime.sessionOperation),
-  })));
+  const { sessionId, projectPath, streaming, modelName, forkPoints, forkCapable, sessionOperation } = useRuntimeStore(useShallow(selectRowControls));
+  const message = useRuntimeStore((state) => state.messagesById[messageId]);
+  const streamingThisMessage = useRuntimeStore((state) => state.runtime.streaming && state.messageOrder.at(-1) === messageId);
+  const forkMessageOrder = useRuntimeStore((state) => state.runtime.forkPoints?.length ? state.messageOrder : EMPTY_MESSAGE_ORDER);
   const connectionGeneration = getDesktopConnectionState()?.generation ?? null;
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<number | null>(null);
@@ -183,6 +205,7 @@ export const MessageRow = memo(function MessageRow({ messageId }: { messageId: s
     useUiStore.getState().requestComposerFollowUp({ source: 'desktop', connectionGeneration, projectPath, sessionId }, text);
   };
   const streamingOpenUI = message.role === 'assistant' && streamingThisMessage && /(?:`{3,}|~{3,})openui\b/iu.test(message.text);
+  const timestamp = formatMessageTimestamp(message.timestamp);
 
   return (
     <div className={`chat-message-row chat-message-row--${message.role}`}>
@@ -193,7 +216,14 @@ export const MessageRow = memo(function MessageRow({ messageId }: { messageId: s
           : <p className="message-plain">{isMonitorReply ? message.text : <MentionText text={message.text} />}</p>}
       </article>
       <footer className="message-footer">
-        <span className="message-footer-meta">{message.role === 'system' ? <><Plug size={11} aria-hidden="true" /><span className="icon-label">{label} <span aria-hidden="true">·</span> {formatMessageTimestamp(message.timestamp)}</span></> : <>{label} <span aria-hidden="true">·</span> {formatMessageTimestamp(message.timestamp)}</>}</span>
+        <span className="message-footer-meta" title={`${label} · ${timestamp.full}`}>
+          {message.role === 'system' && <Plug size={11} aria-hidden="true" />}
+          <span className="message-source">{label}</span>
+          <time className="message-time" dateTime={timestamp.iso}>
+            <span aria-hidden="true">· {timestamp.short}</span>
+            <span className="visually-hidden">{timestamp.full}</span>
+          </time>
+        </span>
         <span className="message-footer-actions">
           <AppTooltip content={copied ? 'Copied' : message.text ? 'Copy message' : 'This message has no text to copy'} wrapTrigger><button className="message-action" type="button" aria-label={copied ? 'Message copied' : 'Copy message'} disabled={!message.text || copying} onClick={() => { void copyMessage(); }}><ActionContent text={copied ? 'done' : 'copy'}>{copied ? <Check size={14} /> : <Copy size={14} />}</ActionContent></button></AppTooltip>
           {message.role === 'user' && <AppTooltip content="Review a correction as learning; no model request is made yet" wrapTrigger><button className="message-action" type="button" aria-label="Learn from this correction" disabled={!message.text} onClick={() => useLearningStore.getState().show(message.text)}><ActionContent text="learn"><Brain size={14} /></ActionContent></button></AppTooltip>}
@@ -291,9 +321,6 @@ const ConversationScrollbar = memo(function ConversationScrollbar({ scrollerId, 
   );
 });
 
-const ConversationFooter = () => <div className="conversation-composer-spacer" aria-hidden="true" />;
-
-const timelineComponents = { Footer: ConversationFooter };
 const timelineItemKey = (_index: number, id: string) => id;
 
 export function followsMessage(previousEntry: { kind: string } | undefined): boolean {
@@ -301,7 +328,7 @@ export function followsMessage(previousEntry: { kind: string } | undefined): boo
 }
 
 interface CoalescedTimeline {
-  order: string[];
+  order: readonly string[];
   waitPollCountById: Record<string, number>;
 }
 
@@ -323,15 +350,17 @@ export function coalesceSubagentWaitPolls(
   timelineById: Record<string, TimelineEntity>,
   toolsById: Record<string, ToolExecution>,
 ): CoalescedTimeline {
-  const coalesced: string[] = [];
+  let coalesced: string[] | undefined;
   const waitPollCountById: Record<string, number> = {};
   let activeTarget: string | null = null;
   let activeCount = 0;
 
-  for (const id of order) {
+  for (let index = 0; index < order.length; index++) {
+    const id = order[index]!;
     const entry = timelineById[id];
     const target = entry?.kind === 'tool' ? subagentWaitTarget(toolsById[entry.toolCallId]) : null;
     if (target !== null && target === activeTarget) {
+      coalesced ??= order.slice(0, index);
       const previousId = coalesced.at(-1)!;
       coalesced[coalesced.length - 1] = id;
       delete waitPollCountById[previousId];
@@ -340,12 +369,12 @@ export function coalesceSubagentWaitPolls(
       continue;
     }
 
-    coalesced.push(id);
+    coalesced?.push(id);
     activeTarget = target;
     activeCount = target === null ? 0 : 1;
   }
 
-  return { order: coalesced, waitPollCountById };
+  return { order: coalesced ?? order, waitPollCountById };
 }
 
 const scrollerIsAtBottom = (scroller: HTMLElement) =>
@@ -396,10 +425,10 @@ export function ConversationTimeline(props: { expansionCommand?: DetailExpansion
   const stateKey = JSON.stringify(['network', web?.origin, web?.hostId, web?.authenticatedSessionId,
     snapshot?.header.serverEpoch, snapshot?.header.workspaceId, snapshot?.header.workspaceGeneration, snapshot?.header.sessionId]);
   return <section className="conversation" aria-label="Conversation timeline" data-entry-count={items.length}>
-    {items.length === 0 ? <p className="conversation--empty">No retained items in this bounded snapshot. This does not prove that older history does not exist.</p> : null}
+    {snapshot && items.length === 0 && <span className="visually-hidden">No recent messages in this snapshot.</span>}
     <Virtuoso className="conversation-virtuoso" data={items} computeItemKey={(_index, item) => JSON.stringify([stateKey, item.kind, item.id])}
       itemContent={(_index, item) => <div className="timeline-row" data-entry-kind={item.kind}>
-        <article className="chat-message" aria-label={item.kind === 'tool' ? 'Tool excerpt' : 'Message excerpt'}>
+        <article className={`chat-message chat-message--${item.kind === 'message' ? item.role : 'tool'}`} aria-label={item.kind === 'tool' ? 'Tool excerpt' : 'Message excerpt'}>
           <strong>{item.kind === 'message' ? item.role ?? 'message' : item.name ?? 'tool'}{item.status ? ` · ${item.status}` : ''}</strong>
           {item.kind === 'message' && item.role === 'assistant' && !item.clipped
             ? <AssistantMarkdown text={item.text} interpretOpenUI allowMedia={false} isStreaming={Boolean(snapshot?.header.controls.streaming && item.id === items.at(-1)?.id)} stateKey={JSON.stringify([stateKey, item.id])} />
@@ -420,7 +449,8 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
   const { order: displayOrder, waitPollCountById } = useMemo(() => {
     // Tool output updates do not change wait-poll grouping. Recompute only when
     // timeline structure or a wait tool's lifecycle changes.
-    const { timelineById, toolsById } = useRuntimeStore.getState();
+    const { timelineById, toolsById, toolOrder } = useRuntimeStore.getState();
+    if (toolOrder.length < 2) return { order: visibleOrder, waitPollCountById: {} as Record<string, number> };
     return coalesceSubagentWaitPolls(visibleOrder, timelineById, toolsById);
   }, [timelineVersion, visibleOrder, waitPollVersion]);
   const projectPath = useRuntimeStore((state) => state.runtime.project?.path ?? null);
@@ -445,10 +475,14 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     };
   }
   const { firstItemIndex } = headRef.current;
-  const historyRequestRef = useRef(false);
+  const historyRequestRef = useRef<symbol | null>(null);
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const positionedSessionRef = useRef<string | null>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
+  const canShowFind = useCallback(() => Boolean(scrollerRef.current?.getClientRects().length), []);
+  const [match, setMatch] = useState<{ id: string; query: string } | null>(null);
+  const pendingMatch = useRef<typeof match>(null);
+  const searching = useRef(false);
   const scrollerId = useId();
   const scrollbarTrackRef = useRef<HTMLDivElement>(null);
   const scrollbarThumbRef = useRef<HTMLDivElement>(null);
@@ -538,6 +572,7 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
 
   const markUserScrollIntent = useCallback(() => {
     // Cancel our pending frame before the browser applies manual scrolling.
+    pendingMatch.current = null;
     cancelScheduledFollow();
     userScrollIntentRef.current = true;
     if (userScrollIntentFrameRef.current !== null) window.cancelAnimationFrame(userScrollIntentFrameRef.current);
@@ -558,20 +593,33 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
 
   const handleAtBottomChange = useCallback((atBottom: boolean) => {
     updatePinnedState();
-    if (atBottom) useRuntimeStore.getState().releaseHistory();
+    if (atBottom && !searching.current) useRuntimeStore.getState().releaseHistory();
   }, [updatePinnedState]);
 
-  const loadOlderHistory = useCallback(() => {
-    const { runtime, messagesById } = useRuntimeStore.getState();
+  const loadOlderHistory = useCallback(async () => {
+    const { runtime, messagesById, sessionSwitchGeneration } = useRuntimeStore.getState();
     const sessionId = runtime.sessionId;
     const before = findHistoryBoundary(messagesById)?.historyOmitted;
     const api = getDesktopApiOptional();
     if (!sessionId || before === undefined || !api || historyRequestRef.current) return;
-    historyRequestRef.current = true;
-    void api.loadHistoryPage({ sessionId, before })
-      .then((page) => useRuntimeStore.getState().prependHistory(sessionId, before, page), () => undefined)
-      .finally(() => { historyRequestRef.current = false; });
-  }, []);
+    const request = Symbol();
+    historyRequestRef.current = request;
+    const current = () => {
+      const state = useRuntimeStore.getState();
+      return historyRequestRef.current === request && state.sessionSwitchGeneration === sessionSwitchGeneration
+        && state.runtime.sessionId === sessionId && state.runtime.project?.path === runtime.project?.path && getDesktopApiOptional() === api;
+    };
+    try {
+      const page = await api.loadHistoryPage({ sessionId, before });
+      if (current()) {
+        if (page.start >= before) throw new Error('History unavailable');
+        useRuntimeStore.getState().prependHistory(sessionId, before, page);
+      }
+    } catch {
+      if (current()) showToast({ kind: 'error', title: 'Earlier messages unavailable', message: 'Try loading them again.' });
+    } finally { if (historyRequestRef.current === request) historyRequestRef.current = null; }
+  }, [showToast]);
+  useLayoutEffect(() => () => { historyRequestRef.current = null; }, [timelineSessionKey]);
 
   const bindScroller = useCallback((target: HTMLElement | Window | null) => {
     const nextScroller = target instanceof HTMLElement ? target : null;
@@ -588,19 +636,6 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     nextScroller?.addEventListener('keydown', markUserScrollIntent);
   }, [markUserScrollIntent, updatePinnedState]);
 
-  useLayoutEffect(() => {
-    if (!scrollerElement) return;
-    const observer = new ResizeObserver(refreshScrollbar);
-    scrollerElement.addEventListener('scroll', refreshScrollbar, { passive: true });
-    observer.observe(scrollerElement);
-    if (scrollbarTrackRef.current) observer.observe(scrollbarTrackRef.current);
-    refreshScrollbar();
-    return () => {
-      scrollerElement.removeEventListener('scroll', refreshScrollbar);
-      observer.disconnect();
-    };
-  }, [refreshScrollbar, scrollerElement]);
-
   const scheduleFollow = useCallback(() => {
     if (!pinnedToBottomRef.current || followFrameRef.current !== null) return;
     followFrameRef.current = window.requestAnimationFrame(() => {
@@ -612,6 +647,19 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
       refreshScrollbar();
     });
   }, [refreshScrollbar]);
+
+  useLayoutEffect(() => {
+    if (!scrollerElement) return;
+    const observer = new ResizeObserver(() => { refreshScrollbar(); scheduleFollow(); });
+    scrollerElement.addEventListener('scroll', scheduleScrollbarRefresh, { passive: true });
+    observer.observe(scrollerElement);
+    if (scrollbarTrackRef.current) observer.observe(scrollbarTrackRef.current);
+    refreshScrollbar();
+    return () => {
+      scrollerElement.removeEventListener('scroll', scheduleScrollbarRefresh);
+      observer.disconnect();
+    };
+  }, [refreshScrollbar, scheduleFollow, scheduleScrollbarRefresh, scrollerElement]);
 
   const handleListHeightChange = useCallback(() => {
     if (pinnedToBottomRef.current) scheduleFollow();
@@ -736,15 +784,69 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     refreshScrollbar();
   }, [markUserScrollIntent, refreshScrollbar]);
 
+  const find = useCallback((index: number, query: string) => {
+    searching.current = Boolean(query);
+    const id = headRef.current.order[index];
+    pendingMatch.current = id ? { id, query } : null;
+    setMatch(pendingMatch.current);
+    if (!id) return;
+    pinnedToBottomRef.current = false;
+    cancelScheduledFollow();
+    if (index === 0 && scrollerRef.current) scrollerRef.current.scrollTop = 0;
+    else virtuosoRef.current?.scrollToIndex({ index, align: 'center', behavior: 'auto' });
+  }, [cancelScheduledFollow]);
+  const highlight = useCallback((row: HTMLDivElement | null) => {
+    if (!globalThis.CSS?.highlights) return;
+    CSS.highlights.delete('fate-chat-match');
+    const message = row?.querySelector('.chat-message');
+    if (!row || !message || !match?.query) return;
+    const nodes = document.createTreeWalker(message, NodeFilter.SHOW_TEXT);
+    const ranges: Range[] = [];
+    for (let node = nodes.nextNode(); node && ranges.length < 200; node = nodes.nextNode()) {
+      const text = node.textContent?.toLowerCase() ?? '';
+      for (let start = text.indexOf(match.query); start !== -1 && ranges.length < 200; start = text.indexOf(match.query, start + match.query.length)) {
+        if (start + match.query.length > (node.textContent?.length ?? 0)) break;
+        const range = document.createRange();
+        range.setStart(node, start);
+        range.setEnd(node, start + match.query.length);
+        ranges.push(range);
+      }
+    }
+    CSS.highlights.set('fate-chat-match', new Highlight(...ranges));
+    // Virtuoso positions by estimated row sizes. Once measured, the target
+    // may be just outside the viewport or deep inside a multi-page answer.
+    let remaining = 6;
+    const reveal = () => {
+      const scroller = scrollerRef.current;
+      if (!scroller || !row.isConnected || pendingMatch.current !== match) return;
+      const viewport = scroller.getBoundingClientRect();
+      const box = row.getBoundingClientRect();
+      const target = box.height > viewport.height ? ranges[0]?.getBoundingClientRect() ?? box : box;
+      const offset = target.top - viewport.top - Math.max(0, (viewport.height - target.height) / 2);
+      if (Math.abs(offset) > 1) scroller.scrollTop += offset;
+      if (--remaining > 0) requestAnimationFrame(reveal);
+      else pendingMatch.current = null;
+    };
+    requestAnimationFrame(reveal);
+  }, [match]);
   const renderTimelineItem = useCallback((index: number, id: string) => {
     const position = index - firstItemIndex;
+    const item = timelineById[id];
+    const earlier = item?.kind === 'message' ? useRuntimeStore.getState().messagesById[item.messageId]?.historyOmitted : undefined;
+    if (earlier !== undefined) return <button type="button" className="chat-history-more" onClick={() => void loadOlderHistory()}>
+      <History size={14} />{earlier.toLocaleString()} earlier {earlier === 1 ? 'entry' : 'entries'}
+    </button>;
     const previousEntry = position > 0 ? timelineById[displayOrder[position - 1] ?? ''] : undefined;
-    return <div className="timeline-row" data-entry-kind={timelineById[id]?.kind} data-follows-message={followsMessage(previousEntry) || undefined}><TimelineRow id={id} waitPollCount={waitPollCountById[id]} expansionCommand={expansionCommand} /></div>;
-  }, [displayOrder, expansionCommand, firstItemIndex, timelineById, waitPollCountById]);
+    return <div className="timeline-row" data-entry-kind={item?.kind} data-follows-message={followsMessage(previousEntry) || undefined}
+      ref={match?.id === id ? highlight : undefined} data-find-match={match?.id === id || undefined}>
+      <TimelineRow id={id} waitPollCount={waitPollCountById[id]} expansionCommand={expansionCommand} />
+    </div>;
+  }, [displayOrder, expansionCommand, firstItemIndex, highlight, loadOlderHistory, match, timelineById, waitPollCountById]);
 
   return (
     <ConversationImageViewerProvider>
-      <div className="conversation" aria-label="Conversation timeline" aria-live="polite" data-entry-count={order.length} data-visible-entry-count={displayOrder.length}>
+      {timelineSessionKey && <ChatFind key={timelineSessionKey} order={displayOrder} find={find} loadEarlier={loadOlderHistory} canShow={canShowFind} />}
+      <div className="conversation conversation--desktop" aria-label="Conversation timeline" aria-live="polite" data-entry-count={order.length} data-visible-entry-count={displayOrder.length}>
       <Virtuoso
         key={timelineSessionKey ?? 'no-session'}
         ref={virtuosoRef}
@@ -754,7 +856,6 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
         firstItemIndex={firstItemIndex}
         computeItemKey={timelineItemKey}
         itemContent={renderTimelineItem}
-        components={timelineComponents}
         scrollerRef={bindScroller}
         atBottomStateChange={handleAtBottomChange}
         startReached={loadOlderHistory}
@@ -762,7 +863,7 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
         atBottomThreshold={BOTTOM_THRESHOLD_PX}
         initialTopMostItemIndex={hasHistoricalTimeline && visibleOrder.length > 0 ? { index: 'LAST', align: 'end', behavior: 'auto' } : undefined}
         followOutput={false}
-        increaseViewportBy={{ top: 1200, bottom: 1200 }}
+        increaseViewportBy={{ top: 560, bottom: 400 }}
         defaultItemHeight={120}
       />
       <ConversationScrollbar

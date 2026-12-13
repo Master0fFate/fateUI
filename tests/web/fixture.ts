@@ -52,16 +52,16 @@ export class WebHost {
   ready!: WebFixtureReady;
   readonly boots: WebFixtureReady[] = [];
   private constructor(readonly repositories: GitFixture, readonly proxy: FaultProxy, private readonly browser: Browser,
-    readonly statePersistence: StatePersistenceBackend, private readonly terminalEnabled: boolean) {}
+    readonly statePersistence: StatePersistenceBackend, private readonly terminalEnabled: boolean, private readonly writableSession: boolean) {}
   get origin(): string { return this.proxy.origin; }
-  static async start(browser: Browser, statePersistence: StatePersistenceBackend, terminalEnabled = false): Promise<WebHost> {
+  static async start(browser: Browser, statePersistence: StatePersistenceBackend, terminalEnabled = false, writableSession = false): Promise<WebHost> {
     const repositories = await createGitFixture();
     let proxy: FaultProxy | undefined;
     let host: WebHost | undefined;
     try {
       await fs.mkdir(path.join(repositories.root, 'home'), { mode: 0o700 });
       proxy = await FaultProxy.start();
-      host = new WebHost(repositories, proxy, browser, statePersistence, terminalEnabled);
+      host = new WebHost(repositories, proxy, browser, statePersistence, terminalEnabled, writableSession);
       await host.boot();
       return host;
     } catch (reason) {
@@ -96,6 +96,7 @@ export class WebHost {
     const environment = { ...process.env, HOME: home, USERPROFILE: home,
       FATE_WEB_CASE_ROOT: this.repositories.root, FATE_WEB_PROXY_ORIGIN: this.origin, FATE_WEB_SERVER_PORT: String(port),
       FATE_WEB_STATE_PERSISTENCE: this.boots.length === 0 ? this.statePersistence : undefined,
+      FATE_WEB_WRITABLE_SESSION: this.writableSession ? '1' : '0',
       FATE_WEB_TERMINAL_ENABLED: this.terminalEnabled ? '1' : '0' };
     // The test child also inherits the Node outbound/Electron guard. No CLI flag
     // or environment setting enables the fake adapter in production main.ts.
@@ -352,13 +353,14 @@ export class WebHost {
   }
 }
 
-export const test = base.extend<{ host: WebHost; terminalEnabled: boolean }>({
+export const test = base.extend<{ host: WebHost; terminalEnabled: boolean; writableSession: boolean }>({
   terminalEnabled: [false, { option: true }],
+  writableSession: [false, { option: true }],
   // Separate host construction from the unchanged 90s user-workflow budget.
   // A native restart scenario has TWO genuine cold boots; each boot still has
   // its original 60s Windows limit, and teardown must still prove settlement.
-  host: [async ({ browser, terminalEnabled }, use, info) => {
-    const host = await WebHost.start(browser, statePersistenceBackendSchema.parse(info.project.name), terminalEnabled);
+  host: [async ({ browser, terminalEnabled, writableSession }, use, info) => {
+    const host = await WebHost.start(browser, statePersistenceBackendSchema.parse(info.project.name), terminalEnabled, writableSession);
     try { await use(host); }
     finally { try { await host.evidence(info); } finally { await host.close(); } }
   }, { timeout: 75_000 }],
@@ -380,3 +382,7 @@ export async function actualTaskRow(page: Page, title: string, status: 'todo' | 
   await expect(row).toHaveAttribute('data-status', status);
   await expect(row.getByText(title, { exact: true })).toBeVisible();
 }
+
+// Only scenarios that exercise writes opt in to the host's Edit default.
+// A network client cannot increase the permissions of an existing session.
+export const editTest = test.extend({ writableSession: true });

@@ -18,10 +18,13 @@ import type {
   GitSwitchBranchInput,
   GitDiff,
   GitWorktree,
+  GitWorktreeChoice,
 } from '../../shared/contracts/ipc';
+import { homeBranchFailureSchema, type HomeBranchFailure } from '../../shared/contracts/executionHome';
 import { FilesystemService, isBinaryBuffer, isSafeExternalPath, languageForPath, MAX_FILE_PREVIEW_BYTES, previewImageMimeType } from '../files/FilesystemService';
 import { worktreeBranchName } from './GitBranchNames';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { validBranchName } from '../../shared/gitBranchName';
 import { GIT_HUNK_TEXT_MAX, type GitHunk, type GitHunksResult } from '../../shared/contracts/ipc';
 import type { CheckoutOwnership } from '../../core/ownership/CheckoutOwnership';
 
@@ -222,7 +225,8 @@ export function readHomeCheckout(root: string): { branch: string | null; head: s
   if (!ref && !head || directRef && !ref) throw new Error('Git checkout context is unavailable.');
   let branches: string[] = [];
   try {
-    const listed = execFileSync(executable, [...SAFE_GIT_CONFIG, '--no-replace-objects', 'for-each-ref', '--format=%(refname:short)', 'refs/heads'], {
+    // :short prefixes ambiguous names with "heads/" when a tag has the same name.
+    const listed = execFileSync(executable, [...SAFE_GIT_CONFIG, '--no-replace-objects', 'for-each-ref', '--format=%(refname:strip=2)', 'refs/heads'], {
       cwd: root, env: { ...gitEnvironment(), LC_ALL: 'C' }, encoding: 'utf8', maxBuffer: 1_000_000, timeout: 2_000, windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -233,37 +237,49 @@ export function readHomeCheckout(root: string): { branch: string | null; head: s
   return { branch: ref ? ref.slice('refs/heads/'.length) : `detached @ ${head}`, head, identity: JSON.stringify([worktree, metadata, common, directRef, ref, head]), branches };
 }
 
-export function switchHomeBranch(root: string, name: string): ReturnType<typeof readHomeCheckout> {
-  if (!name || name.startsWith('-') || name.includes('..') || /[\p{Cc}\p{Cf}]/u.test(name)) throw new Error('That branch name is unavailable.');
-  const executable = trustedGitExecutable();
-  const before = readHomeCheckout(root);
-  if (before.identity === 'no-git') throw new Error('Branch controls require a repository.');
-  if (!before.branches.includes(name)) {
-    let remoteMatch = false;
-    try {
+type HomeCheckout = ReturnType<typeof readHomeCheckout>;
+
+export function switchHomeBranch(root: string, name: string, expected?: HomeCheckout): HomeCheckout | HomeBranchFailure {
+  if (!name || name.startsWith('-') || name.includes('..') || /[\p{Cc}\p{Cf}]/u.test(name)) return { status: 'failed' };
+  try {
+    const executable = trustedGitExecutable();
+    const before = readHomeCheckout(root);
+    if (before.identity === 'no-git' || expected && expected.identity !== before.identity) return { status: 'stale' };
+    const local = before.branches.includes(name);
+    if (!local) {
+      // A local branch removed since the picker opened must not be recreated from a remote.
+      if (expected?.branches.includes(name)) return { status: 'stale' };
       const remotes = execFileSync(executable, [...SAFE_GIT_CONFIG, '--no-replace-objects', 'for-each-ref', '--format=%(refname:short)', 'refs/remotes'], {
         cwd: root, env: { ...gitEnvironment(), LC_ALL: 'C' }, encoding: 'utf8', maxBuffer: 1_000_000, timeout: 2_000, windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
-      remoteMatch = remotes.split(/\r?\n/u).some((ref) => ref.endsWith(`/${name}`));
-    } catch {
-      remoteMatch = false;
+      if (!remotes.split(/\r?\n/u).some((ref) => ref.endsWith(`/${name}`))) return { status: 'stale' };
     }
-    if (!remoteMatch) throw new Error(`Branch does not exist: ${name}`);
-  }
-  const hooksDirectory = mkdtempSync(path.join(tmpdir(), 'fate-home-hooks-'));
-  try {
-    execFileSync(executable, [...SAFE_GIT_CONFIG, '-c', `core.hooksPath=${hooksDirectory}`, '-c', 'protocol.allow=never', '-c', 'protocol.file.allow=never', '-c', 'protocol.ext.allow=never', 'switch', '--guess', '--', name], {
-      cwd: root, env: { ...gitEnvironment(), LC_ALL: 'C' }, encoding: 'utf8', maxBuffer: 1_000_000, timeout: MAX_GIT_RUNTIME_MS, windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const hooksDirectory = mkdtempSync(path.join(tmpdir(), 'fate-home-hooks-'));
+    try {
+      execFileSync(executable, [...SAFE_GIT_CONFIG, '-c', `core.hooksPath=${hooksDirectory}`, '-c', 'protocol.allow=never', '-c', 'protocol.file.allow=never', '-c', 'protocol.ext.allow=never',
+        'switch', '--no-overwrite-ignore', local ? '--no-guess' : '--guess', '--', name], {
+        cwd: root, env: { ...gitEnvironment(), LC_ALL: 'C' }, encoding: 'utf8', maxBuffer: 1_000_000, timeout: MAX_GIT_RUNTIME_MS, windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } finally {
+      rmSync(hooksDirectory, { recursive: true, force: true });
+    }
+    const checkout = readHomeCheckout(root);
+    return checkout.branch === name ? checkout : { status: 'stale' };
   } catch (error) {
-    const stderr = ((error as { stderr?: Buffer | string }).stderr ?? '').toString().trim().split(/\r?\n/u)[0] ?? '';
-    throw new Error(stderr ? `Branch could not be switched: ${stderr.slice(0, 300)}` : 'Branch could not be switched.');
-  } finally {
-    rmSync(hooksDirectory, { recursive: true, force: true });
+    const { status, stderr } = error as { status?: number; stderr?: string | Buffer };
+    const text = stderr?.toString() ?? '';
+    const header = /^error: (?:Your local changes to the following files|The following untracked working tree files) would be (?:overwritten|removed) by checkout:$/mu.exec(text);
+    if (status !== 1 || !header) return { status: 'failed' };
+    // Git prints embedded newlines literally. Only show a name for the complete single-file diagnostic.
+    const [, entry, advice, abort, extra] = text.replace(/\r?\n$/u, '').split(/\r?\n/u, 5);
+    if (header.index !== 0 || !entry?.startsWith('\t') || abort !== 'Aborting' || extra !== undefined
+      || (advice !== 'Please commit your changes or stash them before you switch branches.'
+        && advice !== 'Please move or remove them before you switch branches.')) return { status: 'conflict' };
+    const result = homeBranchFailureSchema.safeParse({ status: 'conflict', file: entry.slice(1) });
+    return result.success ? result.data : { status: 'conflict' };
   }
-  return readHomeCheckout(root);
 }
 
 export async function readGitReviewHead(root: string): Promise<string | null> {
@@ -741,27 +757,41 @@ export function parseGitWorktrees(output: string, currentRoot: string): GitWorkt
   return result;
 }
 
-export function parseGitBranchRefs(output: string, worktrees: readonly GitWorktree[], originHead: string): GitBranchRef[] {
-  const worktreeByBranch = new Map<string, string>();
-  for (const worktree of worktrees) if (worktree.branch && !worktree.current && !worktree.bare) worktreeByBranch.set(worktree.branch, worktree.path);
-  const locals: GitBranchRef[] = [];
-  const remotes: GitBranchRef[] = [];
+type BranchSnapshot = GitBranchRef & { tip: string };
+
+function branchSwitchTarget(name: string, choice: GitBranchRef | null): string[] {
+  return choice?.kind === 'remote' && choice.upstream
+    ? ['--track', '-c', name, '--', `refs/remotes/${choice.upstream}`]
+    : [choice ? '--no-guess' : '--guess', '--', name];
+}
+
+export function parseGitBranchRefs(output: string, worktrees: readonly GitWorktree[], originHead: string): BranchSnapshot[] {
+  const worktreeByBranch = new Map<string, GitWorktree>();
+  for (const worktree of worktrees) if (worktree.branch && !worktree.bare) worktreeByBranch.set(worktree.branch, worktree);
+  const locals: BranchSnapshot[] = [];
+  const remotes: BranchSnapshot[] = [];
   const seen = new Set<string>();
   for (const line of output.split('\n')) {
-    const [refname = '', upstream = '', head = ''] = line.replace(/\r$/u, '').split('\0');
+    const [refname = '', upstream = '', head = '', tip = ''] = line.replace(/\r$/u, '').split('\0');
+    // The same reviewed branch may be deleted from the primary worktree
+    // after leaving its linked worktree. Its commit and path must still match.
+    const review = (held?: GitWorktree) => tip ? { reviewId: createHash('sha256')
+      .update(JSON.stringify([worktrees[0]?.path, refname, tip, held?.path])).digest('hex') } : {};
     if (refname.startsWith('refs/heads/')) {
       const name = refname.slice('refs/heads/'.length);
       seen.add(name);
-      locals.push({ name, kind: 'local', current: head === '*', worktreePath: worktreeByBranch.get(name) ?? null, upstream: upstream || null });
+      const held = worktreeByBranch.get(name);
+      locals.push({ name, tip, kind: 'local', current: head === '*', worktreePath: held && !held.current ? held.path : null,
+        upstream: upstream || null, ...review(held), ...(held && held === worktrees[0] ? { primaryWorktree: true } : {}) });
     } else if (refname.startsWith('refs/remotes/')) {
       const remoteRef = refname.slice('refs/remotes/'.length);
       const separator = remoteRef.indexOf('/');
       const name = remoteRef.slice(separator + 1);
       if (separator < 0 || name === 'HEAD') continue;
-      remotes.push({ name, kind: 'remote', current: false, worktreePath: null, upstream: remoteRef });
+      remotes.push({ name, tip, kind: 'remote', current: false, worktreePath: null, upstream: remoteRef, ...review() });
     }
   }
-  const remoteOnly = remotes.filter((ref) => !seen.has(ref.name) && seen.add(ref.name));
+  const remoteOnly = remotes.filter((ref) => !seen.has(ref.name));
   const defaultName = originHead.startsWith('origin/') ? originHead.slice('origin/'.length) : locals.find((ref) => ref.current)?.name;
   const defaultIndex = locals.findIndex((ref) => ref.name === defaultName);
   if (defaultIndex > 0) locals.unshift(...locals.splice(defaultIndex, 1));
@@ -769,7 +799,7 @@ export function parseGitBranchRefs(output: string, worktrees: readonly GitWorktr
 }
 
 export function assertBranchNameShape(name: string): void {
-  if (!name || name.length > MAX_BRANCH_NAME_LENGTH || name.startsWith('-') || name.includes('@{') || /[\u0000-\u001f\u007f\s~^:?*[\\]/u.test(name)) {
+  if (!validBranchName(name)) {
     throw new Error(`Invalid branch name: ${name}`);
   }
 }
@@ -1071,10 +1101,8 @@ interface ManagedWorktreeSetup {
 
 export class GitService {
   private statusRequest: { root: string; promise: Promise<GitStatus>; next?: Promise<GitStatus> } | null = null;
-  private lastStatus: { root: string; value: GitStatus } | null = null;
   private statusGeneration = 0;
   private readonly diffRequests = new Map<string, Promise<GitDiff>>();
-  private readonly diffCache = new Map<string, GitDiff>();
   private historyRequest: { root: string; promise: Promise<GitHistory> } | null = null;
   private readonly commitDetailsCache = new Map<string, GitCommitDetails>();
 
@@ -1110,10 +1138,8 @@ export class GitService {
       .then((value) => {
         try {
           if (this.files.getRoot() === root) {
-            this.lastStatus = { root, value };
             this.statusGeneration += 1;
             this.diffRequests.clear();
-            this.diffCache.clear();
           }
         } catch { /* The project closed while status was running. */ }
         return value;
@@ -1270,14 +1296,26 @@ export class GitService {
   }
 
   async listBranches(): Promise<GitBranchRef[]> {
+    return (await this.readBranches()).branches.map(({ tip: _tip, ...ref }) => ref);
+  }
+
+  private async readBranches() {
     const root = this.files.getRoot();
     await validateSelectedRoot(root);
     const [refs, worktrees, originHead] = await Promise.all([
-      execute(root, ['for-each-ref', '--format=%(refname)%00%(upstream:short)%00%(HEAD)', 'refs/heads', 'refs/remotes'], 1_000_000),
+      execute(root, ['for-each-ref', '--format=%(refname)%00%(upstream:short)%00%(HEAD)%00%(objectname)', 'refs/heads', 'refs/remotes'], 1_200_000),
       this.worktrees(),
       execute(root, ['symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'], 16_384).catch(() => Buffer.alloc(0)),
     ]);
-    return parseGitBranchRefs(refs.toString('utf8'), worktrees, originHead.toString('utf8').trim());
+    if (this.files.getRoot() !== root) throw new Error('The active project changed while reading branches.');
+    return { worktrees, branches: parseGitBranchRefs(refs.toString('utf8'), worktrees, originHead.toString('utf8').trim()) };
+  }
+
+  private async reviewedBranch(name: string, reviewId: string) {
+    const { worktrees, branches } = await this.readBranches();
+    const selected = branches.find((ref) => ref.name === name && ref.reviewId === reviewId);
+    if (!selected || !reviewId) throw new Error('The branch changed. Reopen the branch picker.');
+    return { selected, worktrees };
   }
 
   async switchBranch(input: GitSwitchBranchInput, assertMutation?: () => void): Promise<GitStatus> {
@@ -1286,7 +1324,7 @@ export class GitService {
     return this.ownership ? this.ownership.mutation(root, mutate) : mutate();
   }
 
-  private async switchBranchUnlocked(root: string, { name, create, base }: GitSwitchBranchInput, assertMutation?: () => void): Promise<GitStatus> {
+  private async switchBranchUnlocked(root: string, { name, create, base, reviewId }: GitSwitchBranchInput, assertMutation?: () => void): Promise<GitStatus> {
     const initial = await this.readStatus(root);
     if (!initial.repository) throw new Error('Branch controls require a repository.');
     await assertBranchName(root, name);
@@ -1305,10 +1343,13 @@ export class GitService {
       if (create) {
         if (await refExists(root, `refs/heads/${name}`)) throw new Error(`Branch already exists: ${name}`);
         assertMutation?.();
-        await executeWithStderr(root, [...(start ? ['--no-replace-objects'] : []), 'switch', '-c', name, ...(start ? ['--', start] : [])], switchConfig, gitEnvironment(), MAX_GIT_RUNTIME_MS);
+        await executeWithStderr(root, [...(start ? ['--no-replace-objects'] : []), 'switch', '--no-overwrite-ignore', '-c', name, ...(start ? ['--', start] : [])], switchConfig, gitEnvironment(), MAX_GIT_RUNTIME_MS);
       } else {
+        const choice = reviewId ? (await this.reviewedBranch(name, reviewId)).selected : null;
+        if (choice && (initial.changes.length || initial.truncated)) throw new Error('New local changes. Refresh Git status before switching branches.');
         assertMutation?.();
-        await executeWithStderr(root, ['switch', '--guess', '--', name], switchConfig, gitEnvironment(), MAX_GIT_RUNTIME_MS);
+        const target = branchSwitchTarget(name, choice);
+        await executeWithStderr(root, ['switch', '--no-overwrite-ignore', ...target], switchConfig, gitEnvironment(), MAX_GIT_RUNTIME_MS);
       }
       if (this.files.getRoot() !== root) throw new Error('The active project changed before the branch switch completed.');
       return this.statusAfterCheckoutChange(root);
@@ -1317,18 +1358,35 @@ export class GitService {
     }
   }
 
-  async deleteBranch(name: string): Promise<void> {
-    const root = this.files.getRoot();
-    return this.ownership ? this.ownership.mutation(root, () => this.deleteBranchUnlocked(root, name)) : this.deleteBranchUnlocked(root, name);
+  async reviewBranchRemoval(name: string, reviewId: string) {
+    const { selected, worktrees } = await this.reviewedBranch(name, reviewId);
+    if (selected.kind !== 'local' || selected.primaryWorktree) throw new Error('Switch the primary worktree to another branch first.');
+    const held = worktrees.find((worktree) => worktree.branch === name);
+    if (held) await this.ensureWorktreeClean(held.path, false);
+    return { held, primary: worktrees[0] };
   }
 
-  private async deleteBranchUnlocked(root: string, name: string): Promise<void> {
+  private async ensureWorktreeClean(directory: string, includeIgnored: boolean) {
+    await validateSelectedRoot(directory);
+    const args = ['status', '--porcelain=v1', '-z', '--untracked-files=normal', '--ignore-submodules=none'];
+    if (includeIgnored) args.push('--ignored=matching');
+    const status = await execute(directory, args, MAX_GIT_OUTPUT, [...await inheritedLineEndingConfig(directory), ...await safeFilterConfig(directory)]);
+    if (status.length) throw new Error('This worktree has local changes. Save them before removing it.');
+  }
+
+  async deleteBranch(name: string, reviewId: string): Promise<void> {
+    const root = this.files.getRoot();
+    const remove = () => this.deleteBranchUnlocked(root, name, reviewId);
+    return this.ownership ? this.ownership.mutation(root, remove) : remove();
+  }
+
+  private async deleteBranchUnlocked(root: string, name: string, reviewId: string): Promise<void> {
     const status = await this.readStatus(root);
     if (!status.repository) throw new Error('Branch controls require a repository.');
     await assertBranchName(root, name);
     if (status.branch === name) throw new Error(`Switch away from ${name} before deleting it.`);
     if (!await refExists(root, `refs/heads/${name}`)) throw new Error(`Branch does not exist: ${name}`);
-    const held = (await this.worktrees()).find((worktree) => worktree.branch === name);
+    const { held } = await this.reviewBranchRemoval(name, reviewId);
     const hooksDirectory = await this.hooksDirectory();
     const config = [
       '-c', `core.hooksPath=${hooksDirectory}`,
@@ -1337,10 +1395,9 @@ export class GitService {
       '-c', 'protocol.ext.allow=never',
     ];
     try {
-      if (held) await execute(root, ['worktree', 'remove', '--force', held.path], MAX_GIT_OUTPUT, config);
+      if (held) await execute(root, ['worktree', 'remove', held.path], MAX_GIT_OUTPUT, config);
       await execute(root, ['branch', '-D', '--', name], 64_000, config);
       this.statusRequest = null;
-      this.lastStatus = null;
       this.historyRequest = null;
     } finally {
       await fs.rm(hooksDirectory, { recursive: true, force: true }).catch(() => undefined);
@@ -1371,19 +1428,22 @@ export class GitService {
   private statusAfterCheckoutChange(root: string): Promise<GitStatus> {
     this.files.invalidate(root);
     this.statusRequest = null;
-    this.lastStatus = null;
     this.historyRequest = null;
-    this.diffCache.clear();
     this.diffRequests.clear();
     this.commitDetailsCache.clear();
     return this.status();
   }
 
-  async resolveWorktree(candidatePath: string): Promise<string> {
+  async resolveWorktree(candidatePath: string, choice?: GitWorktreeChoice): Promise<string> {
     const canonical = path.normalize(await fs.realpath(candidatePath));
-    const worktrees = await this.worktrees();
+    const worktrees = choice?.reviewId && choice.branch
+      ? (await this.reviewedBranch(choice.branch, choice.reviewId)).worktrees
+      : await this.worktrees();
     const match = worktrees.find((worktree) => path.normalize(worktree.path) === canonical && !worktree.bare);
     if (!match) throw new Error('The selected directory is not a registered worktree for this repository.');
+    if (choice && (choice.branch !== match.branch || choice.head !== undefined && choice.head !== match.head)) {
+      throw new Error('The worktree changed. Select it again.');
+    }
     return canonical;
   }
 
@@ -1401,7 +1461,7 @@ export class GitService {
       for (let suffix = 1; suffix <= 100; suffix += 1) {
         const candidate = suffix === 1 ? baseBranch : `${baseBranch}-${suffix}`;
         try {
-          await execute(root, ['branch', '--', candidate, 'HEAD'], 64_000, setup.config);
+          await execute(root, ['branch', '--', candidate, setup.head], 64_000, setup.config);
           branch = candidate;
           break;
         } catch (error) {
@@ -1429,16 +1489,21 @@ export class GitService {
     }
   }
 
-  async openBranchWorktree(name: string): Promise<string> {
+  async openBranchWorktree(name: string, reviewId: string): Promise<GitWorktree> {
     const root = this.files.getRoot();
-    return this.ownership ? this.ownership.mutation(root, () => this.openBranchWorktreeUnlocked(root, name)) : this.openBranchWorktreeUnlocked(root, name);
+    const open = () => this.openBranchWorktreeUnlocked(root, name, reviewId);
+    return this.ownership ? this.ownership.mutation(root, open) : open();
   }
 
-  private async openBranchWorktreeUnlocked(root: string, name: string): Promise<string> {
+  private async openBranchWorktreeUnlocked(root: string, name: string, reviewId: string): Promise<GitWorktree> {
     await assertBranchName(root, name);
+    const { selected } = await this.reviewedBranch(name, reviewId);
     const setup = await this.prepareManagedWorktree(root, 'Branch worktrees require a Git repository.', 'Create the first commit before opening a branch in its own worktree.');
     try {
-      return await this.addManagedWorktree(root, name, setup);
+      const directory = await this.addManagedWorktree(root, name, setup, reviewId);
+      const choice = { branch: name, head: selected.tip };
+      await this.resolveWorktree(directory, choice);
+      return { path: directory, ...choice, detached: false, bare: false, current: false };
     } finally {
       await fs.rm(setup.hooksDirectory, { recursive: true, force: true }).catch(() => undefined);
     }
@@ -1466,7 +1531,7 @@ export class GitService {
     return { head, managedRoot, hooksDirectory, config };
   }
 
-  private async addManagedWorktree(root: string, branch: string, { managedRoot, config }: ManagedWorktreeSetup): Promise<string> {
+  private async addManagedWorktree(root: string, branch: string, { managedRoot, config }: ManagedWorktreeSetup, reviewId?: string): Promise<string> {
     let destination: string | null = null;
     try {
       const reserved = await fs.mkdtemp(path.join(managedRoot, 'fate-ui-worktree-'));
@@ -1476,9 +1541,16 @@ export class GitService {
         throw new Error('Refusing to create a worktree outside Fate UI managed storage.');
       }
       destination = canonical;
-      await execute(root, ['worktree', 'add', destination, branch], MAX_GIT_OUTPUT, config);
+      if (reviewId) {
+        // The reservation can outlive a ref rename. Even --no-guess-remote allows
+        // worktree add to recreate an explicitly named branch from another remote.
+        const { selected } = await this.reviewedBranch(branch, reviewId);
+        await execute(root, ['worktree', 'add', '--detach', destination, selected.tip], MAX_GIT_OUTPUT, config);
+        await execute(destination, ['switch', '--no-overwrite-ignore', ...branchSwitchTarget(branch, selected)], MAX_GIT_OUTPUT, config);
+      } else {
+        await execute(root, ['worktree', 'add', destination, branch], MAX_GIT_OUTPUT, config);
+      }
       this.statusRequest = null;
-      this.lastStatus = null;
       this.historyRequest = null;
       return canonical;
     } catch (error) {
@@ -1487,13 +1559,13 @@ export class GitService {
         try {
           const listed = parseGitWorktrees((await execute(root, ['worktree', 'list', '--porcelain', '-z'], 1_000_000, config)).toString('utf8'), root);
           if (listed.some((worktree) => path.normalize(worktree.path) === path.normalize(destination!))) {
-            await execute(root, ['worktree', 'remove', '--force', destination], MAX_GIT_OUTPUT, config);
+            await this.ensureWorktreeClean(destination, true);
+            await execute(root, ['worktree', 'remove', destination], MAX_GIT_OUTPUT, config);
+          } else {
+            await fs.rmdir(destination).catch((error: NodeJS.ErrnoException) => {
+              if (error.code !== 'ENOENT') throw error;
+            });
           }
-        } catch (cleanupError) {
-          cleanupErrors.push(cleanupError);
-        }
-        try {
-          await fs.rm(destination, { recursive: true, force: true });
         } catch (cleanupError) {
           cleanupErrors.push(cleanupError);
         }
@@ -1503,14 +1575,15 @@ export class GitService {
     }
   }
 
-  async discardCreatedWorktree(worktree: Pick<GitWorktree, 'path' | 'branch'>): Promise<void> {
+  async discardCreatedWorktree(worktree: Pick<GitWorktree, 'path' | 'branch' | 'head'>, { keepBranch = false } = {}): Promise<void> {
     const root = this.files.getRoot();
-    return this.ownership ? this.ownership.mutation(root, () => this.discardCreatedWorktreeUnlocked(worktree)) : this.discardCreatedWorktreeUnlocked(worktree);
+    const discard = () => this.discardCreatedWorktreeUnlocked(worktree, keepBranch);
+    return this.ownership ? this.ownership.mutation(root, discard) : discard();
   }
 
-  private async discardCreatedWorktreeUnlocked(worktree: Pick<GitWorktree, 'path' | 'branch'>): Promise<void> {
+  private async discardCreatedWorktreeUnlocked(worktree: Pick<GitWorktree, 'path' | 'branch' | 'head'>, keepBranch: boolean): Promise<void> {
     const root = this.files.getRoot();
-    const canonical = await this.resolveWorktree(worktree.path);
+    const canonical = await this.resolveWorktree(worktree.path, { branch: worktree.branch, head: worktree.head });
     const managedRoot = path.normalize(await fs.realpath(this.managedWorktreeRoot(root)));
     const relative = path.relative(managedRoot, canonical);
     if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
@@ -1524,10 +1597,10 @@ export class GitService {
       '-c', 'protocol.ext.allow=never',
     ];
     try {
-      await execute(root, ['worktree', 'remove', '--force', canonical], MAX_GIT_OUTPUT, cleanupConfig);
-      if (worktree.branch) await execute(root, ['branch', '-D', '--', worktree.branch], 64_000, cleanupConfig);
+      await this.ensureWorktreeClean(canonical, true);
+      await execute(root, ['worktree', 'remove', canonical], MAX_GIT_OUTPUT, cleanupConfig);
+      if (!keepBranch && worktree.branch) await execute(root, ['branch', '-d', '--', worktree.branch], 64_000, cleanupConfig);
       this.statusRequest = null;
-      this.lastStatus = null;
       this.historyRequest = null;
     } finally {
       await fs.rm(hooksDirectory, { recursive: true, force: true }).catch(() => undefined);
@@ -1683,7 +1756,6 @@ export class GitService {
         } finally {
           this.files.invalidate(root);
           this.statusRequest = null;
-          this.lastStatus = null;
           this.historyRequest = null;
         }
       }
@@ -1692,37 +1764,90 @@ export class GitService {
     if (this.files.getRoot() !== root) throw new Error('The active project changed before the Git operation completed.');
     this.files.invalidate(root);
     this.statusRequest = null;
-    this.lastStatus = null;
     this.historyRequest = null;
     const status = await this.status();
     return { operation, message: boundedGitMessage(operation, output.stdout, output.stderr), status };
   }
 
-  /** Restore one project-relative path to HEAD, or delete it when it is untracked. */
-  async revertPath(relativePath: string): Promise<GitStatus> {
+  private async reviewChange(root: string, relativePath: string, literal: string) {
+    const [endings, filters] = await Promise.all([inheritedLineEndingConfig(root), safeFilterConfig(root)]);
+    const read = async (paths: string[]) => {
+      const output = await execute(root, ['--no-replace-objects', 'status', '--porcelain=v1', '-z', '--ignore-submodules=all',
+        '--untracked-files=no', '--', ...paths], MAX_GIT_OUTPUT, [...endings, ...filters]);
+      return parsePorcelainStatus(output.toString('utf8')).changes.find((entry) => entry.path === relativePath);
+    };
+    const change = await read([literal]);
+    // Git reports a staged rename as a new file when only its destination is in the pathspec.
+    return change?.indexStatus === 'A' ? await read([]) ?? change : change;
+  }
+
+  /** A path can change without HEAD or Git status changing (including while the confirmation is open). */
+  private async reviewFile(root: string, relativePath: string, head: string | null) {
+    const file = this.rootScopedCandidate(root, relativePath);
+    const literal = `:(literal)${relativePath}`;
+    const [stat, index, tracked] = await Promise.all([
+      fs.lstat(file, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      }),
+      execute(root, ['ls-files', '--stage', '-z', '--', literal]),
+      this.reviewChange(root, relativePath, literal),
+    ]);
+    const indexed = index.length > 0;
+    const fallback = stat && !indexed ? '?' : ' ';
+    const change = tracked ?? { path: relativePath, indexStatus: fallback, workTreeStatus: fallback };
+    const reviewId = createHash('sha256')
+      .update([root, relativePath, head, stat?.dev, stat?.ino, stat?.mode, stat?.size, stat?.mtimeNs, stat?.ctimeNs].join('\0'))
+      .update(index).update(JSON.stringify(change)).digest('hex');
+    return { reviewId, indexed, stat, change };
+  }
+
+  /** Restore the reviewed path and index. An explicitly confirmed rename includes the old name. */
+  async revertPath(relativePath: string, expectedReviewId?: string, renameFrom?: string): Promise<GitStatus> {
     await this.files.confinePath(relativePath);
     const root = this.files.getRoot();
     await validateSelectedRoot(root);
-    const listed = (await execute(root, ['ls-files', '-z', '--', relativePath])).toString('utf8').replace(/\0/gu, '').trim();
-    if (listed) {
-      await execute(root, ['restore', '--source=HEAD', '--staged', '--worktree', '--', relativePath]);
+    const literal = `:(literal)${relativePath}`;
+    const head = await readGitReviewHead(root);
+    const changed = new Error('The file changed since review. Refresh Git status and try again.');
+    const paths = [literal];
+    if (renameFrom) {
+      await this.files.confinePath(renameFrom);
+      const original = await this.reviewFile(root, renameFrom, head);
+      if (original.stat || original.indexed) throw new Error('The original path is occupied. Move the replacement before reverting the rename.');
+      paths.push(`:(literal)${renameFrom}`);
+    }
+    const [review, committed] = await Promise.all([
+      this.reviewFile(root, relativePath, head),
+      head && execute(root, ['--no-replace-objects', 'ls-tree', '-z', '--name-only', head, '--', literal], 32_768),
+    ]);
+    if (expectedReviewId && review.reviewId !== expectedReviewId) throw changed;
+    if ((review.change.indexStatus === 'R' ? review.change.oldPath : undefined) !== renameFrom) throw changed;
+    if (review.stat && !review.stat.isFile()) throw new Error('Only individual files can be reverted.');
+    if (this.files.getRoot() !== root || await readGitReviewHead(root) !== head) throw changed;
+    if (head && (review.indexed || committed?.length)) {
+      await execute(root, ['restore', `--source=${head}`, '--staged', '--worktree', '--', ...paths]);
+    } else if (review.indexed && !head) {
+      // A repository without its first commit has no HEAD to restore from.
+      await execute(root, ['rm', '-f', '--', literal]);
+    } else if (review.stat) {
+      await execute(root, ['clean', '-f', '--', literal]);
     } else {
-      await execute(root, ['clean', '-f', '--', relativePath]);
+      throw changed;
     }
     if (this.files.getRoot() !== root) throw new Error('The active project changed before the Git revert completed.');
     this.files.invalidate(root);
     this.statusRequest = null;
-    this.lastStatus = null;
     this.historyRequest = null;
-    this.diffCache.clear();
     this.diffRequests.clear();
     this.statusGeneration += 1;
     return this.status();
   }
 
   private async unifiedDiff(relativePath: string, root: string): Promise<{ fileHeader: string; hunks: GitHunk[] } | null> {
-    const diffOutput = execute(root, ['diff', '--no-color', '--no-ext-diff', '--unified=3', 'HEAD', '--', relativePath]);
-    const listed = (await execute(root, ['ls-files', '-z', '--', relativePath])).toString('utf8').replace(/\0/gu, '').trim();
+    const literal = `:(literal)${relativePath}`;
+    const diffOutput = execute(root, ['diff', '--no-color', '--no-ext-diff', '--unified=3', 'HEAD', '--', literal]);
+    const listed = (await execute(root, ['ls-files', '-z', '--', literal])).toString('utf8').replace(/\0/gu, '').trim();
     if (!listed) {
       diffOutput.catch(() => undefined);
       return null;
@@ -1755,7 +1880,9 @@ export class GitService {
         current = [line];
         header = match;
       } else if (current) current.push(line);
-      else headerLines.push(line);
+      // Reverting a text hunk must leave the file's independent executable-bit edit
+      // intact. Keep "new file mode" and "deleted file mode" for file creation/deletion.
+      else if (!/^(?:old|new) mode 100(?:644|755)$/u.test(line)) headerLines.push(line);
     }
     flush();
     return { fileHeader: headerLines.join('\n'), hunks };
@@ -1769,27 +1896,32 @@ export class GitService {
     return { path: relativePath, tracked: parsed !== null, hunks: parsed?.hunks ?? [] };
   }
 
-  async revertHunk(relativePath: string, index: number, header: string): Promise<GitStatus> {
+  async revertHunk(relativePath: string, index: number, header: string, expectedText: string, review?: { reviewId: string; staged: boolean }): Promise<GitStatus> {
     await this.files.confinePath(relativePath);
     const root = this.files.getRoot();
     await validateSelectedRoot(root);
     const parsed = await this.unifiedDiff(relativePath, root);
     const hunk = parsed?.hunks[index];
-    if (!parsed || !hunk || hunk.header !== header) throw new Error('The working tree changed since this hunk was listed. Refresh the diff and try again.');
+    if (!parsed || !hunk || hunk.header !== header || hunk.text !== expectedText) throw new Error('The working tree changed since this hunk was listed. Refresh the diff and try again.');
     if (hunk.truncated) throw new Error('This hunk is too large to revert on its own. Revert the whole file instead.');
     const patchFile = path.join(tmpdir(), `fate-hunk-${randomUUID()}.patch`);
     await fs.writeFile(patchFile, `${parsed.fileHeader}\n${hunk.text}\n`, { flag: 'wx', mode: 0o600 });
     try {
-      await execute(root, ['apply', '--reverse', '--whitespace=nowarn', '--', patchFile]);
+      if (review) {
+        const file = await this.reviewFile(root, relativePath, await readGitReviewHead(root));
+        const staged = file.change.indexStatus !== ' ' && file.change.workTreeStatus === ' ';
+        if (file.reviewId !== review.reviewId || staged !== review.staged || file.change.oldPath) {
+          throw new Error('The file changed since review. Refresh Git status and try again.');
+        }
+      }
+      await execute(root, ['apply', '--reverse', ...(review?.staged ? ['--index'] : []), '--whitespace=nowarn', '--', patchFile]);
     } finally {
       await fs.rm(patchFile, { force: true }).catch(() => undefined);
     }
     if (this.files.getRoot() !== root) throw new Error('The active project changed before the hunk revert completed.');
     this.files.invalidate(root);
     this.statusRequest = null;
-    this.lastStatus = null;
     this.historyRequest = null;
-    this.diffCache.clear();
     this.diffRequests.clear();
     this.statusGeneration += 1;
     return this.status();
@@ -1802,18 +1934,15 @@ export class GitService {
     const head = await readGitReviewHead(root);
     const generation = this.statusGeneration;
     const key = `${root}\0${generation}\0${head ?? ''}\0${relativePath}`;
-    const cached = this.diffCache.get(key);
-    if (cached) return cached;
     const pending = this.diffRequests.get(key);
     if (pending) return pending;
-    const request = this.readDiff(relativePath, root, head).then(async (diff) => {
+    const request = this.reviewFile(root, relativePath, head).then(async ({ reviewId, change }) => {
+      const diff = await this.readDiff(relativePath, root, head, change.oldPath);
       if (await readGitReviewHead(root) !== head) throw new Error('HEAD changed while reading the diff. Refresh Git status.');
-      const value = { ...diff, head };
+      const value = { ...diff, head, reviewId, reviewChange: change };
       if (this.files.getRoot() !== root || this.statusGeneration !== generation) {
         throw new Error('The active project changed before the Git diff completed.');
       }
-      this.diffCache.set(key, value);
-      while (this.diffCache.size > 32) this.diffCache.delete(this.diffCache.keys().next().value!);
       return value;
     }).finally(() => {
       if (this.diffRequests.get(key) === request) this.diffRequests.delete(key);
@@ -1822,7 +1951,7 @@ export class GitService {
     return request;
   }
 
-  private async readDiff(relativePath: string, root: string, head: string | null): Promise<GitDiff> {
+  private async readDiff(relativePath: string, root: string, head: string | null, oldPath?: string): Promise<GitDiff> {
     const language = languageForPath(relativePath);
     const openable = isSafeExternalPath(relativePath);
     let modified: Buffer | null = null;
@@ -1845,18 +1974,8 @@ export class GitService {
     }
 
     let original: Buffer | null = null;
-    let headPath = relativePath;
-    try {
-      const change = this.lastStatus?.root === root && this.lastStatus.value.head === head
-        ? this.lastStatus.value.changes.find((entry) => entry.path === relativePath)
-        : undefined;
-      if (change?.oldPath) {
-        this.rootScopedCandidate(root, change.oldPath);
-        headPath = change.oldPath;
-      }
-    } catch {
-      // Cached status metadata is an enhancement for rename previews.
-    }
+    const headPath = oldPath ?? relativePath;
+    if (oldPath) this.rootScopedCandidate(root, oldPath);
     try {
       if (head) original = await execute(root, ['--no-replace-objects', 'show', '--no-ext-diff', '--no-textconv', `${head}:${headPath.split(path.sep).join('/')}`], MAX_FILE_PREVIEW_BYTES + 1);
       if (original && original.length > MAX_FILE_PREVIEW_BYTES) {

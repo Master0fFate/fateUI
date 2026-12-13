@@ -175,8 +175,8 @@ describe('bundled browser and worker notice closure', () => {
 
   it.each(['OFL-1.1', 'ISC', 'BSD-3-Clause', 'Apache-2.0', '0BSD', 'undeclared-MIT', 'ISC-and-MIT', 'ISC-and-Apache'])
     ('retains exact reviewed complete %s text, not declaration fragments', async kind => {
-      const keys: Record<string, string> = { 'OFL-1.1': '@fontsource-variable/inter@5.3.0', ISC: 'd3-array@3.2.4',
-        'BSD-3-Clause': 'd3-array@2.12.1', 'Apache-2.0': 'dompurify@3.4.14', '0BSD': 'tslib@2.8.1',
+      const keys: Record<string, string> = { 'OFL-1.1': '@fontsource-variable/inter@5.3.1', ISC: 'd3-array@3.2.4',
+        'BSD-3-Clause': 'd3-array@2.12.1', 'Apache-2.0': 'dompurify@3.4.18', '0BSD': 'tslib@2.8.1',
         'undeclared-MIT': 'khroma@2.1.0', 'ISC-and-MIT': 'lucide-react@1.40.0', 'ISC-and-Apache': 'd3-scale-chromatic@3.1.0' };
       const item = await fixture(); const key = keys[kind];
       if (!key) throw new Error('Unknown reviewed license fixture.');
@@ -324,7 +324,7 @@ describe('bundled browser and worker notice closure', () => {
 
   it('retains every required notice for an accepted exact runtime output', async () => {
     const item = await fixture(); const { review } = await addGeneratedFixture(item, '\0rolldown/runtime.js');
-    const bytes = 'var e=Object.create,t=Object.defineProperty,n=Object.getOwnPropertyDescriptor,r=Object.getOwnPropertyNames,i=Object.getPrototypeOf,a=Object.prototype.hasOwnProperty,o=(e,t)=>()=>(t||(e((t={exports:{}}).exports,t),e=null),t.exports),s=(e,n)=>{let r={};for(var i in e)t(r,i,{get:e[i],enumerable:!0});return n||t(r,Symbol.toStringTag,{value:`Module`}),r},c=(e,i,o,s)=>{if(i&&typeof i==`object`||typeof i==`function`)for(var c=r(i),l=0,u=c.length,d;l<u;l++)d=c[l],!a.call(e,d)&&d!==o&&t(e,d,{get:(e=>i[e]).bind(null,d),enumerable:!(s=n(i,d))||s.enumerable});return e},l=(n,r,o)=>(o=n==null?{}:e(i(n)),c(r||!n||!n.__esModule||!a.call(n,`default`)?t(o,`default`,{value:n,enumerable:!0}):o,n));export{s as n,l as r,o as t};';
+    const bytes = 'var e=Object.create,t=Object.defineProperty,n=Object.getOwnPropertyDescriptor,r=Object.getOwnPropertyNames,i=Object.getPrototypeOf,a=Object.prototype.hasOwnProperty,o=(e,t)=>()=>(t||(e((t={exports:{}}).exports,t,t.exports),e=null),t.exports),s=(e,n)=>{let r={};for(var i in e)t(r,i,{get:e[i],enumerable:!0});return n||t(r,Symbol.toStringTag,{value:`Module`}),r},c=(e,i,o,s)=>{if(i&&typeof i==`object`||typeof i==`function`)for(var c=r(i),l=0,u=c.length,d;l<u;l++)d=c[l],!a.call(e,d)&&d!==o&&t(e,d,{get:(e=>i[e]).bind(null,d),enumerable:!(s=n(i,d))||s.enumerable});return e},l=(n,r,o)=>(o=n==null?{}:e(i(n)),c(r||!n||!n.__esModule||!a.call(n,`default`)?t(o,`default`,{value:n,enumerable:!0}):o,n));export{s as n,l as r,o as t};';
     expect(review.outputSha256).toContain(sha(bytes));
     await writeFile(path.join(item.web, 'assets/entry.js'), bytes);
     await updateInputs(item, inputs => { inputs.capture.records[1].outputs[0].sha256 = sha(bytes); });

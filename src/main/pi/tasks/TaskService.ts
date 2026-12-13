@@ -80,8 +80,17 @@ export class TaskService {
   ) {}
 
   async bind(projectPath: string, sessionId: string): Promise<TaskList | null> {
-    const key = listKey(projectPath, sessionId);
+    return (await this.prepareBinding(projectPath, sessionId))();
+  }
+
+  /** Stage a read alongside history. Only the selected session publishes it. */
+  async prepareBinding(projectPath: string, sessionId: string): Promise<() => TaskList | null> {
     const restored = await this.repository.load(projectPath, sessionId);
+    return () => this.publishBinding(projectPath, sessionId, restored);
+  }
+
+  private publishBinding(projectPath: string, sessionId: string, restored: TaskList | null): TaskList | null {
+    const key = listKey(projectPath, sessionId);
     this.loadedBindings.set(sessionId, key);
     if (!restored) {
       this.states.delete(key);

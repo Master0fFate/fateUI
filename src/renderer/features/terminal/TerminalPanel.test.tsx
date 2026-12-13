@@ -51,7 +51,7 @@ beforeEach(() => {
 
 describe('manual terminal consent and shared port', () => {
   it('names the execution host and unsandboxed authority before creating a shell; cancel starts nothing', () => {
-    render(<TerminalPanel />);
+    render(<TerminalPanel networkPermission="edit" />);
     expect(screen.getByText(MANUAL_TERMINAL_WARNING)).toBeVisible();
     expect(screen.getByText(/Manual shell · Remote test host/u)).toBeVisible();
     expect(f.api.createTerminal).not.toHaveBeenCalled();
@@ -61,7 +61,7 @@ describe('manual terminal consent and shared port', () => {
   });
 
   it('only starts after explicit consent, maps consumed output ACKs, and closes on unmount', async () => {
-    const view = render(<TerminalPanel />);
+    const view = render(<TerminalPanel networkPermission="edit" />);
     fireEvent.click(screen.getByRole('button', { name: 'Start manual shell' }));
     await waitFor(() => expect(f.api.createTerminal).toHaveBeenCalledExactlyOnceWith(80, 24));
     await act(async () => { f.state.listener?.({ type: 'data', id: 'terminal-id', data: '😀' }); });
@@ -75,33 +75,54 @@ describe('manual terminal consent and shared port', () => {
   });
 
   it('requires new consent after workspace/control changes and never autostarts after channel loss', async () => {
-    const view = render(<TerminalPanel />);
+    const view = render(<TerminalPanel networkPermission="edit" />);
     fireEvent.click(screen.getByRole('button', { name: 'Start manual shell' }));
     await waitFor(() => expect(f.api.createTerminal).toHaveBeenCalledOnce());
     await act(async () => { f.state.listener?.({ type: 'exit', id: 'terminal-id', exitCode: -1 }); });
     expect(screen.getByRole('alert')).toHaveTextContent('Input was not replayed');
     expect(f.api.createTerminal).toHaveBeenCalledOnce();
     f.state.control = 3; f.state.workspaceId = 'different-project';
-    view.rerender(<TerminalPanel />);
+    view.rerender(<TerminalPanel networkPermission="edit" />);
     expect(screen.getByText(MANUAL_TERMINAL_WARNING)).toBeVisible();
     expect(f.api.createTerminal).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: 'Start manual shell' }));
     await waitFor(() => expect(f.api.createTerminal).toHaveBeenCalledTimes(2));
   });
 
+  it('blocks unconfirmed and read-only starts, and never reuses consent after a downgrade', async () => {
+    const view = render(<TerminalPanel />);
+    const start = () => screen.getByRole('button', { name: 'Start manual shell' });
+    expect(start()).toBeDisabled();
+    view.rerender(<TerminalPanel networkPermission="read-only" />);
+    expect(start()).toBeDisabled();
+    expect(screen.getByText(/host-granted Edit/)).toBeVisible();
+    view.rerender(<TerminalPanel networkPermission="edit" />);
+    expect(f.api.createTerminal).not.toHaveBeenCalled();
+    fireEvent.click(start());
+    await waitFor(() => expect(f.api.createTerminal).toHaveBeenCalledOnce());
+    view.rerender(<TerminalPanel />);
+    expect(f.api.closeTerminal).not.toHaveBeenCalled();
+    view.rerender(<TerminalPanel networkPermission="read-only" />);
+    expect(start()).toBeDisabled();
+    expect(f.api.closeTerminal).toHaveBeenCalledExactlyOnceWith('terminal-id');
+    view.rerender(<TerminalPanel networkPermission="full-access" />);
+    expect(start()).toBeEnabled();
+    expect(f.api.createTerminal).toHaveBeenCalledOnce();
+  });
+
   it('disables observers and never invokes a missing/unsupported client path', () => {
     f.state.control = null;
-    const view = render(<TerminalPanel />);
+    const view = render(<TerminalPanel networkPermission="edit" />);
     expect(screen.getByRole('button', { name: 'Start manual shell' })).toBeDisabled();
     f.state.supported = false;
-    view.rerender(<TerminalPanel />);
+    view.rerender(<TerminalPanel networkPermission="edit" />);
     expect(screen.queryByRole('button', { name: 'Start manual shell' })).not.toBeInTheDocument();
     expect(f.api.createTerminal).not.toHaveBeenCalled();
   });
 
   it('surfaces refused input and closes the shell instead of retrying or replaying', async () => {
     f.api.writeTerminal.mockRejectedValue(new Error('Terminal input exceeded the limit.'));
-    render(<TerminalPanel />);
+    render(<TerminalPanel networkPermission="edit" />);
     fireEvent.click(screen.getByRole('button', { name: 'Start manual shell' }));
     await waitFor(() => expect(f.api.createTerminal).toHaveBeenCalledOnce());
     await act(async () => { f.state.input?.('rejected'); });
@@ -114,7 +135,7 @@ describe('manual terminal consent and shared port', () => {
   it('cleans up a late creation after unmount without queuing pre-creation keystrokes', async () => {
     let finish!: (result: { id: string; shell: string; cwd: string }) => void;
     f.api.createTerminal.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
-    const view = render(<TerminalPanel />);
+    const view = render(<TerminalPanel networkPermission="edit" />);
     fireEvent.click(screen.getByRole('button', { name: 'Start manual shell' }));
     f.state.input?.('never queued');
     expect(f.api.writeTerminal).not.toHaveBeenCalled();

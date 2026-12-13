@@ -59,7 +59,7 @@ describe('GoalMax task strip', () => {
     render(<TaskControlsPanel />);
 
     expect(screen.getByRole('region', { name: 'Canonical tasks' })).toBeVisible();
-    expect(screen.getByText('No canonical tasks returned. This is not verified success.')).toBeInTheDocument();
+    expect(screen.getByText('No tasks')).toBeInTheDocument();
     expect(screen.queryByText('Selected from Monitor')).not.toBeInTheDocument();
   });
 

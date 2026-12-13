@@ -31,7 +31,8 @@ test('Settings owns workspace policy while Run Agents reviews and retains work',
     await expect(preferred).toBeChecked();
     await expect(strict).not.toBeChecked();
     await expect(settings.getByRole('heading', { name: 'Agent workspaces', exact: true })).toBeVisible();
-    await expect(settings.getByText(/Workspace preference for newly created agents/u)).toBeVisible();
+    await expect(settings.getByText('New agents · Global')).toBeVisible();
+    await expect(preferred).toHaveAccessibleDescription('A separate branch for each agent.');
     await expect(settings.getByRole('combobox', { name: 'Agent orchestration mode' })).toHaveCount(0);
     await settings.getByText('Strict mode', { exact: true }).click();
     await settings.getByRole('button', { name: 'Save changes' }).click();

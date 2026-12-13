@@ -1,6 +1,6 @@
 import { getFateApi, getFateApiOptional, getDesktopApi, getDesktopApiOptional } from '../../platform/api';
 import * as Dialog from '@radix-ui/react-dialog';
-import { homeSeedFromRuntime, toggleWorkspaceInspector, useDesktopHomeStore, useDesktopHomeView } from '../../platform/desktopHome';
+import { homeSeedFromRuntime, toggleWorkspaceInspector, toggleWorkspaceTerminal, useDesktopHomeStore, useDesktopHomeView } from '../../platform/desktopHome';
 import {
   Bot,
   Brain,
@@ -13,6 +13,7 @@ import {
   PanelLeft,
   PanelRight,
   Search,
+  MessageSquareText,
   Settings,
   Square,
   TerminalSquare,
@@ -21,8 +22,9 @@ import {
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { RuntimeState } from '../../../shared/contracts/ipc';
-import { openResource, useResourceSearch, type ResourceSearchItem } from '../resources/resourceSearch';
+import { thinkingLevelSchema, type RuntimeState } from '../../../shared/contracts/ipc';
+import { restoreTriggerFocus } from '../../components/AppTooltip';
+import { useOpenResource, useResourceSearch, type ResourceSearchItem } from '../resources/resourceSearch';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { modelIdentity, visibleModels } from '../../../shared/modelVisibility';
@@ -49,7 +51,6 @@ export function CommandPalette() {
   const disabledModels = useUiStore((state) => state.disabledModels);
   const actions = useUiStore(useShallow((ui) => ({
     toggleSidebar: ui.toggleSidebar,
-    toggleTerminal: ui.toggleTerminal,
     setSettingsOpen: ui.setSettingsOpen,
     setSidebarCollapsed: ui.setSidebarCollapsed,
     setSidebarTab: ui.setSidebarTab,
@@ -63,6 +64,8 @@ export function CommandPalette() {
     sessionOperation: state.runtime.sessionOperation,
     model: state.runtime.model,
     pendingModel: state.runtime.pendingModel,
+    nextThinkingLevels: state.runtime.nextThinkingLevels,
+    canFind: state.source === 'desktop' && state.visibleTimelineOrder.length > 0,
     models: state.runtime.models,
   })));
   const setRuntime = useRuntimeStore((state) => state.setRuntime);
@@ -70,22 +73,27 @@ export function CommandPalette() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const operationBusy = useRef(false);
   const returnFocus = useRef<HTMLElement | null>(null);
-  const pendingFocus = useRef<HTMLElement | null>(null);
+  const focusComposer = useRef(false);
+  // Restore focus before opening a second focus scope. The next dialog can
+  // then capture the real opener, and the palette cannot steal its first key.
+  const afterClose = useRef<(() => void) | null>(null);
   const resources = useResourceSearch(query, open);
+  const openResource = useOpenResource((show) => { afterClose.current = show; });
 
   const commands = useMemo<Command[]>(() => {
-    const invoke = (label: string, operation: () => Promise<RuntimeState>, revealSessions = false) => {
+    const invoke = (label: string, operation: () => Promise<RuntimeState | null>, revealSessions = false) => {
       if (operationBusy.current) return;
       operationBusy.current = true;
       const origin = useRuntimeStore.getState().runtime;
       const navigation = home?.getState().navigation;
-      let pending: Promise<RuntimeState>;
+      let pending: Promise<RuntimeState | null>;
       try {
         pending = operation();
       } catch (error) {
         pending = Promise.reject(error);
       }
       void pending.then((state) => {
+        if (!state) return;
         const current = useRuntimeStore.getState().runtime;
         const selectionMoved = current.sessionId !== origin.sessionId || current.project?.path !== origin.project?.path;
         const resultIsCurrent = current.sessionId === state.sessionId && current.project?.path === state.project?.path;
@@ -93,7 +101,7 @@ export function CommandPalette() {
           setRuntime(state);
           if (revealSessions && state.project) {
             home?.getState().openSession(navigation);
-            actions.setSidebarCollapsed(false);
+            if (!useUiStore.getState().wideLayout) actions.setSidebarCollapsed(false);
             actions.setSidebarTab('sessions');
           }
         }
@@ -108,10 +116,17 @@ export function CommandPalette() {
       : runtime.sessionOperation
         ? 'Wait for the current session change to finish.'
         : undefined;
-    const focusReason = connected || atHome ? undefined : 'Open and trust a project before focusing the composer.';
+    const focusReason = connected || atHome || runtime.status === 'auth-required' ? undefined : 'Open and trust a project before focusing the composer.';
     const modelReason = !connected || !runtime.sessionId ? 'Start a session before changing its model.' : undefined;
     const thinkingReason = modelReason ?? (!effectiveModel?.reasoning ? 'The model selected for the next message does not support reasoning.' : undefined);
+    const needsProject = runtime.project?.trusted ? {}
+      : { disabled: true, disabledReason: runtime.project ? 'Git requires project trust.' : 'Open a project first.' };
     const terminalReason = runtime.project?.trusted ? undefined : 'Open and trust a project before opening the terminal.';
+    const inProject = (label: string) => atHome && runtime.project ? `${label} · ${runtime.project.name}` : label;
+    const showInspector = (tab: 'changes' | 'sessions') => {
+      useUiStore.getState().openInspectorTab(tab);
+      if (atHome) home?.getState().openSession();
+    };
     const base: Command[] = [
       { id: 'open-project', label: 'Open project', hint: 'Ctrl/⌘ O', icon: FolderOpen, run: () => { if (Boolean(getFateApiOptional())) invoke('Open project', () => getDesktopApi().selectProject(), true); } },
       { id: 'new-session', label: home ? 'New chat' : 'New session', hint: 'Ctrl/⌘ N', icon: Bot, disabled: Boolean(newSessionReason), ...(newSessionReason ? { disabledReason: newSessionReason } : {}), run: () => {
@@ -119,12 +134,17 @@ export function CommandPalette() {
         else if (getFateApiOptional()) invoke('New session', () => getFateApi().newSession(), true);
       } },
       { id: 'resources', label: 'Open resources', icon: Library, run: () => { actions.setSidebarCollapsed(false); actions.setSidebarTab('resources'); } },
-      { id: 'focus-composer', label: 'Focus composer', icon: Search, disabled: Boolean(focusReason), ...(focusReason ? { disabledReason: focusReason } : {}), run: () => { pendingFocus.current = document.querySelector<HTMLTextAreaElement>('#pi-composer'); } },
+      ...(!atHome && runtime.canFind && runtime.sessionId ? [{
+        id: 'find-in-chat', label: 'Find in chat', hint: 'Ctrl/⌘ F', icon: MessageSquareText,
+        run: () => { afterClose.current = useUiStore.getState().requestFindInChat; },
+      }] : []),
+      { id: 'focus-composer', label: 'Focus composer', icon: Search, disabled: Boolean(focusReason), ...(focusReason ? { disabledReason: focusReason } : {}), run: () => { focusComposer.current = true; } },
       { id: 'stop', label: 'Stop generation', hint: 'Esc', icon: Square, disabled: !runtime.streaming, ...(!runtime.streaming ? { disabledReason: 'Nothing is currently generating.' } : {}), run: () => { if (Boolean(getFateApiOptional())) void getFateApi().abort().catch((error: unknown) => actions.showToast({ kind: 'error', title: 'Stop generation failed', message: commandErrorMessage(error) })); } },
       { id: 'sidebar', label: 'Toggle sidebar', hint: 'Ctrl/⌘ B', icon: PanelLeft, run: actions.toggleSidebar },
-      { id: 'inspector', label: 'Toggle inspector', icon: PanelRight, run: () => toggleWorkspaceInspector(home) },
-      { id: 'terminal', label: 'Toggle manual terminal', hint: 'Ctrl/⌘ `', icon: TerminalSquare, disabled: Boolean(terminalReason), ...(terminalReason ? { disabledReason: terminalReason } : {}), run: actions.toggleTerminal },
-      { id: 'settings', label: 'Open settings', hint: 'Ctrl/⌘ ,', icon: Settings, run: () => actions.setSettingsOpen(true) },
+      { id: 'inspector', label: inProject(atHome ? 'Open inspector' : 'Toggle inspector'), icon: PanelRight, run: () => toggleWorkspaceInspector(home) },
+      { id: 'terminal', label: inProject(atHome ? 'Open manual terminal' : 'Toggle manual terminal'), hint: 'Ctrl/⌘ `', icon: TerminalSquare, disabled: Boolean(terminalReason), ...(terminalReason ? { disabledReason: terminalReason } : {}), run: () => toggleWorkspaceTerminal(home) },
+      { id: 'settings', label: 'Open settings', hint: 'Ctrl/⌘ ,', icon: Settings,
+        run: () => { afterClose.current = () => actions.setSettingsOpen(true); } },
       {
         id: 'export-session',
         label: 'Export session',
@@ -140,34 +160,36 @@ export function CommandPalette() {
       },
       {
         id: 'git-fetch', label: 'Git fetch', icon: GitBranch,
-        disabled: !runtime.project, ...(!runtime.project ? { disabledReason: 'Open a project first.' } : {}),
+        ...needsProject,
         run: () => { if (Boolean(getFateApiOptional())) void getFateApi().runGitOperation('fetch').catch((error: unknown) => actions.showToast({ kind: 'error', title: 'Git fetch failed', message: commandErrorMessage(error) })); },
       },
       {
         id: 'git-pull', label: 'Git pull', icon: GitBranch,
-        disabled: !runtime.project, ...(!runtime.project ? { disabledReason: 'Open a project first.' } : {}),
+        ...needsProject,
         run: () => { if (Boolean(getFateApiOptional())) void getFateApi().runGitOperation('pull').catch((error: unknown) => actions.showToast({ kind: 'error', title: 'Git pull failed', message: commandErrorMessage(error) })); },
       },
       {
-        id: 'review-runway', label: 'Open Review Runway', icon: FileCode2,
-        disabled: !runtime.project, ...(!runtime.project ? { disabledReason: 'Open a project first.' } : {}),
-        run: () => { useUiStore.getState().openInspectorTab('changes'); },
+        id: 'review-runway', label: inProject('Open Review Runway'), icon: FileCode2,
+        ...needsProject,
+        run: () => showInspector('changes'),
       },
       {
-        id: 'worktrees', label: 'Review worktrees', icon: GitBranch,
-        disabled: !runtime.project, ...(!runtime.project ? { disabledReason: 'Open a project first.' } : {}),
-        run: () => { useUiStore.getState().openInspectorTab('changes'); },
+        id: 'worktrees', label: inProject('Review worktrees'), icon: GitBranch,
+        ...needsProject,
+        run: () => showInspector('changes'),
       },
       {
-        id: 'agents', label: 'Open agent sessions', icon: Bot,
-        run: () => { useUiStore.getState().openInspectorTab('sessions'); },
+        id: 'agents', label: inProject('Open agent sessions'), icon: Bot,
+        run: () => showInspector('sessions'),
       },
       {
         id: 'git-push', label: 'Git push', icon: GitBranch,
-        disabled: !runtime.project, ...(!runtime.project ? { disabledReason: 'Open a project first.' } : {}),
+        ...needsProject,
         run: () => { if (Boolean(getFateApiOptional())) void getFateApi().runGitOperation('push').catch((error: unknown) => actions.showToast({ kind: 'error', title: 'Git push failed', message: commandErrorMessage(error) })); },
       },
     ];
+    // Home can point at a different checkout. Only expose navigation there.
+    if (atHome) return base.filter(({ id }) => !['stop', 'export-session', 'git-fetch', 'git-pull', 'git-push'].includes(id));
     for (const model of visibleModels(runtime.models, disabledModels)) base.push({
       id: `model:${modelIdentity(model.provider, model.id)}`,
       label: `Use model: ${model.name}`,
@@ -176,7 +198,7 @@ export function CommandPalette() {
       ...(modelReason ? { disabledReason: modelReason } : {}),
       run: () => { if (Boolean(getFateApiOptional())) invoke('Model change', () => getFateApi().setModel(model.provider, model.id)); },
     });
-    for (const level of ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const) base.push({
+    for (const level of runtime.nextThinkingLevels ?? effectiveModel?.thinkingLevels ?? thinkingLevelSchema.options) base.push({
       id: `thinking:${level}`,
       label: `Thinking level: ${level}`,
       icon: Brain,
@@ -220,6 +242,8 @@ export function CommandPalette() {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      setQuery('');
+      setSelectedIndex(0);
       setOpen(false);
     };
     window.addEventListener('keydown', closeOnEscape, true);
@@ -229,7 +253,10 @@ export function CommandPalette() {
   const runEntry = (entry: PaletteEntry | undefined) => {
     if (!entry || (entry.kind === 'command' && entry.command.disabled)) return;
     if (entry.kind === 'command') entry.command.run();
-    else void openResource(entry.resource);
+    else {
+      focusComposer.current = entry.resource.kind === 'session';
+      void openResource(entry.resource);
+    }
     setQuery('');
     setSelectedIndex(0);
     setOpen(false);
@@ -278,10 +305,17 @@ export function CommandPalette() {
         <Dialog.Content className="command-palette" aria-describedby="command-description"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            const target = pendingFocus.current ?? returnFocus.current;
-            pendingFocus.current = null;
+            const next = afterClose.current;
+            afterClose.current = null;
+            if (useUiStore.getState().paletteOpen) return;
+            // Session navigation can replace the editor that opened the palette.
+            const target = focusComposer.current
+              ? document.querySelector<HTMLElement>('#pi-composer:enabled, #web-prompt:enabled')
+              : returnFocus.current;
+            focusComposer.current = false;
             returnFocus.current = null;
-            if (target?.isConnected) target.focus({ preventScroll: true });
+            restoreTriggerFocus(target);
+            next?.();
           }}>
           <Dialog.Title className="visually-hidden">Command center</Dialog.Title>
           <Dialog.Description id="command-description" className="visually-hidden">Search commands and resources across Fate UI</Dialog.Description>

@@ -1,14 +1,15 @@
 import { createMutationIdentity } from '../../src/shared/protocol/requestIds';
 import { projectMonitorForNetwork } from '../../src/shared/protocol/diagnostics';
 import type { TaskList } from '../../src/shared/contracts/tasks';
-import { test, expect, inspector, actualTaskRow, object } from './fixture';
+import { test, editTest, expect, inspector, actualTaskRow, object } from './fixture';
 
-test('saved history pages and permission reductions use actual browser transport and host state', async ({ host }) => {
+editTest('saved history pages and idle permission reductions use actual browser transport and host state', async ({ host }) => {
   await host.rpc({ type: 'seedHistory', count: 130 });
   const client = await host.login();
   const original = (await host.inspect()).runtime.sessionId;
   await host.claim(client.page);
   await client.page.getByRole('button', { name: 'Review controls', exact: true }).click();
+  expect((await host.inspect()).runtime.permissionLevel).toBe('edit');
   const history = client.page.getByRole('region', { name: 'Saved session history', exact: true });
   await history.getByRole('button', { name: 'Read from start', exact: true }).click();
   await expect(history.getByText('Saved fixture row 001', { exact: true })).toBeVisible();
@@ -26,21 +27,21 @@ test('saved history pages and permission reductions use actual browser transport
   await client.page.getByRole('button', { name: 'Request permission review', exact: true }).click();
   await client.page.getByRole('button', { name: 'Confirm permission change', exact: true }).click();
   await expect.poll(async () => (await host.inspect()).runtime.permissionLevel).toBe('read-only');
-  // The host applies the level before its reply reaches the proxy. Wait for
-  // the actual recorded reply (as the later reduction below does), not for luck.
+  // Wait for the recorded reply as well as the earlier host state change.
   await expect.poll(() => host.proxy.commands.filter((entry) => entry.method === 'permission.confirm' && entry.response?.ok === true).length).toBe(1);
   expect(host.captured(client, 'permission.confirm').response).toMatchObject({ ok: true, result: { level: 'read-only', applied: true } });
   expect((await host.inspect()).invocations.filter((entry) => entry.kind === 'prompt')).toHaveLength(0);
 
-  // Elevate only while idle, then use the REAL production policy and runtime
-  // transaction to reduce authority while a fake turn is actually in flight.
-  await client.page.getByRole('combobox', { name: 'Requested permission', exact: true }).click();
-  await client.page.getByRole('option', { name: 'Edit', exact: true }).click();
-  await client.page.getByRole('button', { name: 'Request permission review', exact: true }).click();
-  await client.page.getByRole('button', { name: 'Confirm permission change', exact: true }).click();
-  await expect.poll(async () => (await host.inspect()).runtime.permissionLevel).toBe('edit');
+  await expect(client.page.getByRole('region', { name: 'Connection status' })).toContainText('Permission: read-only');
+  await expect(client.page.getByRole('button', { name: 'Request permission review' })).toHaveCount(0);
+});
+
+editTest('reduces authority during a live turn and confirms the stored permission receipt', async ({ host }) => {
+  const client = await host.login();
+  const original = (await host.inspect()).runtime.sessionId;
+  await host.claim(client.page);
+  expect((await host.inspect()).runtime.permissionLevel).toBe('edit');
   await host.rpc({ type: 'barrier', operation: 'hold', name: 'emit' });
-  await client.page.getByRole('button', { name: 'Hide controls', exact: true }).click();
   await client.page.getByLabel('Message to selected host session').fill('Hold one fake turn for permission fencing.');
   await client.page.getByRole('button', { name: 'Send prompt', exact: true }).click();
   await host.rpc({ type: 'barrier', operation: 'reached', name: 'emit' });
@@ -52,7 +53,7 @@ test('saved history pages and permission reductions use actual browser transport
   await client.page.getByRole('button', { name: 'Confirm permission change', exact: true }).click();
   await expect.poll(async () => (await host.inspect()).runtime.permissionLevel).toBe('read-only');
   expect((await host.inspect()).runtime.activeSessionRunning).toBe(true);
-  await expect.poll(() => host.proxy.commands.filter((entry) => entry.method === 'permission.confirm' && entry.response?.ok === true).length).toBe(3);
+  await expect.poll(() => host.proxy.commands.filter((entry) => entry.method === 'permission.confirm' && entry.response?.ok === true).length).toBe(1);
   const applied = host.captured(client, 'permission.confirm');
   expect(applied.request.input).toMatchObject({ oldLevel: 'edit', newLevel: 'read-only' });
   expect(applied.response).toMatchObject({ ok: true, requestId: applied.request.requestId,
@@ -67,7 +68,7 @@ test('saved history pages and permission reductions use actual browser transport
     input: { generation: issued.request.controlGeneration } })).toMatchObject({ ok: true, result: { generation: issued.request.controlGeneration } });
   expect(await host.command(client, issued, { ...issued.request, requestId: crypto.randomUUID(),
     input: { ...object(issued.request.input), oldLevel: 'read-only', newLevel: 'edit' } }))
-    .toMatchObject({ ok: false, error: { code: 'CONTROL_REQUIRED' } });
+    .toMatchObject({ ok: false, error: { code: 'PERMISSION_REQUIRED' } });
   expect((await host.inspect()).runtime.permissionLevel).toBe('read-only');
   await host.rpc({ type: 'barrier', operation: 'release', name: 'emit' });
   await expect.poll(async () => (await host.inspect()).runtime.activeSessionRunning).toBe(false);
@@ -119,7 +120,7 @@ test('distinct browser identities start as observers; takeover fences the stale 
   expect((await host.inspect('b')).sentinel).toBe(host.repositories.before.b.sentinel);
 });
 
-test('real prompt edits one private sentinel; browser review reads the actual diff and never retargets repository B', async ({ host }) => {
+editTest('real prompt edits one private sentinel; browser review reads the actual diff and never retargets repository B', async ({ host }) => {
   const client = await host.login();
   const prompt = 'Apply the private fixture edit once and show its actual diff.';
   const after = 'repository A changed by actual fake Pi edit\n';
@@ -142,6 +143,14 @@ test('real prompt edits one private sentinel; browser review reads the actual di
   // Required browser diff capability. If the integrated App only has a status
   // count/"Diff unavailable" notice, this must fail, not silently pass as review.
   await client.page.getByRole('button', { name: 'Review diff sentinel.txt', exact: true }).click();
+  await client.page.getByRole('button', { name: 'Expand preview' }).click();
+  await expect(client.page.getByRole('button', { name: 'Review diff sentinel.txt' })).toBeHidden();
+  await client.page.getByRole('region', { name: 'Host Git diff' }).getByText('Plain text', { exact: true }).click();
+  await expect(client.page.getByLabel('Original text')).toContainText('repository A only');
+  await expect(client.page.getByLabel('Modified text')).toContainText('repository A changed by actual fake Pi edit');
+  await client.page.keyboard.press('Escape');
+  await expect(client.page.getByRole('button', { name: 'Expand preview' })).toBeFocused();
+  await expect(client.page.getByRole('button', { name: 'Review diff sentinel.txt' })).toBeVisible();
   await expect(client.page.getByRole('region', { name: 'Host Git diff' })).toContainText('repository A only');
   await expect(client.page.getByRole('region', { name: 'Host Git diff' })).toContainText('repository A changed by actual fake Pi edit');
   await host.rpc({ type: 'barrier', operation: 'release', name: 'settle' });
@@ -154,7 +163,7 @@ test('real prompt edits one private sentinel; browser review reads the actual di
   expect(host.proxy.commands.some((entry) => entry.method === 'git.diff')).toBe(true);
 });
 
-test('actual Goal/task transitions and paged Monitor rows agree with the desktop projection; source failures stay unknown', async ({ host }) => {
+test('actual Goal/task transitions and paged Monitor rows agree with the desktop projection; source failures stay unknown', async ({ host }, info) => {
   let tasks = await host.rpc<TaskList>({ type: 'seedTasks', count: 27 });
   // Monitor orders normal rows by update time, not canonical task order. Make
   // task 02 genuinely the second Monitor row while task 01 stays active/current.
@@ -307,8 +316,7 @@ test('actual Goal/task transitions and paged Monitor rows agree with the desktop
   await expect(monitor.locator('.monitor-dashboard-row-state').first()).toHaveText('attention');
   expect((await host.inspect('a', 'tasks')).monitor.items[0]).toMatchObject({ state: 'attention', ref: { id: tasks.tasks[0]!.id } });
   await host.rpc({ type: 'taskStatus', id: tasks.tasks[0]!.id, status: 'done' });
-  // Goal creation/pausing is a host-side operator action, not an invented browser
-  // mutation route. It uses the real GoalMax coordinator and persistence.
+  // An operator creates and pauses a goal while the observer follows along.
   await host.rpc({ type: 'barrier', operation: 'hold', name: 'emit' });
   await host.rpc({ type: 'goal', operation: 'create', objective: 'Actual browser GoalMax visibility sentinel' });
   await host.rpc({ type: 'barrier', operation: 'reached', name: 'emit' });
@@ -319,6 +327,14 @@ test('actual Goal/task transitions and paged Monitor rows agree with the desktop
   expect((await host.inspect()).goal?.status).toBe('active');
   await host.rpc({ type: 'goal', operation: 'pause' });
   await expect(goal.locator('.goalmax-deck-header')).toHaveAttribute('data-status', 'paused');
+  const rail = client.page.getByRole('region', { name: 'Current GoalMax goal' });
+  await expect(rail).toBeVisible();
+  await expect(rail.getByRole('button')).toHaveCount(1);
+  await expect(goal.getByRole('button', { name: 'Verify' })).toHaveCount(0);
+  await expect(goal.getByRole('tab', { name: 'Timeline' })).toHaveCount(0);
+  await expect(goal).not.toContainText('Bounded host view');
+  await expect(rail).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await client.page.screenshot({ path: info.outputPath('observer-goal.png') });
   const paused = await host.inspect();
   expect(paused.goal?.status).toBe('paused');
   expect(paused.goal?.continuation.pending).toBe(false);

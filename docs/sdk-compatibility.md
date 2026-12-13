@@ -2,9 +2,9 @@
 
 ## Current release pin
 
-Fate UI uses matching, exact `1.5.0` pins for `@earendil-works/pi-coding-agent`, `@earendil-works/pi-ai`, `@earendil-works/pi-durable`, and `@earendil-works/chord`.
+Fate UI uses matching, exact `1.10.0` pins for `@earendil-works/pi-coding-agent`, `@earendil-works/pi-ai`, `@earendil-works/pi-durable`, and `@earendil-works/chord`.
 
-The upstream source authority is [Pi v1.5.0](https://github.com/earendil-works/pi/releases/tag/v1.5.0), dated **2026-11-02**, at commit [`f9a26365568127461c47a07a37dcb42c140a3ac5`](https://github.com/earendil-works/pi/commit/f9a26365568127461c47a07a37dcb42c140a3ac5). The exact published npm distributions were inspected and their integrity hashes are retained in `pnpm-lock.yaml`. The lockfile also fixes transitive Pi packages to the matching release. Registry `latest` and unreleased source are not version authorities.
+The upstream source authority is [Pi v1.10.0](https://github.com/earendil-works/pi/releases/tag/v1.10.0), dated **2026-12-11**, at commit [`23b38e60d3506a7fefc2b31db65e680f4d7a8350`](https://github.com/earendil-works/pi/commit/23b38e60d3506a7fefc2b31db65e680f4d7a8350). The exact published npm distributions were inspected and their integrity hashes are retained in `pnpm-lock.yaml`. The lockfile also fixes transitive Pi packages to the matching release. Registry `latest` and unreleased source are not version authorities.
 
 All four native packages declare MIT. Their published tarballs omit separate license files; the complete upstream license from this exact commit is retained in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The server notice writer retains these full terms and verifies their source-commit link, exact license-content hash, and package pins before generating notices. Separately, the [fixed-viewport adaptation](v2/fixed-viewport-scroll.md) removes `react-remove-scroll-bar@2.3.8` from the current source dependency graph without substituting unsupported license text or a dependency downgrade. Its attribution remains unresolved for older artifacts that include it; strict web notice and package validation remain required for each candidate.
 
@@ -35,14 +35,21 @@ The Session API replaces `documentState` with `watchDoc` for live views and `sna
 
 `@earendil-works/pi-ai` 1.5.0 no longer re-exports typebox's `Type`, `Static`, or `TSchema`, and its `StringEnum` returns a `@earendil-works/pi-schema` `Schema` that typebox's static engine cannot read. Fate keeps typebox as its only schema runtime and declares literal-union parameters with `Type.Unsafe<...>` at every former `StringEnum` site; the runtime JSON is identical. `@earendil-works/pi-schema@1.5.0` is now present transitively, pulled in by `@earendil-works/pi-ai` and `@earendil-works/chord`, but it is not a direct dependency, is not among the packaged server roots, and is not used by Fate's own tool schemas. Both carried patches still target the same behaviours against 1.5.0.
 
-`nativeSdkVersion` stays an exact literal tied to the pinned `@earendil-works/pi-durable` version. Workflow review receipts and migration plans written before 1.5.0 therefore fail `receiptSchema`, `planSchema`, and `envelopeSchema` validation after this bump by design: they are invalid and must be re-prepared. No multi-version acceptance exists, and nothing deletes or rewrites a receipt automatically. A version-mismatched receipt raises a typed `NativeWorkflowReviewVersionMismatchError` that names the receipt version, the installed version, the `review-*.json` pattern under the workflow-review records root, and the manual step: stop the host, confirm the retained evidence is still on disk, move the stale `review-*.json` receipt aside under that records root, then re-run the stopped-owner review so a fresh receipt is prepared under 1.5.0.
+## Upgrading from Pi 1.5 to 1.10
+
+Stop the host and back up the profile before its first writable open. Pi Durable upgrades SQLite databases to schema 3. Older builds cannot open an upgraded database. To roll back, restore the backup with the previous build. Indexed document kinds, document keys, task kinds and submission request IDs now use plain strings. Read-only workflow inspection understands schemas 1–3 and keeps the original files unchanged.
+
+Regenerate pending migration plans before applying them. Migration plans, envelopes and workflow review receipts must match the installed `nativeSdkVersion` exactly. A `NativeWorkflowReviewVersionMismatchError` names both versions and the affected records root. With the host stopped, confirm the retained evidence is still on disk, move the stale `review-*.json` receipt aside under that root and repeat the stopped-owner review. Fate never rewrites or deletes an old receipt automatically.
+
+Chord exports context and JSON utilities from `@earendil-works/chord/context` and `@earendil-works/chord/json`. The execution fence checks `CommitResult.kind` so every refused commit stops work even with a falsy reason. The Pi session manager creates its directory on first write. Server sessions use explicit per-project directories under the selected profile, including when a transcript is reopened. Runtime disposal calls `abort()` even for an idle session.
 
 ## Carried patches
 
-Both patches remain necessary against the exact 1.5.0 distribution:
+Fate carries three patches against 1.10.0.
 
-1. `pi-coding-agent`: `includeHomeAgentSkills: false` prevents discovery of `HOME/.agents/skills` and ancestors above the registered project before filesystem enumeration. The 1.5.0 hunk gates both the `~/.agents/skills` resource and the ancestor discovery behind `includeHomeAgentSkills`, alongside upstream's `pathsEqual` comparison. There is no equivalent native option. Server profiles pass it to both package-manager extension preflight and resource loaders; desktop discovery retains upstream defaults. Project trust still gates local resources. Post-load filtering is not an adequate replacement
-2. `pi-ai`: OpenRouter omits reasoning when the off mapping is absent or null, while preserving explicit off mappings. Upstream still invents `effort: "none"` for an undefined mapping
+1. `pi-coding-agent` adds `includeHomeAgentSkills` to exclude HOME and ancestor skills before discovery on servers. Desktop discovery keeps upstream defaults. It also guards message admission, separates live steering from after-run delivery, and lets Home read a scoped snapshot of `models.json` with provider defaults from registered extensions.
+2. `pi-agent-core` removes specific steering messages by identity, preserving the rest of the queue.
+3. `pi-ai` omits OpenRouter reasoning when the off mapping is absent or null and preserves explicit off mappings. Upstream still sends `effort: "none"` for an undefined mapping.
 
 The patches change only the public unbundled SDK entry points Fate imports. The separately bundled upstream CLI is not a Fate runtime entry and is not represented as patched. Patch paths and content hashes are retained by the lockfile and server closure projection.
 

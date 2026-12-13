@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
-import { Activity, ChevronUp } from 'lucide-react';
-import { memo, useMemo } from 'react';
+import { Activity, ChevronDown } from 'lucide-react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ExtensionUiState } from '../../../shared/contracts/ipc';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 
@@ -26,6 +26,8 @@ function normalizedExtensionState(state: ExtensionUiState | undefined): Extensio
   }
   const widgets = new Map<string, string[]>();
   for (const widget of state.widgets.slice(0, MAX_WIDGET_ITEMS)) {
+    // The built-in token breakdown belongs with the header's context meter.
+    if (widget.key === 'context') continue;
     const key = cleanText(widget.key, 100);
     const lines = widget.lines.slice(0, MAX_WIDGET_LINES)
       .flatMap((line) => cleanText(line, 500) ?? []);
@@ -82,23 +84,40 @@ export const ExtensionStatusRail = memo(function ExtensionStatusRail() {
     };
   }, [extensionUi]);
 
+  const primary = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    const line = primary.current;
+    if (!line || content?.count !== 1) {
+      setClipped(false);
+      return;
+    }
+    const measure = () => setClipped(line.scrollWidth > line.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(line);
+    return () => observer.disconnect();
+  }, [content?.count, content?.primary]);
+
   if (!content) return null;
   const { state } = content;
+  const multiple = content.count > 1;
 
   return (
     <>
       <div className="extension-status-rail" role="status" aria-label="Pi extension status" aria-live="off">
         <Activity className="extension-status-mark" size={11} aria-hidden="true" />
-        <span className="extension-status-primary">{content.primary}</span>
-        {content.count > 1 && (
+        <span ref={primary} className="extension-status-primary">{content.primary}</span>
+        {(multiple || clipped) && (
           <Popover.Root>
             <Popover.Trigger asChild>
-              <button className="extension-status-details-trigger" type="button" aria-label={`Show ${content.count} extension details`}>
-                {content.count} details <ChevronUp size={10} aria-hidden="true" />
+              <button className="extension-status-details-trigger" type="button" aria-label={multiple ? `Show ${content.count} extension details` : 'Show full extension output'}>
+                {multiple && content.count}<ChevronDown size={12} aria-hidden="true" />
               </button>
             </Popover.Trigger>
             <Popover.Portal>
-              <Popover.Content className="extension-status-popover" role="dialog" aria-label="Extension details" side="top" align="end" sideOffset={7} collisionPadding={12}>
+              <Popover.Content className="extension-status-popover" role="dialog" aria-label="Extension details" side="bottom" align="end" sideOffset={7} collisionPadding={12}>
                 <div className="extension-status-popover-heading">Pi extension output</div>
                 <dl>
                   {state.working && <div><dt>Working</dt><dd>{state.working}</dd></div>}

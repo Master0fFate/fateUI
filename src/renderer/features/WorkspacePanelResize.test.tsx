@@ -26,7 +26,7 @@ vi.mock('./goalmaxxing/GoalMaxTaskStrip', () => ({ TaskControlsPanel: () => null
 vi.mock('./goalmaxxing/GoalMaxAgentMarker', () => ({ GoalMaxAgentMarker: () => null, GoalMaxAssignmentScope: () => null }));
 vi.mock('./shell/AgentWorkspaceControls', () => ({ AgentWorkspaceDetails: () => null }));
 vi.mock('../stores/uiStore', () => ({ useUiStore: (selector: (state: unknown) => unknown) => selector(fixture.ui) }));
-vi.mock('../platform/api', () => ({ getWebApiOptional: () => undefined, getFateApiOptional: () => undefined, getFateApi: vi.fn() }));
+vi.mock('../platform/api', () => ({ getDesktopConnectionState: () => null, getWebApiOptional: () => undefined, getFateApiOptional: () => undefined, getFateApi: vi.fn() }));
 vi.mock('../lib/clipboard', () => ({ writeClipboardText: vi.fn() }));
 vi.mock('./shell/flightDeck', () => ({ selectChangeOrigins: () => [], writerConflictState: () => 'none' }));
 vi.mock('./files/LazyMonaco', () => ({ LazyFileViewer: () => null, LazyDiffViewer: () => null }));

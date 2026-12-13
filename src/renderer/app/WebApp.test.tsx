@@ -9,15 +9,21 @@ import { useWebWorkspaceStore } from '../stores/webWorkspaceStore';
 import { useUiStore } from '../stores/uiStore';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { App } from './App';
+import { clearComposerSessionDrafts } from '../features/chat/Composer';
 import { boundedSessionExport, MAX_SESSION_EXPORT_BYTES } from '../features/shell/Workspace';
 import { networkFixture, alpha, beta, hostSession, originalRequestId, monitorRowId } from './networkFixture.testSupport';
 import type { WireResultOf } from '../../shared/protocol/methods';
 
 // Only layout is replaced. Every shared row, selector, control and typed API remains real.
-vi.mock('react-virtuoso', () => ({
-  Virtuoso: ({ data = [], itemContent }: { data?: readonly unknown[]; itemContent: (index: number, item: unknown) => ReactNode }) =>
-    <div>{data.map((item, index) => <div key={index}>{itemContent(index, item)}</div>)}</div>,
-}));
+vi.mock('react-virtuoso', async () => {
+  const React = await import('react');
+  type Props = { data?: readonly unknown[]; itemContent: (index: number, item: unknown) => ReactNode };
+  const Virtuoso = React.forwardRef<{ scrollToIndex: () => void }, Props>(({ data = [], itemContent }, ref) => {
+    React.useImperativeHandle(ref, () => ({ scrollToIndex: () => undefined }), []);
+    return <div>{data.map((item, index) => <div key={index}>{itemContent(index, item)}</div>)}</div>;
+  });
+  return { Virtuoso };
+});
 beforeEach(() => {
   useWebWorkspaceStore.getState().reset();
   useUiStore.setState({ sidebarCollapsed: false, inspectorCollapsed: false, inspectorTab: 'monitor',
@@ -50,6 +56,82 @@ const canonicalTargets = [
 ] as const satisfies readonly NonNullable<WireResultOf<'workspace.monitorDetail'>['target']>[];
 
 describe('shared AppShell browser projection', () => {
+  const queueItem = { id: '60caa7d8-e3cc-4bc8-97c4-8a1891663238', behavior: 'followUp', text: 'Review Friday’s hours',
+    createdAt: 1200, mediaOmitted: false, contextOmitted: false } as const;
+  async function queueFixture() {
+    clearComposerSessionDrafts();
+    useUiStore.setState({ composerDraftRequest: null });
+    const f = networkFixture('723894e9-fb1b-4172-abbf-2eedf49773d1', true);
+    f.host.queue.items.push(queueItem);
+    installWebFateApi(f.api);
+    render(<App />);
+    await expectRetainedAlpha();
+    const edit = await screen.findByRole('button', { name: 'Edit queued text' });
+    await waitFor(() => expect(edit).toBeEnabled());
+    const editor = () => screen.getByRole('textbox', { name: 'Message to selected host session' });
+    return { f, edit, editor };
+  }
+  it('restores a queued prompt only into the originating browser draft, without sending or forwarding it to desktop', async () => {
+    const { f, edit, editor } = await queueFixture();
+    f.host.queue.items = [];
+    fireEvent.click(edit);
+    await waitFor(() => expect(f.api.mutateQueue).toHaveBeenCalledWith(alpha, { id: queueItem.id, action: 'edit' }));
+    await waitFor(() => expect(editor()).toHaveValue(queueItem.text));
+    await waitFor(() => expect(editor()).toHaveFocus());
+    expect(useUiStore.getState().composerDraftRequest).toBeNull();
+    expect(f.api.sendPrompt).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Beta' }));
+    await screen.findByText('Retained Beta');
+    expect(editor()).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Alpha' }));
+    await expectRetainedAlpha();
+    expect(editor()).toHaveValue(queueItem.text);
+  });
+  it('keeps the queued item on the host while the composer has other work', async () => {
+    const { f, edit, editor } = await queueFixture();
+    fireEvent.change(editor(), { target: { value: 'Unsent changes' } });
+    expect(edit).toBeDisabled();
+    fireEvent.click(edit);
+    expect(f.api.mutateQueue).not.toHaveBeenCalled();
+    expect(editor()).toHaveValue('Unsent changes');
+    fireEvent.change(editor(), { target: { value: '' } });
+    expect(edit).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Text context' }));
+    fireEvent.change(screen.getByLabelText('Registered project file'), { target: { value: 'hours.md' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Attach project file' }));
+    expect(edit).toBeDisabled();
+  });
+  it('never restores a refused queue edit', async () => {
+    const { f, edit, editor } = await queueFixture();
+    f.api.mutateQueue.mockRejectedValueOnce(new Error('Queue changed'));
+    fireEvent.click(edit);
+    await waitFor(() => expect(f.api.mutateQueue).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(editor()).toBeEnabled());
+    expect(editor()).toHaveValue('');
+    expect(useUiStore.getState().composerDraftRequest).toBeNull();
+  });
+  it('keeps a late queue edit in its originating workspace when the user has already moved on', async () => {
+    const { f, edit, editor } = await queueFixture();
+    let apply!: () => void;
+    f.api.mutateQueue.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => { apply = resolve; });
+      return f.receipt('runtime.queue');
+    });
+    fireEvent.click(edit);
+    await waitFor(() => expect(f.api.mutateQueue).toHaveBeenCalledTimes(1));
+    expect(editor()).toBeDisabled();
+    f.host.queue.items = [];
+    fireEvent.click(screen.getByRole('button', { name: 'Beta' }));
+    await screen.findByText('Retained Beta');
+    fireEvent.change(editor(), { target: { value: 'Notes for Beta' } });
+    await act(async () => { apply(); });
+    expect(editor()).toHaveValue('Notes for Beta');
+    fireEvent.click(screen.getByRole('button', { name: 'Alpha' }));
+    await expectRetainedAlpha();
+    expect(editor()).toHaveValue(queueItem.text);
+    expect(f.api.sendPrompt).not.toHaveBeenCalled();
+    expect(useUiStore.getState().composerDraftRequest).toBeNull();
+  });
   it('exports at most 1 MiB of UTF-8 authorized excerpts and labels the result partial', () => {
     const f = networkFixture();
     const snapshot = f.makeSnapshot(alpha);
@@ -193,6 +275,94 @@ describe('shared AppShell browser projection', () => {
     expect(useUiStore.getState().inspectorTab).toBe('monitor');
     expect(f.api.sendPrompt).not.toHaveBeenCalled();
   });
+  it('separates loading, failed, and partial Git status and lets an observer retry the read', async () => {
+    const f = networkFixture();
+    Object.assign(f.host.git, { repository: true, branch: 'main', truncated: true });
+    let reject!: (error: Error) => void;
+    installWebFateApi(f.api); render(<App />);
+    await expectRetainedAlpha();
+    // The composer has already requested the branch name.
+    vi.mocked(f.api.readGitStatus).mockClear().mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+    act(() => useUiStore.getState().setInspectorTab('changes'));
+    const git = within(await screen.findByRole('region', { name: 'Host Git details' }));
+    await waitFor(() => expect(f.api.readGitStatus).toHaveBeenCalledTimes(1));
+    expect(git.getByText('Loading changes…')).toBeInTheDocument();
+    expect(git.queryByText(/retry|clean/i)).toBeNull();
+    await act(async () => reject(new Error('transient connection error')));
+    expect(git.getByRole('alert')).toHaveTextContent('Couldn’t load changes');
+    fireEvent.click(git.getByRole('button', { name: 'Retry changes' }));
+    expect(await git.findByText('Partial status')).toBeInTheDocument();
+    expect(git.queryByText(/clean/i)).toBeNull();
+    expect(f.api.readGitStatus).toHaveBeenCalledTimes(2);
+    expect(f.api.claimControl).not.toHaveBeenCalled();
+  });
+  it('identifies unavailable host features once, without offering a pointless refresh', async () => {
+    const f = networkFixture();
+    vi.mocked(f.api.supports).mockImplementation((cap) => cap !== 'git.read');
+    useUiStore.setState({ inspectorTab: 'changes' });
+    installWebFateApi(f.api); render(<App />);
+    const git = within(await screen.findByRole('region', { name: 'Host Git details' }));
+    expect(await git.findByText('Git unavailable on this host')).toBeInTheDocument();
+    expect(git.queryByText(/refresh|retry|clean|no repository/i)).toBeNull();
+    expect(f.api.readGitStatus).not.toHaveBeenCalled();
+  });
+  it('shows the difference between no teams and an agent list that failed to load', async () => {
+    const f = networkFixture();
+    vi.mocked(f.api.readAgents).mockRejectedValueOnce(new Error('timeout'));
+    installWebFateApi(f.api); render(<App />);
+    await expectRetainedAlpha();
+    act(() => useUiStore.getState().setInspectorTab('sessions'));
+    const panel = within(await screen.findByRole('region', { name: 'Host agents and tasks' }));
+    expect(await panel.findByText('No teams')).toBeVisible();
+    expect(panel.getByRole('alert')).toHaveTextContent('Couldn’t load agents');
+    expect(panel.queryByText('No agents')).toBeNull();
+    fireEvent.click(panel.getByRole('button', { name: 'Retry agents' }));
+    expect(await panel.findByText('No agents')).toBeVisible();
+    expect(panel.getByText('No tasks')).toBeVisible();
+    expect(f.api.readAgents).toHaveBeenCalledTimes(2);
+    expect(f.api.claimControl).not.toHaveBeenCalled();
+  });
+  it('preserves the task title after a failed create without replaying it on remount', async () => {
+    const f = networkFixture('723894e9-fb1b-4172-abbf-2eedf49773d3', true);
+    f.api.createTask.mockRejectedValueOnce(new Error('Host did not accept the task.'));
+    useUiStore.setState({ inspectorTab: 'sessions' });
+    installWebFateApi(f.api); render(<App />);
+    const title = await screen.findByRole('textbox', { name: 'Task title' });
+    fireEvent.change(title, { target: { value: 'Check Saturday' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create task' }));
+    await waitFor(() => expect(useRuntimeStore.getState().networkError).toBeTruthy());
+    expect(title).toHaveValue('Check Saturday');
+    act(() => useUiStore.getState().setInspectorTab('goal'));
+    expect(title).not.toBeInTheDocument();
+    act(() => useUiStore.getState().setInspectorTab('sessions'));
+    expect(await screen.findByRole('textbox', { name: 'Task title' })).toHaveValue('Check Saturday');
+    expect(f.api.createTask).toHaveBeenCalledTimes(1);
+  });
+  it('edits one task at a time and sends the changed fields together, only on explicit save', async () => {
+    const f = networkFixture('723894e9-fb1b-4172-abbf-2eedf49773d2', true);
+    canonicalWork(f);
+    useUiStore.setState({ inspectorTab: 'sessions' });
+    installWebFateApi(f.api); render(<App />);
+    const panel = within(await screen.findByRole('region', { name: 'Host agents and tasks' }));
+    fireEvent.click(await panel.findByRole('button', { name: 'Edit task task-other' }));
+    const task = within(panel.getByRole('group', { name: 'Edit task task-other' }));
+    expect(task.getByLabelText('Title')).toHaveFocus();
+    fireEvent.change(task.getByLabelText('Title'), { target: { value: 'Plan' } });
+    fireEvent.click(task.getByLabelText('Required'));
+    expect(task.getByRole('button', { name: 'Move task down' })).toBeDisabled();
+    fireEvent.click(panel.getByRole('button', { name: 'Edit task task-target' }));
+    expect(panel.getAllByRole('group', { name: /^Edit task / })).toHaveLength(1);
+    expect(panel.getByLabelText('Title')).toHaveValue('task-target');
+    expect(panel.getByLabelText('Required')).not.toBeChecked();
+    fireEvent.click(panel.getByRole('button', { name: 'Edit task task-other' }));
+    expect(panel.getByLabelText('Title')).toHaveValue('Plan');
+    expect(panel.getByLabelText('Required')).toBeChecked();
+    expect(f.api.updateTask).not.toHaveBeenCalled();
+    expect(f.api.reorderTasks).not.toHaveBeenCalled();
+    fireEvent.click(panel.getByRole('button', { name: 'Save task' }));
+    await waitFor(() => expect(f.api.updateTask).toHaveBeenCalledWith(alpha, { id: 'task-other', title: 'Plan', required: true }));
+    expect(f.api.updateTask).toHaveBeenCalledTimes(1);
+  });
   it('shows bounded Team status without user lifecycle actions even on a control link', async () => {
     const f = networkFixture(undefined, true); canonicalWork(f);
     useUiStore.setState({ inspectorTab: 'sessions' }); installWebFateApi(f.api); render(<App />);
@@ -228,7 +398,7 @@ describe('shared AppShell browser projection', () => {
     });
     const user = userEvent.setup();
     await user.click(thinking);
-    await user.click(await screen.findByRole('option', { name: 'high' }));
+    await user.click(await screen.findByRole('option', { name: 'High' }));
     const review = await screen.findByRole('button', { name: 'Review original command' });
     expect(thinking).toBeDisabled();
     f.api.reviewPromptStatus.mockResolvedValueOnce({ state: 'absent', receipt: null, rejectionCode: null });

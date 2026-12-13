@@ -21,7 +21,7 @@ Roboto Flex is the skin's bundled interface-font default. Code font, density, mo
 
 ## Bundled typography
 
-Material's baseline default remains Roboto; **Roboto Flex** is its variable expressive option, not a Google brand-font requirement. Fate bundles unmodified `@fontsource-variable/roboto-flex` 5.3.0 locally under SIL OFL 1.1. The normal `opsz.css` entry retains variable weight (100–1000) and optical sizing (8–144); Chromium's automatic optical sizing follows the actual text size. No stylistic axis animation or new layout treatment is introduced.
+Material's baseline default remains Roboto; **Roboto Flex** is its variable expressive option, not a Google brand-font requirement. Fate bundles unmodified `@fontsource-variable/roboto-flex` 5.3.2 locally under SIL OFL 1.1. The normal `opsz.css` entry retains variable weight (100–1000) and optical sizing (8–144); Chromium's automatic optical sizing follows the actual text size. No stylistic axis animation or new layout treatment is introduced.
 
 The fallback stack is Roboto Flex → locally available Roboto → the already bundled Noto families/system sans. No CDN or remote font request is used. The picker exposes **Roboto Flex** for every skin; M3 uses it as a default only, so a saved per-skin font override still wins. Code font is separate. Angelcore retains its already bundled JetBrains Mono. Copyright attribution and the full OFL accompany releases in [`FONT_LICENSES.md`](../FONT_LICENSES.md).
 

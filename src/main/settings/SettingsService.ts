@@ -5,7 +5,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { appSettingsSchema, defaultSpeechSettings, type AppSettings, type ProjectState } from '../../shared/contracts/ipc';
 import { defaultAgentWorkspacePolicy } from '../../shared/contracts/multiAgent';
-import { builtInThemes, customThemeFileSchema, themeCatalogSchema, type ThemeDefinition } from '../../shared/themes';
+import { DEFAULT_THEME_ID, builtInThemes, customThemeFileSchema, themeCatalogSchema, type ThemeDefinition } from '../../shared/themes';
 import type { AppLogService } from '../logging/AppLogService';
 import { PiThemeService } from './PiThemeService';
 import { SkinPackService, type SkinImagePreparer } from './SkinPackService';
@@ -39,7 +39,7 @@ const defaults: AppSettings = {
   betaUpdates: false,
   webSearchEnabled: true,
   skinId: 'default',
-  themeId: 'catppuccin-mocha',
+  themeId: DEFAULT_THEME_ID,
   interfaceFont: 'noto-sans',
   codeFont: 'jetbrains-mono',
   speech: defaultSpeechSettings,

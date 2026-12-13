@@ -36,6 +36,64 @@ describe('strict CLI mode grammar', () => {
   });
 });
 
+describe('companion setup and recovery', () => {
+  it('accepts short help flags without starting a host', async () => {
+    const { cliHelp, runCli } = await import('../../src/cli/main');
+    const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    await runCli(['-h']);
+    await runCli(['web', '-h']);
+    expect(output.mock.calls[0]?.[0]).toBe(`${cliHelp}\n`);
+    expect(output.mock.calls[1]?.[0]).toMatch(/^fate-server web .*\n$/u);
+    await expect(runCli(['init', '-h', '--profile', 'x'])).rejects.toThrow();
+    expect(output).toHaveBeenCalledTimes(2);
+  });
+
+  it('prints only web usage for web --help and rejects unknown modes without suggesting desktop', async () => {
+    const { runCli } = await import('../../src/cli/main');
+    const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    await runCli(['help']);
+    await runCli(['web', '--help']);
+    expect(output.mock.calls[0]?.[0]).toMatch(/fate-server web .*\[--port PORT\]/u);
+    expect(output.mock.calls[1]?.[0]).toMatch(/^fate-server web .*\[--port PORT\].*\n$/u);
+    await expect(runCli(['iniit'])).rejects.toThrow(/Unknown.*fate-server help/u);
+    await expect(runCli(['iniit', '--help'])).rejects.toThrow(/Unknown/u);
+    await expect(runCli(['web', '--help', '--profile', 'x'])).rejects.toThrow();
+    expect(output).toHaveBeenCalledTimes(2);
+    expect(parseCliArgs(['iniit'])).toMatchObject({ mode: 'desktop', project: 'iniit' });
+  });
+
+  it('keeps recovery advice independent of untrusted error messages', async () => {
+    const { SetupOperatorError } = await import('../../src/cli/setupErrors');
+    const error = new SetupOperatorError('workspaceUnavailable');
+    error.message = 'private workspace';
+    expect(error.operatorMessage).not.toContain('private workspace');
+    expect(error.operatorMessage).toContain('directory');
+  });
+
+  it('distinguishes setup failures without changing the saved profile', async () => {
+    const { runCli } = await import('../../src/cli/main');
+    const { readHostProfile } = await import('../../src/cli/profile');
+    const workspace = mkdtempSync(path.join(privateTestRoot(), 'private workspace '));
+    const profile = ['--profile', 'cli-recovery', '--trust-workspace', '--workspace'];
+    const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    await expect(runCli(['init', ...profile, path.join(workspace, 'missing')])).rejects.toMatchObject({
+      operatorMessage: expect.stringMatching(/existing.*directory/u),
+    });
+    await runCli(['init', ...profile, workspace]);
+    await expect(runCli(['init', ...profile, workspace, '--port', '47119'])).rejects.toMatchObject({
+      operatorMessage: expect.stringMatching(/already exists.*doctor/u),
+    });
+    await expect(runCli(['web', ...profile, privateTestRoot()])).rejects.toMatchObject({
+      operatorMessage: expect.stringMatching(/registered workspace/u),
+    });
+    await expect(runCli(['web', ...profile, workspace, '--port', '47119'])).rejects.toMatchObject({
+      operatorMessage: expect.stringMatching(/omit --port/iu),
+    });
+    expect(output).toHaveBeenCalledTimes(1);
+    expect((await readHostProfile('cli-recovery')).config).toMatchObject({ port: 47819, maxPermission: 'read-only' });
+  });
+});
+
 describe('native connection launch metadata', () => {
   it('has a fixed read-only companion discovery query and refuses additional arguments', async () => {
     const { runCli } = await import('../../src/cli/main');
@@ -79,6 +137,26 @@ const posixShell = process.platform === 'win32'
 const shellPath = (value: string) => process.platform === 'win32' ? value.replaceAll('\\', '/') : value;
 
 describe('actual POSIX desktop launcher', () => {
+  it.each(['fate-linux', 'fate'])('%s explains local and connection modes before installation', (name) => {
+    const invoke = (...args: string[]) => spawnSync(posixShell, [`build/cli/${name}`, ...args], { encoding: 'utf8' });
+    for (const flag of ['--help', '-h']) {
+      const help = invoke(flag);
+      expect(help.status).toBe(0);
+      expect(help.stderr).toBe('');
+      expect(help.stdout).toContain('--project PATH');
+      expect(help.stdout).toContain('--new-instance');
+      expect(help.stdout).toContain('current directory');
+      expect(help.stdout).toContain('fate connect PROFILE');
+      expect(help.stdout).toContain('fate-server --help');
+      const connect = invoke('connect', flag);
+      expect(connect.status).toBe(0);
+      expect(connect.stdout).toMatch(/^fate connect PROFILE\n.*Settings.*Hosts/u);
+    }
+    expect(invoke('--wrong').stderr).toContain('fate --help');
+    expect(invoke('--help', 'extra').status).toBe(1);
+    expect(invoke('connect', '--help', 'extra').status).toBe(1);
+  });
+
   it('preserves literal metacharacters, -- and new-instance forwarding', () => {
     const root = mkdtempSync(path.join(privateTestRoot(), 'launcher-'));
     try {
@@ -90,6 +168,8 @@ describe('actual POSIX desktop launcher', () => {
       expect(execFileSync(posixShell, [shellPath(path.join(cli, 'fate')), literal, '--new-instance'], { encoding: 'utf8' }))
         .toBe(`<--project=${literal}>\n<--new-instance>\n`);
       expect(execFileSync(posixShell, [shellPath(path.join(cli, 'fate')), '--', 'serve'], { encoding: 'utf8' })).toBe('<--project=serve>\n');
+      expect(execFileSync(posixShell, [shellPath(path.join(cli, 'fate')), '--', '--help'], { encoding: 'utf8' })).toBe('<--project=--help>\n');
+      expect(execFileSync(posixShell, [shellPath(path.join(cli, 'fate')), 'help'], { encoding: 'utf8' })).toBe('<--project=help>\n');
       const denied = spawnSync(posixShell, [shellPath(path.join(cli, 'fate')), '--unknown'], { encoding: 'utf8' });
       expect(denied.status).toBe(1); expect(denied.stdout).toBe('');
       for (const profile of ['_host', 'a'.repeat(65), `fc1_${'a'.repeat(43)}`]) {

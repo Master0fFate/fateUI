@@ -435,7 +435,7 @@ test('M3 Expressive independent preview, save, compact layout and restart', asyn
     await page.getByRole('option', { name: /^M3 Expressive/u }).click();
     await settings.getByRole('button', { name: 'Save changes' }).click();
     await expect(settings.getByRole('button', { name: 'Save changes' })).toHaveAttribute('aria-busy', 'false');
-    await settings.getByRole('tab', { name: /Compaction/u }).click();
+    await settings.getByRole('tab', { name: /^General$/u }).click();
     await settings.getByRole('checkbox', { name: /^Compact mode/u }).check();
     await expect(page.locator('html')).toHaveAttribute('data-compact-mode', 'true');
     await settings.getByRole('button', { name: 'Save changes' }).click();

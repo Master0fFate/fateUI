@@ -10,6 +10,7 @@ const args = new Map();
 for (let index = 2; index < process.argv.length; index += 2) args.set(process.argv[index], process.argv[index + 1]);
 const mode = args.get('--mode') ?? 'dark';
 if (!['dark', 'light', 'angelcore'].includes(mode)) throw new Error('Use --mode dark, light, or angelcore.');
+const expectedTheme = mode === 'light' ? 'daylight' : mode === 'angelcore' ? 'monochrome' : 'graphite';
 const out = path.resolve(args.get('--out') ?? `screenshots/fate-ui-${mode}.png`);
 const directory = await mkdtemp(path.join(tmpdir(), 'fate-release-showcase-'));
 const project = path.join(directory, 'fate-ui-demo');
@@ -31,7 +32,7 @@ await writeFile(path.join(data, 'settings.json'), JSON.stringify({
   appearance: 'dark', defaultModel: 'test/deterministic', thinkingLevel: 'medium',
   confirmRiskyCommands: true, terminalShell: null, reduceMotion: true,
   skinId: mode === 'angelcore' ? 'dreamcore' : 'default',
-  themeId: mode === 'light' ? 'daylight' : mode === 'angelcore' ? 'monochrome' : 'midnight',
+  themeId: expectedTheme,
   musicPlayerEnabled: false,
 }));
 
@@ -48,19 +49,19 @@ try {
   await page.getByRole('button', { name: /Open project/ }).first().click();
   await page.getByLabel('Message Pi').waitFor();
   await page.evaluate(() => window.piDesktop.prompt({ text: '__FATE_RELEASE_SHOWCASE__', behavior: 'prompt' }));
-  await page.getByRole('heading', { name: 'A focused change, ready to review' }).waitFor();
-  await page.getByRole('button', { name: 'Expand fate-ui-demo', exact: true }).click();
+  await page.getByLabel('Conversation timeline').getByText('A blank query returns every item.', { exact: false }).waitFor();
+  const expand = page.getByRole('button', { name: 'Expand fate-ui-demo', exact: true });
+  if (await expand.isVisible()) await expand.click();
+  await page.locator('.session-row--current').waitFor();
   const handle = page.getByRole('separator', { name: 'Resize inspector', exact: true });
   await handle.focus();
   for (let step = 0; step < 13; step += 1) await page.keyboard.press('ArrowLeft');
   await page.locator('.change-row').filter({ hasText: 'src/search.ts' }).first().click();
-  await page.locator('.monaco-editor:visible').first().waitFor();
+  await page.locator('.file-preview .modified .view-lines').filter({ hasText: 'needle' }).first().waitFor();
   await page.evaluate(() => document.fonts.ready);
-  await page.getByLabel('Message Pi').fill('Review the diff, then help me prepare a commit.');
+  await page.getByLabel('Message Pi').fill('Add tests for mixed case and blank queries.');
   await page.mouse.move(700, 60);
-  await page.waitForTimeout(500);
   if (errors.length) throw new Error(`Renderer errors: ${errors.join('; ')}`);
-  const expectedTheme = mode === 'light' ? 'daylight' : mode === 'angelcore' ? 'monochrome' : 'midnight';
   if (await page.evaluate(() => document.documentElement.dataset.theme) !== expectedTheme) throw new Error(`Expected ${expectedTheme} palette.`);
   await mkdir(path.dirname(out), { recursive: true });
   await page.screenshot({ path: out, animations: 'disabled' });

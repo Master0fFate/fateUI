@@ -305,6 +305,12 @@ export class MultiProjectPiRuntime {
   async openProject(project: ProjectState, defaults?: SessionDefaults, assertHomeStartup?: () => void): Promise<RuntimeState> {
     if (this.stopping) throw new Error('The core is shutting down; project admission is closed.');
     assertHomeStartup?.();
+    // Check before both the live shortcut and focusPreview, which records
+    // the incoming decision and would otherwise mask a change in trust.
+    if (this.manager.hasDifferentTrust(project)) {
+      await this.closeProjectPath(project.path);
+      assertHomeStartup?.();
+    }
     // Fast path: if this folder already has a live runtime, re-focus it
     // directly and return its current state. This skips the boot-service
     // "empty preview" flash and the disk-session reload, so switching back to
@@ -319,7 +325,7 @@ export class MultiProjectPiRuntime {
     // interval while Pi loads extensions, tools, and model providers.
     this.manager.focusPreview(project);
     this.bootService.setProjectPreview(project, [], true);
-    const preview = this.bootService.listSessionsForPath(project.path).catch(() => []);
+    const preview = project.trusted ? this.bootService.listSessionsForPath(project.path).catch(() => []) : [];
     try {
       const { state } = await this.manager.openProject(project, (service) => service.getState());
       return state;
@@ -388,6 +394,7 @@ export class MultiProjectPiRuntime {
 
   async focusProject(project: ProjectState): Promise<RuntimeState> {
     if (this.stopping) throw new Error('The core is shutting down; project admission is closed.');
+    if (this.manager.hasDifferentTrust(project)) await this.closeProjectPath(project.path);
     // A live runtime is re-focused instantly without recreation.
     if (this.manager.focus(project.path)) return this.getFocused().getState();
     // No live runtime: show a lightweight preview (session titles read from
@@ -396,7 +403,7 @@ export class MultiProjectPiRuntime {
     // matches the multi-folder design: titles always, agents on demand, idle
     // agents evicted after the grace period.
     this.manager.focusPreview(project);
-    const sessions = await this.bootService.listSessionsForPath(project.path).catch(() => []);
+    const sessions = project.trusted ? await this.bootService.listSessionsForPath(project.path).catch(() => []) : [];
     return this.bootService.setProjectPreview(project, sessions);
   }
 

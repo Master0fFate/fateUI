@@ -64,8 +64,11 @@ for (let iteration = 1; iteration <= runs; iteration += 1) {
       PI_OFFLINE: '1',
       VITE_DEV_SERVER_URL: '',
     });
+    // A normal launch goes to Home, including when a recent folder exists.
+    // Use the same explicit project argument as the desktop launcher.
     const launchArgs = appMode === 'desktop'
-      ? [`--user-data-dir=${userData}`, '--new-instance', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost', entry]
+      ? [`--user-data-dir=${userData}`, '--new-instance', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost', entry,
+        ...(canonicalProject ? [`--project=${canonicalProject}`] : [])]
       : [entry];
     if (appMode === 'e2e') {
       env.PI_DESKTOP_E2E_PROJECT = project;
@@ -82,7 +85,8 @@ for (let iteration = 1; iteration <= runs; iteration += 1) {
     const bridgeReadyMs = performance.now() - started;
     const waitForWorkload = async () => {
       if (workload === 'onboarding') {
-        await expect(page.getByRole('heading', { name: 'Start with your AI connection' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Start a new chat' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Choose folder' })).toBeEnabled();
       } else {
         await expect.poll(() => page.evaluate(async () => {
           const state = await window.piDesktop.getRuntimeState();
@@ -151,7 +155,7 @@ const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.l
 const report = {
   schemaVersion: 3, label, app: appMode, workloadMode: workload, capturedAt: new Date().toISOString(),
   environment: { node: process.version, platform: process.platform, cpu: cpus()[0]?.model },
-  workload: `Fresh offline Electron ${appMode === 'desktop' ? 'repo-built desktop (not packaged)' : 'E2E fixture'} process/profile with ${workload === 'restore' ? 'a trusted empty project restored to ready or auth-required' : 'onboarding'} and fonts ready. Window visibility is observed by polling BrowserWindow.isVisible; contentful paint is relative to the initial renderer navigation, not process launch. Reload resource and heap diagnostics are separate. OS caches are not cleared.`,
+  workload: `Fresh offline Electron ${appMode === 'desktop' ? 'repo-built desktop (not packaged)' : 'E2E fixture'} process/profile with ${workload === 'restore' ? 'a trusted empty project opened explicitly to ready or auth-required' : 'Home ready to choose a folder'} and fonts ready. Window visibility is observed by polling BrowserWindow.isVisible, contentful paint is relative to the initial renderer navigation. Reload resource and heap diagnostics are separate. OS caches are not cleared.`,
   summary: {
     medianFirstWindowMs: median(results.map((run) => run.firstWindowMs)),
     medianNativeVisibleObservedMs: median(results.map((run) => run.nativeVisibleObservedMs)),

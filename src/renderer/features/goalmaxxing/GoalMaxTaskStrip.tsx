@@ -1,12 +1,12 @@
 import { getFateApi, getFateApiOptional, getWebApiOptional } from '../../platform/api';
 import { canMutateNetwork, currentNetworkScope, useRuntimeStore } from '../../stores/runtimeStore';
-import type { TaskUpdateInput } from '../../../shared/contracts/tasks';
-import { Check, ChevronDown, ChevronUp, CircleAlert, Clock3, LoaderCircle, X } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, LoaderCircle, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import './networkFocus.css';
 import { draftScopeKey, useScopedDraft } from './scopedDraft';
 const taskTitles = new Map<string, string>();
-const taskEdits = new Map<string, { title: string; detail: string; updatedAt: number }>();
+type TaskDraft = Pick<Task, 'title' | 'detail' | 'required' | 'status' | 'updatedAt'>;
+const taskEdits = new Map<string, TaskDraft>();
 import { useSkinComponents } from '../../skins/SkinProvider';
 
 import type { GoalMaxCriterion } from '../../../shared/contracts/goalmaxxing';
@@ -14,8 +14,13 @@ import type { Task, TaskStatus } from '../../../shared/contracts/tasks';
 import { selectGoalView, useGoalMaxStore, type GoalView } from '../../stores/goalMaxStore';
 import { selectTaskView, useTaskStore } from '../../stores/taskStore';
 import { SelectControl } from '../../components/SelectControl';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { HostReadStatus } from '../../components/HostReadStatus';
+import { loadDesktopTasks } from '../../stores/desktopSessionRecords';
+import { IconButton } from '../../components/IconButton';
+import { restoreTriggerFocus } from '../../components/AppTooltip';
 import { useUiStore } from '../../stores/uiStore';
-const taskStatusOptions = (['todo', 'in-progress', 'done', 'blocked'] as const).map((status) => ({ value: status, label: status }));
+const taskStatusOptions = (['todo', 'in-progress', 'done', 'blocked'] as const).map((status) => ({ value: status, label: taskStatusLabel(status) }));
 
 function StateMark({ text, children }: { text: string; children: ReactNode }) {
   const { Symbol } = useSkinComponents();
@@ -65,14 +70,46 @@ interface TaskRow {
   managed: boolean;
 }
 
-/** Task creation and status belong to the agent; ordinary tasks may still be cancelled. */
-function TaskListStrip({ tasks, controls = false, focusTaskId }: { tasks: readonly Task[]; controls?: boolean; focusTaskId?: string }) {
+export interface TaskControls {
+  restore: { id: string } | 'new' | null;
+  onSaved: (target: { scopeKey: string; focus: { id: string } | 'new' }) => void;
+}
+
+function useRevealExpandedStrip(expanded: boolean) {
+  const strip = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const rails = strip.current?.closest('.composer-rails');
+    if (expanded && rails && rails.scrollHeight > rails.clientHeight) {
+      strip.current?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [expanded]);
+  return strip;
+}
+
+/** The composer reports progress. Only a host controller gets the task editor in the inspector. */
+function TaskListStrip({ tasks, controls, focusTaskId }: { tasks: readonly Task[]; controls?: TaskControls; focusTaskId?: string }) {
   const web = getWebApiOptional();
   useRuntimeStore((state) => state.networkBusy);
   const { ActionContent } = useSkinComponents();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(Boolean(controls));
+  const strip = useRevealExpandedStrip(expanded);
+  const [editing, setEditing] = useState<string | null>(null);
+  const controller = Boolean(web && web.control !== null && web.supports('task.control'));
   const contentId = useId();
   const rowRefs = useRef(new Map<string, HTMLLIElement>());
+  const restoreId = controls?.restore && controls.restore !== 'new' ? controls.restore.id : null;
+  useLayoutEffect(() => {
+    if (!restoreId) return;
+    const button = rowRefs.current.get(restoreId)?.querySelector<HTMLButtonElement>('.host-task-edit');
+    const active = document.activeElement;
+    if (!button || (active !== document.body && !active?.matches('.pane-drawer, .pane-drawer > .visually-hidden'))) return;
+    restoreTriggerFocus(button);
+    button.scrollIntoView?.({ block: 'nearest' });
+  }, [restoreId]);
+  function closeEditor(id: string) {
+    setEditing(null);
+    restoreTriggerFocus(rowRefs.current.get(id)?.querySelector<HTMLButtonElement>('.host-task-edit'));
+  }
   useEffect(() => { if (focusTaskId) setExpanded(true); }, [focusTaskId]);
   useEffect(() => {
     if (!expanded || !focusTaskId) return;
@@ -112,18 +149,21 @@ function TaskListStrip({ tasks, controls = false, focusTaskId }: { tasks: readon
   };
 
   return (
-    <section className="goalmax-task-strip" data-status="tasks" aria-label="Task list strip">
+    <section ref={strip} className="goalmax-task-strip" data-status="tasks" aria-label="Task list strip">
       <button type="button" className="goalmax-task-strip-toggle" aria-expanded={expanded} aria-controls={contentId} aria-label={expanded ? 'Collapse task list' : 'Expand task list'} onClick={() => setExpanded((value) => !value)}>
         <span className="goalmax-task-strip-mark" data-status={current.status}>{taskStatusIcon(current.status)}</span>
         <span className="goalmax-task-strip-copy">
-          <strong title={current.detail ? `${current.title}\n${current.detail}` : current.title}>{current.title}</strong>
-          <small title={`${taskCount} · ${gateSummary}`}>{done}/{rows.length} tasks</small>
+          {controls ? <strong>{done} of {rows.length} done</strong> : <>
+            <strong title={current.detail ? `${current.title}\n${current.detail}` : current.title}>{current.title}</strong>
+            <small title={`${taskCount} · ${gateSummary}`}>{done}/{rows.length} tasks</small>
+          </>}
         </span>
         {expanded ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
       </button>
       {expanded ? (
         <>
-          <p className="goalmax-task-strip-summary">{taskCount} · {gateSummary}</p>
+          {controls ? requiredTotal > 0 && <p className="goalmax-task-strip-summary">{gateSummary}</p>
+            : <p className="goalmax-task-strip-summary">{taskCount} · {gateSummary}</p>}
           <ol id={contentId} className="goalmax-task-strip-criteria" aria-label="Task status">
             {rows.map((row) => {
               const busy = mutatingId === row.id;
@@ -132,7 +172,7 @@ function TaskListStrip({ tasks, controls = false, focusTaskId }: { tasks: readon
                 <li key={row.id} ref={(element) => { if (element) rowRefs.current.set(row.id, element); else rowRefs.current.delete(row.id); }} tabIndex={-1}
                   className="goalmax-task-strip-criterion" data-task-id={row.id} data-network-task-id={row.id} data-network-focus={focusTaskId === row.id || undefined}
                   aria-current={focusTaskId === row.id || undefined} data-status={row.status} data-required={row.required || undefined}>
-                  {row.managed ? (
+                  {row.managed || (web && !controller) ? (
                     <span className="goalmax-task-strip-criterion-mark">{taskStatusIcon(row.status)}</span>
                   ) : (
                     <button type="button" className="goalmax-task-strip-criterion-mark goalmax-task-strip-criterion-cancel" aria-label={`Cancel task ${row.title}`} title="Cancel task" disabled={busy || Boolean(web && !canMutateNetwork(web, 'task.control'))} data-busy={busy || undefined} onClick={() => void cancelTask(row)}>
@@ -146,8 +186,17 @@ function TaskListStrip({ tasks, controls = false, focusTaskId }: { tasks: readon
                     {focusTaskId === row.id && <small className="network-focus-label">Selected from Monitor</small>}
                     {row.detail ? <small className="goalmax-task-strip-criterion-description">{row.detail}</small> : null}
                   </span>
-                  <em className="goalmax-task-strip-criterion-status" title="Status is updated by the agent">{statusText}</em>
-                  {controls && !row.managed && <TaskRowEditor task={tasks.find((task) => task.id === row.id)!} tasks={tasks} />}
+                  <em className="goalmax-task-strip-criterion-status" title={web ? undefined : 'Status is updated by the agent'}>{statusText}</em>
+                  {controls && controller && !row.managed && <>
+                    <IconButton type="button" label={editing === row.id ? 'Close task editor' : `Edit task ${row.title}`} terminalLabel="edit"
+                      className="host-task-edit" aria-expanded={editing === row.id}
+                      data-draft={taskEdits.has(`${draftScopeKey(web)}:task:${row.id}`) || undefined}
+                      onClick={() => setEditing(editing === row.id ? null : row.id)}>
+                      {editing === row.id ? <X size={15} /> : <Pencil size={14} />}
+                    </IconButton>
+                    {editing === row.id && <TaskRowEditor task={tasks.find((task) => task.id === row.id)!} tasks={tasks}
+                      onSaved={controls.onSaved} onClose={() => closeEditor(row.id)} />}
+                  </>}
                 </li>
               );
             })}
@@ -164,6 +213,7 @@ function TaskListStrip({ tasks, controls = false, focusTaskId }: { tasks: readon
  */
 function GoalMaxCriteriaStrip({ goal }: { goal: GoalView }) {
   const [expanded, setExpanded] = useState(false);
+  const strip = useRevealExpandedStrip(expanded);
   const required = goal.criteria.filter((criterion) => criterion.required && criterion.status !== 'waived');
   const satisfied = required.filter((criterion) => criterion.status === 'satisfied').length;
   const currentCriterion = goal.criteria.find((criterion) => criterion.status === 'active')
@@ -176,7 +226,7 @@ function GoalMaxCriteriaStrip({ goal }: { goal: GoalView }) {
   const taskLabel = verificationPending ? statusFallback(goal) : currentCriterion ? currentCriterion.title : statusFallback(goal);
   const toggleLabel = expanded ? 'Collapse goal criteria' : 'Expand goal criteria';
   return (
-    <section className="goalmax-task-strip" data-status={goal.status} aria-label="GoalMax task strip">
+    <section ref={strip} className="goalmax-task-strip" data-status={goal.status} aria-label="GoalMax task strip">
       <button type="button" className="goalmax-task-strip-toggle" aria-expanded={expanded} aria-controls="goalmax-task-strip-criteria" aria-label={toggleLabel} onClick={() => setExpanded((value) => !value)}>
         <span className="goalmax-task-strip-mark" data-status={currentStatus}>{criterionStatusIcon(currentStatus)}</span>
         <span className="goalmax-task-strip-copy">
@@ -210,9 +260,11 @@ function GoalMaxCriteriaStrip({ goal }: { goal: GoalView }) {
  */
 export function GoalMaxTaskStrip() {
   const source = useRuntimeStore((state) => state.source);
+  const readFailed = useTaskStore((state) => state.readFailed);
   useRuntimeStore((state) => state.phase);
   const list = useTaskStore((state) => selectTaskView(state, source));
   const goal = useGoalMaxStore((state) => selectGoalView(state, source));
+  if (source === 'desktop' && readFailed) return <HostReadStatus label="tasks" status="error" retry={loadDesktopTasks} />;
   if (list && list.tasks.length > 0) return <TaskListStrip key={'projectPath' in list ? `${list.projectPath}\0${list.sessionId}` : source} tasks={list.tasks} />;
   if (goal) return <GoalMaxCriteriaStrip key={goal.id} goal={goal} />;
   return null;
@@ -233,7 +285,7 @@ function statusFallback(goal: GoalView): string {
 }
 
 /** Same canonical task UI, with source-specific receipts versus domain results. */
-export function TaskControlsPanel() {
+export function TaskControlsPanel({ restore = null, onSaved = () => undefined }: Partial<TaskControls>) {
   const source = useRuntimeStore((state) => state.source);
   useRuntimeStore((state) => state.phase);
   useRuntimeStore((state) => state.networkBusy);
@@ -242,77 +294,126 @@ export function TaskControlsPanel() {
   const list = useTaskStore((state) => selectTaskView(state, source));
   const web = getWebApiOptional();
   const titleKey = draftScopeKey(web);
-  const [title, setTitle, dropTitle] = useScopedDraft(taskTitles, titleKey, () => '');
+  const [title, setTitle, , resetTitle] = useScopedDraft(taskTitles, titleKey, () => '');
+  const titleField = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmClear, setConfirmClear] = useState<number | null>(null);
   const create = async () => {
-    if (!title.trim() || titleKey !== draftScopeKey(web)) return;
+    if (!web || !title.trim() || titleKey !== draftScopeKey(web)) return;
+    const sessionId = currentNetworkScope()?.sessionId;
     try {
-      if (web) {
-        if (await useRuntimeStore.getState().runNetworkMutation(web, 'task.control', (scope) => web.createTask(scope, { title: title.trim(), detail: '', required: false, status: 'todo' }))) {
-          if (titleKey === draftScopeKey(web)) setTitle(''); dropTitle();
-        }
-      } else { useTaskStore.getState().setList(await getFateApi().createTask({ title: title.trim() })); setTitle(''); }
-    } catch { setError('Task was not changed. Refresh its canonical list.'); }
+      const ok = await useRuntimeStore.getState().runNetworkMutation(web, 'task.control', async (scope) => {
+        const receipt = await web.createTask(scope, { title: title.trim(), detail: '', required: false, status: 'todo' });
+        // The next snapshot mounts a new input. Drop only the acknowledged
+        // draft before that refresh so Enter cannot create it a second time.
+        if (receipt.operation === 'task.create' && receipt.sessionId === sessionId && taskTitles.get(titleKey) === title) resetTitle();
+        return receipt;
+      });
+      const refreshed = currentNetworkScope();
+      if (ok && refreshed && titleKey === draftScopeKey(web)) onSaved({ scopeKey: refreshed.key, focus: 'new' });
+    } catch { setError('Couldn’t create the task.'); }
   };
   const clear = async () => {
     try {
       if (web && !await useRuntimeStore.getState().runNetworkMutation(web, 'task.control', (scope) => web.clearTasks(scope))) return;
       if (!web) { await getFateApi().clearTasks(); useTaskStore.getState().setList(null); }
-      setConfirmClear(false);
+      setConfirmClear(null);
     } catch { setError('Task list was not cleared.'); }
   };
   const disabled = Boolean(web && !canMutateNetwork(web, 'task.control'));
   const target = navigation && navigation.scopeKey === currentNetworkScope()?.key ? navigation.target : null;
   const focusTaskId = target?.kind === 'task' && list?.tasks.some((task) => task.id === target.taskId) ? target.taskId : null;
-  return <section aria-label="Canonical tasks"><h2>Tasks</h2>
-    {source === 'network' && network.status !== 'ready' ? <p role="status">Task read {network.status}. This is not a confirmed empty list.</p>
-      : list?.tasks.length ? <><p>Canonical task revision: {list.revision}</p><TaskListStrip tasks={list.tasks} controls {...(focusTaskId ? { focusTaskId } : {})} /></>
-        : <p>No canonical tasks returned. This is not verified success.</p>}
-    <form onSubmit={(event) => { event.preventDefault(); void create(); }}><label>Task title<input maxLength={240} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-      <button type="submit" disabled={disabled || !title.trim()}>Create task</button></form>
-    {confirmClear ? <p>Clear ordinary tasks? Managed GoalMax tasks remain host-controlled. <button type="button" disabled={disabled} onClick={() => void clear()}>Confirm clear tasks</button><button type="button" onClick={() => setConfirmClear(false)}>Keep tasks</button></p>
-      : <button type="button" disabled={disabled || !list} onClick={() => setConfirmClear(true)}>Clear tasks</button>}
+  const controller = web && web.control !== null && web.supports('task.control');
+  useLayoutEffect(() => {
+    if (restore !== 'new' || disabled || network.status !== 'ready') return;
+    if (document.activeElement === document.body || document.activeElement?.matches('.pane-drawer, .pane-drawer > .visually-hidden')) {
+      titleField.current?.focus();
+    }
+  }, [restore, disabled, network.status]);
+  const ordinary = list?.tasks.filter((task) => task.source !== 'goalmax').length ?? 0;
+  return <section className="host-tasks" aria-label="Canonical tasks">
+    <header>
+      <h2>Tasks</h2>
+      {list && <small title="Task revision">r{list.revision}</small>}
+      {controller && list && ordinary > 0 && <IconButton type="button" label="Clear tasks" terminalLabel="clear"
+        disabled={disabled} onClick={() => setConfirmClear(list.revision)}><Trash2 size={14} /></IconButton>}
+    </header>
+    {controller && network.status === 'ready' && <form onSubmit={(event) => { event.preventDefault(); if (!disabled) void create(); }}>
+      <input ref={titleField} aria-label="Task title" placeholder="New task" maxLength={240} disabled={disabled} value={title} onChange={(event) => setTitle(event.target.value)} />
+      <IconButton type="submit" label="Create task" terminalLabel="add" disabled={disabled || !title.trim()}><Plus size={16} /></IconButton>
+    </form>}
+    {source === 'network' && network.status !== 'ready'
+      ? <HostReadStatus label="tasks" status={network.status} retry={() => { if (web) void useTaskStore.getState().loadNetwork(web); }} />
+      : list?.tasks.length ? <TaskListStrip tasks={list.tasks} controls={{ restore, onSaved }} {...(focusTaskId ? { focusTaskId } : {})} />
+        : <p>No tasks</p>}
+    {controller && confirmClear !== null && list?.revision === confirmClear && <ConfirmDialog
+      title={`Clear ${ordinary} ${ordinary === 1 ? 'task' : 'tasks'}?`}
+      message="This deletes ordinary tasks. GoalMax tasks stay in the list."
+      confirmLabel="Clear tasks" confirmDisabled={disabled} onConfirm={() => void clear()} onCancel={() => setConfirmClear(null)} />}
     {error && <p role="alert">{error}</p>}
   </section>;
 }
-function TaskRowEditor({ task, tasks }: { task: Task; tasks: readonly Task[] }) {
+function TaskRowEditor({ task, tasks, onSaved, onClose }: {
+  task: Task; tasks: readonly Task[]; onSaved: TaskControls['onSaved']; onClose: () => void;
+}) {
   const web = getWebApiOptional();
   const compactMode = useUiStore((state) => state.compactMode);
   const editKey = `${draftScopeKey(web)}:task:${task.id}`;
-  const [draft, setDraft, dropEdit] = useScopedDraft(taskEdits, editKey, () => ({ title: task.title, detail: task.detail, updatedAt: task.updatedAt }));
-  const { title, detail } = draft;
-  const [error, setError] = useState<string | null>(null);
-  const disabled = Boolean(web && !canMutateNetwork(web, 'task.control'));
-  const update = async (input: TaskUpdateInput) => {
-    if (editKey !== `${draftScopeKey(web)}:task:${task.id}` || task.updatedAt !== draft.updatedAt) {
-      setError('Host task changed. Local text is kept; use the current task row before a new edit.'); return;
+  const [draft, setDraft, drop, reset] = useScopedDraft(taskEdits, editKey, () => ({
+    title: task.title, detail: task.detail, required: task.required, status: task.status, updatedAt: task.updatedAt,
+  }));
+  const { title, detail, status, required } = draft;
+  const disabled = !web || !canMutateNetwork(web, 'task.control');
+  const stale = task.updatedAt !== draft.updatedAt;
+  const changes = {
+    ...(task.title !== title.trim() ? { title: title.trim() } : {}),
+    ...(task.detail !== detail.trim() ? { detail: detail.trim() } : {}),
+    ...(task.status !== status ? { status } : {}),
+    ...(task.required !== required ? { required } : {}),
+  };
+  const dirty = Object.keys(changes).length > 0;
+  const orderedIds = [...tasks].sort((a, b) => a.order - b.order).map((row) => row.id);
+  const index = orderedIds.indexOf(task.id);
+  const current = () => !stale && editKey === `${draftScopeKey(web)}:task:${task.id}`;
+  const returnToRow = () => {
+    const scope = currentNetworkScope();
+    if (scope && current()) onSaved({ scopeKey: scope.key, focus: { id: task.id } });
+  };
+  const save = async () => {
+    if (!web || !current() || !title.trim() || !dirty) return;
+    if (await useRuntimeStore.getState().runNetworkMutation(web, 'task.control', (scope) => web.updateTask(scope, { id: task.id, ...changes }))) {
+      if (taskEdits.get(editKey) === draft) drop();
+      returnToRow();
     }
-    try {
-      if (web) { if (await useRuntimeStore.getState().runNetworkMutation(web, 'task.control', (scope) => web.updateTask(scope, input))) dropEdit(); }
-      else { useTaskStore.getState().setList(await getFateApi().updateTask(input)); dropEdit(); }
-    } catch { setError('Task update was not confirmed. Local text is kept.'); }
   };
   const move = async (direction: -1 | 1) => {
-    const orderedIds = [...tasks].sort((a, b) => a.order - b.order).map((row) => row.id);
-    const index = orderedIds.indexOf(task.id); const target = index + direction;
-    if (index < 0 || target < 0 || target >= orderedIds.length) return;
+    const target = index + direction;
+    if (!web || !current() || dirty || index < 0 || target < 0 || target >= orderedIds.length) return;
     [orderedIds[index], orderedIds[target]] = [orderedIds[target]!, orderedIds[index]!];
-    if (web) await useRuntimeStore.getState().runNetworkMutation(web, 'task.control', (scope) => web.reorderTasks(scope, { orderedIds }));
-    else useTaskStore.getState().setList(await getFateApi().reorderTasks({ orderedIds }));
+    if (await useRuntimeStore.getState().runNetworkMutation(web, 'task.control', (scope) => web.reorderTasks(scope, { orderedIds }))) returnToRow();
   };
-  return <fieldset disabled={disabled}><legend>Edit task {task.title}</legend>
-    <label>Title<input maxLength={240} value={title} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} /></label>
-    <label>Detail<textarea maxLength={2000} value={detail} onChange={(event) => setDraft((current) => ({ ...current, detail: event.target.value }))} /></label>
-    {task.updatedAt !== draft.updatedAt && <p role="status">Host row changed; this local draft is not applied.</p>}
-    <button type="button" onClick={() => { setDraft({ title: task.title, detail: task.detail, updatedAt: task.updatedAt }); setError(null); }}>Use current task row</button>
-    {error && <p role="alert">{error}</p>}
-    <button type="button" disabled={!title.trim()} onClick={() => void update({ id: task.id, title: title.trim(), detail })}>Save task</button>
-    <label>Status<SelectControl compact={compactMode} label="Status" value={task.status} options={taskStatusOptions} onValueChange={(status) => {
-      if (status === 'todo' || status === 'in-progress' || status === 'done' || status === 'blocked') void update({ id: task.id, status });
-    }} /></label>
-    <label>Required<input type="checkbox" checked={task.required} onChange={(event) => void update({ id: task.id, required: event.target.checked })} /></label>
-    <button type="button" onClick={() => void move(-1)}>Move task up</button><button type="button" onClick={() => void move(1)}>Move task down</button>
-    <p>Done is not verified. Verification remains host-owned.</p>
+  return <fieldset className="host-task-editor" disabled={disabled} onKeyDown={(event) => {
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing || !(event.target instanceof HTMLElement)
+      || !event.currentTarget.contains(event.target) || event.target.closest('[aria-expanded="true"]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onClose();
+  }}>
+    <legend className="visually-hidden">Edit task {task.title}</legend>
+    <label>Title<input autoFocus maxLength={240} value={title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
+    <label>Detail<textarea maxLength={2000} rows={2} value={detail} onChange={(event) => setDraft({ ...draft, detail: event.target.value })} /></label>
+    <div className="host-task-options">
+      <SelectControl compact={compactMode} label="Status" value={status} options={taskStatusOptions} disabled={disabled} onValueChange={(next) => {
+        if (next === 'todo' || next === 'in-progress' || next === 'done' || next === 'blocked') setDraft({ ...draft, status: next });
+      }} />
+      <label><input type="checkbox" checked={required} onChange={(event) => setDraft({ ...draft, required: event.target.checked })} /> Required</label>
+    </div>
+    {stale && <p role="status">Task changed on host. Your draft is unsaved.</p>}
+    <div className="host-task-actions">
+      <IconButton type="button" label="Move task up" terminalLabel="up" disabled={dirty || stale || index <= 0} onClick={() => void move(-1)}><ArrowUp size={15} /></IconButton>
+      <IconButton type="button" label="Move task down" terminalLabel="down" disabled={dirty || stale || index < 0 || index >= orderedIds.length - 1} onClick={() => void move(1)}><ArrowDown size={15} /></IconButton>
+      {(dirty || stale) && <IconButton type="button" label="Use current task row" terminalLabel="reset" onClick={reset}><RotateCcw size={14} /></IconButton>}
+      <IconButton type="button" label="Save task" terminalLabel="save" disabled={stale || !dirty || !title.trim()} onClick={() => void save()}><Check size={16} /></IconButton>
+    </div>
   </fieldset>;
 }

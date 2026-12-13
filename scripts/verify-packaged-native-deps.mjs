@@ -378,14 +378,30 @@ export function verifyPackagedNativeDeps({ appOutDir, platform, arch }) {
   requireFile(index, errors, 'NOTICE', { minimumBytes: 500 });
   const hasThirdPartyNotices = requireFile(index, errors, 'THIRD_PARTY_NOTICES.md', { minimumBytes: 1_000 });
   requireFile(index, errors, 'FONT_LICENSES.md');
+  // The desktop loads the compiled renderer. Shipping its source dependencies
+  // a second time adds hundreds of MB and thousands of files to each update.
+  requireFile(index, errors, 'dist/renderer/index.html');
+  requireFile(index, errors, 'dist/renderer/RENDERER_LICENSES.md', { minimumBytes: 1_000 });
+  const assets = index.under('dist/renderer/assets');
+  if (!assets.some((file) => file.endsWith('.js'))) errors.push('Missing bundled renderer JavaScript');
+  if (!assets.some((file) => file.endsWith('.woff2'))) errors.push('Missing bundled renderer fonts');
+  if (index.under('dist/web').length) errors.push('Standalone web client included in desktop build');
+  const sourceMap = index.under('node_modules').find((file) => /\.[mc]?[tj]s\.map$/u.test(file));
+  if (sourceMap) errors.push('Dependency source maps included in desktop build: ' + sourceMap);
+  for (const name of ['monaco-editor', 'mermaid', 'lucide-react', '@xterm/xterm', '@openuidev/devtools']) {
+    if (index.under('node_modules/' + name).length) errors.push('Duplicate renderer package: ' + name);
+  }
   const appPackage = readJson(index, errors, 'package.json');
   validatePackageMetadata(errors, appPackage, 'pi-fategui', 'package.json');
+  if (targetPlatform === 'linux' && appPackage?.desktopName !== 'io.github.master0ffate.fateui.desktop') {
+    errors.push('package.json (missing or incorrect Linux desktop entry for window grouping)');
+  }
   if (hasThirdPartyNotices) {
     try {
       const notices = index.read('THIRD_PARTY_NOTICES.md').toString('utf8');
       for (const requiredText of [
         'MIT License',
-        'Copyright (c) 2025 Mario Zechner',
+        'Copyright (c) 2026 Earendil Inc.',
         'Permission is hereby granted, free of charge',
         'THE SOFTWARE IS PROVIDED "AS IS"',
       ]) {

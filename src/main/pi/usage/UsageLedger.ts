@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { InlineExtension } from '@earendil-works/pi-coding-agent';
 import { USAGE_TOP_ROWS, usageRecordSchema, type UsageQueryResult, type UsageRecord, type UsageTotals } from '../../../shared/contracts/usage';
 import { projectPathHash } from '../provenance/attestationRecord';
+import { formatSpend } from '../../../shared/formatSpend';
 
 const MAX_RECORDS = 20_000;
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -160,12 +161,16 @@ export function createFateUsageExtension(deps: UsageExtensionDeps): InlineExtens
         };
         await deps.ledger.record(deps.projectRoot, record).catch(() => undefined);
         const budget = deps.dailyBudgetUsd?.();
-        if (!budget) return;
+        if (budget == null) return;
         const spent = await deps.ledger.todayCost(deps.projectRoot);
         const day = localDay(record.at);
         if (spent <= budget || warnedDay === day) return;
         warnedDay = day;
-        ctx.ui.notify(`Today's spend for this project is $${spent.toFixed(2)}, above the $${budget.toFixed(2)} daily budget.`, 'warning');
+        const total = formatSpend(spent);
+        const threshold = formatSpend(budget);
+        ctx.ui.notify(total === threshold
+          ? `Project spend passed today's ${threshold} alert.`
+          : `Today's project spend is ${total}, above the ${threshold} alert.`, 'warning');
       });
     },
   };

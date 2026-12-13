@@ -38,11 +38,12 @@ function assertBound(db: DatabaseSync, table: 'tasks' | 'submissions' | 'documen
   if (count.n > MAX_ROWS || count.bytes > MAX_RECORD_TOTAL_BYTES || count.largest > MAX_RECORD_BYTES) throw new Error('Native workflow record inspection exceeds its quota.');
 }
 
-function validateSqlite(db: DatabaseSync): void {
+function validateSqlite(db: DatabaseSync): number {
   const expected = new Set(['durable_schema', 'durable_metadata', 'record_ids', 'conversations', 'entries', 'tasks', 'submissions', 'documents', 'document_revisions']);
   const tables = rows<{ name: string }>(db, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
   if (tables.length !== expected.size || tables.some((row) => !expected.has(row.name))) throw new Error('Native workflow schema is unsupported.');
-  if (!isSupportedDurableSchemaVersion(one<{ version: number }>(db, 'SELECT version FROM durable_schema WHERE singleton=1').version)) throw new Error('Native workflow schema version is unsupported.');
+  const version = one<{ version: number }>(db, 'SELECT version FROM durable_schema WHERE singleton=1').version;
+  if (!isSupportedDurableSchemaVersion(version)) throw new Error('Native workflow schema version is unsupported.');
   const integrity = rows<{ quick_check: string }>(db, 'SELECT * FROM pragma_quick_check');
   if (integrity.length !== 1 || integrity[0]?.quick_check !== 'ok') throw new Error('Native workflow database integrity is uncertain.');
   const metadata = one<{ next_id: string; next_seq: number }>(db, 'SELECT next_id,next_seq FROM durable_metadata');
@@ -58,16 +59,20 @@ function validateSqlite(db: DatabaseSync): void {
       OR json_extract(record,'$.createdAt') IS NOT created_at OR json_extract(record,'$.retiredAt') IS NOT retired_at)`);
   if (invalid.n) throw new Error('Native workflow lifecycle metadata is corrupt.');
   for (const table of ['tasks', 'submissions', 'documents'] as const) assertBound(db, table);
+  return version;
 }
 
 /** Materialize only bounded native document revisions using Chord's public delta semantics. */
-function document(db: DatabaseSync, kind: string, inspect?: (value: unknown) => void): unknown {
-  const records = rows<DocumentRow>(db, 'SELECT id,kind,family,key_value,scope_kind,owner_id,created_at,retired_at,record FROM documents WHERE kind=? ORDER BY id LIMIT 3', JSON.stringify(kind));
+function document(db: DatabaseSync, version: number, kind: string, inspect?: (value: unknown) => void): unknown {
+  // Recovery is read-only. Schema 3 indexes plain strings. Earlier versions
+  // used JSON string literals and must be inspected without running a migration.
+  const indexed = (value: string) => version >= 3 ? value : JSON.stringify(value);
+  const records = rows<DocumentRow>(db, 'SELECT id,kind,family,key_value,scope_kind,owner_id,created_at,retired_at,record FROM documents WHERE kind=? ORDER BY id LIMIT 3', indexed(kind));
   // Retired/replaced incarnations cannot prove a previous UNKNOWN was cleared legitimately.
   if (records.length !== 1 || records[0]!.retired_at !== null) throw new Error(`Native workflow ${kind} is missing, retired, or ambiguous.`);
   const record = records[0]!;
   const parsed = z.object({ id: z.number().int().positive().safe(), kind: z.literal(kind), scope: z.object({ kind: z.literal('session') }).strict(), createdAt: z.number().int().positive().safe() }).strict().parse(JSON.parse(record.record));
-  if (record.id !== parsed.id || record.scope_kind !== 'session' || record.owner_id !== 0 || record.family !== 0 || record.key_value !== JSON.stringify('') || record.created_at !== parsed.createdAt) throw new Error('Native workflow document address is inconsistent.');
+  if (record.id !== parsed.id || record.scope_kind !== 'session' || record.owner_id !== 0 || record.family !== 0 || record.key_value !== indexed('') || record.created_at !== parsed.createdAt) throw new Error('Native workflow document address is inconsistent.');
   const quota = one<{ n: number; bytes: number; largest: number }>(db, 'SELECT count(*) AS n,coalesce(sum(length(CAST(content AS BLOB))),0) AS bytes,coalesce(max(length(CAST(content AS BLOB))),0) AS largest FROM document_revisions WHERE document_id=?', record.id);
   if (!quota.n || quota.n > MAX_REVISIONS || quota.bytes > 4 * 1024 * 1024 || quota.largest > MAX_DOCUMENT_BYTES) throw new Error('Native workflow document revision quota exceeded or content missing.');
   let value: unknown;
@@ -172,12 +177,12 @@ export async function inspectOwnedNativeWorkflowRecovery(options: InspectOwnedNa
       const sqlite = await import('node:sqlite');
       const uri = pathToFileURL(filename); uri.searchParams.set('mode', 'ro'); uri.searchParams.set('immutable', '1');
       db = new sqlite.DatabaseSync(uri.href, { readOnly: true });
-      validateSqlite(db);
-      identity = identitySchema.parse(document(db, 'fate.workflow.identity'));
+      const version = validateSqlite(db);
+      identity = identitySchema.parse(document(db, version, 'fate.workflow.identity'));
       if (!path.isAbsolute(identity.cwd) || path.normalize(identity.cwd) !== identity.cwd || Object.values(identity).some((value) => value.includes('\0'))
         || `workflow-${createHash('sha256').update(`${identity.cwd}\0${identity.parentSessionId}\0${identity.workflowId}`).digest('hex')}.sqlite` !== name) { identity = undefined; throw new Error('Native workflow identity does not match its storage address.'); }
       let historicalUnknown = false;
-      const fence = fenceSchema.parse(document(db, 'fate.execution.fence', (value) => { if (fenceSchema.parse(value).state === 'UNKNOWN') historicalUnknown = true; }));
+      const fence = fenceSchema.parse(document(db, version, 'fate.execution.fence', (value) => { if (fenceSchema.parse(value).state === 'UNKNOWN') historicalUnknown = true; }));
       // Review eligibility requires every bounded execution record to validate,
       // even when a retained UNKNOWN/active fence already blocks ordinary startup.
       const execution = executionReason(db);

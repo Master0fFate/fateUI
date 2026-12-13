@@ -23,7 +23,7 @@ export function homeSeedFromRuntime(runtime: {
 }): HomeNewChatSeed {
   const model = runtime.pendingModel ?? runtime.model;
   return {
-    path: runtime.project?.path ?? null,
+    path: runtime.project?.trusted ? runtime.project.path : null,
     model: model ? { provider: model.provider, id: model.id } : null,
     thinkingLevel: runtime.pendingThinkingLevel ?? runtime.thinkingLevel ?? null,
     level: runtime.permissionLevel ?? null,
@@ -55,7 +55,9 @@ export type HomePickerStep = { deviceId: string | null } | null;
 
 interface HomeDraft {
   view: 'home' | 'session';
+  selection: { start: number; end: number; direction: HTMLTextAreaElement['selectionDirection'] } | null;
   picker: HomePickerStep;
+  providerGeneration: number | null;
   navigation: number;
   text: string;
   local: (HomeFolder & { generation: number }) | null;
@@ -71,19 +73,22 @@ interface HomeDraft {
 }
 
 const createDesktopHomeStore = () => createStore<HomeDraft>((set) => ({
-  view: 'home', picker: null, navigation: 0, text: '', local: null, remote: null, localChoices: null, newChatSeed: null, attempt: null, reviews: [],
+  view: 'home', selection: null, picker: null, providerGeneration: null, navigation: 0, text: '', local: null, remote: null, localChoices: null, newChatSeed: null, attempt: null, reviews: [],
   startSeparateDraft: () => set((state) => {
     if (state.attempt?.status !== 'unconfirmed' || state.reviews.length >= MAX_HOME_REVIEWS) return state;
     const { target, requestId } = state.attempt;
     return { attempt: null, text: '', localChoices: null, reviews: [{ target, text: state.text, ...(requestId ? { requestId } : {}) }, ...state.reviews] };
   }),
-  openHome: () => set((state) => ({ view: 'home', picker: null, navigation: state.navigation + 1 })),
+  openHome: () => set((state) => ({ view: 'home', picker: null, providerGeneration: null, navigation: state.navigation + 1 })),
   openHomeForNewChat: (seed) => set((state) => {
     const navigation = state.navigation + 1;
-    return { view: 'home', picker: null, navigation, newChatSeed: { ...seed, sequence: navigation } };
+    // Returning to a draft must not silently retarget it to another project or session grant.
+    const keepDraft = Boolean(state.text.trim() || state.attempt || state.view === 'home');
+    return { view: 'home', picker: null, providerGeneration: null, navigation,
+      ...(keepDraft ? {} : { local: null, localChoices: null, newChatSeed: { ...seed, sequence: navigation } }) };
   }),
   openSession: (origin) => set((state) => origin === undefined || state.navigation === origin
-    ? { view: 'session', picker: null, navigation: state.navigation + 1 } : state),
+    ? { view: 'session', picker: null, providerGeneration: null, navigation: state.navigation + 1 } : state),
 }));
 
 const DesktopHomeContext = createContext<ReturnType<typeof createDesktopHomeStore> | null>(null);
@@ -99,6 +104,13 @@ export function toggleWorkspaceInspector(home: ReturnType<typeof useDesktopHomeS
   const ui = useUiStore.getState();
   if (home?.getState().view !== 'home') return ui.toggleInspector();
   ui.openInspectorTab(ui.inspectorTab);
+  home.getState().openSession();
+}
+
+export function toggleWorkspaceTerminal(home: ReturnType<typeof useDesktopHomeStore>) {
+  const ui = useUiStore.getState();
+  if (home?.getState().view !== 'home') return ui.toggleTerminal();
+  ui.setTerminalOpen(true);
   home.getState().openSession();
 }
 

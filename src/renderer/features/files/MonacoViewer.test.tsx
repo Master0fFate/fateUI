@@ -1,14 +1,15 @@
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiffMonacoViewer } from './MonacoViewer';
 
 const runtime = vi.hoisted(() => {
   type Model = { id: number; uri: string; value: string; disposed: boolean;
-    getValue: () => string; setValue: (value: string) => void; dispose: () => void };
+    getValue: () => string; getLineCount: () => number; setValue: (value: string) => void; dispose: () => void };
   type Pair = { original: Model; modified: Model };
   type Editor = { id: number; model: Pair | null; disposed: boolean;
     setModel: (model: Pair | null) => void; getModel: () => Pair | null;
+    getModifiedEditor: () => { updateOptions: ReturnType<typeof vi.fn> };
     updateOptions: ReturnType<typeof vi.fn>; dispose: () => void };
   const models: Model[] = [];
   const editors: Editor[] = [];
@@ -21,6 +22,7 @@ const runtime = vi.hoisted(() => {
         const model: Model = {
           id: models.length, uri, value, disposed: false,
           getValue: () => model.value,
+          getLineCount: () => model.value.split('\n').length,
           setValue: (next) => {
             if (model.disposed) throw new Error('Updating a disposed model');
             model.value = next;
@@ -38,6 +40,7 @@ const runtime = vi.hoisted(() => {
         return model;
       }),
       createDiffEditor: vi.fn(() => {
+        const modified = { updateOptions: vi.fn() };
         const editor: Editor = {
           id: editors.length, model: null, disposed: false,
           setModel: (model) => {
@@ -51,6 +54,7 @@ const runtime = vi.hoisted(() => {
             return editor.model;
           },
           updateOptions: vi.fn(),
+          getModifiedEditor: () => modified,
           dispose: () => {
             if (editor.model) throw new Error('Editor disposed before model reset');
             if (editor.disposed) throw new Error('Editor disposed twice');
@@ -63,6 +67,7 @@ const runtime = vi.hoisted(() => {
       }),
       setModelLanguage: vi.fn(),
       setTheme: vi.fn(),
+      defineTheme: vi.fn(),
     },
   };
 });
@@ -89,6 +94,28 @@ describe('DiffMonacoViewer lifecycle', () => {
   });
   afterEach(cleanup);
 
+  it('applies the active panel colors on a live palette change without replacing the diff', () => {
+    const root = document.documentElement;
+    const previous = root.style.cssText;
+    const tone = root.dataset.themeTone;
+    try {
+      render(<DiffMonacoViewer {...props} />);
+      root.dataset.themeTone = 'light';
+      root.style.setProperty('--theme-panel', '#fdfbf8');
+      root.style.setProperty('--theme-text', '#171b26');
+      act(() => { window.dispatchEvent(new CustomEvent('fate-theme-change')); });
+      expect(runtime.editor.defineTheme).toHaveBeenLastCalledWith('fate-vs', expect.objectContaining({
+        base: 'vs', colors: expect.objectContaining({ 'editor.background': '#fdfbf8', 'editor.foreground': '#171b26' }),
+      }));
+      expect(runtime.editor.setTheme).toHaveBeenLastCalledWith('fate-vs');
+      expect(runtime.editors).toHaveLength(1);
+    } finally {
+      root.style.cssText = previous;
+      if (tone === undefined) delete root.dataset.themeTone;
+      else root.dataset.themeTone = tone;
+    }
+  });
+
   it('refreshes same-path text and language without disposing live models', () => {
     const view = render(<DiffMonacoViewer {...props} />);
     view.rerender(<DiffMonacoViewer {...props} original="new before" modified="new after" language="javascript" />);
@@ -100,6 +127,16 @@ describe('DiffMonacoViewer lifecycle', () => {
     expect(runtime.editor.setModelLanguage).toHaveBeenCalledWith(runtime.models[1], 'javascript');
     view.unmount();
     expect(runtime.events).toEqual(['editor:0:attach', ...teardown(0, 0, 1)]);
+  });
+
+  it('keeps a digit of space between old and new line numbers across same-path refreshes', () => {
+    const view = render(<DiffMonacoViewer {...props} />);
+    const update = runtime.editors[0]!.getModifiedEditor().updateOptions;
+    for (const count of [9, 10, 100, 1]) {
+      view.rerender(<DiffMonacoViewer {...props} modified={Array(count).fill('content').join('\n')} />);
+      expect(update).toHaveBeenLastCalledWith({ lineNumbersMinChars: String(count).length + 1 });
+    }
+    expect(runtime.editors).toHaveLength(1);
   });
 
   it('resets and releases the old editor and models before switching paths', () => {

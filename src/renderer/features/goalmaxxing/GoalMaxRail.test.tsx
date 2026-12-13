@@ -26,6 +26,157 @@ beforeEach(() => {
 afterEach(() => Reflect.deleteProperty(window, 'piDesktop'));
 
 describe('GoalMax rail', () => {
+  it('only submits changes, so editing a limit cannot replace a preserved brief or restart unchanged work', async () => {
+    const user = userEvent.setup();
+    const updateGoalMax = vi.fn(async () => goal());
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { updateGoalMax } });
+    useGoalMaxStore.setState({ goal: { ...goal('paused'), id: 'preserved-brief', objective: 'Abbreviated objective',
+      budget: { tokenLimit: 1200, timeLimitMs: 25_000, source: 'user-explicit' } } });
+    render(<GoalMaxRail />);
+    await user.click(screen.getByRole('button', { name: 'Edit goal' }));
+    const save = screen.getByRole('button', { name: 'Save' });
+    const tokens = screen.getByLabelText('Token limit');
+    expect(save).toBeDisabled();
+    await user.clear(tokens);
+    await user.type(tokens, '1200');
+    expect(save).toBeDisabled();
+    await user.clear(tokens);
+    await user.click(save);
+    expect(updateGoalMax).toHaveBeenCalledWith({ expectedRevision: 1, tokenLimit: null });
+  });
+
+  it('keeps a conflicting draft until the user resets to the latest goal', async () => {
+    const user = userEvent.setup();
+    const updateGoalMax = vi.fn(async () => goal());
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { updateGoalMax } });
+    const initial = { ...goal(), id: 'edit-conflict' };
+    useGoalMaxStore.setState({ goal: initial });
+    render(<GoalMaxRail />);
+    await user.click(screen.getByRole('button', { name: 'Edit goal' }));
+    const objective = screen.getByRole('textbox', { name: 'Objective' });
+    await user.type(objective, ' by Friday');
+    act(() => useGoalMaxStore.getState().setGoal({ ...initial, objective: 'New brief', revision: 3 }));
+    expect(objective).toHaveValue(initial.objective + ' by Friday');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('Goal changed');
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(objective).toHaveValue('New brief');
+    expect(screen.queryByRole('status')).toBeNull();
+    await user.type(objective, ' by Monday');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(updateGoalMax).toHaveBeenCalledWith({ expectedRevision: 3, objective: 'New brief by Monday' });
+  });
+
+  it('makes a resume explicit when raising a reached limit and locks the submitted fields while saving', async () => {
+    const user = userEvent.setup();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const updateGoalMax = vi.fn(async () => { await pending; return goal(); });
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { updateGoalMax } });
+    useGoalMaxStore.setState({ goal: { ...goal('budget-limited'), id: 'raise-limit' } });
+    render(<GoalMaxRail />);
+    await user.click(screen.getByRole('button', { name: 'Edit goal' }));
+    await user.type(screen.getByLabelText('Token limit'), '2000');
+    await user.click(screen.getByRole('button', { name: 'Save & resume' }));
+    expect(updateGoalMax).toHaveBeenCalledWith({ expectedRevision: 1, tokenLimit: 2000 });
+    expect(screen.getByLabelText('Objective')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Close goal editor' })).toBeDisabled();
+    await act(async () => { finish(); await pending; });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('keeps negative token text, accepts fractional minutes and refuses an impossible duration', async () => {
+    const user = userEvent.setup();
+    const updateGoalMax = vi.fn(async () => goal());
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { updateGoalMax } });
+    useGoalMaxStore.setState({ goal: { ...goal(), id: 'budget-test' } });
+    render(<GoalMaxRail />);
+    await user.click(screen.getByRole('button', { name: 'Edit goal' }));
+    const tokens = screen.getByLabelText('Token limit');
+    const minutes = screen.getByLabelText('Time · minutes');
+    const save = screen.getByRole('button', { name: 'Save' });
+    await user.type(tokens, '-5');
+    await user.click(save);
+    expect(updateGoalMax).not.toHaveBeenCalled();
+    expect(tokens).toHaveValue('-5');
+    expect(tokens).toHaveFocus();
+    expect(tokens).toHaveAttribute('aria-invalid', 'true');
+    await user.clear(tokens);
+    await user.type(tokens, '2000');
+    await user.type(minutes, '525601');
+    await user.click(save);
+    expect(updateGoalMax).not.toHaveBeenCalled();
+    expect(minutes).toHaveFocus();
+    await user.clear(minutes);
+    await user.type(minutes, '1.5');
+    await user.click(save);
+    await waitFor(() => expect(updateGoalMax).toHaveBeenCalledWith(expect.objectContaining({ tokenLimit: 2000, timeLimitMs: 90_000 })));
+  });
+
+  it('does not rewrite an untouched sub-minute limit when editing the objective', async () => {
+    const user = userEvent.setup();
+    const updateGoalMax = vi.fn<PiDesktopApi['updateGoalMax']>(async () => goal());
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { updateGoalMax } });
+    useGoalMaxStore.setState({ goal: { ...goal(), id: 'seconds', budget: { tokenLimit: null, timeLimitMs: 25_000, source: 'user-explicit' } } });
+    render(<GoalMaxRail />);
+    await user.click(screen.getByRole('button', { name: 'Edit goal' }));
+    await user.type(screen.getByLabelText('Objective'), ' by Friday');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(updateGoalMax).toHaveBeenCalledOnce();
+    expect(updateGoalMax.mock.calls[0]?.[0]).not.toHaveProperty('timeLimitMs');
+  });
+
+  it('reveals a blank criterion when saving with the list closed', async () => {
+    const user = userEvent.setup();
+    const updateGoalMax = vi.fn(async () => goal());
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { updateGoalMax } });
+    useGoalMaxStore.setState({ goal: { ...goal(), id: 'criterion-test' } });
+    render(<GoalMaxRail />);
+    await user.click(screen.getByRole('button', { name: 'Edit goal' }));
+    const summary = screen.getByText('Criteria', { exact: false, selector: 'summary' });
+    await user.click(summary);
+    await user.click(screen.getByRole('button', { name: 'Add criterion' }));
+    const criterion = screen.getByRole('textbox', { name: 'Criterion 2' });
+    expect(criterion).toHaveFocus();
+    await user.click(summary);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(criterion).toBeVisible();
+    expect(criterion).toHaveFocus();
+    expect(screen.getByRole('alert')).toHaveTextContent('Criterion 2');
+    expect(updateGoalMax).not.toHaveBeenCalled();
+  });
+
+  it('does not clear another session when the prior clear finishes late', async () => {
+    const user = userEvent.setup();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const clearGoalMax = vi.fn(async () => { await pending; return { cleared: true, archivedGoalId: 'goal-1' }; });
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { clearGoalMax } });
+    render(<GoalMaxRail />);
+    await user.click(screen.getByRole('button', { name: 'Clear goal' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel & clear' }));
+    expect(clearGoalMax).toHaveBeenCalledOnce();
+    const next = { ...goal(), id: 'next', sessionId: 's2', objective: 'Different work' };
+    act(() => useGoalMaxStore.setState({ goal: next, sessionId: 's2', selectionGeneration: 2 }));
+    await act(async () => { finish(); await pending; });
+    expect(useGoalMaxStore.getState().goal).toEqual(next);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('does not carry clear confirmation or an editing draft to a different goal', async () => {
+    const user = userEvent.setup();
+    const clearGoalMax = vi.fn();
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { clearGoalMax } });
+    render(<GoalMaxRail />);
+    await user.click(screen.getByRole('button', { name: 'Clear goal' }));
+    act(() => useGoalMaxStore.setState({ goal: { ...goal(), id: 'second', objective: 'Another objective' } }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit goal' }));
+    await user.type(screen.getByLabelText('Objective'), ' only here');
+    act(() => useGoalMaxStore.setState({ goal: { ...goal(), id: 'third' } }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(clearGoalMax).not.toHaveBeenCalled();
+  });
   it('opens the Flight Deck and exposes compact edit and pause controls', async () => {
     const user = userEvent.setup();
     const paused = { ...goal(), revision: 2, status: 'paused' as const };
@@ -76,7 +227,7 @@ describe('GoalMax rail', () => {
     expect(objective).toHaveValue('Edited objective');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(updateGoalMax).toHaveBeenCalledWith(expect.objectContaining({ expectedRevision: 1, objective: 'Edited objective', agentStrategy: 'auto' })));
+    await waitFor(() => expect(updateGoalMax).toHaveBeenCalledWith({ expectedRevision: 2, objective: 'Edited objective' }));
   });
 
   it('requires confirmation before cancelling and clearing active work', async () => {

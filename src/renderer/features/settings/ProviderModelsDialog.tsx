@@ -56,7 +56,7 @@ export function ProviderModelsDialog({
               <div>
                 <Dialog.Title className="provider-dialog-title">{title} models</Dialog.Title>
                 <Dialog.Description id="provider-models-description">
-                  {enabledCount} of {models.length} show in the model picker. Save settings to apply.
+                  {enabledCount} of {models.length} enabled
                 </Dialog.Description>
               </div>
             </div>
@@ -81,7 +81,7 @@ export function ProviderModelsDialog({
                 <label key={key} className="provider-model-toggle settings-toggle" data-enabled={enabled || undefined}>
                   <div>
                     <strong>{model.name}</strong>
-                    <small>{model.name === model.id ? `${model.reasoning ? 'Reasoning' : 'Standard'} · ${Math.round(model.contextWindow / 1000)}k` : model.id}</small>
+                    <small>{model.name === model.id ? `${model.reasoning ? 'Reasoning' : 'Standard'}${model.contextWindow > 0 ? ` · ${Math.round(model.contextWindow / 1000)}k` : ''}` : model.id}</small>
                   </div>
                   <input
                     type="checkbox"

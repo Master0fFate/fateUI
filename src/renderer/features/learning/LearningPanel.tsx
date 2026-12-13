@@ -1,7 +1,7 @@
 import { getDesktopApi, getDesktopApiOptional } from '../../platform/api';
 import * as Dialog from '@radix-ui/react-dialog';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Brain, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Brain, TriangleAlert, X } from 'lucide-react';
 import { emptyActivation, lessonContentSchema, type LearningCapture, type LearningMutation, type LearningScope, type LearningState, type LessonContent, type PreviewEvidenceInput } from '../../../shared/contracts/learning';
 import { learningMarkdown } from '../../../shared/learningMarkdown';
 import { isCoreMemory, memoryKindLabel, newCoreMemory } from '../../../shared/learningMemory';
@@ -25,6 +25,10 @@ const projectKindOptions = [{ value: 'note', label: 'Note' }, { value: 'procedur
 const activationLabels = { relativePaths: 'Paths', symbols: 'Symbols', keywords: 'Keywords' } as const;
 const humanize = (field: string) => { const words = field.replace(/([A-Z])/gu, ' $1').toLowerCase(); return words.charAt(0).toUpperCase() + words.slice(1); };
 const activationSummary = (activation: LessonContent['activation']) => [...activation.relativePaths, ...activation.symbols, ...activation.keywords, ...(activation.branchRestriction ? [`branch ${activation.branchRestriction}`] : [])].join(', ');
+
+function LearningWarning({ children, role }: { children: ReactNode; role?: 'alert' }) {
+  return <p className="learning-warning" role={role}><TriangleAlert size={14} aria-hidden="true" /><span>{children}</span></p>;
+}
 
 export function LearningPanel() {
   const open = useLearningStore((state) => state.open);
@@ -166,7 +170,7 @@ export function LearningPanel() {
         <Dialog.Close className="settings-close" aria-label="Close Memory Learning"><ActionContent text="close"><X size={17} /></ActionContent></Dialog.Close>
       </header>
       <div className="learning-body">
-        {error && <p className="learning-warning" role="alert">{error}</p>}{notice && <p className="settings-card-status" role="status">{notice}</p>}
+        {error && <LearningWarning role="alert">{error}</LearningWarning>}{notice && <p className="settings-card-status" role="status">{notice}</p>}
         {busy && <div className="settings-card-status" role="status">Working… <button type="button" className="settings-inline-action" aria-label="Cancel capture or generation" onClick={() => { const binding = stateRef.current?.binding; if (binding && request.current) void getDesktopApi().cancelLearning({ binding, id: request.current }).catch(() => undefined); }}>Cancel</button></div>}
         {state && !enabled && <div className="settings-empty-card" role="status"><strong>Learning is off</strong><span>Stored memory stays editable.</span><button type="button" className="settings-inline-action" onClick={openSettings}>Open Settings</button></div>}
         {state?.diagnostic && <p className="settings-card-status" role="status">{state.diagnostic}</p>}
@@ -216,14 +220,14 @@ export function LearningPanel() {
             <div className="settings-group"><div className="settings-select-row"><div><strong>Type</strong>{isCoreMemory(editor.content) && <small>Reused when mode is Automatic. Briefings need review after 7 days.</small>}</div><SelectControl compact={compactMode} label="Lesson type" className="settings-thinking-select" value={editor.content.kind} options={isGlobal ? [{ value: 'user-profile', label: 'User coding profile' }, ...(editor.content.kind !== 'user-profile' ? [{ value: editor.content.kind, label: 'Legacy (convert)' }] : [])] : projectKindOptions} onValueChange={changeKind} /></div></div>
             <label className="settings-input-row"><span>Title</span><input value={editor.content.title} maxLength={160} onChange={(event) => updateContent({ ...editor.content, title: event.target.value })} /></label>
             {Object.entries(editor.content.body).map(([field, value]) => <label className="settings-input-row" key={field}><span>{humanize(field)}</span><textarea aria-label={field} value={Array.isArray(value) ? value.join('\n') : value} onChange={(event) => updateBody(field, Array.isArray(value) ? lineList(event.target.value) : event.target.value)} /></label>)}
-            {snapshot.drafts.find((item) => item.id === editor.id)?.uncertainty.map((text, index) => <p className="learning-warning" key={index}>{text}</p>)}
+            {snapshot.drafts.find((item) => item.id === editor.id)?.uncertainty.map((text, index) => <LearningWarning key={index}>{text}</LearningWarning>)}
             {!isCoreMemory(editor.content) && <>
               <div className="settings-title settings-title--spaced"><div><h3>Activation</h3></div></div>
               {(['relativePaths', 'symbols', 'keywords'] as const).map((field) => <label className="settings-input-row" key={field}><span>{activationLabels[field]}</span><textarea aria-label={field} placeholder="One per line" value={editor.content.activation[field].join('\n')} onChange={(event) => updateContent({ ...editor.content, activation: { ...editor.content.activation, [field]: lineList(event.target.value) } })} /></label>)}
               <label className="settings-input-row"><span>Branch</span><input value={editor.content.activation.branchRestriction ?? ''} onChange={(event) => updateContent({ ...editor.content, activation: { ...editor.content.activation, branchRestriction: event.target.value || null } })} /></label>
             </>}
-            {snapshot.revisions.filter((item) => item.lessonId !== editor.lessonId && JSON.stringify(item.content.body) === JSON.stringify(editor.content.body)).slice(0, 3).map((item) => <p className="learning-warning" key={item.id}>Duplicate of {item.content.title}.</p>)}
-            {snapshot.revisions.filter((item) => item.lessonId !== editor.lessonId && item.content.activation.keywords.filter((word) => editor.content.activation.keywords.includes(word)).length >= 2).slice(0, 3).map((item) => <p className="learning-warning" key={item.id}>Overlaps {item.content.title}. Mark conflicts before reuse.</p>)}
+            {snapshot.revisions.filter((item) => item.lessonId !== editor.lessonId && JSON.stringify(item.content.body) === JSON.stringify(editor.content.body)).slice(0, 3).map((item) => <LearningWarning key={item.id}>Duplicate of {item.content.title}.</LearningWarning>)}
+            {snapshot.revisions.filter((item) => item.lessonId !== editor.lessonId && item.content.activation.keywords.filter((word) => editor.content.activation.keywords.includes(word)).length >= 2).slice(0, 3).map((item) => <LearningWarning key={item.id}>Overlaps {item.content.title}. Mark conflicts before reuse.</LearningWarning>)}
             <div className="settings-title settings-title--spaced"><div><h3>Evidence</h3></div></div>
             {evidenceView(editor.evidenceIds)}{!editor.evidenceIds.length && <p className="settings-card-status">Manual content without runtime evidence is unverified.</p>}
             <details open={correction !== null}><summary>Add evidence</summary>
