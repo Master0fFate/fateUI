@@ -214,7 +214,10 @@ const updateInstaller = createProductionUpdateInstaller({
   quit: () => app.quit(),
   warn: (message) => logs.write('warn', 'updates', message),
 });
-const updates = new UpdateService(path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'PRODVER'), {
+const installedVersionPath = app.isPackaged
+  ? path.join(process.resourcesPath, 'PRODVER')
+  : path.join(app.getAppPath(), 'build', 'APPVER');
+const updates = new UpdateService(installedVersionPath, {
   openExternal: (url) => shell.openExternal(url),
   downloadDir: path.join(app.getPath('userData'), 'updates'),
   reportState: (state) => {

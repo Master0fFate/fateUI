@@ -29,6 +29,27 @@ describe('release metadata verification', () => {
     });
   });
 
+  it('ships the exact beta version while keeping the legacy stable feed usable', () => {
+    const beta = { version: '3.0.0-beta', releaseName: 'Persistence' };
+    expect(validateReleaseMetadata(beta, beta.version, '2.6.0')).toEqual({
+      version: beta.version, tag: 'v3.0.0-beta', isPrerelease: true,
+      displayVersion: 'V3.0.0-beta - Persistence', releaseName: 'Persistence',
+    });
+    expect(shouldMarkReleaseLatest(beta.version, 'v2.6.0')).toBe(false);
+    for (const invalid of ['2.6.0-beta', beta.version, '2.6.0\n', '3.0.0', '3.1.0', '']) {
+      expect(() => validateReleaseMetadata(beta, beta.version, invalid)).toThrow(/PRODVER/u);
+    }
+    expect(() => validateReleaseMetadata(beta, '2.6.0', '2.6.0')).toThrow(/APPVER/u);
+    expect(() => validateReleaseMetadata({ version: '3.0.0' }, '3.0.0', '2.6.0')).toThrow(/PRODVER/u);
+  });
+
+  it('uses the checked app version for the installed PRODVER resource', async () => {
+    const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+    expect(manifest.build.extraResources.filter((file) => file.to === 'PRODVER')).toEqual([
+      { from: 'build/APPVER', to: 'PRODVER' },
+    ]);
+  });
+
   it('treats release names as opaque human metadata without changing machine identifiers', () => {
     expect(validateReleaseMetadata({ version: '1.0.0', releaseName: '../Modulo: "Final" ✦' }, '1.0.0')).toMatchObject({
       version: '1.0.0', tag: 'v1.0.0', displayVersion: 'V1.0.0 - ../Modulo: "Final" ✦',

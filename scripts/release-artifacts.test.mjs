@@ -12,6 +12,7 @@ const root = path.resolve(import.meta.dirname, '..');
 const script = path.join(root, 'scripts', 'release-artifacts.mjs');
 const { version, releaseName, build } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const displayVersion = `V${version}${releaseName ? ` - ${releaseName}` : ''}`;
+const isPrerelease = version.split('+')[0].includes('-');
 const windowsInstaller = `Fate-UI-${version}-Windows-x64.exe`;
 const windowsAlias = `Fate-UI-${version}-Windows-x64-Setup.exe`;
 const expected = [
@@ -100,12 +101,12 @@ describe('release artifact verification', () => {
     expect((await readdir(directory)).sort()).toEqual(expected);
   });
 
-  it('reports a clean tag, exact titled release, and stable classification', async () => {
+  it('reports a clean tag, exact titled release, and correct release channel', async () => {
     const metadata = async (field) => (await execFileAsync(process.execPath, [script, 'metadata', '--field', field], { cwd: root })).stdout.trim();
     await expect(metadata('version')).resolves.toBe(version);
     await expect(metadata('tag')).resolves.toBe(`v${version}`);
     await expect(metadata('display-version')).resolves.toBe(displayVersion);
-    await expect(metadata('is-prerelease')).resolves.toBe('false');
+    await expect(metadata('is-prerelease')).resolves.toBe(String(isPrerelease));
     await expect(execFileAsync(process.execPath, [script, 'validate-tag', '--tag', `v${version}`], { cwd: root })).resolves.toMatchObject({
       stdout: expect.stringContaining(`title ${displayVersion}`),
     });
@@ -115,18 +116,14 @@ describe('release artifact verification', () => {
 
   it('prints a safe gh latest flag from the current package and published tag', async () => {
     const policy = async (...args) => (await execFileAsync(process.execPath, [script, 'latest-policy', ...args], { cwd: root })).stdout.trim();
-    await expect(policy()).resolves.toBe('--latest');
-    await expect(policy('--published-tag', 'v0.9.9')).resolves.toBe('--latest');
-    await expect(policy('--published-tag', 'v0.9.9-beta4')).resolves.toBe('--latest');
-    await expect(policy('--published-tag', 'v1.0.1-beta1')).resolves.toBe('--latest');
-    await expect(policy('--published-tag', 'v1.0.0')).resolves.toBe('--latest');
-    await expect(policy('--published-tag', 'v1.1.1')).resolves.toBe('--latest');
-    await expect(policy('--published-tag', 'v2.2.0-beta')).resolves.toBe('--latest');
-    await expect(policy('--published-tag', 'v2.2.2')).resolves.toBe('--latest');
-    await expect(policy('--published-tag', 'v2.2.3')).resolves.toBe('--latest');
-    await expect(policy('--published-tag', 'v2.2.4')).resolves.toBe('--latest');
-    await expect(policy('--published-tag', 'v2.2.5')).resolves.toBe('--latest');
-    await expect(policy('--published-tag', 'v2.2.6')).resolves.toBe('--latest');
+    const expectedFlag = isPrerelease ? '--latest=false' : '--latest';
+    await expect(policy()).resolves.toBe(expectedFlag);
+    for (const tag of [
+      'v0.9.9', 'v0.9.9-beta4', 'v1.0.1-beta1', 'v1.0.0', 'v1.1.1', 'v2.2.0-beta',
+      'v2.2.2', 'v2.2.3', 'v2.2.4', 'v2.2.5', 'v2.2.6',
+    ]) {
+      await expect(policy('--published-tag', tag)).resolves.toBe(expectedFlag);
+    }
     await expect(policy('--published-tag', `v${version}`)).resolves.toBe('--latest=false');
     const [major, minor] = version.split('.').map(Number);
     await expect(policy('--published-tag', `v${major}.${minor + 1}.0-beta1`)).resolves.toBe('--latest=false');

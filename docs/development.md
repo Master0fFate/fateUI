@@ -86,7 +86,8 @@ Desktop packages include the built renderer and the runtime dependencies used by
 The cross-platform GitHub Actions package matrix runs for pull requests, pushes to `main`, version tags, and non-promotion manual dispatches.
 
 - Native hosted runners build, install or mount, and smoke-test Windows x64, macOS Apple Silicon and Intel, and Linux x64 packages: Windows NSIS, macOS DMG and PKG, Linux AppImage and DEB.
-- The version in `package.json` and `PRODVER` must match. The release tag is `v<version>`, and `node scripts/release-artifacts.mjs metadata --field display-version` combines that version with the optional `package.json.releaseName` for the display title.
+- Set `build/APPVER` to the exact `package.json` version without a trailing newline. Electron packages it as `resources/PRODVER`. The release tag is `v<version>`. Run `node scripts/release-artifacts.mjs metadata --field display-version` to check the title.
+- Stable clients read the root `PRODVER` on `main`. For stable releases set it to the same version as `build/APPVER`. For a prerelease leave it at the last published stable version and check it against GitHub's latest stable tag. Beta clients use the public releases list. Run `pnpm verify:version` before committing either channel.
 
 The current source version is `2.6.0` (Y26 Finale).
 

@@ -18,7 +18,7 @@ Stable clients compare their installed version with `main/PRODVER`, then require
 
 For checksum verification, download `SHA256SUMS` from the same tag and compare the line for the **exact filename** with `Get-FileHash -Algorithm SHA256 -LiteralPath 'DOWNLOADED_FILENAME'` (Windows), `shasum -a 256 'DOWNLOADED_FILENAME'` (macOS), or `sha256sum 'DOWNLOADED_FILENAME'` (Linux). Stop on a missing or mismatched entry.
 
-To verify a signed release set, check out the reviewed commit used by the signing job, **not** the unmodified v2.6.0 tag, which has no `verify-manifest` command. The tooling reads `package.json`, `PRODVER` and `build/update-signing-key.sha256` from its own checkout; `--source` selects the downloaded assets, not the version or pin. Confirm the checkout identifies the intended version and the fingerprint is independently authenticated. Supply the matching public PEM in `FATE_UPDATE_PUBLIC_KEY`. Place the eight installers, `SHA256SUMS` and both manifest files in `artifacts` and run:
+To verify a signed release set, check out the reviewed commit used by the signing job. The unmodified v2.6.0 tag has no `verify-manifest` command. The tooling reads `package.json`, `build/APPVER`, `PRODVER` and `build/update-signing-key.sha256` from its own checkout. The installed version comes from `build/APPVER`. Root `PRODVER` tracks the stable channel. The `--source` option selects the downloaded assets. Confirm the checkout identifies the intended version and the fingerprint is independently authenticated. Supply the matching public PEM in `FATE_UPDATE_PUBLIC_KEY`. Place the eight installers, `SHA256SUMS` and both manifest files in `artifacts` and run:
 
 ```sh
 node scripts/release-artifacts.mjs verify-manifest --source artifacts

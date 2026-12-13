@@ -9,4 +9,4 @@ tag_head=$(git rev-parse --verify "refs/tags/$tag^{commit}")
 git merge-base --is-ancestor "$tag_head" HEAD
 notes=".github/release-notes/$tag.md"
 test -s "$notes"
-git diff --exit-code "$tag_head" HEAD -- package.json PRODVER "$notes"
+git diff --exit-code "$tag_head" HEAD -- package.json build/APPVER PRODVER "$notes"

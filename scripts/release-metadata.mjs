@@ -47,23 +47,34 @@ function compareSemanticVersions(left, right) {
 
 export function shouldMarkReleaseLatest(candidateVersion, publishedTag) {
   const candidate = parseSemanticVersion(candidateVersion, 'Candidate version');
-  if (candidate.prerelease !== null) return false;
-  if (publishedTag === undefined || publishedTag === null) return true;
+  if (publishedTag === undefined || publishedTag === null) return candidate.prerelease === null;
   if (typeof publishedTag !== 'string' || !publishedTag.startsWith('v') || publishedTag !== publishedTag.trim()) {
     throw new Error(`Published release tag is invalid: ${String(publishedTag)}`);
   }
   const published = parseSemanticVersion(publishedTag.slice(1), 'Published release tag');
-  return compareSemanticVersions(candidate, published) > 0;
+  return candidate.prerelease === null && compareSemanticVersions(candidate, published) > 0;
 }
 
-export function validateReleaseMetadata(manifest, productionVersion) {
+export function validateReleaseMetadata(manifest, appVersion, productionVersion = appVersion) {
   const versionMatch = manifest && typeof manifest === 'object' && typeof manifest.version === 'string'
     ? strictSemVerPattern.exec(manifest.version)
     : null;
   if (!versionMatch) {
     throw new Error(`package.json version is not strict SemVer: ${String(manifest?.version)}`);
   }
-  if (productionVersion !== manifest.version) {
+  if (appVersion !== manifest.version) {
+    throw new Error(`build/APPVER (${JSON.stringify(appVersion)}) must exactly match package.json (${manifest.version}).`);
+  }
+  // Released stable clients read main/PRODVER and reject prerelease strings.
+  // The installed PRODVER always comes from build/APPVER, including for betas.
+  const isPrerelease = versionMatch[4] !== undefined;
+  if (isPrerelease) {
+    const stable = parseSemanticVersion(productionVersion, 'PRODVER');
+    const candidate = parseSemanticVersion(appVersion, 'build/APPVER');
+    if (stable.prerelease !== null || compareSemanticVersions(stable, candidate) >= 0) {
+      throw new Error('PRODVER must remain on the previous stable release during a prerelease.');
+    }
+  } else if (productionVersion !== manifest.version) {
     throw new Error(`PRODVER (${JSON.stringify(productionVersion)}) must exactly match package.json (${manifest.version}).`);
   }
   const releaseName = manifest.releaseName;
@@ -81,12 +92,13 @@ export function validateReleaseMetadata(manifest, productionVersion) {
     releaseName,
     displayVersion: formatReleaseDisplayVersion(manifest.version, releaseName),
     tag: `v${manifest.version}`,
-    isPrerelease: versionMatch[4] !== undefined,
+    isPrerelease,
   });
 }
 
 export async function readReleaseMetadata(root) {
   const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+  const appVersion = await readFile(path.join(root, 'build', 'APPVER'), 'utf8');
   const productionVersion = await readFile(path.join(root, 'PRODVER'), 'utf8');
-  return validateReleaseMetadata(manifest, productionVersion);
+  return validateReleaseMetadata(manifest, appVersion, productionVersion);
 }

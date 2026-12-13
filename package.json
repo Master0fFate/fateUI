@@ -149,7 +149,7 @@
     "afterPack": "./scripts/verify-packaged-native-deps.mjs",
     "extraResources": [
       {
-        "from": "PRODVER",
+        "from": "build/APPVER",
         "to": "PRODVER"
       },
       {
