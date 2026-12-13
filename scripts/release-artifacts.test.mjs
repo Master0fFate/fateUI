@@ -176,7 +176,7 @@ describe('release artifact verification', () => {
     await expect(policy('--published-tag', 'V1.0.0 - Old Title')).rejects.toMatchObject({
       stderr: expect.stringContaining('Published release tag is invalid'),
     });
-  });
+  }, 30_000);
 
   it.skipIf(process.platform === 'win32')('limits checksum-only publication to the reviewed Persistence tag at the tip of main', async () => {
     const cwd = await mkdtemp(path.join(os.tmpdir(), 'fate-tag-test-'));

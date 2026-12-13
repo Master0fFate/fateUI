@@ -142,7 +142,7 @@ describe('conversation output auto-scroll', () => {
     vi.unstubAllGlobals();
   });
 
-  it('uses the virtual final item for End and scrolls Home directly to zero', () => {
+  it('supersedes a pending End jump and scrolls Home directly to zero', () => {
     render(<ConversationTimeline />);
     const scrollbar = screen.getByRole('scrollbar', { name: 'Conversation scroll position' });
     fireEvent.keyDown(scrollbar, { key: 'End' });
@@ -151,7 +151,8 @@ describe('conversation output auto-scroll', () => {
     scroller.scrollTop = 600;
     fireEvent.keyDown(scrollbar, { key: 'Home' });
     expect(scroller.scrollTop).toBe(0);
-    expect(virtuosoMock.scrollToIndex).toHaveBeenCalledOnce();
+    expect(virtuosoMock.scrollToIndex).toHaveBeenCalledTimes(2);
+    expect(virtuosoMock.scrollToIndex).toHaveBeenLastCalledWith({ index: 0, align: 'start', behavior: 'auto' });
   });
 
   it('positions an unseen session at the final historical item exactly once', () => {

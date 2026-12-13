@@ -779,6 +779,13 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
       pinnedToBottomRef.current = true;
       virtuosoRef.current.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });
     } else {
+      // Virtuoso retries an index jump if streaming rows resize. Supersede
+      // any in-flight End before setting the exact top, or the next
+      // measurement can drag a reader back to the newest answer.
+      if (event.key === 'Home') {
+        pinnedToBottomRef.current = false;
+        virtuosoRef.current?.scrollToIndex({ index: 0, align: 'start', behavior: 'auto' });
+      }
       scroller.scrollTop = nextScrollTop;
       pinnedToBottomRef.current = scrollerIsAtBottom(scroller);
     }
@@ -793,8 +800,10 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     if (!id) return;
     pinnedToBottomRef.current = false;
     cancelScheduledFollow();
-    if (index === 0 && scrollerRef.current) scrollerRef.current.scrollTop = 0;
-    else virtuosoRef.current?.scrollToIndex({ index, align: 'center', behavior: 'auto' });
+    if (index === 0 && scrollerRef.current) {
+      virtuosoRef.current?.scrollToIndex({ index: 0, align: 'start', behavior: 'auto' });
+      scrollerRef.current.scrollTop = 0;
+    } else virtuosoRef.current?.scrollToIndex({ index, align: 'center', behavior: 'auto' });
   }, [cancelScheduledFollow]);
   const highlight = useCallback((row: HTMLDivElement | null) => {
     if (!globalThis.CSS?.highlights) return;
