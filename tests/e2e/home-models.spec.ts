@@ -76,8 +76,8 @@ async function configure(home: Home) {
 
 // The SDK and project activation are real. Replace only the provider's response
 // with an in-memory stream. No network destination is reachable from this fixture.
-async function installReply(home: Home, responses = [reply]) {
-  return home.app.evaluateHandle((_, responses) => {
+async function installReply(home: Home, responses = [reply], missingReads = 0) {
+  return home.app.evaluateHandle((_, { responses, missingReads }) => {
     const calls: string[] = [];
     globalThis.fetch = async (input, request) => {
       const url = typeof input === 'string' ? input : 'url' in input ? input.url : String(input);
@@ -85,16 +85,21 @@ async function installReply(home: Home, responses = [reply]) {
       const data = JSON.parse(String(request?.body)) as { model: string };
       const answer = responses[calls.length % responses.length]!;
       calls.push(data.model);
-      const chunk = (delta: Record<string, string>, reason: string | null = null) =>
+      const chunk = (delta: Record<string, unknown>, reason: string | null = null) =>
         'data: ' + JSON.stringify({
           id: 'chatcmpl-demo', object: 'chat.completion.chunk', created: 1, model: data.model,
           choices: [{ index: 0, delta, finish_reason: reason }],
         }) + '\n\n';
-      return new Response(chunk({ role: 'assistant', content: answer }) + chunk({}, 'stop') + 'data: [DONE]\n\n',
-        { headers: { 'content-type': 'text/event-stream' } });
+      const stream = calls.length <= missingReads
+        ? chunk({ role: 'assistant', tool_calls: [{
+          index: 0, id: 'call_' + calls.length, type: 'function',
+          function: { name: 'read', arguments: JSON.stringify({ path: 'missing.txt' }) },
+        }] }) + chunk({}, 'tool_calls')
+        : chunk({ role: 'assistant', content: answer }) + chunk({}, 'stop');
+      return new Response(stream + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
     };
     return calls;
-  }, responses);
+  }, { responses, missingReads });
 }
 
 async function holdReply(home: Home) {
@@ -744,6 +749,38 @@ test('Persistence team defaults reach a fresh project without changing the saved
   } finally { await release(); }
   await expect(page.locator('.goalmax-rail')).toContainText('Paused');
 });
+
+for (const persistent of [true, false]) {
+  const scenario = persistent ? 'Persistence stops three identical tool failures' : 'ordinary chats can recover from tool failures';
+  test(scenario + ' on the first Home turn', async ({ home }) => {
+    const { page } = home;
+    await configure(home);
+    // The provider asks Pi to read a nonexistent file up to five times,
+    // with a new call ID each time, then finishes even if the guard fails.
+    const calls = await installReply(home, ['No such file.'], 5);
+    if (persistent) {
+      await button(home, 'Model: Orchard Spring').click();
+      await page.getByRole('slider', { name: 'Reasoning level' }).press('End');
+      await page.keyboard.press('Escape');
+    }
+    await button(home, 'Choose folder').click();
+    await editor(home).fill('Check missing.txt. Do not retry endlessly.');
+    await button(home, 'Send message').click();
+    if (persistent) {
+      await expect(page.locator('.goalmax-rail')).toContainText('Needs input', { timeout: 25_000 });
+      expect(await page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject({
+        status: 'blocked', blockedReason: expect.stringContaining('failed three times'),
+        progress: { repeatedFailureCount: 3 },
+      });
+    } else {
+      await expect(page.locator('.chat-message--assistant').last()).toContainText('No such file.', { timeout: 25_000 });
+      await expect(page.locator('.goalmax-rail')).toHaveCount(0);
+    }
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).activeSessionRunning)).toBe(false);
+    expect(await calls.jsonValue()).toHaveLength(persistent ? 3 : 6);
+    await expect(page.locator('.chat-message--user')).toHaveCount(1);
+  });
+}
 
 test('Persistence starts from Home, stops stalled work and accepts a fresh max-effort brief in chat', async ({ home }, info) => {
   const { page } = home;

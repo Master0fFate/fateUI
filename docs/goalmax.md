@@ -39,7 +39,7 @@ No gate guarantees arbitrary model output is correct. Review important changes b
 
 **Run → Activity** shows accumulated active time in the local session. Overlapping root and delegated work counts once. The clock stops when nothing is running. It never writes a tick to disk. After a reload, Fate estimates past activity from the timestamps on the current Pi branch. Older or incomplete transcripts can undercount delegated time. Time limits use wall time separately.
 
-If a provider fails, review the error before resuming. Fate also stops automatic turns after two empty turns, four without new evidence or changes, or a repeated tool failure without progress. Valid delegated work and pending user messages take priority. A model can still spend time and tokens inside an individual turn. Use **Stop** to interrupt it.
+If a provider fails, review the error before resuming. Fate also stops automatic turns after two empty turns, four without new evidence or changes, or a repeated tool failure without progress. A model can call tools many times in one turn. On the third consecutive batch of identical failed calls, Persistence ends that turn and shows **Needs input**. Changing the tool inputs or error, a partial success, pending delegation or new user input breaks the streak. A long-running tool can still consume time and tokens. Use **Stop** to interrupt it.
 
 ## Queues and recovery
 

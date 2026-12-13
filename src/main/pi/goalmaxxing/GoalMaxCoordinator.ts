@@ -32,7 +32,7 @@ import { goalMaxCapsule, goalMaxVerificationPrompt } from './GoalMaxPrompt';
 import { InMemoryGoalMaxRepository, type GoalMaxPersistence, type GoalMaxPublicationGuard } from './GoalMaxRepository';
 import { GoalMaxScheduler } from './GoalMaxScheduler';
 import type { TaskService } from '../tasks/TaskService';
-import { continuationBlocker, goalMaxResearchProgress, goalMaxScopeOverlap, restartProgress } from './GoalMaxStallDetector';
+import { continuationBlocker, failedBatchFingerprint, goalMaxResearchProgress, goalMaxScopeOverlap, restartProgress, type ToolBatch } from './GoalMaxStallDetector';
 import {
   appendGoalMaxTimeline,
   createGoalMaxCriterion,
@@ -131,6 +131,8 @@ type TurnMarker = {
   novelInvestigation: boolean;
   latestAssistantText: string;
   usedTool?: boolean;
+  failedBatch?: { hash: string; count: number };
+  repeatedToolFailure?: boolean;
   interruption?: 'aborted' | 'provider' | 'usage' | undefined;
 };
 interface GoalMaxCommitGuard extends GoalMaxPublicationGuard {
@@ -1194,15 +1196,42 @@ export class GoalMaxCoordinator {
     start[stage] = await this.progressEngine.capture(goal.projectPath);
   }
 
+  /** Called after Pi and extensions have observed a tool batch, before the
+   * SDK decides to spend another request. End normally so the existing root
+   * settlement path commits the blocker and all outstanding evidence. */
+  endRepeatingToolLoop(sessionId: string, turn: ToolBatch): boolean {
+    const marker = this.turnMarkers.get(sessionId);
+    const goal = this.stateForSession(sessionId);
+    if (!marker || !goal?.persistence || (goal.status !== 'active' && goal.status !== 'verifying')) return false;
+    const hash = failedBatchFingerprint(turn);
+    if (!hash) { delete marker.failedBatch; return false; }
+    const previous = marker.failedBatch;
+    const count = previous?.hash === hash ? previous.count + 1 : 1;
+    marker.failedBatch = { hash, count };
+    if (count < 3) return false;
+    const runtime = this.host.runtime(sessionId);
+    if (runtime?.queuedUserMessages || runtimeHasDelegatedWork(runtime)) {
+      delete marker.failedBatch;
+      return false;
+    }
+    marker.repeatedToolFailure = true;
+    return true;
+  }
+
   observeSessionEvent(sessionId: string, event: AgentSessionEvent): void {
     const goal = this.stateForSession(sessionId);
     if (!goal || isGoalMaxTerminal(goal.status)) return;
     if (event.type === 'agent_start') {
       this.turnMarkers.set(sessionId, { toolCount: 0, meaningful: false, novelInvestigation: false, latestAssistantText: '' });
+      // Slider launches have already committed the running lease. Rewriting
+      // it here races Home's final storage check before the provider call.
+      if (goal.persistence && goal.executionState === 'running-root' && !goal.continuation.pending) return;
       void this.mutate(sessionId, (current, now) => ({ ...current, revision: current.revision + 1, executionState: 'running-root', continuation: { ...current.continuation, pending: false }, updatedAt: now }), false).catch(() => undefined);
       return;
     }
     if (event.type === 'message_start' && event.message.role === 'user') {
+      const marker = this.turnMarkers.get(sessionId);
+      if (marker) delete marker.failedBatch;
       // Delivery may follow admission much later. Fence in-flight verification
       // synchronously, without persisting the same user update a second time.
       this.invalidateUserInput(sessionId);
@@ -1473,8 +1502,9 @@ export class GoalMaxCoordinator {
         updatedAt: now,
       };
       next = appendGoalMaxTimeline(next, 'continuation.settled', meaningful ? 'Root turn settled with observable progress.' : 'Root turn settled without observable progress.', now);
-      if (marker.interruption && (next.status === 'active' || next.status === 'verifying')) {
-        const reason = marker.interruption === 'aborted' ? 'Turn interrupted. Review the last action before resuming.'
+      if ((marker.interruption || marker.repeatedToolFailure) && (next.status === 'active' || next.status === 'verifying')) {
+        const reason = marker.repeatedToolFailure ? 'The same tool calls failed three times. Review the error or change the approach before resuming.'
+          : marker.interruption === 'aborted' ? 'Turn interrupted. Review the last action before resuming.'
           : marker.interruption === 'usage' ? 'Provider usage limit reached. Resume when capacity is available.'
           : 'Provider request failed. Check the connection or switch models before resuming.';
         const status = marker.interruption === 'usage' && next.status === 'active' ? 'usage-limited' : 'blocked';

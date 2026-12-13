@@ -486,6 +486,7 @@ export interface RunningSessionRef {
 
 interface HomePromptAttempt {
   permissionLevel: PermissionLevel;
+  pendingStart?: Extract<AgentSessionEvent, { type: 'agent_start' }>;
   started: boolean;
   forwarded: boolean;
   authorized: boolean;
@@ -5971,6 +5972,15 @@ export class PiRuntimeService {
               home.promote();
               home.forwarded = true;
               home.markForwarded();
+              const start = home.pendingStart;
+              delete home.pendingStart;
+              if (start) {
+                this.handleSessionEvent(slot, session, slot.sessionGeneration, start);
+                // run.started now has its own recovery checkpoint. Let the
+                // journal settle before revalidating the staged Home request.
+                await this.beforePersistentTurn?.();
+                check(model);
+              }
               // The staged slot cannot publish message events before approval. Its
               // user turn already exists, so hydrate it before streaming the reply.
               this.emitState(true);
@@ -6029,6 +6039,15 @@ export class PiRuntimeService {
       } catch (error) { home.failure = error; throw error; }
     };
     agent.prepareRequest = prepareRequest;
+    const originalFinishTurn = agent.finishTurn;
+    const finishTurn: NonNullable<typeof agent.finishTurn> = async (turn, signal) => {
+      const decision = await originalFinishTurn?.(turn, signal);
+      if (ownsSession() && !signal?.aborted && this.goalMax.endRepeatingToolLoop(session.sessionId, turn)) {
+        return { action: 'end' as const };
+      }
+      return decision ?? undefined;
+    };
+    agent.finishTurn = finishTurn;
     const originalBeforeToolCall = agent.beforeToolCall;
     const guardedBeforeToolCall: NonNullable<typeof agent.beforeToolCall> = async (...args) => {
       if (!ownsSession()) throw this.replacementSuperseded();
@@ -6121,6 +6140,10 @@ export class PiRuntimeService {
       if (agent.prepareRequest === prepareRequest) {
         if (originalPrepareRequest === undefined) delete agent.prepareRequest;
         else agent.prepareRequest = originalPrepareRequest;
+      }
+      if (agent.finishTurn === finishTurn) {
+        if (originalFinishTurn === undefined) delete agent.finishTurn;
+        else agent.finishTurn = originalFinishTurn;
       }
       if (agent.beforeToolCall === guardedBeforeToolCall) {
         if (originalBeforeToolCall === undefined) delete agent.beforeToolCall;
@@ -6265,7 +6288,13 @@ export class PiRuntimeService {
 
   private handleSessionEvent(slot: RuntimeSlot, session: AgentSession, generation: number, event: AgentSessionEvent): void {
     if (this.initialization !== slot.projectGeneration || slot.disposed || generation !== slot.sessionGeneration || slot.runtime.session !== session) return;
-    if (this.homePrompts.get(slot)?.forwarded === false) return;
+    const home = this.homePrompts.get(slot);
+    if (home?.forwarded === false) {
+      // Pi starts before Home commits access. Hold only the start marker so the
+      // first request gets normal timing and loop detection after promotion.
+      if (event.type === 'agent_start' && home.started) home.pendingStart = event;
+      return;
+    }
     const watch = this.chatWatchTurns.get(slot);
     if (watch) {
       if (!watch.current() || event.type === 'agent_end' || event.type === 'agent_settled') {

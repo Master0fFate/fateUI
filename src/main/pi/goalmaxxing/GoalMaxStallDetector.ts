@@ -1,6 +1,37 @@
+import { createHash } from 'node:crypto';
+import type { AssistantMessage, ToolResultMessage } from '@earendil-works/pi-ai';
 import type { GoalMaxState } from '../../../shared/contracts/goalmaxxing';
 
 type Progress = GoalMaxState['progress'];
+
+export interface ToolBatch {
+  message: Pick<AssistantMessage, 'content' | 'provider' | 'model'>;
+  toolResults: readonly Pick<ToolResultMessage, 'toolCallId' | 'toolName' | 'isError' | 'content'>[];
+}
+
+/** Pi may run many provider requests inside a single root prompt. Compare
+ * only complete, all-error batches. A partial success or different request
+ * can be progress. Neither tool inputs nor diagnostics leave this function. */
+export function failedBatchFingerprint({ message, toolResults }: ToolBatch): string | undefined {
+  if (!toolResults.length || toolResults.some((result) => !result.isError)) return;
+  const calls = message.content.filter((part) => part.type === 'toolCall');
+  if (calls.length !== toolResults.length) return;
+  const byId = new Map(toolResults.map((item) => [item.toolCallId, item]));
+  if (byId.size !== calls.length) return;
+  const hash = createHash('sha256').update(JSON.stringify([message.provider, message.model]));
+  for (const call of calls) {
+    const result = byId.get(call.id);
+    if (!result || call.name !== result.toolName) return;
+    byId.delete(call.id);
+    try { hash.update(JSON.stringify([call.namespace, call.name, call.arguments, call.argumentsError])); }
+    catch { return; }
+    for (const part of result.content) {
+      if (part.type !== 'text' || typeof part.text !== 'string') return;
+      hash.update(String(part.text.length)).update(':').update(part.text);
+    }
+  }
+  return hash.digest('hex');
+}
 
 export function restartProgress(progress: Progress): Progress {
   return {

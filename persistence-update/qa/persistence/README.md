@@ -23,6 +23,7 @@ The production Electron build used the real Pi SDK, an isolated profile, native 
 | --- | --- |
 | First project, keyboard only | End selected Persistence. Two steps back selected Max and X High. Selecting a model without reasoning preserved the objective and sent native effort off. |
 | Stalled provider | The fixture deliberately returned the same answer four times. Exactly four requests, one user message and a visible Needs input state. The Activity capture shows this history and the subsequent request. |
+| A missing file on the first Home turn | In a capped replay, the old build made 14 provider requests, including all 12 failed reads. The same fixture now stops after three, with the errors visible and the goal awaiting input. The regression test caps reads at five. An ordinary chat reached its sixth request and finished normally. |
 | Fresh request in the same chat | Cancelling, changing to Orchard Spring and choosing Persistence created another goal at Max. Pause prevented another request while the in-flight response settled. |
 | Real Pi SDK, fixture provider | A user-created shop-hours skill under Hyp3rc0d3 continued after the first answer, read the project file under Read only and completed against evidence. Reopening made no further provider calls. No paid provider was used for this check. |
 | Existing paused work | The goal, task list and draft returned without automatic execution. |

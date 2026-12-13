@@ -8,6 +8,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 - On desktop, select **Persistence** on the effort slider in Home or chat. The model uses its highest supported reasoning setting. The objective, current checks and controls stay with the chat. The `/goalmax` shortcut is retired.
 - Use skills and Hyp3rc0d3 with Persistence. Repeated failures, empty turns and stalled work stop for review. Interrupted actions require review after restart. An eligible active goal between turns can continue when reopened.
+- The first Home request now records its start for recovery and active time. Persistence catches three identical tool failures even within one turn. New input, a successful tool or a different diagnostic breaks that streak.
 - **Run → Activity** shows accumulated active time. The clock stops when idle and never writes a tick to disk.
 - Fresh desktop profiles use Pi Durable. Existing stores retain their format. Bounded goal deltas reduced process writes by 90.85% across 120 commits in the [local benchmark](persistence-update/benchmarks/persistence.md). [See the QA record](persistence-update/qa/persistence/README.md).
 

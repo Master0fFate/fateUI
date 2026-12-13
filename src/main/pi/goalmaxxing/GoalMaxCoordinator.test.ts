@@ -80,6 +80,52 @@ describe('GoalMax coordinator', () => {
     await coordinator.dispose();
   });
 
+  it('only ends three consecutive identical failures without pending work in Persistence', async () => {
+    const { coordinator, runtime, repository, host } = fixture();
+    const id = runtime.sessionId;
+    await coordinator.create({
+      objective: 'Check the file', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null,
+    }, id, { assertCurrent: () => {}, start: async () => true });
+    runtime.idle = false;
+    runtime.streaming = true;
+    coordinator.observeSessionEvent(id, { type: 'agent_start' });
+    let count = 0;
+    const batch = (file = 'file', text = 'ENOENT', ok = false) => {
+      const key = String(++count);
+      return coordinator.endRepeatingToolLoop(id, {
+        message: { provider: 'openai', model: 'fixture', content: [
+          { type: 'toolCall', id: key, name: 'read', arguments: { path: file } },
+          { type: 'toolCall', id: key + 'b', name: 'read', arguments: { path: 'other' } },
+        ] },
+        // Tool results can arrive in a different order.
+        toolResults: [
+          { toolName: 'read', toolCallId: key + 'b', content: [{ type: 'text', text: 'not found' }], isError: !ok },
+          { toolName: 'read', toolCallId: key, content: [{ type: 'text', text }], isError: true },
+        ],
+      });
+    };
+    expect([batch(), batch(), batch('other'), batch(), batch(), batch('file', 'EACCES')]).not.toContain(true);
+    expect([batch(), batch(), batch('file', 'ENOENT', true), batch(), batch()]).not.toContain(true);
+    coordinator.observeSessionEvent(id, { type: 'message_start', message: { role: 'user', content: 'Please retry', timestamp: 0 } });
+    expect([batch(), batch()]).not.toContain(true);
+    for (const field of ['queuedUserMessages', 'activeChildren', 'activeWorkflows'] as const) {
+      runtime[field] = 1;
+      expect(batch()).toBe(false);
+      runtime[field] = 0;
+      expect([batch(), batch()]).not.toContain(true);
+    }
+    expect(batch()).toBe(true);
+    expect((await repository.load('/project', id))?.revision).toBe(1);
+    runtime.streaming = false;
+    runtime.idle = true;
+    coordinator.observeSessionEvent(id, { type: 'agent_settled' } as never);
+    await vi.waitFor(async () => expect(await repository.load('/project', id)).toMatchObject({
+      status: 'blocked', blockedReason: expect.stringContaining('failed three times'),
+    }));
+    expect(host.continueGoal).not.toHaveBeenCalled();
+    await coordinator.dispose();
+  });
+
   it.each(['interrupted', 'workspace', 'permission', 'untrusted', 'unchanged'] as const)(
     'restores Persistence from a %s checkpoint without replaying uncertain actions', async (scenario) => {
       const { coordinator, repository, runtime, host, progress } = fixture();
