@@ -50,6 +50,14 @@ function cellText(value: unknown) {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : '—';
 }
 
+// Keep the full numeric values available for copying and sorting. Switching
+// views must not turn a percentage into an ambiguous unitless number.
+function columnLabel(key: string, format: string | undefined) {
+  if (format === 'percent' && !key.includes('%')) return `${key} (%)`;
+  if (format === 'currency' && !/\$|\bUSD\b/iu.test(key)) return `${key} (USD)`;
+  return key;
+}
+
 function Bars({ labels, keys, values, min, max, format }: ChartData) {
   const span = max - min;
   return <div className="iui-bars">
@@ -182,7 +190,7 @@ export function AnswerChart({ type, data, x, series, format, label, disabled, on
         onClick={onShowTable ?? (() => setTable(!table))}><Icon aria-hidden="true" size={15} /></button>
     </figcaption>
     {table ? (
-      <AnswerTable headers={[x, ...keys]} disabled={disabled}
+      <AnswerTable headers={[x, ...keys.map((key) => columnLabel(key, format))]} disabled={disabled}
         rows={values.map((row, i) => [labels[i], ...row])}
         renderCell={cellText} />
     ) : type === 'bar' ? <>

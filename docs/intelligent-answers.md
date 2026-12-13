@@ -136,7 +136,7 @@ Tables take up to 16 headers and a list of cell arrays. Cells accept values or c
 
 Fate also recognizes simple Markdown tables in completed assistant messages, including older chats. The view uses the parsed table cells directly. It never interprets those strings as a program or sends them to a model. Links, code, rich formatting, explicit alignment and oversized tables keep their original Markdown rendering.
 
-Chart types are `line`, `area`, `bar` and `donut`. Use up to 64 records. Pass the category field as `x` and one to four numeric field names as `series`. Donuts need one nonnegative series. Formats are `number`, `currency` (USD) and `percent` (45 means 45%). Records with missing measurements or ambiguous field mappings fall back to a table.
+Chart types are `line`, `area`, `bar` and `donut`. Use up to 64 records. Pass the category field as `x` and one to four numeric field names as `series`. Donuts need one nonnegative series. Formats are `number`, `currency` (USD) and `percent` (45 means 45%). Switch to the table to see unrounded values, with units in the column headers. Records with missing measurements or ambiguous field mappings fall back to a table.
 
 ## Function reference
 

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { Profiler } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { INTELLIGENT_UI_PROMPT } from '../../../shared/intelligentUiPrompt';
 import { intelligentComponentNames, intelligentFunctionNames } from './intelligent-ui/library';
@@ -9,7 +10,7 @@ import { hasOpenUiFence } from './openUiFence';
 const answer = 'root = Col([Slider($hours, 1, 24, 1, "Hours"), Metric("Total", $hours * 20)])\n$hours = 3';
 
 describe('OpenUI chat integration', () => {
-  const docs = readFileSync('docs/intelligent-answers.md', 'utf8');
+  const docs = readFileSync('docs/intelligent-answers.md', 'utf8').replaceAll('\r\n', '\n');
 
   it('keeps the public component and function catalogue in sync with the library', () => {
     const reference = docs.slice(docs.indexOf('## Component reference'));
@@ -24,9 +25,16 @@ describe('OpenUI chat integration', () => {
     const examples = docs.match(/^```openui\n[\s\S]*?^```$/gmu) ?? [];
     expect(examples).toHaveLength(2);
     const onFollowUp = vi.fn();
-    render(<AssistantMarkdown text={examples.join('\n\n')} interpretOpenUI onFollowUp={onFollowUp} />);
+    const totals: string[] = [];
+    render(<Profiler id="calculator" onRender={() => {
+      const total = document.querySelector('.iui-metric strong')?.textContent;
+      if (total) totals.push(total);
+    }}>
+      <AssistantMarkdown text={examples.join('\n\n')} interpretOpenUI onFollowUp={onFollowUp} />
+    </Profiler>);
     const usage = await screen.findByLabelText('Usage', { selector: 'input' }, { timeout: 5000 });
-    expect(screen.getByText('$50.40')).toBeVisible();
+    expect(await screen.findByText('$50.40')).toBeVisible();
+    expect(totals[0]).toBe('$50.40');
     fireEvent.change(usage, { target: { value: '100' } });
     expect(screen.getByText('$35.00')).toBeVisible();
     fireEvent.click(screen.getByLabelText('Confirm rate'));
@@ -160,6 +168,11 @@ describe('OpenUI chat integration', () => {
     expect(screen.getByText('0.0012%')).toBeVisible();
     fireEvent.click(screen.getAllByRole('button', { name: 'Show data table' })[2]!);
     expect(screen.getByRole('table')).toHaveTextContent('A2.807018B0.0012');
+    fireEvent.click(screen.getByRole('button', { name: 'v (%)' }));
+    expect(screen.getAllByRole('row')[1]).toHaveTextContent('B0.0012');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Show data table' })[1]!);
+    expect(screen.getByRole('button', { name: 'v (USD)' })).toBeVisible();
+    expect(screen.getAllByRole('table')[0]).toHaveTextContent('A24000000000B14999999999');
   });
 
   it('persists checklist selections only for the same answer and fence', async () => {

@@ -101,7 +101,11 @@ function AnswerRuntime({ source, isStreaming = false, stateKey, onFollowUp }: In
   return <AnswerActionsContext.Provider value={actions}>
     {error ? <Failure source={source} reason={error} /> : null}
     <div hidden={Boolean(error)}>
-      <Renderer response={response} library={intelligentLibrary} isStreaming={isStreaming} {...(initialState ? { initialState } : {})} onAction={onAction} onStateUpdate={onStateUpdate} onParseResult={onParseResult} onError={onError} publishObservability={false} toolProvider={null} />
+      <Renderer response={response} library={intelligentLibrary} isStreaming={isStreaming} {...(initialState ? { initialState } : {})} onAction={onAction} onStateUpdate={onStateUpdate} onParseResult={onParseResult} onError={onError} publishObservability={false} toolProvider={null}>
+        {/* OpenUI initializes bindings in an effect, before onParseResult. Keep
+            the runtime mounted so its first visible frame uses the real values. */}
+        {parsed ? <Renderer.DefaultContent /> : null}
+      </Renderer>
       {isStreaming && (!parsed?.visible || !response) ? <div className="iui-loading" role="status">Building answer…</div> : null}
       {isStreaming && parsed?.visible ? <span className="iui-streaming" role="status">Updating…</span> : null}
       {!isStreaming ? <div className="iui-answer-footer"><Source source={source} compact /><span className="iui-feedback" role="status" aria-live="polite">{feedback}</span></div> : null}
