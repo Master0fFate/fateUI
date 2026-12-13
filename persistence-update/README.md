@@ -1,0 +1,122 @@
+# Fate UI in 52 scenes
+
+[104 original PNGs](screenshots/) · [Shot list for editing](shots.csv) · [Offline viewer](index.html)
+
+Download this directory and open `index.html` in a browser. Use **←** and **→** to move between scenes, **B** for before, **A** for after, and **S** to drag a split across the same frame. The viewer works offline. On GitHub, use the direct links below.
+
+| Before | After |
+| --- | --- |
+| [![Original workspace](screenshots/workbench-before.png)](screenshots/workbench-before.png) | [![Updated workspace](screenshots/workbench-after.png)](screenshots/workbench-after.png) |
+
+### Video assets
+
+Each `component-before.png` shares its pixel dimensions with `component-after.png`. All images are separate, without comparison labels. [shots.csv](shots.csv) gives the order, resolution, relative paths and a short note for each scene. Sizes vary between scenes to show narrow layouts and 200% zoom.
+
+- **Before** uses the original [2f0ba83](https://github.com/Master0fFate/fateUI/commit/2f0ba8360bb6236bf1603fcac19c322f808b946c) application, recaptured with equivalent test data. Where a feature was missing, the image shows the original way to approach that task. Check the notes when choosing transitions.
+- **After** uses [420e080](https://github.com/Master0fFate/fateUI/commit/420e08044db9de3f176d9468fec8412cc35b139a). All 52 files are the original PNGs from the retest gallery.
+- These are Linux desktop and browser captures using disposable workspaces, synthetic conversations and local provider fixtures. Zoom, pane visibility, theme and task state are intentional. The desktop and web routes can differ across versions.
+
+### Evidence
+
+| Record | Contents |
+| --- | --- |
+| [Initial QA](qa/initial.html) | Persona walkthroughs, setup friction and original findings |
+| [Retest](qa/retest.html) · [Verification data](qa/verification.json) | Workflow checks and test results. The historical report includes a smaller set of earlier comparisons. Use the 52 pairs above for editing. |
+| [Performance](benchmarks/performance.html) · [Raw results](benchmarks/FateUI-Benchmarks.json) | Timings, build sizes, workloads and limitations. On 640 generated chats, repeat search fell from 396 ms to 21 ms and refresh after one turn from 247 ms to 21 ms. |
+| [Desktop probe](benchmarks/packaged-home.cjs) · [Cache experiment](benchmarks/cache-probe.cjs) | Optional Linux probes for trusted local builds. Run from the repository root with installed dependencies, following the comments in each file. |
+
+The HTML reports are snapshots taken during QA. Their base commit and patch hashes describe the worktree at the time of measurement. Open them locally for interactive results.
+
+## Shot list
+
+### Getting started
+
+| # | Scene | Pixels | Images |
+| ---: | --- | --- | --- |
+| 01 | New chat | 1280 × 760 | [Before](screenshots/new-chat-before.png) · [After](screenshots/new-chat-after.png) |
+| 02 | Unsent draft | 1280 × 760 | [Before](screenshots/draft-before.png) · [After](screenshots/draft-after.png) |
+| 03 | Provider search | 1280 × 760 | [Before](screenshots/providers-before.png) · [After](screenshots/providers-after.png) |
+| 04 | Model picker | 1280 × 760 | [Before](screenshots/models-before.png) · [After](screenshots/models-after.png) |
+| 05 | Model prices | 1280 × 760 | [Before](screenshots/pricing-before.png) · [After](screenshots/pricing-after.png) |
+| 06 | Access menu | 1280 × 760 | [Before](screenshots/access-before.png) · [After](screenshots/access-after.png) |
+| 07 | Branch picker | 1280 × 760 | [Before](screenshots/branch-before.png) · [After](screenshots/branch-after.png) |
+| 08 | Blocked checkout | 1280 × 760 | [Before](screenshots/branch-conflict-before.png) · [After](screenshots/branch-conflict-after.png) |
+
+### Conversation
+
+| # | Scene | Pixels | Images |
+| ---: | --- | --- | --- |
+| 09 | Workbench | 1400 × 900 | [Before](screenshots/workbench-before.png) · [After](screenshots/workbench-after.png) |
+| 10 | Workbench at 200% | 2240 × 1440 | [Before](screenshots/workbench-zoom-before.png) · [After](screenshots/workbench-zoom-after.png) |
+| 11 | Two-turn chat | 1280 × 760 | [Before](screenshots/chat-before.png) · [After](screenshots/chat-after.png) |
+| 12 | Context breakdown | 1280 × 760 | [Before](screenshots/chat-context-before.png) · [After](screenshots/chat-context-after.png) |
+| 13 | Daylight chat | 1280 × 760 | [Before](screenshots/chat-daylight-before.png) · [After](screenshots/chat-daylight-after.png) |
+| 14 | Find in chat | 1280 × 720 | [Before](screenshots/chat-search-before.png) · [After](screenshots/chat-search-after.png) |
+| 15 | Find at 200% | 640 × 760 | [Before](screenshots/chat-search-zoom-before.png) · [After](screenshots/chat-search-zoom-after.png) |
+| 16 | Questionnaire | 784 × 284 | [Before](screenshots/questionnaire-before.png) · [After](screenshots/questionnaire-after.png) |
+| 17 | Queued messages | 900 × 700 | [Before](screenshots/message-queue-before.png) · [After](screenshots/message-queue-after.png) |
+| 18 | Queue at 200% | 640 × 760 | [Before](screenshots/message-queue-zoom-before.png) · [After](screenshots/message-queue-zoom-after.png) |
+| 19 | Slash commands | 640 × 760 | [Before](screenshots/commands-before.png) · [After](screenshots/commands-after.png) |
+
+### Review
+
+| # | Scene | Pixels | Images |
+| ---: | --- | --- | --- |
+| 20 | Terminal and diagram | 1480 × 950 | [Before](screenshots/terminal-before.png) · [After](screenshots/terminal-after.png) |
+| 21 | Local review note | 1280 × 760 | [Before](screenshots/diff-note-before.png) · [After](screenshots/diff-note-after.png) |
+| 22 | Diff at 200% | 640 × 760 | [Before](screenshots/diff-zoom-before.png) · [After](screenshots/diff-zoom-after.png) |
+| 23 | Expanded preview | 640 × 760 | [Before](screenshots/diff-expanded-before.png) · [After](screenshots/diff-expanded-after.png) |
+| 24 | 360 changed files | 1280 × 720 | [Before](screenshots/changed-files-before.png) · [After](screenshots/changed-files-after.png) |
+| 25 | Reject a hunk | 1280 × 760 | [Before](screenshots/discard-hunk-before.png) · [After](screenshots/discard-hunk-after.png) |
+| 26 | Remote branches | 1280 × 720 | [Before](screenshots/remote-branches-before.png) · [After](screenshots/remote-branches-after.png) |
+| 27 | Linked worktree | 1280 × 720 | [Before](screenshots/worktree-edits-before.png) · [After](screenshots/worktree-edits-after.png) |
+
+### Goals
+
+| # | Scene | Pixels | Images |
+| ---: | --- | --- | --- |
+| 28 | Start a goal | 1280 × 720 | [Before](screenshots/goal-start-before.png) · [After](screenshots/goal-start-after.png) |
+| 29 | Goal limits | 1280 × 720 | [Before](screenshots/goal-limits-before.png) · [After](screenshots/goal-limits-after.png) |
+| 30 | Edit at 200% | 640 × 760 | [Before](screenshots/goal-zoom-before.png) · [After](screenshots/goal-zoom-after.png) |
+| 31 | Paused goal | 1280 × 720 | [Before](screenshots/goal-paused-before.png) · [After](screenshots/goal-paused-after.png) |
+
+### Browser
+
+| # | Scene | Pixels | Images |
+| ---: | --- | --- | --- |
+| 32 | Browser workspace | 1280 × 760 | [Before](screenshots/browser-workspace-before.png) · [After](screenshots/browser-workspace-after.png) |
+| 33 | Narrow browser | 320 × 568 | [Before](screenshots/browser-narrow-before.png) · [After](screenshots/browser-narrow-after.png) |
+| 34 | Observer tasks | 1440 × 1000 | [Before](screenshots/browser-tasks-before.png) · [After](screenshots/browser-tasks-after.png) |
+| 35 | Editing a task | 1440 × 1000 | [Before](screenshots/browser-edit-task-before.png) · [After](screenshots/browser-edit-task-after.png) |
+| 36 | Observer goal | 1440 × 1000 | [Before](screenshots/browser-goal-before.png) · [After](screenshots/browser-goal-after.png) |
+
+### Preferences
+
+| # | Scene | Pixels | Images |
+| ---: | --- | --- | --- |
+| 37 | General settings | 1280 × 760 | [Before](screenshots/settings-general-before.png) · [After](screenshots/settings-general-after.png) |
+| 38 | AI settings | 1280 × 760 | [Before](screenshots/settings-ai-before.png) · [After](screenshots/settings-ai-after.png) |
+| 39 | MCP settings | 1280 × 760 | [Before](screenshots/settings-mcp-before.png) · [After](screenshots/settings-mcp-after.png) |
+| 40 | Voice settings | 1280 × 760 | [Before](screenshots/settings-voice-before.png) · [After](screenshots/settings-voice-after.png) |
+| 41 | Update status | 640 × 760 | [Before](screenshots/settings-updates-before.png) · [After](screenshots/settings-updates-after.png) |
+| 42 | Update details | 640 × 760 | [Before](screenshots/settings-update-details-before.png) · [After](screenshots/settings-update-details-after.png) |
+| 43 | Saved hosts | 1280 × 720 | [Before](screenshots/settings-hosts-before.png) · [After](screenshots/settings-hosts-after.png) |
+| 44 | Host command | 640 × 760 | [Before](screenshots/settings-host-command-before.png) · [After](screenshots/settings-host-command-after.png) |
+| 45 | Code intelligence | 640 × 760 | [Before](screenshots/settings-code-before.png) · [After](screenshots/settings-code-after.png) |
+
+### Themes
+
+| # | Scene | Pixels | Images |
+| ---: | --- | --- | --- |
+| 46 | Graphite | 1600 × 960 | [Before](screenshots/theme-graphite-before.png) · [After](screenshots/theme-graphite-after.png) |
+| 47 | Daylight | 1600 × 960 | [Before](screenshots/theme-daylight-before.png) · [After](screenshots/theme-daylight-after.png) |
+| 48 | Angelcore | 1600 × 960 | [Before](screenshots/theme-angelcore-before.png) · [After](screenshots/theme-angelcore-after.png) |
+
+### Layouts
+
+| # | Scene | Pixels | Images |
+| ---: | --- | --- | --- |
+| 49 | Narrow workspace | 600 × 620 | [Before](screenshots/layout-narrow-before.png) · [After](screenshots/layout-narrow-after.png) |
+| 50 | Compact workspace | 980 × 820 | [Before](screenshots/layout-compact-before.png) · [After](screenshots/layout-compact-after.png) |
+| 51 | Angelcore layout | 1440 × 820 | [Before](screenshots/layout-angelcore-before.png) · [After](screenshots/layout-angelcore-after.png) |
+| 52 | M3 Expressive | 980 × 820 | [Before](screenshots/layout-m3-expressive-before.png) · [After](screenshots/layout-m3-expressive-after.png) |

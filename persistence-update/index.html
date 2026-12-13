@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fate UI · Persistence</title>
+<style>
+:root{color-scheme:dark;--base:#0d0e10;--fg:#e9eaec;--sub:#abafb7;--line:#2b2e33;--accent:#94baff;background:var(--base);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;padding:0 clamp(12px,3vw,54px);max-width:2300px;margin-inline:auto}
+a,button,select{font:inherit;color:var(--sub);text-decoration:none;background:none;border:none;cursor:pointer}
+a:hover,button:hover,select:hover{color:white}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+header,nav,.tools,.group,.switch,footer,.files,.info{display:flex;align-items:center}
+header{height:60px;border-bottom:1px solid var(--line);justify-content:space-between}
+header b{font-weight:600;letter-spacing:-.03em}header span{font-size:.92em;color:var(--sub);margin-left:.7em}
+nav,.files{gap:20px;font-size:.88rem}
+.tools{justify-content:space-between;gap:12px;padding:13px 0}
+.group{gap:6px;min-width:0}
+button,.files a{min-width:36px;padding:0 6px;min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+button:disabled{opacity:.35;cursor:default}
+#count,.info{font:12px ui-monospace,monospace;font-variant-numeric:tabular-nums;color:var(--sub);white-space:nowrap}
+#count{min-width:57px;text-align:center}
+svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;flex:none}
+select{max-width:100%;font-size:clamp(15px,1.36vw,22px);letter-spacing:-.025em;font-weight:540;min-width:0;padding:4px 2px;color:var(--fg);text-overflow:ellipsis}
+select option,select optgroup{background:var(--base);font:14px system-ui}
+.switch{gap:clamp(3px,.8vw,16px);font-size:.93rem}
+.switch button[aria-pressed=true]{color:var(--accent);font-weight:550}
+#stage{position:relative;display:grid;place-items:center;min-height:212px;height:calc(100vh - 232px);height:calc(100dvh - 232px);background:#191b1f;overflow:hidden}
+#pair{position:absolute;isolation:isolate;overflow:hidden;user-select:none;--edge:50%;box-shadow:0 0 0 1px #34383d}
+#pair img{width:100%;height:100%;position:absolute;inset:0;pointer-events:none;object-fit:contain;display:block}
+#pair[data-mode=before] #after,#pair[data-mode=after] #before{visibility:hidden}
+#pair[data-mode=split] #after{clip-path:inset(0 0 0 var(--edge))}
+#drag{position:absolute;inset:0;pointer-events:none;display:none}
+#pair[data-mode=split] #drag{display:block}
+#drag::before{content:"";position:absolute;top:0;bottom:0;left:var(--edge);width:1px;background:var(--fg);box-shadow:0 0 2px #13171c}
+#handle{position:absolute;left:var(--edge);top:50%;transform:translate(-50%,-50%);border-radius:50%;width:30px;height:30px;display:grid;place-items:center;background:var(--base);color:var(--fg);border:1px solid var(--fg)}
+input[type=range]{position:absolute;inset:0;display:block;width:100%;height:100%;opacity:0;pointer-events:auto;cursor:col-resize;margin:0;touch-action:pan-y}
+#drag:focus-within #handle{outline:3px solid var(--accent);outline-offset:3px}
+footer{justify-content:space-between;flex-wrap:wrap;column-gap:12px;padding:10px 0}
+.info{gap:16px}
+#category{font:14px system-ui;color:var(--fg)}
+#note{margin:0;color:var(--sub);font-size:.91rem;padding-bottom:15px;max-width:90ch}
+#problem{color:#ffbd8b;max-width:55ch;padding:12px}
+[hidden]{display:none!important}
+small{font-size:12px;color:var(--sub)}
+@media(max-width:750px){
+  header{height:48px} header span{display:none}nav,.files{gap:10px}
+  .tools{flex-wrap:wrap;justify-content:center;padding:8px 0 5px;gap:3px}
+  .group{width:100%;gap:0}select{flex:1}
+  #count{margin-inline:2px}
+  .switch{gap:15px}
+  #stage{height:calc(100dvh - 285px);min-height:220px}
+  footer{padding:9px 0 6px;row-gap:2px}
+  .info{gap:8px}
+  .files a{padding:0 2px}
+  #category{font-size:13px}
+}
+@media(max-width:400px){nav{font-size:.79rem;gap:9px}.info{width:100%;justify-content:space-between}.files{width:100%;justify-content:space-between}#count{font-size:11px}}
+</style>
+</head>
+<body>
+<header><div><b>Fate UI</b><span>Persistence</span></div>
+<nav aria-label="Reports"><a href="qa/initial.html">Initial QA</a><a href="qa/retest.html">Retest</a><a href="benchmarks/performance.html">Benchmarks</a></nav>
+</header>
+<main>
+<div class="tools">
+<div class="group">
+<button id="prev" title="Previous scene (Left)" aria-label="Previous scene"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+<output id="count" for="scene" aria-live="polite"></output>
+<button id="next" title="Next scene (Right)" aria-label="Next scene"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+<select aria-label="Scene" id="scene"></select>
+</div>
+<div class="switch" role="group" aria-label="Comparison">
+<button data-show="before" title="Before (B)">Before</button>
+<button data-show="split" title="Drag to compare (S)"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 6H4v12h4m8 0h4V6h-4"/></svg>Split</button>
+<button data-show="after" title="After (A)">After</button>
+</div></div>
+<div id="stage">
+<div id="pair" data-mode="after" hidden>
+<img id="before" alt="" draggable="false">
+<img id="after" alt="" draggable="false">
+<div id="drag"><span id="handle"><svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4m8 0 4-4-4-4"/></svg></span>
+<input id="position" type="range" min="0" max="100" step="0.1" value="50" aria-label="Before image width in percent"></div>
+</div>
+<div id="problem" role="alert" hidden></div>
+</div>
+<footer>
+<div class="info"><span id="category"></span><span id="dimensions"></span></div>
+<div class="files"><a id="saveBefore" download><svg viewBox="0 0 24 24"><path d="M12 3v11m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Before PNG</a><a id="saveAfter" download><svg viewBox="0 0 24 24"><path d="M12 3v11m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>After PNG</a></div>
+</footer>
+<p id="note"></p>
+<noscript>Open shots.csv to browse the original PNGs with JavaScript off.</noscript>
+</main>
+<script type="application/json" id="shots">[
+  {
+    "order": 1,
+    "section": "Getting started",
+    "scene": "New chat",
+    "component": "new-chat",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/new-chat-before.png",
+    "after": "screenshots/new-chat-after.png",
+    "note": "Compare the empty workspace before choosing a project."
+  },
+  {
+    "order": 2,
+    "section": "Getting started",
+    "scene": "Unsent draft",
+    "component": "draft",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/draft-before.png",
+    "after": "screenshots/draft-after.png",
+    "note": "The same request waits for a folder. The new send icon opens the picker."
+  },
+  {
+    "order": 3,
+    "section": "Getting started",
+    "scene": "Provider search",
+    "component": "providers",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/providers-before.png",
+    "after": "screenshots/providers-after.png",
+    "note": "The old route opens from AI settings. The new route opens beside the draft. Both catalogs are offline."
+  },
+  {
+    "order": 4,
+    "section": "Getting started",
+    "scene": "Model picker",
+    "component": "models",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/models-before.png",
+    "after": "screenshots/models-after.png",
+    "note": "Compare the same two local Orchard models and reasoning choices."
+  },
+  {
+    "order": 5,
+    "section": "Getting started",
+    "scene": "Model prices",
+    "component": "pricing",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/pricing-before.png",
+    "after": "screenshots/pricing-after.png",
+    "note": "The old composer had no pricing action. The test model supplies no list price."
+  },
+  {
+    "order": 6,
+    "section": "Getting started",
+    "scene": "Access menu",
+    "component": "access",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/access-before.png",
+    "after": "screenshots/access-after.png",
+    "note": "Full access remains selected. The new menu shows the scope of the choice."
+  },
+  {
+    "order": 7,
+    "section": "Getting started",
+    "scene": "Branch picker",
+    "component": "branch",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/branch-before.png",
+    "after": "screenshots/branch-after.png",
+    "note": "Both checkouts start on main with a second branch named schedule."
+  },
+  {
+    "order": 8,
+    "section": "Getting started",
+    "scene": "Blocked checkout",
+    "component": "branch-conflict",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/branch-conflict-before.png",
+    "after": "screenshots/branch-conflict-after.png",
+    "note": "A local edit prevents switching back to main. The new status identifies the file."
+  },
+  {
+    "order": 9,
+    "section": "Conversation",
+    "scene": "Workbench",
+    "component": "workbench",
+    "width": 1400,
+    "height": 900,
+    "before": "screenshots/workbench-before.png",
+    "after": "screenshots/workbench-after.png",
+    "note": "Two replies about Friday hours beside the same Markdown change."
+  },
+  {
+    "order": 10,
+    "section": "Conversation",
+    "scene": "Workbench at 200%",
+    "component": "workbench-zoom",
+    "width": 2240,
+    "height": 1440,
+    "before": "screenshots/workbench-zoom-before.png",
+    "after": "screenshots/workbench-zoom-after.png",
+    "note": "Compare the session metadata, speaker labels and diff at double zoom."
+  },
+  {
+    "order": 11,
+    "section": "Conversation",
+    "scene": "Two-turn chat",
+    "component": "chat",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/chat-before.png",
+    "after": "screenshots/chat-after.png",
+    "note": "Two identical simulated replies in a folder without a Git repository."
+  },
+  {
+    "order": 12,
+    "section": "Conversation",
+    "scene": "Context breakdown",
+    "component": "chat-context",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/chat-context-before.png",
+    "after": "screenshots/chat-context-after.png",
+    "note": "Compare the context extension details with the new context meter."
+  },
+  {
+    "order": 13,
+    "section": "Conversation",
+    "scene": "Daylight chat",
+    "component": "chat-daylight",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/chat-daylight-before.png",
+    "after": "screenshots/chat-daylight-after.png",
+    "note": "The same two-turn exchange in the light palette."
+  },
+  {
+    "order": 14,
+    "section": "Conversation",
+    "scene": "Find in chat",
+    "component": "chat-search",
+    "width": 1280,
+    "height": 720,
+    "before": "screenshots/chat-search-before.png",
+    "after": "screenshots/chat-search-after.png",
+    "note": "The old app stays at the end of 5,000 messages. The new search jumps to the second Rosemary result."
+  },
+  {
+    "order": 15,
+    "section": "Conversation",
+    "scene": "Find at 200%",
+    "component": "chat-search-zoom",
+    "width": 640,
+    "height": 760,
+    "before": "screenshots/chat-search-zoom-before.png",
+    "after": "screenshots/chat-search-zoom-after.png",
+    "note": "The old app has no in-chat search. Both side panes are closed. The new view reaches Lakeview on line 150."
+  },
+  {
+    "order": 16,
+    "section": "Conversation",
+    "scene": "Questionnaire",
+    "component": "questionnaire",
+    "width": 784,
+    "height": 284,
+    "before": "screenshots/questionnaire-before.png",
+    "after": "screenshots/questionnaire-after.png",
+    "note": "Both builds receive the same saved answer on question three. This pair uses a component crop."
+  },
+  {
+    "order": 17,
+    "section": "Conversation",
+    "scene": "Queued messages",
+    "component": "message-queue",
+    "width": 900,
+    "height": 700,
+    "before": "screenshots/message-queue-before.png",
+    "after": "screenshots/message-queue-after.png",
+    "note": "Compare a follow-up, steering message and goal in compact mode."
+  },
+  {
+    "order": 18,
+    "section": "Conversation",
+    "scene": "Queue at 200%",
+    "component": "message-queue-zoom",
+    "width": 640,
+    "height": 760,
+    "before": "screenshots/message-queue-zoom-before.png",
+    "after": "screenshots/message-queue-zoom-after.png",
+    "note": "The same multiline draft with both side panes closed. The new view makes space for Find."
+  },
+  {
+    "order": 19,
+    "section": "Conversation",
+    "scene": "Slash commands",
+    "component": "commands",
+    "width": 640,
+    "height": 760,
+    "before": "screenshots/commands-before.png",
+    "after": "screenshots/commands-after.png",
+    "note": "Both composers contain a slash. In the old layout the command list is hidden behind the queue."
+  },
+  {
+    "order": 20,
+    "section": "Review",
+    "scene": "Terminal and diagram",
+    "component": "terminal",
+    "width": 1480,
+    "height": 950,
+    "before": "screenshots/terminal-before.png",
+    "after": "screenshots/terminal-after.png",
+    "note": "A real local shell, a Mermaid diagram and a TypeScript diff. The after image uses the packaged app."
+  },
+  {
+    "order": 21,
+    "section": "Review",
+    "scene": "Local review note",
+    "component": "diff-note",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/diff-note-before.png",
+    "after": "screenshots/diff-note-after.png",
+    "note": "The same note on the new closing time, with more room for the code."
+  },
+  {
+    "order": 22,
+    "section": "Review",
+    "scene": "Diff at 200%",
+    "component": "diff-zoom",
+    "width": 640,
+    "height": 760,
+    "before": "screenshots/diff-zoom-before.png",
+    "after": "screenshots/diff-zoom-after.png",
+    "note": "The old panes compete for 320 CSS pixels. The new inspector opens over the chat."
+  },
+  {
+    "order": 23,
+    "section": "Review",
+    "scene": "Expanded preview",
+    "component": "diff-expanded",
+    "width": 640,
+    "height": 760,
+    "before": "screenshots/diff-expanded-before.png",
+    "after": "screenshots/diff-expanded-after.png",
+    "note": "The original has no expand action. The sidebar is collapsed and the preview is scrolled into view."
+  },
+  {
+    "order": 24,
+    "section": "Review",
+    "scene": "360 changed files",
+    "component": "changed-files",
+    "width": 1280,
+    "height": 720,
+    "before": "screenshots/changed-files-before.png",
+    "after": "screenshots/changed-files-after.png",
+    "note": "Both select store-360.txt. The new count marks partial totals. The after frame catches the editor loading."
+  },
+  {
+    "order": 25,
+    "section": "Review",
+    "scene": "Reject a hunk",
+    "component": "discard-hunk",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/discard-hunk-before.png",
+    "after": "screenshots/discard-hunk-after.png",
+    "note": "The original immediately reverted the test edit. The new action waits for confirmation."
+  },
+  {
+    "order": 26,
+    "section": "Review",
+    "scene": "Remote branches",
+    "component": "remote-branches",
+    "width": 1280,
+    "height": 720,
+    "before": "screenshots/remote-branches-before.png",
+    "after": "screenshots/remote-branches-after.png",
+    "note": "Two local remotes both offer topic. The new picker shows both choices."
+  },
+  {
+    "order": 27,
+    "section": "Review",
+    "scene": "Linked worktree",
+    "component": "worktree-edits",
+    "width": 1280,
+    "height": 720,
+    "before": "screenshots/worktree-edits-before.png",
+    "after": "screenshots/worktree-edits-after.png",
+    "note": "The original removed a disposable dirty worktree. The new dialog protects the edit. The original needed a configured test model to unlock the command."
+  },
+  {
+    "order": 28,
+    "section": "Goals",
+    "scene": "Start a goal",
+    "component": "goal-start",
+    "width": 1280,
+    "height": 720,
+    "before": "screenshots/goal-start-before.png",
+    "after": "screenshots/goal-start-after.png",
+    "note": "The old Run tab points to a slash command. The new tab accepts an objective beside the unsent chat draft."
+  },
+  {
+    "order": 29,
+    "section": "Goals",
+    "scene": "Goal limits",
+    "component": "goal-limits",
+    "width": 1280,
+    "height": 720,
+    "before": "screenshots/goal-limits-before.png",
+    "after": "screenshots/goal-limits-after.png",
+    "note": "The same 1,500-token and 90-second limits open for editing."
+  },
+  {
+    "order": 30,
+    "section": "Goals",
+    "scene": "Edit at 200%",
+    "component": "goal-zoom",
+    "width": 640,
+    "height": 760,
+    "before": "screenshots/goal-zoom-before.png",
+    "after": "screenshots/goal-zoom-after.png",
+    "note": "After adding a third criterion, check whether Save and Cancel stay visible."
+  },
+  {
+    "order": 31,
+    "section": "Goals",
+    "scene": "Paused goal",
+    "component": "goal-paused",
+    "width": 1280,
+    "height": 720,
+    "before": "screenshots/goal-paused-before.png",
+    "after": "screenshots/goal-paused-after.png",
+    "note": "The same objective and budget with simulated replies. The number of replies depends on pause timing."
+  },
+  {
+    "order": 32,
+    "section": "Browser",
+    "scene": "Browser workspace",
+    "component": "browser-workspace",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/browser-workspace-before.png",
+    "after": "screenshots/browser-workspace-after.png",
+    "note": "A private browser session with an unsent message and a Git inspector."
+  },
+  {
+    "order": 33,
+    "section": "Browser",
+    "scene": "Narrow browser",
+    "component": "browser-narrow",
+    "width": 320,
+    "height": 568,
+    "before": "screenshots/browser-narrow-before.png",
+    "after": "screenshots/browser-narrow-after.png",
+    "note": "The same browser workflow at 320 pixels wide."
+  },
+  {
+    "order": 34,
+    "section": "Browser",
+    "scene": "Observer tasks",
+    "component": "browser-tasks",
+    "width": 1440,
+    "height": 1000,
+    "before": "screenshots/browser-tasks-before.png",
+    "after": "screenshots/browser-tasks-after.png",
+    "note": "An observer sees 27 tasks. The new list hides edits that need control."
+  },
+  {
+    "order": 35,
+    "section": "Browser",
+    "scene": "Editing a task",
+    "component": "browser-edit-task",
+    "width": 1440,
+    "height": 1000,
+    "before": "screenshots/browser-edit-task-before.png",
+    "after": "screenshots/browser-edit-task-after.png",
+    "note": "The controller types Review shop hours into the first task without saving."
+  },
+  {
+    "order": 36,
+    "section": "Browser",
+    "scene": "Observer goal",
+    "component": "browser-goal",
+    "width": 1440,
+    "height": 1000,
+    "before": "screenshots/browser-goal-before.png",
+    "after": "screenshots/browser-goal-after.png",
+    "note": "The same paused host goal seen by an observer."
+  },
+  {
+    "order": 37,
+    "section": "Preferences",
+    "scene": "General settings",
+    "component": "settings-general",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/settings-general-before.png",
+    "after": "screenshots/settings-general-after.png",
+    "note": "Compare the effects and density choices on the first settings tab."
+  },
+  {
+    "order": 38,
+    "section": "Preferences",
+    "scene": "AI settings",
+    "component": "settings-ai",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/settings-ai-before.png",
+    "after": "screenshots/settings-ai-after.png",
+    "note": "Provider setup and default model selection with no connected providers."
+  },
+  {
+    "order": 39,
+    "section": "Preferences",
+    "scene": "MCP settings",
+    "component": "settings-mcp",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/settings-mcp-before.png",
+    "after": "screenshots/settings-mcp-after.png",
+    "note": "The empty integration list and its save controls."
+  },
+  {
+    "order": 40,
+    "section": "Preferences",
+    "scene": "Voice settings",
+    "component": "settings-voice",
+    "width": 1280,
+    "height": 760,
+    "before": "screenshots/settings-voice-before.png",
+    "after": "screenshots/settings-voice-after.png",
+    "note": "The light palette with microphone setup and speech recognition controls."
+  },
+  {
+    "order": 41,
+    "section": "Preferences",
+    "scene": "Update status",
+    "component": "settings-updates",
+    "width": 640,
+    "height": 760,
+    "before": "screenshots/settings-updates-before.png",
+    "after": "screenshots/settings-updates-after.png",
+    "note": "A background update check failed at 200% zoom. The after image uses the packaged app."
+  },
+  {
+    "order": 42,
+    "section": "Preferences",
+    "scene": "Update details",
+    "component": "settings-update-details",
+    "width": 640,
+    "height": 760,
+    "before": "screenshots/settings-update-details-before.png",
+    "after": "screenshots/settings-update-details-after.png",
+    "note": "The original shows the reason inline. The new status opens the details on demand."
+  },
+  {
+    "order": 43,
+    "section": "Preferences",
+    "scene": "Saved hosts",
+    "component": "settings-hosts",
+    "width": 1280,
+    "height": 720,
+    "before": "screenshots/settings-hosts-before.png",
+    "after": "screenshots/settings-hosts-after.png",
+    "note": "Two test profiles share a label and server. The new rows distinguish the profiles."
+  },
+  {
+    "order": 44,
+    "section": "Preferences",
+    "scene": "Host command",
+    "component": "settings-host-command",
+    "width": 640,
+    "height": 760,
+    "before": "screenshots/settings-host-command-before.png",
+    "after": "screenshots/settings-host-command-after.png",
+    "note": "The Archive profile at 200%. The original list had no command popover."
+  },
+  {
+    "order": 45,
+    "section": "Preferences",
+    "scene": "Code intelligence",
+    "component": "settings-code",
+    "width": 640,
+    "height": 760,
+    "before": "screenshots/settings-code-before.png",
+    "after": "screenshots/settings-code-after.png",
+    "note": "The language server editor at 200% zoom."
+  },
+  {
+    "order": 46,
+    "section": "Themes",
+    "scene": "Graphite",
+    "component": "theme-graphite",
+    "width": 1600,
+    "height": 960,
+    "before": "screenshots/theme-graphite-before.png",
+    "after": "screenshots/theme-graphite-after.png",
+    "note": "Compare the original default palette with Graphite using the same TypeScript review."
+  },
+  {
+    "order": 47,
+    "section": "Themes",
+    "scene": "Daylight",
+    "component": "theme-daylight",
+    "width": 1600,
+    "height": 960,
+    "before": "screenshots/theme-daylight-before.png",
+    "after": "screenshots/theme-daylight-after.png",
+    "note": "The same TypeScript review in Daylight."
+  },
+  {
+    "order": 48,
+    "section": "Themes",
+    "scene": "Angelcore",
+    "component": "theme-angelcore",
+    "width": 1600,
+    "height": 960,
+    "before": "screenshots/theme-angelcore-before.png",
+    "after": "screenshots/theme-angelcore-after.png",
+    "note": "The same TypeScript review in the terminal-style skin."
+  },
+  {
+    "order": 49,
+    "section": "Layouts",
+    "scene": "Narrow workspace",
+    "component": "layout-narrow",
+    "width": 600,
+    "height": 620,
+    "before": "screenshots/layout-narrow-before.png",
+    "after": "screenshots/layout-narrow-after.png",
+    "note": "A 600-pixel window with long names and a multiline draft."
+  },
+  {
+    "order": 50,
+    "section": "Layouts",
+    "scene": "Compact workspace",
+    "component": "layout-compact",
+    "width": 980,
+    "height": 820,
+    "before": "screenshots/layout-compact-before.png",
+    "after": "screenshots/layout-compact-after.png",
+    "note": "A compact 980-pixel window with a multiline draft."
+  },
+  {
+    "order": 51,
+    "section": "Layouts",
+    "scene": "Angelcore layout",
+    "component": "layout-angelcore",
+    "width": 1440,
+    "height": 820,
+    "before": "screenshots/layout-angelcore-before.png",
+    "after": "screenshots/layout-angelcore-after.png",
+    "note": "Long folder, branch and model names in the terminal-style skin."
+  },
+  {
+    "order": 52,
+    "section": "Layouts",
+    "scene": "M3 Expressive",
+    "component": "layout-m3-expressive",
+    "width": 980,
+    "height": 820,
+    "before": "screenshots/layout-m3-expressive-before.png",
+    "after": "screenshots/layout-m3-expressive-after.png",
+    "note": "The same long names in compact M3 at 980 pixels."
+  }
+]</script>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const shots=JSON.parse(byId('shots').textContent);
+const scene=byId('scene'), pair=byId('pair'), stage=byId('stage'), position=byId('position');
+const buttons=[...document.querySelectorAll('[data-show]')];
+let index=0,group,generation=0;
+for(const shot of shots){
+  if(!group||group.label!==shot.section){
+    group=document.createElement('optgroup');
+    group.label=shot.section;
+    scene.append(group);
+  }
+  group.append(new Option(shot.scene,shot.component));
+}
+function fit(){
+  const item=shots[index];
+  const scale=Math.min(stage.clientWidth/item.width, stage.clientHeight/item.height,1);
+  pair.style.width=item.width*scale+'px';
+  pair.style.height=item.height*scale+'px';
+}
+function move(){
+  pair.style.setProperty('--edge',position.value+'%');
+  position.setAttribute('aria-valuetext', Math.round(position.value)+'% before');
+}
+function mode(name){
+  pair.dataset.mode=name;
+  for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.show===name));
+  for(const part of ['before','after'])byId(part).setAttribute('aria-hidden',String(part!==name && name!=='split'));
+}
+async function select(i,changeHash=true){
+  if(i<0||i>=shots.length)return;
+  const step=++generation;
+  index=i;
+  const item=shots[index];
+  pair.hidden=true;
+  byId('problem').hidden=true;
+  byId('count').value=String(index+1).padStart(2,'0')+' / '+shots.length;
+  scene.value=item.component;
+  byId('prev').disabled=index===0;
+  byId('next').disabled=index===shots.length-1;
+  byId('category').textContent=item.section;
+  byId('dimensions').textContent=item.width+' × '+item.height;
+  byId('note').textContent=item.note;
+  document.title=item.scene+' · Fate UI';
+  if(changeHash && location.hash!=='#'+item.component)location.hash=item.component;
+  fit();
+  try{
+    await Promise.all(['before','after'].map(async part=>{
+      const img=byId(part),src=item[part],link=byId(part==='before'?'saveBefore':'saveAfter');
+      link.href=src;link.download=src.split('/').pop();
+      img.src=src;img.alt=item.scene+' · '+part;
+      await img.decode();
+      if(img.naturalWidth!==item.width||img.naturalHeight!==item.height)throw Error('Size mismatch');
+    }));
+    if(step===generation)pair.hidden=false;
+  }catch{
+    if(step!==generation)return;
+    const alert=byId('problem');
+    alert.textContent='Cannot load this pair. Keep the screenshots folder next to index.html.';
+    alert.hidden=false;
+  }
+}
+function hashIndex(){return Math.max(0,shots.findIndex(x=>x.component===location.hash.slice(1)))}
+window.addEventListener('hashchange',()=>{if(hashIndex()!==index)select(hashIndex(),false)});
+byId('prev').onclick=()=>select(index-1);
+byId('next').onclick=()=>select(index+1);
+scene.onchange=()=>select(scene.selectedIndex);
+position.oninput=move;
+for (const b of buttons)b.onclick=()=>mode(b.dataset.show);
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey||e.target.matches('select,input'))return;
+  if(e.key==='ArrowRight')select(index+1);
+  else if(e.key==='ArrowLeft')select(index-1);
+  else if(e.key==='Home')select(0);
+  else if(e.key==='End')select(shots.length-1);
+  else if(e.key.toLowerCase()==='s')mode('split');
+  else if(e.key.toLowerCase()==='b')mode('before');
+  else if(e.key.toLowerCase()==='a')mode('after');
+  else if(e.key===' '&&!e.target.closest('button,a'))mode(pair.dataset.mode==='after'?'before':'after');
+  else return;
+  e.preventDefault();
+});
+new ResizeObserver(fit).observe(stage);
+mode('after');move();select(hashIndex(),false);
+</script>
+</body></html>

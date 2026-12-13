@@ -1,0 +1,53 @@
+order,section,scene,component,width,height,before,after,note
+1,Getting started,New chat,new-chat,1280,760,screenshots/new-chat-before.png,screenshots/new-chat-after.png,Compare the empty workspace before choosing a project.
+2,Getting started,Unsent draft,draft,1280,760,screenshots/draft-before.png,screenshots/draft-after.png,The same request waits for a folder. The new send icon opens the picker.
+3,Getting started,Provider search,providers,1280,760,screenshots/providers-before.png,screenshots/providers-after.png,The old route opens from AI settings. The new route opens beside the draft. Both catalogs are offline.
+4,Getting started,Model picker,models,1280,760,screenshots/models-before.png,screenshots/models-after.png,Compare the same two local Orchard models and reasoning choices.
+5,Getting started,Model prices,pricing,1280,760,screenshots/pricing-before.png,screenshots/pricing-after.png,The old composer had no pricing action. The test model supplies no list price.
+6,Getting started,Access menu,access,1280,760,screenshots/access-before.png,screenshots/access-after.png,Full access remains selected. The new menu shows the scope of the choice.
+7,Getting started,Branch picker,branch,1280,760,screenshots/branch-before.png,screenshots/branch-after.png,Both checkouts start on main with a second branch named schedule.
+8,Getting started,Blocked checkout,branch-conflict,1280,760,screenshots/branch-conflict-before.png,screenshots/branch-conflict-after.png,A local edit prevents switching back to main. The new status identifies the file.
+9,Conversation,Workbench,workbench,1400,900,screenshots/workbench-before.png,screenshots/workbench-after.png,Two replies about Friday hours beside the same Markdown change.
+10,Conversation,Workbench at 200%,workbench-zoom,2240,1440,screenshots/workbench-zoom-before.png,screenshots/workbench-zoom-after.png,"Compare the session metadata, speaker labels and diff at double zoom."
+11,Conversation,Two-turn chat,chat,1280,760,screenshots/chat-before.png,screenshots/chat-after.png,Two identical simulated replies in a folder without a Git repository.
+12,Conversation,Context breakdown,chat-context,1280,760,screenshots/chat-context-before.png,screenshots/chat-context-after.png,Compare the context extension details with the new context meter.
+13,Conversation,Daylight chat,chat-daylight,1280,760,screenshots/chat-daylight-before.png,screenshots/chat-daylight-after.png,The same two-turn exchange in the light palette.
+14,Conversation,Find in chat,chat-search,1280,720,screenshots/chat-search-before.png,screenshots/chat-search-after.png,"The old app stays at the end of 5,000 messages. The new search jumps to the second Rosemary result."
+15,Conversation,Find at 200%,chat-search-zoom,640,760,screenshots/chat-search-zoom-before.png,screenshots/chat-search-zoom-after.png,The old app has no in-chat search. Both side panes are closed. The new view reaches Lakeview on line 150.
+16,Conversation,Questionnaire,questionnaire,784,284,screenshots/questionnaire-before.png,screenshots/questionnaire-after.png,Both builds receive the same saved answer on question three. This pair uses a component crop.
+17,Conversation,Queued messages,message-queue,900,700,screenshots/message-queue-before.png,screenshots/message-queue-after.png,"Compare a follow-up, steering message and goal in compact mode."
+18,Conversation,Queue at 200%,message-queue-zoom,640,760,screenshots/message-queue-zoom-before.png,screenshots/message-queue-zoom-after.png,The same multiline draft with both side panes closed. The new view makes space for Find.
+19,Conversation,Slash commands,commands,640,760,screenshots/commands-before.png,screenshots/commands-after.png,Both composers contain a slash. In the old layout the command list is hidden behind the queue.
+20,Review,Terminal and diagram,terminal,1480,950,screenshots/terminal-before.png,screenshots/terminal-after.png,"A real local shell, a Mermaid diagram and a TypeScript diff. The after image uses the packaged app."
+21,Review,Local review note,diff-note,1280,760,screenshots/diff-note-before.png,screenshots/diff-note-after.png,"The same note on the new closing time, with more room for the code."
+22,Review,Diff at 200%,diff-zoom,640,760,screenshots/diff-zoom-before.png,screenshots/diff-zoom-after.png,The old panes compete for 320 CSS pixels. The new inspector opens over the chat.
+23,Review,Expanded preview,diff-expanded,640,760,screenshots/diff-expanded-before.png,screenshots/diff-expanded-after.png,The original has no expand action. The sidebar is collapsed and the preview is scrolled into view.
+24,Review,360 changed files,changed-files,1280,720,screenshots/changed-files-before.png,screenshots/changed-files-after.png,Both select store-360.txt. The new count marks partial totals. The after frame catches the editor loading.
+25,Review,Reject a hunk,discard-hunk,1280,760,screenshots/discard-hunk-before.png,screenshots/discard-hunk-after.png,The original immediately reverted the test edit. The new action waits for confirmation.
+26,Review,Remote branches,remote-branches,1280,720,screenshots/remote-branches-before.png,screenshots/remote-branches-after.png,Two local remotes both offer topic. The new picker shows both choices.
+27,Review,Linked worktree,worktree-edits,1280,720,screenshots/worktree-edits-before.png,screenshots/worktree-edits-after.png,The original removed a disposable dirty worktree. The new dialog protects the edit. The original needed a configured test model to unlock the command.
+28,Goals,Start a goal,goal-start,1280,720,screenshots/goal-start-before.png,screenshots/goal-start-after.png,The old Run tab points to a slash command. The new tab accepts an objective beside the unsent chat draft.
+29,Goals,Goal limits,goal-limits,1280,720,screenshots/goal-limits-before.png,screenshots/goal-limits-after.png,"The same 1,500-token and 90-second limits open for editing."
+30,Goals,Edit at 200%,goal-zoom,640,760,screenshots/goal-zoom-before.png,screenshots/goal-zoom-after.png,"After adding a third criterion, check whether Save and Cancel stay visible."
+31,Goals,Paused goal,goal-paused,1280,720,screenshots/goal-paused-before.png,screenshots/goal-paused-after.png,The same objective and budget with simulated replies. The number of replies depends on pause timing.
+32,Browser,Browser workspace,browser-workspace,1280,760,screenshots/browser-workspace-before.png,screenshots/browser-workspace-after.png,A private browser session with an unsent message and a Git inspector.
+33,Browser,Narrow browser,browser-narrow,320,568,screenshots/browser-narrow-before.png,screenshots/browser-narrow-after.png,The same browser workflow at 320 pixels wide.
+34,Browser,Observer tasks,browser-tasks,1440,1000,screenshots/browser-tasks-before.png,screenshots/browser-tasks-after.png,An observer sees 27 tasks. The new list hides edits that need control.
+35,Browser,Editing a task,browser-edit-task,1440,1000,screenshots/browser-edit-task-before.png,screenshots/browser-edit-task-after.png,The controller types Review shop hours into the first task without saving.
+36,Browser,Observer goal,browser-goal,1440,1000,screenshots/browser-goal-before.png,screenshots/browser-goal-after.png,The same paused host goal seen by an observer.
+37,Preferences,General settings,settings-general,1280,760,screenshots/settings-general-before.png,screenshots/settings-general-after.png,Compare the effects and density choices on the first settings tab.
+38,Preferences,AI settings,settings-ai,1280,760,screenshots/settings-ai-before.png,screenshots/settings-ai-after.png,Provider setup and default model selection with no connected providers.
+39,Preferences,MCP settings,settings-mcp,1280,760,screenshots/settings-mcp-before.png,screenshots/settings-mcp-after.png,The empty integration list and its save controls.
+40,Preferences,Voice settings,settings-voice,1280,760,screenshots/settings-voice-before.png,screenshots/settings-voice-after.png,The light palette with microphone setup and speech recognition controls.
+41,Preferences,Update status,settings-updates,640,760,screenshots/settings-updates-before.png,screenshots/settings-updates-after.png,A background update check failed at 200% zoom. The after image uses the packaged app.
+42,Preferences,Update details,settings-update-details,640,760,screenshots/settings-update-details-before.png,screenshots/settings-update-details-after.png,The original shows the reason inline. The new status opens the details on demand.
+43,Preferences,Saved hosts,settings-hosts,1280,720,screenshots/settings-hosts-before.png,screenshots/settings-hosts-after.png,Two test profiles share a label and server. The new rows distinguish the profiles.
+44,Preferences,Host command,settings-host-command,640,760,screenshots/settings-host-command-before.png,screenshots/settings-host-command-after.png,The Archive profile at 200%. The original list had no command popover.
+45,Preferences,Code intelligence,settings-code,640,760,screenshots/settings-code-before.png,screenshots/settings-code-after.png,The language server editor at 200% zoom.
+46,Themes,Graphite,theme-graphite,1600,960,screenshots/theme-graphite-before.png,screenshots/theme-graphite-after.png,Compare the original default palette with Graphite using the same TypeScript review.
+47,Themes,Daylight,theme-daylight,1600,960,screenshots/theme-daylight-before.png,screenshots/theme-daylight-after.png,The same TypeScript review in Daylight.
+48,Themes,Angelcore,theme-angelcore,1600,960,screenshots/theme-angelcore-before.png,screenshots/theme-angelcore-after.png,The same TypeScript review in the terminal-style skin.
+49,Layouts,Narrow workspace,layout-narrow,600,620,screenshots/layout-narrow-before.png,screenshots/layout-narrow-after.png,A 600-pixel window with long names and a multiline draft.
+50,Layouts,Compact workspace,layout-compact,980,820,screenshots/layout-compact-before.png,screenshots/layout-compact-after.png,A compact 980-pixel window with a multiline draft.
+51,Layouts,Angelcore layout,layout-angelcore,1440,820,screenshots/layout-angelcore-before.png,screenshots/layout-angelcore-after.png,"Long folder, branch and model names in the terminal-style skin."
+52,Layouts,M3 Expressive,layout-m3-expressive,980,820,screenshots/layout-m3-expressive-before.png,screenshots/layout-m3-expressive-after.png,The same long names in compact M3 at 980 pixels.
