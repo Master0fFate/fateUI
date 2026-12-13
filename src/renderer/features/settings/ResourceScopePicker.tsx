@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronDown, Plus } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Plus } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { resourceName } from '../../../shared/contracts/userResources';
 import { useSkinComponents } from '../../skins/SkinProvider';
@@ -20,11 +20,23 @@ export function ResourceScopePicker({ label, available, manualOnly, value, onCha
   const [open, setOpen] = useState(false);
   const title = value === undefined ? 'Inherit' : !value.length ? label === 'Members' ? 'Choose' : 'None' : value.join(', ');
   const filter = query.trim().toLowerCase();
-  const visible = [...new Set([...available, ...(value ?? [])])].filter((item) => item.toLowerCase().includes(filter));
+  const ordered = label === 'Members' && summarize && value !== undefined;
+  const items = ordered ? [...value, ...available] : [...available, ...(value ?? [])];
+  const visible = [...new Set(items)].filter((item) => item.toLowerCase().includes(filter));
   const manual = manualOnly?.includes(filter);
   const add = label === 'Skills' && !manual && !visible.includes(filter) && resourceName.safeParse(filter).success;
   const toggle = (item: string) => {
     onChange(value?.includes(item) ? value.filter((name) => name !== item) : [...(value ?? []), item]);
+  };
+  const move = (item: string, delta: number) => {
+    if (!value) return;
+    const index = value.indexOf(item);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= value.length) return;
+    const reordered = value.slice();
+    reordered.splice(index, 1);
+    reordered.splice(target, 0, item);
+    onChange(reordered);
   };
   return <div className="settings-theme-row">
     <strong>{label}</strong>
@@ -54,13 +66,27 @@ export function ResourceScopePicker({ label, available, manualOnly, value, onCha
                 {name}
                 {value?.length === next?.length && <ActionContent text="*"><Check size={14} aria-hidden="true" /></ActionContent>}
               </button>)}
-            {visible.slice(0, 100).map((item) =>
-              <button type="button" key={item} role="checkbox" aria-checked={value?.includes(item) ?? false}
-                disabled={value?.length === 64 && !value.includes(item)} onClick={() => toggle(item)}>
-                {item}
-                {label === 'Members' && value?.includes(item) && <span aria-hidden="true">{value.indexOf(item) + 1}</span>}
-                {label !== 'Members' && value?.includes(item) && <ActionContent text="*"><Check size={14} aria-hidden="true" /></ActionContent>}
-              </button>)}
+            {visible.slice(0, 100).map((item) => {
+              const index = value?.indexOf(item) ?? -1;
+              const selected = index !== -1;
+              const controls = ordered && selected && !filter;
+              return <div key={item} className="resource-scope-choice">
+                <button type="button" role="checkbox" aria-checked={selected}
+                  disabled={value?.length === 64 && !selected} onClick={() => toggle(item)}>
+                  {item}
+                  {label === 'Members' && selected && <span aria-hidden="true">{index + 1}</span>}
+                  {label !== 'Members' && selected && <ActionContent text="*"><Check size={14} aria-hidden="true" /></ActionContent>}
+                </button>
+                {controls && <>
+                  <button type="button" aria-label={'Move ' + item + ' up'} aria-disabled={index === 0} onClick={() => move(item, -1)}>
+                    <ActionContent text="↑"><ChevronUp size={14} aria-hidden="true" /></ActionContent>
+                  </button>
+                  <button type="button" aria-label={'Move ' + item + ' down'} aria-disabled={index === value.length - 1} onClick={() => move(item, 1)}>
+                    <ActionContent text="↓"><ChevronDown size={14} aria-hidden="true" /></ActionContent>
+                  </button>
+                </>}
+              </div>;
+            })}
             {add && <button type="button" disabled={value?.length === 64} onClick={() => { toggle(filter); setQuery(''); }}>
               {filter}<ActionContent text="+"><Plus size={14} aria-hidden="true" /></ActionContent>
             </button>}

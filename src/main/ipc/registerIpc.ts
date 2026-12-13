@@ -757,15 +757,18 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   registerSkinIpc(handle, settings, ownerWindow);
   handle(ipcChannels.userResource, async (_event, input) => {
     const action = userResourceInputSchema.parse(input);
-    if (connections && !connections.isLocal) throw new Error('Skills and agents can only be created on this PC.');
+    if (connections && !connections.isLocal) throw new Error('Manage personal resources on the local device.');
     if (action.action === 'profiles') return settings.userResources.profiles();
+    if (action.action === 'list') return settings.userResources.list(action.kind);
+    if (action.action === 'read') return settings.userResources.read(action.kind, action.name);
     if (action.action === 'open') {
       const error = await shell.openPath(await settings.userResources.folder(action.kind));
       if (error) throw new Error('The Pi resource folder could not be opened.');
       return 'opened';
     }
     const { resource } = action;
-    const file = await settings.userResources.create(resource);
+    const file = action.action === 'update' ? await settings.userResources.update(resource, action.revision)
+      : await settings.userResources.create(resource);
     if (resource.kind === 'agent') return 'created';
     // The file is already saved. A busy session or a loader failure should
     // prompt a later refresh, never a second create or a provider request.

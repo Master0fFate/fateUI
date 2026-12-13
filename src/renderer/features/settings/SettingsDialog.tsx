@@ -1,3 +1,4 @@
+import { actionErrorMessage } from '../../../shared/actionErrorMessage';
 import { UserResources } from './UserResources';
 import { useComputerUseSwitch } from '../computerUseSwitch';
 import { getDesktopConnectionState, getFateApiOptional, getDesktopApi, getDesktopApiOptional, hasCapability } from '../../platform/api';
@@ -353,7 +354,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
         setSelectedProvider(defaultModel?.split('/')[0] ?? '');
         setSettingsLoaded(true);
       })
-      .catch((error: unknown) => { if (active) setStatus(error instanceof Error ? error.message : 'Settings could not load.'); });
+      .catch((error: unknown) => { if (active) setStatus(actionErrorMessage(error, 'Settings could not load.')); });
     const speechAvailable = hasCapability('microphone') && typeof getDesktopApiOptional()?.getSpeechStatus === 'function' && typeof getDesktopApiOptional()?.onSpeechDownload === 'function';
     const removeSpeechListener = speechAvailable ? getDesktopApi().onSpeechDownload((progress) => {
       if (!active) return;
@@ -391,7 +392,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
       .catch((error: unknown) => {
         if (!active) return;
         setSpeechStatus(null);
-        setSpeechStatusError(error instanceof Error ? error.message : 'Voice model status could not be loaded.');
+        setSpeechStatusError(actionErrorMessage(error, 'Voice model status could not be loaded.'));
       });
     return () => { active = false; };
   }, [activeSection, open, voiceSupported]);
@@ -426,10 +427,10 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
     setSystemLoading(true);
     const diagnosticsRequest = getDesktopApi().getDiagnostics()
       .then((value) => { if (active) setDiagnostics(value); })
-      .catch((error: unknown) => { if (active) setDiagnosticsError(error instanceof Error ? error.message : 'Diagnostics could not load.'); });
+      .catch((error: unknown) => { if (active) setDiagnosticsError(actionErrorMessage(error, 'Diagnostics could not load.')); });
     const logsRequest = getDesktopApi().getLogs()
       .then((value) => { if (active) setLogs(value); })
-      .catch((error: unknown) => { if (active) setLogsError(error instanceof Error ? error.message : 'Application logs could not load.'); });
+      .catch((error: unknown) => { if (active) setLogsError(actionErrorMessage(error, 'Application logs could not load.')); });
     void Promise.allSettled([diagnosticsRequest, logsRequest]).then(() => {
       settled = true;
       if (active) setSystemLoading(false);
@@ -558,7 +559,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
       setToast({
         kind: 'error',
         title: 'Settings error',
-        message: error instanceof Error ? error.message : 'Settings could not be saved. Try again.',
+        message: actionErrorMessage(error, 'Settings could not be saved. Try again.'),
       });
     } finally {
       setSaving(false);
@@ -611,7 +612,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
       setToast({
         kind: 'error',
         title: 'Could not open releases',
-        message: error instanceof Error ? error.message : 'Open the Fate UI releases page in your browser and try again.',
+        message: actionErrorMessage(error, 'Open the Fate UI releases page in your browser and try again.'),
       });
     }
   };
@@ -736,7 +737,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
       setSpeechStatus(await getDesktopApi().downloadSpeechModel(modelId));
       setToast({ kind: 'success', title: 'Voice model ready', message: 'The verified model is available for local transcription.' });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'The model could not be downloaded.';
+      const message = actionErrorMessage(error, 'The model could not be downloaded.');
       if (!message.toLowerCase().includes('cancel')) setToast({ kind: 'error', title: 'Model download failed', message });
       await refreshSpeech().catch(() => undefined);
     } finally {
@@ -749,7 +750,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
     try {
       await getDesktopApi().cancelSpeechModelDownload(modelId);
     } catch (error) {
-      setToast({ kind: 'error', title: 'Could not cancel download', message: error instanceof Error ? error.message : 'The model download could not be cancelled.' });
+      setToast({ kind: 'error', title: 'Could not cancel download', message: actionErrorMessage(error, 'The model download could not be cancelled.') });
     }
   };
 
@@ -759,7 +760,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
     try {
       setSpeechStatus(await getDesktopApi().removeSpeechModel(modelId));
     } catch (error) {
-      setToast({ kind: 'error', title: 'Could not remove model', message: error instanceof Error ? error.message : 'The model could not be removed.' });
+      setToast({ kind: 'error', title: 'Could not remove model', message: actionErrorMessage(error, 'The model could not be removed.') });
     } finally {
       setSpeechBusy(null);
     }

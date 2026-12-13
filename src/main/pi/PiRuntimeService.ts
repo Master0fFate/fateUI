@@ -6714,7 +6714,9 @@ export class PiRuntimeService {
       || this.goalMax.hasRunnableGoal(session.sessionId)) return 'reload';
     const loader = session.resourceLoader;
     const existing = loader.getSkills().skills.find((skill) => skill.name === name);
-    if (existing) return existing.filePath === filePath ? 'created' : 'shadowed';
+    // Saving a skill may have changed manual-only discovery or its description.
+    // Rebuild Pi's skill index even when its path is already present.
+    if (existing && existing.filePath !== filePath) return 'shadowed';
     loader.extendResources({ skillPaths: [{ path: filePath, metadata: { scope: 'user', source: 'local', origin: 'top-level' } }] });
     const loaded = loader.getSkills().skills.find((skill) => skill.name === name);
     if (!loaded) return 'reload';

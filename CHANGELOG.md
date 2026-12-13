@@ -14,7 +14,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 ### Personal skills and teams
 
-- Create Pi skills, agent profiles and teams in **Settings → AI settings**. Save portable Markdown without overwriting existing files. Try the [two-reviewer team](examples/teams/release-review).
+- Create, edit and copy personal skills, agent profiles and teams in **Settings → AI settings**. Reorder handoffs in **Members**. A conflicting save keeps the draft open. The folder icon opens the original Markdown. Try the [two-reviewer team](examples/teams/release-review).
 - Choose delegation and verification defaults for future Persistence runs. A team may narrow delegation or request strict verification. Saved objectives keep their choices.
 - Child skill scopes now follow the direct parent and survive a restart. Manual skills require explicit invocation. Direct children skip profile scans. Multi-skill expansion reads bounded files asynchronously and deduplicates repeated tags.
 - On Home, a stalled first response no longer hides the new chat and its Pause control after dispatch.

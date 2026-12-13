@@ -40,11 +40,21 @@ export const newResourceSchema = z.discriminatedUnion('kind', [
   }).strict(),
 ]);
 export type NewUserResource = z.infer<typeof newResourceSchema>;
+export const resourceKind = z.enum(['skill', 'agent', 'team']);
+export type ResourceKind = z.infer<typeof resourceKind>;
+const revision = z.string().regex(/^[0-9a-f]{64}$/u);
+const resourceDocument = z.object({ resource: newResourceSchema, revision }).strict();
+export type UserResourceDocument = z.infer<typeof resourceDocument>;
 export const userResourceInputSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('profiles') }).strict(),
+  z.object({ action: z.literal('list'), kind: resourceKind }).strict(),
+  z.object({ action: z.literal('read'), kind: resourceKind, name: resourceName }).strict(),
+  resourceDocument.extend({ action: z.literal('update') }).strict(),
   z.object({ action: z.literal('open'), kind: z.enum(['agent', 'skill']) }).strict(),
   z.object({ action: z.literal('create'), resource: newResourceSchema }).strict(),
 ]);
 export const userResourceResultSchema = z.union([
   z.enum(['opened', 'created', 'reload', 'shadowed']), z.array(teamMemberSchema).max(200),
+  z.object({ names: z.array(resourceName).max(256), limited: z.boolean() }).strict(),
+  resourceDocument,
 ]);

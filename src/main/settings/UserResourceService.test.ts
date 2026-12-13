@@ -21,6 +21,71 @@ beforeEach(async () => {
 afterEach(() => fs.rm(root, { force: true, recursive: true, maxRetries: 3 }));
 
 describe('user resource creation', () => {
+  it('only lists on request, separates manual skills from teams and edits a portable team in place', async () => {
+    expect(await service.list('skill')).toEqual({ names: [], limited: false });
+    expect(await fs.readdir(root)).toEqual([]);
+    await service.create(skill);
+    await service.create(agent);
+    await service.create({ ...agent, name: 'auditor' });
+    const kind = 'team' as const;
+    const team = { kind, name: 'release-review', description: 'Release notes.', instructions: 'Consult the team.\n\n---\nVerify.',
+      team: { members: ['user/reviewer', 'user/auditor'], order: 'sequential', delegation: 'read-only', verification: 'strict' } as const };
+    const resource = { ...team, team: { ...team.team, members: [...team.team.members] } };
+    const file = await service.create(resource);
+    expect(await service.list('team')).toEqual({ names: ['release-review'], limited: false });
+    expect((await service.list('skill')).names).toEqual(['shop-hours']);
+    expect((await service.list('agent')).names).toEqual(['auditor', 'reviewer']);
+    const doc = await service.read(kind, team.name);
+    expect(doc.resource).toEqual(resource);
+    const changed = { ...resource, team: { ...resource.team, order: 'parallel' as const, verification: 'inherit' as const } };
+    await service.update(changed, doc.revision);
+    const next = await service.read(kind, team.name);
+    expect(next.resource).toEqual(changed);
+    expect(next.revision).not.toEqual(doc.revision);
+    expect((await fs.readFile(file, 'utf8')).match(/Use these profiles/gu)).toHaveLength(1);
+    expect(await fs.readdir(path.dirname(file))).toEqual(['SKILL.md']);
+    expect(await teamSkillDefaults('/skill:release-review', [{ name: team.name, filePath: file, disableModelInvocation: true }],
+      { agentStrategy: 'auto', verificationLevel: 'normal' })).toEqual({ agentStrategy: 'read-only', verificationLevel: 'normal' });
+    await expect(service.update(resource, doc.revision)).rejects.toThrow('changed');
+    await fs.unlink(path.join(root, 'agents', 'auditor.md'));
+    await expect(service.update(resource, next.revision)).rejects.toThrow('profile changed');
+    expect((await service.read(kind, team.name)).resource).toEqual(changed);
+  });
+
+  it('restores profile scope exactly and serializes conflicting editor saves', async () => {
+    const profile = { ...agent, skills: [], tools: ['read' as const], model: 'offline/lab/alpha', thinkingLevel: 'xhigh' as const };
+    const file = await service.create(profile);
+    const saved = await service.read(agent.kind, agent.name);
+    expect(saved.resource).toEqual(profile);
+    expect(userResourceInputSchema.safeParse({ action: 'update', resource: profile }).success).toBe(false);
+    expect(userResourceInputSchema.safeParse({ action: 'read', kind: 'agent', name: '../other' }).success).toBe(false);
+    expect(userResourceInputSchema.safeParse({ action: 'update', ...saved, path: file }).success).toBe(false);
+    const competing = await Promise.allSettled(['First', 'Second'].map((instructions) =>
+      service.update({ ...profile, instructions }, saved.revision)));
+    expect(competing.map((item) => item.status)).toEqual(['fulfilled', 'rejected']);
+    expect((await service.read(agent.kind, agent.name)).resource).toEqual({ ...profile, instructions: 'First' });
+    expect(await fs.readdir(path.dirname(file))).toEqual(['reviewer.md']);
+  });
+
+  it('keeps hand-edited Markdown and links outside the editor even with an old revision', async () => {
+    const file = await service.create(skill);
+    const saved = await service.read(skill.kind, skill.name);
+    expect(saved.resource).toEqual(skill);
+    const external = (await fs.readFile(file, 'utf8')).replace('description:', 'custom: keep-me\ndescription:');
+    await fs.writeFile(file, external);
+    expect((await service.list('skill')).names).toEqual([]);
+    await expect(service.read(skill.kind, skill.name)).rejects.toThrow();
+    await expect(service.update({ ...skill, manual: false }, saved.revision)).rejects.toThrow('changed');
+    expect(await fs.readFile(file, 'utf8')).toEqual(external);
+    const profile = await service.create(agent);
+    const opened = await service.read('agent', agent.name);
+    const linked = path.join(root, 'linked.md');
+    await fs.link(profile, linked);
+    await expect(service.update({ ...agent, instructions: 'Different' }, opened.revision)).rejects.toThrow('changed');
+    expect(await fs.readFile(linked, 'utf8')).not.toContain('Different');
+    expect((await service.list('agent')).names).toEqual([]);
+  });
+
   it('creates portable Pi Markdown with a single manual-only skill and no sidecar', async () => {
     expect(suggestedResourceName('  Café • 2 HOURS ')).toBe('cafe-2-hours');
     const file = await service.create(skill);

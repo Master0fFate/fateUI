@@ -132,7 +132,11 @@ Saved standalone agent records from earlier versions stay visible as historical 
 
 ## Reusable agent profiles
 
-Open **Settings → AI settings → Skills & teams** on your local desktop. Use the plus beside **Agent profiles** to create a reviewer. Set its permission limit, model, reasoning level, skills and tools. Save with the checkmark. The profile is available to the next launch as `user/name`. Open the folder beside the plus to edit the Markdown.
+Open **Settings → AI settings → Skills & teams** on your local desktop. Use the plus beside **Agent profiles** to create a reviewer. Set its permission limit, model, reasoning level, skills and tools. Save with the checkmark. The profile is available to the next launch as `user/name`.
+
+Expand **Skills**, **Agent profiles** or **Teams** and select a saved name to edit it. Use the copy icon to keep the original and save a variation under a new name. The editor checks the file again before replacing it. If another editor saved changes, reopen the file or keep your draft as a copy.
+
+The list loads on demand and shows only Markdown that FateUI can reproduce exactly. It checks up to 256 candidates in the first 1,024 directory entries. The folder icon opens the full directory, including custom Markdown with additional fields.
 
 User profiles live in `~/.pi/agent/agents/*.md` or the configured Pi agent directory. Trusted projects can also use `.pi/agents/*.md` with `project/name` selectors. Selectors identify an agent. The host, parent, goal and profile all limit its authority. Live spawn and workflow inputs no longer accept `role`. Existing transcripts and display names are preserved.
 
@@ -148,8 +152,8 @@ User profiles live in `~/.pi/agent/agents/*.md` or the configured Pi agent direc
 
 ### Skills and teams
 
-- **Skills** creates a Pi `skills/name/SKILL.md` file. In an idle trusted local chat, the skill appears immediately as `/skill:name`. Use `/reload` when idle after editing files or creating a skill during a run. Reload also refreshes extensions, so use it in trusted projects.
-- **Teams** saves a manual skill in the same folder. Pick user profiles in the order you want. Parallel work and ordered handoffs are instructions for a tool-capable model. The actual workflow and its results appear in Run. Selecting a team does not start a background worker.
+- **Skills** creates a Pi `skills/name/SKILL.md` file. In an idle trusted local chat, the skill appears immediately as `/skill:name`. Use `/reload` when idle after editing files externally or saving a skill during a run. Reload also refreshes extensions, so use it in trusted projects.
+- **Teams** saves a manual skill in the same folder. Pick user profiles, choose **In order** and reopen **Members** to move a reviewer up or down. Parallel work and ordered handoffs are instructions for a tool-capable model. The actual workflow and its results appear in Run. Selecting a team does not start a background worker.
 - Choose **Persistence** on the root chat to apply the team's delegation and verification preferences to a new objective. A manual skill can specify `fate-persistence: { delegation: read-only, verification: strict }` in its frontmatter. Either value may be `inherit`. A team cannot enable disabled delegation or lower strict verification. The parent still controls the child tools and actual execution.
 - New files never replace existing ones. Each generated file is at most 64 KiB. Discovery considers up to 200 Markdown profiles per folder. Multi-skill prompts accept up to 64 distinct tags, with a 256 KiB limit per file and 1 MiB combined.
 

@@ -1,11 +1,13 @@
+import { actionErrorMessage } from '../../../shared/actionErrorMessage';
 import { useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ResourceScopePicker } from './ResourceScopePicker';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { restoreTriggerFocus } from '../../components/AppTooltip';
-import { Check, FolderOpen, Plus, X } from 'lucide-react';
-import { newResourceSchema, profileToolsForPermission, resourceName, suggestedResourceName, type NewUserResource } from '../../../shared/contracts/userResources';
+import { Check, Copy, X } from 'lucide-react';
+import { UserResourceLibrary, type ResourceList } from './UserResourceLibrary';
+import { newResourceSchema, profileToolsForPermission, resourceName, suggestedResourceName, type ResourceKind as Kind, type UserResourceDocument } from '../../../shared/contracts/userResources';
 import { modelIdentity } from '../../../shared/modelVisibility';
 import { thinkingLevelSchema, type ModelInfo } from '../../../shared/contracts/ipc';
 import { getDesktopApi } from '../../platform/api';
@@ -14,13 +16,14 @@ import { SelectControl } from '../../components/SelectControl';
 import { thinkingLabel } from '../../lib/thinkingLabel';
 import './user-resources.css';
 
-type Kind = NewUserResource['kind'];
-const rows = [{ kind: 'skill', label: 'Skills' }, { kind: 'agent', label: 'Agent profiles' }] as const;
 const inherit = { value: 'inherit', label: 'Inherit' };
 const permissions = [{ value: 'read-only', label: 'Read only' }, { value: 'edit', label: 'Edit files' }, { value: 'inherit', label: 'Inherit' }];
 
 export function UserResources({ compact, models, notice }: { compact: boolean; models: readonly ModelInfo[]; notice: (title: string, message?: string) => void }) {
+  const [list, setList] = useState<ResourceList | null>(null);
+  const [editing, setEditing] = useState<UserResourceDocument | null>(null);
   const [kind, setKind] = useState<Kind | null>(null);
+  const nameField = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
@@ -51,11 +54,19 @@ export function UserResources({ compact, models, notice }: { compact: boolean; m
     }
     return { available, manualOnly };
   }, [activeSkills, kind]);
-  const modelOptions = useMemo(() => kind === 'agent' ? [inherit, ...models.map((entry) => ({
-    value: modelIdentity(entry.provider, entry.id), label: entry.name, detail: entry.provider,
-  }))] : [], [kind, models]);
   const chosen = model === inherit.value ? undefined : models.find((entry) => modelIdentity(entry.provider, entry.id) === model);
-  const hasLostModel = model !== inherit.value && !chosen;
+  const originalModel = editing?.resource.kind === 'agent' ? editing.resource.model : undefined;
+  const hasLostModel = model !== inherit.value && !chosen && model !== originalModel;
+  const modelOptions = useMemo(() => {
+    if (kind !== 'agent') return [];
+    const choices = models.map((entry) => ({
+      value: modelIdentity(entry.provider, entry.id), label: entry.name, detail: entry.provider,
+    }));
+    if (originalModel && !choices.some((item) => item.value === originalModel)) {
+      choices.unshift({ value: originalModel, label: originalModel, detail: 'Unavailable' });
+    }
+    return [inherit, ...choices];
+  }, [kind, models, originalModel]);
   const levels = chosen?.thinkingLevels ?? (chosen?.reasoning === false ? ['off'] as const : thinkingLevelSchema.options);
   const effort = [inherit, ...levels.map((value) => ({ value, label: thinkingLabel(value) }))];
   const permitted = profileToolsForPermission(permission);
@@ -63,72 +74,102 @@ export function UserResources({ compact, models, notice }: { compact: boolean; m
   const id = suggestedResourceName(name);
   const label = kind ?? 'skill';
   const selector = kind !== 'agent' ? `/skill:${id}` : `user/${id}`;
-  const show = (next: Kind | null) => {
-    setError(''); setName(''); setDescription(''); setInstructions('');
-    setModel(inherit.value); setManual(false); setPermission('read-only'); setThinking('inherit');
-    setSkills(undefined); setTools(undefined); setDiscard(false);
-    setMembers([]); setOrder('parallel'); setDelegation('inherit'); setVerification('inherit');
+  const show = (next: Kind | null, saved: UserResourceDocument | null = null) => {
+    const resource = saved?.resource;
+    const profile = resource?.kind === 'agent' ? resource : undefined;
+    const recipe = resource?.kind === 'team' ? resource.team : undefined;
+    setError(''); setName(resource?.name ?? ''); setDescription(resource?.description ?? ''); setInstructions(resource?.instructions ?? '');
+    setModel(profile?.model ?? inherit.value); setManual(resource?.kind === 'skill' && resource.manual);
+    setPermission(profile?.permission ?? 'read-only'); setThinking(profile?.thinkingLevel ?? 'inherit');
+    setSkills(profile?.skills); setTools(profile?.tools); setDiscard(false);
+    setMembers(recipe?.members ?? []); setOrder(recipe?.order ?? 'parallel');
+    setDelegation(recipe?.delegation ?? 'inherit'); setVerification(recipe?.verification ?? 'inherit');
     setKind(next);
+    setEditing(saved);
+  };
+  const draft = () => newResourceSchema.safeParse({
+    name: id, description, instructions,
+    ...(kind === 'team' ? { kind, team: { members, order, delegation, verification } }
+      : kind === 'skill' ? { kind, manual } : {
+      kind, permission,
+      ...(model !== inherit.value ? { model } : {}),
+      ...(thinking !== 'inherit' ? { thinkingLevel: thinking } : {}),
+      ...(skills ? { skills } : {}),
+      ...(tools ? { tools } : {}),
+    }),
+  });
+  const dirty = () => {
+    if (editing) return JSON.stringify(draft().data) !== JSON.stringify(editing.resource);
+    return name || description || instructions || model !== inherit.value || permission !== 'read-only' || manual || thinking !== 'inherit' || skills || tools
+      || members.length || order !== 'parallel' || delegation !== 'inherit' || verification !== 'inherit';
   };
   const cancel = () => {
     if (busy) return;
-    if (name || description || instructions || model !== inherit.value || permission !== 'read-only' || manual || thinking !== 'inherit' || skills || tools
-      || members.length || order !== 'parallel' || delegation !== 'inherit' || verification !== 'inherit') setDiscard(true);
+    if (dirty()) setDiscard(true);
     else show(null);
   };
-  const newTeam = async () => {
+  const toggle = async (target: Kind) => {
+    setError('');
+    if (list?.kind === target) { setList(null); return; }
+    setBusy(true);
+    try {
+      const result = await getDesktopApi().userResource({ action: 'list', kind: target });
+      if (typeof result === 'object' && 'names' in result) setList({ kind: target, ...result });
+    } catch { setError('Could not list saved files.'); }
+    finally { setBusy(false); }
+  };
+  const choose = async (target: Kind, savedName?: string) => {
+    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setBusy(true); setError('');
     try {
-      const current = await getDesktopApi().userResource({ action: 'profiles' });
-      if (!Array.isArray(current) || !current.length) return setError('Create an agent profile first.');
-      setProfiles(current);
-      show('team');
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not load agent profiles.'); }
+      const api = getDesktopApi();
+      if (target === 'team') {
+        const current = await api.userResource({ action: 'profiles' });
+        if (!Array.isArray(current) || !current.length) return setError('Create an agent profile first.');
+        setProfiles(current);
+      }
+      if (!savedName) return show(target);
+      const result = await api.userResource({ action: 'read', kind: target, name: savedName });
+      if (typeof result === 'object' && 'resource' in result) show(target, result);
+    } catch (failure) { setError(actionErrorMessage(failure, 'Could not open the saved file.')); }
     finally { setBusy(false); }
   };
   const open = async (target: 'skill' | 'agent') => {
     setBusy(true); setError('');
     try { await getDesktopApi().userResource({ action: 'open', kind: target }); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not open the folder.'); }
+    catch (failure) { setError(actionErrorMessage(failure, 'Could not open the folder.')); }
     finally { setBusy(false); }
   };
-  const create = async () => {
+  const save = async () => {
     if (!kind || busy || hasLostModel) return;
     if (kind === 'team' && !members.length) return setError('Choose an agent profile.');
     const checkedName = resourceName.safeParse(id);
     if (!checkedName.success) return setError(checkedName.error.issues[0]?.message === 'Reserved filename.'
       ? 'This name is reserved. Choose another.' : 'Use a name with 1–64 Latin letters, digits or hyphens.');
     if (kind === 'agent' && prohibited) return setError('Remove tools outside the permission limit.');
-    const value = newResourceSchema.safeParse({
-      name: id, description, instructions,
-      ...(kind === 'team' ? { kind, team: { members, order, delegation, verification } }
-        : kind === 'skill' ? { kind, manual } : {
-        kind, permission,
-        ...(chosen ? { model } : {}),
-        ...(thinking !== 'inherit' ? { thinkingLevel: thinking } : {}),
-        ...(skills ? { skills } : {}),
-        ...(tools ? { tools } : {}),
-      }),
-    });
+    const value = draft();
     if (!value.success) return setError('Check the resource name, description and any skill names.');
     setBusy(true); setError('');
     try {
-      const result = await getDesktopApi().userResource({ action: 'create', resource: value.data });
-      notice(`Created ${selector}`, result === 'reload' ? 'Use /reload in the chat when idle.'
+      const result = await getDesktopApi().userResource(editing
+        ? { action: 'update', resource: value.data, revision: editing.revision }
+        : { action: 'create', resource: value.data });
+      if (list?.kind === kind && !list.names.includes(id)) setList({ ...list, names: [...list.names, id].sort() });
+      notice((editing ? 'Saved ' : 'Created ') + selector, result === 'reload' ? 'Use /reload in the chat when idle.'
         : result === 'shadowed' ? 'A skill with this name is already active. Check the skill folders.' : undefined);
       show(null);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not create the file.');
+      setError(actionErrorMessage(failure, 'Could not save the file.'));
     } finally { setBusy(false); }
   };
 
-  const form = kind && <form className="user-resource-form" aria-label={`New ${label}`} onInput={() => { if (error) setError(''); }} onSubmit={(event) => {
+  const form = kind && <form className="user-resource-form" aria-label={`${editing ? 'Edit' : 'New'} ${label}`} onInput={() => { if (error) setError(''); }} onSubmit={(event) => {
     event.preventDefault();
-    void create();
+    void save();
   }}>
     <div className="user-resource-scroll">
-      <label className="settings-input-row"><span>Name</span><input required aria-label="Resource name" maxLength={64}
-        placeholder={kind === 'skill' ? 'check-links' : kind === 'team' ? 'release-review' : 'reviewer'} value={name} onChange={(event) => setName(event.target.value)} /></label>
+      {!editing && <label className="settings-input-row"><span>Name</span><input ref={nameField} required aria-label="Resource name" maxLength={64}
+        placeholder={kind === 'skill' ? 'check-links' : kind === 'team' ? 'release-review' : 'reviewer'} value={name} onChange={(event) => setName(event.target.value)} /></label>}
       <label className="settings-input-row"><span>Description</span><input required maxLength={500}
         value={description} onChange={(event) => setDescription(event.target.value)} /></label>
       <label className="user-resource-body"><span>Instructions</span><textarea rows={4} required maxLength={32_768}
@@ -169,8 +210,12 @@ export function UserResources({ compact, models, notice }: { compact: boolean; m
       : error && <p className="settings-error" role="alert">{error}</p>}
     <div className="user-resource-row">
       <code>{id ? selector : ''}</code>
-      <IconButton type="submit" label={`Create ${label}`} className="user-resource-create" terminalLabel="create"
-        disabled={busy || (kind === 'team' && !members.length) || hasLostModel || Boolean(prohibited) || !name.trim() || !description.trim() || !instructions.trim()}>
+      {editing && <IconButton type="button" label={'Copy as new ' + label} terminalLabel="copy" disabled={busy}
+        onClick={() => { setEditing(null); setName(''); setError(''); requestAnimationFrame(() => nameField.current?.focus()); }}>
+        <Copy size={15} aria-hidden="true" />
+      </IconButton>}
+      <IconButton type="submit" label={(editing ? 'Save ' : 'Create ') + label} className="user-resource-create" terminalLabel={editing ? 'save' : 'create'}
+        disabled={busy || (editing !== null && !dirty()) || (kind === 'team' && !members.length) || hasLostModel || Boolean(prohibited) || !name.trim() || !description.trim() || !instructions.trim()}>
         <Check size={17} aria-hidden="true" />
       </IconButton>
     </div>
@@ -179,20 +224,9 @@ export function UserResources({ compact, models, notice }: { compact: boolean; m
   return <section className="user-resources" aria-label="Personal skills and agents">
     <div className="settings-title settings-title--spaced"><div><h3>Skills &amp; teams</h3></div></div>
     <div className="settings-group">
-      {rows.map((entry) => <div key={entry.kind} className="user-resource-row">
-        <strong>{entry.label}</strong>
-        <IconButton type="button" terminalLabel="open" label={entry.kind === 'skill' ? 'Open skills folder' : 'Open agent profiles folder'}
-          disabled={busy} onClick={() => void open(entry.kind)}><FolderOpen size={15} aria-hidden="true" /></IconButton>
-        <IconButton type="button" terminalLabel="new" label={entry.kind === 'skill' ? 'New skill' : 'New agent profile'}
-          aria-expanded={kind === entry.kind} disabled={busy || kind !== null} onClick={() => show(entry.kind)}>
-          <Plus size={15} aria-hidden="true" />
-        </IconButton>
-      </div>)}
-      <div className="user-resource-row">
-        <strong>Teams</strong>
-        <IconButton type="button" terminalLabel="new" label="New team" aria-expanded={kind === 'team'}
-          disabled={busy || kind !== null} onClick={() => void newTeam()}><Plus size={15} aria-hidden="true" /></IconButton>
-      </div>
+      <UserResourceLibrary list={list} disabled={busy || Boolean(kind)} toggle={(target) => void toggle(target)}
+        open={(target) => void open(target === 'agent' ? 'agent' : 'skill')} edit={(target, name) => void choose(target, name)}
+        create={(target) => void choose(target)} />
       {!kind && error && <p className="settings-error" role="alert">{error}</p>}
     </div>
     <Dialog.Root open={Boolean(kind)} onOpenChange={(next) => { if (!next) cancel(); }}>
@@ -201,18 +235,17 @@ export function UserResources({ compact, models, notice }: { compact: boolean; m
         <Dialog.Content className="user-resource-dialog" aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
-            returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
             document.querySelector<HTMLInputElement>('.user-resource-dialog input')?.focus();
           }}
           onCloseAutoFocus={(event) => { event.preventDefault(); restoreTriggerFocus(returnFocus.current); }}>
           <div className="user-resource-row">
-            <Dialog.Title>{kind === 'agent' ? 'New agent profile' : kind === 'team' ? 'New team' : 'New skill'}</Dialog.Title>
-            <IconButton type="button" label="Discard new resource" terminalLabel="cancel" disabled={busy} onClick={cancel}>
+            <Dialog.Title>{editing ? 'Edit' : 'New'} {kind === 'agent' ? 'agent profile' : label}</Dialog.Title>
+            <IconButton type="button" label={editing ? "Close editor" : "Discard new resource"} terminalLabel="cancel" disabled={busy} onClick={cancel}>
               <X size={15} aria-hidden="true" />
             </IconButton>
           </div>
           {form}
-          {discard && <ConfirmDialog title={`Discard new ${label}?`} message={name || ('New ' + label)}
+          {discard && <ConfirmDialog title={editing ? 'Discard changes?' : `Discard new ${label}?`} message={name || ('New ' + label)}
             cancelLabel="Keep editing" confirmLabel="Discard" onCancel={() => setDiscard(false)} onConfirm={() => show(null)} />}
         </Dialog.Content>
       </Dialog.Portal>

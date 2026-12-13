@@ -98,9 +98,9 @@
   font: inherit;
 }
 .resource-scope-items { overflow-y: auto; overscroll-behavior: contain; padding-block: 4px; }
+.resource-scope-items > :is(button, [role="status"]) { width: 100%; }
 .resource-scope-items :is(button, [role="status"]) {
   display: flex;
-  width: 100%;
   min-height: 30px;
   justify-content: space-between;
   align-items: center;
@@ -123,3 +123,52 @@
 }
 
 .user-resource-form .team-order { font: 11px/1.5 var(--font-code); color: var(--theme-muted); overflow-wrap: anywhere; }
+
+.user-resource-heading, .saved-resources button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  color: inherit;
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.user-resource-heading svg, .saved-resources svg { flex: none; color: var(--theme-muted); }
+.user-resource-heading:hover, .saved-resources button:hover, .saved-resources button:focus-visible { color: var(--theme-text); }
+.saved-resources {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: 224px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  gap: 1px;
+  padding: 2px 8px 8px 33px;
+  font-size: 12px;
+  color: var(--theme-text-soft);
+}
+.saved-resources button { justify-content: space-between; overflow-wrap: anywhere; }
+.saved-resources button:focus-visible { outline-offset: -2px; }
+.saved-resources button:is(:hover, :focus-visible) svg { color: var(--theme-accent); }
+.saved-resources input {
+  min-width: 0;
+  padding: 6px 0;
+  font: inherit;
+  color: inherit;
+  border: none;
+  border-bottom: 1px solid var(--theme-border);
+  background: transparent;
+}
+.saved-resources [role="status"] { color: var(--theme-muted); line-height: 2; }
+
+.user-resource-heading strong { font-size: 12px; font-weight: 500; }
+.resource-scope-menu:has(.resource-scope-choice > button + button) { width: min(292px, calc(100vw - 32px)); }
+.resource-scope-choice { display: flex; align-items: center; }
+.resource-scope-choice > button:first-child { min-width: 0; flex: 1; gap: 6px; }
+.resource-scope-choice > button:first-child > span { flex: none; color: var(--theme-muted); }
+.resource-scope-items .resource-scope-choice > button + button { flex: 0 0 30px; justify-content: center; }
+.resource-scope-choice > button + button svg { color: currentColor; }
+.resource-scope-choice > button[aria-disabled="true"] { opacity: .35; cursor: default; background: transparent; }

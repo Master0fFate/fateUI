@@ -1,3 +1,4 @@
+import { actionErrorMessage } from '../../../shared/actionErrorMessage';
 import { getDesktopApi, getDesktopApiOptional } from '../../platform/api';
 import { useRef, useState } from 'react';
 import { skinDesignId, type SkinDesign } from '../../../shared/skinDesign';
@@ -34,7 +35,7 @@ export function SkinPackSettings({ catalog, selectedId, disabled, onSelect, onCa
     if (busy || disabled) return;
     setBusy(true); setError(null);
     try { await operation(); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'The skin pack operation failed.'); }
+    catch (reason) { setError(actionErrorMessage(reason, 'The skin pack operation failed.')); }
     finally { setBusy(false); }
   };
   const packs = catalog.skins.filter((skin) => skin.origin === 'pack');
