@@ -124,9 +124,24 @@ const Select = defineComponent({ name: 'Select', description: 'Bound choice; opt
   const field = useStateField(useFieldName(statementId, props.label), props.value), streaming = useIsStreaming(), options = choices(props.options), value = shown(field.value);
   return <Field label={props.label}><select className="iui-input" value={value} disabled={streaming || Boolean(props.disabled)} onChange={(event) => field.setValue(event.target.value)}>{!options.some((option) => option.value === value) ? <option value="" disabled>{props.placeholder || 'Choose…'}</option> : null}{options.map((option, index) => <option key={`${index}:${option.value}`} value={option.value}>{option.label}</option>)}</select></Field>;
 } });
+// A model may choose a useful starting value between two ticks. Browsers
+// otherwise silently round the thumb, while the formula keeps the exact value.
+// Keep a stable grid including the original value and both endpoints.
+function rangeStep(min: number, max: number, step: number, seed: number, value: number): number {
+  const scale = 1_000_000;
+  let grid = Math.round(step * scale);
+  for (const point of [max, seed, value]) {
+    let offset = Math.abs(Math.round(point * scale) - Math.round(min * scale));
+    while (offset) [grid, offset] = [offset, grid % offset];
+  }
+  return grid / scale;
+}
+
 const Slider = defineComponent({ name: 'Slider', description: 'Bound number with visible label and current value.', props: z.object({ value: reactive(z.number()), min: z.number(), max: z.number(), step: z.number().optional(), label: label.optional(), unit: label.optional(), disabled: z.boolean().optional() }), component: ({ props, statementId }) => {
   const field = useStateField(useFieldName(statementId, props.label), props.value), streaming = useIsStreaming(), id = useId(), min = clamp(props.min, -1e9, 1e9, 0), max = Math.max(min + 0.001, clamp(props.max, -1e9, 1e9, 100)), value = clamp(Number(field.value), min, max, min);
-  return <div className="iui-field"><div className="iui-slider-label"><label htmlFor={id}>{props.label || 'Value'}</label><output htmlFor={id}>{value.toLocaleString()} {props.unit}</output></div><input id={id} className="iui-range" type="range" style={{ '--iui-fill': `${(value - min) / (max - min) * 100}%` } as CSSProperties} min={min} max={max} step={clamp(props.step, 0.001, max - min, 1)} value={value} disabled={streaming || Boolean(props.disabled)} onChange={(event) => field.setValue(Number(event.target.value))} /></div>;
+  const [seed] = useState(value);
+  const step = rangeStep(min, max, clamp(props.step, 0.001, max - min, 1), seed, value);
+  return <div className="iui-field"><div className="iui-slider-label"><label htmlFor={id}>{props.label || 'Value'}</label><output htmlFor={id}>{value.toLocaleString(undefined, { maximumFractionDigits: 6 })} {props.unit}</output></div><input id={id} className="iui-range" type="range" style={{ '--iui-fill': `${(value - min) / (max - min) * 100}%` } as CSSProperties} min={min} max={max} step={step} value={value} disabled={streaming || Boolean(props.disabled)} onChange={(event) => field.setValue(Number(event.target.value))} /></div>;
 } });
 const Checkbox = defineComponent({ name: 'Checkbox', description: 'Bound boolean checkbox.', props: z.object({ checked: reactive(z.boolean()), label, disabled: z.boolean().optional() }), component: ({ props, statementId }) => {
   const field = useStateField(useFieldName(statementId, props.label), props.checked), streaming = useIsStreaming();

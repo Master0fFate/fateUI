@@ -21,6 +21,23 @@ describe('OpenUI chat integration', () => {
     }
   });
 
+  it('keeps the slider thumb, accessible value and calculated total on the same ticks', async () => {
+    const source = [
+      '```openui',
+      'root = Col([Slider($words, 100, 10000, 100, "Words"), Metric("Total", @Format($words * 0.04, "currency"))])',
+      '$words = 3250',
+      '```',
+    ].join('\n');
+    render(<AssistantMarkdown text={source} interpretOpenUI />);
+    const slider = await screen.findByRole('slider', { name: 'Words' });
+    expect(slider).toHaveAttribute('step', '50');
+    expect(slider).toHaveValue('3250');
+    expect(await screen.findByText('$130.00')).toBeVisible();
+    fireEvent.change(slider, { target: { value: '3300' } });
+    expect(slider).toHaveAttribute('step', '50');
+    expect(await screen.findByText('$132.00')).toBeVisible();
+  });
+
   it('keeps the public calculator and chart examples runnable', async () => {
     const examples = docs.match(/^```openui\n[\s\S]*?^```$/gmu) ?? [];
     expect(examples).toHaveLength(2);
