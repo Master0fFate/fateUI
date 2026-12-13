@@ -1,6 +1,9 @@
 // Static worker bundled with the app. Only the response bytes cross into it.
 // A single JSON header precedes the provider slices. Only the selected
 // provider's models need to become live objects in the main process.
+// An ES module literal works in the plain Node host and in the packaged
+// Electron build without a bundler-specific asset loader or a runtime file.
+export const catalogWorker = String.raw`
 import { parentPort, workerData } from 'node:worker_threads';
 import { Buffer } from 'node:buffer';
 
@@ -36,3 +39,4 @@ const header = Buffer.from(JSON.stringify(providers) + '\n');
 if (header.byteLength > 1024 * 1024) throw new Error('Oversized index');
 const index = new Uint8Array(Buffer.concat([header, ...chunks]));
 parentPort.postMessage(index, [index.buffer]);
+`;

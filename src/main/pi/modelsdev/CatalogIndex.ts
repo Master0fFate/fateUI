@@ -2,7 +2,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { isMarkedAsUntransferable, Worker } from 'node:worker_threads';
 import { gzip, gunzip } from 'node:zlib';
-import workerSource from './catalog-index.mjs?raw';
+import { catalogWorker } from './CatalogWorker';
 import { entityTag, readCatalogFile, replaceCatalogFile } from '../CatalogIO';
 import { providerHeader, type ParsedModelsDevProvider } from './ModelsDevCatalog';
 
@@ -20,7 +20,7 @@ export interface CatalogIndex {
 /** The worker code is a static local asset. Network data only ever enters it
  * as bytes in workerData. A transient worker avoids retaining the full feed. */
 export async function buildCatalogIndex(body: Uint8Array[], etag: string | undefined, signal: AbortSignal): Promise<CatalogIndex> {
-  const script = new URL('data:text/javascript;base64,' + Buffer.from(workerSource).toString('base64'));
+  const script = new URL('data:text/javascript;base64,' + Buffer.from(catalogWorker).toString('base64'));
   const index = await new Promise<Uint8Array>((resolve, reject) => {
     signal.throwIfAborted();
     const data = body.map((chunk) => chunk.buffer instanceof ArrayBuffer && !isMarkedAsUntransferable(chunk.buffer)
