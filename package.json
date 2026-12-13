@@ -1,8 +1,8 @@
 {
   "name": "pi-fategui",
   "desktopName": "io.github.master0ffate.fateui.desktop",
-  "version": "2.6.0",
-  "releaseName": "Y26 Finale",
+  "version": "3.0.0-beta",
+  "releaseName": "Persistence",
   "description": "A local-first desktop interface for the Pi coding agent",
   "type": "module",
   "main": "dist/main/index.js",

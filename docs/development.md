@@ -89,7 +89,7 @@ The cross-platform GitHub Actions package matrix runs for pull requests, pushes 
 - Set `build/APPVER` to the exact `package.json` version without a trailing newline. Electron packages it as `resources/PRODVER`. The release tag is `v<version>`. Run `node scripts/release-artifacts.mjs metadata --field display-version` to check the title.
 - Stable clients read the root `PRODVER` on `main`. For stable releases set it to the same version as `build/APPVER`. For a prerelease leave it at the last published stable version and check it against GitHub's latest stable tag. Beta clients use the public releases list. Run `pnpm verify:version` before committing either channel.
 
-The current source version is `2.6.0` (Y26 Finale).
+The current source version is `3.0.0-beta` (Persistence). The stable update feed remains at `2.6.0` (Y26 Finale).
 
 1. Merge the version bump and `.github/release-notes/v<version>.md` into `main`.
 2. Manually run **Cross-platform installers** on `main` with the promotion inputs empty. Confirm the run used the intended commit, all four native jobs passed, and `verified-release-installers` contains seven installers, the Windows compatibility download, and `SHA256SUMS`. This artifact is retained for 14 days. This run does not publish anything.

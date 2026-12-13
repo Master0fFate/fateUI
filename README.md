@@ -155,7 +155,9 @@ Drop in a PNG, JPEG, or WebP. Fate converts it on this machine to a still, palet
 
 ## Download
 
-Get installers and `SHA256SUMS` from the [latest release](https://github.com/Master0fFate/fateUI/releases/latest). Under **Assets**, select the installer for your platform.
+[Latest stable](https://github.com/Master0fFate/fateUI/releases/latest) · [All releases and betas](https://github.com/Master0fFate/fateUI/releases) · [Persistence beta notes](.github/release-notes/v3.0.0-beta.md)
+
+Choose your installer under **Assets**. The 3.0.0 Persistence beta is opt-in. Stable clients stay on the stable channel.
 
 | Platform | Architecture | Installer |
 | :-- | :-- | :-- |
@@ -164,7 +166,7 @@ Get installers and `SHA256SUMS` from the [latest release](https://github.com/Mas
 | Linux | x64 | `.AppImage` or `.deb` |
 
 > [!IMPORTANT]
-> **Installers are currently unsigned; macOS builds are not notarized.** Windows SmartScreen and macOS Gatekeeper may warn or block launch. `SHA256SUMS` detects mismatched downloads but is not an independent signature. See [release verification and updater migration](docs/signed-updates.md) for checksum commands and how to upgrade from an older client.
+> **Windows SmartScreen and macOS Gatekeeper may warn or block launch.** Windows Authenticode, Apple Developer ID signing and macOS notarization are unavailable. The Persistence beta workflow signs the update manifest, which lists installer hashes. See [how to verify downloads and upgrade](docs/signed-updates.md).
 
 ## Get started in 60 seconds
 
