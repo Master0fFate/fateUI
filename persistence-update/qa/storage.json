@@ -1,0 +1,199 @@
+{
+  "date": "2026-12-13",
+  "environment": "Linux x86_64, Xvfb, Chromium, offline workspaces and loopback fixtures",
+  "source": {
+    "head": "f9ff320307b9cc16525244a01ed59068e744b529",
+    "files": 1466,
+    "sha256": "52ac5578f102fb5cfe0aeeb837433606d9c38dcb612cd3f8ec5422c9e75f5937"
+  },
+  "sourceUnchanged": true,
+  "coreSteps": {
+    "typecheck": {
+      "status": "passed",
+      "startedAt": "2026-12-13T13:45:54.504Z",
+      "finishedAt": "2026-12-13T13:47:05.730Z",
+      "code": 0,
+      "ownership": "settled"
+    },
+    "boundaries": {
+      "status": "passed",
+      "startedAt": "2026-12-13T13:47:05.752Z",
+      "finishedAt": "2026-12-13T13:47:10.445Z",
+      "code": 0,
+      "ownership": "settled"
+    },
+    "v2": {
+      "status": "passed",
+      "startedAt": "2026-12-13T13:47:10.460Z",
+      "finishedAt": "2026-12-13T13:49:04.460Z",
+      "code": 0,
+      "ownership": "settled"
+    },
+    "contract": {
+      "status": "passed",
+      "startedAt": "2026-12-13T13:49:04.478Z",
+      "finishedAt": "2026-12-13T13:49:09.937Z",
+      "code": 0,
+      "ownership": "settled"
+    },
+    "unit": {
+      "status": "passed",
+      "startedAt": "2026-12-13T13:49:09.945Z",
+      "finishedAt": "2026-12-13T13:53:11.417Z",
+      "code": 0,
+      "ownership": "settled"
+    },
+    "build-main": {
+      "status": "passed",
+      "startedAt": "2026-12-13T13:53:11.431Z",
+      "finishedAt": "2026-12-13T13:53:14.423Z",
+      "code": 0,
+      "ownership": "settled"
+    },
+    "build-preload": {
+      "status": "passed",
+      "startedAt": "2026-12-13T13:53:14.582Z",
+      "finishedAt": "2026-12-13T13:53:15.551Z",
+      "code": 0,
+      "ownership": "settled"
+    },
+    "build-renderer": {
+      "status": "passed",
+      "startedAt": "2026-12-13T13:53:15.606Z",
+      "finishedAt": "2026-12-13T13:53:26.334Z",
+      "code": 0,
+      "ownership": "settled"
+    },
+    "build-server": {
+      "status": "passed",
+      "startedAt": "2026-12-13T13:53:26.348Z",
+      "finishedAt": "2026-12-13T13:53:28.274Z",
+      "code": 0,
+      "ownership": "settled"
+    },
+    "build-web": {
+      "status": "passed",
+      "startedAt": "2026-12-13T13:53:28.299Z",
+      "finishedAt": "2026-12-13T13:53:39.878Z",
+      "code": 0,
+      "ownership": "settled"
+    },
+    "build-cli": {
+      "status": "passed",
+      "startedAt": "2026-12-13T13:53:39.900Z",
+      "finishedAt": "2026-12-13T13:53:42.374Z",
+      "code": 0,
+      "ownership": "settled"
+    },
+    "server-smoke": {
+      "status": "passed",
+      "startedAt": "2026-12-13T13:53:42.395Z",
+      "finishedAt": "2026-12-13T13:53:48.335Z",
+      "code": 0,
+      "ownership": "settled"
+    },
+    "network": {
+      "status": "passed",
+      "startedAt": "2026-12-13T13:53:48.339Z",
+      "finishedAt": "2026-12-13T13:54:59.809Z",
+      "code": 0,
+      "ownership": "settled"
+    }
+  },
+  "packageVersion": "2.6.0",
+  "passedBySuite": {
+    "units": 2746,
+    "v2": 1056,
+    "loopbackAndBrowser": 49,
+    "desktop": 116,
+    "web": 40
+  },
+  "combinedPasses": 4007,
+  "remainingWindowsOnlySkips": 38,
+  "counting": "Unit total includes the opt-in activity benchmark. Network total includes Chromium smoke. The contract subset, repeated checks, package smoke, disk measurements and offline viewer checks add no duplicates.",
+  "targetedChecks": {
+    "storage": 69,
+    "hostProtocolsAndSnapshots": 151
+  },
+  "desktopSmoke": [
+    "PI_DESKTOP_RENDERER_OK",
+    "PI_DESKTOP_SPEECH_OK native binding",
+    "PI_DESKTOP_YT_DLP_OK 2026.08.19",
+    "PI_DESKTOP_THEMES_OK",
+    "PI_DESKTOP_TERMINAL_OK /usr/bin/bash",
+    "PI_DESKTOP_SMOKE_OK",
+    "PI_DESKTOP_PACKAGED_SMOKE_OK"
+  ],
+  "serverPackages": [
+    {
+      "terminal": false,
+      "actualPnpm": "12.14.0",
+      "archiveSha256": "a14e4b81d347cdb57f1febf78250e63e82137bcfa061bdff2ac9698938772743",
+      "archiveBytes": 54094870,
+      "smoke": {
+        "checksumFiles": 22058,
+        "internalLinks": 647,
+        "independentRelocation": true,
+        "pathsWithSpaces": true,
+        "healthAfterClientExit": 200,
+        "gracefulStopExit": 0,
+        "restartStopExit": 0,
+        "profileLockReleased": true,
+        "workspaceSentinelUnchanged": true,
+        "paidProviderCallsAllowed": false
+      }
+    },
+    {
+      "terminal": true,
+      "actualPnpm": "12.14.0",
+      "archiveSha256": "e6cdfbe75da6f4f192b29395d93e51bb94166e03369dadcdb41bc8230d764efa",
+      "archiveBytes": 55702362,
+      "smoke": {
+        "checksumFiles": 22346,
+        "internalLinks": 650,
+        "independentRelocation": true,
+        "pathsWithSpaces": true,
+        "healthAfterClientExit": 200,
+        "gracefulStopExit": 0,
+        "restartStopExit": 0,
+        "profileLockReleased": true,
+        "workspaceSentinelUnchanged": true,
+        "paidProviderCallsAllowed": false,
+        "terminalMarker": true
+      }
+    }
+  ],
+  "webTransfer": [
+    {
+      "backend": "legacy-json",
+      "first": {
+        "requests": 19,
+        "transfer": 736324,
+        "decoded": 2077132,
+        "cached": 0
+      },
+      "returning": {
+        "requests": 19,
+        "transfer": 0,
+        "decoded": 2077132,
+        "cached": 19
+      }
+    },
+    {
+      "backend": "native-durable",
+      "first": {
+        "requests": 19,
+        "transfer": 736324,
+        "decoded": 2077132,
+        "cached": 0
+      },
+      "returning": {
+        "requests": 19,
+        "transfer": 0,
+        "decoded": 2077132,
+        "cached": 19
+      }
+    }
+  ],
+  "scope": "Local Linux checks only. No live credentials, paid provider traffic, production deployment, release publication, physical wear measurement or validation on other operating systems."
+}

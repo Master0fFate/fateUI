@@ -20,6 +20,8 @@ Each `component-before.png` shares its pixel dimensions with `component-after.pn
 
 | Record | Contents |
 | --- | --- |
+| [Disk writes](benchmarks/disk-writes.md) · [Charts](benchmarks/disk-writes.html) · [Raw counts](benchmarks/disk-writes.json) | A 200 KiB burst followed by 10 eight-byte updates added 80 log bytes. The 245 MiB case stayed below 16 MiB. Includes [reproduction scripts](benchmarks/disk/). |
+| [Storage and host QA](qa/storage.md) · [Verification data](qa/storage.json) | Fresh host sign-in, session compatibility, idle data writes and regression results after the visual retest. |
 | [Initial QA](qa/initial.html) | Persona walkthroughs, setup friction and original findings |
 | [Retest](qa/retest.html) · [Verification data](qa/verification.json) | Workflow checks and test results. The historical report includes a smaller set of earlier comparisons. Use the 52 pairs above for editing. |
 | [Performance](benchmarks/performance.html) · [Raw results](benchmarks/FateUI-Benchmarks.json) | Timings, build sizes, workloads and limitations. On 640 generated chats, repeat search fell from 396 ms to 21 ms and refresh after one turn from 247 ms to 21 ms. |

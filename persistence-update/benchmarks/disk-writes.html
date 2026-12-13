@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disk writes · Fate UI</title>
+<style>
+:root{color-scheme:dark;--base:#0d0e10;--fg:#e9eaec;--sub:#abafb7;--line:#2b2e33;--accent:#94baff;background:var(--base);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0 auto;width:min(940px,100%);padding:0 clamp(16px,4vw,48px) 60px}
+header,nav,.tools,.links{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header{height:61px;border-bottom:1px solid var(--line);font-size:.92rem}
+a,summary,select{font:inherit;color:var(--sub);cursor:pointer;text-decoration:none}
+a:hover,summary:hover,select:hover{color:white}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+h1,h2,p,dl,dd{margin:0}
+h1{font-size:clamp(36px,4vw,49px);letter-spacing:-.05em;line-height:1.12;font-weight:580;margin:34px 0 8px}
+h2{font-size:1.35rem;letter-spacing:-.035em;font-weight:560}
+p,dt{color:var(--sub)}
+dl{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:27px}
+dl>div{display:flex;flex-direction:column-reverse;justify-content:flex-end}
+dd{font-size:clamp(23px,3vw,32px);font-weight:550;letter-spacing:-.035em}
+dt,.light,summary{font-size:.9rem}
+section,.links{margin-top:32px;padding-top:20px;border-top:1px solid var(--line)}
+.tools{flex-wrap:wrap;gap:8px}
+select{max-width:100%;border:0;background:var(--base);color:var(--accent);padding:4px 0}
+#change{font-size:1.1rem;letter-spacing:-.012em}
+#note{margin-top:4px;max-width:78ch;min-height:3em;font-size:.95rem}
+.chart{margin:24px 0;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:17px 18px;align-items:center}
+.chart span,.chart output,td{font-variant-numeric:tabular-nums}
+.chart output{text-align:right;font-size:.94rem}
+.chart span{font-size:.92rem;color:var(--sub)}
+.chart b{display:block;height:13px;border-radius:2px;background:#737983}
+.chart .new{background:var(--accent)}
+table{border-collapse:collapse;font-size:.94rem;width:100%;margin:16px 0}
+th{font-weight:500;color:var(--sub)}
+th,td{text-align:right;padding:8px 0 8px 10px}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+td{border-top:1px solid #222528}
+td:not(:first-child){white-space:nowrap}
+details{margin-top:12px}
+summary{padding:5px 0;width:fit-content}
+.links{flex-wrap:wrap;font-size:.89rem}
+@media(max-width:580px){
+ header{font-size:.84rem}nav{gap:10px}
+ dl{display:flex;flex-direction:column;gap:6px}
+ dl>div{flex-direction:row-reverse;justify-content:flex-end;align-items:baseline;gap:10px}
+ dd{min-width:78px;font-size:21px}
+ .tools{flex-direction:column;align-items:flex-start}
+ .chart{gap:12px 10px}.chart output,.chart span{font-size:.84rem}
+ th,td{font-size:.82rem;padding-left:5px}
+ .light,dt,summary{font-size:.85rem}
+ h1{margin-top:25px}section{margin-top:24px}
+}
+</style>
+</head>
+<body>
+<header><a href="../index.html">← Fate UI</a><nav aria-label="Evidence"><a href="disk-writes.md">Method</a><a href="disk-writes.json">Raw data</a><a href="../qa/storage.md">QA</a></nav></header>
+<main>
+<h1>Disk writes</h1>
+<p>Packaged desktop and local web host · Linux · Pi 1.10.0</p>
+<dl>
+<div><dt>Logged per 8-byte update</dt><dd>8 B</dd></div>
+<div><dt>Idle Fate UI data writes</dt><dd>0 B</dd></div>
+<div><dt>Durable SQLite page size</dt><dd>4 KiB</dd></div>
+</dl>
+<section aria-labelledby="comparison">
+<div class="tools"><h2 id="comparison">Bytes written</h2>
+<select id="case" aria-label="Workload">
+<option value="line">245 MiB single line</option>
+<option value="ticks">Ten 8-byte updates</option>
+<option value="snapshot">Recovery snapshots</option>
+<option value="all">Full histories</option>
+<option value="usage">Usage history</option>
+<option value="mutations">File history</option>
+</select></div>
+<div aria-live="polite" aria-atomic="true">
+<div class="chart">
+<span>Before</span><b id="before" aria-hidden="true"></b><output id="oldBytes"></output>
+<span>After</span><b id="after" class="new" aria-hidden="true"></b><output id="newBytes"></output>
+</div>
+<div id="change"></div>
+<p id="note"></p>
+</div>
+<details><summary>Each 8-byte update in the 200 KiB test</summary>
+<table aria-label="Task log writes after the initial burst"><thead><tr><th>Update</th><th>Elapsed</th><th>Before</th><th>After</th></tr></thead><tbody id="ticks"></tbody></table>
+<p class="light">Elapsed time starts at the updated build’s first log write. Both builds appended each update once.</p>
+</details>
+</section>
+<section aria-labelledby="idle">
+<h2 id="idle">Idle file writes</h2>
+<table aria-label="Idle file write bytes by process"><thead><tr><th>Session</th><th>Time</th><th>Fate UI</th><th>Chromium</th></tr></thead><tbody id="idleRows"></tbody></table>
+<p class="light">Desktop sessions settled after one chat. Web sessions used a new local host. Chromium wrote to its own profile. These are file-write measurements on Linux. Physical drive wear also depends on the filesystem and hardware.</p>
+</section>
+</main>
+<footer class="links"><span>420e080 → f9ff320</span><a href="performance.html">Performance benchmarks →</a></footer>
+<script type="application/json" id="data">{"before":{"idle-legacy":{"backend":"legacy-json","scenario":"idle","seconds":120,"durationMs":123018,"procWriteBytes":53248,"procCancelledWriteBytes":4096,"activeStorageSamples":[2,13,41,99],"fileGroups":{"Chromium-temp":{"bytes":1041,"writes":1},"profile":{"fdatasync":1},"profile/Cache":{"bytes":48,"writes":1},"profile/Local Storage":{"bytes":19,"writes":2},"profile/SharedStorage":{"bytes":4096,"writes":1,"fdatasync":1},"profile/SharedStorage-journal":{"bytes":524,"writes":2,"fdatasync":1},"profile/WebStorage":{"fdatasync":4,"bytes":20492,"writes":6,"ftruncate":1}},"fileWriteSeconds":[1,12,13,41,101]},"idle-native":{"backend":"native-durable","scenario":"idle","seconds":120,"durationMs":123481,"procWriteBytes":86016,"procCancelledWriteBytes":4096,"activeStorageSamples":[1,12,13,40,98],"fileGroups":{"Chromium-temp":{"bytes":1041,"writes":1},"profile":{"fdatasync":1},"profile/Cache":{"bytes":48,"writes":1},"profile/Local Storage":{"bytes":19,"writes":2},"profile/SharedStorage":{"bytes":4096,"writes":1,"fdatasync":1},"profile/SharedStorage-journal":{"bytes":524,"writes":2,"fdatasync":1},"profile/WebStorage":{"fdatasync":4,"bytes":20492,"writes":6,"ftruncate":1}},"fileWriteSeconds":[0,12,40,100],"pageSize":4096,"wal":true},"stream-native":{"backend":"native-durable","scenario":"stream","seconds":10,"durationMs":14399,"procWriteBytes":294912,"procCancelledWriteBytes":4096,"fileGroups":{"agent/sessions":{"bytes":2200,"writes":4},"data/lifecycle":{"bytes":665,"writes":2,"fsync":2},"data/recovery-slot-1.json.tmp":{"bytes":4300,"writes":14},"data/usage":{"bytes":344,"writes":2},"pi-bash":{"bytes":204880,"writes":11},"profile/Cache":{"bytes":48,"writes":1},"profile/Chromium-temp":{"bytes":173,"writes":3,"fdatasync":3},"profile/Local Storage":{"bytes":1168,"writes":2}},"fileWriteSeconds":[0,1,2,3,4,5,6,7,8,9,10,11,12,14],"initialBytes":204800,"generatedBytes":204880,"outputWrites":11,"partial":false,"lastWrites":[[983,8],[1983,8],[2987,8],[3990,8],[4990,8],[5996,8],[6994,8],[8000,8],[9001,8],[10000,8]],"bytesDuringTicks":{"data/recovery-slot-1.json.tmp":3377,"pi-bash":80,"profile/Chromium-temp":173},"pageSize":4096,"wal":true},"large-line":{"backend":"legacy-json","scenario":"stream","seconds":5,"durationMs":12952,"procWriteBytes":256925696,"procCancelledWriteBytes":0,"fileGroups":{"agent/sessions":{"bytes":2111,"writes":4},"data/lifecycle":{"bytes":665,"writes":2,"fsync":2},"data/usage":{"bytes":344,"writes":2},"pi-bash":{"bytes":256901160,"writes":374},"profile/Chromium-temp":{"bytes":173,"writes":3,"fdatasync":3},"profile/Local Storage":{"bytes":1168,"writes":2}},"fileWriteSeconds":[0,1,2,3,4,5,6,7,8,9,10],"initialBytes":256901120,"generatedBytes":256901160,"outputWrites":374,"partial":false,"lastWrites":[[4580,8],[5582,8],[6584,8],[7588,8],[8589,8]],"bytesDuringTicks":{"pi-bash":40}},"ledgers":[{"tracedBytes":115200000},{"tracedBytes":59259008}]},"after":{"stream-native":{"backend":"native-durable","scenario":"stream","seconds":10,"durationMs":14939,"procWriteBytes":229376,"procCancelledWriteBytes":4096,"fileGroups":{"agent/sessions":{"bytes":2200,"writes":4},"data/lifecycle":{"bytes":665,"writes":2,"fsync":2},"data/recovery-slot-1.json.tmp":{"bytes":616,"writes":2},"data/usage":{"bytes":344,"writes":2},"pi-bash":{"bytes":204880,"writes":12},"profile/Cache":{"bytes":48,"writes":1}},"fileWriteSeconds":[0,1,2,3,4,5,6,7,8,9,10,11,12,13],"initialBytes":204800,"generatedBytes":204880,"outputWrites":12,"partial":false,"lastWrites":[[1001,8],[2004,8],[3027,8],[4015,8],[5017,8],[6024,8],[7024,8],[8029,8],[9031,8],[10033,8]],"bytesDuringTicks":{"pi-bash":80,"profile/Cache":48},"pageSize":4096,"wal":true},"large-line":{"backend":"legacy-json","scenario":"stream","seconds":5,"durationMs":14106,"procWriteBytes":16838656,"procCancelledWriteBytes":4096,"fileGroups":{"agent/sessions":{"bytes":2266,"writes":4},"data/lifecycle":{"bytes":665,"writes":2,"fsync":2},"data/usage":{"bytes":344,"writes":2},"pi-bash":{"bytes":16777134,"writes":14},"profile/Cache":{"bytes":48,"writes":1},"profile/Chromium-temp":{"bytes":173,"writes":3,"fdatasync":3}},"fileWriteSeconds":[0,1,2,11,13],"initialBytes":256901120,"generatedBytes":256901160,"outputWrites":14,"partial":true},"idle-legacy":{"backend":"legacy-json","scenario":"idle","seconds":300,"durationMs":314031,"procWriteBytes":86016,"procCancelledWriteBytes":4096,"activeStorageSamples":[1,12,39,97,270],"fileGroups":{"Chromium-temp":{"bytes":1041,"writes":1},"profile":{"fdatasync":1},"profile/Cache":{"bytes":48,"writes":1},"profile/DawnGraphiteCache":{"bytes":296,"writes":1},"profile/DawnWebGPUCache":{"bytes":296,"writes":1},"profile/GPUCache":{"bytes":296,"writes":1},"profile/Local Storage":{"bytes":19,"writes":2},"profile/SharedStorage":{"bytes":4096,"writes":1,"fdatasync":1},"profile/SharedStorage-journal":{"bytes":524,"writes":2,"fdatasync":1},"profile/WebStorage":{"fdatasync":4,"bytes":20492,"writes":6,"ftruncate":1}},"fileWriteSeconds":[0,11,12,40,99,100,280]},"idle-native":{"backend":"native-durable","scenario":"idle","seconds":300,"durationMs":317932,"procWriteBytes":65536,"procCancelledWriteBytes":4096,"activeStorageSamples":[1,12,13,97],"fileGroups":{"Chromium-temp":{"bytes":1041,"writes":1},"profile":{"fdatasync":1},"profile/Cache":{"bytes":48,"writes":1},"profile/Local Storage":{"bytes":19,"writes":2},"profile/SharedStorage":{"bytes":4096,"writes":1,"fdatasync":1},"profile/SharedStorage-journal":{"bytes":524,"writes":2,"fdatasync":1},"profile/WebStorage":{"fdatasync":4,"bytes":20492,"writes":6,"ftruncate":1}},"fileWriteSeconds":[0,11,12,40,100],"pageSize":4096,"wal":true},"web-observer":{"backend":"legacy-json","scenario":"web-observer","seconds":150,"durationMs":150572,"procWriteBytes":0,"procCancelledWriteBytes":0,"activeStorageSamples":[],"fileGroups":{},"fileWriteSeconds":[],"browserProfileBytes":84932},"web-controller":{"backend":"native-durable","scenario":"web-controller","seconds":150,"durationMs":150652,"procWriteBytes":0,"procCancelledWriteBytes":0,"activeStorageSamples":[],"fileGroups":{},"fileWriteSeconds":[],"browserProfileBytes":84926,"pageSize":4096,"wal":true},"ledgers":[{"tracedBytes":3549600},{"tracedBytes":1836928}],"home":{"backend":"legacy-json","scenario":"home","seconds":600,"durationMs":640578,"procWriteBytes":90112,"procCancelledWriteBytes":4096,"activeStorageSamples":[2,14,94,265,544],"fileGroups":{"profile":{"fdatasync":1},"profile/Cache":{"bytes":48,"writes":1},"profile/DawnGraphiteCache":{"bytes":592,"writes":2},"profile/DawnWebGPUCache":{"bytes":592,"writes":2},"profile/GPUCache":{"bytes":592,"writes":2},"profile/Local Storage":{"bytes":19,"writes":2},"profile/SharedStorage":{"bytes":4096,"writes":1,"fdatasync":1},"profile/SharedStorage-journal":{"bytes":524,"writes":2,"fdatasync":1},"profile/WebStorage":{"fdatasync":4,"bytes":20492,"writes":6,"ftruncate":1}},"fileWriteSeconds":[1,14,40,100,280,580]}}}</script>
+<script>
+const byId=id=>document.getElementById(id);
+const bytes=n=>n.toLocaleString('en-US')+' B';
+const {before,after}=JSON.parse(byId('data').textContent);
+const tickTotal=cases=>cases['stream-native'].lastWrites.reduce((sum,[,count])=>sum+count,0);
+const recovery=cases=>cases['stream-native'].fileGroups['data/recovery-slot-1.json.tmp'].bytes;
+const ledger=(cases,i)=>cases.ledgers[i].tracedBytes;
+const tests={
+ line:[c=>c['large-line'].fileGroups['pi-bash'].bytes,'The automatic log kept the start, an omitted-byte count and the latest output. Commands can still redirect a complete log to a file.'],
+ ticks:[tickTotal,'Both versions appended exactly 80 bytes after the 200 KiB burst. No earlier output was written a second time.'],
+ snapshot:[recovery,'Over the full command, the recovery file changed twice instead of 14 times. No recovery writes occurred during the ten updates.'],
+ all:[c=>ledger(c,0)+ledger(c,1),'Adding 32 records to each full history triggered two file replacements in total, down from 64. Both histories retained all 32 new entries.'],
+ usage:[c=>ledger(c,0),'The test started at 20,000 usage records. The first overflow kept 19,688 records, leaving room for new turns.'],
+ mutations:[c=>ledger(c,1),'The test started at 4,096 file records. The first overflow kept 4,032 entries. Rewind depends on the records still available.']
+};
+function display(){
+ const [read,note]=tests[byId('case').value];
+ const old=read(before),now=read(after);
+ byId('oldBytes').textContent=bytes(old);
+ byId('newBytes').textContent=bytes(now);
+ byId('before').style.width='100%';
+ byId('after').style.width=100*now/old+'%';
+ byId('note').textContent=note;
+ byId('change').textContent=now===old?'One append per update':(100*(1-now/old)).toFixed(2)+'% fewer bytes';
+}
+function row(id,values){
+ const r=byId(id).insertRow();
+ for (const value of values) r.insertCell().textContent=value;
+}
+for (const [i,[ms,count]] of after['stream-native'].lastWrites.entries()){
+ row('ticks',[i+1,(ms/1000).toFixed(3)+' s',bytes(before['stream-native'].lastWrites[i][1]),bytes(count)]);
+}
+for(const [key,name] of [['idle-legacy','Desktop · JSON'],['idle-native','Desktop · native'],['web-observer','Web · observer'],['web-controller','Web · control'],['home','Home']]){
+ const result=after[key];
+ if(!result)continue;
+ let fate=0,chromium=result.browserProfileBytes||0;
+ for(const [path,stats] of Object.entries(result.fileGroups)){
+  if(path.startsWith('profile')||path==='Chromium-temp')chromium+=stats.bytes||0;
+  else fate+=stats.bytes||0;
+ }
+ row('idleRows',[name,Math.round(result.durationMs/1000)+' s',bytes(fate),bytes(chromium)]);
+}
+byId('case').addEventListener('change',display);
+display();
+</script>
+</body>
+</html>
