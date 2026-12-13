@@ -35,6 +35,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 ### Storage and recovery
 
 - [Clean up completed agents](docs/agent-orchestration.md#automatic-cleanup) after their results reach the parent. Shared checkouts are the default for new profiles. Reviewed isolated work can be integrated into the parent branch. Standby, paused and unresolved work stays available.
+- Persistence releases an independent reviewer after saving its verdict, even when the parent already finished. Paused and blocked objectives retain their working team. An incompatible Strict workspace policy stops for a decision before another provider request.
 - Deleting a session now checks its managed worktrees, including nested and unloaded ones. Git protects local files and unmerged commits. Large Team snapshots use bounded compression and batch cleanup preserves chat and workflow results.
 - The [Run panel](persistence-update/qa/agent-worktrees.md#the-run-panel) no longer rebuilds retired agent rows from completed workflow results. Chat removes links to child sessions that have gone away.
 - In a [60-agent Git test](persistence-update/benchmarks/agent-worktrees.md), the new default avoided 570,060 checkout files and reduced checkpoint writes by 88%. Strict isolation reclaimed all 60 clean worktrees after the parent replied. Deleting a session before that reply also reclaimed all 60.

@@ -185,7 +185,28 @@ export default function (pi) {
           const startCommand = !child && user.match(/^e2e:start:([a-z0-9-]+)\\n([\\s\\S]+)$/);
           const resultsCommand = !child && user.match(/^e2e:results:([a-z0-9-]+)\\n([\\s\\S]+)$/);
           let reply = title ? 'E2E session' : child ? 'child-complete-sentinel' : 'reply:' + user;
-          if (!title && !child && user === 'Check the release notes') {
+          if (!title && child && user.includes('independent read-only Persistence verifier')) {
+            tag = 'independent:verify'; hold = 'independent-verify';
+            reply = 'VERDICT: pass\\nFINDINGS:\\n- note — hours — Friday closes at 18:30.\\nUNCERTAINTY: none';
+          } else if (!title && !child && context.messages.some((item) => item.role === 'user' && text(item).includes('Check Friday closing in hours.md.'))) {
+            const checked = toolResults.find((item) => item.toolName === 'read');
+            const status = toolResults.find((item) => item.toolName === 'goalmax_status');
+            const done = toolResults.find((item) => item.toolName === 'goalmax_report');
+            if (!checked) {
+              tag = 'independent:read'; tool = 'read'; args = { path: 'hours.md' };
+            } else if (!status) {
+              tag = 'independent:status'; tool = 'goalmax_status'; args = {};
+            } else if (!done) {
+              const criterion = text(status).match(/(criterion-[a-f0-9-]+): Deliver the requested outcome/)?.[1];
+              const evidence = text(status).match(/(evidence-[a-f0-9-]+) · runtime · current=yes/)?.[1];
+              if (!criterion || !evidence || !text(checked).includes('18:30')) throw new Error('Missing posted hours or current evidence');
+              tag = 'independent:request'; tool = 'goalmax_report';
+              args = { outcome: 'completion-candidate', summary: 'Check the Friday closing time in hours.md.',
+                criterionUpdates: [...new Set(text(status).match(/criterion-[a-f0-9-]+/g))].map(criterionId => ({ criterionId, status: 'satisfied', evidenceIds: [evidence] })) };
+            } else {
+              tag = 'independent:done'; reply = 'Friday closes at 18:30.';
+            }
+          } else if (!title && !child && user === 'Check the release notes') {
             reply = system.includes('Review the changelog for missing entries.') && !system.includes('This should stay manual.')
               && !system.includes('Never overwrite the original.') ? 'skills-discovered' : 'skill-discovery-failed';
           } else if (!title && !child && (user === 'Plot the daily test results' || user === '/openui Estimate the review cost')) {
@@ -505,6 +526,49 @@ async function openResourceEditor(page: Page, resource: 'skill' | 'agent' | 'tea
   await settings.getByRole('button', { name: resource === 'agent' ? 'New agent profile' : 'New ' + resource, exact: true }).click();
   return page.getByRole('form', { name: 'New ' + resource });
 }
+
+for (const permission of ['read-only', 'edit'] as const) test('production independent Persistence verification respects strict worktrees under ' + permission, async () => {
+  test.setTimeout(120_000);
+  const fixture = await projectFixture('fate-independent-verify-');
+  const records = path.join(fixture.root, 'requests.jsonl');
+  let application: ElectronApplication | undefined;
+  try {
+    await installSyntheticProvider(fixture.agent, records);
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: fixture.project, encoding: 'utf8' });
+    await writeFile(path.join(fixture.project, 'hours.md'), 'Friday 09:00–18:30\n');
+    git('add', 'hours.md');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'Posted hours');
+    const launched = await launchProduction(fixture, 'native-durable');
+    application = launched.application;
+    const { page } = launched;
+    await readySynthetic(page);
+    await page.evaluate(async () => window.piDesktop.setSettings({ ...await window.piDesktop.getSettings(),
+      agentWorkspace: { preferredMode: 'worktree', strict: true } }));
+    expect(await page.evaluate(() => window.piDesktop.getSettings())).toMatchObject({ agentWorkspace: { preferredMode: 'worktree', strict: true } });
+    await page.evaluate((level) => window.piDesktop.setPermissionLevel(level), permission);
+    await page.evaluate(() => window.piDesktop.prompt({ text: 'Check Friday closing in hours.md.', behavior: 'prompt', persistence: true }));
+    if (permission === 'edit') {
+      await expect.poll(() => application!.evaluate(() => (globalThis as SyntheticGlobal).fateE2eSynthetic?.held.has('independent-verify')), READY).toBe(true);
+      expect(git('worktree', 'list', '--porcelain').match(/^worktree /gmu)).toHaveLength(2);
+      expect(git('branch', '--list', 'fate/agent/*')).toContain('goal-verifier');
+      await releaseStreams(application, ['independent-verify']);
+    }
+    await expect.poll(async () => page.evaluate(async () => {
+      const current = await window.piDesktop.getGoalMax();
+      return current && { status: current.status, blocked: current.blockedReason, last: current.evidence.at(-1)?.summary };
+    }), READY).toMatchObject(permission === 'edit' ? { status: 'completed', last: expect.stringContaining('VERDICT: pass') }
+      : { status: 'blocked', blocked: expect.stringContaining('read-only session cannot create a worktree') });
+    const children = () => page.evaluate(async () => (await window.piDesktop.getRuntimeState())
+      .agentTeams?.flatMap(team => team.nodes).filter(node => node.depth > 0).map(node => [node.status, node.workspace?.state]) ?? []);
+    await expect.poll(children, READY).toHaveLength(0);
+    expect(git('worktree', 'list', '--porcelain').match(/^worktree /gmu)).toHaveLength(1);
+    expect(git('branch', '--list', 'fate/agent/*')).toBe('');
+    expect((await requestRecords(records)).map(item => item.tag)).toEqual([
+      'independent:read', 'independent:status', 'independent:request', 'independent:done',
+      ...(permission === 'edit' ? ['independent:verify'] : []),
+    ]);
+  } finally { await closeSynthetic(application, fixture.root); }
+});
 
 test('production Persistence resumes a custom skill under Hypercode, verifies the result and reopens without replay', async ({}, info) => {
   test.setTimeout(150_000);

@@ -1091,6 +1091,43 @@ describe('GoalMax coordinator', () => {
     expect(coordinator.hasRunnableGoal('session-1')).toBe(true);
   });
 
+  it.each(['pass', 'fail'] as const)('hands off the %s report only after the reviewer evidence is stored', async (verdict) => {
+    const { coordinator, host, repository } = fixture();
+    try {
+      await coordinator.create({ objective: 'Check the Friday schedule', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
+      await addCompletionEvidence(coordinator);
+      await coordinator.control({ action: 'pause' });
+      const report = 'VERDICT: ' + verdict;
+      const onEvidenceSaved = vi.fn(async () => {
+        const receipt = (await repository.load('/project', 'session-1'))?.evidence.at(-1);
+        expect(receipt).toMatchObject({ kind: 'verification', source: 'verifier', path: 'bound-reviewer', summary: report });
+      });
+      vi.mocked(host.verifyGoal).mockResolvedValueOnce({ verdict, report, nodeId: 'bound-reviewer', onEvidenceSaved });
+      const checked = await coordinator.control({ action: 'verify' });
+      expect(checked.status).toBe(verdict === 'pass' ? 'completed' : 'paused');
+      expect(onEvidenceSaved).toHaveBeenCalledOnce();
+      expect(host.continueGoal).not.toHaveBeenCalled();
+    } finally { await coordinator.dispose(); }
+  });
+
+  it('retains the independent reviewer if the verdict could not be saved', async () => {
+    const { coordinator, host, repository } = fixture();
+    try {
+      await coordinator.create({ objective: 'Verify before handoff', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+      await addCompletionEvidence(coordinator);
+      await coordinator.control({ action: 'pause' });
+      const onEvidenceSaved = vi.fn(async () => undefined);
+      vi.mocked(host.verifyGoal).mockResolvedValueOnce({ verdict: 'pass', report: 'VERDICT: pass', nodeId: 'reviewer', onEvidenceSaved });
+      const save = repository.save.bind(repository);
+      vi.spyOn(repository, 'save').mockImplementation(async (state, expected, guard) => {
+        if (state.status === 'completed') throw new Error('Review storage full');
+        await save(state, expected, guard);
+      });
+      await expect(coordinator.control({ action: 'verify' })).rejects.toThrow('Review storage full');
+      expect(onEvidenceSaved).not.toHaveBeenCalled();
+    } finally { await coordinator.dispose(); }
+  });
+
   it('keeps verifier infrastructure failure active without a blocker warning', async () => {
     const { coordinator, host, runtime } = fixture();
     vi.mocked(host.verifyGoal).mockRejectedValueOnce(new Error(`verifier unavailable ${'x'.repeat(5_000)}`));

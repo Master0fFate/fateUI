@@ -317,6 +317,27 @@ describe('AgentTeamCoordinator vertical slice', () => {
     for (const message of root.messages) coordinator.observeDeliveredMessage(root.sessionId, root, message);
   }
 
+  it('only retires the task covered by an independent verification receipt', async () => {
+    const root = rootSession();
+    const coordinator = new AgentTeamCoordinator({
+      resolveRoot: () => ({ projectPath: dataRoot, session: root, permissionLevel: 'edit' }),
+      emit: () => undefined, persist: vi.fn(),
+    }, dataRoot);
+    const rootId = coordinator.rootNodeId(root.sessionId);
+    const reviewer = await coordinator.spawn(rootId, { task: 'Verify the answer', permission: 'read-only' }, 'check', runtime(), undefined,
+      { allowDelegation: false, deliverFinalAnswer: false });
+    const colleague = await coordinator.spawn(rootId, { task: 'Inspect the release', permission: 'read-only' }, 'other', runtime());
+    await vi.waitFor(() => expect(coordinator.hasActiveWork(root.sessionId)).toBe(false));
+    receiveAll(root, coordinator);
+    const settled = await coordinator.waitForTaskSettlement(rootId, reviewer.path, 1_000);
+    const scope = { nodeId: reviewer.nodeId, taskId: settled!.task.id };
+    expect(settled!.envelope?.state).toBe('consumed');
+    expect(await coordinator.retireFinished(root.sessionId, () => true, { ...scope, taskId: 'earlier-task' })).toBe(0);
+    expect(await coordinator.retireFinished(root.sessionId, () => true, scope)).toBe(1);
+    expect(await coordinator.retireFinished(root.sessionId, () => true, scope)).toBe(0);
+    expect(coordinator.getTeams(root.sessionId)[0]!.nodes.map(item => item.id)).toEqual([rootId, colleague.nodeId]);
+  });
+
   it('retires delivered children in one checkpoint, keeping standby and time-limited mailboxes', async () => {
     const root = rootSession();
     const persist = vi.fn();

@@ -101,11 +101,15 @@ function runtimeHasDelegatedWork(runtime: GoalMaxRuntimeSnapshot | null | undefi
   return (runtime?.activeChildren ?? 0) > 0 || activeWorkflowCount(runtime) > 0;
 }
 
+/** A policy or workspace decision that another model turn cannot fix. */
+export class GoalVerificationRequiresInput extends Error {}
+
 export interface GoalMaxVerificationResult {
   verdict: 'pass' | 'fail';
   report: string;
   nodeId?: string;
   infrastructureFailure?: 'timeout' | 'unavailable';
+  onEvidenceSaved?(): Promise<void>;
 }
 
 export interface GoalMaxCoordinatorHost {
@@ -1734,10 +1738,12 @@ export class GoalMaxCoordinator {
     if (await this.blockForUnavailableVerification(goal)) return;
     let verification: GoalMaxVerificationResult | null = null;
     let verifierFailure: string | null = null;
+    let inputRequired: string | null = null;
     if (deterministic.pass) {
       try { verification = await this.host.verifyGoal(sessionId, goalMaxVerificationPrompt(goal)); }
       catch (error) {
-        verifierFailure = `Independent verifier unavailable: ${errorMessage(error)}`.slice(0, 4_000);
+        if (error instanceof GoalVerificationRequiresInput) inputRequired = error.message.slice(0, 4_000);
+        verifierFailure = inputRequired ?? `Independent verifier unavailable: ${redactGoalMaxDiagnostic(errorMessage(error))}`.slice(0, 4_000);
         deterministic.findings.push(verifierFailure);
       }
     }
@@ -1813,6 +1819,12 @@ export class GoalMaxCoordinator {
           executionState: 'idle', continuation: { ...current.continuation, pending: false } },
         'verification.failed', `Goal remains paused. ${reason}`.slice(0, 1_000), now);
       }
+      if (inputRequired) {
+        const blocked = transitionGoalMax({ ...current, ...accounting, evidence }, 'blocked', now);
+        return appendGoalMaxTimeline({ ...blocked, revision: current.revision + 1, executionState: 'idle',
+          blockedReason: inputRequired, continuation: { ...current.continuation, pending: false, reason: null } },
+        'goal.blocked', inputRequired, now);
+      }
       if (verifierFailure) {
         const active = transitionGoalMax({ ...current, ...accounting, evidence }, 'active', now);
         return appendGoalMaxTimeline({
@@ -1854,6 +1866,13 @@ export class GoalMaxCoordinator {
         this.completionFences.delete(sessionId);
         this.completionFenceConflicts.delete(sessionId);
       }
+    }
+    const recorded = this.requireState(sessionId);
+    if (verification?.nodeId && recorded.id === goal.id
+      && recorded.evidence.some(item => item.source === 'verifier' && item.path === verification.nodeId)) {
+      // Only a published receipt owns this reviewer's handoff. A failed
+      // save or a superseded check leaves its work available for review.
+      await verification.onEvidenceSaved?.();
     }
     goal = this.requireState(sessionId);
     if (!pausedGoalId && goal.status === 'active') this.schedule(goal, 'verification-failed');

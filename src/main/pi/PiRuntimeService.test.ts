@@ -1527,6 +1527,12 @@ describe('PiRuntimeService', () => {
     const spawn = vi.spyOn(internals.agentTeams, 'spawn').mockRejectedValue(new Error('Reached reviewed admission'));
     try {
       await service.openProject({ path: '/project', name: 'project', trusted: true });
+      if (expected === 'worktree') {
+        await expect(internals.verifyGoalWithChild('session-1', 'Inspect the delivered project')).rejects.toThrow('read-only session');
+        expect(spawn).not.toHaveBeenCalled();
+        expect(snapshot).not.toHaveBeenCalled();
+        await service.setPermissionLevel('edit');
+      }
       await expect(internals.verifyGoalWithChild('session-1', 'Inspect the delivered project')).rejects.toThrow('Reached reviewed admission');
       expect(spawn.mock.calls[0]?.[1]).toMatchObject({ permission: 'read-only', workspace: { mode: expected } });
       expect(snapshot).toHaveBeenCalledTimes(expected === 'worktree' ? 1 : 0);
@@ -1545,6 +1551,7 @@ describe('PiRuntimeService', () => {
     const spawn = vi.spyOn(internals.agentTeams, 'spawn');
     try {
       await service.openProject({ path: '/project', name: 'project', trusted: true });
+      await service.setPermissionLevel('edit');
       await expect(internals.verifyGoalWithChild('session-1', 'Verify changes')).rejects.toThrow('clean, committed project');
       expect(spawn).not.toHaveBeenCalled();
       expect(internals.agentTeams.getTeams('session-1')).toHaveLength(0);
@@ -3336,6 +3343,26 @@ describe('PiRuntimeService', () => {
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     expect(retire).toHaveBeenCalledWith('session-1', expect.any(Function), 12345);
     await service.dispose();
+  });
+
+  it('keeps the working team if a Persistence turn settles while paused', async () => {
+    const fake = fixture();
+    const service = new PiRuntimeService(fake.adapter);
+    try {
+      await service.openProject({ path: '/project', name: 'project', trusted: true });
+      const teams = (service as unknown as { agentTeams: AgentTeamCoordinator }).agentTeams;
+      await service.prompt({ text: 'Check the review notes', behavior: 'prompt', persistence: true });
+      fake.emitSession({ type: 'agent_start' });
+      vi.spyOn(teams, 'hasChildren').mockReturnValue(true);
+      const retire = vi.spyOn(teams, 'retireFinished').mockResolvedValue(0);
+      await service.controlGoalMax({ action: 'pause' });
+      fake.emitSession({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Progress.' }], stopReason: 'stop' } });
+      fake.emitSession({ type: 'agent_end' });
+      fake.settle();
+      fake.emitSession({ type: 'agent_settled' });
+      await expect(service.getGoalMax()).resolves.toMatchObject({ status: 'paused' });
+      expect(retire).not.toHaveBeenCalled();
+    } finally { fake.settle(); await service.dispose(); }
   });
 
   it('retires delegates after a completed parent reply and never on error, cancellation, pending input or handoff', async () => {

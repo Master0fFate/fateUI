@@ -3297,7 +3297,7 @@ export class AgentTeamCoordinator {
 
   /** One lifecycle boundary, one Team checkpoint. Do not rewrite the root
    * transcript or scrub results that have already reached the conversation. */
-  async retireFinished(rootSessionId: string, current: () => boolean, through?: number): Promise<number> {
+  async retireFinished(rootSessionId: string, current: () => boolean, scope?: number | { nodeId: string; taskId: string }): Promise<number> {
     let count = 0;
     const available = () => current() && !this.cancellingRoots.has(rootSessionId)
       && !this.hasActiveWork(rootSessionId) && this.host.resolveRoot(rootSessionId)?.session.isStreaming === false;
@@ -3309,10 +3309,15 @@ export class AgentTeamCoordinator {
         await this.serializeMutation(runtime, async () => {
           const busy = (node: AgentTeamNode) => this.isNodeBusy(runtime, node) || this.host.hasActiveChildWatch?.(node.id) === true
             || Boolean(this.host.hasActiveChildWorkflow?.(this.childWorkflowIdentity(runtime, node)));
-          const candidates = finishedAgents(runtime, busy, through);
+          // A verifier can finish after the root turn or during an explicit
+          // check of a paused objective. Its receipt covers just this task.
+          const single = typeof scope === 'object' ? scope : undefined;
+          const matches = (node: AgentTeamNode) => !single || (node.depth === 1 && node.id === single.nodeId && node.currentTaskId === single.taskId);
+          const candidates = finishedAgents(runtime, busy, typeof scope === 'number' ? scope : undefined).filter(matches);
           if (!candidates.length) return;
           const root = this.requireNode(runtime, runtime.state.rootNodeId);
-          const valid = () => available() && this.teamsById.get(runtime.state.id) === runtime && runtime.state.status !== 'paused';
+          const valid = () => available() && this.teamsById.get(runtime.state.id) === runtime && runtime.state.status !== 'paused'
+            && (!single || runtime.nodes.get(single.nodeId)?.currentTaskId === single.taskId);
           const ids = new Set<string>();
           const retired: AgentTeamNode[] = [];
           if (!valid()) return;

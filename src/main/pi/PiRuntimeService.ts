@@ -141,7 +141,7 @@ import { hostCheckoutOwnership } from '../../core/ownership/CheckoutOwnership';
 import { agentTeamSchema, defaultAgentWorkspacePolicy, type AgentTeam, type AgentTeamControlInput, type AgentWorkspacePolicy } from '../../shared/contracts/multiAgent';
 import { InMemorySessionPermissionStore, SessionPermissionStorageError, type SessionPermissionPersistence } from './SessionPermissionStore';
 import { hostPermissionMaximum, permissionRank, resolvePermission, type PermissionHostPolicy } from '../../core/security/PermissionPolicy';
-import { GoalMaxCoordinator, type GoalMaxRuntimeChild, type GoalMaxRuntimeChildObservation, type GoalMaxRuntimeSnapshot, type GoalMaxVerificationResult } from './goalmaxxing/GoalMaxCoordinator';
+import { GoalMaxCoordinator, GoalVerificationRequiresInput, type GoalMaxRuntimeChild, type GoalMaxRuntimeChildObservation, type GoalMaxRuntimeSnapshot, type GoalMaxVerificationResult } from './goalmaxxing/GoalMaxCoordinator';
 import { GOALMAX_TOOL_NAME_SET } from './goalmaxxing/GoalMaxTools';
 import { goalMaxCapsule } from './goalmaxxing/GoalMaxPrompt';
 import { sessionTimingFromBranch, updateSessionTiming } from './SessionTiming';
@@ -6468,17 +6468,23 @@ export class PiRuntimeService {
 
   /** A finished child remains available for follow-ups until the parent has
    * answered. Recheck the run identity after every asynchronous Git operation. */
+  private readyForHandoff(slot: RuntimeSlot, session: AgentSession, generation: number, epoch: number): boolean {
+    return this.initialization === slot.projectGeneration && this.project?.trusted === true
+      && !slot.disposed && slot.runtime.session === session && generation === slot.sessionGeneration && epoch === slot.promptEpoch
+      && !slot.runFailed && slot.sessionTurnPhase === 'idle' && !slot.permissionChange && !slot.permissionError
+      && !this.sessionHasActiveWork(session) && !slot.queuedMessages.length && !slot.deferredChildMessages.length
+      && !slot.heldCompactionMessages.length && !session.getSteeringMessages?.().length && !session.getFollowUpMessages?.().length
+      && !this.agentWorkflows.hasActive(session.sessionId);
+  }
+
   private retireSettledAgents(slot: RuntimeSlot): void {
     const turn = slot.completedTeamTurn;
     if (!turn) return;
     const { session, generation, epoch } = turn;
     const id = session.sessionId;
-    const current = () => slot.completedTeamTurn === turn && this.initialization === slot.projectGeneration
-      && !slot.disposed && slot.runtime.session === session && generation === slot.sessionGeneration && epoch === slot.promptEpoch
-      && !slot.runFailed && slot.sessionTurnPhase === 'idle' && !slot.permissionChange && !slot.permissionError
-      && !this.sessionHasActiveWork(session) && !slot.queuedMessages.length && !slot.deferredChildMessages.length
-      && !slot.heldCompactionMessages.length && !session.getSteeringMessages?.().length && !session.getFollowUpMessages?.().length
-      && !this.agentWorkflows.hasActive(id) && !this.goalMax.hasRunnableGoal(id);
+    // Paused and blocked objectives still own the team's working context.
+    const current = () => slot.completedTeamTurn === turn && this.readyForHandoff(slot, session, generation, epoch)
+      && !this.goalMax.observesChildren(id);
     if (!current() || !this.agentTeams.hasChildren(id) || this.agentWorkflows.getWorkflowViews(id).some(workflow => workflow.status === 'paused')) return;
     void this.agentTeams.retireFinished(id, current, turn.restoredThrough).then(count => {
       if (!current() || this.selectedSlot === slot) return;
@@ -7380,14 +7386,23 @@ export class PiRuntimeService {
   private async runGoalReadOnlyLeaf(
     sessionId: string,
     input: { name: string; role: string; prompt: string; instructions: string; timeoutMs: number; timeoutReport: string; unavailableReport: string },
-  ): Promise<{ report: string; nodeId: string; infrastructureFailure?: 'timeout' | 'unavailable' }> {
+  ): Promise<Omit<GoalMaxVerificationResult, 'verdict'>> {
     const slot = this.findLiveSlot(sessionId);
     if (!slot || slot.disposed || !this.project || !this.modelRuntime || this.sessionHasActiveWork(slot.runtime.session)) throw new Error('The runtime is not idle for bounded goal review.');
     const policy = this.agentWorkspacePolicySource();
     // Goal reviews must inspect the delivered project, not an older committed snapshot.
     const workspaceMode = policy.strict ? policy.preferredMode : 'shared';
-    if (workspaceMode === 'worktree' && (await this.goalReviewGit.status(this.project.path)).dirty) {
-      throw new Error('Strict isolated-worktree goal review requires a clean, committed project. Commit the project changes or relax Strict mode in Settings > AI settings before verification.');
+    const { session } = slot.runtime;
+    const { sessionGeneration, promptEpoch } = slot;
+    if (workspaceMode === 'worktree') {
+      if (slot.permissionLevel === 'read-only') {
+        throw new GoalVerificationRequiresInput('A read-only session cannot create a worktree for verification. Choose Shared checkout or change the session permission.');
+      }
+      const snapshot = await this.goalReviewGit.status(this.project.path).catch(() => null);
+      if (!snapshot || snapshot.dirty) {
+        throw new GoalVerificationRequiresInput('Strict worktree verification requires a clean, committed project. Check Git or choose Shared checkout in AI settings.');
+      }
+      if (!this.readyForHandoff(slot, session, sessionGeneration, promptEpoch)) throw new Error('Review interrupted by another operation.');
     }
     const rootNodeId = this.agentTeams.rootNodeId(sessionId);
     this.assertPermissionAdmission(slot);
@@ -7400,7 +7415,11 @@ export class PiRuntimeService {
       instructions: input.instructions,
       skillMode: 'none',
       workspace: { mode: workspaceMode },
-    }, `${input.name}-${randomUUID()}`, this.modelRuntime, undefined, { allowDelegation: false, bypassGoalPolicy: true });
+    }, `${input.name}-${randomUUID()}`, this.modelRuntime, undefined, {
+      // The verification gate consumes the report directly. Injecting a
+      // second custom message would invalidate the parent's final response.
+      allowDelegation: false, bypassGoalPolicy: true, deliverFinalAnswer: false,
+    });
     const settlement = await this.agentTeams.waitForTaskSettlement(rootNodeId, receipt.path, input.timeoutMs);
     if (!settlement) {
       await this.agentTeams.interrupt(rootNodeId, receipt.path, `${input.role} timed out.`).catch(() => undefined);
@@ -7411,7 +7430,16 @@ export class PiRuntimeService {
     return {
       report: report.slice(0, 16_000),
       nodeId: receipt.nodeId,
-      ...(unavailable ? { infrastructureFailure: 'unavailable' as const } : {}),
+      ...(unavailable ? { infrastructureFailure: 'unavailable' as const } : {
+        onEvidenceSaved: async () => {
+          const current = () => this.readyForHandoff(slot, session, sessionGeneration, promptEpoch);
+          if (!current() || !this.agentTeams.hasChildren(sessionId)) return;
+          const scope = { nodeId: receipt.nodeId, taskId: settlement.task.id };
+          await this.agentTeams.retireFinished(sessionId, current, scope).catch((error: unknown) => {
+            if (current()) this.emitSystemMessage(`Reviewer cleanup paused: ${error instanceof Error ? error.message : String(error)}`, 'warning');
+          });
+        },
+      }),
     };
   }
 
@@ -7493,6 +7521,9 @@ export class PiRuntimeService {
         if (this.selectedSlot === slot) this.emitError(slot.stateError);
       }
     }
+    // Independent verification may finish after Pi has already emitted
+    // agent_settled. Revisit only the final turn in this exact generation.
+    if (event.type === 'goalmax.snapshot' && event.goal.status === 'completed' && slot.completedTeamTurn) this.retireSettledAgents(slot);
     if (this.selectedSlot === slot) return;
     if (event.type === 'goalmax.snapshot') {
       const status = event.goal.status;
