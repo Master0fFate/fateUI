@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { link, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { SkinPackService, validatePackFont } from './SkinPackService';
@@ -35,7 +35,9 @@ describe('skin pack filesystem boundary', () => {
     };
     const custom = skinDesign('Quiet Orbit', { ...builtInSkins[0]!, layout: { contentPadding: 18 }, background: { data: 'private', opacity: 0.1 } }, builtInThemes[0]!, visual);
     const folder = await service().exportFolder(custom, root);
-    expect(path.dirname(folder)).toBe(root);
+    // macOS /var and Windows short temp paths are aliases. The export
+    // returns the selected directory's canonical path on every platform.
+    expect(path.dirname(folder)).toBe(await realpath(root));
     expect(await readdir(folder)).toEqual(['skin.json']);
     const json = await readFile(path.join(folder, 'skin.json'), 'utf8');
     expect(json).not.toMatch(/private|terminalShell|permissionLevel|reduceMotion|performanceMode|background|projectPath/u);
