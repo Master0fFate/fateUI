@@ -178,6 +178,48 @@ describe('release artifact verification', () => {
     });
   });
 
+  it.skipIf(process.platform === 'win32')('limits checksum-only publication to the reviewed Persistence tag at the tip of main', async () => {
+    const cwd = await mkdtemp(path.join(os.tmpdir(), 'fate-tag-test-'));
+    temporaryDirectories.push(cwd);
+    for (const dir of ['build', 'scripts', '.github/release-notes']) await mkdir(path.join(cwd, dir), { recursive: true });
+    for (const name of ['release-artifacts.mjs', 'release-metadata.mjs']) {
+      await copyFile(path.join(root, 'scripts', name), path.join(cwd, 'scripts', name));
+    }
+    const git = (...args) => execFileAsync('git', args, { cwd });
+    const output = path.join(cwd, 'result');
+    const check = (tag, overrides = {}) => execFileAsync('bash', [path.join(root, '.github/scripts/check-release-source.sh'), tag], {
+      cwd, env: { ...process.env, GITHUB_REPOSITORY: 'Master0fFate/fateUI', GITHUB_EVENT_NAME: 'push',
+        GITHUB_REF: 'refs/tags/' + tag, GITHUB_OUTPUT: output, ...overrides },
+    });
+    const commit = async (version) => {
+      await writeFile(path.join(cwd, 'package.json'), JSON.stringify({ version }));
+      await writeFile(path.join(cwd, 'build/APPVER'), version);
+      await writeFile(path.join(cwd, 'PRODVER'), version.includes('-') ? '2.6.0' : version);
+      await writeFile(path.join(cwd, '.github/release-notes/v' + version + '.md'), 'Notes');
+      await git('add', '--', 'package.json', 'build', 'PRODVER', '.github');
+      await git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '--allow-empty', '-qm', version);
+      await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    };
+    await git('init', '-q', '-b', 'main');
+    const beta = 'v3.0.0-beta';
+    await commit(beta.slice(1));
+    await git('tag', beta);
+    await check(beta);
+    expect(await readFile(output, 'utf8')).toBe('checksum_only=true\n');
+    await writeFile(output, '');
+    for (const override of [{ GITHUB_EVENT_NAME: 'workflow_dispatch' }, { GITHUB_REF: 'refs/heads/main' }, { GITHUB_REPOSITORY: 'other/fork' }]) {
+      await expect(check(beta, override)).rejects.toThrow();
+    }
+    await commit(beta.slice(1));
+    await expect(check(beta)).rejects.toThrow();
+    for (const next of ['3.0.0-beta.1', '3.0.0']) {
+      await commit(next);
+      await git('tag', 'v' + next);
+      await expect(check('v' + next)).rejects.toThrow();
+    }
+    expect(await readFile(output, 'utf8')).toBe('');
+  }, 30_000);
+
   it('keeps computed latest policy off drafts and verifies latest through gh release list', async () => {
     const workflow = await readFile(path.join(root, '.github', 'workflows', 'cross-platform.yml'), 'utf8');
     const lines = workflow.split(/\r?\n/u).map((line) => line.trim());

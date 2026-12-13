@@ -166,7 +166,7 @@ Choose your installer under **Assets**. The 3.0.0 Persistence beta is opt-in. St
 | Linux | x64 | `.AppImage` or `.deb` |
 
 > [!IMPORTANT]
-> **Windows SmartScreen and macOS Gatekeeper may warn or block launch.** Windows Authenticode, Apple Developer ID signing and macOS notarization are unavailable. The Persistence beta workflow signs the update manifest, which lists installer hashes. See [how to verify downloads and upgrade](docs/signed-updates.md).
+> **Windows SmartScreen and macOS Gatekeeper may warn or block launch.** Windows Authenticode, Apple Developer ID signing and macOS notarization are unavailable. The 3.0.0-beta download includes `SHA256SUMS` for integrity checks. It has no separate update signature. See [how to verify downloads and upgrade](docs/signed-updates.md).
 
 ## Get started in 60 seconds
 

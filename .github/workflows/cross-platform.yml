@@ -548,6 +548,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Validate the tag against the trusted release workflow and source
+        id: release_source
         shell: bash
         run: |
           set -euo pipefail
@@ -586,6 +587,7 @@ jobs:
           test "$(find artifacts -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq "$((asset_count + 1))"
           test "$(find artifacts -mindepth 1 -maxdepth 1 | wc -l)" -eq "$((asset_count + 1))"
       - name: Sign the verified installers
+        if: steps.release_source.outputs.checksum_only != 'true'
         env:
           FATE_UPDATE_PRIVATE_KEY: ${{ secrets.FATE_UPDATE_PRIVATE_KEY }}
           FATE_UPDATE_PUBLIC_KEY: ${{ vars.FATE_UPDATE_PUBLIC_KEY }}
@@ -601,9 +603,21 @@ jobs:
           gh release upload "$tag" artifacts/*
           bash .github/scripts/download-draft.sh
       - name: Verify the downloaded release manifest
+        if: steps.release_source.outputs.checksum_only != 'true'
         env:
           FATE_UPDATE_PUBLIC_KEY: ${{ vars.FATE_UPDATE_PUBLIC_KEY }}
         run: node scripts/release-artifacts.mjs verify-manifest --source "$RUNNER_TEMP/downloaded-assets"
+      - name: Check the Persistence beta channel and downloaded checksums
+        if: steps.release_source.outputs.checksum_only == 'true'
+        run: |
+          set -euo pipefail
+          test "$tag" = v3.0.0-beta
+          test "$expected_prerelease" = true
+          test "$latest_flag" = --latest=false
+          cd "$RUNNER_TEMP/downloaded-assets"
+          test "$(wc -l < SHA256SUMS)" -eq 8
+          test "$(find . -mindepth 1 -maxdepth 1 | wc -l)" -eq 9
+          sha256sum --strict -c SHA256SUMS
       - name: Publish verified artifacts
         env:
           GH_TOKEN: ${{ github.token }}

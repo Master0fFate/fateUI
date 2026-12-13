@@ -2,7 +2,7 @@
 
 ## 3.0.0-beta — Persistence
 
-This beta is opt-in. The stable channel stays on 2.6.0. Back up your profile before trying the new Pi Durable database format. See the [release notes](.github/release-notes/v3.0.0-beta.md) for downloads, upgrade instructions and verification.
+This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 checksums](docs/signed-updates.md#verify-a-download) without a detached signature. Back up your profile before trying the new Pi Durable database format. See the [release notes](.github/release-notes/v3.0.0-beta.md) for downloads, upgrade instructions and verification.
 
 ### Interactive answers
 
