@@ -1,0 +1,381 @@
+{
+  "method": {
+    "platform": "Debian 13, Linux x86_64, tmpfs, four CPU quota, 32 GiB memory limit",
+    "node": "24.22.3",
+    "vitest": "4.1.12",
+    "gitApp": "2.47.3",
+    "gitFixture": "2.56.1",
+    "previous": "5b6144ed23a18754764ca18d2de3caa5e5cf1e79",
+    "persistence": "da67f1ed23d5be05cd0115b713c99276cb78296f",
+    "workload": "60 sequential successful delegates, 40 readers and 20 edit-capable, 9500 tracked files of 512 bytes, no edits, real Git, Pi SessionManager, simulated model answers",
+    "phases": {
+      "full": "All replies delivered, before parent handoff",
+      "afterAnswer": "After parent handoff, or unchanged when skipped",
+      "afterDeletion": "After deleteRootStorage, before unlinking the parent chat"
+    },
+    "metrics": {
+      "files": "Tracked files plus one .git pointer per linked checkout. Regular files under .fate/worktrees.",
+      "logicalBytes": "Sum of file lengths in the checkout tree, excluding the common Git directory.",
+      "checkpointBytes": "Cumulative event bytes before storage encoding. In memory.",
+      "persistedWriteBytes": "Cumulative Linux /proc/self/io wchar deltas inside synchronous persistTeamCheckpoint. Includes any compaction. Excludes Git child processes.",
+      "sessionBytes": "Size of the parent JSONL file at this point.",
+      "launchMs": "Start through delivery of the last result. Excludes inventory, setup and teardown.",
+      "retireMs": "Automatic retirement. Zero if skipped or absent.",
+      "deleteMs": "Agent storage deletion. Excludes unlinking the parent chat."
+    }
+  },
+  "runs": {
+    "previous": [
+      {
+        "count": 60,
+        "files": 9500,
+        "strict": false,
+        "skipAnswer": false,
+        "deliveries": 60,
+        "launchMs": 48672,
+        "retireMs": 0,
+        "deleteMs": 521,
+        "full": {
+          "directories": 60,
+          "registered": 60,
+          "files": 570060,
+          "logicalBytes": 291848520,
+          "agents": 60,
+          "checkpoints": 361,
+          "checkpointBytes": 56730348,
+          "persistedWriteBytes": 57427556,
+          "sessionBytes": 4800921
+        },
+        "afterAnswer": {
+          "directories": 60,
+          "registered": 60,
+          "files": 570060,
+          "logicalBytes": 291848520,
+          "agents": 60,
+          "checkpoints": 361,
+          "checkpointBytes": 56730348,
+          "persistedWriteBytes": 57427556,
+          "sessionBytes": 4800921
+        },
+        "afterDeletion": {
+          "directories": 60,
+          "registered": 60,
+          "files": 570060,
+          "logicalBytes": 291848520,
+          "agents": 0,
+          "checkpoints": 423,
+          "checkpointBytes": 73009737,
+          "persistedWriteBytes": 73715625,
+          "sessionBytes": 21088990
+        }
+      },
+      {
+        "count": 60,
+        "files": 9500,
+        "strict": false,
+        "skipAnswer": false,
+        "deliveries": 60,
+        "launchMs": 48014,
+        "retireMs": 0,
+        "deleteMs": 573,
+        "full": {
+          "directories": 60,
+          "registered": 60,
+          "files": 570060,
+          "logicalBytes": 291848520,
+          "agents": 60,
+          "checkpoints": 361,
+          "checkpointBytes": 56730348,
+          "persistedWriteBytes": 57427556,
+          "sessionBytes": 4800921
+        },
+        "afterAnswer": {
+          "directories": 60,
+          "registered": 60,
+          "files": 570060,
+          "logicalBytes": 291848520,
+          "agents": 60,
+          "checkpoints": 361,
+          "checkpointBytes": 56730348,
+          "persistedWriteBytes": 57427556,
+          "sessionBytes": 4800921
+        },
+        "afterDeletion": {
+          "directories": 60,
+          "registered": 60,
+          "files": 570060,
+          "logicalBytes": 291848520,
+          "agents": 0,
+          "checkpoints": 423,
+          "checkpointBytes": 73009737,
+          "persistedWriteBytes": 73715625,
+          "sessionBytes": 21088990
+        }
+      },
+      {
+        "count": 60,
+        "files": 9500,
+        "strict": false,
+        "skipAnswer": false,
+        "deliveries": 60,
+        "launchMs": 49916,
+        "retireMs": 0,
+        "deleteMs": 712,
+        "full": {
+          "directories": 60,
+          "registered": 60,
+          "files": 570060,
+          "logicalBytes": 291848520,
+          "agents": 60,
+          "checkpoints": 361,
+          "checkpointBytes": 56730348,
+          "persistedWriteBytes": 57427556,
+          "sessionBytes": 4800921
+        },
+        "afterAnswer": {
+          "directories": 60,
+          "registered": 60,
+          "files": 570060,
+          "logicalBytes": 291848520,
+          "agents": 60,
+          "checkpoints": 361,
+          "checkpointBytes": 56730348,
+          "persistedWriteBytes": 57427556,
+          "sessionBytes": 4800921
+        },
+        "afterDeletion": {
+          "directories": 60,
+          "registered": 60,
+          "files": 570060,
+          "logicalBytes": 291848520,
+          "agents": 0,
+          "checkpoints": 423,
+          "checkpointBytes": 73009737,
+          "persistedWriteBytes": 73715625,
+          "sessionBytes": 21088990
+        }
+      }
+    ],
+    "shared": [
+      {
+        "count": 60,
+        "files": 9500,
+        "strict": false,
+        "skipAnswer": false,
+        "deliveries": 60,
+        "launchMs": 2985,
+        "retireMs": 50,
+        "deleteMs": 3,
+        "full": {
+          "directories": 0,
+          "registered": 0,
+          "files": 0,
+          "logicalBytes": 0,
+          "agents": 60,
+          "checkpoints": 301,
+          "checkpointBytes": 44914624,
+          "persistedWriteBytes": 8732734,
+          "sessionBytes": 8733111
+        },
+        "afterAnswer": {
+          "directories": 0,
+          "registered": 0,
+          "files": 0,
+          "logicalBytes": 0,
+          "agents": 0,
+          "checkpoints": 302,
+          "checkpointBytes": 44916310,
+          "persistedWriteBytes": 8833928,
+          "sessionBytes": 99368
+        },
+        "afterDeletion": {
+          "directories": 0,
+          "registered": 0,
+          "files": 0,
+          "logicalBytes": 0,
+          "agents": 0,
+          "checkpoints": 304,
+          "checkpointBytes": 44920064,
+          "persistedWriteBytes": 8837962,
+          "sessionBytes": 103402
+        }
+      },
+      {
+        "count": 60,
+        "files": 9500,
+        "strict": false,
+        "skipAnswer": false,
+        "deliveries": 60,
+        "launchMs": 3785,
+        "retireMs": 38,
+        "deleteMs": 5,
+        "full": {
+          "directories": 0,
+          "registered": 0,
+          "files": 0,
+          "logicalBytes": 0,
+          "agents": 60,
+          "checkpoints": 301,
+          "checkpointBytes": 44914624,
+          "persistedWriteBytes": 8730318,
+          "sessionBytes": 8730687
+        },
+        "afterAnswer": {
+          "directories": 0,
+          "registered": 0,
+          "files": 0,
+          "logicalBytes": 0,
+          "agents": 0,
+          "checkpoints": 302,
+          "checkpointBytes": 44916310,
+          "persistedWriteBytes": 8831512,
+          "sessionBytes": 99368
+        },
+        "afterDeletion": {
+          "directories": 0,
+          "registered": 0,
+          "files": 0,
+          "logicalBytes": 0,
+          "agents": 0,
+          "checkpoints": 304,
+          "checkpointBytes": 44920064,
+          "persistedWriteBytes": 8835546,
+          "sessionBytes": 103402
+        }
+      },
+      {
+        "count": 60,
+        "files": 9500,
+        "strict": false,
+        "skipAnswer": false,
+        "deliveries": 60,
+        "launchMs": 2808,
+        "retireMs": 47,
+        "deleteMs": 4,
+        "full": {
+          "directories": 0,
+          "registered": 0,
+          "files": 0,
+          "logicalBytes": 0,
+          "agents": 60,
+          "checkpoints": 301,
+          "checkpointBytes": 44914624,
+          "persistedWriteBytes": 8700334,
+          "sessionBytes": 8700711
+        },
+        "afterAnswer": {
+          "directories": 0,
+          "registered": 0,
+          "files": 0,
+          "logicalBytes": 0,
+          "agents": 0,
+          "checkpoints": 302,
+          "checkpointBytes": 44916310,
+          "persistedWriteBytes": 8801528,
+          "sessionBytes": 99368
+        },
+        "afterDeletion": {
+          "directories": 0,
+          "registered": 0,
+          "files": 0,
+          "logicalBytes": 0,
+          "agents": 0,
+          "checkpoints": 304,
+          "checkpointBytes": 44920064,
+          "persistedWriteBytes": 8805562,
+          "sessionBytes": 103402
+        }
+      }
+    ],
+    "isolated": [
+      {
+        "count": 60,
+        "files": 9500,
+        "strict": true,
+        "skipAnswer": false,
+        "deliveries": 60,
+        "launchMs": 47671,
+        "retireMs": 24717,
+        "deleteMs": 3,
+        "full": {
+          "directories": 60,
+          "registered": 60,
+          "files": 570060,
+          "logicalBytes": 291848520,
+          "agents": 60,
+          "checkpoints": 301,
+          "checkpointBytes": 47245099,
+          "persistedWriteBytes": 9318693,
+          "sessionBytes": 9319062
+        },
+        "afterAnswer": {
+          "directories": 0,
+          "registered": 0,
+          "files": 0,
+          "logicalBytes": 0,
+          "agents": 0,
+          "checkpoints": 302,
+          "checkpointBytes": 47246785,
+          "persistedWriteBytes": 9419887,
+          "sessionBytes": 99368
+        },
+        "afterDeletion": {
+          "directories": 0,
+          "registered": 0,
+          "files": 0,
+          "logicalBytes": 0,
+          "agents": 0,
+          "checkpoints": 304,
+          "checkpointBytes": 47250539,
+          "persistedWriteBytes": 9423921,
+          "sessionBytes": 103402
+        }
+      }
+    ],
+    "deleteFirst": [
+      {
+        "count": 60,
+        "files": 9500,
+        "strict": true,
+        "skipAnswer": true,
+        "deliveries": 60,
+        "launchMs": 44875,
+        "retireMs": 0,
+        "deleteMs": 27246,
+        "full": {
+          "directories": 60,
+          "registered": 60,
+          "files": 570060,
+          "logicalBytes": 291848520,
+          "agents": 60,
+          "checkpoints": 301,
+          "checkpointBytes": 47245099,
+          "persistedWriteBytes": 9348029,
+          "sessionBytes": 9348398
+        },
+        "afterAnswer": {
+          "directories": 60,
+          "registered": 60,
+          "files": 570060,
+          "logicalBytes": 291848520,
+          "agents": 60,
+          "checkpoints": 301,
+          "checkpointBytes": 47245099,
+          "persistedWriteBytes": 9348029,
+          "sessionBytes": 9348398
+        },
+        "afterDeletion": {
+          "directories": 0,
+          "registered": 0,
+          "files": 0,
+          "logicalBytes": 0,
+          "agents": 0,
+          "checkpoints": 303,
+          "checkpointBytes": 47768615,
+          "persistedWriteBytes": 9460136,
+          "sessionBytes": 9460505
+        }
+      }
+    ]
+  }
+}

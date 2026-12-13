@@ -9,13 +9,14 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 - Pi now gets short, runnable [OpenUI examples](docs/intelligent-answers.md). Ask for a chart, comparison, calculator or checklist in chat, or use `/openui` to request one directly. Existing extensions and prompt templates keep their command names.
 - Inspect trend points by pointer or keyboard, switch charts to data tables, sort columns and check off tasks. Simple two-column data tables can also open as bar charts. Ordinary Markdown answers with plain tables gain the same controls, including saved conversations.
 - Assistant messages accept `openui` and `openui-lang` fences in either case. Incomplete programs keep their controls disabled while streaming. Missing chart measurements stay visible in a table. Follow-ups still require review and a manual send.
-- Calculators show their initial total immediately and keep off-step starting values. Completed answers finish formatting as soon as the message closes, even while the agent is busy. The composer lists each matching form value once in a follow-up draft.
+- Calculators show their initial total immediately and keep off-step starting values. Streaming partial numbers no longer changes the first keyboard step. Completed answers finish formatting as soon as the message closes, even while the agent is busy. The composer lists each matching form value once in a follow-up draft.
 - Updated the [Thesys OpenUI](https://github.com/thesysdev/openui) parser and React runtime from 1.1.1 to 1.3.0. The renderer remains local and loads on demand.
 
 ### Storage and recovery
 
 - [Clean up completed agents](docs/agent-orchestration.md#automatic-cleanup) after their results reach the parent. Shared checkouts are the default for new profiles. Reviewed isolated work can be integrated into the parent branch. Standby, paused and unresolved work stays available.
 - Deleting a session now checks its managed worktrees, including nested and unloaded ones. Git protects local files and unmerged commits. Large Team snapshots use bounded compression and batch cleanup preserves chat and workflow results.
+- In a [60-agent Git test](persistence-update/benchmarks/agent-worktrees.md), the new default avoided 570,060 checkout files and reduced checkpoint writes by 88%. Strict isolation reclaimed all 60 clean worktrees after the parent replied. Deleting a session before that reply also reclaimed all 60.
 - Automatic shell logs now keep up to **16 MiB per command**. Larger results retain the beginning, an omitted-byte count and the latest output. Redirect output to a file if you need the full log.
 - Crash recovery skips file replacements when only the event cursor or timestamp changes. In the [Linux disk tests](persistence-update/benchmarks/disk-writes.md), ten 8-byte updates after a 200 KiB burst added exactly 80 log bytes. Recovery writes across the command fell from 14 to 2.
 - Added idle checks for the desktop and web host. The Linux runs recorded zero writes to Fate UI data files while idle. Chromium still wrote to its own profile.

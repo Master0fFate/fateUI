@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent worktrees · Fate UI</title>
+<style>
+:root {color-scheme:dark;--bg:#0e1013;--text:#e5e9ef;--muted:#a3aeba;--line:#2c3036;--link:#9dc3ff;--off:#30363d;--old:#d6ad7c;--new:#86c4ae;--iso:#a2bfff}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#f8f9fb;--text:#162234;--muted:#485765;--line:#d1d6dc;--link:#194884;--off:#d6dbe2;--old:#8a5515;--new:#19664f;--iso:#274f9d}}
+*{box-sizing:border-box}
+body{margin:0 auto;width:min(94%,960px);padding:24px 12px 56px;font:15px/1.5 system-ui,sans-serif;color:var(--text);background:var(--bg);font-variant-numeric:tabular-nums}
+header,fieldset,nav,.controls{display:flex;flex-wrap:wrap;align-items:center;gap:12px 22px}
+header,.controls{justify-content:space-between}
+header{margin-bottom:clamp(36px,6vw,76px)}
+a{color:var(--link);text-underline-offset:4px}a:hover{text-decoration-thickness:2px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(32px,5vw,51px);font-weight:550;letter-spacing:-.05em;line-height:1.13}
+h2{font-size:22px;font-weight:550;letter-spacing:-.025em}
+h3{font-weight:550;font-size:16px}
+p,small,header,dt,.controls{color:var(--muted)}
+main>p{margin-top:10px}
+fieldset{border:0;padding:0;min-width:0;margin:0}
+label{cursor:pointer;display:flex;gap:7px;align-items:center;min-height:32px}
+label:has(input:checked){color:var(--text)}
+input{width:16px;height:16px;accent-color:var(--link);margin:0}
+:focus-visible{outline:2px solid var(--link);outline-offset:4px}
+.controls{margin:32px 0 28px;border-block:1px solid var(--line);padding:10px 0;font-size:14px}
+.sites{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(24px,6vw,78px)}
+.sites section{min-width:0}
+.dots{display:grid;grid-template-columns:repeat(10,1fr);gap:clamp(5px,1vw,10px);margin:20px auto}
+i{border-radius:100%;aspect-ratio:1;background:var(--off)}
+i.on{background:var(--accent)}
+dl{display:grid;grid-template-columns:1fr auto;gap:5px;margin:12px 0;font-size:14px}
+dd{margin:0;text-align:right}
+.output{min-height:3em;margin:16px 0 32px;color:var(--text);max-width:70ch}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:right;font-size:14px;padding:10px 0 10px 10px;border-bottom:1px solid var(--line)}
+th:first-child{text-align:left;padding-left:0}th{font-weight:500}thead th{color:var(--muted)}
+footer{margin-top:14px;font-size:14px;color:var(--muted);max-width:82ch}
+@media(max-width:720px){
+.sites{grid-template-columns:1fr;gap:14px}
+.sites section{display:grid;align-items:center;grid-template-columns:1fr minmax(131px,1.3fr);column-gap:18px}
+h3{grid-column:1/-1}.dots{margin:8px 0;gap:4px;width:min(100%,160px)}
+dl{font-size:13px;font-variant-numeric:tabular-nums;gap:4px}
+th,td{font-size:12px;padding:8px 0 8px 4px}
+}
+@media(max-width:390px){body{padding-inline:3px}.sites section{column-gap:10px}dl{font-size:12px}.controls,fieldset{gap:4px 14px}}
+@media(forced-colors:active){i{border:1px solid CanvasText}i.on{background:CanvasText;forced-color-adjust:none}}
+</style>
+<header><a href="../index.html">← Fate UI</a><nav aria-label="Evidence"><a href="agent-worktrees.md">Method</a><a href="agent-worktrees.json">Raw data</a><a href="../qa/agent-worktrees.md">Recovery</a></nav></header>
+<main>
+<h1>Where the worktrees go</h1>
+<p>60 agents · 9,500 tracked files · One dot per extra checkout</p>
+<div class="controls">
+<fieldset aria-label="Session stage">
+<label><input name="stage" type="radio" value="full">Reports in</label>
+<label><input name="stage" type="radio" value="afterAnswer" checked>Handoff</label>
+<label><input name="stage" type="radio" value="afterDeletion">Deleted</label>
+</fieldset>
+<label><input type="checkbox" id="skip">Isolated run skips handoff</label>
+</div>
+<noscript><a href="agent-worktrees.md">Read the measurements as a table</a></noscript>
+<div class="sites"></div>
+<p class="output" role="status"></p>
+<h2>Across the full run</h2>
+<table aria-label="Agent storage at deletion">
+<thead><tr><th scope="col">Policy</th><th scope="col">Delivered in</th><th scope="col">Cleanup</th><th scope="col">Team writes</th></tr></thead>
+<tbody></tbody>
+</table>
+<footer>Median of three runs for each default. Each isolated case ran once. Team writes count bytes submitted by the checkpoint writer. Linux kept the fixture in memory. The test used Git and the Pi session store with scripted replies and no file edits.</footer>
+</main>
+<script type="application/json" id="data">{"method":{"platform":"Debian 13, Linux x86_64, tmpfs, four CPU quota, 32 GiB memory limit","node":"24.22.3","vitest":"4.1.12","gitApp":"2.47.3","gitFixture":"2.56.1","previous":"5b6144ed23a18754764ca18d2de3caa5e5cf1e79","persistence":"da67f1ed23d5be05cd0115b713c99276cb78296f","workload":"60 sequential successful delegates, 40 readers and 20 edit-capable, 9500 tracked files of 512 bytes, no edits, real Git, Pi SessionManager, simulated model answers","phases":{"full":"All replies delivered, before parent handoff","afterAnswer":"After parent handoff, or unchanged when skipped","afterDeletion":"After deleteRootStorage, before unlinking the parent chat"},"metrics":{"files":"Tracked files plus one .git pointer per linked checkout. Regular files under .fate/worktrees.","logicalBytes":"Sum of file lengths in the checkout tree, excluding the common Git directory.","checkpointBytes":"Cumulative event bytes before storage encoding. In memory.","persistedWriteBytes":"Cumulative Linux /proc/self/io wchar deltas inside synchronous persistTeamCheckpoint. Includes any compaction. Excludes Git child processes.","sessionBytes":"Size of the parent JSONL file at this point.","launchMs":"Start through delivery of the last result. Excludes inventory, setup and teardown.","retireMs":"Automatic retirement. Zero if skipped or absent.","deleteMs":"Agent storage deletion. Excludes unlinking the parent chat."}},"runs":{"previous":[{"count":60,"files":9500,"strict":false,"skipAnswer":false,"deliveries":60,"launchMs":48672,"retireMs":0,"deleteMs":521,"full":{"directories":60,"registered":60,"files":570060,"logicalBytes":291848520,"agents":60,"checkpoints":361,"checkpointBytes":56730348,"persistedWriteBytes":57427556,"sessionBytes":4800921},"afterAnswer":{"directories":60,"registered":60,"files":570060,"logicalBytes":291848520,"agents":60,"checkpoints":361,"checkpointBytes":56730348,"persistedWriteBytes":57427556,"sessionBytes":4800921},"afterDeletion":{"directories":60,"registered":60,"files":570060,"logicalBytes":291848520,"agents":0,"checkpoints":423,"checkpointBytes":73009737,"persistedWriteBytes":73715625,"sessionBytes":21088990}},{"count":60,"files":9500,"strict":false,"skipAnswer":false,"deliveries":60,"launchMs":48014,"retireMs":0,"deleteMs":573,"full":{"directories":60,"registered":60,"files":570060,"logicalBytes":291848520,"agents":60,"checkpoints":361,"checkpointBytes":56730348,"persistedWriteBytes":57427556,"sessionBytes":4800921},"afterAnswer":{"directories":60,"registered":60,"files":570060,"logicalBytes":291848520,"agents":60,"checkpoints":361,"checkpointBytes":56730348,"persistedWriteBytes":57427556,"sessionBytes":4800921},"afterDeletion":{"directories":60,"registered":60,"files":570060,"logicalBytes":291848520,"agents":0,"checkpoints":423,"checkpointBytes":73009737,"persistedWriteBytes":73715625,"sessionBytes":21088990}},{"count":60,"files":9500,"strict":false,"skipAnswer":false,"deliveries":60,"launchMs":49916,"retireMs":0,"deleteMs":712,"full":{"directories":60,"registered":60,"files":570060,"logicalBytes":291848520,"agents":60,"checkpoints":361,"checkpointBytes":56730348,"persistedWriteBytes":57427556,"sessionBytes":4800921},"afterAnswer":{"directories":60,"registered":60,"files":570060,"logicalBytes":291848520,"agents":60,"checkpoints":361,"checkpointBytes":56730348,"persistedWriteBytes":57427556,"sessionBytes":4800921},"afterDeletion":{"directories":60,"registered":60,"files":570060,"logicalBytes":291848520,"agents":0,"checkpoints":423,"checkpointBytes":73009737,"persistedWriteBytes":73715625,"sessionBytes":21088990}}],"shared":[{"count":60,"files":9500,"strict":false,"skipAnswer":false,"deliveries":60,"launchMs":2985,"retireMs":50,"deleteMs":3,"full":{"directories":0,"registered":0,"files":0,"logicalBytes":0,"agents":60,"checkpoints":301,"checkpointBytes":44914624,"persistedWriteBytes":8732734,"sessionBytes":8733111},"afterAnswer":{"directories":0,"registered":0,"files":0,"logicalBytes":0,"agents":0,"checkpoints":302,"checkpointBytes":44916310,"persistedWriteBytes":8833928,"sessionBytes":99368},"afterDeletion":{"directories":0,"registered":0,"files":0,"logicalBytes":0,"agents":0,"checkpoints":304,"checkpointBytes":44920064,"persistedWriteBytes":8837962,"sessionBytes":103402}},{"count":60,"files":9500,"strict":false,"skipAnswer":false,"deliveries":60,"launchMs":3785,"retireMs":38,"deleteMs":5,"full":{"directories":0,"registered":0,"files":0,"logicalBytes":0,"agents":60,"checkpoints":301,"checkpointBytes":44914624,"persistedWriteBytes":8730318,"sessionBytes":8730687},"afterAnswer":{"directories":0,"registered":0,"files":0,"logicalBytes":0,"agents":0,"checkpoints":302,"checkpointBytes":44916310,"persistedWriteBytes":8831512,"sessionBytes":99368},"afterDeletion":{"directories":0,"registered":0,"files":0,"logicalBytes":0,"agents":0,"checkpoints":304,"checkpointBytes":44920064,"persistedWriteBytes":8835546,"sessionBytes":103402}},{"count":60,"files":9500,"strict":false,"skipAnswer":false,"deliveries":60,"launchMs":2808,"retireMs":47,"deleteMs":4,"full":{"directories":0,"registered":0,"files":0,"logicalBytes":0,"agents":60,"checkpoints":301,"checkpointBytes":44914624,"persistedWriteBytes":8700334,"sessionBytes":8700711},"afterAnswer":{"directories":0,"registered":0,"files":0,"logicalBytes":0,"agents":0,"checkpoints":302,"checkpointBytes":44916310,"persistedWriteBytes":8801528,"sessionBytes":99368},"afterDeletion":{"directories":0,"registered":0,"files":0,"logicalBytes":0,"agents":0,"checkpoints":304,"checkpointBytes":44920064,"persistedWriteBytes":8805562,"sessionBytes":103402}}],"isolated":[{"count":60,"files":9500,"strict":true,"skipAnswer":false,"deliveries":60,"launchMs":47671,"retireMs":24717,"deleteMs":3,"full":{"directories":60,"registered":60,"files":570060,"logicalBytes":291848520,"agents":60,"checkpoints":301,"checkpointBytes":47245099,"persistedWriteBytes":9318693,"sessionBytes":9319062},"afterAnswer":{"directories":0,"registered":0,"files":0,"logicalBytes":0,"agents":0,"checkpoints":302,"checkpointBytes":47246785,"persistedWriteBytes":9419887,"sessionBytes":99368},"afterDeletion":{"directories":0,"registered":0,"files":0,"logicalBytes":0,"agents":0,"checkpoints":304,"checkpointBytes":47250539,"persistedWriteBytes":9423921,"sessionBytes":103402}}],"deleteFirst":[{"count":60,"files":9500,"strict":true,"skipAnswer":true,"deliveries":60,"launchMs":44875,"retireMs":0,"deleteMs":27246,"full":{"directories":60,"registered":60,"files":570060,"logicalBytes":291848520,"agents":60,"checkpoints":301,"checkpointBytes":47245099,"persistedWriteBytes":9348029,"sessionBytes":9348398},"afterAnswer":{"directories":60,"registered":60,"files":570060,"logicalBytes":291848520,"agents":60,"checkpoints":301,"checkpointBytes":47245099,"persistedWriteBytes":9348029,"sessionBytes":9348398},"afterDeletion":{"directories":0,"registered":0,"files":0,"logicalBytes":0,"agents":0,"checkpoints":303,"checkpointBytes":47768615,"persistedWriteBytes":9460136,"sessionBytes":9460505}}]}}</script>
+<script>
+const {runs}=JSON.parse(document.getElementById('data').textContent)
+const sites=document.querySelector('.sites'),body=document.querySelector('tbody')
+const count=n=>n.toLocaleString('en-US')
+const bytes=n=>n?(n/1048576).toFixed(2)+' MiB':'0 B'
+const time=n=>n>=1000?(Math.round(n/10)/100).toFixed(2)+' s':n+' ms'
+const median=a=>a.sort((x,y)=>x-y)[Math.floor(a.length/2)]
+function add(parent,tag,text){
+ const el=document.createElement(tag)
+ if(text!==undefined)el.textContent=text
+ parent.appendChild(el)
+ return el
+}
+const labels=['Previous default','Shared · new default','Isolated · strict']
+function show(){
+ const stage=document.querySelector('input[name=stage]:checked').value
+ const skipped=document.getElementById('skip').checked
+ const all=[runs.previous,runs.shared,skipped?runs.deleteFirst:runs.isolated]
+ sites.replaceChildren()
+ body.replaceChildren()
+ for(const [i,group] of all.entries()){
+   const state=group[0][stage]
+   const panel=add(sites,'section')
+   panel.style.setProperty('--accent','var(--'+['old','new','iso'][i]+')')
+   add(panel,'h3',labels[i])
+   const dots=add(panel,'div')
+   dots.className='dots'
+   dots.setAttribute('aria-hidden','true')
+   for(let j=0;j<60;j++)add(dots,'i').className=j<state.registered?'on':''
+   const dl=add(panel,'dl')
+   for(const [name,value] of [['Worktrees',state.registered],['Files',count(state.files)],['Size',bytes(state.logicalBytes)]]){
+    add(dl,'dt',name)
+    add(dl,'dd',value)
+   }
+   const tr=add(body,'tr')
+   add(tr,'th',['Previous','Shared','Isolated'][i]).scope='row'
+   add(tr,'td',time(median(group.map(r=>r.launchMs))))
+   add(tr,'td',i===0?'Retained':time(median(group.map(r=>r.retireMs+r.deleteMs))))
+   add(tr,'td',bytes(median(group.map(r=>r.afterDeletion.persistedWriteBytes))))
+ }
+ document.querySelector('.output').textContent=stage==='full'?
+ 'All 60 results have arrived. Sharing the project avoided 570,060 checkout files.':
+ stage==='afterAnswer'?(skipped?'The isolated run skipped handoff. Its 60 worktrees remain until deletion.':'The parent has answered. All 60 clean isolated worktrees were removed. The previous default kept every copy.'):
+ 'The session was deleted. Git still counted 60 extra checkouts under the previous default. Both Persistence modes left zero.'
+}
+document.addEventListener('change',show)
+show()
+</script>
+</html>
