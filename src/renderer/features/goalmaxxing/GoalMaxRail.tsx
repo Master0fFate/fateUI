@@ -16,7 +16,7 @@ import { draftScopeKey, useScopedDraft } from './scopedDraft';
 const resumable = new Set<GoalMaxState['status']>(['paused', 'blocked', 'budget-limited', 'usage-limited', 'failed']);
 const terminal = new Set<GoalMaxState['status']>(['completed', 'cancelled']);
 const editorDrafts = new Map<string, GoalEdit>();
-type SavedEdit = { scope: string; id: string };
+type SavedEdit = { scope: string; selection: number; id: string };
 
 function RailStatusIcon({ goal }: { goal: GoalView }) {
   if (goal.status === 'completed') return <Check size={13} aria-hidden="true" />;
@@ -27,20 +27,29 @@ function RailStatusIcon({ goal }: { goal: GoalView }) {
 
 export function GoalMaxRail() {
   const source = useRuntimeStore((state) => state.source);
-  useRuntimeStore((state) => state.phase);
+  const phase = useRuntimeStore((state) => state.phase);
   const web = getWebApiOptional();
   const goal = useGoalMaxStore((state) => selectGoalView(state, source));
   const [saved, setSaved] = useState<SavedEdit | null>(null);
   const networkBusy = useRuntimeStore((state) => state.networkBusy);
   const editTrigger = useRef<HTMLButtonElement>(null);
+  const scope = draftScopeKey(web);
   useEffect(() => {
-    if (!saved || networkBusy) return;
-    if (saved.scope !== currentNetworkScope()?.key) { setSaved(null); return; }
-    if (!goal) return;
-    if (saved.id === goal.id && document.activeElement === document.body) restoreTriggerFocus(editTrigger.current);
+    if (!saved) return;
+    if (!web || saved.scope !== scope || phase === 'disconnected') { setSaved(null); return; }
+    // A replacement snapshot has a new cursor even for the same selection.
+    // Wait for that selection's live controls and never steal a new focus.
+    if (networkBusy || phase !== 'observing' || !goal) return;
+    if (saved.id === goal.id && saved.selection === currentNetworkScope()?.header.selectionRevision
+      && document.activeElement === document.body) restoreTriggerFocus(editTrigger.current);
     setSaved(null);
-  }, [goal, networkBusy, saved]);
-  return goal ? <GoalControls key={`${draftScopeKey(web)}:${goal.id}`} goal={goal} editTrigger={editTrigger} onSaved={setSaved} /> : null;
+  }, [goal, networkBusy, phase, saved, scope, web]);
+  useEffect(() => {
+    if (!saved) return;
+    const expiry = setTimeout(() => setSaved(null), 5_000);
+    return () => clearTimeout(expiry);
+  }, [saved]);
+  return goal ? <GoalControls key={`${scope}:${goal.id}`} goal={goal} editTrigger={editTrigger} onSaved={setSaved} /> : null;
 }
 
 function GoalControls({ goal, editTrigger, onSaved }: {
@@ -187,16 +196,27 @@ function GoalMaxEditor({ goal, onSaved }: { goal: GoalView; onSaved: (saved: Sav
     if (!changes) { validation.focusError(); return; }
     if (draftScopeKey(web) + ':' + goal.id !== draftKey) return;
     if (web) {
+      const selected = currentNetworkScope();
+      if (!selected || selected.header.selectionRevision === undefined) return;
+      const selection = selected.header.selectionRevision;
+      const target = draftScopeKey(web);
       setSaving(true); setError(null);
-      const ok = await useRuntimeStore.getState().runNetworkMutation(web, 'goal.control', (scope) => web.updateGoal(scope, changes));
-      if (ok) {
-        if (editorDrafts.get(draftKey) === draft) dropDraft();
-        const refreshed = currentNetworkScope();
-        if (refreshed && draftScopeKey(web) + ':' + goal.id === draftKey) {
-          onSaved({ scope: refreshed.key, id: goal.id });
-          if (selectGoalView(useGoalMaxStore.getState(), 'network')?.id === goal.id) setOpen(false);
+      let applied = false;
+      await useRuntimeStore.getState().runNetworkMutation(web, 'goal.control', async (scope) => {
+        const receipt = await web.updateGoal(scope, changes);
+        // Fate may lose the following snapshot. The journaled receipt still
+        // settles this edit, so retire only its draft before the view reloads.
+        if (receipt.operation === 'goal.update' && receipt.sessionId === selected.sessionId) {
+          applied = true;
+          if (editorDrafts.get(draftKey) === draft) dropDraft();
+          if (target === draftScopeKey(web)) {
+            onSaved({ scope: target, selection, id: goal.id });
+            if (selectGoalView(useGoalMaxStore.getState(), 'network')?.id === goal.id) setOpen(false);
+          }
         }
-      } else setError('Save unconfirmed. Your draft is kept.');
+        return receipt;
+      });
+      if (!applied) setError('Save unconfirmed. Your draft is kept.');
       setSaving(false);
       return;
     }

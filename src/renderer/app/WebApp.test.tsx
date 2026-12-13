@@ -386,6 +386,28 @@ describe('shared AppShell browser projection', () => {
     expect(f.api.clearPendingPromptReview).not.toHaveBeenCalled();
     expect(f.api.reviewPromptStatus).not.toHaveBeenCalled();
   });
+  it('does not strand an acknowledged goal when a live snapshot beats the command response', async () => {
+    const f = networkFixture(undefined, true); installWebFateApi(f.api); render(<App />);
+    await expectRetainedAlpha();
+    const store = useRuntimeStore.getState;
+    const start = vi.fn(async (scope: typeof alpha) => {
+      f.api.rememberPendingPromptReview(scope, hostSession, originalRequestId, 'goal.create');
+      // The WebSocket may invalidate the workspace while the HTTP response
+      // is in flight. Snapshot recovery must leave the live request alone.
+      await store().refresh(f.api);
+      store().recoverPendingReview(f.api);
+      f.api.clearPendingPromptReview();
+      return { requestId: originalRequestId };
+    });
+    await act(async () => { await store().runNetworkMutation(f.api, 'goal.control', start); });
+    expect(start).toHaveBeenCalledOnce();
+    expect(store().pendingReview).toBeNull();
+    expect(store().networkError).toBeNull();
+    expect(f.api.reviewPromptStatus).not.toHaveBeenCalled();
+    const edit = vi.fn(async () => ({ requestId: 'next' }));
+    await act(async () => { await store().runNetworkMutation(f.api, 'goal.control', edit); });
+    expect(edit).toHaveBeenCalledOnce();
+  });
   it('reviews a generic action only by its original ID and never replays absent or unknown outcomes', async () => {
     const f = networkFixture(); installWebFateApi(f.api); render(<App />);
     const claim = await screen.findByRole('button', { name: 'Claim control' });

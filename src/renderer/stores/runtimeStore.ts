@@ -477,7 +477,9 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
   networkViews: emptyNetworkViews(), networkBusy: false, networkError: null, pendingReview: null,
   recoverPendingReview: (api) => {
     const captured = currentNetworkScope();
-    if (!captured || activeViewApi !== api) return;
+    // A snapshot can arrive between journaling a live command and its HTTP
+    // acknowledgement. The caller still owns that request and any failure.
+    if (!captured || activeViewApi !== api || get().networkBusy) return;
     const retained = get().pendingReview;
     if (retained) {
       const saved = api.pendingPromptReview(retained.scope, retained.sessionId);
@@ -560,7 +562,14 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
         set({ networkError: 'Host action was not confirmed. Refresh the workspace or review the original command before another action.' });
       }
       return false;
-    } finally { if (current()) set({ networkBusy: false }); }
+    } finally {
+      if (current()) {
+        set({ networkBusy: false });
+        // Recheck the selected scope after the request owner has either
+        // cleared its receipt or installed an explicit unresolved outcome.
+        if (!get().networkError && !get().pendingReview) get().recoverPendingReview(api);
+      }
+    }
   },
   loadNetworkViews: async (api, group) => {
     const captured = currentNetworkScope();

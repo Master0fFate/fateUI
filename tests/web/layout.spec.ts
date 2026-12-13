@@ -108,9 +108,16 @@ test('a controller can prepare a goal with limits while the observer only sees s
   expect(host.proxy.commands.some((request) => request.method === 'goal.create')).toBe(false);
   await host.rpc({ type: 'barrier', operation: 'hold', name: 'emit' });
   try {
+    // Deliver the host's changed snapshot before its HTTP receipt. The
+    // pending ID belongs to the live request until the response is settled.
+    const receipt = host.proxy.holdNextResponse('goal.create');
     await goal.getByRole('button', { name: 'Start goal' }).click();
-    await expect.poll(() => host.proxy.commands.filter((request) => request.method === 'goal.create' && request.response?.ok).length).toBe(1);
-    await expect(goal.locator('.goalmax-objective')).toContainText('Review Friday hours');
+    expect((await receipt).response?.ok).toBe(true);
+    try {
+      await expect(goal.locator('.goalmax-objective')).toContainText('Review Friday hours');
+      await expect(page.getByRole('button', { name: 'Review original command' })).toHaveCount(0);
+    } finally { host.proxy.releaseResponse(); }
+    await expect.poll(() => host.proxy.commands.filter((request) => request.method === 'goal.create').length).toBe(1);
     const saved = await host.inspect();
     expect(saved.goal).toMatchObject({ objective: 'Review Friday hours', agentStrategy: 'off', verificationLevel: 'normal',
       budget: { tokenLimit: 2500, timeLimitMs: 150_000 } });
@@ -137,10 +144,15 @@ test('a controller can prepare a goal with limits while the observer only sees s
   await dialog.getByRole('button', { name: 'Keep time limit' }).click();
   await expect(minutes).toHaveAttribute('placeholder', 'Unchanged');
   await dialog.getByRole('button', { name: 'Remove time limit' }).click();
+  // Lose the first read after a committed edit. Focus must follow the
+  // refreshed selection without resending the edit or restoring its draft.
+  host.proxy.dropNextResponse('workspace.snapshot');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(() => host.proxy.commands.filter((request) => request.method === 'goal.update' && request.response?.ok).length).toBe(1);
   await expect(dialog).toHaveCount(0);
   await expect(edit).toBeFocused();
+  expect(host.proxy.commands.some((request) => request.method === 'workspace.snapshot' && request.dropped)).toBe(true);
+  expect(host.proxy.commands.filter((request) => request.method === 'goal.update')).toHaveLength(1);
   expect((await host.inspect()).goal).toMatchObject({ status: 'paused', agentStrategy: 'off', verificationLevel: 'normal',
     budget: { tokenLimit: 2500, timeLimitMs: null } });
 });
