@@ -1,0 +1,381 @@
+{
+  "test": "One local model. Synthetic, independent single-turn prompts. Successful controls were exercised in Electron. Generated text is untrusted data.",
+  "model": "Qwen3-4B-Instruct-2507 (unsloth, GGUF Q4_K_M)",
+  "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+  "sampling": {
+    "backend": "node-llama-cpp 3.22.4",
+    "context": 16384,
+    "temperature": 0,
+    "seed": 42,
+    "maxTokens": 550,
+    "repeatPenalty": false,
+    "toolExecution": false,
+    "template": "Qwen ChatML with tool descriptions. Normalize temporary project path to /tmp/test/project."
+  },
+  "before": {
+    "commit": "f9ff320307b9cc16525244a01ed59068e744b529",
+    "toolSchemas": 24,
+    "originalSystemCharacters": 21760,
+    "systemTokens": 5371,
+    "fullFirstRequestTokens": 9856,
+    "firstEightOutputTokens": 1490
+  },
+  "after": {
+    "commit": "b3619b48f88d0f98e6dbe49392065e413ee9f71b",
+    "toolSchemas": 24,
+    "originalSystemCharacters": 11545,
+    "systemTokens": 2796,
+    "fullFirstRequestTokens": 7281,
+    "firstEightOutputTokens": 722
+  },
+  "cases": [
+    {
+      "id": 1,
+      "category": "chart navigation, table and sort",
+      "input": "Chart build times in seconds across four releases. v1 took 44, v2 took 38, v3 took 28, v4 took 29.",
+      "interactiveCandidate": true,
+      "before": {
+        "answer": "```openui\nroot = Col([Title(\"Build Times Across Releases\", \"lg\"), chart, notes])\ndata = [\n  {release: \"v1\", time: 44},\n  {release: \"v2\", time: 38},\n  {release: \"v3\", time: 28},\n  {release: \"v4\", time: 29}\n]\nchart = Chart(\"bar\", data, \"release\", [\"time\"], \"number\", \"Build Time (seconds)\")\nnotes = Text(\"Build times show a steady improvement across releases, with v3 being the fastest.\")\n```",
+        "requestTokens": 9856,
+        "replyTokens": 127,
+        "interactive": true
+      },
+      "after": {
+        "answer": "```openui\nroot = Col([Chart(\"line\", data, \"release\", [\"time\"], \"number\", \"Build Times (seconds)\")])\ndata = [\n  {release: \"v1\", time: 44},\n  {release: \"v2\", time: 38},\n  {release: \"v3\", time: 28},\n  {release: \"v4\", time: 29}\n]\n```",
+        "requestTokens": 7281,
+        "replyTokens": 92,
+        "interactive": true,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "Home and Right move v4 → v1 → v2. The table sorts to v3 (28) first and switches back."
+      }
+    },
+    {
+      "id": 2,
+      "category": "cost calculation",
+      "input": "We're planning a migration. Give me a calculator in this chat so I can vary 8 engineers and 12 hours per engineer at $95/h and see the cost change.",
+      "interactiveCandidate": true,
+      "before": {
+        "answer": "I'll create a calculator for your migration cost based on the parameters you provided. Let me build a simple interactive calculator that shows how the cost changes with different numbers of engineers and hours per engineer.\n\n```openui\nroot = Col([Title(\"Migration Cost Calculator\", \"lg\"), inputs, estimate, actions])\n$engineers = 8\n$hoursPerEngineer = 12\n$hourlyRate = 95\n\ninputs = Row([Input($engineers, \"Number of Engineers\", \"number\"), Input($hoursPerEngineer, \"Hours per Engineer\", \"number\"), Input($hourlyRate, \"Hourly Rate ($)\", \"number\")])\n\ntotalHours = $engineers * $hoursPerEngineer\ntotalCost = totalHours * $hourlyRate\n\nestimate = Metric(\"Total Migration Cost\", @Format(totalCost, \"currency\"))\n\nactions = Row([Button(\"Reset\", Action([@Reset($engineers), @Reset($hoursPerEngineer), @Reset($hourlyRate)]), \"outline\")])\n```\n\nThis calculator allows you to:\n- Change the number of engineers (currently set to 8)\n- Adjust hours per engineer (currently set to 12)\n- Modify the hourly rate (currently set to $95)\n\nThe total cost is calculated automatically as: (number of engineers × hours per engineer) × hourly rate\n\nWith your initial values, the total cost would be: 8 × 12 × $95 = $9,120. You can adjust these values to see how the total cost changes.",
+        "requestTokens": 9857,
+        "replyTokens": 323,
+        "interactive": true
+      },
+      "after": {
+        "answer": "```openui\nroot = Col([fields, total])\n$engineers = 8\n$hours_per_engineer = 12\n$rate_per_hour = 95\nfields = Row([Slider($engineers, 1, 50, 1, \"Number of Engineers\"), Slider($hours_per_engineer, 1, 24, 1, \"Hours per Engineer\"), Input($rate_per_hour, \"Hourly Rate ($)\", \"number\")])\ntotal = Metric(\"Total Cost\", @Format(@Round($engineers * $hours_per_engineer * @Default($rate_per_hour, 0), 2), \"currency\"))\n```",
+        "requestTokens": 7282,
+        "replyTokens": 139,
+        "interactive": true,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "$9,120.00 → $10,260.00 → $10,827.00"
+      }
+    },
+    {
+      "id": 3,
+      "category": "table sort",
+      "input": "Compare these cloud plans in a table by name, storage and price. Solo is 5 GB for $6 and Team is 100 GB for $30.",
+      "interactiveCandidate": true,
+      "before": {
+        "answer": "I'll create a comparison table of the cloud plans you provided. Since this is a straightforward comparison, I'll generate a simple table with the relevant information.\n\n```openui\nroot = Col([Title(\"Cloud Plan Comparison\", \"lg\"), table, actions])\ntable = Table([\"Plan\", \"Storage\", \"Price\"], [\n  [\"Solo\", \"5 GB\", \"$6\"],\n  [\"Team\", \"100 GB\", \"$30\"]\n])\nactions = Row([Button(\"Close\", @ToAssistant(\"Close the comparison table\"))])\n```",
+        "requestTokens": 9854,
+        "replyTokens": 111,
+        "interactive": true
+      },
+      "after": {
+        "answer": "```openui\nroot = Col([Table([\"Plan\",\"Storage\",\"Price\"], [[\"Solo\", \"5 GB\", \"$6\"], [\"Team\", \"100 GB\", \"$30\"]])])\n```",
+        "requestTokens": 7279,
+        "replyTokens": 43,
+        "interactive": true,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "Descending price puts Team ($30) first."
+      }
+    },
+    {
+      "id": 4,
+      "category": "checklist counter",
+      "input": "Show me a quick interactive checklist for testing a sign in form, with a count of the checks left.",
+      "interactiveCandidate": true,
+      "before": {
+        "answer": "I'll create an interactive checklist for testing a sign in form with a count of checks left. This will be a simple, user-friendly interface that tracks the status of various test cases.\n\n<tool_call>\n{\"name\": \"write\", \"arguments\": {\"path\": \"/tmp/test/project/signin_checklist.openui\", \"content\": \"```openui\\nroot = Col([Title(\\\"Sign In Form Testing\\\", \\\"lg\\\"), controls, checklist, metrics, actions])\\n$checks = [\\\"Form fields visible\\\", \\\"Email field validation\\\", \\\"Password field validation\\\", \\\"Error messages on invalid input\\\", \\\"Required field validation\\\", \\\"Submit button behavior\\\", \\\"Loading state\\\", \\\"Accessibility compliance\\\", \\\"Mobile responsiveness\\\"]\\n$completed = []\\n$notes = \\\"\\\"\\n\\ncontrols = Row([Button(\\\"Add check\\\", @Set($checks, @Append($checks, \\\"New check\\\")), \\\"outline\\\"), Button(\\\"Reset\\\", @Reset($completed), \\\"outline\\\")], 4, \\\"end\\\")\\n\\nvisible_checks = @Each($checks, \\\"check\\\", [Text(check), Button(@Includes($completed, check) ? \\\"Remove\\\" : \\\"Complete\\\", @Set($completed, @Toggle($completed, check)), \\\"outline\\\")])\\n\\nremaining = @Count(@Filter($checks, \\\"check\\\", \\\"!\\\", @Includes($completed, check)))\\n\\nmetrics = Grid([Metric(\\\"Open checks\\\", remaining), Metric(\\\"Total checks\\\", @Count($checks))], 2, 180, 3)\\n\\nchecklist = Col(visible_checks, 2)\\n\\nactions = Row([Button(\\\"Save results\\\", @ToAssistant(\\\"Save the test results for the sign in form\\\", {checks: $checks, completed: $completed, notes: $notes})), Button(\\\"Export to PDF\\\", @ToAssistant(\\\"Export the test results to PDF\\\", {checks: $checks, completed: $completed, notes: $notes}))])\\n```\"}}\n</tool_call>",
+        "requestTokens": 9840,
+        "replyTokens": 411,
+        "interactive": false
+      },
+      "after": {
+        "answer": "```openui\nroot = Col([Checklist($done, [\"Enter valid username\", \"Enter valid password\", \"Click sign in button\", \"Verify login success\", \"Check error messages for invalid credentials\"], \"Test Sign In Form\")])\n$done = []\n```",
+        "requestTokens": 7265,
+        "replyTokens": 55,
+        "interactive": true,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "Five left → two left after three checks."
+      }
+    },
+    {
+      "id": 5,
+      "category": "review draft",
+      "input": "For the deployment plan, let me choose between staging and production and review the choice before sending it back.",
+      "interactiveCandidate": true,
+      "before": {
+        "answer": "I'd be happy to help you choose between staging and production for your deployment plan. However, I don't see any deployment files or configuration files in the current directory that would contain the deployment plan details. \n\nWould you like me to:\n1. Search for any deployment-related files in the project?\n2. Check for configuration files that might contain deployment settings?\n3. Help you create a deployment plan with staging vs production options?\n\nLet me know how you'd like to proceed.",
+        "requestTokens": 9840,
+        "replyTokens": 96,
+        "interactive": false
+      },
+      "after": {
+        "answer": "I'll help you choose between staging and production for your deployment plan. Let me create a simple interface for you to review and select your preferred environment.\n\n```openui\nroot = Col([\n  Text(\"Choose your deployment environment\"),\n  Select($environment, [\"staging\", \"production\"], \"Deployment Environment\"),\n  Button(\"Review plan\", @ToAssistant(\"Review deployment plan\", {environment: $environment}))\n])\n$environment = \"staging\"\n```\n\nThis interface allows you to select either staging or production as your deployment environment. Once you make your choice, you can review the plan. Would you like me to proceed with this interface or would you prefer a different approach?",
+        "requestTokens": 7265,
+        "replyTokens": 137,
+        "interactive": true,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "Choose production, then Review plan. The draft includes the choice exactly once. No request goes out."
+      }
+    },
+    {
+      "id": 6,
+      "category": "prose",
+      "input": "What does git status do? One sentence.",
+      "interactiveCandidate": false,
+      "before": {
+        "answer": "The `git status` command displays the current state of a Git repository, showing which files have been modified, added, or not yet staged for commit, and indicating the branch you are currently on.",
+        "requestTokens": 9828,
+        "replyTokens": 40,
+        "interactive": false
+      },
+      "after": {
+        "answer": "The `git status` command shows the current state of a Git repository, including which files have been modified, added, or not yet staged for commit.",
+        "requestTokens": 7253,
+        "replyTokens": 31,
+        "interactive": false,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "One sentence, no UI."
+      }
+    },
+    {
+      "id": 7,
+      "category": "code",
+      "input": "Write a TypeScript function to calculate sales tax. Respond with code only.",
+      "interactiveCandidate": false,
+      "before": {
+        "answer": "```typescript\nfunction calculateSalesTax(subtotal: number, taxRate: number): number {\n  return subtotal * (taxRate / 100);\n}\n```",
+        "requestTokens": 9833,
+        "replyTokens": 34,
+        "interactive": false
+      },
+      "after": {
+        "answer": "```typescript\nfunction calculateSalesTax(subtotal: number, taxRate: number): number {\n  return subtotal * (taxRate / 100);\n}\n```",
+        "requestTokens": 7258,
+        "replyTokens": 34,
+        "interactive": false,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "TypeScript code block, no UI."
+      }
+    },
+    {
+      "id": 8,
+      "category": "dashboard and sort",
+      "input": "Make a dashboard of these test counts: Linux 440 passed and 2 failed, Mac 207 passed and 5 failed, Windows 271 passed and 16 failed.",
+      "interactiveCandidate": true,
+      "before": {
+        "answer": "I'll create a dashboard to visualize the test counts for Linux, Mac, and Windows. Let me gather the data and present it in a clear, organized format.\n\n<tool_call>\n{\"name\": \"write\", \"arguments\": {\"path\": \"/tmp/test/project/test_dashboard.md\", \"content\": \"# Test Results Dashboard\\n\\n## Overview\\n\\nThis dashboard shows the test results for Linux, Mac, and Windows operating systems.\\n\\n## Test Counts\\n\\n| Operating System | Passed | Failed |\\n|-----------------|--------|--------|\\n| Linux           | 440    | 2      |\\n| Mac             | 207    | 5      |\\n| Windows         | 271    | 16     |\\n\\n## Summary Statistics\\n\\n- **Total Passed Tests**: 440 + 207 + 271 = 918\\n- **Total Failed Tests**: 2 + 5 + 16 = 23\\n- **Total Tests**: 918 + 23 = 941\\n- **Pass Rate**: 918/941 = 97.6%\\n\\n## Analysis\\n\\nThe test results show excellent pass rates across all operating systems:\\n\\n- Linux has the highest number of passed tests (440) with only 2 failures\\n- Windows has a good pass rate with 271 passed tests and 16 failures\\n- Mac has a solid pass rate with 207 passed tests and 5 failures\\n\\nAll operating systems maintain high pass rates, with Linux showing the best performance in terms of passed tests.\"}}\n</tool_call>",
+        "requestTokens": 9861,
+        "replyTokens": 348,
+        "interactive": false
+      },
+      "after": {
+        "answer": "```openui\nroot = Col([\n  Table([\n    \"Platform\",\n    \"Passed\",\n    \"Failed\"\n  ], [\n    [\"Linux\", 440, 2],\n    [\"Mac\", 207, 5],\n    [\"Windows\", 271, 16]\n  ]),\n  Text(\"Test Summary:\"),\n  Metric(\"Total Passed\", @Sum([440, 207, 271]), \"Across all platforms\"),\n  Metric(\"Total Failed\", @Sum([2, 5, 16]), \"Across all platforms\"),\n  Metric(\"Pass Rate\", @Format(@Percent(@Sum([440, 207, 271]), @Sum([440, 207, 271, 2, 5, 16])), \"percent\", 2), \"Overall pass rate\")\n])\n```",
+        "requestTokens": 7286,
+        "replyTokens": 191,
+        "interactive": true,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "918 passed, 23 failed, 97.56%. Sort failures to Windows first."
+      }
+    },
+    {
+      "id": 9,
+      "category": "/openui calculation",
+      "input": "/openui Estimate monthly spend if we use 144 GB at $0.35 per GB. I want to vary the usage.",
+      "interactiveCandidate": true,
+      "after": {
+        "answer": "```openui\nroot = Col([fields, total])\n$usage_gb = 144\n$cost_per_gb = 0.35\nfields = Row([Slider($usage_gb, 1, 500, 1, \"Usage (GB)\"), Input($cost_per_gb, \"Cost per GB ($)\", \"number\")])\ntotal = Metric(\"Monthly Spend\", @Format($usage_gb * $cost_per_gb, \"currency\"))\n```",
+        "requestTokens": 7274,
+        "replyTokens": 97,
+        "interactive": true,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "$50.40 → $175.00 → $60.00"
+      }
+    },
+    {
+      "id": 10,
+      "category": "trend",
+      "input": "Our CI runs went from 16 failed out of 570 on Monday to 9/571 Tuesday to 2/576 Wednesday. How is stability trending?",
+      "interactiveCandidate": true,
+      "after": {
+        "answer": "I'll analyze the stability trend of your CI runs from Monday to Wednesday.\n\nLooking at the data:\n- Monday: 16 failed out of 570 total (16/570)\n- Tuesday: 9 failed out of 571 total (9/571)\n- Wednesday: 2 failed out of 576 total (2/576)\n\nLet me calculate the failure rates and create a visual representation to show the trend.\n\n<tool_call>\n{\"name\": \"openui\", \"arguments\": {\"root\": \"Col([Chart(\\\"line\\\", data, \\\"day\\\", [\\\"failed\\\", \\\"total\\\"], \\\"number\\\", \\\"CI Failure Trend\\\"),\\nTable([\\\"Day\\\", \\\"Failed\\\", \\\"Total\\\", \\\"Failure Rate\\\"], [[\\\"Mon\\\", 16, 570, \\\"2.8%\\\"], [\\\"Tue\\\", 9, 571, \\\"1.6%\\\"], [\\\"Wed\\\", 2, 576, \\\"0.35%\\\"]])])\", \"data\": \"[{\\\"day\\\": \\\"Mon\\\", \\\"failed\\\": 16, \\\"total\\\": 570}, {\\\"day\\\": \\\"Tue\\\", \\\"failed\\\": 9, \\\"total\\\": 571}, {\\\"day\\\": \\\"Wed\\\", \\\"failed\\\": 2, \\\"total\\\": 576}]\"}}\n</tool_call>",
+        "requestTokens": 7283,
+        "replyTokens": 291,
+        "interactive": false,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "A pseudo-tool request appeared as text. No tool ran."
+      }
+    },
+    {
+      "id": 11,
+      "category": "comparison",
+      "input": "Postgres vs SQLite for a single-user offline notes app. Compare startup work, concurrency and backup complexity.",
+      "interactiveCandidate": true,
+      "after": {
+        "answer": "I'll compare Postgres and SQLite for a single-user offline notes app, focusing on startup work, concurrency, and backup complexity.\n\nLooking at these key aspects:\n\n1. **Startup work**:\n   - SQLite: Minimal - just needs to be installed (usually included in most systems)\n   - Postgres: More complex - requires installation, configuration, and setup of a service\n\n2. **Concurrency**:\n   - SQLite: Limited - designed for single-user access, with some concurrency support but not optimized for multiple simultaneous users\n   - Postgres: Excellent - built for high concurrency with robust transaction handling\n\n3. **Backup complexity**:\n   - SQLite: Simple - backups are just file copies\n   - Postgres: More complex - requires specific commands and tools for proper backups\n\nFor a single-user offline notes app, SQLite is actually the better choice due to its simplicity, low overhead, and ease of use. The app doesn't need the advanced concurrency features that Postgres provides, and SQLite's file-based storage makes backups trivial (just copy the database file).\n\nWould you like me to elaborate on any specific aspect of this comparison or provide more details about either database system?",
+        "requestTokens": 7265,
+        "replyTokens": 237,
+        "interactive": false,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "Prose comparison. No interactive table."
+      }
+    },
+    {
+      "id": 12,
+      "category": "checklist counter",
+      "input": "Create a short QA checklist for shipping a web form.",
+      "interactiveCandidate": true,
+      "after": {
+        "answer": "```openui\nroot = Col([Checklist($done, [\"Validate form fields\", \"Test mobile responsiveness\", \"Ensure accessibility (a11y) compliance\", \"Verify data submission works\", \"Check error messages\", \"Review security (e.g., CSRF, XSS)\", \"Test with real users\", \"Document usage and support\"], \"Shipping the web form\")])\n$done = []\n```",
+        "requestTokens": 7255,
+        "replyTokens": 81,
+        "interactive": true,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "Eight left → seven left."
+      }
+    },
+    {
+      "id": 13,
+      "category": "estimate",
+      "input": "How much time are we spending in CI each week if we run 30 builds a day for 5 days and each run takes 8 minutes? How about 50 per day?",
+      "interactiveCandidate": true,
+      "after": {
+        "answer": "To calculate the total time spent in CI each week, we can follow these steps:\n\n### Step 1: Time per day\nEach build takes 8 minutes.  \n- For 30 builds per day:  \n  $ 30 \\times 8 = 240 $ minutes per day  \n- For 50 builds per day:  \n  $ 50 \\times 8 = 400 $ minutes per day  \n\n### Step 2: Time per week\nWe assume 5 days of builds per week.  \n- For 30 builds per day:  \n  $ 240 \\times 5 = 1200 $ minutes per week  \n- For 50 builds per day:  \n  $ 400 \\times 5 = 2000 $ minutes per week  \n\n### Step 3: Convert to hours\n- $ 1200 \\div 60 = 20 $ hours per week  \n- $ 2000 \\div 60 \\approx 33.33 $ hours per week  \n\n### Final Answer:\n- **30 builds per day**: 20 hours per week  \n- **50 builds per day**: ~33.33 hours per week  \n\nThis gives a clear comparison of time spent in CI based on build frequency.",
+        "requestTokens": 7283,
+        "replyTokens": 281,
+        "interactive": false,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "Prose calculation of 20 and about 33.33 hours."
+      }
+    },
+    {
+      "id": 14,
+      "category": "option selector",
+      "input": "What would you pick for an app icon? Give me two choices I can pick in chat.",
+      "interactiveCandidate": true,
+      "after": {
+        "answer": "```openui\nroot = Col([\n  Select($choice, [\"A minimalist abstract shape\", \"A friendly character with a smile\"], \"Choose an app icon style\"),\n  Text(\"These are two distinct styles you can pick from:\"),\n  Text(\"1. A minimalist abstract shape - clean, modern, and versatile, often using geometric forms like circles, lines, or triangles.\"),\n  Text(\"2. A friendly character with a smile - more approachable and expressive, often resembling a person or animal with a positive expression.\"),\n  Button(\"Confirm selection\", @ToAssistant(\"Proceed with the selected icon style\", {style: $choice}))\n])\n$choice = \"A minimalist abstract shape\"\n```",
+        "requestTokens": 7263,
+        "replyTokens": 141,
+        "interactive": true,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "Changed the icon style to a friendly character."
+      }
+    },
+    {
+      "id": 15,
+      "category": "code",
+      "input": "Write a React component that renders a bar chart. Only return the component source.",
+      "interactiveCandidate": false,
+      "after": {
+        "answer": "```jsx\nimport React from 'react';\nimport { Bar } from 'react-chartjs-2';\n\nconst BarChart = ({ data }) => {\n  const options = {\n    responsive: true,\n    plugins: {\n      legend: { display: false },\n      title: { display: true, text: 'Bar Chart' }\n    }\n  };\n\n  const chartData = {\n    labels: data.labels,\n    datasets: [\n      {\n        label: 'Values',\n        data: data.values,\n        backgroundColor: 'rgba(54, 162, 235, 0.6)',\n        borderColor: 'rgba(54, 162, 235, 1)',\n        borderWidth: 1\n      }\n    ]\n  };\n\n  return <Bar data={chartData} options={options} />;\n};\n\nexport default BarChart;\n```",
+        "requestTokens": 7260,
+        "replyTokens": 180,
+        "interactive": false,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "JSX code block, no UI."
+      }
+    },
+    {
+      "id": 16,
+      "category": "plain list",
+      "input": "Give me the deploy targets staging and production as a plain Markdown list.",
+      "interactiveCandidate": false,
+      "after": {
+        "answer": "I don't have access to any specific deployment targets or configuration files that would contain staging and production environments. Could you provide more context or specify where these targets might be defined (e.g., in a configuration file, documentation, or code)? This would help me give you an accurate response.",
+        "requestTokens": 7258,
+        "replyTokens": 58,
+        "interactive": false,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "No UI. The model asked for details and missed the requested list."
+      }
+    },
+    {
+      "id": 17,
+      "category": "chart and table",
+      "input": "Last month support tickets closed in 9, 6, 8 and 4 hours in weeks 1 through 4. Can you plot that trend?",
+      "interactiveCandidate": true,
+      "after": {
+        "answer": "```openui\nroot = Col([Chart(\"line\", data, \"week\", [\"hours\"], \"number\", \"Support Tickets Closed by Week\")])\ndata = [{week: \"Week 1\", hours: 9}, {week: \"Week 2\", hours: 6}, {week: \"Week 3\", hours: 8}, {week: \"Week 4\", hours: 4}]\n```",
+        "requestTokens": 7276,
+        "replyTokens": 87,
+        "interactive": true,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "Keyboard to week 1 (9 h), sort the table to week 4 (4 h)."
+      }
+    },
+    {
+      "id": 18,
+      "category": "checklist counter",
+      "input": "Give me something I can tick off here before I publish a podcast. No code.",
+      "interactiveCandidate": true,
+      "after": {
+        "answer": "```openui\nroot = Col([Checklist($done, [\"Finalize episode script\", \"Record audio\", \"Edit and mix audio\", \"Add music and sound effects\", \"Create show notes\", \"Review for accuracy and tone\", \"Export final podcast file\", \"Test on multiple devices\", \"Check for compliance with platform guidelines\", \"Publish to podcast platforms\"], \"Before Publishing\")])\n$done = []\n```",
+        "requestTokens": 7261,
+        "replyTokens": 85,
+        "interactive": true,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "Ten left → nine left."
+      }
+    },
+    {
+      "id": 19,
+      "category": "off-grid calculation",
+      "input": "I'm estimating proofreading cost at $0.04 per word for 3,250 words. Let me change both numbers and see the total.",
+      "interactiveCandidate": true,
+      "after": {
+        "answer": "```openui\nroot = Col([fields, total])\n$words = 3250\n$rate = 0.04\nfields = Row([Slider($words, 100, 10000, 100, \"Words\"), Input($rate, \"Rate per word ($)\", \"number\")])\ntotal = Metric(\"Total Cost\", @Format($words * $rate, \"currency\"))\n```",
+        "requestTokens": 7277,
+        "replyTokens": 92,
+        "interactive": true,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "3,250 → 3,300 → 3,250 words. $130.00 → $132.00. Set $0.075 per word, total $243.75."
+      }
+    },
+    {
+      "id": 20,
+      "category": "prose",
+      "input": "What is a worktree? Use plain text in a single sentence.",
+      "interactiveCandidate": false,
+      "after": {
+        "answer": "A worktree is a directory in a Git repository that contains a working copy of the codebase, allowing developers to work on and track changes independently.",
+        "requestTokens": 7258,
+        "replyTokens": 30,
+        "interactive": false,
+        "rendererErrors": [],
+        "overflow": [],
+        "check": "One sentence, no UI."
+      }
+    }
+  ]
+}
