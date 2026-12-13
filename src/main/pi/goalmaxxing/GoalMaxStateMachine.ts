@@ -111,14 +111,14 @@ export function reconcileGoalMaxReferences(goal: GoalMaxState): GoalMaxState {
 
 export function transitionGoalMax(goal: GoalMaxState, status: GoalMaxStatus, now = Date.now()): GoalMaxState {
   const reconciled = reconcileGoalMaxReferences(goal);
-  if (!canTransitionGoalMax(reconciled.status, status)) throw new Error(`GoalMax cannot transition from ${reconciled.status} to ${status}.`);
+  if (!canTransitionGoalMax(reconciled.status, status)) throw new Error(`Persistence cannot transition from ${reconciled.status} to ${status}.`);
   // Gate A (strict, verification-level-independent): a required criterion may
   // only be satisfied, and a goal may only complete, with current NON-VERIFIER
   // evidence. A verifier pass alone can never satisfy a required criterion.
   const currentEvidenceIds = status === 'completed' ? new Set(reconciled.evidence.filter(isGoalMaxCriterionEvidence).map((evidence) => evidence.id)) : null;
   if (currentEvidenceIds && reconciled.criteria.some((criterion) => criterion.required && criterion.status !== 'waived' && (
     criterion.status !== 'satisfied' || !criterion.evidenceIds.some((id) => currentEvidenceIds.has(id))
-  ))) throw new Error('GoalMax cannot complete while a required criterion lacks current non-verifier evidence.');
+  ))) throw new Error('Persistence cannot complete while a required criterion lacks current non-verifier evidence.');
   return goalMaxStateSchema.parse({
     ...reconciled,
     status,
@@ -131,7 +131,7 @@ export function transitionGoalMax(goal: GoalMaxState, status: GoalMaxStatus, now
 
 export function normalizeGoalMaxBrief(brief: string): { objective: string; criteria: Array<Pick<GoalMaxCriterion, 'title' | 'description' | 'required'>>; preserveBrief: boolean } {
   const normalized = brief.replace(/\r\n?/gu, '\n').trim();
-  if (!normalized) throw new Error('A GoalMax objective is required.');
+  if (!normalized) throw new Error('A goal is required.');
   const compact = normalized.replace(/[ \t]+/gu, ' ').replace(/\n{3,}/gu, '\n\n');
   const objective = compact.length <= GOALMAX_OBJECTIVE_LIMIT
     ? compact

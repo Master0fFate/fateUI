@@ -419,13 +419,38 @@ describe('Activity inspector panel', () => {
     vi.restoreAllMocks();
   });
 
+  it('shows active time beyond a day, suspends while hidden and stops on settle', () => {
+    vi.useFakeTimers();
+    try {
+      const start = Date.now();
+      useRuntimeStore.getState().hydrateRuntime({ ...state, sessionTiming: { startedAt: start, elapsedMs: 40 * 3_600_000 } });
+      const { unmount } = render(<ActivityPanel />);
+      const clock = screen.getByRole('timer', { name: 'Active session time' });
+      expect(clock).toHaveTextContent('40:00:00');
+      act(() => vi.advanceTimersByTime(4_000));
+      expect(clock).toHaveTextContent('40:00:04');
+      const visibility = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); vi.advanceTimersByTime(10_000); });
+      expect(clock).toHaveTextContent('40:00:04');
+      visibility.mockReturnValue(false);
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      expect(clock).toHaveTextContent('40:00:14');
+      act(() => { useRuntimeStore.getState().hydrateRuntime({ ...state, sessionTiming: { startedAt: null, elapsedMs: 37_000 } }); });
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(clock).toHaveTextContent('00:37');
+      unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('renders retained activity from all sources plus ledger rows with the honest disclosure', async () => {
     useRuntimeStore.getState().hydrateRuntime(state);
     mockQuery({ rows: [attestation()], truncated: false });
     render(<ActivityPanel />);
 
     await waitFor(() => expect(screen.getByText('Activity')).toBeInTheDocument());
-    expect(screen.getByText(/Live rows are session memory and are not durable/i)).toBeInTheDocument();
+    expect(screen.getByText(/Live events stay in memory/i)).not.toBeVisible();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Activity sources' }));
+    expect(screen.getByText(/local ledger holds unsigned hashes/i)).toBeVisible();
     // Source badges distinguish the three execution origins across merged rows.
     expect(screen.getAllByText('Root').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Historical').length).toBeGreaterThanOrEqual(1);
@@ -589,7 +614,7 @@ describe('Activity inspector panel', () => {
 
     expect(screen.getByText('Loading direct-write ledger…')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open Root tool: edit' })).toBeInTheDocument();
-    expect(screen.getByText(/Live rows are session memory and are not durable/i)).toBeInTheDocument();
+    expect(screen.getByText(/Live events stay in memory/i)).not.toBeVisible();
   });
 
   it('refreshes the ledger on demand', async () => {
@@ -646,7 +671,7 @@ describe('Activity inspector panel', () => {
     render(<ActivityPanel />);
 
     expect(screen.getByText('No activity yet')).toBeInTheDocument();
-    expect(screen.getByText(/Live rows are session memory and are not durable/i)).toBeInTheDocument();
+    expect(screen.getByText(/Live events stay in memory/i)).not.toBeVisible();
   });
 
   it('opens at the newest row and follows new rows only while pinned to the bottom', async () => {
@@ -671,7 +696,7 @@ describe('Activity inspector panel', () => {
     render(<Inspector />);
 
     await user.click(screen.getByRole('button', { name: 'Run' }));
-    expect(screen.getByText('Live rows are session memory and are not durable', { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Activity sources' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('tab', { name: 'Direct' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Recorder' })).not.toBeInTheDocument();

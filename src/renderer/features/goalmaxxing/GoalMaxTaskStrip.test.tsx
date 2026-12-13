@@ -11,7 +11,7 @@ import { GoalMaxTaskStrip, TaskControlsPanel } from './GoalMaxTaskStrip';
 function buildGoal(overrides: Partial<GoalMaxState> = {}): GoalMaxState {
   return {
     schemaVersion: 2, id: 'goal-1', sessionId: 's1', projectPath: '/project', revision: 1,
-    objective: 'Ship the GoalMax task strip', originalBriefRef: null, originalBriefHash: null,
+    objective: 'Ship the Goal tasks', originalBriefRef: null, originalBriefHash: null,
     status: 'active', phase: 'implementation', executionState: 'idle', verificationLevel: 'normal', agentStrategy: 'auto',
     criteria: [
       { id: 'criterion-research', title: 'Research dense row layout', description: 'Survey existing dense row patterns', required: true, status: 'satisfied', evidenceIds: [], ownerNodeIds: [], updatedAt: 1 },
@@ -50,7 +50,7 @@ afterEach(() => {
   useTaskStore.setState({ list: null });
 });
 
-describe('GoalMax task strip', () => {
+describe('Goal tasks', () => {
   it('renders canonical task controls with no navigation or current network scope', () => {
     useRuntimeStore.getState().reset();
     expect(useRuntimeStore.getState().networkNavigation).toBeNull();
@@ -65,7 +65,7 @@ describe('GoalMax task strip', () => {
 
   it('shows the active criterion and the required satisfied/total count', () => {
     render(<GoalMaxTaskStrip />);
-    const strip = screen.getByRole('region', { name: 'GoalMax task strip' });
+    const strip = screen.getByRole('region', { name: 'Goal tasks' });
     expect(strip).toHaveTextContent('Build the collapsible strip');
     expect(strip).toHaveTextContent('1/2 required');
   });

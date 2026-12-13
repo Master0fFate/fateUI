@@ -76,6 +76,7 @@ export const goalMaxArtifactBaselineSchema = z.object({
 export const goalMaxProgressSchema = z.object({
   meaningfulTurnCount: z.number().int().nonnegative().safe(),
   noProgressTurnCount: z.number().int().nonnegative().safe(),
+  emptyTurnCount: z.number().int().nonnegative().safe().optional(),
   repeatedFailureCount: z.number().int().nonnegative().safe(),
   planningOnlyTurnCount: z.number().int().nonnegative().safe(),
   changedFileCount: z.number().int().nonnegative().safe(),
@@ -175,6 +176,8 @@ export const goalMaxTimelineEventSchema = z.object({
 
 export const goalMaxStateSchema = z.object({
   schemaVersion: z.literal(2),
+  /** Opt-in from the effort slider. Old goals keep their original reasoning choice. */
+  persistence: z.literal(true).optional(),
   id: boundedIdSchema,
   sessionId: z.string().min(1).max(500),
   projectPath: z.string().min(1).max(32_768),

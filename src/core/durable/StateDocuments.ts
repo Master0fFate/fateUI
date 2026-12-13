@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import { defineDoc, defineDocFamily } from '@earendil-works/pi-durable';
-import type { JsonRepresentation } from '@earendil-works/chord/json';
+import type { JsonRepresentation, JsonValue } from '@earendil-works/chord/json';
+import { isDeepStrictEqual } from 'node:util';
 import { queuedMessageSchema } from '../../shared/contracts/ipc';
 import { taskListSchema } from '../../shared/contracts/tasks';
 import { GOALMAX_BRIEF_LIMIT, GOALMAX_MAX_SNAPSHOT_BYTES, goalMaxStateSchema } from '../../shared/contracts/goalmaxxing';
@@ -43,7 +44,51 @@ type ArchiveDocument = JsonRepresentation<z.infer<typeof archiveDocumentSchema>>
 export const StateManifest = defineDoc<z.infer<typeof manifestSchema>>({ kind: 'fate.state.profile', version: 1, scope: 'session', initial: () => ({ formatVersion: 1, status: 'importing', plan: null, completed: {} }), checkpointWhen: () => true });
 export const QueueState = defineDocFamily<QueueDocument, Identity & { instanceSlot: number }>({ kind: 'fate.state.queue', version: 1, scope: 'session', family: true, initial: (seed) => ({ ...seed, schemaVersion: 1, messages: [] }), checkpointWhen: () => true });
 export const TaskState = defineDocFamily<TaskDocument, Identity>({ kind: 'fate.state.tasks', version: 1, scope: 'session', family: true, initial: (seed) => ({ ...seed, schemaVersion: 1, state: null }), checkpointWhen: () => true });
-export const GoalState = defineDocFamily<GoalDocument, Identity>({ kind: 'fate.state.goal', version: 1, scope: 'session', family: true, initial: (seed) => ({ ...seed, schemaVersion: 1, state: null, briefs: {}, archives: [], events: [] }), checkpointWhen: () => true });
+export const GoalState = defineDocFamily<GoalDocument, Identity>({
+  kind: 'fate.state.goal', version: 1, scope: 'session', family: true,
+  initial: (seed) => ({ ...seed, schemaVersion: 1, state: null, briefs: {}, archives: [], events: [] }),
+  // Pi Durable stores every delta in the same FULL-synchronous transaction
+  // as a base. Bound replay and discard superseded content on clear/import.
+  checkpointWhen: (doc, ops, { deltasSinceBase }) => doc.state === null || doc.state.revision === 1
+    || deltasSinceBase >= 31 || Buffer.byteLength(JSON.stringify(ops)) >= 64 * 1024,
+});
+
+type Goal = z.infer<typeof goalMaxStateSchema>;
+
+/** Assign only changed fields of the validated, fixed-shape goal. Assigning
+ * the entire object defeats Pi Durable's change tracking. Large ledgers are
+ * append/evict lists with stable ids. Don't re-encode every older tool result
+ * when one new observation arrives or a single item goes stale. */
+export function updateGoalDocument(document: GoalDocument, previous: Goal | null, next: Goal): void {
+  if (!document.state || !previous || previous.id !== next.id) {
+    document.state = jsonValue(next);
+  } else {
+    const target: Record<string, JsonValue> = document.state;
+    for (const key of Object.keys(previous)) if (!Object.hasOwn(next, key)) delete target[key];
+    for (const key of Object.keys(next) as (keyof Goal)[]) {
+      const before = previous[key];
+      const after = next[key];
+      if (isDeepStrictEqual(before, after)) continue;
+      if (key === 'evidence' || key === 'timeline' || key === 'steering' || key === 'criteria' || key === 'childAssignments') {
+        const rows: JsonValue[] = document.state[key];
+        const old = previous[key];
+        const fresh = next[key];
+        const offset = Math.max(0, old.findIndex((row) => row.id === fresh[0]?.id));
+        if (offset > 0) rows.splice(0, offset);
+        if (rows.length > fresh.length) rows.splice(fresh.length);
+        for (let index = 0; index < fresh.length; index++) {
+          if (isDeepStrictEqual(old[index + offset], fresh[index])) continue;
+          const value = jsonValue(fresh[index]!);
+          if (index === rows.length) rows.push(value);
+          else rows[index] = value;
+        }
+      } else if (after === undefined) delete target[key];
+      else target[key] = jsonValue(after);
+    }
+  }
+  if (document.events.length === 1000) document.events.shift();
+  document.events.push({ goalId: next.id, revision: next.revision, status: next.status, phase: next.phase, timestamp: next.updatedAt });
+}
 export const GoalArchive = defineDocFamily<ArchiveDocument, ArchiveDocument>({ kind: 'fate.state.goal-archive', version: 1, scope: 'session', family: true, initial: (seed) => seed, checkpointWhen: () => true });
 
 export function canonicalProjectPath(projectPath: string): string {

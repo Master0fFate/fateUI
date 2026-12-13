@@ -6,6 +6,7 @@ import type { DesktopConnectionState } from '../../../shared/contracts/connectio
 import { UnconfirmedCommand } from '../../../client/HttpCommandTransport';
 import type { HomeChatChoices, HomeChatOptions } from '../../../shared/contracts/executionHome';
 import { permissionLevelSchema, thinkingLevelSchema } from '../../../shared/contracts/ipc';
+import { availableEfforts, providerEffort } from '../../../shared/effort';
 import { modelIdentity } from '../../../shared/modelVisibility';
 import { WorkspaceBackground } from '../../background/BackgroundProvider';
 import { MiddleEllipsis } from '../../components/MiddleEllipsis';
@@ -185,21 +186,22 @@ export function ExecutionHome() {
   };
   // Keep the user's choice while browsing a non-reasoning model. Only offer and
   // send levels the selected model supports. The default comes clamped from Pi.
-  const thinkingLevels = selectedModel?.thinkingLevels ?? thinkingLevelSchema.options;
-  const preferred = draftChoices?.thinkingLevel;
-  const thinkingLevel = !selectedModel?.reasoning ? 'off'
-    : preferred && thinkingLevels.includes(preferred) ? preferred : selectedModel.thinkingLevel;
-  const effortLabel = selectedModel?.reasoning ? thinkingLabel(thinkingLevel) : null;
+  const thinkingLevels = selectedModel?.reasoning ? selectedModel.thinkingLevels ?? thinkingLevelSchema.options : ['off'] as const;
+  const efforts = availableEfforts(Boolean(selectedModel?.reasoning), thinkingLevels);
+  const persistent = draftChoices?.persistence === true;
+  const thinkingLevel = providerEffort(persistent ? 'persistence' : draftChoices?.thinkingLevel ?? selectedModel?.thinkingLevel ?? 'off', thinkingLevels);
+  const effort = persistent ? 'persistence' : thinkingLevel;
+  const effortLabel = selectedModel?.reasoning || persistent ? thinkingLabel(effort) : null;
   const permission = localGeneration !== null ? draftChoices?.level ?? options?.defaultPermission : remoteHeader?.controls.permissionLevel;
   const availableLevels = options ? permissionLevelSchema.options.slice(0, permissionLevelSchema.options.indexOf(options.maximumPermission) + 1) : [];
   const localChoices: HomeChatChoices | null = selectedModel && permission && availableLevels.includes(permission)
-    ? { model: { provider: selectedModel.provider, id: selectedModel.id }, thinkingLevel, level: permission } : null;
-  const stageChoices = (changes: Partial<Pick<HomeChatChoices, 'model' | 'level' | 'thinkingLevel'>>) => {
+    ? { model: { provider: selectedModel.provider, id: selectedModel.id }, thinkingLevel, level: permission, ...(persistent ? { persistence: true } : {}) } : null;
+  const stageChoices = (changes: Partial<HomeChatChoices>) => {
     const live = getDesktopConnectionState();
     if (optionsPending || live?.kind !== 'local' || live.generation !== localGeneration || getDesktopApiOptional() !== desktop || store.getState().attempt) return;
     store.setState({ localChoices: { ...draftChoices, ...changes, generation: live.generation } });
     setError(null);
-    if (!changes.thinkingLevel) setPick(null);
+    if (!changes.thinkingLevel && !changes.persistence) setPick(null);
   };
   const modelFilter = modelQuery.trim().toLocaleLowerCase();
   const visibleModels = options?.models.filter((model) => `${model.name} ${model.provider} ${model.id}`.toLocaleLowerCase().includes(modelFilter)) ?? [];
@@ -580,9 +582,11 @@ export function ExecutionHome() {
                 </button>;
               }) : <p className="work-in-empty">No matching models</p>}</div>
             </> : <p className="work-in-empty" role="status">{optionsResult ? 'No models available' : 'Loading models…'}</p>}
-            {selectedModel?.reasoning && thinkingLevels.length > 1 && <div className="execution-effort-row">
+            {selectedModel && <div className="execution-effort-row">
               <span className="execution-effort-label">Reasoning level</span>
-              <EffortSlider levels={thinkingLevels} value={thinkingLevel} label="Reasoning level" disabled={modelBusy} format={(level) => thinkingLabel(level)} onChange={(level) => stageChoices({ thinkingLevel: level })} />
+              <EffortSlider key={modelIdentity(selectedModel.provider, selectedModel.id)} levels={efforts} value={effort} label="Reasoning level"
+                disabled={modelBusy} format={thinkingLabel} onChange={(level) => stageChoices(level === 'persistence'
+                  ? { persistence: true } : { thinkingLevel: level, persistence: undefined })} />
             </div>}
             <div className="execution-model-actions">
               {canConnect && <button type="button" className="execution-chip execution-setting" onClick={connect}><KeyRound size={14} aria-hidden="true" />Connect provider</button>}

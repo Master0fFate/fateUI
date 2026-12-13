@@ -18,12 +18,20 @@ export interface GoalMaxPersistence {
   load(projectPath: string, sessionId: string): Promise<GoalMaxState | null>;
   save(state: GoalMaxState, expectedRevision: number | null, guard?: GoalMaxPublicationGuard): Promise<void>;
   saveBrief(projectPath: string, sessionId: string, goalId: string, brief: string): Promise<{ ref: string; hash: string }>;
+  readBrief(goal: GoalMaxState): Promise<string>;
   archiveAndClear(state: GoalMaxState): Promise<void>;
   deleteSession(projectPath: string, sessionId: string): Promise<void>;
 }
 
 function clone<T>(value: T): T {
   return structuredClone(value);
+}
+
+function verifiedBrief(brief: string | undefined, goal: GoalMaxState): string {
+  if (brief === undefined || brief.length > GOALMAX_BRIEF_LIMIT || createHash('sha256').update(brief).digest('hex') !== goal.originalBriefHash) {
+    throw new Error('The saved original brief failed its integrity check.');
+  }
+  return brief;
 }
 
 function canonicalProjectPath(projectPath: string): string {
@@ -64,6 +72,10 @@ export class InMemoryGoalMaxRepository implements GoalMaxPersistence {
     return { ref, hash };
   }
 
+  async readBrief(goal: GoalMaxState): Promise<string> {
+    return verifiedBrief(this.briefs.get(`${stateKey(goal.projectPath, goal.sessionId)}\0${goal.originalBriefRef}`), goal);
+  }
+
   async archiveAndClear(state: GoalMaxState): Promise<void> {
     const key = stateKey(state.projectPath, state.sessionId);
     const current = this.states.get(key);
@@ -73,7 +85,13 @@ export class InMemoryGoalMaxRepository implements GoalMaxPersistence {
   }
 
   async deleteSession(projectPath: string, sessionId: string): Promise<void> {
-    this.states.delete(stateKey(projectPath, sessionId));
+    const key = stateKey(projectPath, sessionId);
+    this.states.delete(key);
+    for (const id of this.briefs.keys()) if (id.startsWith(`${key}\0`)) this.briefs.delete(id);
+    for (let i = this.archives.length - 1; i >= 0; i--) {
+      const state = this.archives[i]!;
+      if (stateKey(state.projectPath, state.sessionId) === key) this.archives.splice(i, 1);
+    }
   }
 }
 
@@ -103,7 +121,7 @@ export class GoalMaxRepository implements GoalMaxPersistence {
 
   save(state: GoalMaxState, expectedRevision: number | null, guard?: GoalMaxPublicationGuard): Promise<void> {
     const parsed = goalMaxStateSchema.parse(state);
-    const serialized = `${JSON.stringify(parsed, null, 2)}\n`;
+    const serialized = `${JSON.stringify(parsed)}\n`;
     if (Buffer.byteLength(serialized, 'utf8') > GOALMAX_MAX_SNAPSHOT_BYTES) return Promise.reject(new Error('GoalMax snapshot exceeds its size limit; the previous snapshot is preserved.'));
     return this.enqueue(parsed.projectPath, parsed.sessionId, async () => {
       const key = stateKey(parsed.projectPath, parsed.sessionId);
@@ -142,6 +160,15 @@ export class GoalMaxRepository implements GoalMaxPersistence {
       await this.atomicWrite(path.join(directory, ref), brief);
       return { ref, hash };
     });
+  }
+
+  async readBrief(goal: GoalMaxState): Promise<string> {
+    const ref = goal.originalBriefRef;
+    if (!ref || !/^brief-[a-f0-9-]+\.txt$/u.test(ref)) throw new Error('Invalid original brief reference.');
+    const filename = path.join(this.sessionDirectory(goal.projectPath, goal.sessionId), ref);
+    const stat = await fs.lstat(filename);
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > GOALMAX_BRIEF_LIMIT * 4) throw new Error('Saved source brief is unsafe or too large.');
+    return verifiedBrief(await fs.readFile(filename, 'utf8'), goal);
   }
 
   archiveAndClear(state: GoalMaxState): Promise<void> {
@@ -197,13 +224,7 @@ export class GoalMaxRepository implements GoalMaxPersistence {
       if (!stat.isFile() || stat.size <= 0 || stat.size > GOALMAX_MAX_SNAPSHOT_BYTES) throw new Error('Saved GoalMax snapshot exceeds its size limit.');
       const state = migrateGoalMaxSnapshot(JSON.parse(await fs.readFile(target, 'utf8')));
       if (state.sessionId !== sessionId || !sameProjectPath(state.projectPath, projectPath)) throw new Error('Saved GoalMax snapshot identity does not match its session directory.');
-      if (state.originalBriefRef && state.originalBriefHash) {
-        const briefPath = path.join(path.dirname(target), path.basename(state.originalBriefRef));
-        const briefStat = await fs.stat(briefPath);
-        if (!briefStat.isFile() || briefStat.size > GOALMAX_BRIEF_LIMIT * 4) throw new Error('Saved GoalMax source brief exceeds its size limit.');
-        const brief = await fs.readFile(briefPath, 'utf8');
-        if (createHash('sha256').update(brief).digest('hex') !== state.originalBriefHash) throw new Error('Saved GoalMax source brief failed its integrity check.');
-      }
+      if (state.originalBriefRef || state.originalBriefHash) await this.readBrief(state);
       return state;
     } catch (error) {
       if (!snapshotExists && (error as NodeJS.ErrnoException).code === 'ENOENT') return null;

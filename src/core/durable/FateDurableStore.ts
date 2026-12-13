@@ -13,7 +13,7 @@ import {
   StateManifest, QueueState, TaskState, GoalState, GoalArchive,
   queueDocumentSchema, taskDocumentSchema, goalDocumentSchema, manifestSchema, archiveDocumentSchema,
   importPlanSchema, identity, queueKey, durableSessionKey, archiveKey, assertIdentity, assertBytes,
-  detached, jsonValue, hash, validateGoalBrief, validateBriefs, normalizedImport, durableImportDigest,
+  detached, jsonValue, hash, validateGoalBrief, validateBriefs, normalizedImport, durableImportDigest, updateGoalDocument,
   QUEUE_MAX_BYTES, TASK_MAX_BYTES, GOAL_MAX_BYTES, GOAL_DOCUMENT_MAX_BYTES, MAX_ARCHIVES,
   type DurableSessionImport, type DurableImportPlan,
 } from './StateDocuments';
@@ -211,21 +211,37 @@ export class FateDurableStore {
         const parsed = this.validateGoalDocument(document, expected);
         return detached(parsed.state);
       }),
-      save: (state, expectedRevision) => {
+      save: (state, expectedRevision, guard) => {
         const next = detached(goalMaxStateSchema.parse(state));
         assertBytes(next, GOAL_MAX_BYTES, 'GoalMax snapshot');
         const expected = identity(next.projectPath, next.sessionId);
-        return this.run(() => this.session.commit(async (tx) => {
-          const document = await tx.doc(GoalState, durableSessionKey(next.projectPath, next.sessionId), expected);
-          const previous = this.validateGoalDocument(document, expected);
-          if ((previous.state?.revision ?? null) !== expectedRevision) throw new Error('GoalMax snapshot changed before this mutation could commit.');
-          if (next.revision !== (expectedRevision ?? 0) + 1) throw new Error('GoalMax snapshots must advance by exactly one revision.');
-          validateGoalBrief(next, previous.briefs);
-          document.state = jsonValue(next);
-          document.events = jsonValue([...previous.events, { goalId: next.id, revision: next.revision, status: next.status, phase: next.phase, timestamp: next.updatedAt }].slice(-1000));
-          assertBytes(document, GOAL_DOCUMENT_MAX_BYTES, 'Saved goal document');
-        }, BACKGROUND_CONTEXT));
+        return this.run(async () => {
+          await this.session.commit(async (tx) => {
+            const document = await tx.doc(GoalState, durableSessionKey(next.projectPath, next.sessionId), expected);
+            const previous = this.validateGoalDocument(document, expected);
+            if ((previous.state?.revision ?? null) !== expectedRevision) throw new Error('GoalMax snapshot changed before this mutation could commit.');
+            if (next.revision !== (expectedRevision ?? 0) + 1) throw new Error('GoalMax snapshots must advance by exactly one revision.');
+            validateGoalBrief(next, previous.briefs);
+            updateGoalDocument(document, previous.state, next);
+            assertBytes(document, GOAL_DOCUMENT_MAX_BYTES, 'Saved goal document');
+            // Validate at transaction admission. A rejected completion must
+            // roll back the draft, including the newly appended event.
+            if (guard) {
+              await guard.prepare();
+              guard.validate();
+            }
+          }, BACKGROUND_CONTEXT);
+          guard?.published?.();
+        });
       },
+      readBrief: (goal) => this.run(async () => {
+        const { projectPath, sessionId, originalBriefRef } = goal;
+        const document = await this.session.snapshot(GoalState, durableSessionKey(projectPath, sessionId), BACKGROUND_CONTEXT);
+        const current = this.validateGoalDocument(document, identity(projectPath, sessionId));
+        if (!originalBriefRef || current.state?.id !== goal.id || current.state.originalBriefRef !== originalBriefRef
+          || current.state.originalBriefHash !== goal.originalBriefHash) throw new Error('The original brief changed. Refresh goal status.');
+        return current.briefs[originalBriefRef]!;
+      }),
       saveBrief: (projectPath, sessionId, goalId, brief) => {
         if (!goalId || goalId.length > 160 || brief.length > GOALMAX_BRIEF_LIMIT) return Promise.reject(new Error('GoalMax source brief exceeds its size limit.'));
         const digest = hash(brief);

@@ -29,6 +29,26 @@ async function fixture() {
 }
 
 describe('actual native state composition and rollout', () => {
+  it('starts fresh desktops on Pi Durable and remembers the selection on restart', async () => {
+    const f = await fixture();
+    const core = await createFateCore({ ...f, durableOnFirstLaunch: true });
+    try { expect(core.statePersistence).toBe('native-durable'); }
+    finally { await core.dispose(); }
+    const restarted = await createFateCore({ ...f, durableOnFirstLaunch: true });
+    try { expect(restarted.statePersistence).toBe('native-durable'); }
+    finally { await restarted.dispose(); await f.adapter.dispose(); }
+  });
+
+  it.each(['existing', 'explicit'])('preserves %s legacy desktop storage without migration', async (scenario) => {
+    const f = await fixture();
+    if (scenario === 'existing') await fs.mkdir(f.paths.dataRoot, { mode: 0o700 });
+    const core = await createFateCore({ ...f, durableOnFirstLaunch: true, ...(scenario === 'explicit' ? { statePersistence: 'legacy-json' as const } : {}) });
+    try {
+      expect(core.statePersistence).toBe('legacy-json');
+      await expect(fs.stat(path.join(f.paths.dataRoot, 'durable', 'v1', 'state.sqlite'))).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally { await core.dispose(); await f.adapter.dispose(); }
+  });
+
   it('selects one durable queue/task/goal authority and reopens it after actual core shutdown', async () => {
     const f = await fixture();
     const message = { id: randomUUID(), behavior: 'followUp' as const, text: 'A synthetic editable draft, never execute at startup', createdAt: 1 };

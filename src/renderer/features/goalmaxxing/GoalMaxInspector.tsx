@@ -106,7 +106,7 @@ export function GoalMaxInspector() {
   const controlDisabled = Boolean(busy) || networkBusy || Boolean(web && !canMutateNetwork(web, 'goal.control'));
   const controls = !web || (web.control !== null && web.supports('goal.control'));
   return (
-    <section className="goalmax-flight-deck" aria-label={web ? 'Host goal details' : 'Goal Flight Deck'}>
+    <section className="goalmax-flight-deck" aria-label={web ? 'Host goal details' : 'Goal details'}>
       <header className="goalmax-deck-header" data-status={goal.status}>
         <span className="goalmax-deck-mark"><Symbol text=">"><Target size={15} /></Symbol></span>
         <span><strong>{goalMaxStatusLabel(goal.status)}</strong><small>{goal.phase} · revision {goal.revision}</small></span>
@@ -124,7 +124,7 @@ export function GoalMaxInspector() {
         </div>}
       </header>
       <Tabs.Root value={tab} onValueChange={(value) => { if (value === 'overview' || value === 'criteria' || value === 'evidence' || value === 'timeline') setTab(value); }} className="goalmax-deck-tabs">
-        <Tabs.List aria-label="Goal Flight Deck views"><Tabs.Trigger value="overview">Overview</Tabs.Trigger><Tabs.Trigger value="criteria">Criteria <span>{satisfied}/{required.length}</span></Tabs.Trigger><Tabs.Trigger value="evidence">Evidence</Tabs.Trigger>{desktopGoal && <Tabs.Trigger value="timeline">Timeline</Tabs.Trigger>}</Tabs.List>
+        <Tabs.List aria-label="Goal views"><Tabs.Trigger value="overview">Overview</Tabs.Trigger><Tabs.Trigger value="criteria">Criteria <span>{satisfied}/{required.length}</span></Tabs.Trigger><Tabs.Trigger value="evidence">Evidence</Tabs.Trigger>{desktopGoal && <Tabs.Trigger value="timeline">Timeline</Tabs.Trigger>}</Tabs.List>
         <Tabs.Content value="overview" className="goalmax-deck-content">
           <section className="goalmax-objective"><span>Objective</span><p>{goal.objective}</p></section>
           {desktopGoal?.blockedReason ? <section className="goalmax-blocker" role="status"><CircleAlert size={14} /><span><strong>Needs attention</strong>{desktopGoal.blockedReason}</span></section> : null}

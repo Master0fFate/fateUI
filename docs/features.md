@@ -24,7 +24,7 @@ The double chevron above the transcript expands or collapses reasoning and tool 
 
 ## Run a goal
 
-Open **Run → Goal** to set an objective, adjust the limits and start work. The goal and task list stay with that session. **Pause** stops future turns while admitted work can finish. See [GoalMax](goalmax.md) for verification, budget checks and the desktop `/goalmax` command.
+On desktop, move the effort slider to **Persistence** and send an objective. Use **Run → Goal** to set limits in advance. **Pause** prevents the next turn. See [Persistence and durable work](goalmax.md) for verification and restart behavior.
 
 ## Flight Deck: see what your agents are doing
 

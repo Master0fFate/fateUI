@@ -1166,6 +1166,10 @@ export const runtimeStateSchema = z.object({
   sessionFile: z.string().nullable(),
   streaming: z.boolean(),
   activeSessionRunning: z.boolean().optional(),
+  sessionTiming: z.object({
+    elapsedMs: z.number().int().safe().nonnegative(),
+    startedAt: z.number().int().safe().nonnegative().nullable(),
+  }).strict().optional(),
   runningSessionCount: z.number().int().nonnegative().max(4).optional(),
   model: modelInfoSchema.nullable(),
   pendingModel: modelInfoSchema.nullable().optional(),
@@ -1279,6 +1283,7 @@ export const sessionMessagingCommand = (text: string) => /^\/session-messaging[ 
 export const promptInputSchema = z.object({
   text: z.string().trim().min(1).max(200_000),
   behavior: z.enum(['prompt', 'steer', 'followUp']).default('prompt'),
+  persistence: z.literal(true).optional(),
   messagingSource: z.object({ projectPath: z.string().min(1).max(32_768), sessionId: z.string().min(1).max(500) }).strict().optional(),
   images: promptImagesSchema.optional(),
   browserAnnotations: z.array(browserAnnotationReferenceSchema).max(24).optional(),

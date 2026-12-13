@@ -327,7 +327,7 @@ test('actual Goal/task transitions and paged Monitor rows agree with the desktop
   expect((await host.inspect()).goal?.status).toBe('active');
   await host.rpc({ type: 'goal', operation: 'pause' });
   await expect(goal.locator('.goalmax-deck-header')).toHaveAttribute('data-status', 'paused');
-  const rail = client.page.getByRole('region', { name: 'Current GoalMax goal' });
+  const rail = client.page.getByRole('region', { name: 'Current goal' });
   await expect(rail).toBeVisible();
   await expect(rail.getByRole('button')).toHaveCount(1);
   await expect(goal.getByRole('button', { name: 'Verify' })).toHaveCount(0);

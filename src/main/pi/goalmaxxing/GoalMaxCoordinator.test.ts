@@ -57,12 +57,60 @@ async function addCompletionEvidence(coordinator: GoalMaxCoordinator, outcome: '
 }
 
 describe('GoalMax coordinator', () => {
+  it('can recover the entire saved request after compaction without copying the goal into every Pi tool result', async () => {
+    const { coordinator, repository } = fixture();
+    const objective = 'A'.repeat(8191) + '🪐' + 'B'.repeat(8_191) + '\nLast requirement: keep the original files.';
+    const created = await coordinator.create({ objective, verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    expect(goalMaxCapsule(created)).toContain('briefOffset 0');
+    let restored = '';
+    do {
+      const { text } = await coordinator.statusForModel('session-1', restored.length);
+      const split = text.indexOf('\n');
+      restored += text.slice(split + 1);
+      expect(text).not.toContain('�');
+      expect(text.slice(0, split)).toContain(restored.length === objective.length ? 'End of brief' : 'Next briefOffset ' + restored.length);
+    } while (restored.length < objective.length);
+    expect(restored).toEqual(objective);
+    const status = coordinator.createTools().find((tool) => tool.name === 'goalmax_status')!;
+    const response = await status.execute('status', {}, undefined, undefined, { sessionManager: { getSessionId: () => 'session-1' } } as never);
+    expect(JSON.stringify(response.details).length).toBeLessThan(200);
+    expect(JSON.stringify(response.details)).not.toContain('projectPath');
+    repository.briefs.clear();
+    await expect(coordinator.statusForModel('session-1', 0)).rejects.toThrow('integrity');
+    await coordinator.dispose();
+  });
+
+  it.each(['interrupted', 'workspace', 'permission', 'untrusted', 'unchanged'] as const)(
+    'restores Persistence from a %s checkpoint without replaying uncertain actions', async (scenario) => {
+      const { coordinator, repository, runtime, host, progress } = fixture();
+      const saved = await coordinator.create({
+        objective: 'Deliver the whole change', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null,
+      }, 'session-1', { assertCurrent: () => {}, start: async () => true });
+      await coordinator.dispose();
+      if (scenario !== 'interrupted') await repository.save({ ...saved, revision: 2, executionState: 'idle' }, 1);
+      if (scenario === 'workspace') progress.capture.mockResolvedValue({ fingerprint: 'changed', changedFileCount: 1, paths: ['src/file.ts'], repository: true });
+      if (scenario === 'permission') runtime.permissionLevel = 'full-access';
+      if (scenario === 'untrusted') runtime.projectTrusted = false;
+      const restored = new GoalMaxCoordinator(host, repository, progress as never);
+      const state = await restored.bind('/project', 'session-1');
+      expect(state?.id).toBe(saved.id);
+      if (scenario !== 'unchanged') {
+        expect(state).toMatchObject({ status: 'blocked', executionState: 'idle', blockedReason: expect.stringContaining('before resuming') });
+        expect(host.continueGoal).not.toHaveBeenCalled();
+        if (scenario === 'untrusted') { await restored.dispose(); return; }
+        await restored.control({ action: 'resume' });
+      }
+      await vi.waitFor(() => expect(host.continueGoal).toHaveBeenCalledTimes(1));
+      expect(host.startGoal).not.toHaveBeenCalled();
+      await restored.dispose();
+    });
+
   it('persists before starting and schedules exactly one evidence-backed continuation after settle', async () => {
     const { coordinator, host, runtime, repository } = fixture();
     const goal = await coordinator.create({ objective: 'Implement and test the control plane', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     await captureTestPlan(coordinator);
     expect(await repository.load('/project', 'session-1')).toMatchObject({ id: goal.id, revision: 2 });
-    expect(host.startGoal).toHaveBeenCalledWith('session-1', goal.objective, expect.stringContaining('GOALMAX OBJECTIVE · ACTIVE'));
+    expect(host.startGoal).toHaveBeenCalledWith('session-1', goal.objective, expect.stringContaining('PERSISTENCE OBJECTIVE · ACTIVE'));
 
     runtime.idle = false; runtime.streaming = true;
     coordinator.observeSessionEvent('session-1', { type: 'agent_start' } as never);
@@ -668,7 +716,7 @@ describe('GoalMax coordinator', () => {
       criterionEvidence: evidenceState.criteria.filter((criterion) => criterion.required && criterion.title !== 'Verify the delivered result').map((criterion) => ({ criterionId: criterion.id, evidenceIds: [testEvidence.id] })),
     });
     expect(completion).toMatchObject({ details: { status: 'completed', phase: 'handoff', executionState: 'idle', blockedReason: null, failure: null } });
-    expect(completion.text).toContain('GoalMax completed');
+    expect(completion.text).toContain('Persistence completed');
     runtime.idle = true; runtime.streaming = false;
     coordinator.observeSessionEvent('session-1', { type: 'agent_settled' } as never);
 
@@ -1207,6 +1255,80 @@ describe('GoalMax coordinator', () => {
     expect(state.status).toBe('active');
     expect(state.progress.noProgressTurnCount).toBe(3);
     expect(state.childAssignments).toEqual([]);
+    expect(goalMaxCapsule(state)).toContain('Change approach');
+    coordinator.observeSessionEvent('session-1', { type: 'agent_start' } as never);
+    coordinator.observeSessionEvent('session-1', { type: 'message_end', message: { role: 'assistant', content: 'I will make another plan.' } } as never);
+    coordinator.observeSessionEvent('session-1', { type: 'agent_settled' } as never);
+    await vi.waitFor(() => expect(coordinator.get('/project', 'session-1')).toMatchObject({
+      status: 'blocked', blockedReason: expect.stringContaining('Four turns'),
+    }));
+    expect(host.continueGoal).toHaveBeenCalledTimes(3);
+    await coordinator.control({ action: 'resume' });
+    await vi.waitFor(() => expect(host.continueGoal).toHaveBeenCalledTimes(4));
+    expect(coordinator.get('/project', 'session-1')?.progress.noProgressTurnCount).toBe(0);
+    await coordinator.dispose();
+  });
+
+  it.each([
+    ['error', 'HTTP 429 secret-provider-details', 'usage-limited'],
+    ['error', 'invalid request secret-provider-details', 'blocked'],
+    ['aborted', '', 'blocked'],
+  ])('stops on final provider outcome %s (%s) without copying error bodies', async (stopReason, errorMessage, status) => {
+    const { coordinator, host } = fixture();
+    await coordinator.create({ objective: 'Stop on failure', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    coordinator.observeSessionEvent('session-1', { type: 'agent_start' } as never);
+    coordinator.observeSessionEvent('session-1', { type: 'message_end', message: { role: 'assistant', content: [], stopReason, errorMessage } } as never);
+    coordinator.observeSessionEvent('session-1', { type: 'agent_settled' } as never);
+    await vi.waitFor(() => expect(coordinator.get('/project', 'session-1')?.status).toBe(status));
+    expect(JSON.stringify(coordinator.get('/project', 'session-1'))).not.toContain('secret-provider-details');
+    expect(host.continueGoal).not.toHaveBeenCalled();
+    await coordinator.dispose();
+  });
+
+  it('halts empty responses but allows Pi to recover inside a turn', async () => {
+    const { coordinator, host } = fixture();
+    await coordinator.create({ objective: 'Keep my changes safe', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    for (let turn = 1; turn <= 2; turn++) {
+      coordinator.observeSessionEvent('session-1', { type: 'agent_start' } as never);
+      for (const stopReason of ['error', 'stop']) {
+        coordinator.observeSessionEvent('session-1', { type: 'message_end', message: { role: 'assistant', content: [], stopReason } } as never);
+      }
+      coordinator.observeSessionEvent('session-1', { type: 'agent_settled' } as never);
+      if (turn === 1) await vi.waitFor(() => expect(host.continueGoal).toHaveBeenCalledTimes(1));
+    }
+    await vi.waitFor(() => expect(coordinator.get('/project', 'session-1')?.blockedReason).toContain('two empty turns'));
+    expect(host.continueGoal).toHaveBeenCalledTimes(1);
+    await coordinator.dispose();
+  });
+
+  it('keeps progressing across a simulated 40 hours, including a delegated wait', async () => {
+    const { coordinator, host, runtime, progress } = fixture();
+    const start = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      await coordinator.create({ objective: 'Finish the whole feature', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+      for (let turn = 1; turn <= 8; turn++) {
+        clock.mockReturnValue(start + turn * 5 * 3_600_000);
+        runtime.activeWorkflows = turn === 3 ? 1 : 0;
+        if (!runtime.activeWorkflows) progress.capture.mockResolvedValue({ fingerprint: 'change-' + turn, changedFileCount: turn, paths: ['src/index.ts'], repository: true });
+        coordinator.observeSessionEvent('session-1', { type: 'agent_start' } as never);
+        coordinator.observeSessionEvent('session-1', { type: 'agent_settled' } as never);
+        if (runtime.activeWorkflows) {
+          await vi.waitFor(() => expect(coordinator.get('/project', 'session-1')?.executionState).toBe('running-children'));
+          expect(coordinator.get('/project', 'session-1')?.progress.noProgressTurnCount).toBe(0);
+          expect(host.continueGoal).toHaveBeenCalledTimes(turn - 1);
+          runtime.activeWorkflows = 0;
+          coordinator.syncChildren('session-1', []);
+        }
+        await vi.waitFor(() => expect(host.continueGoal).toHaveBeenCalledTimes(turn));
+      }
+      expect(coordinator.get('/project', 'session-1')).toMatchObject({
+        status: 'active', elapsedMs: 40 * 3_600_000, progress: { meaningfulTurnCount: 7, noProgressTurnCount: 0 },
+      });
+    } finally {
+      clock.mockRestore();
+      await coordinator.dispose();
+    }
   });
 
   it('enforces strict criterion evidence before invoking the independent verifier', async () => {

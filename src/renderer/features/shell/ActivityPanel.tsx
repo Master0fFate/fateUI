@@ -6,6 +6,8 @@ import {
   CircleAlert,
   Cpu,
   FileText,
+  Info,
+  Timer,
   ListChecks,
   Loader2,
   MessagesSquare,
@@ -17,7 +19,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import { useShallow } from 'zustand/react/shallow';
 import type { PermissionLevel } from '../../../shared/contracts/ipc';
@@ -34,12 +36,7 @@ import {
 
 const LEDGER_QUERY_LIMIT = 1000;
 
-/**
- * Mandatory honest scope copy, always rendered and fully readable: live rows are
- * session memory, ledger rows are local unsigned hashes, and neither covers
- * shell, formatters, external edits, diffs, or commits.
- */
-const DISCLOSURE = 'Live rows are session memory and are not durable. Ledger rows are local, unsigned direct-write hashes — shell, formatters, external edits, diffs, and commits are not covered.';
+const DISCLOSURE = 'Live events stay in memory. The local ledger holds unsigned hashes for direct file writes only. It excludes shell commands, formatters, external edits, diffs and commits.';
 
 /** Generic recovery copy; raw ledger errors are never surfaced (they may name local storage paths). */
 const RECOVERY = 'The direct-write ledger could not be read for this project.';
@@ -534,12 +531,10 @@ export function ActivityPanel() {
     return (
       <section className="activity-panel" aria-label="Activity">
         <ActivityHead live={0} ledger={0} ledgerAvailable={ledgerAvailable} />
-        <p className="activity-disclosure">{DISCLOSURE}</p>
         {status}
         <div className="inspector-empty activity-status" role="status">
           <ListChecks size={24} aria-hidden="true" />
           <strong>No activity yet</strong>
-          <p>Live events from this session and direct-write hash records for a trusted project appear here.</p>
         </div>
       </section>
     );
@@ -548,7 +543,6 @@ export function ActivityPanel() {
   return (
     <section className="activity-panel" aria-label="Activity">
       <ActivityHead live={liveCount} ledger={ledgerCount} ledgerAvailable={ledgerAvailable} onRefresh={ledgerAvailable ? ledger.refresh : undefined} />
-      <p className="activity-disclosure">{DISCLOSURE}</p>
       <FilterBar source={sourceFilter} writesOnly={writesOnly} onSource={setSourceFilter} onWrites={setWritesOnly} />
       {status}
       {rewindNotice ? (
@@ -594,17 +588,65 @@ function ActivityHead({ live, ledger, ledgerAvailable, onRefresh }: {
   ledgerAvailable: boolean;
   onRefresh?: (() => void) | undefined;
 }) {
+  const [showSources, setShowSources] = useState(false);
+  const scopeId = useId();
   return (
-    <div className="activity-head">
-      <strong>Activity</strong>
-      <span className="activity-counts" title="live = retained session events · ledger = direct-write hash records">
-        live {live} · ledger {ledgerAvailable ? ledger : '—'}
-      </span>
-      {onRefresh ? (
-        <button type="button" className="activity-refresh" onClick={onRefresh} aria-label="Refresh the direct-write ledger">
-          <RefreshCw size={11} aria-hidden="true" /> Refresh
-        </button>
-      ) : null}
-    </div>
+    <>
+      <div className="activity-head">
+        <strong>Activity</strong>
+        <SessionClock />
+        <div className="activity-actions">
+          <button type="button" className="activity-refresh" onClick={() => setShowSources((open) => !open)}
+            title="Activity sources" aria-label="Activity sources" aria-expanded={showSources} aria-controls={scopeId}>
+            <Info size={14} aria-hidden="true" />
+          </button>
+          {onRefresh ? (
+            <button type="button" className="activity-refresh" onClick={onRefresh} title="Refresh ledger" aria-label="Refresh the direct-write ledger">
+              <RefreshCw size={13} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      </div>
+      <div hidden={!showSources} className="activity-disclosure" id={scopeId}>
+        <span className="activity-counts">live {live} · ledger {ledgerAvailable ? ledger : '—'}</span>
+        <span>{DISCLOSURE}</span>
+      </div>
+    </>
+  );
+}
+
+function clockText(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  const hours = Math.floor(seconds / 3600);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${hours ? pad(hours) + ':' : ''}${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
+}
+
+/** Keep the one-second clock local. Never wake the activity list, IPC or disk. */
+function SessionClock() {
+  const timing = useRuntimeStore((state) => state.runtime.sessionTiming);
+  const { startedAt = null, elapsedMs = 0 } = timing ?? {};
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (startedAt === null) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const current = Date.now();
+      setNow(current);
+      timer = setTimeout(refresh, 1000 - (elapsedMs + Math.max(0, current - startedAt)) % 1000);
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', refresh); };
+  }, [startedAt, elapsedMs]);
+  if (!timing) return null;
+  const total = elapsedMs + (startedAt === null ? 0 : Math.max(0, now - startedAt));
+  return (
+    <time role="timer" aria-label="Active session time" dateTime={`PT${Math.floor(total / 1000)}S`}
+      title="Active session time" className="activity-clock" data-running={startedAt !== null || undefined}>
+      <Timer size={13} aria-hidden="true" />{clockText(total)}
+    </time>
   );
 }

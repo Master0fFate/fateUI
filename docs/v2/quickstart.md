@@ -24,7 +24,7 @@ Review project trust before Pi initializes. New ordinary trusted local sessions 
 
 Later ordinary `fate` launches forward to the running app. **File → New Window** opens a synced view. `--new-instance` requests a separate Chromium slot, but another live core owning the same canonical Fate data root prevents startup. Do not use it as a guaranteed independent shared-data runtime or bypass the lock. See [sessions and processes](../sessions-and-processes.md).
 
-New profiles default to `legacy-json`. Selecting `native-durable` does not convert existing data. See [storage and migration](current-status.md#storage-and-pi-durable).
+Fresh desktop profiles use `native-durable`. Existing profiles retain their storage. Selecting `native-durable` does not convert existing data. See [storage and migration](current-status.md#storage-and-pi-durable).
 
 ## Node companion prerequisites
 
@@ -81,6 +81,8 @@ fate-server auth-code --profile local-web --out-file "/private/access/browser-co
 Enter the one-use code in the login form before its five-minute expiry. Do not put it in a URL, command-line argument, screenshot or shared log. The code is exchanged in a POST body. The browser uses a scoped HttpOnly session cookie and an in-memory CSRF token; provider and owner secrets remain on the host.
 
 Choose a registered workspace. New clients start as observers. Use **Claim control** before sending a prompt. Another controller can change the shared selection. Check the host, workspace, session and permission before acting.
+
+In desktop chat, choose **Persistence** on the effort slider for an objective that can take multiple turns. Track active time in **Run → Activity**.
 
 In **Run → Agents / Tasks**, observers see the shared list. Controllers can add ordinary tasks or use the pencil to edit a task and **Save**. **Clear tasks** asks for confirmation. Manage criteria from **Run → Goal**. Starting a [goal](../goalmax.md) can launch automatic work and incur provider charges. Session permissions still govern what the agent can do.
 

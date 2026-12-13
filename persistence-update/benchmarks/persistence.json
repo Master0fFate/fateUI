@@ -1,0 +1,127 @@
+{
+  "method": "Linux /proc/self/io for one Vitest worker, three isolated profiles per build, SQLite FULL synchronization. 100 KiB brief plus 25 x 4 KiB evidence, then 120 commits per trial. Writes measured after initial save and before close. Times exclude reopen and initial seed.",
+  "baseline": "6d6153664f20e1422c50b2e703fa53201bc1eade",
+  "candidate": "First bounded Pi Durable goal deltas in 3.0.0-beta",
+  "units": {
+    "wchar": "process write bytes requested",
+    "writeBytes": "Linux bytes attributed to storage I/O",
+    "elapsedMs": "milliseconds"
+  },
+  "before": {
+    "trials": [
+      {
+        "trial": 0,
+        "turns": 120,
+        "wchar": 30746172,
+        "writeBytes": 31244288,
+        "elapsedMs": 1907,
+        "revisions": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 233217
+          }
+        ]
+      },
+      {
+        "trial": 1,
+        "turns": 120,
+        "wchar": 30743976,
+        "writeBytes": 31248384,
+        "elapsedMs": 1670,
+        "revisions": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 233217
+          }
+        ]
+      },
+      {
+        "trial": 2,
+        "turns": 120,
+        "wchar": 30743968,
+        "writeBytes": 31244288,
+        "elapsedMs": 1839,
+        "revisions": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 233217
+          }
+        ]
+      }
+    ],
+    "median": {
+      "wchar": 30743976,
+      "writeBytes": 31244288,
+      "elapsedMs": 1839
+    }
+  },
+  "after": {
+    "trials": [
+      {
+        "trial": 0,
+        "turns": 120,
+        "wchar": 2812208,
+        "writeBytes": 3289088,
+        "elapsedMs": 1812,
+        "revisions": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 228476
+          },
+          {
+            "kind": "delta",
+            "n": 24,
+            "bytes": 8567
+          }
+        ]
+      },
+      {
+        "trial": 1,
+        "turns": 120,
+        "wchar": 2811008,
+        "writeBytes": 3289088,
+        "elapsedMs": 1441,
+        "revisions": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 228476
+          },
+          {
+            "kind": "delta",
+            "n": 24,
+            "bytes": 8567
+          }
+        ]
+      },
+      {
+        "trial": 2,
+        "turns": 120,
+        "wchar": 2821952,
+        "writeBytes": 3289088,
+        "elapsedMs": 1502,
+        "revisions": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 228476
+          },
+          {
+            "kind": "delta",
+            "n": 24,
+            "bytes": 8567
+          }
+        ]
+      }
+    ],
+    "median": {
+      "wchar": 2812208,
+      "writeBytes": 3289088,
+      "elapsedMs": 1502
+    }
+  }
+}

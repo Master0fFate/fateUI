@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { captureWindow, test, type Home } from './homeFixture';
 
@@ -51,6 +51,16 @@ async function installReply(home: Home, responses = [reply]) {
     };
     return calls;
   }, responses);
+}
+
+async function holdReply(home: Home) {
+  const gate = await home.app.evaluateHandle(() => {
+    const fetch = globalThis.fetch;
+    const pending = Promise.withResolvers<void>();
+    globalThis.fetch = async (...args) => { await pending.promise; return fetch(...args); };
+    return pending;
+  });
+  return () => gate.evaluate((hold) => hold.resolve());
 }
 
 async function checkControlIcons({ page }: Home, labels: string[]) {
@@ -192,9 +202,13 @@ test('returning to a saved session restores the paused goal, its tasks, and the 
   await button(home, 'Run').click();
   await page.getByRole('tab', { name: 'Goal', exact: true }).click();
   await page.getByRole('textbox', { name: 'Goal objective' }).fill('Review shop hours');
+  const release = await holdReply(home);
   await button(home, 'Start goal').click();
-  const rail = page.getByRole('region', { name: 'Current GoalMax goal' });
+  const rail = page.getByRole('region', { name: 'Current goal' });
+  await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).streaming)).toBe(true);
   await rail.getByRole('button', { name: 'Pause goal' }).click();
+  await expect(rail).toContainText('Pausing');
+  await release();
   await expect(rail).toContainText('Paused');
   await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).activeSessionRunning)).toBe(false);
   const original = await page.evaluate(() => window.piDesktop.getGoalMax());
@@ -255,7 +269,7 @@ test('starting a bounded goal from Run preserves a separate draft and the chosen
   await expect(sessionEditor).toHaveValue('Another question');
   await page.screenshot({ path: info.outputPath('start-goal.png') });
   await start.click();
-  const rail = page.getByRole('region', { name: 'Current GoalMax goal' });
+  const rail = page.getByRole('region', { name: 'Current goal' });
   await expect(rail).toContainText('Review Friday hours');
   await rail.getByRole('button', { name: 'Pause goal' }).click();
   await expect(rail.getByRole('button', { name: 'Resume goal' })).toBeVisible();
@@ -649,6 +663,81 @@ test('preferences and palette respect the same available reasoning levels as the
   expect(await calls.jsonValue()).toEqual(['spring']);
 });
 
+test('Persistence starts from Home, stops stalled work and accepts a fresh max-effort brief in chat', async ({ home }, info) => {
+  const { page } = home;
+  expect((await stat(path.join(home.root, 'data', 'durable', 'v1', 'state.sqlite'))).size).toBeGreaterThan(0);
+  const extended = structuredClone(modelConfig);
+  Object.assign(extended.providers.orchard.models[0]!, { thinkingLevelMap: { off: null, xhigh: 'xhigh', max: 'max' } });
+  await writeFile(modelPath(home), JSON.stringify(extended));
+  await page.reload();
+  await expect(button(home, 'Model: Orchard Spring')).toBeEnabled({ timeout: 20_000 });
+  const calls = await installReply(home);
+  const slider = page.getByRole('slider', { name: 'Reasoning level' });
+  await button(home, 'Model: Orchard Spring').click();
+  await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
+  await slider.press('ArrowLeft');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Max');
+  await slider.press('ArrowLeft');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'X High');
+  await slider.press('End');
+  await page.getByRole('button', { name: /Orchard Small orchard/ }).click();
+  await expect(button(home, 'Model: Orchard Small')).toContainText('Persistence');
+  await button(home, 'Choose folder').click();
+  await editor(home).fill(initialRequest);
+  await button(home, 'Send message').click();
+  const rail = page.locator('.goalmax-rail');
+  await expect(rail).toContainText(initialRequest, { timeout: 20_000 });
+  await expect(rail).toContainText('Needs input', { timeout: 20_000 });
+  expect(await calls.jsonValue()).toEqual(['small', 'small', 'small', 'small']);
+  await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState())).toMatchObject({
+    activeSessionRunning: false, thinkingLevel: 'off', model: { id: 'small' },
+  });
+  const first = await page.evaluate(() => window.piDesktop.getGoalMax());
+  expect(first).toMatchObject({ persistence: true, objective: initialRequest, status: 'blocked', progress: { noProgressTurnCount: 4 } });
+  await expect(page.locator('.chat-message--user')).toHaveText([initialRequest]);
+  await page.evaluate(() => window.piDesktop.controlGoalMax({ action: 'cancel' }));
+  await expect(rail).toContainText('Cancelled');
+  // Pause prevents future continuations without interrupting an in-flight
+  // tool. Hold one provider response until the user has selected Pause.
+  const release = await holdReply(home);
+  await page.evaluate(() => window.piDesktop.setModel('orchard', 'spring'));
+  await button(home, 'Model and reasoning settings').click();
+  await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
+  await page.keyboard.press('Escape');
+  const composer = page.getByRole('textbox', { name: 'Message Pi', exact: true });
+  const task = 'Verify the posted hours again.';
+  await composer.fill(task);
+  await composer.press('Enter');
+  await expect(rail).toContainText(task);
+  await expect(page.locator('.chat-message--user')).toHaveText([initialRequest, task]);
+  await button(home, 'Run').click();
+  await page.getByRole('tab', { name: 'Activity', exact: true }).click();
+  const clock = page.getByRole('timer', { name: 'Active session time' });
+  await expect(clock).toHaveAttribute('data-running', 'true');
+  const elapsed = await clock.textContent();
+  await expect(clock).not.toHaveText(elapsed!);
+  await expect(page.getByText('Live events stay in memory.', { exact: false })).not.toBeVisible();
+  await captureWindow(home, info.outputPath('activity-running.png'));
+  await page.getByRole('button', { name: 'Activity sources' }).click();
+  await expect(page.getByText('Live events stay in memory.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Activity sources' }).click();
+  await rail.getByRole('button', { name: 'Pause goal' }).click();
+  await expect(rail).toContainText('Pausing');
+  await release();
+  await expect(rail).toContainText('Paused');
+  await expect(clock).not.toHaveAttribute('data-running', 'true');
+  await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState())).toMatchObject({
+    activeSessionRunning: false, thinkingLevel: 'max', model: { id: 'spring' },
+  });
+  const second = await page.evaluate(() => window.piDesktop.getGoalMax());
+  expect(second).toMatchObject({ persistence: true, objective: task, status: 'paused' });
+  expect(second?.id).not.toBe(first?.id);
+  expect(await calls.jsonValue()).toEqual(['small', 'small', 'small', 'small', 'spring']);
+  await expect(page.locator('.chat-message--user')).toHaveText([initialRequest, task]);
+});
+
 test('the reasoning slider supports consecutive keys and retains a choice across models without reasoning', async ({ home }) => {
   await configure(home);
   const { page } = home;
@@ -660,8 +749,8 @@ test('the reasoning slider supports consecutive keys and retains a choice across
   await editor(home).fill('Keep this draft');
   await spring.click();
   await slider.focus();
-  await expect.soft(slider).toHaveAttribute('aria-valuemax', '4', { timeout: 1000 });
-  // An OpenAI-compatible model with no extended-level map tops out at High.
+  await expect(slider).toHaveAttribute('aria-valuemax', '5');
+  // This fixture exposes High followed by the application-level Persistence mode.
   await page.keyboard.press('Home');
   await expect(slider).toBeFocused({ timeout: 1800 });
   await expect(slider).toHaveAttribute('aria-valuetext', 'Off');
@@ -675,7 +764,8 @@ test('the reasoning slider supports consecutive keys and retains a choice across
   await search.fill('small');
   await search.press('Enter');
   await small.click();
-  await expect(slider).toHaveCount(0);
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Off');
+  await expect(slider).toHaveAttribute('aria-valuemax', '1');
   await search.fill('spring');
   await search.press('Enter');
   await expect(spring).toContainText('Low');
@@ -686,8 +776,10 @@ test('the reasoning slider supports consecutive keys and retains a choice across
   await expect(page.locator('.chat-message--assistant')).toHaveText(reply, { timeout: 30_000 });
   expect((await page.evaluate(() => window.piDesktop.getRuntimeState())).thinkingLevel).toBe('low');
   await button(home, 'Model and reasoning settings').click();
-  await expect(slider).toHaveAttribute('aria-valuemax', '4');
+  await expect(slider).toHaveAttribute('aria-valuemax', '5');
   await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
+  await slider.press('ArrowLeft');
   await expect(slider).toHaveAttribute('aria-valuetext', 'High');
   await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).pendingThinkingLevel)).toBe('high');
 });

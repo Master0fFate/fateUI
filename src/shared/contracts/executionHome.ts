@@ -38,7 +38,9 @@ export const homeChatOptionsSchema = z.object({
   hasHiddenModels: z.boolean().optional(),
   defaultPermission: permissionLevelSchema, maximumPermission: permissionLevelSchema,
 }).strict();
-export const homeChatChoicesSchema = z.object({ model: homeModelSchema, level: permissionLevelSchema, thinkingLevel: thinkingLevelSchema }).strict();
+export const homeChatChoicesSchema = z.object({
+  model: homeModelSchema, level: permissionLevelSchema, thinkingLevel: thinkingLevelSchema, persistence: z.literal(true).optional(),
+}).strict();
 export type HomeChatOptions = z.infer<typeof homeChatOptionsSchema>;
 export type HomeChatChoices = z.infer<typeof homeChatChoicesSchema>;
 export const startHomeChatInputSchema = z.object({ generation, projectPath: folderPath, branch, selectionId: z.string().uuid(),

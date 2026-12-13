@@ -26,7 +26,7 @@ import { captureGoalUpdate, useGoalMaxStore } from '../../stores/goalMaxStore';
 import { useBrowserStore } from '../../stores/browserStore';
 import { GoalMaxRail } from '../goalmaxxing/GoalMaxRail';
 import { GoalMaxTaskStrip } from '../goalmaxxing/GoalMaxTaskStrip';
-import { parseGoalMaxCommand } from '../goalmaxxing/parseGoalMaxCommand';
+import { availableEfforts, type Effort } from '../../../shared/effort';
 import { BranchChip } from './BranchChip';
 import { useComputerUseSwitch } from '../computerUseSwitch';
 import { ContextWheel } from './ContextWheel';
@@ -61,6 +61,7 @@ interface Attachment {
 }
 
 interface SessionDraft {
+  persistence?: boolean;
   text: string;
   textRevision: number;
   unsentEdits?: QueuedMessage[];
@@ -813,6 +814,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const [permissionMenuOpen, setPermissionMenuOpen] = useState(false);
   const focusEditorAfterAttach = useRef(false);
   const [modelBusy, setModelBusy] = useState(false);
+  const [persistentDraft, setPersistentDraft] = useState(false);
   const [thinkingDraft, setThinkingDraft] = useState<typeof thinkingLevels[number] | null>(null);
   const [hyp3rc0d3Busy, setHyp3rc0d3Busy] = useState(false);
   const [permissionBusy, setPermissionBusy] = useState(false);
@@ -973,7 +975,9 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const permissionLabel = permissionLabels[permissionLevel];
   const PermissionIcon = permissionLevel === 'read-only' ? Shield : permissionLevel === 'full-access' ? Zap : ShieldCheck;
   const forkPoint = runtime.forkPoints?.at(-1);
-  const activeSessionRunning = runtime.activeSessionRunning ?? runtime.streaming;
+  // A run.started event can precede the next runtime snapshot. Keep Stop
+  // available during that interval, including immediately after a handoff.
+  const activeSessionRunning = runtime.streaming || runtime.activeSessionRunning === true;
   const childWorkActive = runtime.childWorkActive;
   const goalCancelable = Boolean(activeGoal && activeGoal.status !== 'completed' && activeGoal.status !== 'cancelled');
   const hasPendingPrompt = Boolean(draft.trim() || images.length > 0 || browserAnnotationIds.length > 0 || sessionReferences.length > 0);
@@ -996,7 +1000,13 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     ? runtime.pendingModel?.contextWindow
     : undefined;
   const nextModelName = nextModel?.name ?? 'No model';
-  const effortLabel = reasoningCapable ? thinkingLabel(nextThinkingLevel) : null;
+  const persistentRun = activeGoal?.persistence === true && activeGoal.sessionId === runtime.sessionId
+    && (activeGoal.status === 'active' || activeGoal.status === 'verifying');
+  const canStartPersistence = !goalCancelable && !activeSessionRunning && !childWorkActive && !liveAgentMessageTarget;
+  const efforts = availableEfforts(reasoningCapable, availableThinking)
+    .filter((level) => level !== 'persistence' || persistentRun || persistentDraft || canStartPersistence);
+  const effort: Effort = persistentRun || persistentDraft ? 'persistence' : reasoningCapable ? nextThinkingLevel : 'off';
+  const effortLabel = reasoningCapable || effort === 'persistence' ? thinkingLabel(effort) : null;
   const modelTooltip = `Current: ${currentModelName}\nNext: ${nextModelName}${effortLabel ? ` · ${effortLabel}` : ''}`;
   const modelOptions = useMemo(() => {
     return visibleModels(runtime.models, disabledModels).map((model) => ({ value: modelIdentity(model.provider, model.id), label: model.name, detail: model.provider }));
@@ -1236,6 +1246,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       sessionReferencesRef.current = next.sessionReferences ?? [];
       sessionReferencesRevision.current = next.sessionReferencesRevision ?? 0;
       setDraft(next.text);
+      setPersistentDraft(next.persistence === true);
       setUnsentEdits(next.unsentEdits);
       setImages(next.images);
       setBrowserAnnotationIds(next.browserAnnotationIds);
@@ -1293,6 +1304,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     selectionDirectionRef.current = next.selectionDirection ?? 'none';
     draftScrollTopRef.current = next.scrollTop;
     setDraft(next.text);
+    setPersistentDraft(next.persistence === true);
     setUnsentEdits(next.unsentEdits);
     setImages(next.images);
     setBrowserAnnotationIds(next.browserAnnotationIds);
@@ -1602,36 +1614,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     try {
       if (optimizingPromptRef.current) await flushPromptOptimizationForSend();
       if (voiceAttempt.current) return;
-      const goalCommand = parseGoalMaxCommand(text);
-      if (goalCommand) {
-        const setActiveGoal = captureGoalUpdate();
-        if (submittedImages.length > 0 || submittedBrowserAnnotationIds.length > 0 || submittedSessionReferences.length > 0) throw new Error('Remove image, browser annotation, and session attachments before using GoalMax commands.');
-        const currentGoal = useGoalMaxStore.getState().goal;
-        if (goalCommand.kind === 'view') {
-          if (!currentGoal) throw new Error('This session has no GoalMax objective. Start one with /goalmax <objective>.');
-          useUiStore.getState().openGoalMax();
-        } else if (goalCommand.kind === 'clear') {
-          if (!currentGoal) throw new Error('This session has no GoalMax objective to clear.');
-          if (typeof getFateApiOptional()?.clearGoalMax !== 'function') throw new Error('Restart Fate UI to clear persistent goals.');
-          await getFateApi().clearGoalMax();
-          setActiveGoal(null);
-        } else if (goalCommand.kind === 'pause' || goalCommand.kind === 'resume') {
-          if (!currentGoal) throw new Error(`This session has no GoalMax objective to ${goalCommand.kind}.`);
-          if (typeof getFateApiOptional()?.controlGoalMax !== 'function') throw new Error('Restart Fate UI to control persistent goals.');
-          setActiveGoal(await getFateApi().controlGoalMax({ action: goalCommand.kind }));
-        } else {
-          if (typeof getFateApiOptional()?.createGoalMax !== 'function') throw new Error('Restart Fate UI to create persistent goals.');
-          setActiveGoal(await getFateApi().createGoalMax({
-            objective: goalCommand.objective,
-            verificationLevel: 'normal',
-            agentStrategy: 'auto',
-            tokenLimit: null,
-            timeLimitMs: null,
-          }));
-        }
-        clearSubmittedDraft();
-        return;
-      }
+      if (/^\/goalmax(?:\s|$)/iu.test(text)) throw new Error('Choose Persistence on the reasoning slider.');
       const promptImages = submittedImages.map(({ name, mimeType, data }) => ({ name, mimeType, data }));
       const browserAnnotationRefs = submittedBrowserAnnotationIds.map((id) => ({ id }));
       const promptSessionReferences = submittedSessionReferences.map(({ id, title, projectPath }) => ({ id, title, projectPath }));
@@ -1643,9 +1626,12 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       if (messaging && (!messagingSource || !getDesktopApiOptional() || getDesktopConnectionState()?.kind === 'remote')) {
         throw new Error('Select the sender in the local desktop before changing messaging authorization.');
       }
+      const startPersistence = Boolean(originDraftKey && sessionDrafts.current.get(originDraftKey)?.persistence
+        && !goalCancelable && !messaging && !/^\/(?!skill:)/iu.test(text));
       const acceptance = await getFateApi().prompt({
         text,
         behavior,
+        ...(startPersistence ? { persistence: true } : {}),
         ...(messagingSource ? { messagingSource } : {}),
         ...(promptImages.length ? { images: promptImages } : {}),
         ...(browserAnnotationRefs.length ? { browserAnnotations: browserAnnotationRefs } : {}),
@@ -1653,6 +1639,10 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         ...(learning ? { learning } : {}),
       });
       if (!acceptance.accepted) return;
+      if (startPersistence && originDraftKey) {
+        const saved = sessionDrafts.current.get(originDraftKey);
+        if (saved?.persistence) cacheSessionDraft(originDraftKey, { ...saved, persistence: false });
+      }
       useLearningStore.getState().clearTurn(learningKey, learning);
       if (submittedBrowserAnnotationIds.length > 0 && typeof getDesktopApiOptional()?.dismissBrowserAnnotations === 'function') {
         try {
@@ -2551,7 +2541,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     if (!getFateApiOptional() || forkingRef.current) return;
     const origin = useRuntimeStore.getState().runtime;
     const point = origin.forkPoints?.at(-1);
-    const running = origin.activeSessionRunning ?? origin.streaming;
+    const running = origin.streaming || origin.activeSessionRunning === true;
     if (!point || !origin.sessionCapabilities?.fork || running || origin.sessionOperation) return;
     forkingRef.current = true;
     setForking(true);
@@ -2604,7 +2594,27 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     }
   };
 
-  const changeThinking = async (level: typeof thinkingLevels[number]) => {
+  const changeEffort = async (level: Effort) => {
+    const key = activeDraftKey.current;
+    if (!key || modelBusyRef.current || useRuntimeStore.getState().pendingSessionSwitch) return;
+    if (level === 'persistence' && !canStartPersistence) {
+      setComposerError(goalCancelable ? 'Resume or clear the current goal first.' : 'Wait for this turn to finish before starting Persistence.');
+      return;
+    }
+    if (persistentRun && level !== 'persistence') {
+      const setGoal = captureGoalUpdate();
+      try {
+        setGoal(await getFateApi().controlGoalMax({ action: 'pause', reason: 'Reasoning level changed.' }));
+      } catch (error) {
+        setComposerError(error instanceof Error ? error.message : 'Could not pause Persistence.');
+        return;
+      }
+      if (key !== activeDraftKey.current) return;
+    }
+    const current = sessionDrafts.current.get(key) ?? emptySessionDraft();
+    cacheSessionDraft(key, { ...current, persistence: level === 'persistence' });
+    setComposerError(null);
+    if (level === 'persistence') return;
     const api = getFateApiOptional();
     const { runtime: origin, sessionSwitchGeneration } = useRuntimeStore.getState();
     if (!api || modelBusyRef.current || useRuntimeStore.getState().pendingSessionSwitch) return;
@@ -3237,14 +3247,15 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                         {reasoningMenu ? (
                           <SelectControl
                             label="Reasoning level"
-                            disabled={!reasoningCapable || availableThinking.length < 2 || modelBusy}
-                            value={reasoningCapable ? nextThinkingLevel : 'off'}
-                            options={(reasoningCapable ? availableThinking : ['off'] as const).map((level) => ({ value: level, label: reasoningCapable ? thinkingLabel(level) : 'Not supported' }))}
+                            disabled={!connected || !nextModel || modelBusy}
+                            value={effort}
+                            options={efforts.map((level) => ({ value: level, label: thinkingLabel(level) }))}
                             contentClassName="context-picker model-select-content"
-                            onValueChange={(value) => void changeThinking(value as typeof thinkingLevels[number])}
+                            onValueChange={(value) => void changeEffort(value as Effort)}
                           />
                         ) : (
-                          <EffortSlider key={reasoningTarget} levels={reasoningCapable ? availableThinking : ['off']} value={reasoningCapable ? nextThinkingLevel : 'off'} label="Reasoning level" disabled={!reasoningCapable || modelBusy} format={(level) => reasoningCapable ? thinkingLabel(level) : 'Not supported'} onChange={(level) => void changeThinking(level)} />
+                          <EffortSlider key={reasoningTarget} levels={efforts} value={effort} label="Reasoning level"
+                            disabled={!connected || !nextModel || modelBusy} format={thinkingLabel} onChange={(level) => void changeEffort(level)} />
                         )}
                       </div>
                     </Popover.Content>

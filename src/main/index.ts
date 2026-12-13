@@ -482,6 +482,7 @@ app.whenReady().then(async () => {
   }
   coreStartup = createFateCore({
     paths: createDesktopFatePaths({ piAgentDir: getAgentDir() }),
+    durableOnFirstLaunch: true,
     ...(process.env.FATE_STATE_PERSISTENCE === undefined ? {} : { statePersistence: resolveStatePersistenceBackend(process.env.FATE_STATE_PERSISTENCE) }),
     instanceSlot: instanceProfile.slot,
     logs,

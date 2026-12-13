@@ -183,10 +183,10 @@ describe('GoalMax rail', () => {
     const controlGoalMax = vi.fn(async () => paused);
     Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlGoalMax } as unknown as PiDesktopApi });
     render(<GoalMaxRail />);
-    expect(screen.getByRole('region', { name: 'Current GoalMax goal' })).toHaveTextContent('Implement the durable goal control plane');
-    expect(screen.getByRole('button', { name: 'Open Goal Flight Deck' })).toHaveTextContent('Implement the durable goal control plane');
+    expect(screen.getByRole('region', { name: 'Current goal' })).toHaveTextContent('Implement the durable goal control plane');
+    expect(screen.getByRole('button', { name: 'Open goal details' })).toHaveTextContent('Implement the durable goal control plane');
     expect(screen.getAllByRole('button')).toHaveLength(4);
-    await user.click(screen.getByRole('button', { name: 'Open Goal Flight Deck' }));
+    await user.click(screen.getByRole('button', { name: 'Open goal details' }));
     expect(useUiStore.getState()).toMatchObject({ inspectorTab: 'goal', inspectorCollapsed: false });
     await user.click(screen.getByRole('button', { name: 'Pause goal' }));
     await waitFor(() => expect(controlGoalMax).toHaveBeenCalledWith({ action: 'pause' }));
@@ -204,7 +204,7 @@ describe('GoalMax rail', () => {
     } });
     const { container } = render(<GoalMaxRail />);
 
-    const rail = screen.getByRole('region', { name: 'Current GoalMax goal' });
+    const rail = screen.getByRole('region', { name: 'Current goal' });
     expect(rail).toHaveTextContent('Achieved');
     expect(rail).not.toHaveTextContent('handoff');
     expect(rail).not.toHaveTextContent('1/1');

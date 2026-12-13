@@ -10,7 +10,7 @@ This directory holds the focused guides referenced by the [project README](../RE
 - **Build a dense operate UI** — [Fate Compact](../design/COMPACT.md) (Settings density system; candidate for a full-app transition).
 - **Remember project and personal coding notes** — [Memory Learning](project-learning.md).
 - **Drive multi-agent work** — [Agent orchestration](agent-orchestration.md) (one executor for direct agents and dependency-based workflows).
-- **Manage longer objectives** — [GoalMax and durable work](goalmax.md).
+- **Manage longer objectives** — [Persistence and durable work](goalmax.md).
 - **Connect external tools** — [MCP in Fate UI](mcp.md).
 - **Automate the tool lifecycle** — [Hooks](hooks.md).
 - **Give the agent compiler feedback** — [Code Intelligence](code-intelligence.md).

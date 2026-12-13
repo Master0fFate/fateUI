@@ -226,7 +226,7 @@ function GoalMaxCriteriaStrip({ goal }: { goal: GoalView }) {
   const taskLabel = verificationPending ? statusFallback(goal) : currentCriterion ? currentCriterion.title : statusFallback(goal);
   const toggleLabel = expanded ? 'Collapse goal criteria' : 'Expand goal criteria';
   return (
-    <section ref={strip} className="goalmax-task-strip" data-status={goal.status} aria-label="GoalMax task strip">
+    <section ref={strip} className="goalmax-task-strip" data-status={goal.status} aria-label="Goal tasks">
       <button type="button" className="goalmax-task-strip-toggle" aria-expanded={expanded} aria-controls="goalmax-task-strip-criteria" aria-label={toggleLabel} onClick={() => setExpanded((value) => !value)}>
         <span className="goalmax-task-strip-mark" data-status={currentStatus}>{criterionStatusIcon(currentStatus)}</span>
         <span className="goalmax-task-strip-copy">
@@ -348,7 +348,7 @@ export function TaskControlsPanel({ restore = null, onSaved = () => undefined }:
         : <p>No tasks</p>}
     {controller && confirmClear !== null && list?.revision === confirmClear && <ConfirmDialog
       title={`Clear ${ordinary} ${ordinary === 1 ? 'task' : 'tasks'}?`}
-      message="This deletes ordinary tasks. GoalMax tasks stay in the list."
+      message="This deletes ordinary tasks. Goal tasks stay in the list."
       confirmLabel="Clear tasks" confirmDisabled={disabled} onConfirm={() => void clear()} onCancel={() => setConfirmClear(null)} />}
     {error && <p role="alert">{error}</p>}
   </section>;

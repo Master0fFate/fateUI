@@ -95,7 +95,7 @@ export function selectSessionView(state: RuntimeStore) {
     label: network ? state.selected?.label ?? null : state.runtime.project?.name ?? null,
     sessionId: network ? state.snapshot?.header.sessionId ?? null : state.runtime.sessionId,
     status: network ? controls?.status ?? null : state.runtime.status,
-    activeSessionRunning: network ? controls?.activeSessionRunning ?? null : state.runtime.activeSessionRunning ?? state.runtime.streaming,
+    activeSessionRunning: network ? controls?.activeSessionRunning ?? null : state.runtime.streaming || state.runtime.activeSessionRunning === true,
     permissionLevel: network ? controls?.permissionLevel ?? null : state.runtime.permissionLevel ?? null,
     thinkingLevel: network ? controls?.thinkingLevel ?? null : state.runtime.thinkingLevel,
     model: network ? controls?.model ?? null : state.runtime.model,

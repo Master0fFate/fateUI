@@ -32,7 +32,7 @@ import { goalMaxCapsule, goalMaxVerificationPrompt } from './GoalMaxPrompt';
 import { InMemoryGoalMaxRepository, type GoalMaxPersistence, type GoalMaxPublicationGuard } from './GoalMaxRepository';
 import { GoalMaxScheduler } from './GoalMaxScheduler';
 import type { TaskService } from '../tasks/TaskService';
-import { goalMaxResearchProgress, goalMaxScopeOverlap } from './GoalMaxStallDetector';
+import { continuationBlocker, goalMaxResearchProgress, goalMaxScopeOverlap, restartProgress } from './GoalMaxStallDetector';
 import {
   appendGoalMaxTimeline,
   createGoalMaxCriterion,
@@ -109,6 +109,7 @@ export interface GoalMaxVerificationResult {
 }
 
 export interface GoalMaxCoordinatorHost {
+  beforePersistentTurn?(): Promise<void>;
   allowsAutomaticContinuation?(sessionId: string): boolean;
   explicitIntentAdmitted?(sessionId: string): void;
   runtime(sessionId: string): GoalMaxRuntimeSnapshot | null;
@@ -124,7 +125,14 @@ export interface GoalMaxCoordinatorHost {
 type BufferedEvidence = { evidence: GoalMaxEvidence | null; observation: ToolObservation | null; before: WorkspaceSnapshot | undefined; after: WorkspaceSnapshot | undefined; concurrent: boolean | undefined; readback: ArtifactRead | undefined; unclassifiedWrite?: boolean };
 type ObservationBuffer = { items: BufferedEvidence[]; timer: ReturnType<typeof setTimeout> };
 type ToolStart = { name: string; input: string; before?: WorkspaceSnapshot; after?: WorkspaceSnapshot; concurrent?: boolean; readback?: ArtifactRead };
-type TurnMarker = { toolCount: number; meaningful: boolean; novelInvestigation: boolean; latestAssistantText: string };
+type TurnMarker = {
+  toolCount: number;
+  meaningful: boolean;
+  novelInvestigation: boolean;
+  latestAssistantText: string;
+  usedTool?: boolean;
+  interruption?: 'aborted' | 'provider' | 'usage' | undefined;
+};
 interface GoalMaxCommitGuard extends GoalMaxPublicationGuard {
   recover(previous: GoalMaxState, rejection: GoalMaxCompletionRejected, now: number): GoalMaxState;
 }
@@ -155,7 +163,7 @@ const MAX_TRACKED_TOOL_STARTS = 128;
 const WORKSPACE_TOOLS: ReadonlySet<string> = new Set(['write', 'edit', 'pdf_fill', 'pdf_create', 'bash', 'computer']);
 const ARTIFACT_READ_TOOLS = new Set(['read', 'pdf_read']);
 const ARTIFACT_EVIDENCE_PREFIX = 'artifact-readback:';
-const WORKSPACE_VERIFICATION_BLOCKER = 'GoalMax could not capture a reliable workspace snapshot. Restore access or reduce the workspace within the capture limits, then resume and rerun any required checks.';
+const WORKSPACE_VERIFICATION_BLOCKER = 'Persistence could not capture a reliable workspace snapshot. Restore access or reduce the workspace within the capture limits, then resume and rerun any required checks.';
 const UNBOUND_VERIFICATION = 'No reliable before/after workspace snapshot was available. ';
 const SHELL_VERIFICATION_BLOCKER = 'Changes need a current test, build, lint, or typecheck result, but Bash is unavailable at the selected permission. Verification did not run. Review the changes or resume with a user-authorized permission that can run the check.';
 
@@ -225,17 +233,22 @@ export class GoalMaxCoordinator {
     const interrupted = goal.executionState !== 'idle' || goal.continuation.pending || goal.status === 'verifying';
     if (interrupted && !isGoalMaxTerminal(goal.status)) {
       const expected = goal.revision;
+      // Reconstruct context, never replay a turn whose external effects may
+      // already have happened. An idle settled checkpoint can still continue.
+      const needsReview = goal.persistence && (goal.status === 'active' || goal.status === 'verifying');
+      const reason = needsReview ? 'The last turn was interrupted. Check its effects before resuming.' : 'Recovered after runtime rebind.';
       goal = {
         ...goal,
         revision: expected + 1,
-        status: goal.status === 'paused' || goal.status === 'blocked' ? goal.status : 'active',
+        status: needsReview ? 'blocked' : goal.status === 'verifying' ? 'active' : goal.status,
+        blockedReason: needsReview ? reason : goal.blockedReason,
         executionState: 'idle',
-        continuation: { ...goal.continuation, pending: false, reason: 'Recovered after runtime rebind.' },
+        continuation: { ...goal.continuation, pending: false, reason },
         permission: runtime ? permissionSnapshot(runtime, goal.permission, now) : goal.permission,
         elapsedMs: elapsed(goal, now),
         updatedAt: now,
       };
-      goal = appendGoalMaxTimeline(goal, 'goal.recovered', 'Recovered the unfinished goal with an idle continuation lease.', now);
+      goal = appendGoalMaxTimeline(goal, 'goal.recovered', reason, now);
       await this.repository.save(goalMaxStateSchema.parse(normalizeGoalReferences(goal)), expected);
       this.host.persistSessionEvent(sessionId, goal);
     } else if (restoredDiagnosticsChanged) {
@@ -250,13 +263,22 @@ export class GoalMaxCoordinator {
       const matchesBaseline = workspaceAvailable(workspace) && (workspace.fingerprint === goal.progress.baselineWorkspaceFingerprint
         || workspace.legacyFingerprint === goal.progress.baselineWorkspaceFingerprint);
       const restoredBaseline = matchesBaseline && !goal.progress.artifactBaseline ? workspaceArtifactBaseline(workspace) : undefined;
-      if (workspace.fingerprint !== goal.progress.latestWorkspaceFingerprint || restoredBaseline) {
+      const changed = workspace.fingerprint !== goal.progress.latestWorkspaceFingerprint;
+      const review = goal.persistence && goal.status === 'active' ? (
+        !runtime?.projectTrusted || !goal.permission.projectTrusted || runtime.permissionLevel !== goal.permission.permissionLevel
+          ? 'Project trust or permissions changed. Review access before resuming.'
+          : !workspaceAvailable(workspace) || changed ? 'The workspace changed or could not be verified. Review it before resuming.'
+            : goal.childAssignments.some((item) => item.status === 'pending' || item.status === 'running')
+              ? 'Delegated work was interrupted. Review the results before resuming.' : null
+      ) : null;
+      if (changed || restoredBaseline || review) {
         const expected = goal.revision;
         const timestamp = Date.now();
         const evidence = reconcileWorkspaceEvidence(goal, workspace, timestamp);
         goal = appendGoalMaxTimeline({
           ...goal,
           revision: expected + 1,
+          ...(review ? { status: 'blocked' as const, blockedReason: review, continuation: { ...goal.continuation, pending: false, reason: review } } : {}),
           evidence,
           progress: {
             ...goal.progress,
@@ -268,7 +290,7 @@ export class GoalMaxCoordinator {
           },
           elapsedMs: elapsed(goal, timestamp),
           updatedAt: timestamp,
-        }, 'goal.recovered', 'Workspace evidence reconciled after runtime rebind.', timestamp);
+        }, 'goal.recovered', review ?? 'Workspace evidence reconciled after runtime rebind.', timestamp);
         goal = goalMaxStateSchema.parse(normalizeGoalReferences(goal));
         await this.repository.save(goal, expected);
         this.host.persistSessionEvent(sessionId, goal);
@@ -308,12 +330,21 @@ export class GoalMaxCoordinator {
     return structuredClone(this.recoveryView(failClosed?.id === goal.id && failClosed.projectPath === goal.projectPath ? failClosed : goal));
   }
 
-  async create(inputValue: GoalMaxCreateInput, sessionId = ''): Promise<GoalMaxState> {
+  async create(inputValue: GoalMaxCreateInput, sessionId = '', launch?: {
+    assertCurrent(): void;
+    start(): Promise<boolean>;
+  }): Promise<GoalMaxState> {
     const input = goalMaxCreateInputSchema.parse(inputValue);
     const runtime = this.requireRuntime(sessionId);
     const key = goalKey(runtime.projectPath, runtime.sessionId);
     const existing = this.states.get(key) ?? await this.repository.load(runtime.projectPath, runtime.sessionId);
-    if (existing) throw new Error(isGoalMaxTerminal(existing.status) ? 'Clear the finished goal before starting a new one.' : 'This session already has an active goal.');
+    if (existing) {
+      if (!launch || !isGoalMaxTerminal(existing.status)) throw new Error(isGoalMaxTerminal(existing.status)
+        ? 'Clear the finished goal before starting a new one.' : 'This session already has an active goal.');
+      launch.assertCurrent();
+      await this.archive(existing);
+      await this.host.beforePersistentTurn?.();
+    }
     const normalized = normalizeGoalMaxBrief(input.objective);
     const workspace = await this.progressEngine.capture(runtime.projectPath);
     const baseline = workspaceArtifactBaseline(workspace);
@@ -329,6 +360,7 @@ export class GoalMaxCoordinator {
     const criteria = normalized.criteria.map((criterion) => createGoalMaxCriterion(criterion, now));
     let goal: GoalMaxState = {
       schemaVersion: 2,
+      ...(launch ? { persistence: true } : {}),
       id,
       sessionId: runtime.sessionId,
       projectPath: runtime.projectPath,
@@ -338,7 +370,8 @@ export class GoalMaxCoordinator {
       originalBriefHash,
       status: 'active',
       phase: 'intake',
-      executionState: 'idle',
+      // The first user turn owns the same exclusive lease as later turns.
+      executionState: launch ? 'running-root' : 'idle',
       verificationLevel: input.verificationLevel,
       agentStrategy: input.agentStrategy,
       criteria,
@@ -379,18 +412,34 @@ export class GoalMaxCoordinator {
     };
     goal = appendGoalMaxTimeline(goal, 'goal.created', 'Goal created and persisted before execution.', now);
     goal = goalMaxStateSchema.parse(goal);
+    launch?.assertCurrent();
     await this.repository.save(goal, null);
     this.states.set(key, goal);
     this.sessionKeys.set(runtime.sessionId, key);
     this.host.persistSessionEvent(runtime.sessionId, goal);
-    this.host.explicitIntentAdmitted?.(runtime.sessionId);
+    // Slider submissions use the regular prompt path. Its admission callback
+    // records fresh intent only after Pi accepts the user's message.
+    if (!launch) this.host.explicitIntentAdmitted?.(runtime.sessionId);
     this.emitGoalEvent(snapshotEvent(goal));
     // Bind the canonical task list to this goal's required criteria on creation.
-    this.taskService?.syncGoal(runtime.projectPath, runtime.sessionId, goal).catch(() => undefined);
+    // Let the goal and its derived tasks reach the lifecycle journal before
+    // Home revalidates the checkout and permission grant for the first turn.
+    await this.taskService?.syncGoal(runtime.projectPath, runtime.sessionId, goal).catch(() => undefined);
     try {
-      const accepted = await this.host.startGoal(runtime.sessionId, goal.objective, goalMaxCapsule(goal));
+      await this.host.beforePersistentTurn?.();
+      launch?.assertCurrent();
+      const current = this.stateForSession(runtime.sessionId);
+      if (current?.id !== goal.id || current.status !== 'active') throw new GoalMaxOperationSuperseded();
+      const accepted = launch ? await launch.start() : await this.host.startGoal(runtime.sessionId, goal.objective, goalMaxCapsule(goal));
       if (!accepted) throw new Error('Pi rejected the goal before starting.');
     } catch (error) {
+      const pending = this.stateForSession(runtime.sessionId);
+      if (pending?.id !== goal.id || pending.status !== 'active') throw error;
+      if (launch && pending.revision === 1) {
+        // No SDK turn began. A rejected draft stays editable, never runnable.
+        await this.archive(goal);
+        throw error;
+      }
       await this.mutate(runtime.sessionId, (current, timestamp) => appendGoalMaxTimeline({
         ...current,
         status: 'failed', executionState: 'idle', failure: { code: 'GOAL_START_FAILED', message: errorMessage(error), retryable: true },
@@ -459,6 +508,7 @@ export class GoalMaxCoordinator {
         const active = transitionGoalMax(current, 'active', now);
         return appendGoalMaxTimeline({
           ...active, revision: current.revision + 1, blockedReason: null, failure: null,
+          progress: restartProgress(current.progress),
           permission: live ? permissionSnapshot(live, current.permission, now) : current.permission,
           continuation: { ...current.continuation, pending: false, reason: 'Resumed by the user.' },
         }, 'goal.resumed', 'Goal resumed with current runtime policy.', now);
@@ -526,6 +576,7 @@ export class GoalMaxCoordinator {
         ] }),
         verificationLevel: input.verificationLevel ?? goal.verificationLevel,
         agentStrategy: input.agentStrategy ?? goal.agentStrategy,
+        progress: restartProgress(goal.progress),
         budget: { tokenLimit, timeLimitMs, source: tokenLimit !== null || timeLimitMs !== null ? 'user-explicit' as const : null },
         status,
         executionState: goal.status === 'verifying' || goal.executionState === 'waiting' ? 'idle' : goal.executionState,
@@ -556,6 +607,7 @@ export class GoalMaxCoordinator {
         ...active,
         revision: current.revision + 1,
         phase: current.phase === 'verification' ? 'implementation' : current.phase,
+        progress: restartProgress(current.progress),
         evidence: current.evidence.map((evidence) => evidence.kind === 'verification' ? { ...evidence, current: false } : evidence),
         blockedReason: resumes ? null : current.blockedReason,
         failure: resumes ? null : current.failure,
@@ -610,12 +662,13 @@ export class GoalMaxCoordinator {
         phase: current.phase === 'verification' ? 'implementation' : current.phase,
         executionState,
         steering: [...current.steering, steering].slice(-GOALMAX_MAX_STEERING),
+        progress: restartProgress(current.progress),
         evidence: current.evidence.map((evidence) => evidence.kind === 'verification' ? { ...evidence, current: false } : evidence),
         blockedReason: reactivated ? null : current.blockedReason,
         failure: reactivated ? null : current.failure,
         continuation: reactivated ? { ...current.continuation, pending: false, reason: 'User steering resumed the goal.' } : current.continuation,
         updatedAt: now,
-      }, 'steering.recorded', 'User update accepted into the active GoalMax objective.', now);
+      }, 'steering.recorded', 'User update accepted into the active Persistence objective.', now);
     });
     this.clearFailClosedState(sessionId);
     const updated = this.requireState(sessionId);
@@ -685,6 +738,10 @@ export class GoalMaxCoordinator {
       // failed. Retrying clear must retry the idempotent runtime abort.
       await this.host.abortGoal(runtime.sessionId);
     }
+    return this.archive(goal);
+  }
+
+  private async archive(goal: GoalMaxState): Promise<GoalMaxClearResult> {
     this.scheduler.cancel(goal.id);
     await this.repository.archiveAndClear(goal);
     this.discardTransientState(goal);
@@ -713,11 +770,24 @@ export class GoalMaxCoordinator {
     return Boolean(goal && !this.executionInhibited(sessionId) && activeGoalStatuses.has(goal.status));
   }
 
-  async statusForModel(sessionId: string): Promise<{ text: string; details: GoalMaxState }> {
+  async statusForModel(sessionId: string, briefOffset?: number): Promise<{ text: string; details: GoalMaxState }> {
     await this.flushObservations(sessionId);
     const stored = this.requireState(sessionId);
     const failClosed = this.failClosedStates.get(sessionId);
     const goal = this.recoveryView(failClosed?.id === stored.id ? failClosed : stored);
+    if (briefOffset !== undefined) {
+      const brief = goal.originalBriefRef ? await this.repository.readBrief(goal) : goal.objective;
+      const live = this.requireState(sessionId);
+      if (live.id !== goal.id || live.originalBriefHash !== goal.originalBriefHash || live.objective !== goal.objective) {
+        throw new GoalMaxOperationSuperseded();
+      }
+      if (!Number.isSafeInteger(briefOffset) || briefOffset < 0 || briefOffset >= brief.length
+        || /[\udc00-\udfff]/u.test(brief.charAt(briefOffset))) throw new Error('Use zero or the next briefOffset from the last page.');
+      let end = Math.min(brief.length, briefOffset + 8_192);
+      if (end < brief.length && /[\udc00-\udfff]/u.test(brief.charAt(end))) end--;
+      const next = end === brief.length ? 'End of brief' : 'Next briefOffset ' + end;
+      return { text: `Saved user request · ${next}\n${brief.slice(briefOffset, end)}`, details: structuredClone(goal) };
+    }
     return { text: goalMaxCapsule(goal), details: structuredClone(goal) };
   }
 
@@ -726,10 +796,10 @@ export class GoalMaxCoordinator {
     let current = this.requireState(sessionId);
     if (this.executionInhibited(sessionId)) {
       const visible = this.get(current.projectPath, sessionId) ?? structuredClone(current);
-      return { text: 'Completion was not accepted because GoalMax execution is inhibited after a failed Stop persistence write. Explicitly resume the goal after storage recovers.', details: visible };
+      return { text: 'Completion was not accepted because Persistence execution is inhibited after a failed Stop persistence write. Explicitly resume the goal after storage recovers.', details: visible };
     }
     if (current.status === 'completed') {
-      return { text: 'GoalMax is already completed. End the current turn without calling more tools.', details: structuredClone(current) };
+      return { text: 'Persistence is already completed. End the current turn without calling more tools.', details: structuredClone(current) };
     }
     if (current.status === 'cancelled') {
       return { text: 'Completion was not accepted because this goal was cancelled. Clear it before starting another goal.', details: structuredClone(current) };
@@ -737,7 +807,7 @@ export class GoalMaxCoordinator {
     const summary = input.summary.trim();
     if (!summary) throw new Error('A completion summary is required.');
     if (current.status !== 'active' && current.status !== 'verifying') {
-      return { text: `Completion was not accepted while GoalMax is ${current.status}. Resume the goal first.`, details: structuredClone(current) };
+      return { text: `Completion was not accepted while Persistence is ${current.status}. Resume the goal first.`, details: structuredClone(current) };
     }
     let completionRejections: GoalMaxUpdateRejection[] = [];
     try {
@@ -762,7 +832,7 @@ export class GoalMaxCoordinator {
     }
     if (this.executionInhibited(sessionId)) {
       const visible = this.get(current.projectPath, sessionId) ?? structuredClone(current);
-      return { text: 'Completion was not accepted because GoalMax execution is inhibited after a failed Stop persistence write. Explicitly resume the goal after storage recovers.', details: visible };
+      return { text: 'Completion was not accepted because Persistence execution is inhibited after a failed Stop persistence write. Explicitly resume the goal after storage recovers.', details: visible };
     }
     const preflight = this.deterministicVerification(current);
     const runtime = this.host.runtime(sessionId);
@@ -792,7 +862,7 @@ export class GoalMaxCoordinator {
     this.completionFenceConflicts.delete(sessionId);
     const guard = this.completionGuard(current);
     try { await this.mutate(sessionId, (goal, now) => {
-      if (this.executionInhibited(sessionId)) throw new GoalMaxCompletionRejected('GoalMax execution remains inhibited until an explicit resume succeeds.');
+      if (this.executionInhibited(sessionId)) throw new GoalMaxCompletionRejected('Persistence execution remains inhibited until an explicit resume succeeds.');
       if (goal.status !== 'active' && goal.status !== 'verifying') throw new GoalMaxOperationSuperseded();
       if (goal.revision !== completionRevision) throw new Error('The goal changed during the completion gate. Inspect the latest steering and task state, then retry completion.');
       const latestPreflight = this.deterministicVerification(goal);
@@ -806,7 +876,7 @@ export class GoalMaxCoordinator {
       const completionEvidence: GoalMaxEvidence = {
         id: `evidence-${randomUUID()}`,
         kind: 'verification',
-        title: 'GoalMax completion evidence accepted',
+        title: 'Persistence completion evidence accepted',
         summary: summary.slice(0, 8_000),
         // This marks each required task as completion-gate verified. It is not
         // added to user-work criterion evidenceIds, so it cannot manufacture
@@ -843,11 +913,11 @@ export class GoalMaxCoordinator {
         failure: null,
         continuation: { ...goal.continuation, pending: false, reason: null },
       }, 'verification.passed', 'Current evidence satisfied the atomic completion gate.', now);
-      return appendGoalMaxTimeline(verified, 'goal.completed', 'GoalMax achieved its persisted objective.', now);
+      return appendGoalMaxTimeline(verified, 'goal.completed', 'Persistence achieved its persisted objective.', now);
     }, true, [], guard); } catch (error) {
       const storedLatest = this.requireState(sessionId);
       const latest = this.get(storedLatest.projectPath, sessionId) ?? structuredClone(storedLatest);
-      if (latest.status === 'completed') return { text: 'GoalMax is already completed. End the current turn without calling more tools.', details: structuredClone(latest) };
+      if (latest.status === 'completed') return { text: 'Persistence is already completed. End the current turn without calling more tools.', details: structuredClone(latest) };
       const isRejection = error instanceof GoalMaxCompletionRejected;
       const reason = isRejection
         ? (error.message || 'A new child or steering change arrived during the completion gate.')
@@ -875,7 +945,7 @@ export class GoalMaxCoordinator {
       }, 'goal.updated', 'Completion was accepted but the task projection needs a rebind to repair.', now)).catch(() => undefined);
     }
     return {
-      text: 'GoalMax completed. The persisted objective is achieved. Stop using tools and end the current turn.',
+      text: 'Persistence completed. The persisted objective is achieved. Stop using tools and end the current turn.',
       details: structuredClone(this.requireState(sessionId)),
     };
   }
@@ -1152,6 +1222,7 @@ export class GoalMaxCoordinator {
       while (map.size > MAX_TRACKED_TOOL_STARTS) map.delete(map.keys().next().value!);
       this.toolStarts.set(sessionId, map);
       const marker = this.turnMarkers.get(sessionId);
+      if (marker) marker.usedTool = true;
       if (marker && !event.toolName.startsWith('goalmax_')) marker.toolCount += 1;
       return;
     }
@@ -1164,24 +1235,34 @@ export class GoalMaxCoordinator {
       if (!observation && !start?.after && !unclassifiedWrite) return;
       const evidence = observation ? evidenceFromObservation(goal, observation) : null;
       const buffered = this.observationBuffers.get(goal.id)?.items ?? [];
-      const novelInvestigation = observation?.investigation && evidence
-        && !goal.evidence.some((item) => item.current && item.fingerprint === evidence.fingerprint)
-        && !buffered.some((item) => item.evidence?.fingerprint === evidence.fingerprint);
+      // Re-running the same passing test on an unchanged workspace is not
+      // progress, even when its output includes a different wall clock time.
+      const repeats = (item: GoalMaxEvidence) => item.current && (item.fingerprint === evidence?.fingerprint
+        || (observation?.verification && item.command === evidence?.command && item.kind === evidence?.kind && item.exitCode === 0));
+      const novel = evidence && !goal.evidence.some(repeats) && !buffered.some((item) => item.evidence && repeats(item.evidence));
       const readback = observation?.exitCode === 0 ? start?.readback : undefined;
       const item = { evidence, observation, before: start?.before, after: start?.after, concurrent: start?.concurrent, readback, unclassifiedWrite };
       this.bufferObservation(goal, item);
       const marker = this.turnMarkers.get(sessionId);
       if (marker) {
-        if ((observation?.meaningful && (!observation.verification || !verificationCaptureIssue(item)))
+        if ((novel && observation?.meaningful && (!observation.verification || !verificationCaptureIssue(item)))
           || (workspaceAvailable(item.after) && item.after.fingerprint !== goal.progress.latestWorkspaceFingerprint)) marker.meaningful = true;
-        if (novelInvestigation) marker.novelInvestigation = true;
+        if (novel && observation?.investigation) marker.novelInvestigation = true;
       }
       if (item.after || observation?.kind === 'file' || observation?.verification || item.unclassifiedWrite) void this.flushObservations(sessionId).catch(() => undefined);
       return;
     }
     if (event.type === 'message_end' && event.message.role === 'assistant') {
       const marker = this.turnMarkers.get(sessionId);
-      if (marker) marker.latestAssistantText = resultText(event.message).slice(0, 8_000);
+      if (marker) {
+        marker.latestAssistantText = resultText(event.message).slice(0, 8_000);
+        // Pi may retry inside a turn. Only its final outcome matters, and
+        // provider error bodies must never be copied into durable state.
+        const { stopReason, errorMessage } = event.message;
+        marker.interruption = stopReason === 'aborted' ? 'aborted'
+          : stopReason !== 'error' ? undefined
+          : /quota|rate.?limit|credits?|usage.?limit|\b429\b/iu.test(errorMessage ?? '') ? 'usage' : 'provider';
+      }
       return;
     }
     if (event.type === 'agent_settled') {
@@ -1352,7 +1433,7 @@ export class GoalMaxCoordinator {
       return;
     }
     await this.flushObservations(sessionId);
-    const marker = this.turnMarkers.get(sessionId) ?? { toolCount: 0, meaningful: false, novelInvestigation: false, latestAssistantText: '' };
+    const marker: TurnMarker = this.turnMarkers.get(sessionId) ?? { toolCount: 0, meaningful: false, novelInvestigation: false, latestAssistantText: '' };
     this.turnMarkers.delete(sessionId);
     await this.serialize(sessionId, async () => {
       const goal = this.requireState(sessionId);
@@ -1367,6 +1448,8 @@ export class GoalMaxCoordinator {
       const overlap = marker.latestAssistantText ? goalMaxScopeOverlap(goal.objective, marker.latestAssistantText) : 1;
       if (marker.latestAssistantText && overlap < 0.04 && marker.toolCount === 0) meaningful = false;
       const planningOnly = marker.toolCount === 0 && !workspaceChanged;
+      const waiting = runtimeHasDelegatedWork(runtime) || !!runtime?.queuedUserMessages;
+      const stalled = !waiting && !meaningful && (goal.status === 'active' || goal.status === 'verifying');
       let next: GoalMaxState = {
         ...goal,
         revision: goal.revision + 1,
@@ -1378,7 +1461,9 @@ export class GoalMaxCoordinator {
         progress: {
           ...goal.progress,
           meaningfulTurnCount: goal.progress.meaningfulTurnCount + (meaningful ? 1 : 0),
-          noProgressTurnCount: meaningful ? 0 : goal.progress.noProgressTurnCount + 1,
+          noProgressTurnCount: stalled ? goal.progress.noProgressTurnCount + 1 : 0,
+          emptyTurnCount: stalled && goal.status === 'active' && !marker.usedTool && !marker.latestAssistantText.trim()
+            ? (goal.progress.emptyTurnCount ?? 0) + 1 : 0,
           planningOnlyTurnCount: planningOnly ? goal.progress.planningOnlyTurnCount + 1 : 0,
           changedFileCount: workspace.changedFileCount,
           latestWorkspaceFingerprint: workspace.fingerprint,
@@ -1388,6 +1473,13 @@ export class GoalMaxCoordinator {
         updatedAt: now,
       };
       next = appendGoalMaxTimeline(next, 'continuation.settled', meaningful ? 'Root turn settled with observable progress.' : 'Root turn settled without observable progress.', now);
+      if (marker.interruption && (next.status === 'active' || next.status === 'verifying')) {
+        const reason = marker.interruption === 'aborted' ? 'Turn interrupted. Review the last action before resuming.'
+          : marker.interruption === 'usage' ? 'Provider usage limit reached. Resume when capacity is available.'
+          : 'Provider request failed. Check the connection or switch models before resuming.';
+        const status = marker.interruption === 'usage' && next.status === 'active' ? 'usage-limited' : 'blocked';
+        next = appendGoalMaxTimeline({ ...transitionGoalMax(next, status, now), blockedReason: reason }, 'goal.blocked', reason, now);
+      }
       await this.commit(next, goal.revision);
     });
     const current = this.stateForSession(sessionId);
@@ -1445,7 +1537,7 @@ export class GoalMaxCoordinator {
     if (!latest || (latest.status !== 'active' && latest.status !== 'verifying')) return;
     this.scheduler.cancel(latest.id);
     const diagnostic = redactGoalMaxDiagnostic(errorMessage(error)).trim() || 'Unknown persistence failure.';
-    const reason = `GoalMax ${action} could not be persisted: ${diagnostic} Automatic execution is inhibited until an explicit resume succeeds.`.slice(0, 4_000);
+    const reason = `Persistence ${action} could not be persisted: ${diagnostic} Automatic execution is inhibited until an explicit resume succeeds.`.slice(0, 4_000);
     const now = Date.now();
     const blocked = transitionGoalMax({ ...latest, blockedReason: reason }, 'blocked', now);
     const failClosed = goalMaxStateSchema.parse(normalizeGoalReferences(appendGoalMaxTimeline({
@@ -1464,7 +1556,7 @@ export class GoalMaxCoordinator {
     const current = this.stateForSession(sessionId);
     if (!current || (current.status !== 'active' && current.status !== 'verifying')) return;
     const diagnostic = redactGoalMaxDiagnostic(errorMessage(error)).trim() || 'Unknown settlement failure.';
-    const reason = `GoalMax stopped safely because the root turn could not be settled: ${diagnostic}`.slice(0, 4_000);
+    const reason = `Persistence stopped safely because the root turn could not be settled: ${diagnostic}`.slice(0, 4_000);
     this.scheduler.cancel(current.id);
     try {
       await this.mutate(sessionId, (goal, now) => {
@@ -1683,7 +1775,7 @@ export class GoalMaxCoordinator {
           : criterion);
         const completed = transitionGoalMax({ ...current, status: 'verifying', ...accounting, evidence, criteria }, 'completed', now);
         const verified = appendGoalMaxTimeline({ ...completed, revision: current.revision + 1, phase: 'handoff', executionState: 'idle' }, 'verification.passed', 'All required criteria passed the completion gate.', now);
-        return appendGoalMaxTimeline(verified, 'goal.completed', 'GoalMax completed after independent verification.', now);
+        return appendGoalMaxTimeline(verified, 'goal.completed', 'Persistence completed after independent verification.', now);
       }
       if (pausedGoalId) {
         const reason = verifierFailure ?? (report.trim() || 'The checks did not pass.');
@@ -1701,7 +1793,7 @@ export class GoalMaxCoordinator {
           blockedReason: null,
           failure: null,
           continuation: { ...current.continuation, pending: false, reason: verifierFailure },
-        }, 'verification.failed', `${verifierFailure} GoalMax remains active and will retry without showing a work blocker.`, now);
+        }, 'verification.failed', `${verifierFailure} Persistence remains active and will retry without showing a work blocker.`, now);
       }
       const findings = [...deterministic.findings, ...parseVerificationFindings(report)].filter(Boolean).slice(0, 8);
       // BUG 1 (recursion base case): findings must NEVER become new required
@@ -1786,6 +1878,12 @@ export class GoalMaxCoordinator {
       const admission = this.host.runtime(sessionId);
       if (this.executionInhibited(sessionId) || goal.id !== current.id || goal.revision !== current.revision || goal.status !== 'active' || goal.executionState !== 'idle'
         || !admission?.idle || admission.streaming || admission.queuedUserMessages > 0 || runtimeHasDelegatedWork(admission)) throw new GoalMaxOperationSuperseded();
+      const blocker = continuationBlocker(goal.progress);
+      if (blocker) return appendGoalMaxTimeline({
+        ...transitionGoalMax({ ...goal, blockedReason: blocker }, 'blocked', timestamp),
+        revision: goal.revision + 1,
+        continuation: { ...goal.continuation, pending: false, reason: blocker },
+      }, 'goal.blocked', blocker, timestamp);
       const next: GoalMaxState = {
         ...goal,
         revision: goal.revision + 1,
@@ -1809,7 +1907,9 @@ export class GoalMaxCoordinator {
       return;
     }
     const goal = dispatched ?? this.requireState(sessionId);
+    if (goal.status !== 'active') return;
     try {
+      await this.host.beforePersistentTurn?.();
       await this.host.continueGoal(sessionId, goalMaxCapsule(goal), goal.id, goal.revision);
     } catch (error) {
       const failure = classifyContinuationFailure(error);
@@ -1949,7 +2049,7 @@ export class GoalMaxCoordinator {
     // UI control calls always target the currently selected runtime. Iterating bound
     // background sessions here can mutate the wrong session after a tab switch.
     const selected = this.host.runtime(sessionId);
-    if (!selected) throw new Error('Open and trust a project before using GoalMax.');
+    if (!selected) throw new Error('Open and trust a project before using Persistence.');
     return selected;
   }
 
@@ -1994,7 +2094,7 @@ export class GoalMaxCoordinator {
 
   private requireState(sessionId: string): GoalMaxState {
     const goal = this.stateForSession(sessionId);
-    if (!goal) throw new Error('This session has no GoalMax objective.');
+    if (!goal) throw new Error('This session has no Persistence objective.');
     return goal;
   }
 
@@ -2012,7 +2112,7 @@ export class GoalMaxCoordinator {
       const change = operation(structuredClone(source), now);
       const next = goalMaxStateSchema.parse(normalizeGoalReferences({ ...change, elapsedMs: Math.max(change.elapsedMs, elapsed(source, now)) }));
       if (next.id !== current.id || next.sessionId !== current.sessionId || next.projectPath !== current.projectPath || next.revision !== current.revision + 1) {
-        throw new Error('GoalMax mutations must preserve identity and increment one revision.');
+        throw new Error('Persistence mutations must preserve identity and increment one revision.');
       }
       await this.commit(next, current.revision, emitSnapshot, additionalEvents, guard);
     });
@@ -2029,7 +2129,7 @@ export class GoalMaxCoordinator {
       validate: () => {
         const runtime = this.host.runtime(sessionId);
         const reason = this.completionFenceConflicts.get(sessionId)
-          ?? (this.executionInhibited(sessionId) ? 'GoalMax execution remains inhibited until an explicit resume succeeds.' : null)
+          ?? (this.executionInhibited(sessionId) ? 'Persistence execution remains inhibited until an explicit resume succeeds.' : null)
           ?? ((runtime?.queuedUserMessages ?? 0) > 0 ? 'User messages are waiting for delivery.' : null)
           ?? (activeWorkflowCount(runtime) > 0 ? 'An agent workflow still owns executable work.' : null)
           ?? ((runtime?.activeChildren ?? 0) > 0 ? 'A child task still owns executable work.' : null)
@@ -2068,7 +2168,7 @@ export class GoalMaxCoordinator {
     const storedPrevious = this.states.get(goalKey(committed.projectPath, committed.sessionId));
     let failClosed = this.failClosedStates.get(committed.sessionId);
     const previous = failClosed?.id === storedPrevious?.id ? failClosed : storedPrevious;
-    if (!storedPrevious) throw new Error('GoalMax cannot commit without a bound previous state.');
+    if (!storedPrevious) throw new Error('Persistence cannot commit without a bound previous state.');
     let guardFailure: GoalMaxCompletionRejected | null = null;
     const key = goalKey(committed.projectPath, committed.sessionId);
     const publish = () => {
@@ -2302,7 +2402,7 @@ function normalizeReportedTaskItems(
       throw new Error(`The planned task "${title}" contains placeholder text. Use a specific action and completion condition.`);
     }
     if (isReservedFinalVerification(title, detail)) {
-      throw new Error('Do not add a final verification task. GoalMax appends and owns that criterion.');
+      throw new Error('Do not add a final verification task. Persistence appends and owns that criterion.');
     }
     if (seenTitles.has(titleKey) || seenDetails.has(detailKey)) throw new Error(`The planned task "${title}" duplicates another task.`);
     seenTitles.add(titleKey);
@@ -2534,7 +2634,7 @@ function deterministicVerification(goal: GoalMaxState, changes: ReturnType<typeo
   };
   const visualPdfs = [...pdfPaths].filter((file) => readbackFor(file)?.pdfAudit === 'render-required');
   const pdfBlocker = visualPdfs.length
-    ? `GoalMax cannot verify the appearance of these PDFs without page-render inspection, which pdf_read does not provide: ${visualPdfs.slice(0, 8).join(', ')}`.slice(0, 4_000)
+    ? `Persistence cannot verify the appearance of these PDFs without page-render inspection, which pdf_read does not provide: ${visualPdfs.slice(0, 8).join(', ')}`.slice(0, 4_000)
     : null;
   if (pdfBlocker) findings.push(pdfBlocker);
   else {
@@ -2598,6 +2698,7 @@ function resultText(value: unknown): string {
   if (value && typeof value === 'object') {
     const candidate = value as { content?: unknown; text?: unknown };
     if (typeof candidate.text === 'string') return candidate.text;
+    if (typeof candidate.content === 'string') return candidate.content;
     if (Array.isArray(candidate.content)) return candidate.content.flatMap((part) => part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string' ? [(part as { text: string }).text] : []).join('\n');
   }
   return safeSerialized(value);

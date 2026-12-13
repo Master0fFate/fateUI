@@ -292,7 +292,7 @@ export class CoreIpcAdapter {
       const captured = await this.capture(senderGuard);
       const watchIntent = localDesktop && localChatWatch ? () => captured.live() && localChatWatch() : undefined;
       if (!piSessionIdSchema.safeParse(captured.command.expectedSessionId).success || parsed.behavior !== 'prompt'
-        || parsed.images || parsed.browserAnnotations || parsed.sessionReferences || parsed.learning) {
+        || parsed.persistence || parsed.images || parsed.browserAnnotations || parsed.sessionReferences || parsed.learning) {
         // The portable catalog intentionally does not accept rich desktop prompt fields or a null session.
         return createScopedRuntimeHandlers(captured.handle, captured.authorize, this.resolveReferencePath, false, watchIntent).prompt(captured.command, parsed);
       }

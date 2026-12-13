@@ -1174,8 +1174,8 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await composerInput.fill('/');
     const slashPicker = page.getByRole('listbox', { name: 'Skills and commands' });
     await expect(slashPicker).toBeVisible();
-    await expect(slashPicker.getByRole('option')).toHaveCount(4);
-    await expect(slashPicker.getByRole('option', { name: /^goalmax\b/i })).toBeVisible();
+    await expect(slashPicker.getByRole('option')).toHaveCount(3);
+    await expect(slashPicker.getByRole('option', { name: /^goalmax\b/i })).toHaveCount(0);
     await expect(slashPicker.getByRole('option', { name: /^parallax\b/i })).toBeVisible();
     await expect(slashPicker.getByRole('option', { name: /^review\b/i })).toBeVisible();
     await expect(slashPicker.getByRole('option', { name: /^vibesecurity\b/i })).toBeVisible();
@@ -1199,7 +1199,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await page.evaluate(() => window.piDesktop.createTask({ title: 'Review the ordinary session task list', detail: 'This task exists without GoalMax and should not consume three lines above the composer.' }));
     const ordinaryTasks = page.getByRole('region', { name: 'Task list strip' });
     await expect(ordinaryTasks).toContainText('0/1 tasks');
-    await expect(page.getByRole('region', { name: 'Current GoalMax goal' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Current goal' })).toHaveCount(0);
     const normalTaskHeight = (await ordinaryTasks.boundingBox())!.height;
     expect(normalTaskHeight).toBeLessThanOrEqual(34);
     await page.evaluate(() => { document.documentElement.dataset.compactMode = 'true'; });
@@ -1216,12 +1216,19 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await expect(ordinaryTasks).toHaveCount(0);
     await page.evaluate(() => { document.documentElement.dataset.compactMode = 'false'; });
 
-    await composerInput.fill('/goalmax Build and verify the persistent goal flow');
+    await page.getByRole('button', { name: 'Model and reasoning settings' }).click();
+    const effort = page.getByRole('slider', { name: 'Reasoning level' });
+    await effort.press('End');
+    await expect(effort).toHaveAttribute('aria-valuetext', 'Persistence');
+    await page.keyboard.press('Escape');
+    await composerInput.fill('Build and verify the persistent goal flow');
+    await expect(page.getByRole('button', { name: 'Model and reasoning settings' })).toContainText('Persistence');
     await composerInput.press('Enter');
-    const goalRail = page.getByRole('region', { name: 'Current GoalMax goal' });
+    await expect.poll(() => page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject({ persistence: true });
+    const goalRail = page.getByRole('region', { name: 'Current goal' });
     await expect(goalRail).toContainText('Build and verify the persistent goal flow');
     await openInspectorView(page, 'Run', /^Subagent sessions/u);
-    await expect(page.getByLabel('Main agent linked to GoalMax')).toBeVisible();
+    await expect(page.getByLabel('Main agent linked to goal')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Create Agent Team' })).toHaveCount(0);
     for (const compact of [false, true]) {
       await page.evaluate((value) => { document.documentElement.dataset.compactMode = String(value); }, compact);
@@ -1246,7 +1253,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
         expect(layout.overflow).toBeLessThanOrEqual(0);
         expect(layout.contained).toBe(true);
       }
-      const strip = page.getByRole('region', { name: 'GoalMax task strip' });
+      const strip = page.getByRole('region', { name: 'Goal tasks' });
       expect((await strip.boundingBox())!.height).toBe(compact ? 28 : 32);
       expect((await goalRail.boundingBox())!.height).toBe(compact ? 28 : 32);
       const narrowRail = await goalRail.evaluate((element) => {
@@ -1263,9 +1270,9 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
       await page.screenshot({ path: await evidenceOutputPath(`pi-desktop-goalmax-agents-${compact ? 'compact' : 'normal'}.png`) });
     }
     await page.evaluate(() => { document.documentElement.dataset.compactMode = 'false'; });
-    await goalRail.getByRole('button', { name: 'Open Goal Flight Deck' }).click();
+    await goalRail.getByRole('button', { name: 'Open goal details' }).click();
     await expect(page.getByRole('tab', { name: /Goal/ })).toHaveAttribute('data-state', 'active');
-    await expect(page.getByRole('region', { name: 'Goal Flight Deck' })).toContainText('Build and verify the persistent goal flow');
+    await expect(page.getByRole('region', { name: 'Goal details' })).toContainText('Build and verify the persistent goal flow');
     const goalLayout = await page.evaluate(() => {
       const rail = document.querySelector<HTMLElement>('.goalmax-rail')!;
       const actions = document.querySelector<HTMLElement>('.goalmax-rail-actions')!;
@@ -1285,7 +1292,7 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await goalRail.getByRole('button', { name: 'Pause goal' }).click();
     await expect(goalRail.getByRole('button', { name: 'Resume goal' })).toBeVisible();
     await goalRail.getByRole('button', { name: 'Resume goal' }).click();
-    const goalDeck = page.getByRole('region', { name: 'Goal Flight Deck' });
+    const goalDeck = page.getByRole('region', { name: 'Goal details' });
     await goalDeck.getByRole('tab', { name: 'Timeline' }).click();
     const goalTimelineRows = goalDeck.locator('.goalmax-timeline-row');
     await expect(goalTimelineRows).toHaveCount(3);

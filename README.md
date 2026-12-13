@@ -70,9 +70,9 @@ Inspect changes in Monaco, attach local notes to changed lines, and check GitHub
 
 ### Keep longer tasks accountable
 
-GoalMax pairs an objective with completion criteria, progress evidence, and verification. Durable tasks and editable queues make the next steps visible; recovered drafts are not silently resent.
+Choose **Persistence** at the end of the effort slider. Fate uses the model's highest supported setting, keeps working across turns and checks the result against the objective. Open **Run → Activity** to see how long the session has worked.
 
-[Goals and durable work →](docs/goalmax.md)
+[Persistence and recovery →](docs/goalmax.md)
 
 </td>
 </tr>
@@ -250,7 +250,7 @@ Fate UI is an independent community project, not an official Pi distribution.
 | Understand the workspace | [Features](docs/features.md) |
 | Use charts, calculators and forms in chat | [Interactive answers](docs/intelligent-answers.md) |
 | Delegate and review agent work | [Agent orchestration](docs/agent-orchestration.md) |
-| Run goals and manage queued work | [GoalMax](docs/goalmax.md) · [Sessions](docs/sessions-and-processes.md) |
+| Run goals and manage queued work | [Persistence](docs/goalmax.md) · [Sessions](docs/sessions-and-processes.md) |
 | Customize the interface | [Skins](docs/skins.md) · [Themes](docs/themes.md) |
 | Review and save useful project knowledge | [Memory Learning](docs/project-learning.md) |
 | Build or stage a release | [Development and release](docs/development.md) |

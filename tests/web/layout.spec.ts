@@ -117,7 +117,7 @@ test('a controller can prepare a goal with limits while the observer only sees s
     await host.rpc({ type: 'goal', operation: 'pause' });
   } finally { await host.rpc({ type: 'barrier', operation: 'release', name: 'emit' }); }
   await expect(goal.locator('.goalmax-deck-header')).toHaveAttribute('data-status', 'paused');
-  const rail = page.getByRole('region', { name: 'Current GoalMax goal' });
+  const rail = page.getByRole('region', { name: 'Current goal' });
   const edit = rail.getByRole('button', { name: 'Edit goal' });
   await edit.click();
   const dialog = page.getByRole('dialog', { name: 'Edit goal' });

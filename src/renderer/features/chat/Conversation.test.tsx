@@ -1419,32 +1419,38 @@ describe('conversation components', () => {
     expect(uniqueAttachmentName('wallpaper.png', ['cover.png'])).toBe('wallpaper.png');
   });
 
-  it('routes /goalmax through the control plane without forwarding slash text to Pi', async () => {
-    const created = activeGoalFixture();
-    const createGoalMax = vi.fn(async () => created);
+  it('starts Persistence on the next ordinary message without changing the provider effort enum', async () => {
     const prompt = vi.fn(async () => ({ accepted: true, runId: 'run-1' }));
-    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { getGoalMax: vi.fn(async () => null), createGoalMax, prompt } as unknown as PiDesktopApi });
+    const setThinkingLevel = vi.fn();
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { prompt, setThinkingLevel } as unknown as PiDesktopApi });
+    useRuntimeStore.setState({ runtime: ready({ nextThinkingLevels: ['low', 'medium', 'high', 'xhigh', 'max'] }) });
     render(<Composer onOpenProject={vi.fn()} />);
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText('Message Pi'), '/goalmax Implement and verify persistence{Enter}');
-    await waitFor(() => expect(createGoalMax).toHaveBeenCalledWith({ objective: 'Implement and verify persistence', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null }));
-    expect(prompt).not.toHaveBeenCalled();
-    expect(useGoalMaxStore.getState().goal?.id).toBe('goal-1');
+    await user.click(screen.getByRole('button', { name: 'Model and reasoning settings' }));
+    const slider = screen.getByRole('slider', { name: 'Reasoning level' });
+    slider.focus();
+    await user.keyboard('{End}');
+    expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
+    expect(slider.querySelector('.effort-pulse')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(setThinkingLevel).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText('Message Pi'), 'Implement and verify persistence{Enter}');
+    await waitFor(() => expect(prompt).toHaveBeenCalledWith({ text: 'Implement and verify persistence', behavior: 'prompt', persistence: true }));
+    await user.type(screen.getByLabelText('Message Pi'), 'A separate task{Enter}');
+    await waitFor(() => expect(prompt).toHaveBeenLastCalledWith({ text: 'A separate task', behavior: 'prompt' }));
   });
 
-  it('keeps bare /goalmax local and opens the current Goal Flight Deck', async () => {
+  it('keeps a legacy slash draft editable and local', async () => {
     const prompt = vi.fn();
-    useGoalMaxStore.setState({ goal: activeGoalFixture() });
     Object.defineProperty(window, 'piDesktop', { configurable: true, value: { prompt } as unknown as PiDesktopApi });
     render(<Composer onOpenProject={vi.fn()} />);
-
-    await userEvent.setup().type(screen.getByLabelText('Message Pi'), '/goalmax{Enter}');
-
-    expect(useUiStore.getState()).toMatchObject({ inspectorTab: 'goal', inspectorCollapsed: false });
+    await userEvent.setup().type(screen.getByLabelText('Message Pi'), '/goalmax fix it{Enter}');
+    expect(await screen.findByText('Choose Persistence on the reasoning slider.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Message Pi')).toHaveValue('/goalmax fix it');
     expect(prompt).not.toHaveBeenCalled();
   });
 
-  it('routes GoalMax pause, resume, and clear through the thread control plane', async () => {
+  it('pauses, resumes and clears a run through its inline controls', async () => {
     const active = activeGoalFixture();
     const paused = { ...active, revision: 2, status: 'paused' as const, executionState: 'idle' as const };
     const controlGoalMax = vi.fn(async ({ action }: { action: string }) => action === 'pause' ? paused : { ...active, revision: 3 });
@@ -1454,16 +1460,13 @@ describe('conversation components', () => {
     Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlGoalMax, clearGoalMax, prompt } as unknown as PiDesktopApi });
     render(<Composer onOpenProject={vi.fn()} />);
     const user = userEvent.setup();
-    const input = screen.getByLabelText('Message Pi');
-
-    await user.type(input, '/goalmax pause{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Pause goal' }));
     await waitFor(() => expect(controlGoalMax).toHaveBeenCalledWith({ action: 'pause' }));
-    await user.type(input, '/goalmax resume{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Resume goal' }));
     await waitFor(() => expect(controlGoalMax).toHaveBeenCalledWith({ action: 'resume' }));
-    await user.type(input, '/goalmax clear{Enter}');
+    act(() => useGoalMaxStore.setState({ goal: { ...active, status: 'completed', revision: 4 } }));
+    await user.click(screen.getByRole('button', { name: 'Clear goal' }));
     await waitFor(() => expect(clearGoalMax).toHaveBeenCalledOnce());
-
-    expect(useGoalMaxStore.getState().goal).toBeNull();
     expect(prompt).not.toHaveBeenCalled();
   });
 
@@ -1876,7 +1879,7 @@ describe('conversation components', () => {
     render(<Composer onOpenProject={vi.fn()} />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Model and reasoning settings' }));
     const slider = screen.getByRole('slider', { name: 'Reasoning level' });
-    fireEvent.keyDown(slider, { key: 'End' });
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
     fireEvent.keyDown(slider, { key: 'Home' });
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
     expect(setThinkingLevel.mock.calls).toEqual([['high']]);
@@ -1885,9 +1888,10 @@ describe('conversation components', () => {
     expect(useRuntimeStore.getState().runtime.pendingThinkingLevel).toBe('low');
     act(() => useRuntimeStore.setState({ runtime: ready({ nextThinkingLevels: ['high'], nextThinkingLevel: 'high' }) }));
     expect(slider).toHaveAttribute('aria-valuetext', 'High');
-    expect(slider).toHaveAttribute('aria-disabled', 'true');
-    expect(slider).toHaveAttribute('aria-valuemax', '0');
-    fireEvent.keyDown(slider, { key: 'Home' });
+    expect(slider).not.toHaveAttribute('aria-disabled', 'true');
+    expect(slider).toHaveAttribute('aria-valuemax', '1');
+    fireEvent.keyDown(slider, { key: 'End' });
+    expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
     expect(setThinkingLevel).toHaveBeenCalledTimes(2);
   });
 
@@ -1901,7 +1905,7 @@ describe('conversation components', () => {
     render(<Composer onOpenProject={vi.fn()} />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Model and reasoning settings' }));
     const slider = screen.getByRole('slider', { name: 'Reasoning level' });
-    fireEvent.keyDown(slider, { key: 'End' });
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
     fireEvent.keyDown(slider, { key: 'Home' });
     expect(setThinkingLevel).toHaveBeenCalledWith('high');
     const next = ready({

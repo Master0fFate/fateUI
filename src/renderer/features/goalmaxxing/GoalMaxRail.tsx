@@ -91,22 +91,24 @@ function GoalControls({ goal, editTrigger, onSaved }: {
   const controls = !web || (web.control !== null && web.supports('goal.control'));
   const canPause = goal.status === 'active' || goal.status === 'verifying';
   const canResume = resumable.has(goal.status);
+  const turnActive = useRuntimeStore((state) => state.runtime.streaming || state.runtime.activeSessionRunning === true);
+  const statusLabel = goal.status === 'paused' && turnActive ? 'Pausing' : goalMaxStatusLabel(goal.status);
   const railObjective = goal.objective.length > 500 ? `${goal.objective.slice(0, 499).trimEnd()}…` : goal.objective;
   const objectiveTooltip = goal.objective.length > 800 ? `${goal.objective.slice(0, 799).trimEnd()}…` : goal.objective;
 
   return (
     <>
-      <section className="goalmax-rail" data-status={goal.status} aria-label="Current GoalMax goal" aria-live="polite">
-        <span className="goalmax-rail-status composer-rail-mark" aria-label={goalMaxStatusLabel(goal.status)}><Symbol text="[g]"><RailStatusIcon goal={goal} /></Symbol></span>
-        <AppTooltip content={`${objectiveTooltip}\n${goalMaxStatusLabel(goal.status)} · ${goal.phase} · ${satisfied}/${required.length} required`}>
-          <button className="goalmax-rail-objective" type="button" aria-label="Open Goal Flight Deck" onClick={openGoalMax}>
+      <section className="goalmax-rail" data-status={goal.status} aria-label="Current goal" aria-live="polite">
+        <span className="goalmax-rail-status composer-rail-mark" aria-label={statusLabel}><Symbol text="[g]"><RailStatusIcon goal={goal} /></Symbol></span>
+        <AppTooltip content={`${objectiveTooltip}\n${statusLabel} · ${goal.phase} · ${satisfied}/${required.length} required${'blockedReason' in goal && goal.blockedReason ? '\n' + goal.blockedReason : ''}`}>
+          <button className="goalmax-rail-objective" type="button" aria-label="Open goal details" onClick={openGoalMax}>
             <strong>{railObjective}</strong>
-            <small>{goalMaxStatusLabel(goal.status)}</small>
+            <small>{statusLabel}</small>
           </button>
         </AppTooltip>
         {controls && <div className="goalmax-rail-actions">
           <AppTooltip content="Edit goal" wrapTrigger><button ref={editTrigger} type="button" aria-label="Edit goal" disabled={unavailable || terminal.has(goal.status)} onClick={() => setEditorOpen(true)}><ActionContent text="edit"><Pencil size={14} /></ActionContent></button></AppTooltip>
-          {canPause ? <AppTooltip content="Pause future goal continuations" wrapTrigger><button type="button" aria-label="Pause goal" disabled={unavailable} onClick={() => void control({ action: 'pause' })}><ActionContent text="pause"><Pause size={14} /></ActionContent></button></AppTooltip> : null}
+          {canPause ? <AppTooltip content={turnActive ? 'Pause after this turn' : 'Pause goal'} wrapTrigger><button type="button" aria-label="Pause goal" disabled={unavailable} onClick={() => void control({ action: 'pause' })}><ActionContent text="pause"><Pause size={14} /></ActionContent></button></AppTooltip> : null}
           {canResume ? <AppTooltip content="Resume goal" wrapTrigger><button type="button" aria-label="Resume goal" disabled={unavailable} onClick={() => void control({ action: 'resume' })}><ActionContent text="run"><Play size={14} /></ActionContent></button></AppTooltip> : null}
           <AppTooltip content={terminal.has(goal.status) ? 'Clear goal' : 'Cancel work and clear goal'} wrapTrigger>
             <button type="button" aria-label="Clear goal" disabled={unavailable} onClick={() => terminal.has(goal.status) ? void clear() : setConfirmClear(true)}><ActionContent text={busy ? '~' : 'x'}>{busy ? <LoaderCircle className="tool-spinner" size={14} /> : <X size={14} />}</ActionContent></button>

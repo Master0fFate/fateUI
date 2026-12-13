@@ -168,7 +168,6 @@ export class FakePiRuntimeService {
         : showQuestionnaire ? [{ id: 'questionnaire-assistant', role: 'assistant', text: 'Let’s set up your dashboard.', timestamp: 1, timelinePosition: 0 }] : []),
       tools: historical ? [{ id: 'history-tool', name: 'read', input: '{"path":"README.md"}', output: 'historical output', outputTruncated: false, status: 'succeeded', startedAt: 2, updatedAt: 3, endedAt: 3, timelinePosition: 0.5 }] : [],
       commands: [
-        { name: 'goalmax', description: 'Start a persistent, visible, evidence-verified engineering goal', source: 'builtin' },
         { name: 'parallax', description: 'Control the Parallax engineering protocol', source: 'extension' },
         { name: 'skill:vibesecurity', description: 'Defensive, evidence-first security review', source: 'skill' },
         { name: 'review', description: 'Review changes', source: 'prompt' },
@@ -215,6 +214,12 @@ export class FakePiRuntimeService {
 
   async prompt(input: PromptInput): Promise<PromptAcceptance> {
     const runId = 'e2e-run';
+    if (input.persistence) {
+      await this.createGoalMax({
+        objective: input.text, verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null,
+      }, true);
+      return { accepted: true, runId };
+    }
     if (this.learning && this.project && !this.streaming) {
       const origin = this.learningOrigin();
       const dispatched = await this.learning.prepareDispatch(origin, randomUUID(), input.text, input.learning);
@@ -427,7 +432,9 @@ export class FakePiRuntimeService {
     if (followUp && node.parentNodeId !== team.rootNodeId) throw new Error('Follow-up work may target only a direct child.');
     const inSubtree = (candidate: typeof node) => candidate.id === node.id || candidate.path.startsWith(`${node.path}/`);
     const removed = new Set(input.action === 'release' ? team.nodes.filter(inSubtree).map((candidate) => candidate.id) : []);
-    const tasks = team.tasks.filter((task) => !removed.has(task.assigneeNodeId));
+    const tasks = team.tasks.filter((task) => !removed.has(task.assigneeNodeId)).map((task) =>
+      (input.action === 'interrupt' || input.action === 'close') && task.assigneeNodeId === node.id && task.status === 'running'
+        ? { ...task, status: 'interrupted' as const, endedAt: now } : task);
     const next = input.action === 'message'
       ? { ...node, unreadMessages: node.unreadMessages + 1, updatedAt: now }
       : followUp
@@ -533,10 +540,11 @@ export class FakePiRuntimeService {
     return structuredClone(list);
   }
   async getGoalMax(): Promise<GoalMaxState | null> { return this.goals.get(this.activeSession) ?? null; }
-  async createGoalMax(input: GoalMaxCreateInput): Promise<GoalMaxState> {
+  async createGoalMax(input: GoalMaxCreateInput, persistence = false): Promise<GoalMaxState> {
     if (this.goals.has(this.activeSession)) throw new Error('This session already has an active goal.');
     const now = Date.now();
     const goal: GoalMaxState = {
+      ...(persistence ? { persistence: true } : {}),
       schemaVersion: 2, id: `goal-${this.activeSession}`, sessionId: this.activeSession, projectPath: this.project?.path ?? '', revision: 1,
       objective: input.objective.trim(), originalBriefRef: null, originalBriefHash: null, status: 'active', phase: 'implementation', executionState: 'running-root',
       verificationLevel: input.verificationLevel, agentStrategy: input.agentStrategy,

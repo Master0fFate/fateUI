@@ -118,6 +118,7 @@ export interface MultiProjectPiRuntimeDeps {
   permissionHost?: PermissionHostPolicy;
   getDefaultSessionPermission?: () => PermissionLevel;
   createGoalPersistence: () => GoalMaxPersistence;
+  beforePersistentTurn?: () => Promise<void>;
   createQueuePersistence?: () => SessionQueuePersistence;
   createSessionRepository?: () => PiSessionRepository;
   createSessionTitleGenerator?: () => SessionTitleGenerator;
@@ -623,7 +624,7 @@ export class MultiProjectPiRuntime {
       if (this.stopping) throw new Error('The runtime host is stopping; all retained execution admission is closed.');
       if (this.bootService?.hasProviderLoginOwnership()) throw new PiDesktopError({ code: 'RUN_ACTIVE',
         message: 'Wait for host provider login to settle before starting Pi work.', retryable: true });
-    });
+    }, this.deps.beforePersistentTurn);
     service.setModelCatalogListener((models) => {
       if (this.bootService && this.bootService !== service) {
         this.bootService.synchronizeModelCatalog(models, this.getFocused() === this.bootService && this.pendingOpenPaths.size === 0);

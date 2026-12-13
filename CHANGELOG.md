@@ -4,6 +4,13 @@
 
 This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 checksums](docs/signed-updates.md#verify-a-download) without a detached signature. Back up your profile before trying the new Pi Durable database format. See the [release notes](.github/release-notes/v3.0.0-beta.md) for downloads, upgrade instructions and verification.
 
+### Persistence
+
+- On desktop, select **Persistence** on the effort slider in Home or chat. The model uses its highest supported reasoning setting. The objective, current checks and controls stay with the chat. The `/goalmax` shortcut is retired.
+- Use skills and Hyp3rc0d3 with Persistence. Repeated failures, empty turns and stalled work stop for review. Interrupted actions require review after restart. An eligible active goal between turns can continue when reopened.
+- **Run → Activity** shows accumulated active time. The clock stops when idle and never writes a tick to disk.
+- Fresh desktop profiles use Pi Durable. Existing stores retain their format. Bounded goal deltas reduced process writes by 90.85% across 120 commits in the [local benchmark](persistence-update/benchmarks/persistence.md). [See the QA record](persistence-update/qa/persistence/README.md).
+
 ### Interactive answers
 
 - Pi now gets short, runnable [OpenUI examples](docs/intelligent-answers.md). Ask for a chart, comparison, calculator or checklist in chat, or use `/openui` to request one directly. Existing extensions and prompt templates keep their command names.

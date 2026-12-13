@@ -97,7 +97,7 @@ function statusLabel(status: AgentDisplayStatus): string {
 }
 
 function thinkingLabel(level: string): string {
-  return level === 'xhigh' ? 'Extra high' : level.charAt(0).toUpperCase() + level.slice(1);
+  return level === 'xhigh' ? 'X High' : level.charAt(0).toUpperCase() + level.slice(1);
 }
 
 function StatusIcon({ status, size = 13 }: { status: AgentDisplayStatus; size?: number }) {
@@ -788,7 +788,7 @@ function DesktopSubagentSessionsPanel() {
               <span className="agent-tree-root-copy">
                 <span className="agent-tree-root-title">
                   <strong>Main agent</strong>
-                  {goalProjection.hasGoal ? <span className="goalmax-root-marker" title="Main agent is linked to the current goal" aria-label="Main agent linked to GoalMax"><Target size={11} /></span> : null}
+                  {goalProjection.hasGoal ? <span className="goalmax-root-marker" title="Main agent is linked to the current goal" aria-label="Main agent linked to goal"><Target size={11} /></span> : null}
                 </span>
                 <small className="agent-tree-root-context" title={rootContext}>{rootContext}</small>
                 {runtime.model ? (

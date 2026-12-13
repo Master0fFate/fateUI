@@ -3082,13 +3082,88 @@ describe('PiRuntimeService', () => {
     } finally { await recovered.dispose(); }
   });
 
-  it('exposes a deterministic built-in goal command and persists goal control outside prompt text', async () => {
+  it.each([
+    { reasoning: true, thinkingLevelMap: { max: 'max', xhigh: 'xhigh' }, expected: 'max' },
+    { reasoning: true, thinkingLevelMap: { xhigh: 'xhigh', max: null }, expected: 'xhigh' },
+    { reasoning: true, thinkingLevelMap: { xhigh: null, max: null }, expected: 'high' },
+    { reasoning: false, thinkingLevelMap: {}, expected: 'off' },
+  ])('Persistence starts one normal Pi turn with $expected, and continues independently of reasoning', async ({ reasoning, thinkingLevelMap, expected }) => {
+    const target = { ...model, reasoning, thinkingLevelMap };
+    const fake = fixture([target]);
+    fake.session.model = target;
+    fake.agent.state.model = target;
+    const service = new PiRuntimeService(fake.adapter);
+    try {
+      await service.openProject({ path: '/project', name: 'project', trusted: true });
+      const text = 'Implement and verify the change.';
+      await expect(service.prompt({ text, behavior: 'prompt', persistence: true })).resolves.toMatchObject({ accepted: true });
+      expect(fake.session.prompt).toHaveBeenCalledTimes(1);
+      expect(fake.session.prompt).toHaveBeenCalledWith(text, expect.objectContaining({ preflightResult: expect.any(Function) }));
+      expect(fake.session.thinkingLevel).toBe(expected);
+      expect(fake.session.getActiveToolNames()).toContain('goalmax_complete');
+      await expect(service.getGoalMax()).resolves.toMatchObject({ status: 'active', persistence: true, objective: text });
+      fake.emitSession({ type: 'agent_start' });
+      fake.settle();
+      fake.emitSession({ type: 'agent_settled' });
+      await vi.waitFor(() => expect(fake.session.sendCustomMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ customType: 'fate-goalmax-continuation' }), { triggerTurn: true },
+      ));
+      expect(fake.session.thinkingLevel).toBe(expected);
+      await service.controlGoalMax({ action: 'cancel' });
+      await expect(service.prompt({ text: 'Start a new brief', behavior: 'prompt', persistence: true })).resolves.toMatchObject({ accepted: true });
+      await expect(service.getGoalMax()).resolves.toMatchObject({ objective: 'Start a new brief' });
+      await service.controlGoalMax({ action: 'cancel' });
+    } finally { fake.settle(); await service.dispose(); }
+  });
+
+  it('reserves one Persistence start across concurrent prompts and preserves cancellation before native admission', async () => {
+    const fake = fixture();
+    const service = new PiRuntimeService(fake.adapter);
+    const send = () => service.prompt({ text: 'Start only once', behavior: 'prompt', persistence: true });
+    const gate = Promise.withResolvers<void>();
+    try {
+      await service.openProject({ path: '/project', name: 'project', trusted: true });
+      fake.session.prompt.mockImplementationOnce(async (_text, options) => {
+        await gate.promise;
+        options.preflightResult('started');
+      });
+      const request = send();
+      await vi.waitFor(() => expect(fake.session.prompt).toHaveBeenCalledOnce());
+      await expect(send()).rejects.toThrow();
+      await expect(service.prompt({ text: 'Second prompt', behavior: 'prompt' })).rejects.toThrow();
+      await service.controlGoalMax({ action: 'cancel' });
+      gate.resolve();
+      await expect(request).rejects.toThrow();
+      await expect(service.getGoalMax()).resolves.toMatchObject({ status: 'cancelled' });
+      expect(fake.session.prompt).toHaveBeenCalledTimes(1);
+      expect(fake.session.sendCustomMessage).not.toHaveBeenCalledWith(expect.anything(), { triggerTurn: true });
+    } finally { gate.resolve(); fake.settle(); await service.dispose(); }
+  });
+
+  it('never promotes an unaccepted draft, a queued message or an extension command to Persistence', async () => {
+    const fake = fixture();
+    const service = new PiRuntimeService(fake.adapter);
+    try {
+      await service.openProject({ path: '/project', name: 'project', trusted: true });
+      await expect(service.prompt({ text: 'Wait', behavior: 'followUp', persistence: true })).rejects.toThrow();
+      await expect(service.prompt({ text: '/plugin', behavior: 'prompt', persistence: true })).rejects.toThrow();
+      fake.session.prompt.mockImplementationOnce(async () => { throw new Error('Rejected before dispatch'); });
+      await expect(service.prompt({ text: 'Preserve my draft', behavior: 'prompt', persistence: true })).rejects.toThrow();
+      await expect(service.getGoalMax()).resolves.toBeNull();
+      fake.session.prompt.mockImplementationOnce(async (_text, options) => { options.preflightResult('handled'); });
+      await expect(service.prompt({ text: 'Consumed by a local extension', behavior: 'prompt', persistence: true })).rejects.toThrow();
+      await expect(service.getGoalMax()).resolves.toBeNull();
+      expect(fake.session.sendCustomMessage).not.toHaveBeenCalledWith(expect.anything(), { triggerTurn: true });
+    } finally { await service.dispose(); }
+  });
+
+  it('keeps the previous goal control API for existing histories without advertising the old slash command', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     const goalEvents: unknown[] = [];
     service.setGoalEventSink((event) => goalEvents.push(event));
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    expect(service.getState(false).commands).toContainEqual(expect.objectContaining({ name: 'goalmax', source: 'builtin' }));
+    expect(service.getState(false).commands).not.toContainEqual(expect.objectContaining({ name: 'goalmax' }));
 
     const goal = await service.createGoalMax({ objective: 'Implement and verify GoalMax', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     expect(goal).toMatchObject({ objective: 'Implement and verify GoalMax', status: 'active', budget: { source: null } });
@@ -3112,7 +3187,7 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
-  it('hides GoalMax tools until /goalmax is initiated and withdraws them after clear', async () => {
+  it('hides goal tools until Persistence is initiated and withdraws them after clear', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
@@ -3791,7 +3866,6 @@ describe('PiRuntimeService', () => {
       { name: 'logout', description: 'Disconnect a Pi model provider', source: 'builtin' },
       { name: 'compact', description: 'Compact the conversation context · /compact [instructions]', source: 'builtin' },
       { name: 'reload', description: 'Reload skills, templates, and extensions', source: 'builtin' },
-      { name: 'goalmax', description: 'Start or manage a persistent goal · /goalmax <objective>, pause, resume, clear', source: 'builtin' },
       { name: 'openui', description: 'Request an interactive chart, comparison, calculator or form', source: 'builtin' },
       { name: 'parallax', description: 'Control Parallax', source: 'extension' },
       { name: 'review', description: 'Review changes', source: 'prompt' },

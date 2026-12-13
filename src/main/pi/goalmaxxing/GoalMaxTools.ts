@@ -1,13 +1,13 @@
 import { Type } from 'typebox';
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent';
-import { GOALMAX_MAX_CRITERIA } from '../../../shared/contracts/goalmaxxing';
+import { GOALMAX_BRIEF_LIMIT, GOALMAX_MAX_CRITERIA, type GoalMaxState } from '../../../shared/contracts/goalmaxxing';
 import type { GoalMaxCoordinator } from './GoalMaxCoordinator';
 
 const phaseValues = ['intake', 'planning', 'research', 'implementation', 'validation', 'verification', 'handoff'] as const;
 const reportStatusValues = ['pending', 'active', 'satisfied', 'failed'] as const;
 
-/** Canonical GoalMax tool identities. The runtime keeps these tools registered
- * but only exposes them to the model while /goalmax is initiated, so the set is
+/** Canonical Persistence tool identities. The runtime keeps these tools registered
+ * but only exposes them to the model while a goal is active, so the set is
  * the single source of truth for the activation gate. */
 export const GOALMAX_TOOL_NAMES = {
   status: 'goalmax_status',
@@ -40,25 +40,33 @@ export interface GoalMaxCompletionInput {
   criterionEvidence?: Array<{ criterionId: string; evidenceIds: string[] }>;
 }
 
+// Pi serializes tool details into the session file. Keep the durable state in
+// its repository instead of duplicating a multi-megabyte snapshot per call.
+function receipt({ id, revision, status, phase }: GoalMaxState) {
+  return { id, revision, status, phase };
+}
+
 export function createGoalMaxTools(coordinator: GoalMaxCoordinator): ToolDefinition[] {
   return [
     defineTool({
       name: GOALMAX_TOOL_NAMES.status,
       label: 'Goal status',
       promptSnippet: 'Inspect the active persistent goal and current evidence',
-      description: 'Read the authoritative GoalMax objective, lifecycle, criteria, current evidence IDs, blockers, budget, usage, and child assignments. This tool never mutates control-plane state.',
-      parameters: Type.Object({}, { additionalProperties: false }),
+      description: 'Read the current goal, criteria, evidence IDs, blockers and budget. If the objective is clipped after compaction, read the full saved request with briefOffset 0 and follow the returned offsets. Apply subsequent user steering.',
+      parameters: Type.Object({
+        briefOffset: Type.Optional(Type.Integer({ minimum: 0, maximum: GOALMAX_BRIEF_LIMIT, description: 'Read a page of the original request, starting at zero or the next returned offset.' })),
+      }, { additionalProperties: false }),
       executionMode: 'parallel',
-      execute: async (_toolCallId, _params, _signal, _onUpdate, context) => {
-        const status = await coordinator.statusForModel(context.sessionManager.getSessionId());
-        return { content: [{ type: 'text' as const, text: status.text }], details: status.details };
+      execute: async (_toolCallId, params, _signal, _onUpdate, context) => {
+        const status = await coordinator.statusForModel(context.sessionManager.getSessionId(), params.briefOffset);
+        return { content: [{ type: 'text' as const, text: status.text }], details: receipt(status.details) };
       },
     }),
     defineTool({
       name: GOALMAX_TOOL_NAMES.report,
       label: 'Goal progress',
       promptSnippet: 'Report evidence-linked goal progress, a blocker, or a completion candidate',
-      description: 'Report bounded interim progress to the GoalMax control plane. A taskPlan is optional and can record a concrete breakdown of the work. It may also update phase, attach current evidence IDs to criteria, assign criterion ownership, or report an exact blocker. To retire a failed verification whose command needed a fix, submit resolvedFailures with the failed and later passing evidence IDs and a brief reason in a separate progress report; the control plane checks the verification scope and keeps the failed record for audit. The completion-candidate outcome remains available for compatibility; prefer goalmax_complete for the final handoff. This tool cannot pause, cancel, clear, budget, elevate permissions, or mark the goal completed.',
+      description: 'Report bounded interim progress to the Persistence control plane. A taskPlan is optional and can record a concrete breakdown of the work. It may also update phase, attach current evidence IDs to criteria, assign criterion ownership, or report an exact blocker. To retire a failed verification whose command needed a fix, submit resolvedFailures with the failed and later passing evidence IDs and a brief reason in a separate progress report; the control plane checks the verification scope and keeps the failed record for audit. The completion-candidate outcome remains available for compatibility; prefer goalmax_complete for the final handoff. This tool cannot pause, cancel, clear, budget, elevate permissions, or mark the goal completed.',
       promptGuidelines: [
         'Start useful work directly with authorized tools. Use taskPlan for an optional durable breakdown, not as a prerequisite to work or completion.',
         'Give every planned task a distinct action title and a detailed observable completion condition. Do not copy the full objective, use placeholders, duplicate tasks, or add the final verification task.',
@@ -104,18 +112,18 @@ export function createGoalMaxTools(coordinator: GoalMaxCoordinator): ToolDefinit
       executionMode: 'sequential',
       execute: async (_toolCallId, params, _signal, _onUpdate, context) => {
         const result = await coordinator.report(context.sessionManager.getSessionId(), params as GoalMaxReportInput);
-        return { content: [{ type: 'text' as const, text: result.text }], details: result.details, ...(result.rejections.length > 0 ? { rejections: result.rejections } : {}), ...(result.details.status === 'blocked' ? { terminate: true } : {}) };
+        return { content: [{ type: 'text' as const, text: result.text }], details: receipt(result.details), ...(result.rejections.length > 0 ? { rejections: result.rejections } : {}), ...(result.details.status === 'blocked' ? { terminate: true } : {}) };
       },
     }),
     defineTool({
       name: GOALMAX_TOOL_NAMES.complete,
       label: 'Complete goal',
-      promptSnippet: 'Atomically complete GoalMax when current evidence proves the objective',
-      description: 'Use exactly once at the end of a GoalMax objective, after implementation and the strongest available checks are finished. The control plane refreshes evidence and atomically marks the goal completed only when every completion condition passes. An incomplete request remains active and returns exact next work without creating a warning state.',
+      promptSnippet: 'Atomically complete Persistence when current evidence proves the objective',
+      description: 'Use exactly once at the end of a Persistence objective, after implementation and the strongest available checks are finished. The control plane refreshes evidence and atomically marks the goal completed only when every completion condition passes. An incomplete request remains active and returns exact next work without creating a warning state.',
       promptGuidelines: [
         'Call goalmax_status first and use only its current evidence IDs.',
-        'Call this only when every user-work criterion has current non-verifier evidence. GoalMax owns the final atomic completion criterion.',
-        'If the result says GoalMax completed, stop using tools and end the current root turn.',
+        'Call this only when every user-work criterion has current non-verifier evidence. Persistence owns the final atomic completion criterion.',
+        'If the result says Persistence completed, stop using tools and end the current root turn.',
         'If completion is not accepted, resolve actionable findings or stop and report the blocker. Do not claim success in prose.',
       ],
       parameters: Type.Object({
@@ -128,7 +136,7 @@ export function createGoalMaxTools(coordinator: GoalMaxCoordinator): ToolDefinit
       executionMode: 'sequential',
       execute: async (_toolCallId, params, _signal, _onUpdate, context) => {
         const result = await coordinator.requestCompletion(context.sessionManager.getSessionId(), params as GoalMaxCompletionInput);
-        return { content: [{ type: 'text' as const, text: result.text }], details: result.details, ...(result.details.status === 'blocked' ? { terminate: true } : {}) };
+        return { content: [{ type: 'text' as const, text: result.text }], details: receipt(result.details), ...(result.details.status === 'blocked' ? { terminate: true } : {}) };
       },
     }),
   ] as ToolDefinition[];

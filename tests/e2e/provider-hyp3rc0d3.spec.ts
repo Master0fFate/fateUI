@@ -29,11 +29,11 @@ async function projectFixture(prefix: string) {
   return { root, data, agent, project };
 }
 
-async function launchProduction(fixture: Awaited<ReturnType<typeof projectFixture>>) {
+async function launchProduction(fixture: Awaited<ReturnType<typeof projectFixture>>, backend: 'legacy-json' | 'native-durable' = 'legacy-json') {
   const application = await electron.launch({
     args: [`--user-data-dir=${path.join(fixture.root, 'chromium')}`, '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost', path.resolve('.'), '--new-instance'],
     env: { ...process.env, VITE_DEV_SERVER_URL: '', FATE_GUI_DATA_DIR: fixture.data,
-      PI_CODING_AGENT_DIR: fixture.agent, PI_OFFLINE: '1', FATE_STATE_PERSISTENCE: 'legacy-json', PI_OAUTH_CALLBACK_HOST: '127.0.0.1' },
+      PI_CODING_AGENT_DIR: fixture.agent, PI_OFFLINE: '1', FATE_STATE_PERSISTENCE: backend, PI_OAUTH_CALLBACK_HOST: '127.0.0.1' },
   });
   try {
     await application.evaluate(({ shell, session }) => {
@@ -191,6 +191,29 @@ export default function (pi) {
             const program = blocks.find((block) => block.includes(kind));
             if (!program) throw new Error('Missing OpenUI recipe');
             reply = fence + 'openui\\n' + program + fence;
+          } else if (!child && !title && context.messages.some((item) => item.role === 'user' && text(item).includes('shop-schedule-check'))) {
+            const checked = toolResults.find((item) => item.toolName === 'read');
+            const status = toolResults.find((item) => item.toolName === 'goalmax_status');
+            const done = toolResults.find((item) => item.toolName === 'goalmax_complete');
+            if (!context.messages.some((item) => item.role === 'assistant')) {
+              // Deliberately end the first turn before working. Only Fate's
+              // persisted continuation may wake this provider again.
+              tag = 'shop:first'; reply = 'I will check the posted hours.';
+            } else if (!checked) {
+              tag = 'shop:read'; tool = 'read'; args = { path: 'hours.md' };
+            } else if (!status) {
+              tag = 'shop:status'; tool = 'goalmax_status'; args = {};
+            } else if (!done) {
+              tag = 'shop:verify';
+              const criterion = text(status).match(/(criterion-[a-f0-9-]+): Deliver the requested outcome/)?.[1];
+              const evidence = text(status).match(/(evidence-[a-f0-9-]+) · runtime · current=yes/)?.[1];
+              if (!criterion || !evidence || !text(checked).includes('18:30')) throw new Error('Missing posted hours or current evidence');
+              tool = 'goalmax_complete';
+              args = { summary: 'Confirmed Friday closing time in hours.md', criterionEvidence: [{ criterionId: criterion, evidenceIds: [evidence] }] };
+            } else {
+              tag = 'shop:done';
+              reply = 'Friday closes at 18:30.';
+            }
           } else if (!title && childCommand) {
             const [, action, name] = childCommand;
             tag = action + ':' + name;
@@ -435,6 +458,59 @@ async function completedWorkflow(page: Page, workflowId: string, status = 'compl
   await expect.poll(() => page.evaluate(async (reply) => (await window.piDesktop.getRuntimeState()).messages.filter((item) => item.role === 'assistant' && item.text === reply).length, `e2e-notified:${workflowId}`), READY).toBe(1);
   await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.activeSessionRunning ?? state.streaming)), READY).toBe(false);
 }
+
+test('production Persistence resumes a custom skill under Hypercode, verifies the result and reopens without replay', async () => {
+  test.setTimeout(150_000);
+  const fixture = await projectFixture('fate-persistence-skill-');
+  const records = path.join(fixture.root, 'requests.jsonl');
+  let application: ElectronApplication | undefined;
+  try {
+    await installSyntheticProvider(fixture.agent, records);
+    const skill = path.join(fixture.agent, 'skills', 'shop-hours');
+    await mkdir(skill, { recursive: true });
+    await writeFile(path.join(skill, 'SKILL.md'), '---\nname: shop-hours\ndescription: Check opening hours from this project.\n---\nshop-schedule-check\nRead hours.md before answering.\n');
+    await writeFile(path.join(fixture.project, 'hours.md'), 'Friday 09:00–18:30\n');
+    const launched = await launchProduction(fixture, 'native-durable');
+    application = launched.application;
+    const { page } = launched;
+    await readySynthetic(page);
+    const saved = await page.evaluate(() => window.piDesktop.setPermissionLevel('read-only'));
+    expect(saved.permissionLevel).toBe('read-only');
+    await page.getByRole('button', { name: 'Model and reasoning settings' }).click();
+    const slider = page.getByRole('slider', { name: 'Reasoning level' });
+    await slider.press('End');
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
+    await page.keyboard.press('Escape');
+    const composer = page.getByRole('textbox', { name: 'Message Pi', exact: true });
+    await composer.fill('/skill:shop-hours When does the shop close on Friday?');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await expect.poll(async () => {
+      const state = await page.evaluate(() => window.piDesktop.getGoalMax());
+      return state && { status: state.status, reason: state.blockedReason, evidence: state.evidence.map((entry) => entry.title) };
+    }, READY).toMatchObject({ status: 'completed' });
+    await expect(page.getByText('Friday closes at 18:30.', { exact: true })).toBeVisible(READY);
+    const finished = await page.evaluate(() => window.piDesktop.getGoalMax());
+    expect(finished).toMatchObject({ persistence: true, continuation: { attempt: 1 }, permission: { permissionLevel: 'read-only' } });
+    const calls = await requestRecords(records);
+    expect(calls.map((item) => item.tag)).toEqual(['shop:first', 'shop:read', 'shop:status', 'shop:verify', 'shop:done']);
+    expect(calls.every((item) => item.hyp3rc0d3 && item.model === 'plain' && !item.child)).toBe(true);
+    const transcript = await readFile(saved.sessionFile!, 'utf8');
+    const lines = transcript.trim().split('\n').map((line) => JSON.parse(line));
+    const receipts = lines.filter((entry) => entry.message?.toolName?.startsWith('goalmax_')).map((entry) => entry.message.details);
+    expect(receipts).toHaveLength(2);
+    expect(receipts.every((details) => JSON.stringify(details).length < 200)).toBe(true);
+    await closeOrExplain(application);
+    application = undefined;
+    const again = await launchProduction(fixture, 'native-durable');
+    application = again.application;
+    await again.page.evaluate((id) => window.piDesktop.switchSession(id), saved.sessionId!);
+    expect(await again.page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject({ id: finished!.id, status: 'completed' });
+    expect(await requestRecords(records)).toEqual(calls);
+  } catch (error) {
+    console.error('Persistence requests', (await requestRecords(records)).map(({ tag, tool, reply, results }) => ({ tag, tool, reply: reply.slice(0, 100), last: results?.at(-1)?.text.slice(0, 800) })).slice(-8));
+    throw error;
+  } finally { await closeSynthetic(application, fixture.root); }
+});
 
 test('production OpenUI recipes reach the provider and render back through chat', async () => {
   test.setTimeout(120_000);

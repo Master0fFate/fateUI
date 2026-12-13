@@ -50,6 +50,71 @@ function goal(revision = 1): GoalMaxState {
 function snapshot(): DurableSessionImport { return { projectPath: '/project', sessionId: 'session', queues: [{ instanceSlot: 1, messages: [message()] }], tasks: tasks(7), goal: goal(3), briefs: {}, archives: [{ state: { ...goal(2), id: 'older-goal' }, briefs: {} }] }; }
 
 describe('native durable state repositories', () => {
+  it('rejects late completion before storage, rolls back the delta and publishes only a committed goal', async () => {
+    const { open } = await fixture();
+    const store = await open();
+    const goals = store.createGoals();
+    await goals.save(goal(), null);
+    const order: string[] = [];
+    const guard = {
+      prepare: async () => { order.push('prepare'); },
+      validate: () => { order.push('validate'); throw new Error('new user message'); },
+      published: () => { order.push('published'); },
+    };
+    await expect(goals.save(goal(2), 1, guard)).rejects.toThrow('new user message');
+    expect(order).toEqual(['prepare', 'validate']);
+    expect(await goals.load('/project', 'session')).toEqual(goal());
+    await expect(goals.save(goal(2), 1, {
+      ...guard, prepare: async () => { throw new Error('changed checkout'); },
+    })).rejects.toThrow('changed checkout');
+    await goals.save(goal(2), 1, { ...guard, validate: () => { order.push('validated'); } });
+    expect(order).toEqual(['prepare', 'validate', 'prepare', 'validated', 'published']);
+    await store.close();
+    expect(await (await open()).createGoals().load('/project', 'session')).toEqual(goal(2));
+  });
+
+  it('keeps bounded deltas for rolling evidence, clears optional fields and reopens the exact goal', async () => {
+    const { open } = await fixture();
+    const store = await open();
+    const goals = store.createGoals();
+    const state = goal();
+    state.persistence = true;
+    state.taskPlanCaptured = true;
+    const evidence = (index: number): GoalMaxState['evidence'][number] => ({
+      id: 'check-' + index, kind: 'test', title: 'Checks', summary: String(index).padEnd(4096, '.'),
+      criterionIds: [], source: 'root-tool', timestamp: 10, current: true, exitCode: 0,
+    });
+    state.evidence = Array.from({ length: 50 }, (_, index) => evidence(index));
+    await goals.save(state, null);
+    for (let tick = 1; tick <= 35; tick++) {
+      const previous = state.revision++;
+      state.updatedAt++;
+      state.evidence.shift();
+      state.evidence.push(evidence(49 + tick));
+      state.evidence[5]!.current = false;
+      state.timeline.push({ id: String(tick), type: 'continuation.settled', summary: 'Tested', timestamp: state.updatedAt, revision: state.revision });
+      delete state.taskPlanCaptured;
+      await goals.save(state, previous);
+    }
+    const db = new DatabaseSync(store.filename, { readOnly: true });
+    try {
+      const rows = db.prepare("SELECT kind, length(CAST(content AS BLOB)) AS bytes FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = 'fate.state.goal') ORDER BY seq").all();
+      expect(rows[0]?.kind).toBe('base');
+      expect(rows.length).toBeGreaterThan(1);
+      expect(rows.length).toBeLessThanOrEqual(32);
+      for (const row of rows.slice(1)) {
+        expect(row.kind).toBe('delta');
+        expect(row.bytes).toBeLessThan(12 * 1024);
+      }
+    } finally { db.close(); }
+    await store.close();
+    const reopened = (await open()).createGoals();
+    expect(await reopened.load('/project', 'session')).toEqual(state);
+    await reopened.archiveAndClear(state);
+    expect(await reopened.load('/project', 'session')).toBeNull();
+    await reopened.deleteSession('/project', 'session');
+  });
+
   it('reports startup cleanup uncertainty as a typed ownership-retention requirement', async () => {
     const { open, profileOwner } = await fixture();
     const store = await open(); await store.close();
@@ -216,8 +281,11 @@ describe('native durable state repositories', () => {
     const brief = await store.createGoals().saveBrief('/project', 'session', 'goal', 'Synthetic source brief');
     const state = { ...goal(), originalBriefRef: brief.ref, originalBriefHash: brief.hash };
     await store.createGoals().save(state, null);
+    await expect(store.createGoals().readBrief(state)).resolves.toBe('Synthetic source brief');
+    await expect(store.createGoals().readBrief({ ...state, originalBriefHash: '0'.repeat(64) })).rejects.toThrow();
     await expect(store.createGoals().archiveAndClear({ ...state, revision: 2 })).rejects.toThrow(/changed before/u);
     await store.createGoals().archiveAndClear(state);
+    await expect(store.createGoals().readBrief(state)).rejects.toThrow();
     expect(await store.createGoals().load('/project', 'session')).toBeNull();
     await store.close(); store = await open();
     const db = new DatabaseSync(store.filename, { readOnly: true });

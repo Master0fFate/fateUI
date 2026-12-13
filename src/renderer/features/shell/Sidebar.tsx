@@ -254,7 +254,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   const navigationIntent = useRef(0);
   const previewsHidden = useRef(collapsed || sidebarTab !== 'sessions');
   const capabilities = runtime.sessionCapabilities;
-  const activeSessionRunning = runtime.activeSessionRunning ?? runtime.streaming;
+  const activeSessionRunning = runtime.streaming || runtime.activeSessionRunning === true;
   const anySessionRunning = activeSessionRunning || (runtime.runningSessionCount ?? 0) > 0;
   const replacementBusy = runtime.sessionOperation === true || navigationBusy || actionBusy;
   const operationUnavailableReason = replacementBusy ? 'Wait for the current session operation to finish' : null;
@@ -603,7 +603,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   const runSessionAction = async (session: SessionSummary, action: 'fork' | 'worktree' | 'clone' | 'compact') => {
     if (!getFateApiOptional() || actionBusyRef.current || navigationBusyRef.current) return;
     const live = useRuntimeStore.getState().runtime;
-    const selectedRunning = live.activeSessionRunning ?? live.streaming;
+    const selectedRunning = live.streaming || live.activeSessionRunning === true;
     const targetRunning = session.id === live.sessionId
       ? selectedRunning
       : live.sessions?.find((candidate) => candidate.id === session.id)?.attention === 'running';

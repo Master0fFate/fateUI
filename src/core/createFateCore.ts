@@ -50,6 +50,8 @@ export interface FateCoreOptions {
   readonly paths: FatePathConfiguration;
   /** Explicit process-start choice; no live switch or automatic failed-native fallback. */
   readonly statePersistence?: StatePersistenceBackend;
+  /** Desktop rollout is limited to a brand new, owner-locked profile. */
+  readonly durableOnFirstLaunch?: boolean;
   readonly logs?: AppLogService;
   /** Only APIs which already support a clock (themes and model metadata) use this clock. */
   readonly clock?: ClockPort;
@@ -187,6 +189,16 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
     }
     // Successful migration activates the versioned namespace without a hidden flag.
     if (options.statePersistence === undefined && nativeStateExists) statePersistence = 'native-durable';
+    if (options.durableOnFirstLaunch && paths.profileKind === 'desktop' && options.statePersistence === undefined
+      && !nativeEvidenceExists && !options.persistence) {
+      // Check under the profile lock, without pre-creating the provider
+      // directory. Even an empty existing profile retains its original policy.
+      try { await fs.lstat(paths.dataRoot); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        statePersistence = 'native-durable';
+      }
+    }
     if (statePersistence === 'native-durable' && (options.persistence?.createQueue || options.persistence?.createGoals || options.persistence?.createTasks)) {
       throw new Error('Native state must have one authoritative store; separate queue, task, or goal overrides are not permitted.');
     }
@@ -283,6 +295,10 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
       ...(paths.profileKind === 'desktop' && options.permissionHost?.mode !== 'network' ? { getDefaultSessionPermission: () => settings.get().defaultSessionPermission } : {}),
       getAgentWorkspacePolicy: () => settings.get().agentWorkspace,
       createGoalPersistence: createGoals,
+      beforePersistentTurn: async () => {
+        await recoveryGate?.waitForPendingAdmissions();
+        recoveryGate?.assertAdmission();
+      },
       createQueuePersistence: createQueue,
       ...(createTasks ? { createTaskPersistence: createTasks } : {}),
       createSessionRepository: () => sessions,

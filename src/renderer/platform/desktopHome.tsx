@@ -62,7 +62,7 @@ interface HomeDraft {
   text: string;
   local: (HomeFolder & { generation: number }) | null;
   remote: (HomeRemoteBinding & { workspace: RegisteredWorkspace }) | null;
-  localChoices: ({ generation: number } & Partial<Pick<HomeChatChoices, 'model' | 'level' | 'thinkingLevel'>>) | null;
+  localChoices: ({ generation: number } & Partial<HomeChatChoices>) | null;
   newChatSeed: (HomeNewChatSeed & { sequence: number }) | null;
   attempt: HomeAttempt | null;
   reviews: readonly HomeReview[];
