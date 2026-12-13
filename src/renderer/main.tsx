@@ -20,6 +20,9 @@ import './styles/skins/m3-expressive.css';
 import './styles/skins/angelcore-browser.css';
 import './styles/composer-rails.css';
 import './styles/action-surfaces.css';
+// Register ::highlight before the initial style pass. Loading it with the
+// first message would restyle the whole window when the timeline mounts.
+import './features/chat/chatFind.css';
 import { applySkinDefinition, readStoredSkinDefinition } from './skin';
 import { applyTheme, readStoredTheme } from './theme';
 

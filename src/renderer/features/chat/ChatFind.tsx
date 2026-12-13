@@ -3,7 +3,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppTooltip, restoreTriggerFocus } from '../../components/AppTooltip';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
-import './chatFind.css';
 
 type Props = {
   order: readonly string[];

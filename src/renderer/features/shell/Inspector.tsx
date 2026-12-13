@@ -196,7 +196,8 @@ export function Inspector(_props: InspectorProps = {}) {
       </AppTooltip>;
     })}</nav>
     <Tabs.Root value={activeTab} onValueChange={(value) => setActiveTab(value as typeof activeTab)} className="inspector-tabs">
-      <Tabs.List aria-label={`${activeDestination.label} views`} className="inspector-secondary-tabs" data-host-tabs={web ? true : undefined}>{activeDestination.tabs.map(({ value, label, shortLabel, icon: Icon }) => <AppTooltip content={label} side="bottom" sideOffset={6} wrapTrigger triggerClassName="inspector-secondary-tooltip" key={value}>
+      <Tabs.List aria-label={`${activeDestination.label} views`} className="inspector-secondary-tabs"
+        data-show-icons={activeDestination.tabs.length <= 2 || undefined} data-host-tabs={web ? true : undefined}>{activeDestination.tabs.map(({ value, label, shortLabel, icon: Icon }) => <AppTooltip content={label} side="bottom" sideOffset={6} wrapTrigger triggerClassName="inspector-secondary-tooltip" key={value}>
         <Tabs.Trigger value={value} className="inspector-secondary-trigger" aria-label={value === 'sessions' ? web ? 'Agents / Tasks' : `Subagent sessions${activeChildren > 0 ? `, ${activeChildren} active` : ''}` : label}>
           <TabContent label={label} shortLabel={shortLabel} active={activeTab === value} labelClassName="inspector-secondary-label" icon={<Icon size={13} strokeWidth={1.75} aria-hidden="true" />} /></Tabs.Trigger></AppTooltip>)}</Tabs.List>
       <Tabs.Content value="changes" className="tab-content">{web ? <HostGitDetails /> : withoutPi
