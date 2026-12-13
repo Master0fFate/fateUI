@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createHash, generateKeyPairSync, verify } from 'node:crypto';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -53,6 +53,52 @@ describe('release artifact verification', () => {
     }).join('');
     expect(await readFile(path.join(directory, 'SHA256SUMS'), 'utf8')).toBe(expectedChecksums);
     expect((await readdir(directory)).sort()).toEqual([...expected, 'SHA256SUMS'].sort());
+  });
+
+  it('authenticates the exact installed version, channel and installer bytes with a disposable test identity', async () => {
+    // All files here are tiny test strings. Keep this identity in memory and
+    // use a separate checkout so no test can touch a release trust anchor.
+    const fixture = await mkdtemp(path.join(os.tmpdir(), 'fate-release-proof-'));
+    temporaryDirectories.push(fixture);
+    await mkdir(path.join(fixture, 'build'));
+    await mkdir(path.join(fixture, 'scripts'));
+    for (const relative of ['package.json', 'PRODVER', 'build/APPVER', 'scripts/release-artifacts.mjs', 'scripts/release-metadata.mjs']) {
+      await copyFile(path.join(root, relative), path.join(fixture, relative));
+    }
+
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const fingerprint = createHash('sha256').update(publicKey.export({ type: 'spki', format: 'der' })).digest('hex');
+    const pin = path.join(fixture, 'build', 'update-signing-key.sha256');
+    await writeFile(pin, fingerprint + '\n');
+
+    const directory = await artifactDirectory();
+    const run = (command) => execFileAsync(process.execPath, ['scripts/release-artifacts.mjs', command, '--source', directory], {
+      cwd: fixture,
+      env: {
+        ...process.env,
+        FATE_UPDATE_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }),
+        FATE_UPDATE_PRIVATE_KEY: command === 'manifest' ? privateKey.export({ type: 'pkcs8', format: 'pem' }) : '',
+      },
+    });
+    await run('checksums');
+    await run('manifest');
+    await run('verify-manifest');
+    const manifestFile = path.join(directory, 'UPDATE-MANIFEST.json');
+    const source = await readFile(manifestFile);
+    const proof = JSON.parse(source);
+    expect(proof.version).toBe(version);
+    expect(proof.channel).toBe(isPrerelease ? 'beta' : 'stable');
+    expect(proof.artifacts.map((item) => item.asset).sort()).toEqual(expected);
+    const signature = await readFile(path.join(directory, 'UPDATE-MANIFEST.sig'), 'utf8');
+    expect(verify(null, source, publicKey, Buffer.from(signature.trim(), 'base64'))).toBe(true);
+
+    await writeFile(manifestFile, Buffer.concat([source, Buffer.from(' ')]));
+    await expect(run('verify-manifest')).rejects.toMatchObject({ stderr: expect.stringContaining('signature verification failed') });
+    await writeFile(manifestFile, source);
+    await writeFile(path.join(directory, expected.find((name) => name.endsWith('.deb'))), 'changed');
+    await expect(run('verify-manifest')).rejects.toMatchObject({ stderr: expect.stringContaining('SHA256SUMS does not match') });
+    await writeFile(pin, '0'.repeat(64) + '\n');
+    await expect(run('verify-manifest')).rejects.toMatchObject({ stderr: expect.stringContaining('does not match the pinned') });
   });
 
   it('stages native builder output under canonical public names on every platform', async () => {
