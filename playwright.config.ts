@@ -16,7 +16,9 @@ export default defineConfig({
   // native state backend's private-ACL gate rejects. A folder directly under the profile stays private.
   testDir: 'tests/e2e',
   testMatch: '*.spec.ts',
-  workers: process.env.CI && process.platform === 'darwin' ? 2 : 1,
+  // All Electron journeys share the host desktop. Parallel macOS processes
+  // can steal dialog focus and disturb native window shutdown.
+  workers: 1,
   fullyParallel: false,
   // The long first-launch journey exercises native Electron + worktree folder
   // switching; retry twice on hosted runners where timing can flake.

@@ -1967,8 +1967,16 @@ export class GitService {
       const diff = await this.readDiff(relativePath, root, head, change.oldPath);
       if (await readGitReviewHead(root) !== head) throw new Error('HEAD changed while reading the diff. Refresh Git status.');
       const value = { ...diff, head, reviewId, reviewChange: change };
-      if (this.files.getRoot() !== root || this.statusGeneration !== generation) {
-        throw new Error('The active project changed before the Git diff completed.');
+      if (this.files.getRoot() !== root) throw new Error('The active project changed before the Git diff completed.');
+      // Background status refreshes invalidate the cache, even when no path
+      // changed. Recheck the file and index identity across an overlapping
+      // refresh instead of rejecting a valid preview of the same version.
+      if (this.statusGeneration !== generation) {
+        const latest = await this.reviewFile(root, relativePath, head);
+        if (latest.reviewId !== reviewId || await readGitReviewHead(root) !== head) {
+          throw new Error('The file or HEAD changed while reading the diff. Refresh Git status.');
+        }
+        if (this.files.getRoot() !== root) throw new Error('The active project changed before the Git diff completed.');
       }
       return value;
     }).finally(() => {

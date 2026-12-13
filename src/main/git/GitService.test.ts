@@ -659,6 +659,30 @@ describe('GitService', { timeout: 30_000 }, () => {
     expect(combined.patch).not.toContain('+second root');
   });
 
+  it('accepts a concurrent background status refresh only when the reviewed file is unchanged', async () => {
+    const root = await repository();
+    const file = path.join(root, 'hours.md');
+    await fs.writeFile(file, 'Friday 17:00\n');
+    await run('git', ['add', '--', 'hours.md'], { cwd: root });
+    await run('git', ['commit', '-m', 'hours'], { cwd: root });
+    await fs.writeFile(file, 'Friday 18:00\n');
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const git = new GitService(files);
+    const reader = git as unknown as { readDiff(...args: unknown[]): Promise<unknown> };
+    const read = reader.readDiff.bind(git);
+    let edit = false;
+    vi.spyOn(reader, 'readDiff').mockImplementation(async (...args) => {
+      const diff = await read(...args);
+      if (edit) await fs.writeFile(file, 'Friday 19:00, Saturday closed\n');
+      await git.status();
+      return diff;
+    });
+    await expect(git.diff('hours.md')).resolves.toMatchObject({ path: 'hours.md', state: 'text', modified: 'Friday 18:00\n' });
+    edit = true;
+    await expect(git.diff('hours.md')).rejects.toThrow('file or HEAD changed');
+  });
+
   it('rejects a diff when the project switches during root-scoped working-file lookup', async () => {
     const first = await repository();
     const second = await repository();
