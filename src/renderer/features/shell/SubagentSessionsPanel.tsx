@@ -28,7 +28,7 @@ import type {
   SubagentWorkflow,
   SubagentWorkflowNode,
 } from '../../../shared/contracts/ipc';
-import { childAgentDisplayName, childAgentHandle } from '../../lib/childAgentIdentity';
+import { childAgentDisplayName, childAgentHandle, showScheduledChild } from '../../lib/childAgentIdentity';
 import { permissionLabels } from '../../lib/permissionLabels';
 import { AssistantMarkdown, MessageImages } from '../chat/RichMessageContent';
 import { HorizontalResizeHandle } from '../../components/HorizontalResizeHandle';
@@ -704,7 +704,7 @@ function DesktopSubagentSessionsPanel() {
   const scheduledAgents = useMemo(() => {
     const represented = new Set([...order, ...teamNodeIds]);
     return (batches ?? []).flatMap((batch) => batch.nodes.flatMap((node): ScheduledAgent[] => {
-      if (node.released || (node.runId && represented.has(node.runId))) return [];
+      if (!showScheduledChild(batch, node) || (node.runId && represented.has(node.runId))) return [];
       if (node.runId) represented.add(node.runId);
       return [{ batch, node }];
     }));

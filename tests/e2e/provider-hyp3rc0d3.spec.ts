@@ -630,6 +630,11 @@ test('production workflow descendants join for synthesis and omitted node permis
     // results below must remain available without a live agent roster.
     await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState())
       .agentTeams?.flatMap(team => team.nodes).filter(node => node.depth > 0).length ?? 0), READY).toBe(0);
+    await page.locator('.inspector-primary-nav').getByRole('button', { name: /^Run(?:,|$)/u }).click();
+    await page.getByRole('tab', { name: /^Subagent sessions/u }).click();
+    const roster = page.getByRole('region', { name: 'Agent sessions' });
+    await expect(roster.getByText('No child sessions', { exact: true })).toBeVisible();
+    await expect(roster.getByRole('list', { name: 'Subagents', exact: true })).toHaveCount(0);
     const response = await retrieveResults(page, recordsPath, 'nested-full', { action: 'results', workflowId: workflow.id });
     expect(response.error).toBe(false);
     expect((JSON.parse(response.text) as RetainedResults).nodes.find((node) => node.id === 'parent')).toMatchObject({ status: 'completed', result: 'parent-synthesis:held-complete:leaf' });

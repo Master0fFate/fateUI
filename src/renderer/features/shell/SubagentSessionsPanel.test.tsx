@@ -360,6 +360,44 @@ describe('subagent session inspector', () => {
     expect(within(preview).getByText('Review complete.')).toBeInTheDocument();
   });
 
+  it('keeps final results without rebuilding retired agent rows or links from workflow history', async () => {
+    const user = userEvent.setup();
+    const detached = Array.from({ length: 60 }, (_, i) => ({
+      id: 'step-' + i, runId: 'old-' + i, task: 'Review ' + i,
+      handle: 'reviewer-' + i, status: 'completed' as const, dependsOn: [], endedAt: 4,
+    }));
+    const history: RuntimeState = {
+      ...state, subagents: [], agentTeams: [team],
+      tools: [
+        { ...state.tools![0]!, name: 'agent_workflow', subagentRunIds: [...detached.map(step => step.runId), 'team-reviewer'] },
+        { ...state.tools![0]!, id: 'spawn-1', name: 'spawn_agent', subagentRunIds: ['old-1'] },
+      ],
+      subagentWorkflows: [{
+        id: 'finished', parentSessionId: 'parent-1', parentToolCallId: 'delegate-1', status: 'completed',
+        maxConcurrency: 8, notification: 'next-turn', usage: run.usage,
+        nodes: [...detached, { ...detached[0]!, id: 'last', runId: 'team-reviewer' }],
+        createdAt: 1, updatedAt: 4,
+      }],
+    };
+    useRuntimeStore.getState().hydrateRuntime(history);
+    render(<><ToolCard toolCallId="delegate-1" /><ToolCard toolCallId="spawn-1" /><SubagentSessionsPanel /></>);
+    expect(document.querySelector('.agent-tree-overview')).toHaveTextContent(/^1 agent$/u);
+    expect(screen.queryByText('@reviewer-1')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'View subagent session' }));
+    expect(screen.getByRole('region', { name: 'Reviewer chat preview' })).toBeVisible();
+
+    const retired: AgentTeam = {
+      ...team, nodes: [{ ...team.nodes[0]!, childIds: [] }], tasks: [], envelopes: [], timeline: [],
+    };
+    act(() => useRuntimeStore.getState().hydrateRuntime({ ...history, agentTeams: [retired] }));
+    expect(screen.getByText('No child sessions')).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Reviewer chat preview' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^View .*session/u })).not.toBeInTheDocument();
+    expect(useRuntimeStore.getState().runtime.subagentWorkflows?.[0]?.nodes).toHaveLength(61);
+    await user.click(within(screen.getByRole('article', { name: 'agent_workflow tool completed' })).getByRole('button'));
+    expect(screen.getByText('Boundary confirmed.')).toBeVisible();
+  });
+
   it('uses live Team turns when a completed workflow child is active for follow-up', () => {
     const followupTeam: AgentTeam = {
       ...team,

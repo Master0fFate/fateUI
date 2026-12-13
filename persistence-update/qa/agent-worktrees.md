@@ -4,6 +4,14 @@
 
 A completed task used to leave a stopped child, a private transcript and a copy of the project. Removing the session could erase the record of ownership while leaving the checkout on disk. A 60-agent reproduction on a disposable Git repository left 570,060 files under `.fate/worktrees`.
 
+## The Run panel
+
+A nested workflow finished successfully. The runtime removed the child sessions, then the panel rebuilt four rows from workflow history. The revised panel keeps the workflow results retrievable and hides links to retired sessions. The screenshot pair shows separate executions of the same scripted Electron workflow. A second test covers 60 finished results alongside one retained child.
+
+| Before | After |
+| --- | --- |
+| [![Four completed children in the Run panel](agent-roster-before.png)](agent-roster-before.png) | [![Main agent with no child sessions](agent-roster-after.png)](agent-roster-after.png) |
+
 ## What happens now
 
 | Workflow | Expected result | How it was checked |

@@ -1,6 +1,8 @@
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleAlert, CircleStop, LoaderCircle } from 'lucide-react';
 import { memo, useEffect, useRef } from 'react';
 import type { RuntimeTool, SubagentRun, SubagentWorkflow } from '../../../shared/contracts/ipc';
+import { useShallow } from 'zustand/react/shallow';
+import { showScheduledChild } from '../../lib/childAgentIdentity';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useSkinComponents } from '../../skins/SkinProvider';
@@ -40,9 +42,29 @@ export const ToolCard = memo(function ToolCard({ toolCallId, waitPollCount = 1, 
   const childStatusKey = useRuntimeStore((state) => state.toolsById[toolCallId]?.subagentRunIds
     ?.flatMap((runId) => state.subagentsById[runId]?.status ?? [])
     .join('|') ?? '');
-  const workflowStatus = useRuntimeStore((state) => state.toolsById[toolCallId]?.name === 'agent_workflow'
-    ? state.runtime.subagentWorkflows?.find((workflow) => workflow.parentToolCallId === toolCallId)?.status
+  const workflow = useRuntimeStore((state) => state.toolsById[toolCallId]?.name === 'agent_workflow'
+    ? state.runtime.subagentWorkflows?.find((workflow) => workflow.parentToolCallId === toolCallId)
     : undefined);
+  const workflowStatus = workflow?.status;
+  // A stale tool receipt still has output, even after its child sessions
+  // have been retired. Offer only links that have a destination.
+  const childLinks = useRuntimeStore(useShallow((state) => {
+    const ids = tool?.subagentRunIds?.length ? tool.subagentRunIds
+      : workflow?.nodes.flatMap(node => !node.released && node.runId ? [node.runId] : []) ?? [];
+    if (!ids.length && tool?.name !== 'agent_workflow') return null;
+    const available = ids.filter((id) => {
+      if (Object.hasOwn(state.subagentsById, id)) return true;
+      const node = Object.hasOwn(state.agentNodesById, id) ? state.agentNodesById[id] : undefined;
+      return node && node.depth > 0 && node.status !== 'released';
+    });
+    if (available.length && (available.length === ids.length || workflowStatus === 'completed')) return [...new Set(available)];
+    // Partial or ambiguous startup references can only target the full list.
+    if (tool?.name !== 'agent_workflow' || workflowStatus === 'completed') return available.length ? [] : null;
+    const hasRoster = state.subagentOrder.length || state.runtime.agentTeams?.some(team =>
+      team.nodes.some(node => node.depth > 0 && node.status !== 'released'))
+      || state.runtime.subagentWorkflows?.some(batch => batch.nodes.some(node => showScheduledChild(batch, node)));
+    return hasRoster ? [] : null;
+  }));
   const jump = useUiStore((state) => state.flightDeckJump);
   const clearFlightDeckJump = useUiStore((state) => state.clearFlightDeckJump);
   const projectPath = useRuntimeStore((state) => state.runtime.project?.path);
@@ -70,8 +92,7 @@ export const ToolCard = memo(function ToolCard({ toolCallId, waitPollCount = 1, 
   const presentedStatusLabel = waitPollCount > 1 ? `${waitPollCount} wait polls · ${statusLabel}` : statusLabel;
   const summary = previewHotPathText(tool.input, 240).text.replace(/\s+/g, ' ').trim() || 'No input';
   const ariaStatus = workflowStatus === 'paused' ? 'paused' : tracksChildWork && presentedStatus === 'succeeded' ? 'completed' : presentedStatus;
-  const childIds = [...new Set(tool.subagentRunIds ?? [])];
-  const hasChildLink = childIds.length > 0 || tool.name === 'agent_workflow';
+  const childIds = childLinks ?? [];
   const images = showImages && loadedImages?.length ? loadedImages : null;
 
   return (
@@ -82,7 +103,7 @@ export const ToolCard = memo(function ToolCard({ toolCallId, waitPollCount = 1, 
         <span className="tool-meta icon-label">{tracksChildWork ? presentedStatusLabel : tool.status === 'running' ? 'Running' : elapsed(tool)}</span>
         <Symbol text={expanded ? '-' : '+'}>{expanded ? <ChevronDown className="tool-disclosure-icon" size={13} /> : <ChevronRight className="tool-disclosure-icon" size={13} />}</Symbol>
       </button>
-      {hasChildLink ? (
+      {childLinks ? (
         <button
           className="tool-subagent-link"
           type="button"
