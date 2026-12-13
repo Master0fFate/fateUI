@@ -16,6 +16,7 @@ import {
   Plus,
   Palette,
   RefreshCw,
+  RotateCcw,
   Save,
   Check,
   ShieldCheck,
@@ -60,6 +61,8 @@ import { ProviderLogo } from '../../components/ProviderLogo';
 import { SelectControl, type SelectOption } from '../../components/SelectControl';
 import { ipcErrorMessage } from '../../lib/ipcError';
 import { getFontOptions, getFontStatus, subscribeFontStatus } from '../../fonts';
+import { PersistencePulse } from '../chat/PersistencePulse';
+import { skinDesign } from '../../../shared/skinDesign';
 import { overrideSkinAppearance, resetSkinAppearance, resolveSkinAppearance, removePackFontPreferences } from '../../../shared/skinAppearance';
 import { fallbackThemes, persistAppliedTheme, resolveTheme } from '../../theme';
 import { useRuntimeStore } from '../../stores/runtimeStore';
@@ -896,26 +899,33 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
 
               {activeSection === 'skins' && (
                 <div className="settings-panel" role="tabpanel" id="settings-panel-skins" aria-labelledby="settings-tab-skins">
-                  <div className="settings-title"><div><h3>Interface skin</h3></div></div>
-                  <div className="settings-group">
-                    <div className="settings-theme-row"><div><strong>Skin</strong></div><SelectControl compact={appearance.compactMode} label="Interface skin" value={settings.skinId} className="settings-theme-select" options={skinChoices.map((skin) => ({ value: skin.id, label: skin.name, detail: skin.origin === 'pack' ? `Installed pack · ${builtInSkinName(skin.base)} · ${skin.version}` : skin.origin === 'official' ? `Official preset · ${skin.description}` : skin.description }))} onValueChange={(skinId) => setSettings({ ...settings, skinId: skinId as SkinId })} /></div>
+                  <div className="settings-title">
+                    <div><h3>Appearance</h3></div>
+                    <IconButton type="button" label="Use skin defaults" terminalLabel="reset"
+                      onClick={() => setSettings(resetSkinAppearance(settings))}><RotateCcw size={14} aria-hidden="true" /></IconButton>
                   </div>
-                  <SkinPackSettings catalog={skinCatalog} selectedId={settings.skinId} disabled={!settingsLoaded || saving} onSelect={(skinId) => setSettings((current) => ({ ...current, skinId }))} onCatalog={updateSkinCatalog}
-                    onNotice={(title, message) => setToast({ kind: 'success', title, ...(message ? { message } : {}) })} />
-                  <div className="settings-title settings-title--spaced"><div><h3>Color theme</h3></div></div>
-                  <div className="settings-group">
-                    <div className="settings-theme-row"><div><strong>Palette</strong></div><SelectControl compact={appearance.compactMode} label="Interface theme" value={settings.themeId} className="settings-theme-select" options={themeCatalog.map((theme) => ({ value: theme.id, label: theme.name, detail: theme.tone === 'light' ? 'Light' : 'Dark' }))} onValueChange={(themeId) => setSettings({ ...settings, themeId })} /></div>
-                  </div>
-                  <BackgroundSettings compact={appearance.compactMode} />
-                  <div className="settings-title settings-title--spaced"><div><h3>Skin typography</h3></div></div>
-                  <button type="button" className="settings-inline-action" onClick={() => setSettings(resetSkinAppearance(settings))}>Use skin defaults</button>
                   {fontStatus.pending.length > 0 && <p className="skin-pack-help">Loading bundled skin font...</p>}
                   {Object.values(fontStatus.errors).map((error) => <p className="settings-error" role="alert" key={error}>{error}</p>)}
                   <div className="settings-group settings-font-group">
+                    <div className="settings-theme-row"><div><strong>Skin</strong></div><SelectControl compact={appearance.compactMode} label="Interface skin" value={settings.skinId} className="settings-theme-select" options={skinChoices.map((skin) => ({ value: skin.id, label: skin.name, detail: skin.origin === 'pack' ? `Installed pack · ${builtInSkinName(skin.base)} · ${skin.version}` : skin.origin === 'official' ? `Official preset · ${skin.description}` : skin.description }))} onValueChange={(skinId) => setSettings({ ...settings, skinId: skinId as SkinId })} /></div>
+                    <div className="settings-theme-row"><div><strong>Palette</strong></div><SelectControl compact={appearance.compactMode} label="Interface theme" value={settings.themeId} className="settings-theme-select" options={themeCatalog.map((theme) => ({ value: theme.id, label: theme.name, detail: theme.tone === 'light' ? 'Light' : 'Dark' }))} onValueChange={(themeId) => setSettings({ ...settings, themeId })} /></div>
+                    <div className="settings-theme-row">
+                      <div><strong>Persistence</strong></div>
+                      <span className="skin-pulse-preview" aria-hidden="true"><PersistencePulse /></span>
+                      <SelectControl compact={appearance.compactMode} label="Persistence pulse" value={appearance.persistence?.pulse ?? 'wave'} className="settings-font-select"
+                        options={[{ value: 'wave', label: 'Wave' }, { value: 'dither', label: 'Dither' }, { value: 'static', label: 'Static' }]}
+                        onValueChange={(pulse) => {
+                          if (pulse === 'wave' || pulse === 'dither' || pulse === 'static') setSettings(overrideSkinAppearance(settings, { persistence: { pulse } }));
+                        }} />
+                    </div>
                     <div className="settings-theme-row"><div><strong>Interface font</strong></div><SelectControl compact={appearance.compactMode} label="Interface font" value={fontStatus.fallback.interface ?? appearance.interfaceFont} className="settings-font-select" options={interfaceFontOptions} onValueChange={(interfaceFont) => setSettings(overrideSkinAppearance(settings, { interfaceFont }))} /></div>
                     <div className="settings-theme-row"><div><strong>Code & terminal</strong></div><SelectControl compact={appearance.compactMode} label="Code and terminal font" value={fontStatus.fallback.code ?? appearance.codeFont} className="settings-font-select" options={codeFontOptions} onValueChange={(codeFont) => setSettings(overrideSkinAppearance(settings, { codeFont }))} /></div>
                     <div className="settings-font-preview" aria-label="Extended Unicode font preview"><span lang="hr">Čć Đđ Šš Žž</span><span lang="ru">Привет</span><span lang="hi">नमस्ते</span><span lang="he" dir="rtl">שלום</span><span lang="zh-Hans">中文</span></div>
                   </div>
+                  <SkinPackSettings catalog={skinCatalog} selectedId={settings.skinId}
+                    design={(name) => skinDesign(name, skinChoices.find((skin) => skin.id === settings.skinId) ?? builtInSkins[0]!, resolveTheme(themeCatalog, settings.themeId), appearance)} disabled={!settingsLoaded || saving} onSelect={(skinId) => setSettings((current) => ({ ...current, skinId }))} onCatalog={updateSkinCatalog}
+                    onNotice={(title, message) => setToast({ kind: 'success', title, ...(message ? { message } : {}) })} />
+                  <BackgroundSettings compact={appearance.compactMode} />
                 </div>
               )}
 

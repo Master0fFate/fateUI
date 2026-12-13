@@ -40,15 +40,15 @@
 .confirm-dialog-actions .confirm-dialog-danger:hover:not(:disabled) { background: var(--theme-danger-soft); }
 .confirm-dialog-actions button:disabled { cursor: wait; opacity: .5; }
 .confirm-dialog-actions button:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 2px; }
-:root[data-skin-id="default"] .confirm-dialog-actions button {
+:root[data-skin="default"] .confirm-dialog-actions button {
   min-width: 0;
   border: none;
   padding-inline: 8px;
   background: transparent;
   font-size: 13px;
 }
-:root[data-skin-id="default"] .confirm-dialog-actions button:hover:not(:disabled) { background: transparent; text-decoration: underline; }
-:root[data-skin-id="default"] .confirm-dialog-actions .confirm-dialog-danger:is(:enabled, :hover) { color: var(--theme-danger); }
+:root[data-skin="default"] .confirm-dialog-actions button:hover:not(:disabled) { background: transparent; text-decoration: underline; }
+:root[data-skin="default"] .confirm-dialog-actions .confirm-dialog-danger:is(:enabled, :hover) { color: var(--theme-danger); }
 :root[data-skin="dreamcore"] .confirm-dialog-overlay { animation: none; }
 :root[data-skin="dreamcore"] .confirm-dialog-title { font-size: 13px; letter-spacing: 0; }
 

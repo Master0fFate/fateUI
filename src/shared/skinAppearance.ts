@@ -8,10 +8,14 @@ type AppearanceSettings = {
   skinAppearanceOverrides?: Record<string, SkinAppearance> | undefined;
 };
 
-export function resolveSkinAppearance<T extends AppearanceSettings>(settings: T, catalog: readonly SkinDefinition[]): T {
+export function resolveSkinAppearance<T extends AppearanceSettings>(settings: T, catalog: readonly SkinDefinition[]): T & Pick<SkinAppearance, 'persistence'> {
   const skin = resolveSkinDefinition(settings.skinId, catalog);
   const base = skinBaseDefaults[skin.base];
-  const result = { ...settings, ...base.appearance, ...skin.appearance, ...settings.skinAppearanceOverrides?.[skin.id] };
+  const overrides = settings.skinAppearanceOverrides?.[skin.id];
+  const result = { ...settings, ...base.appearance, ...skin.appearance, ...overrides };
+  if (result.persistence) {
+    result.persistence = { ...base.appearance?.persistence, ...skin.appearance?.persistence, ...overrides?.persistence };
+  }
   const fonts = catalog.flatMap((entry) => entry.fonts ?? []);
   if (!builtInInterfaceFontSchema.safeParse(result.interfaceFont).success && !fonts.some((font) => font.id === result.interfaceFont)) {
     result.interfaceFont = skin.base === 'dreamcore' ? 'jetbrains-mono' : 'noto-sans';
@@ -21,7 +25,10 @@ export function resolveSkinAppearance<T extends AppearanceSettings>(settings: T,
 }
 
 export function overrideSkinAppearance<T extends AppearanceSettings>(settings: T, override: SkinAppearance): T {
-  return { ...settings, skinAppearanceOverrides: { ...settings.skinAppearanceOverrides, [settings.skinId]: { ...settings.skinAppearanceOverrides?.[settings.skinId], ...override } } };
+  const previous = settings.skinAppearanceOverrides?.[settings.skinId];
+  const next = { ...previous, ...override };
+  if (override.persistence) next.persistence = { ...previous?.persistence, ...override.persistence };
+  return { ...settings, skinAppearanceOverrides: { ...settings.skinAppearanceOverrides, [settings.skinId]: next } };
 }
 
 export function resetSkinAppearance<T extends AppearanceSettings>(settings: T): T {

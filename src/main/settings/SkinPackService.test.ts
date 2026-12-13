@@ -3,6 +3,8 @@ import { link, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 
 import os from 'node:os';
 import path from 'node:path';
 import { SkinPackService, validatePackFont } from './SkinPackService';
+import { skinDesign, skinDesignId, skinExportRequestSchema } from '../../shared/skinDesign';
+import { builtInThemes } from '../../shared/themes';
 import { builtInSkins, MAX_SKIN_PACKS, MAX_SKIN_MANIFEST_BYTES } from '../../shared/skins';
 
 let root: string;
@@ -18,6 +20,44 @@ async function source(extra: Record<string, unknown> = {}) {
 const service = () => new SkinPackService(path.join(root, 'data'));
 
 describe('skin pack filesystem boundary', () => {
+  it('loads the documented Quiet Orbit example as a default-based skin with its own palette and cycle', async () => {
+    const { catalog } = await service().importFolder(path.resolve('examples/skins/quiet-orbit'));
+    expect(catalog.skins.find((entry) => entry.id === 'pack:quiet-orbit')).toMatchObject({
+      base: 'default', palette: { colors: { accent: '#66d9c8' } },
+      appearance: { persistence: { color: '#47c8ba', pulse: 'wave', periodMs: 3700 } },
+    });
+  });
+  it('creates a portable starter skin, imports it into a clean profile, and never overwrites an existing folder', async () => {
+    const visual = {
+      interfaceFont: 'skin-font:private:font', codeFont: 'jetbrains-mono', compactMode: true,
+      persistence: { pulse: 'wave' as const, color: '#acefcc', periodMs: 3300 },
+      terminalShell: '/private', performanceMode: true, reduceMotion: false, projectPath: '/private', permissionLevel: 'full-access',
+    };
+    const custom = skinDesign('Quiet Orbit', { ...builtInSkins[0]!, layout: { contentPadding: 18 }, background: { data: 'private', opacity: 0.1 } }, builtInThemes[0]!, visual);
+    const folder = await service().exportFolder(custom, root);
+    expect(path.dirname(folder)).toBe(root);
+    expect(await readdir(folder)).toEqual(['skin.json']);
+    const json = await readFile(path.join(folder, 'skin.json'), 'utf8');
+    expect(json).not.toMatch(/private|terminalShell|permissionLevel|reduceMotion|performanceMode|background|projectPath/u);
+    await expect(service().exportFolder(custom, root)).rejects.toThrow('already exists');
+    expect(await readFile(path.join(folder, 'skin.json'), 'utf8')).toBe(json);
+    const fresh = new SkinPackService(path.join(root, 'fresh'));
+    const { importedId, catalog } = await fresh.importFolder(folder);
+    expect(importedId).toBe('pack:quiet-orbit');
+    expect(catalog.skins.find((entry) => entry.id === importedId)).toMatchObject({
+      base: 'default', palette: { colors: builtInThemes[0]!.colors }, layout: { contentPadding: 18 },
+      appearance: { persistence: visual.persistence, compactMode: true, codeFont: 'jetbrains-mono' },
+    });
+    for (const name of ['../default', 'NUL', 'Бриз', '海風', '2'.repeat(48), 'Crème Brûlée']) {
+      const slug = skinDesignId(name);
+      expect(slug).toMatch(/^[a-z][a-z0-9-]{1,31}$/u);
+      expect(['default', 'nul']).not.toContain(slug);
+    }
+    expect(skinExportRequestSchema.safeParse({ design: custom, path: '/private' }).success).toBe(false);
+    for (const extra of [{ appearance: { persistence: { enabled: true } } }, { files: {} }, { id: '../arbitrary' }, { fonts: [] }]) {
+      expect(skinExportRequestSchema.safeParse({ design: { ...custom, ...extra } }).success).toBe(false);
+    }
+  });
   it('keeps all built-ins first and all sixteen pack slots available', async () => {
     const packs = service();
     for (let index = 0; index < MAX_SKIN_PACKS; index += 1) {

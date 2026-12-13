@@ -5,6 +5,23 @@ import { overrideSkinAppearance, removePackFontPreferences, resetSkinAppearance,
 
 const baseline = () => appSettingsSchema.parse({ appearance: 'dark', defaultModel: null, thinkingLevel: 'medium', confirmRiskyCommands: true, terminalShell: null, reduceMotion: false, interfaceFont: 'poppins', skinId: 'dreamcore' });
 describe('effective skin appearance', () => {
+  it('lets a pack and the user independently choose the Persistence pulse without changing execution', () => {
+    const persistence = { color: '#47c8ba', periodMs: 3700 };
+    const pack: SkinDefinition = { id: 'pack:aurora', name: 'Aurora', description: 'Fixture', origin: 'pack', base: 'dreamcore', appearance: { persistence } };
+    const settings = { ...baseline(), skinId: pack.id };
+    expect(resolveSkinAppearance(settings, [pack]).persistence).toEqual({ pulse: 'dither', ...persistence });
+    const override = overrideSkinAppearance(settings, { persistence: { pulse: 'static' } });
+    const stored = appSettingsSchema.parse(overrideSkinAppearance(override, { persistence: { periodMs: 4200 } }));
+    expect(resolveSkinAppearance(stored, [pack]).persistence).toEqual({ ...persistence, periodMs: 4200, pulse: 'static' });
+    expect(resolveSkinAppearance(resetSkinAppearance(stored), [pack]).persistence).toEqual({ pulse: 'dither', ...persistence });
+    expect(resolveSkinAppearance({ ...stored, skinId: 'default' }, [pack, ...builtInSkins]).persistence).toBeUndefined();
+    expect(stored.thinkingLevel).toBe(baseline().thinkingLevel);
+    const manifest = { schemaVersion: 2, id: 'aurora', name: 'Aurora', description: 'Fixture', version: '1.0.0', base: 'default' };
+    for (const invalid of [{ enabled: true }, { agentStrategy: 'auto' }, { color: 'url(https://example.org)' }, { periodMs: 1 }, { periodMs: 9001 }, { pulse: 'script' }]) {
+      expect(skinPackManifestSchema.safeParse({ ...manifest, appearance: { persistence: invalid } }).success).toBe(false);
+    }
+    expect(skinPackManifestSchema.safeParse({ ...manifest, schemaVersion: 1, appearance: { persistence } }).success).toBe(false);
+  });
   it('round-trips M3 font and density overrides without changing palette or other skins', () => {
     const settings = { ...baseline(), skinId: 'm3-expressive' as const, themeId: 'daylight' };
     expect(resolveSkinAppearance(settings, builtInSkins)).toMatchObject({ interfaceFont: 'roboto-flex', themeId: 'daylight' });

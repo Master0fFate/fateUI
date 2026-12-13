@@ -1,13 +1,13 @@
 :root[data-skin-pack] { --pack-content-padding: var(--skin-content-padding, 24px); }
 :root[data-skin-pack][data-compact-mode="true"] { --pack-content-padding: min(16px, var(--skin-content-padding, 16px)); }
-:root[data-skin-pack] .welcome--conversation { padding-inline: var(--pack-content-padding); }
-:root[data-skin-pack] .conversation { width: min(100%, var(--skin-content-width, var(--dreamcore-thread-width, 820px))); }
-:root[data-skin-pack] .welcome--conversation .composer-wrap {
+:root[data-skin-pack][data-skin-layout~="contentPadding"] .welcome--conversation { padding-inline: var(--pack-content-padding); }
+:root[data-skin-pack][data-skin-layout~="contentWidth"] .conversation { width: min(100%, var(--skin-content-width, var(--dreamcore-thread-width, 820px))); }
+:root[data-skin-pack]:is([data-skin-layout~="contentPadding"], [data-skin-layout~="contentWidth"]) .welcome--conversation .composer-wrap {
   width: min(calc(100% - 2 * var(--pack-content-padding)), var(--skin-content-width, var(--dreamcore-thread-width, 820px)));
 }
-:root[data-skin-pack] :is(.composer-surface, .custom-select-trigger, .settings-inline-action) { border-radius: var(--skin-control-radius, 0px); }
-:root[data-skin-pack] :is(.workspace-header, .inspector-primary-nav, .inspector-secondary-tabs) { border-bottom-color: var(--skin-rule-color, var(--theme-border)); }
-:root[data-skin-pack] .app-shell > .resize-handle::after { background: var(--skin-rule-color, var(--theme-border)); }
+:root[data-skin-pack][data-skin-layout~="controlRadius"] :is(.composer-surface, .custom-select-trigger, .settings-inline-action) { border-radius: var(--skin-control-radius, 0px); }
+:root[data-skin-pack][data-skin-layout~="ruleContrast"] :is(.workspace-header, .inspector-primary-nav, .inspector-secondary-tabs) { border-bottom-color: var(--skin-rule-color, var(--theme-border)); }
+:root[data-skin-pack][data-skin-layout~="ruleContrast"] .app-shell > .resize-handle::after { background: var(--skin-rule-color, var(--theme-border)); }
 
 .skin-pack-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .skin-pack-storage { display: block; max-width: 100%; overflow-wrap: anywhere; color: var(--theme-muted); font: 10px/1.6 var(--font-code); }
@@ -16,3 +16,19 @@
 .skin-pack-row > small { margin-left: 8px; color: var(--theme-muted); }
 .skin-pack-row > p, .skin-pack-help { margin-block: 5px; color: var(--theme-muted); font-size: 11px; line-height: 1.5; }
 .skin-pack-warning { color: var(--theme-warning); font-size: 11px; overflow-wrap: anywhere; }
+
+.skin-design .settings-input-row { min-width: 90px; flex: 1; padding: 0; }
+.skin-design .settings-input-row input { width: 100%; }
+.skin-pulse-preview {
+  flex: 1 1 108px;
+  max-width: 144px;
+  position: relative;
+  height: 24px;
+  margin-inline: 8px;
+  pointer-events: none;
+  background: linear-gradient(var(--skin-pulse-color, var(--theme-accent)), var(--skin-pulse-color, var(--theme-accent))) center / 100% 2px no-repeat;
+}
+@media (max-width: 640px) { .skin-pulse-preview { display: none; } }
+#settings-panel-skins .settings-title { align-items: center; }
+#settings-panel-skins .settings-theme-row .custom-select-trigger { flex-shrink: 1; }
+:root[data-skin="default"] #settings-panel-skins .settings-theme-row .custom-select-trigger { border-width: 0; }

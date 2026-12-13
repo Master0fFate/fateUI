@@ -29,7 +29,7 @@
 .settings-editor-row .settings-card-actions .icon-button { min-width: 28px; min-height: 28px; }
 .settings-editor-row .settings-card-actions .icon-button[aria-expanded="true"] { color: var(--theme-accent); }
 .settings-editor-row .settings-card-actions .tooltip-trigger--icon:last-child { margin-left: auto; }
-:root[data-skin-id="default"] .settings-dialog :is(.settings-card, .settings-empty-card) {
+:root[data-skin="default"] .settings-dialog :is(.settings-card, .settings-empty-card) {
   margin-top: 0;
   padding: 14px 0;
   background: transparent;
@@ -37,7 +37,7 @@
   border-bottom: 1px solid var(--theme-border);
   border-radius: 0;
 }
-:root[data-skin-id="default"] .settings-dialog .settings-card-status {
+:root[data-skin="default"] .settings-dialog .settings-card-status {
   font-size: 12px;
   overflow-wrap: anywhere;
 }

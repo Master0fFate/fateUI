@@ -12,6 +12,12 @@ Select a preset to preview it. **Save changes** makes it current and stores its 
 
 For a manual offline install, download [`angelcore.json`](../skins/angelcore.json) or [`m3-expressive.json`](../skins/m3-expressive.json) from this repository. Save it as `skin.json` in an empty folder, change its `id` to a new ID such as `my-angelcore` or `my-m3`, then import that folder as described below. It becomes a separate local pack; it does not replace the official preset or its saved preferences.
 
+## Create a pack in Settings
+
+Choose a skin, palette, fonts and Persistence pulse. In **Settings → Skins**, click the pencil beside **Import skin folder**, name the design and select the export icon. Choose a destination folder. Fate creates a new subfolder with an editable `skin.json`. The ID is derived from the name. An existing folder stays untouched.
+
+This starter includes the component base, palette, layout, surface styles, built-in fonts, compact choices and pulse. Personal wallpaper, files, account data, third-party font binaries and operational settings stay local. To copy an installed pack with its original assets and licenses, use that pack's own export control. Import the folder to test it. [Quiet Orbit](../examples/skins/quiet-orbit) is a complete example.
+
 ## Import a pack
 
 1. Download or create a pack folder containing `skin.json` and any declared assets.
@@ -33,7 +39,7 @@ Import, export, and removal act on disk immediately. Preview/Save/Cancel affect 
 
 Angelcore defaults its interface font to **JetBrains Mono**; M3 Expressive defaults to the bundled **Roboto Flex**. Neither changes your code font, palette, or density. The Interface font picker shows the effective font, not the unused base preference. Choosing another interface font really changes navigation, settings, conversation text, and the composer; Code & terminal remains a separate choice for literal code, tool output, diffs, and xterm.
 
-Appearance resolution is: saved base preferences → component-base defaults → pack defaults → your overrides for that skin. Font, density, and motion overrides are stored per skin in `skinAppearanceOverrides`. Switching skins does not destroy another skin's choices. **Reset to skin appearance defaults** clears the current skin's overrides; Save and Cancel still apply. Integrations reading raw settings should use `resolveSkinAppearance` from `src/shared/skinAppearance.ts` to obtain the effective values.
+Appearance resolution is: saved base preferences → component-base defaults → pack defaults → your overrides for that skin. Font, density, and motion overrides are stored per skin in `skinAppearanceOverrides`. Switching skins does not destroy another skin's choices. The **Use skin defaults** icon clears the current skin's overrides. Save and Cancel still apply. Integrations reading raw settings should use `resolveSkinAppearance` from `src/shared/skinAppearance.ts` to obtain the effective values.
 
 Packs can supply appearance defaults, not operational settings: permissions, providers, models, project trust, Memory Learning, audio playback, and tool policy are not pack-configurable. Safety confirmations keep a bundled, known typeface. Native OS dialogs, embedded web pages, and file/image contents are not rewritten by a skin.
 
@@ -111,7 +117,7 @@ A pack can contain two WOFF/WOFF2 files, up to **256 KB each**, with a maximum d
 
 All installed pack fonts appear in Interface font; those marked `monospace` also appear in Code & terminal. Internally they are namespaced as `skin-font:<pack-id>:<font-id>`. Defaults refer to a pack-bundled font with `local:<font-id>` or use a built-in font ID. For example, `"appearance": { "interfaceFont": "roboto-flex" }` uses the app's offline Roboto Flex without embedding a font file. Angelcore's `jetbrains-mono` is also bundled. Creators supplying their own fonts still declare `fonts` plus `local:` references as above; the same size, type, namespace, and licensing rules apply. Fonts load locally through the browser's font parser, are cached for reuse, and fall back with a visible warning if loading fails. Removing a pack removes references to its fonts without changing operational settings.
 
-The only supported `appearance` keys are `interfaceFont`, `codeFont`, `compactMode`, `compactSessions`, `reduceMotion`, `performanceMode`, and `holyShitMode`. Unknown keys are rejected.
+The only supported `appearance` keys are `interfaceFont`, `codeFont`, `compactMode`, `compactSessions`, `reduceMotion`, `performanceMode`, `holyShitMode`, and `persistence`. Unknown keys are rejected.
 
 ### Surface styles
 
@@ -137,7 +143,7 @@ The only supported `appearance` keys are `interfaceFont`, `codeFont`, `compactMo
 | `home`, `contextRail`, `contextPicker` | Start prompt and recovery controls, execution metadata below Start/chat input, shared portal pickers |
 | `attachments` | Draft image chips and message image tiles |
 | `questionnaire` | Current question card, answer options, and custom answer field |
-| `tasks`, `goal` | Ordinary tasks, GoalMax criteria, flight deck, goal editor and confirmation |
+| `tasks`, `goal` | Ordinary tasks, Persistence criteria, goal details, goal editor and confirmation |
 | `agents` | Agent library/editor, teams, child sessions, controls, transcripts, workspace review dialog |
 | `tools`, `activity`, `notifications` | Tool cards/output chrome, activity filters/timeline, toasts/notices/error banners |
 | `context`, `resources` | Context metrics, token charts, resource groups and rows |
@@ -178,9 +184,28 @@ Add these entries to a version 2 manifest. They work with each component base; t
 - `contextRail` covers `.execution-rail` on Start and `.composer-session-context` in chat, including Work in, folder/branch, model, and access controls. Use `fontSize`, `rowHeight` (control minimum), `padding` (horizontal spacing, capped at narrow widths), and `controlRadius`. The rail has no separate background, border, or outer radius. Status colors and access warnings still come from the palette.
 - `contextPicker` styles the shared `.context-picker` used by Work in (`.work-in-picker`), Start access/model (`.execution-settings-picker`), and chat branch, permission, and model/reasoning popovers. `padding` controls the row/search gutters, `rowHeight` the option minimums, and `controlRadius` the options and controls. `surface`, `border`, `surfaceRadius`, and `fontSize` apply to the popover. The pickers are portaled outside the rail; setting `contextRail` does not style them. Explicit `contextPicker` properties take precedence over `modelPicker` on shared model popovers. `modelPicker` still applies independently to the provider dialog.
 
-### Reasoning effort slider
+### Effort and Persistence
 
-The model popover shows reasoning as a slider by default; the arrow on the `Reasoning` row switches to the dropdown menu and back, and that choice persists. The slider is a pointer-driven control, not a native range input: the thumb steps between levels as you drag and commits the last selected step on release. The keyboard moves one level per arrow key. Hooks: `.effort-slider` (the `role="slider"` element; `data-dragging` while the pointer is down, `data-level` with the selected index, `data-max` at the top level, `aria-disabled` when the next model has no reasoning), `.effort-slider-rail`, `.effort-slider-track` (the empty wedge), `.effort-slider-fill` (the filled wedge, masked to `--effort`), `.effort-slider-thumb`, `.effort-slider-value` (the level name floating above the thumb), and `.model-setting-toggle` (the arrow, `aria-expanded` when the menu is shown). Two registered custom properties drive the look and animate between levels: `--effort` (percentage along the rail) and `--heat` (0 to 1), so a skin can scale size, glow, or colour with the selected level. Version 2 packs get `controlRadius` applied to the thumb and toggle through `--surface-control-radius`, and colours always come from the palette.
+Select a supported effort with the arrow keys or drag the slider. End selects Persistence when the chat is available. The final stop can run even on a model with no reasoning setting. The dropdown and slider use the same list. Only the current level is shown on the rail.
+
+For a version 2 pack, put these options inside `appearance`. All are optional.
+
+```json
+{
+  "persistence": {
+    "pulse": "wave",
+    "color": "#47c8ba",
+    "periodMs": 3700
+  }
+}
+```
+
+- `wave` sends two crests toward the center of the whole rail. `dither` uses Angelcore's stationary pixel mask. `static` disables the animation.
+- `color` accepts a six-digit hex color. Omit it for the palette-derived treatment.
+- `periodMs` is an integer from 1,600 to 9,000. The default is 2,850.
+- Preview a different treatment under **Settings → Skins → Persistence**. The personal override keeps the pack's color and timing. Reduced motion, forced colors and reduced effects take priority.
+
+These choices only change the visual treatment. Starting work still requires the user to select [Persistence](goalmax.md) and send an objective. Custom skins inherit the current component base. Only declared layout overrides replace its dimensions.
 
 ### Hyp3rc0d3 chip
 

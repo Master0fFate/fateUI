@@ -17,7 +17,13 @@ const surfaceMap = z.object(Object.fromEntries(skinSurfaceNames.map((name) => [n
 export const skinStylesSchema = z.object({ normal: surfaceMap.optional(), compact: surfaceMap.optional(), compactSessions: surfaceMap.optional() }).strict();
 export type SkinStyles = z.infer<typeof skinStylesSchema>;
 export type SkinSurfaceStyle = z.infer<typeof skinSurfaceStyleSchema>;
-const visualFlags = { compactMode: z.boolean().optional(), compactSessions: z.boolean().optional(), performanceMode: z.boolean().optional(), reduceMotion: z.boolean().optional(), holyShitMode: z.boolean().optional() };
+// Visual only. A pack can never enable a run or change its permissions.
+export const persistenceAppearanceSchema = z.object({
+  pulse: z.enum(['wave', 'dither', 'static']).optional(),
+  color: z.string().regex(/^#[0-9a-f]{6}$/iu).optional(),
+  periodMs: z.number().int().min(1600).max(9000).optional(),
+}).strict();
+const visualFlags = { persistence: persistenceAppearanceSchema.optional(), compactMode: z.boolean().optional(), compactSessions: z.boolean().optional(), performanceMode: z.boolean().optional(), reduceMotion: z.boolean().optional(), holyShitMode: z.boolean().optional() };
 export const skinAppearanceSchema = z.object({ interfaceFont: interfaceFontSchema.optional(), codeFont: codeFontSchema.optional(), ...visualFlags }).strict();
 export const bundledSkinAppearanceSchema = z.object({ interfaceFont: builtInInterfaceFontSchema.optional(), codeFont: builtInCodeFontSchema.optional(), ...visualFlags }).strict();
 export const skinAppearanceManifestSchema = z.object({

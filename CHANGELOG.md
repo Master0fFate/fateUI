@@ -11,6 +11,11 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 - **Run → Activity** shows accumulated active time. The clock stops when idle and never writes a tick to disk.
 - Fresh desktop profiles use Pi Durable. Existing stores retain their format. Bounded goal deltas reduced process writes by 90.85% across 120 commits in the [local benchmark](persistence-update/benchmarks/persistence.md). [See the QA record](persistence-update/qa/persistence/README.md).
 
+### Skin creation
+
+- Export the current look as an editable skin folder from **Settings → Skins**. The starter includes layout, palette, built-in fonts and Persistence styling. Try [Quiet Orbit](examples/skins/quiet-orbit).
+- Preview Wave, Dither and Static per skin. Version 2 packs can specify color and period. User and system motion preferences take priority. Default-based packs inherit the updated components without losing local layout overrides.
+
 ### Interactive answers
 
 - Pi now gets short, runnable [OpenUI examples](docs/intelligent-answers.md). Ask for a chart, comparison, calculator or checklist in chat, or use `/openui` to request one directly. Existing extensions and prompt templates keep their command names.

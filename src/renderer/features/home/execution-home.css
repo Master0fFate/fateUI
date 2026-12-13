@@ -20,24 +20,24 @@
   background: var(--skin-home-background, var(--execution-input-background, var(--theme-panel)));
 }
 .execution-compose:focus-within { border-color: color-mix(in srgb, var(--theme-accent) 48%, var(--theme-border-strong)); }
-:root[data-skin-id="default"] .execution-compose {
+:root[data-skin="default"] .execution-compose {
   grid-template-columns: minmax(0, 1fr) auto; align-items: end; padding: 8px;
   border: 1px solid var(--theme-border-strong); border-radius: 20px; background: transparent;
 }
-:root[data-skin-id="default"] .execution-home-heading h1 { font-weight: 500; letter-spacing: -.025em; }
-:root[data-skin-id="default"] .execution-compose textarea { padding: 8px 12px; min-height: 72px; font-size: 15px; line-height: 24px; }
-:root[data-skin-id="default"] .execution-compose:focus-within { border-color: var(--theme-muted); }
-:root[data-skin-id="default"] .execution-compose:has(:focus-visible) { outline: 1px solid var(--theme-muted); }
-:root[data-skin-id="default"] .execution-compose .execution-send {
+:root[data-skin="default"] .execution-home-heading h1 { font-weight: 500; letter-spacing: -.025em; }
+:root[data-skin="default"] .execution-compose textarea { padding: 8px 12px; min-height: 72px; font-size: 15px; line-height: 24px; }
+:root[data-skin="default"] .execution-compose:focus-within { border-color: var(--theme-muted); }
+:root[data-skin="default"] .execution-compose:has(:focus-visible) { outline: 1px solid var(--theme-muted); }
+:root[data-skin="default"] .execution-compose .execution-send {
   background: transparent; color: var(--theme-accent); box-shadow: none;
 }
-:root[data-skin-id="default"] .execution-compose .execution-send > svg { width: 24px; height: 24px; stroke-width: 1.75; }
-:root[data-skin-id="default"] .execution-home .execution-rail > .execution-chip { font-size: 12px; }
+:root[data-skin="default"] .execution-compose .execution-send > svg { width: 24px; height: 24px; stroke-width: 1.75; }
+:root[data-skin="default"] .execution-home .execution-rail > .execution-chip { font-size: 12px; }
 @container workspace (max-width: 480px) {
-  :root[data-skin-id="default"] .execution-compose textarea { padding: 4px; min-height: 56px; font-size: 14px; line-height: 20px; }
+  :root[data-skin="default"] .execution-compose textarea { padding: 4px; min-height: 56px; font-size: 14px; line-height: 20px; }
 }
-:root[data-skin-id="default"] .execution-compose .execution-send:enabled:hover { color: var(--theme-text); }
-:root[data-skin-id="default"] .execution-compose .execution-send:disabled { color: var(--theme-subtle); cursor: default; }
+:root[data-skin="default"] .execution-compose .execution-send:enabled:hover { color: var(--theme-text); }
+:root[data-skin="default"] .execution-compose .execution-send:disabled { color: var(--theme-subtle); cursor: default; }
 .execution-compose textarea {
   width: 100%; min-width: 0; min-height: 80px; max-height: 35vh; padding: 10px 12px 4px;
   field-sizing: content; resize: none; border: 0; outline: 0; background: transparent;

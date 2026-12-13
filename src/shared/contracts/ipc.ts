@@ -12,6 +12,7 @@ import {
   SUBAGENT_HANDLE_MAX_LENGTH,
   SUBAGENT_HANDLE_PATTERN,
 } from '../subagentIdentity';
+import type { SkinDesign } from '../skinDesign';
 import { skinIdSchema, skinCatalogSchema, skinImportResultSchema, skinExportResultSchema } from '../skins';
 import { interfaceFontSchema, codeFontSchema } from '../skinFonts';
 import { skinAppearanceOverridesSchema } from '../skinStyles';
@@ -1935,7 +1936,7 @@ export interface PiDesktopApi extends LearningApi, DesktopConnectionApi, WordRev
   getSkins: (input?: { discover?: boolean }) => Promise<z.infer<typeof skinCatalogSchema>>;
   importSkinPack: () => Promise<z.infer<typeof skinImportResultSchema>>;
   removeSkinPack: (id: string) => Promise<z.infer<typeof skinRemovalResultSchema>>;
-  exportSkinPack: (id: string) => Promise<z.infer<typeof skinExportResultSchema>>;
+  exportSkinPack: (source: string | SkinDesign) => Promise<z.infer<typeof skinExportResultSchema>>;
   openSkinsFolder: () => Promise<z.infer<typeof skinExportResultSchema>>;
   getSpeechStatus: () => Promise<SpeechStatus>;
   ensureSpeechModel: (modelId: SpeechModelId) => Promise<void>;

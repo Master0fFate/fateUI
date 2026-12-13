@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 2,
+  "id": "quiet-orbit",
+  "name": "Quiet Orbit",
+  "version": "1.0.0",
+  "description": "Graphite and sea glass with a slow, full-width Persistence pulse.",
+  "base": "default",
+  "appearance": {
+    "interfaceFont": "inter",
+    "codeFont": "jetbrains-mono",
+    "persistence": {
+      "pulse": "wave",
+      "color": "#47c8ba",
+      "periodMs": 3700
+    }
+  },
+  "palette": {
+    "tone": "dark",
+    "colors": {
+      "canvas": "#0b1012",
+      "panel": "#101619",
+      "raised": "#182125",
+      "raisedHover": "#233136",
+      "border": "#273338",
+      "borderStrong": "#43545b",
+      "text": "#e9f2f1",
+      "textSoft": "#c4d2d3",
+      "muted": "#9caeb1",
+      "subtle": "#83979b",
+      "accent": "#66d9c8",
+      "accentHover": "#99eddf",
+      "accentSoft": "#183730",
+      "currentSession": "#1b3433",
+      "lastActiveSession": "#1a2526",
+      "onAccent": "#081413",
+      "success": "#80d89b",
+      "warning": "#efbc72",
+      "danger": "#ff9187",
+      "shadow": "#020405"
+    }
+  }
+}

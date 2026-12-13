@@ -118,7 +118,7 @@ export const builtInSkins: readonly SkinDefinition[] = [
 ];
 export const skinBaseDefaults: Record<BuiltInSkinId, Pick<SkinDefinition, 'appearance' | 'styles'>> = {
   default: {},
-  dreamcore: { appearance: { interfaceFont: 'jetbrains-mono' }, styles: { normal: { sidebar: { padding: 14 }, settings: { padding: 18 }, music: { padding: 12 }, tooltips: { padding: 8 } }, compact: { sidebar: { padding: 8 }, settings: { padding: 12 }, music: { padding: 8 } } } },
+  dreamcore: { appearance: { interfaceFont: 'jetbrains-mono', persistence: { pulse: 'dither' } }, styles: { normal: { sidebar: { padding: 14 }, settings: { padding: 18 }, music: { padding: 12 }, tooltips: { padding: 8 } }, compact: { sidebar: { padding: 8 }, settings: { padding: 12 }, music: { padding: 8 } } } },
   'm3-expressive': { appearance: { interfaceFont: 'roboto-flex' } },
 };
 export function builtInSkinName(id: BuiltInSkinId): string {

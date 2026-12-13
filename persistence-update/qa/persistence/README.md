@@ -16,6 +16,14 @@
 | Real SQLite | A fresh desktop selected Pi Durable. A process killed after a FULL commit preserved its acknowledged state. An uncommitted transaction rolled back. Existing stores keep their original selection. |
 | Reduced motion | The full-width rail becomes static. The level remains legible without animation. |
 
+## Personal skins
+
+[Create a skin](skin-creator.png) · [Custom pack before](custom-skin-before.png) · [Same pack after](custom-skin-after.png)
+
+A new [desktop test](../../../tests/e2e/skin-creator.spec.ts) caught a mismatch when applying a Default-based pack. In the first build the composer acquired a filled background, text shrank from 15 to 14 px and line height fell from 24 to 21 px. The two captures show the same Home draft in the same window. The fix made inherited styles follow the component base. The 1280 × 800 retest matched all five geometry and color checks. Dither, a custom 3.7-second wave, Static, operating-system reduced motion, reset, app reload and switching back to Default passed.
+
+The filesystem test exports a design to a new folder, refuses to overwrite it and imports it into a clean profile. It also checks that no personal assets or operational settings enter the exported file. Both official presets and version 1 and 2 packs were exercised in Electron.
+
 ## Reproduce
 
 Run the [Home and chat suite](../../../tests/e2e/home-models.spec.ts) and [provider suite](../../../tests/e2e/provider-hyp3rc0d3.spec.ts) against the production Electron build with the repository's Playwright setup. Focus with `-g 'Persistence|returning to a saved session'`. The tests use isolated application data. The provider test registers a local reply sequence and uses Pi's tool loop.

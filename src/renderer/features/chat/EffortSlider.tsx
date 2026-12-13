@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type TransitionEvent } from 'react';
-import './effort-pulse.css';
+import { PersistencePulse } from './PersistencePulse';
 
 const KEY_STEPS: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 2, PageDown: -2 };
 const STEP_UP_AT = 0.5;
@@ -107,7 +107,7 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
       <div ref={rail} className="effort-slider-rail">
         <i className="effort-slider-track" />
         <i className="effort-slider-fill" />
-        {persistent && <i className="effort-pulse" aria-hidden="true"><i /></i>}
+        {persistent && <PersistencePulse />}
         <i className="effort-slider-thumb" />
         <span className="effort-slider-value">{format(levels[shownLevel]!)}</span>
       </div>

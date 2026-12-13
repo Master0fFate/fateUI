@@ -7,6 +7,7 @@ import {
   skinCatalogSchema, skinDefinitionSchema, skinPackFolderIdSchema, skinPackIdSchema, skinPackManifestSchema, skinPackThemeId,
   type SkinCatalog, type SkinDefinition, type SkinPackManifest,
 } from '../../shared/skins';
+import { skinDesignManifest, type SkinDesign } from '../../shared/skinDesign';
 import { MAX_SKIN_FONT_BYTES, packFontId } from '../../shared/skinFonts';
 import { OfficialSkinCatalog, type SkinCatalogFetch } from './OfficialSkinCatalog';
 import { boundedFile, directory } from './skinFiles';
@@ -212,9 +213,12 @@ export class SkinPackService {
     });
   }
 
-  exportFolder(id: string, destination: string): Promise<string> {
+  exportFolder(source: string | SkinDesign, destination: string): Promise<string> {
     return this.run(async () => {
-      const folderId = skinPackIdSchema.parse(id).slice(5);
+      if (typeof source !== 'string') {
+        return this.writePack(destination, { manifest: skinDesignManifest(source), files: new Map() });
+      }
+      const folderId = skinPackIdSchema.parse(source).slice(5);
       const pack = await this.readPack(path.join(await this.root(), folderId), true);
       if (pack.manifest.id !== folderId) throw new Error('This folder is not the requested skin pack.');
       return this.writePack(destination, pack);

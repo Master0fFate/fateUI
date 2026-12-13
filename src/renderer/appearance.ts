@@ -21,9 +21,21 @@ export function applyNonThemeVisualSettings(
   options: { persistSkin?: boolean | undefined; previewSkin?: SkinDefinition | undefined } = {},
 ): void {
   const skins = getSkinDefinitions();
-  settings = resolveSkinAppearance(settings, options.previewSkin ? [options.previewSkin, ...skins] : skins);
+  const resolved = resolveSkinAppearance(settings, options.previewSkin ? [options.previewSkin, ...skins] : skins);
+  settings = resolved;
   const root = document.documentElement;
   const performanceMode = settings.performanceMode || settings.reduceMotion || settings.holyShitMode;
+  const pulse = resolved.persistence;
+  setDatasetValue(root, 'persistencePulse', pulse?.pulse ?? 'wave');
+  for (const [name, value] of Object.entries({
+    '--skin-pulse-color': pulse?.color ?? '',
+    '--skin-pulse-period': pulse?.periodMs ? `${pulse.periodMs}ms` : '',
+  })) {
+    if (root.style.getPropertyValue(name) !== value) {
+      if (value) root.style.setProperty(name, value);
+      else root.style.removeProperty(name);
+    }
+  }
   setDatasetValue(root, 'reduceMotion', String(performanceMode));
   setDatasetValue(root, 'performanceMode', String(performanceMode));
   setDatasetValue(root, 'holyShitMode', String(settings.holyShitMode));

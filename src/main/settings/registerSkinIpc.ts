@@ -1,6 +1,7 @@
 import { dialog, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { emptyInputSchema, ipcChannels, skinRemovalResultSchema } from '../../shared/contracts/ipc';
 import { skinCatalogRequestSchema, skinCatalogSchema, skinExportResultSchema, skinImportResultSchema, skinPackRequestSchema } from '../../shared/skins';
+import { skinExportRequestSchema } from '../../shared/skinDesign';
 import type { SettingsService } from './SettingsService';
 
 type Register = (channel: string, handler: (event: IpcMainInvokeEvent, input: unknown) => unknown | Promise<unknown>) => void;
@@ -21,10 +22,10 @@ export function registerSkinIpc(handle: Register, settings: SettingsService, own
     return skinRemovalResultSchema.parse(await settings.removeSkinPack(id));
   });
   handle(ipcChannels.skinsExport, async (event, input) => {
-    const { id } = skinPackRequestSchema.parse(input);
+    const source = skinExportRequestSchema.parse(input);
     const result = await dialog.showOpenDialog(owner(event), { title: 'Export skin into folder', buttonLabel: 'Export here', properties: ['openDirectory', 'createDirectory'] });
     if (result.canceled || !result.filePaths[0]) return null;
-    return skinExportResultSchema.parse({ path: await settings.skinPacks.exportFolder(id, result.filePaths[0]) });
+    return skinExportResultSchema.parse({ path: await settings.skinPacks.exportFolder('id' in source ? source.id : source.design, result.filePaths[0]) });
   });
   handle(ipcChannels.skinsOpenFolder, async (_event, input) => {
     emptyInputSchema.parse(input);

@@ -64,6 +64,12 @@ export function applySkinDefinition(skin: SkinDefinition, options: { persist?: b
     if (root.dataset.skinPack !== skin.id.slice(5)) root.dataset.skinPack = skin.id.slice(5);
   } else if (root.dataset.skinPack !== undefined) delete root.dataset.skinPack;
   const layout = skin.layout;
+  // Only apply layout overrides declared by the creator. A palette-only pack
+  // should look exactly like the underlying component base.
+  const layoutKeys = layout ? Object.keys(layout).filter((key) => layout[key as keyof typeof layout] !== undefined).join(' ') : '';
+  if (layoutKeys) {
+    if (root.dataset.skinLayout !== layoutKeys) root.dataset.skinLayout = layoutKeys;
+  } else if (root.dataset.skinLayout !== undefined) delete root.dataset.skinLayout;
   const variables = {
     '--skin-content-width': layout?.contentWidth === undefined ? '' : `${layout.contentWidth}px`,
     '--skin-content-padding': layout?.contentPadding === undefined ? '' : `${layout.contentPadding}px`,

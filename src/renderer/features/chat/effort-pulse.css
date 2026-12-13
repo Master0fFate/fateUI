@@ -1,9 +1,9 @@
 /* Only mounted while the Persistence stop is visible. The rail stays still.
    Two prepainted crests converge, then the whole filament brightens and settles. */
 .effort-pulse {
-  --beam: var(--theme-accent);
+  --beam: var(--skin-pulse-color, var(--theme-accent));
   --core: color-mix(in srgb, var(--beam) 22%, white);
-  --cycle: 2.85s;
+  --cycle: var(--skin-pulse-period, 2.85s);
   position: absolute;
   inset: 1px -10px;
   mask: linear-gradient(90deg, transparent, black 12px, black calc(100% - 12px), transparent);
@@ -13,10 +13,10 @@
   opacity: .9;
   animation: effort-ignite 220ms ease-out both;
 }
-:root[data-skin-id="default"] .effort-pulse {
-  --beam: color-mix(in srgb, var(--theme-accent) 46%, #006bff);
+:root[data-skin="default"] .effort-pulse {
+  --beam: var(--skin-pulse-color, color-mix(in srgb, var(--theme-accent) 46%, #006bff));
   --core: #d7ffff;
-  --mist: #31b6ff;
+  --mist: var(--skin-pulse-color, #31b6ff);
 }
 .effort-pulse::before, .effort-pulse > i {
   content: "";
@@ -64,25 +64,25 @@
 
 /* Angelcore's terminal skin uses an unmoving, pixel-aligned screen. Only
    luminance changes underneath it, avoiding shimmer on fractional displays. */
-:root[data-skin="dreamcore"] .effort-pulse {
+:root[data-persistence-pulse="dither"] .effort-pulse {
   --core: var(--theme-text);
   inset: 5px 0;
   border-radius: 0;
   mask: repeating-conic-gradient(#000 0 25%, transparent 0 50%) 0 0 / 4px 4px;
 }
-:root[data-skin="dreamcore"] .effort-pulse > i {
+:root[data-persistence-pulse="dither"] .effort-pulse > i {
   mask: none;
-  background: var(--theme-accent);
+  background: var(--beam);
 }
-:root[data-skin="dreamcore"] .effort-pulse > i::before,
-:root[data-skin="dreamcore"] .effort-pulse > i::after {
+:root[data-persistence-pulse="dither"] .effort-pulse > i::before,
+:root[data-persistence-pulse="dither"] .effort-pulse > i::after {
   background: linear-gradient(90deg, transparent, var(--theme-canvas) 35%, var(--core) 55%, transparent);
   animation-timing-function: steps(16);
 }
-:root[data-skin="dreamcore"] .effort-pulse > i::after {
+:root[data-persistence-pulse="dither"] .effort-pulse > i::after {
   background: linear-gradient(-90deg, transparent, var(--theme-canvas) 35%, var(--core) 55%, transparent);
 }
-:root:is([data-reduce-motion="true"], [data-performance-mode="true"], [data-holy-shit-mode="true"]) .effort-pulse {
+:root:is([data-persistence-pulse="static"], [data-reduce-motion="true"], [data-performance-mode="true"], [data-holy-shit-mode="true"]) .effort-pulse {
   display: none;
 }
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
