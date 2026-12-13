@@ -1,0 +1,90 @@
+/* Only mounted while the Persistence stop is visible. The rail stays still.
+   Two prepainted crests converge, then the whole filament brightens and settles. */
+.effort-pulse {
+  --beam: var(--theme-accent);
+  --core: color-mix(in srgb, var(--beam) 22%, white);
+  --cycle: 2.85s;
+  position: absolute;
+  inset: 1px -10px;
+  mask: linear-gradient(90deg, transparent, black 12px, black calc(100% - 12px), transparent);
+  pointer-events: none;
+  overflow: clip;
+  border-radius: 50% / 3px;
+  opacity: .9;
+  animation: effort-ignite 220ms ease-out both;
+}
+:root[data-skin-id="default"] .effort-pulse {
+  --beam: color-mix(in srgb, var(--theme-accent) 46%, #006bff);
+  --core: #d7ffff;
+  --mist: #31b6ff;
+}
+.effort-pulse::before, .effort-pulse > i {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(var(--beam), var(--beam)) center / calc(100% - 20px) 4px no-repeat,
+    linear-gradient(transparent, color-mix(in srgb, var(--beam) 34%, transparent) 50%, transparent);
+}
+.effort-pulse > i {
+  background:
+    linear-gradient(var(--core), var(--core)) center / calc(100% - 20px) 1px no-repeat,
+    linear-gradient(transparent 8%, color-mix(in srgb, var(--beam) 39%, transparent) 50%, transparent 92%);
+  opacity: .4;
+  mask: linear-gradient(90deg, transparent 7px, black 12px, black calc(100% - 12px), transparent calc(100% - 7px));
+  animation: effort-discharge var(--cycle) ease-in-out infinite;
+}
+.effort-pulse > i::before, .effort-pulse > i::after {
+  content: "";
+  position: absolute;
+  width: 64%;
+  inset-block: 0;
+  background:
+    radial-gradient(ellipse 44% 11%, var(--core) 22%, color-mix(in srgb, var(--core) 95%, transparent) 55%, transparent 98%),
+    radial-gradient(ellipse 50% 27%, var(--mist, var(--beam)) 12%, transparent 98%),
+    radial-gradient(ellipse 49% 45%, color-mix(in srgb, var(--mist, var(--beam)) 52%, transparent), transparent);
+  animation: effort-converge var(--cycle) cubic-bezier(.4,.1,.62,1) infinite;
+}
+.effort-pulse > i::before { left: 0; --from: -56%; --to: 28%; }
+.effort-pulse > i::after { right: 0; --from: 56%; --to: -28%; }
+
+@keyframes effort-ignite { from { opacity: 0; } }
+@keyframes effort-converge {
+  0%, 9% { transform: translateX(var(--from)); opacity: 0; }
+  23% { opacity: 1; }
+  58% { transform: translateX(var(--to)); opacity: 1; }
+  90%, 100% { transform: translateX(var(--from)); opacity: 0; }
+}
+@keyframes effort-discharge {
+  0%, 100% { opacity: .12; }
+  31% { opacity: 1; }
+  60% { opacity: 1; }
+  80% { opacity: .24; }
+}
+
+/* Angelcore's terminal skin uses an unmoving, pixel-aligned screen. Only
+   luminance changes underneath it, avoiding shimmer on fractional displays. */
+:root[data-skin="dreamcore"] .effort-pulse {
+  --core: var(--theme-text);
+  inset: 5px 0;
+  border-radius: 0;
+  mask: repeating-conic-gradient(#000 0 25%, transparent 0 50%) 0 0 / 4px 4px;
+}
+:root[data-skin="dreamcore"] .effort-pulse > i {
+  mask: none;
+  background: var(--theme-accent);
+}
+:root[data-skin="dreamcore"] .effort-pulse > i::before,
+:root[data-skin="dreamcore"] .effort-pulse > i::after {
+  background: linear-gradient(90deg, transparent, var(--theme-canvas) 35%, var(--core) 55%, transparent);
+  animation-timing-function: steps(16);
+}
+:root[data-skin="dreamcore"] .effort-pulse > i::after {
+  background: linear-gradient(-90deg, transparent, var(--theme-canvas) 35%, var(--core) 55%, transparent);
+}
+:root:is([data-reduce-motion="true"], [data-performance-mode="true"], [data-holy-shit-mode="true"]) .effort-pulse {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .effort-pulse { display: none; }
+}

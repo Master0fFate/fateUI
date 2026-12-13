@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type TransitionEvent } from 'react';
+import './effort-pulse.css';
 
 const KEY_STEPS: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 2, PageDown: -2 };
 const STEP_UP_AT = 0.5;
@@ -28,6 +29,7 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
   const locked = disabled || last === 0;
   const index = Math.max(0, levels.indexOf(value));
   const level = Math.min(last, drag ?? settling ?? index);
+  const persistent = levels[level] === 'persistence';
   const fraction = last > 0 ? level / last : 0;
   const [settledLevel, setSettledLevel] = useState(level);
   const shownLevel = Math.min(last, drag !== null ? level : settledLevel);
@@ -92,7 +94,8 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
       aria-disabled={locked || undefined}
       data-dragging={drag !== null || undefined}
       data-level={level}
-      data-max={level === last || undefined}
+      data-max={level === last && !persistent || undefined}
+      data-persistence={persistent || undefined}
       style={{ '--effort': `${fraction * 100}%`, '--heat': fraction } as CSSProperties}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -104,6 +107,7 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
       <div ref={rail} className="effort-slider-rail">
         <i className="effort-slider-track" />
         <i className="effort-slider-fill" />
+        {persistent && <i className="effort-pulse" aria-hidden="true"><i /></i>}
         <i className="effort-slider-thumb" />
         <span className="effort-slider-value">{format(levels[shownLevel]!)}</span>
       </div>
