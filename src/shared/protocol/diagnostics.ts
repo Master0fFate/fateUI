@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { eventCursorSchema, type EventCursor, type EventEnvelope } from './events';
-import { requestIdSchema, uuidSchema } from './requestIds';
+import { piSessionIdSchema, requestIdSchema, uuidSchema } from './requestIds';
 import { errorCodeSchema } from './errors';
 import { monitorDashboardSchema, type MonitorDashboard, type MonitorItem } from '../contracts/monitorDashboard';
 
@@ -18,7 +18,7 @@ export type Diagnostic = z.infer<typeof diagnosticSchema>;
  * Keep stream identity and sequence so a subscriber can still detect gaps. */
 export const networkEventSchema = z.object({
   version: z.literal(1), serverEpoch: id, streamId: id, sequence: z.number().int().positive().safe(),
-  origin: z.object({ workspaceId: id, workspaceGeneration: z.number().int().nonnegative(), sessionId: id.nullable() }).strict(),
+  origin: z.object({ workspaceId: id, workspaceGeneration: z.number().int().nonnegative(), sessionId: piSessionIdSchema.nullable() }).strict(),
   category: z.enum(['pi', 'goal', 'task', 'control']),
   eventType: z.string().min(1).max(64).regex(/^[a-z][a-z.-]*$/u),
   controlGeneration: z.number().int().positive().safe().optional(),

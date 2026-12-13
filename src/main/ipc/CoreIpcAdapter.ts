@@ -7,7 +7,7 @@ import type { WorkspaceRegistry } from '../../core/workspaces/WorkspaceRegistry'
 import type { WorkspaceHandle } from '../../core/workspaces/WorkspaceHandle';
 import type { AdmissionAuthority, SessionAdmission } from '../../core/workspaces/WorkspaceAdmissionQueue';
 import { ProtocolFault } from '../../shared/protocol/errors';
-import { createMutationIdentity, uuidSchema } from '../../shared/protocol/requestIds';
+import { createMutationIdentity, piSessionIdSchema } from '../../shared/protocol/requestIds';
 import { abortResultSchema, emptyInputSchema, promptAcceptanceSchema, promptInputSchema, runtimeStateSchema, sessionIdInputSchema, sessionMessagingCommand } from '../../shared/contracts/ipc';
 import { monitorDashboardSchema, monitorReadInputSchema, type MonitorDashboard } from '../../shared/contracts/monitorDashboard';
 import { PiDesktopError } from '../pi/errors';
@@ -273,7 +273,7 @@ export class CoreIpcAdapter {
     const state = this.runtime.asRouter().getState(false);
     if (!state.project?.trusted || !state.sessionId) return abortResultSchema.parse(await this.runtime.asRouter().abort());
     const captured = await this.capture(senderGuard);
-    if (!uuidSchema.safeParse(captured.command.expectedSessionId).success) {
+    if (!piSessionIdSchema.safeParse(captured.command.expectedSessionId).success) {
       return createScopedRuntimeHandlers(captured.handle, captured.authorize).abort(captured.command, {});
     }
     const response = await this.dispatch('runtime.abort', {}, captured);
@@ -291,7 +291,7 @@ export class CoreIpcAdapter {
     return schedule(async () => {
       const captured = await this.capture(senderGuard);
       const watchIntent = localDesktop && localChatWatch ? () => captured.live() && localChatWatch() : undefined;
-      if (!uuidSchema.safeParse(captured.command.expectedSessionId).success || parsed.behavior !== 'prompt'
+      if (!piSessionIdSchema.safeParse(captured.command.expectedSessionId).success || parsed.behavior !== 'prompt'
         || parsed.images || parsed.browserAnnotations || parsed.sessionReferences || parsed.learning) {
         // The portable catalog intentionally does not accept rich desktop prompt fields or a null session.
         return createScopedRuntimeHandlers(captured.handle, captured.authorize, this.resolveReferencePath, false, watchIntent).prompt(captured.command, parsed);
@@ -310,7 +310,7 @@ export class CoreIpcAdapter {
   async select(input: unknown, senderGuard = this.trustedSender) {
     const parsed = sessionIdInputSchema.parse(input);
     const captured = await this.capture(senderGuard);
-    if (!uuidSchema.safeParse(captured.command.expectedSessionId).success || !uuidSchema.safeParse(parsed.sessionId).success) {
+    if (!piSessionIdSchema.safeParse(captured.command.expectedSessionId).success || !piSessionIdSchema.safeParse(parsed.sessionId).success) {
       return createScopedSessionHandlers(captured.handle, captured.authorize).selectSession(captured.command, parsed);
     }
     const response = await this.dispatch('session.select', parsed, captured);

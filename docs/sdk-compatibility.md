@@ -43,6 +43,8 @@ Regenerate pending migration plans before applying them. Migration plans, envelo
 
 Chord exports context and JSON utilities from `@earendil-works/chord/context` and `@earendil-works/chord/json`. The execution fence checks `CommitResult.kind` so every refused commit stops work even with a falsy reason. The Pi session manager creates its directory on first write. Server sessions use explicit per-project directories under the selected profile, including when a transcript is reopened. Runtime disposal calls `abort()` even for an idle session.
 
+Pi 1.10 creates UUIDv7 session IDs. Fate accepts lowercase UUIDv4 and UUIDv7 for Pi conversations, including restored sessions, control events and command receipts. Workspace, stream, request and principal UUIDs remain v4.
+
 ## Carried patches
 
 Fate carries three patches against 1.10.0.

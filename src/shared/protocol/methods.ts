@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { abortResultSchema, emptyInputSchema, fileEntrySchema, promptAcceptanceSchema } from '../contracts/ipc';
-import { millisecondsSchema, mutationRequestIdSchema, uuidSchema } from './requestIds';
+import { millisecondsSchema, mutationRequestIdSchema, piSessionIdSchema, uuidSchema } from './requestIds';
 import { commandStatusSchema } from './commandOutcomes';
 import { snapshotPageSchema, SNAPSHOT_PAGE_BYTES } from './snapshots';
 import { networkMonitorSchema } from './diagnostics';
@@ -49,7 +49,7 @@ const fileListSchema = z.object({
 }).strict().refine(({ entries }) => new Set(entries.map((item) => item.resourceId)).size === entries.length);
 /** Host-scoped views deliberately omit host paths, goal evidence text/commands, and Git remotes.
  * Limits fail closed instead of silently turning a complete result into a partial one. */
-export const goalReadSchema = z.object({ sessionId: uuidSchema, selectionRevision: revisionSchema, goal: z.object({
+export const goalReadSchema = z.object({ sessionId: piSessionIdSchema, selectionRevision: revisionSchema, goal: z.object({
   id: z.string().min(1).max(160), revision: revisionSchema, objective: z.string().max(12_000),
   status: goalMaxStatusSchema, phase: goalMaxPhaseSchema, executionState: goalMaxExecutionStateSchema,
   criteria: z.array(goalMaxCriterionSchema).max(32),
@@ -59,7 +59,7 @@ export const goalReadSchema = z.object({ sessionId: uuidSchema, selectionRevisio
   steering: z.array(goalMaxSteeringSchema.extend({ textClipped: z.boolean() }).strict()).max(32).optional(),
   steeringTruncated: z.boolean().optional(), continuationPending: z.boolean(), updatedAt: millisecondsSchema,
 }).strict().nullable() }).strict();
-export const taskReadSchema = z.object({ sessionId: uuidSchema, selectionRevision: revisionSchema,
+export const taskReadSchema = z.object({ sessionId: piSessionIdSchema, selectionRevision: revisionSchema,
   list: z.object({ schemaVersion: z.literal(1), revision: revisionSchema, goalId: z.string().min(1).max(160).nullable(),
     currentTaskId: z.string().min(1).max(160).nullable(), updatedAt: millisecondsSchema,
     tasks: z.array(taskSchema).max(200) }).strict().nullable() }).strict();
@@ -81,20 +81,20 @@ const textPreviewSchema = z.object({
 
 // Reuse only portable pieces. In particular, never reuse RuntimeState, raw file DTOs,
 // rich prompt attachments/sessionReferences, provider settings, or session path inputs.
-const promptDomainSchema = promptAcceptanceSchema.extend({ runId: uuidSchema, sessionId: uuidSchema, viewRevision: revisionSchema }).strict();
-const abortDomainSchema = abortResultSchema.extend({ sessionId: uuidSchema, viewRevision: revisionSchema }).strict();
-const selectDomainSchema = z.object({ sessionId: uuidSchema, selectionRevision: revisionSchema, viewRevision: revisionSchema }).strict();
+const promptDomainSchema = promptAcceptanceSchema.extend({ runId: uuidSchema, sessionId: piSessionIdSchema, viewRevision: revisionSchema }).strict();
+const abortDomainSchema = abortResultSchema.extend({ sessionId: piSessionIdSchema, viewRevision: revisionSchema }).strict();
+const selectDomainSchema = z.object({ sessionId: piSessionIdSchema, selectionRevision: revisionSchema, viewRevision: revisionSchema }).strict();
 /** Leases are volatile server state, not durable command outcomes or client-selected identities. */
 const controlResultSchema = z.object({ generation: revisionSchema, expiresAt: millisecondsSchema.nullable() }).strict();
 const permissionActionSchema = z.literal('runtime.setPermission');
 const permissionLevelSchema = z.enum(['read-only', 'edit', 'full-access']);
-const approvalTargetFields = { sessionId: uuidSchema, action: permissionActionSchema,
+const approvalTargetFields = { sessionId: piSessionIdSchema, action: permissionActionSchema,
   oldLevel: permissionLevelSchema, newLevel: permissionLevelSchema };
-const approvalChallengeResultSchema = z.object({ challengeId: uuidSchema, sessionId: uuidSchema,
+const approvalChallengeResultSchema = z.object({ challengeId: uuidSchema, sessionId: piSessionIdSchema,
   oldLevel: permissionLevelSchema, newLevel: permissionLevelSchema, expiresAt: millisecondsSchema }).strict();
-const approvalConfirmationResultSchema = z.object({ applied: z.literal(true), sessionId: uuidSchema,
+const approvalConfirmationResultSchema = z.object({ applied: z.literal(true), sessionId: piSessionIdSchema,
   level: permissionLevelSchema }).strict();
-const receiptFields = { requestId: mutationRequestIdSchema, durability: z.enum(['not-journaled', 'journaled']), sessionId: uuidSchema, viewRevision: revisionSchema };
+const receiptFields = { requestId: mutationRequestIdSchema, durability: z.enum(['not-journaled', 'journaled']), sessionId: piSessionIdSchema, viewRevision: revisionSchema };
 const promptReceiptSchema = z.object({ ...receiptFields, kind: z.literal('prompt'), outcome: z.enum(['accepted', 'not-accepted']), runId: uuidSchema }).strict();
 const abortReceiptSchema = z.object({ ...receiptFields, kind: z.literal('abort'), outcome: z.enum(['abort-reported', 'nothing-to-abort']) }).strict();
 const selectReceiptSchema = z.object({ ...receiptFields, kind: z.literal('selection'), outcome: z.literal('selected'), selectionRevision: revisionSchema }).strict();
@@ -230,7 +230,7 @@ export const methodCatalog = Object.freeze({
     handlerDestination: 'trustedHost.capturedSession.abort', maxDomainBytes: 4096, maxWireBytes: 2048,
   }),
   'session.select': Object.freeze({
-    name: 'session.select', inputSchema: z.object({ sessionId: uuidSchema }).strict(), domainResultSchema: selectDomainSchema, wireResultSchema: selectReceiptSchema,
+    name: 'session.select', inputSchema: z.object({ sessionId: piSessionIdSchema }).strict(), domainResultSchema: selectDomainSchema, wireResultSchema: selectReceiptSchema,
     scope: 'session-control', authorization: 'workspace-controller', capability: 'session.select', permission: 'select', mutation: 'selection', retry: 'same-envelope-only-no-automatic-replay',
     handlerDestination: 'trustedHost.capturedWorkspace.selectSession', maxDomainBytes: 4096, maxWireBytes: 2048,
   }),

@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { hostMethodCatalog } from './hostOperations';
-import { uuidSchema, millisecondsSchema, mutationRequestIdSchema } from './requestIds';
+import { piSessionIdSchema, uuidSchema, millisecondsSchema, mutationRequestIdSchema } from './requestIds';
 const revision = z.number().int().nonnegative().safe();
 const common = { protocol: z.literal(1), requestId: uuidSchema, serverEpoch: uuidSchema, issuedAt: millisecondsSchema };
 const workspace = { workspaceId: uuidSchema, workspaceGeneration: revision };
-const selected = { ...common, ...workspace, expectedSessionId: uuidSchema, selectionRevision: revision };
+const selected = { ...common, ...workspace, expectedSessionId: piSessionIdSchema, selectionRevision: revision };
 const mutation = { ...selected, requestId: mutationRequestIdSchema, controlGeneration: revision };
 const read = <N extends string, S extends z.ZodType<unknown>>(method: N, input: S) => z.object({ ...selected,
   method: z.literal(method), input }).strict();

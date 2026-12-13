@@ -1,12 +1,12 @@
 import { z } from 'zod';
 import { safeErrorSchema, type ErrorCode } from './errors';
 import { MAX_COMMAND_BYTES, methodCatalog, revisionSchema, type MethodName, type MutationMethodName } from './methods';
-import { millisecondsSchema, mutationIdentityMatches, mutationRequestIdSchema, requestIdSchema, uuidSchema } from './requestIds';
+import { millisecondsSchema, mutationIdentityMatches, mutationRequestIdSchema, requestIdSchema, piSessionIdSchema, uuidSchema } from './requestIds';
 import { hostRequestSchemas, hostResponseSchemas } from './hostEnvelopes';
 
 const common = { protocol: z.literal(1), requestId: uuidSchema, serverEpoch: uuidSchema, issuedAt: millisecondsSchema };
 const workspace = { workspaceId: uuidSchema, workspaceGeneration: revisionSchema };
-const mutation = { ...common, ...workspace, requestId: mutationRequestIdSchema, expectedSessionId: uuidSchema, selectionRevision: revisionSchema, controlGeneration: revisionSchema };
+const mutation = { ...common, ...workspace, requestId: mutationRequestIdSchema, expectedSessionId: piSessionIdSchema, selectionRevision: revisionSchema, controlGeneration: revisionSchema };
 const approval = { ...common, ...workspace, selectionRevision: revisionSchema, controlGeneration: revisionSchema };
 const requestUnion = z.discriminatedUnion('method', [
   ...hostRequestSchemas,
@@ -14,15 +14,15 @@ const requestUnion = z.discriminatedUnion('method', [
   z.object({ ...common, method: z.literal('workspace.list'), input: methodCatalog['workspace.list'].inputSchema }).strict(),
   z.object({ ...common, ...workspace, method: z.literal('workspace.snapshot'), input: methodCatalog['workspace.snapshot'].inputSchema }).strict(),
   z.object({ ...common, ...workspace, method: z.literal('workspace.snapshotPage'), input: methodCatalog['workspace.snapshotPage'].inputSchema }).strict(),
-  z.object({ ...common, ...workspace, expectedSessionId: uuidSchema, selectionRevision: revisionSchema,
+  z.object({ ...common, ...workspace, expectedSessionId: piSessionIdSchema, selectionRevision: revisionSchema,
     method: z.literal('workspace.monitor'), input: methodCatalog['workspace.monitor'].inputSchema }).strict(),
-  z.object({ ...common, ...workspace, expectedSessionId: uuidSchema, selectionRevision: revisionSchema,
+  z.object({ ...common, ...workspace, expectedSessionId: piSessionIdSchema, selectionRevision: revisionSchema,
     method: z.literal('goal.get'), input: methodCatalog['goal.get'].inputSchema }).strict(),
-  z.object({ ...common, ...workspace, expectedSessionId: uuidSchema, selectionRevision: revisionSchema,
+  z.object({ ...common, ...workspace, expectedSessionId: piSessionIdSchema, selectionRevision: revisionSchema,
     method: z.literal('task.list'), input: methodCatalog['task.list'].inputSchema }).strict(),
-  z.object({ ...common, ...workspace, expectedSessionId: uuidSchema, selectionRevision: revisionSchema,
+  z.object({ ...common, ...workspace, expectedSessionId: piSessionIdSchema, selectionRevision: revisionSchema,
     method: z.literal('git.status'), input: methodCatalog['git.status'].inputSchema }).strict(),
-  z.object({ ...common, ...workspace, expectedSessionId: uuidSchema, selectionRevision: revisionSchema,
+  z.object({ ...common, ...workspace, expectedSessionId: piSessionIdSchema, selectionRevision: revisionSchema,
     method: z.literal('git.history'), input: methodCatalog['git.history'].inputSchema }).strict(),
   z.object({ ...common, ...workspace, method: z.literal('control.claim'), input: methodCatalog['control.claim'].inputSchema }).strict(),
   z.object({ ...common, ...workspace, method: z.literal('control.renew'), input: methodCatalog['control.renew'].inputSchema }).strict(),
@@ -35,7 +35,7 @@ const requestUnion = z.discriminatedUnion('method', [
   z.object({ ...common, ...workspace, method: z.literal('file.previewText'), input: methodCatalog['file.previewText'].inputSchema }).strict(),
   z.object({ ...mutation, method: z.literal('runtime.prompt'), input: methodCatalog['runtime.prompt'].inputSchema }).strict(),
   z.object({ ...mutation, method: z.literal('runtime.abort'), input: methodCatalog['runtime.abort'].inputSchema }).strict(),
-  z.object({ ...mutation, expectedSessionId: uuidSchema.nullable(), method: z.literal('session.select'), input: methodCatalog['session.select'].inputSchema }).strict(),
+  z.object({ ...mutation, expectedSessionId: piSessionIdSchema.nullable(), method: z.literal('session.select'), input: methodCatalog['session.select'].inputSchema }).strict(),
 ]);
 export const requestEnvelopeSchema = requestUnion.superRefine((request, context) => {
   const category = methodCatalog[request.method].mutation;

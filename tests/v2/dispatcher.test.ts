@@ -72,6 +72,19 @@ function barrier() {
 }
 
 describe('authorized dispatcher preparation', () => {
+  it('accepts a new Pi session from the installed SDK through reads, mutations and receipts', async () => {
+    const { SessionManager } = await import('@earendil-works/pi-coding-agent');
+    const id = SessionManager.inMemory().getSessionId();
+    const f = fixture();
+    f.state.workspace = { ...f.state.workspace, selectedSessionId: id };
+    expect(await f.dispatch(fileRequest())).toMatchObject({ ok: true });
+    f.handlers['runtime.prompt'].mockReturnValueOnce({ accepted: true, runId: otherId, sessionId: id, viewRevision: 9 });
+    const result = await f.dispatch({ ...mutationRequest(), expectedSessionId: id });
+    expect(result).toMatchObject({ ok: true, result: { sessionId: id } });
+    expect(responseEnvelopeSchema.safeParse(result).success).toBe(true);
+    assertFailure(await f.dispatch(mutationRequest()), 'STALE_SESSION');
+  });
+
   it('denies by default even with a valid adapter-created context', async () => {
     const f = fixture();
     const dispatcher = new Dispatcher({ serverEpoch: epoch, handlers: f.handlers, now: () => now });

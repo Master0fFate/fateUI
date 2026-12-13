@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { decodeRequestJson, failureEnvelopeSchema, responseEnvelopeSchema, utf8Bytes, type FailureResponse, type MutationRequest, type JournaledMutationRequest, type ProtocolResponse, type WireRequest } from '../../shared/protocol/envelopes';
 import { ProtocolFault, safeError, type ErrorCode } from '../../shared/protocol/errors';
 import { MAX_RESULT_BYTES, methodCatalog, revisionSchema, type Capability, type DomainResultOf, type InputOf, type MethodName } from '../../shared/protocol/methods';
-import { MAX_CLOCK_SKEW_MS, MAX_REQUEST_AGE_MS, millisecondsSchema, uuidSchema, validateRequestClock } from '../../shared/protocol/requestIds';
+import { MAX_CLOCK_SKEW_MS, MAX_REQUEST_AGE_MS, millisecondsSchema, piSessionIdSchema, uuidSchema, validateRequestClock } from '../../shared/protocol/requestIds';
 import { isAdapterCreatedContext, type RequestContext } from './RequestContext';
 import { CommandJournal, JournalRejected } from '../commands/CommandJournal';
 import { mutationReceiptSchema, permissionReceiptSchema, type MutationReceipt } from '../../shared/protocol/commandOutcomes';
@@ -219,7 +219,7 @@ export class Dispatcher {
     const value = this.resolvers.workspace(identity, request.workspaceId);
     if (!value) throw new ProtocolFault('UNKNOWN_WORKSPACE');
     if (value.workspaceId !== request.workspaceId || !revisionSchema.safeParse(value.generation).success
-      || !revisionSchema.safeParse(value.selectionRevision).success || !uuidSchema.nullable().safeParse(value.selectedSessionId).success
+      || !revisionSchema.safeParse(value.selectionRevision).success || !piSessionIdSchema.nullable().safeParse(value.selectedSessionId).success
       || !isHandle(value.handle)) throw new ProtocolFault('INTERNAL_ERROR');
     const workspace: WorkspaceBinding = Object.freeze({ workspaceId: value.workspaceId, generation: value.generation,
       selectedSessionId: value.selectedSessionId, selectionRevision: value.selectionRevision, handle: value.handle });

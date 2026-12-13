@@ -1,6 +1,6 @@
 import { isAdapterCreatedContext, type RequestContext } from '../dispatch/RequestContext';
 import { ProtocolFault } from '../../shared/protocol/errors';
-import { millisecondsSchema, uuidSchema } from '../../shared/protocol/requestIds';
+import { millisecondsSchema, piSessionIdSchema, uuidSchema } from '../../shared/protocol/requestIds';
 import { permissionRank } from './PermissionPolicy';
 import type { PermissionLevel } from '../../shared/contracts/ipc';
 
@@ -40,7 +40,7 @@ function validLevel(level: unknown): level is PermissionLevel {
   return level === 'read-only' || level === 'edit' || level === 'full-access';
 }
 function validTarget(target: ApprovalTarget): boolean {
-  return typeof target === 'object' && target !== null && uuidSchema.safeParse(target.workspaceId).success && uuidSchema.safeParse(target.sessionId).success
+  return typeof target === 'object' && target !== null && uuidSchema.safeParse(target.workspaceId).success && piSessionIdSchema.safeParse(target.sessionId).success
     && typeof target.action === 'string' && target.action.length > 0 && target.action.length <= 128
     && validLevel(target.oldLevel) && validLevel(target.newLevel)
     && (target.controlGeneration === undefined || Number.isSafeInteger(target.controlGeneration) && target.controlGeneration >= 0)

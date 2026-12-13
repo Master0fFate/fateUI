@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { capabilitySchema, methodCatalog, publicWorkspaceSchema, type WireResultOf, type InputOf } from '../protocol/methods';
 import { hostMethodCatalog, hostOperationJournalMethods } from '../protocol/hostOperations';
 import { textUploadDisplaySchema } from '../protocol/attachments';
-import { uuidSchema, mutationRequestIdSchema } from '../protocol/requestIds';
+import { piSessionIdSchema, uuidSchema, mutationRequestIdSchema } from '../protocol/requestIds';
 import { snapshotHeaderSchema, snapshotItemSchema } from '../protocol/snapshots';
 import { responseEnvelopeSchema } from '../protocol/envelopes';
 import type { MonitorReadInput } from './monitorDashboard';
@@ -19,7 +19,7 @@ export const connectionSelectSchema = z.discriminatedUnion('kind', [
 ]);
 export const connectionGenerationSchema = z.object({ generation: revision }).strict();
 export const remoteScopeSchema = z.object({ generation: revision, profileId: uuidSchema, hostId: uuidSchema, serverEpoch: uuidSchema,
-  workspaceId: uuidSchema, workspaceGeneration: revision, sessionId: uuidSchema.nullable(), selectionRevision: revision.nullable() }).strict();
+  workspaceId: uuidSchema, workspaceGeneration: revision, sessionId: piSessionIdSchema.nullable(), selectionRevision: revision.nullable() }).strict();
 export const remoteWorkspaceInputSchema = z.object({ generation: revision, workspace: publicWorkspaceSchema }).strict();
 export const remoteReadInputSchema = z.object({ scope: remoteScopeSchema }).strict();
 export const remoteMonitorInputSchema = remoteReadInputSchema.extend({ input: methodCatalog['workspace.monitor'].inputSchema }).strict();
@@ -56,7 +56,7 @@ export const remoteOperationSchema = z.discriminatedUnion('method', [
 export const remoteOperationInputSchema = remoteReadInputSchema.extend({ operation: remoteOperationSchema }).strict();
 export type RemoteOperation = z.infer<typeof remoteOperationSchema>;
 export type RemotePromptOptions = Omit<InputOf<'runtime.prompt'>, 'text'>;
-export const remoteSessionInputSchema = remoteReadInputSchema.extend({ sessionId: uuidSchema }).strict();
+export const remoteSessionInputSchema = remoteReadInputSchema.extend({ sessionId: piSessionIdSchema }).strict();
 export const remoteIssuePermissionInputSchema = remoteReadInputSchema.extend({ level: methodCatalog['permission.issue'].inputSchema.shape.newLevel }).strict();
 export const remoteConfirmPermissionInputSchema = remoteReadInputSchema.extend({ challengeId: uuidSchema }).strict();
 export const remoteStatusInputSchema = remoteReadInputSchema.extend({ requestId: mutationRequestIdSchema }).strict();
@@ -67,12 +67,12 @@ export const remoteMutationSchema = z.object({ requestId: mutationRequestIdSchem
   status: z.enum(['confirmed', 'not-started', 'outcome_unknown']), response: responseEnvelopeSchema.nullable() }).strict()
   .refine((value) => value.status !== 'confirmed' || value.response?.ok === true && value.response.requestId === value.requestId);
 const permissionLevel = z.enum(['read-only', 'edit', 'full-access']);
-const permissionObservationSchema = z.object({ sessionId: uuidSchema.nullable(), selectionRevision: revision.nullable(),
+const permissionObservationSchema = z.object({ sessionId: piSessionIdSchema.nullable(), selectionRevision: revision.nullable(),
   level: permissionLevel, capturedAt: z.number().int().nonnegative().safe() }).strict();
 export const pendingRemoteOutcomeSchema = z.object({ scope: remoteScopeSchema, requestId: mutationRequestIdSchema,
-  method: z.enum([...hostOperationJournalMethods, 'permission.confirm']), sessionId: uuidSchema, selectionRevision: revision,
+  method: z.enum([...hostOperationJournalMethods, 'permission.confirm']), sessionId: piSessionIdSchema, selectionRevision: revision,
   status: z.enum(['sending', 'confirmed', 'not-started', 'outcome_unknown']),
-  targetSessionId: uuidSchema.optional(),
+  targetSessionId: piSessionIdSchema.optional(),
   permission: z.object({ oldLevel: permissionLevel, newLevel: permissionLevel,
     // Optional only to load older uncertain records safely; no missing tuple can settle a grant.
     challengeId: uuidSchema.optional(), controlGeneration: revision.optional(),

@@ -39,6 +39,18 @@ async function fixture() {
 }
 
 describe('T25 durable command admission', () => {
+  it('reopens a settled command for a Pi UUIDv7 session without repeating its effect', async () => {
+    const f = await fixture();
+    const id = '01a26f98-bf20-75bb-a46b-71a7c055e12b';
+    const command = { ...f.request(), expectedSessionId: id } as MutationRequest;
+    const receipt = { ...f.receipt(command.requestId), sessionId: id };
+    const effect = vi.fn(async () => receipt);
+    await expect(f.journal().execute(command, principalId, effect)).resolves.toEqual(receipt);
+    await expect(f.journal().execute(command, principalId, effect)).resolves.toEqual(receipt);
+    expect(effect).toHaveBeenCalledOnce();
+    expect(await f.journal(nextEpoch).status(command.requestId, workspaceId, principalId)).toMatchObject({ state: 'settled', receipt });
+  });
+
   it('serializes two concurrent identical IDs and persists one compact receipt, without a prompt body', async () => {
     const f = await fixture(); const command = f.request('private-prompt-sentinel');
     let unblock: () => void = () => undefined;

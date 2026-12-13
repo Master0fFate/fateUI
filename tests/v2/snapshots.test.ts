@@ -17,6 +17,21 @@ const state = (): RuntimeState => ({ status: 'ready', project: { path: '/tmp/pro
 const item = (index: number, text = 'text') => ({ id: `m${index}`, role: 'user' as const, text, timestamp: index, timelinePosition: index });
 
 describe('bounded workspace snapshots', () => {
+  it('distinguishes missing provider setup from a host failure without leaking local details', () => {
+    const live = state();
+    const service = new WorkspaceSnapshotService(() => undefined, () => ({ state: live, goal: null, tasks: [] }));
+    live.status = 'auth-required';
+    live.error = { code: 'AUTH_REQUIRED', message: 'private-provider-details', retryable: true };
+    const first = service.capture(scope);
+    expect(first.header?.warnings).toEqual(['Connect a model provider on the host.']);
+    expect(JSON.stringify(first)).not.toContain('private-provider-details');
+    live.status = 'error';
+    live.error = { code: 'PI_RUNTIME_ERROR', message: 'private-runtime-details', retryable: true };
+    const next = service.capture(scope);
+    expect(next.header?.warnings).toEqual(['Check the runtime error on the host.']);
+    expect(JSON.stringify(next)).not.toContain('private-runtime-details');
+  });
+
   it('captures atomically after flush; goal/task mutation after capture cannot drift pages', () => {
     const live = state();
     const goal = { id: 'goal-1', revision: 1, status: 'active', phase: 'research' };

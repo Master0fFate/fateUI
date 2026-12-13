@@ -3,6 +3,7 @@ import { methodCatalog, type DomainResultOf, type InputOf, type MethodName } fro
 import { decodeRequestJson, requestEnvelopeSchema, responseEnvelopeSchema } from '../../src/shared/protocol/envelopes';
 import { createMutationIdentity, createServerEpoch, MAX_REQUEST_AGE_MS, MAX_CLOCK_SKEW_MS, validateRequestClock } from '../../src/shared/protocol/requestIds';
 import { safeError, safeErrorSchema } from '../../src/shared/protocol/errors';
+import { networkEventSchema, projectNetworkEvent } from '../../src/shared/protocol/diagnostics';
 import type { HandlerMap } from '../../src/core/dispatch/Dispatcher';
 
 const epoch = '10000000-0000-4000-8000-000000000001';
@@ -18,6 +19,39 @@ const mutation = () => ({
 const host = () => ({ protocol: 1, requestId: requestUuid, serverEpoch: epoch, issuedAt: now, method: 'host.info', input: {} });
 
 describe('initial protocol preparation', () => {
+  it('keeps the web control stream open when the selected Pi session uses UUIDv7', () => {
+    const origin = { workspaceId, workspaceGeneration: 3, sessionId: '01a26f98-bf20-75bb-a46b-71a7c055e12b' };
+    const event = projectNetworkEvent({
+      version: 1, serverEpoch: epoch, streamId: requestUuid, sequence: 1, origin,
+      event: { kind: 'control', origin, event: { type: 'control.changed', generation: 1, timestamp: now } },
+    });
+    expect(event).toMatchObject({ origin, controlGeneration: 1 });
+    expect(networkEventSchema.safeParse({ ...event, streamId: origin.sessionId }).success).toBe(false);
+  });
+
+  it('accepts canonical v7 IDs only in Pi session fields while keeping v4 protocol identities', () => {
+    const id = '01a26f98-bf20-75bb-a46b-71a7c055e12b';
+    const prompt = { ...mutation(), expectedSessionId: id };
+    expect(requestEnvelopeSchema.safeParse(prompt).success).toBe(true);
+    expect(requestEnvelopeSchema.safeParse({ ...prompt, method: 'session.select', input: { sessionId: id } }).success).toBe(true);
+    const list = { ...host(), method: 'session.list', workspaceId, workspaceGeneration: 3, expectedSessionId: id, selectionRevision: 8 };
+    expect(requestEnvelopeSchema.safeParse(list).success).toBe(true);
+    expect(methodCatalog['session.list'].wireResultSchema.safeParse({
+      sessionId: id, selectionRevision: 8, sessions: [id, sessionId].map((current) => ({
+        id: current, title: 'Review', createdAt: new Date(now).toISOString(), modifiedAt: new Date(now).toISOString(),
+        messageCount: 2, active: current === id,
+      })),
+    }).success).toBe(true);
+    for (const bad of [id.toUpperCase(), id.replace('-75bb', '-15bb'), id.replace('-a46b', '-046b'), '../' + id]) {
+      expect(requestEnvelopeSchema.safeParse({ ...prompt, expectedSessionId: bad }).success).toBe(false);
+    }
+    expect(requestEnvelopeSchema.safeParse({ ...list, workspaceId: id }).success).toBe(false);
+    expect(requestEnvelopeSchema.safeParse({ ...list, serverEpoch: id }).success).toBe(false);
+    expect(requestEnvelopeSchema.safeParse({ ...list, requestId: id }).success).toBe(false);
+    expect(requestEnvelopeSchema.safeParse({ ...prompt, requestId: `${epoch}.${now}.${id}` }).success).toBe(false);
+    expect(methodCatalog['runtime.prompt'].domainResultSchema.safeParse({ accepted: true, runId: id, sessionId: id, viewRevision: 1 }).success).toBe(false);
+  });
+
   it('has only explicit reviewed entries with domain/wire and policy mappings', () => {
     // Exact reviewed allowlist; insertion order is not a protocol/authority boundary.
     expect(Object.keys(methodCatalog).sort()).toEqual([

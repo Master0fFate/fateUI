@@ -99,7 +99,9 @@ export class WorkspaceSnapshotService {
     if (state.queue?.recovered?.length || state.queue?.items?.length || state.queue?.held?.length) warnings.push('Queue text and attachments are omitted from this display snapshot.');
     if (state.queue?.items?.length || state.queue?.steering || state.queue?.followUp) warnings.push('Pending queue items are not a completed run.');
     if (state.queue?.held?.length) warnings.push('Queued work is held behind a goal or compaction gate.');
-    if (state.error) warnings.push('The runtime reports an error; inspect its detail before continuing.');
+    // The local provider error can contain private paths. Only send a safe action.
+    if (state.status === 'auth-required') warnings.push('Connect a model provider on the host.');
+    else if (state.error) warnings.push('Check the runtime error on the host.');
     if (source.goal && ['blocked', 'paused', 'failed', 'budget-limited', 'usage-limited'].includes(source.goal.status)) {
       warnings.push('The goal needs review before continuation.');
     }

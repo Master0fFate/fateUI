@@ -3,9 +3,12 @@ import { z } from 'zod';
 export const MAX_REQUEST_ID_LENGTH = 128;
 export const MAX_REQUEST_AGE_MS = 24 * 60 * 60 * 1_000;
 export const MAX_CLOCK_SKEW_MS = 5 * 60 * 1_000;
-const uuidPattern = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
+const format = (version: '4' | '[47]') => `[0-9a-f]{8}-[0-9a-f]{4}-${version}[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`;
+const uuidPattern = format('4');
 /** Canonical, random v4 IDs; no paths, caller names, or provider identifiers. */
 export const uuidSchema = z.string().regex(new RegExp(`^${uuidPattern}$`, 'u'));
+/** Only conversation IDs use Pi's UUIDv7 format. Older sessions use UUIDv4. */
+export const piSessionIdSchema = z.string().regex(new RegExp(`^${format('[47]')}$`, 'u'));
 export const millisecondsSchema = z.number().int().nonnegative().safe();
 export const mutationRequestIdSchema = z.string().max(MAX_REQUEST_ID_LENGTH)
   .regex(new RegExp(`^${uuidPattern}\\.(?:0|[1-9][0-9]{0,15})\\.${uuidPattern}$`, 'u'))

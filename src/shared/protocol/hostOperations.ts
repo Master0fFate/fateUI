@@ -5,7 +5,7 @@ import { goalMaxCreateInputSchema, goalMaxControlInputSchema, goalMaxUpdateInput
   goalMaxSteeringEditInputSchema, goalMaxSteeringRemoveInputSchema } from '../contracts/goalmaxxing';
 import { taskCreateInputSchema, taskUpdateInputSchema, taskReorderInputSchema, taskDeleteInputSchema } from '../contracts/tasks';
 import { agentTeamControlInputSchema, agentTeamNodeStatusSchema, workspaceReviewSchema } from '../contracts/multiAgent';
-import { uuidSchema, mutationRequestIdSchema } from './requestIds';
+import { piSessionIdSchema, uuidSchema, mutationRequestIdSchema } from './requestIds';
 import { expectedExecutionBranchSchema, textAttachmentInputSchema, textAttachmentIdSchema, textAttachmentReceiptSchema } from './attachments';
 import { historyPageSchema, SNAPSHOT_PAGE_BYTES } from './snapshots';
 
@@ -18,16 +18,16 @@ export const operationMethodSchema = z.enum(['session.create', 'runtime.setModel
   'goal.create', 'goal.control', 'goal.update', 'goal.clear', 'goal.editSteering', 'goal.removeSteering',
   'task.create', 'task.update', 'task.reorder', 'task.delete', 'task.clear', 'agent.control', 'team.control', 'agent.workspace']);
 export type OperationMethod = z.infer<typeof operationMethodSchema>;
-export const operationDomainSchema = z.object({ sessionId: uuidSchema, viewRevision: revision }).strict();
+export const operationDomainSchema = z.object({ sessionId: piSessionIdSchema, viewRevision: revision }).strict();
 /** A truthful bounded outcome, not an invented RuntimeState or a completion certificate. */
 export const operationReceiptSchema = z.object({ kind: z.literal('operation'), operation: operationMethodSchema,
   requestId: mutationRequestIdSchema, durability: z.enum(['not-journaled', 'journaled']),
-  outcome: z.literal('applied'), sessionId: uuidSchema, viewRevision: revision }).strict();
-const selection = { sessionId: uuidSchema, selectionRevision: revision };
+  outcome: z.literal('applied'), sessionId: piSessionIdSchema, viewRevision: revision }).strict();
+const selection = { sessionId: piSessionIdSchema, selectionRevision: revision };
 const model = z.object({ provider: z.string().min(1).max(200), id: z.string().min(1).max(500),
   name: z.string().min(1).max(500), reasoning: z.boolean(), contextWindow: z.number().int().positive().safe(), supportsImages: z.boolean().optional() }).strict();
 export const modelReadSchema = z.object({ ...selection, models: z.array(model).max(2000) }).strict();
-export const sessionReadSchema = z.object({ ...selection, sessions: z.array(z.object({ id: uuidSchema,
+export const sessionReadSchema = z.object({ ...selection, sessions: z.array(z.object({ id: piSessionIdSchema,
   title: z.string().min(1).max(200), createdAt: z.string().datetime(), modifiedAt: z.string().datetime(),
   messageCount: revision, active: z.boolean() }).strict()).max(1000) }).strict();
 const queueRow = z.object({ id: uuidSchema, behavior: z.enum(['steer', 'followUp']), text: z.string().min(1).max(200_000),

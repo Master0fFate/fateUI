@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { JournaledMutationRequest } from '../../shared/protocol/envelopes';
 import { mutationReceiptSchema, type CommandStatus, type MutationReceipt } from '../../shared/protocol/commandOutcomes';
 import { ProtocolFault, errorCodeSchema, type ErrorCode } from '../../shared/protocol/errors';
-import { MAX_CLOCK_SKEW_MS, MAX_REQUEST_AGE_MS, mutationIdentityMatches, mutationRequestIdSchema, uuidSchema, validateRequestClock } from '../../shared/protocol/requestIds';
+import { MAX_CLOCK_SKEW_MS, MAX_REQUEST_AGE_MS, mutationIdentityMatches, mutationRequestIdSchema, piSessionIdSchema, uuidSchema, validateRequestClock } from '../../shared/protocol/requestIds';
 
 import { hostOperationJournalMethods } from '../../shared/protocol/hostOperations';
 const hex = z.string().regex(/^[a-f0-9]{64}$/u);
@@ -24,7 +24,7 @@ function journalClock(request: JournaledMutationRequest, epoch: string, now: num
 const recordSchema = z.object({ version: z.literal(1), requestId: mutationRequestIdSchema, epoch: uuidSchema,
   issuedAt: z.number().int().nonnegative().safe(), workspaceId: uuidSchema, workspaceGeneration: z.number().int().nonnegative().safe(),
   principalId: uuidSchema, method: z.enum(hostOperationJournalMethods), digest: hex,
-  sessionId: uuidSchema, state: z.enum(['reserved', 'admitted', 'settled', 'rejected', 'outcome_unknown']),
+  sessionId: piSessionIdSchema, state: z.enum(['reserved', 'admitted', 'settled', 'rejected', 'outcome_unknown']),
   receipt: mutationReceiptSchema.nullable(), rejectionCode: errorCodeSchema.nullable(), updatedAt: z.number().int().nonnegative().safe(),
 }).strict().superRefine((record, context) => {
   const valid = mutationIdentityMatches({ requestId: record.requestId, serverEpoch: record.epoch, issuedAt: record.issuedAt })
