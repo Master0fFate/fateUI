@@ -317,14 +317,22 @@ test('starting a bounded goal from Run preserves a separate draft and the chosen
   await page.getByRole('option', { name: 'Off', exact: true }).click();
   await expect(sessionEditor).toHaveValue('Another question');
   await page.screenshot({ path: info.outputPath('start-goal.png') });
-  await start.click();
+  // Keep the first goal turn in flight. Otherwise four instant fixture
+  // replies can trip the no-progress guard before the next paint.
+  const release = await holdReply(home);
   const rail = page.getByRole('region', { name: 'Current goal' });
-  await expect(rail).toContainText('Review Friday hours');
-  await rail.getByRole('button', { name: 'Pause goal' }).click();
+  try {
+    await start.click();
+    await expect(rail).toContainText('Review Friday hours');
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).streaming)).toBe(true);
+    await rail.getByRole('button', { name: 'Pause goal' }).click();
+    await expect(rail).toContainText('Pausing');
+  } finally { await release(); }
+  await expect(rail).toContainText('Paused');
   await expect(rail.getByRole('button', { name: 'Resume goal' })).toBeVisible();
   await expect(sessionEditor).toHaveValue('Another question');
   const saved = await page.evaluate(() => window.piDesktop.getGoalMax());
-  expect(saved).toMatchObject({ objective: 'Review Friday hours', agentStrategy: 'off', verificationLevel: 'normal',
+  expect(saved).toMatchObject({ status: 'paused', objective: 'Review Friday hours', agentStrategy: 'off', verificationLevel: 'normal',
     budget: { tokenLimit: 1500, timeLimitMs: 90_000 } });
   const facts = page.locator('.goalmax-overview-facts');
   await expect(facts).toContainText('/ 1.5k');
