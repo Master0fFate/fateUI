@@ -17,7 +17,7 @@ Keep conversations, agents, browser context, files, Git, and terminals in one pl
 [![License](https://img.shields.io/badge/License-Apache--2.0-6f63ff?style=flat-square)](LICENSE)
 [![Build and package](https://github.com/Master0fFate/fateUI/actions/workflows/cross-platform.yml/badge.svg)](https://github.com/Master0fFate/fateUI/actions/workflows/cross-platform.yml)
 
-[**Download**](https://github.com/Master0fFate/fateUI/releases/latest) · [**Get started**](#get-started-in-60-seconds) · [**Skins**](#skins-and-themes) · [**Documentation**](docs/README.md) · [**Contribute**](CONTRIBUTING.md)
+[**Download**](https://github.com/Master0fFate/fateUI/releases/latest) · [**Get started**](#get-started-in-60-seconds) · [**Skins**](#skins-and-themes) · [**Documentation**](docs/README.md) · [**Changelog**](CHANGELOG.md) · [**Contribute**](CONTRIBUTING.md)
 
 </div>
 
