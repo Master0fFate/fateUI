@@ -139,9 +139,14 @@ function rangeStep(min: number, max: number, step: number, seed: number, value: 
 
 const Slider = defineComponent({ name: 'Slider', description: 'Bound number with visible label and current value.', props: z.object({ value: reactive(z.number()), min: z.number(), max: z.number(), step: z.number().optional(), label: label.optional(), unit: label.optional(), disabled: z.boolean().optional() }), component: ({ props, statementId }) => {
   const field = useStateField(useFieldName(statementId, props.label), props.value), streaming = useIsStreaming(), id = useId(), min = clamp(props.min, -1e9, 1e9, 0), max = Math.max(min + 0.001, clamp(props.max, -1e9, 1e9, 100)), value = clamp(Number(field.value), min, max, min);
-  const [seed] = useState(value);
-  const step = rangeStep(min, max, clamp(props.step, 0.001, max - min, 1), seed, value);
-  return <div className="iui-field"><div className="iui-slider-label"><label htmlFor={id}>{props.label || 'Value'}</label><output htmlFor={id}>{value.toLocaleString(undefined, { maximumFractionDigits: 6 })} {props.unit}</output></div><input id={id} className="iui-range" type="range" style={{ '--iui-fill': `${(value - min) / (max - min) * 100}%` } as CSSProperties} min={min} max={max} step={step} value={value} disabled={streaming || Boolean(props.disabled)} onChange={(event) => field.setValue(Number(event.target.value))} /></div>;
+  // A streamed max of 100 passes through 1 and 10. Only an enabled
+  // control's first edit can establish the grid we keep for later edits.
+  const [seed, setSeed] = useState<number>();
+  const step = rangeStep(min, max, clamp(props.step, 0.001, max - min, 1), seed ?? value, value);
+  return <div className="iui-field"><div className="iui-slider-label"><label htmlFor={id}>{props.label || 'Value'}</label><output htmlFor={id}>{value.toLocaleString(undefined, { maximumFractionDigits: 6 })} {props.unit}</output></div><input id={id} className="iui-range" type="range" style={{ '--iui-fill': `${(value - min) / (max - min) * 100}%` } as CSSProperties} min={min} max={max} step={step} value={value} disabled={streaming || Boolean(props.disabled)} onChange={(event) => {
+    if (seed === undefined) setSeed(value);
+    field.setValue(Number(event.target.value));
+  }} /></div>;
 } });
 const Checkbox = defineComponent({ name: 'Checkbox', description: 'Bound boolean checkbox.', props: z.object({ checked: reactive(z.boolean()), label, disabled: z.boolean().optional() }), component: ({ props, statementId }) => {
   const field = useStateField(useFieldName(statementId, props.label), props.checked), streaming = useIsStreaming();

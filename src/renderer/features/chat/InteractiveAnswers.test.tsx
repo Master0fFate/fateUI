@@ -38,6 +38,35 @@ describe('OpenUI chat integration', () => {
     expect(await screen.findByText('$132.00')).toBeVisible();
   });
 
+  it('discards temporary ticks from partial streamed limits before accepting a keyboard edit', async () => {
+    const first = [
+      '```openui',
+      'root = Col([fields, total])',
+      '$rate = 0.35',
+      '$builds = 24',
+      '$minutes = 7',
+      'fields = Row([',
+      '  Slider($rate, 0.01, 2.00, 0.01, "Cost per minute"),',
+      '  Slider($builds, 1, 1',
+    ].join('\n');
+    const end = [
+      '00, 1, "Builds per day"),',
+      '  Slider($minutes, 1, 30, 1, "Minutes")',
+      '])',
+      'total = Metric("Daily cost", @Format(@Round($rate * $builds * $minutes, 2), "currency"))',
+      '```',
+    ].join('\n');
+    const { rerender } = render(<AssistantMarkdown text={first} interpretOpenUI isStreaming />);
+    expect((await screen.findAllByRole('slider'))[1]).toBeDisabled();
+    rerender(<AssistantMarkdown text={first + end} interpretOpenUI />);
+    const slider = await screen.findByRole('slider', { name: 'Builds per day' });
+    expect(await screen.findByText('$58.80')).toBeVisible();
+    expect(slider).toHaveValue('24');
+    expect(slider).toHaveAttribute('step', '1');
+    fireEvent.change(slider, { target: { value: '25' } });
+    expect(await screen.findByText('$61.25')).toBeVisible();
+  });
+
   it('keeps the public calculator and chart examples runnable', async () => {
     const examples = docs.match(/^```openui\n[\s\S]*?^```$/gmu) ?? [];
     expect(examples).toHaveLength(2);
