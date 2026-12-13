@@ -1,6 +1,8 @@
-# Fate UI in 52 scenes
+# Persistence
 
-[Download the film](https://raw.githubusercontent.com/Master0fFate/fateUI/refs/heads/persistence/persistence-update/FateUI-Persistence.mp4) · 2:42 · 1080p60 · 52 comparisons with chapters and an original instrumental score
+[Download the showcase](https://raw.githubusercontent.com/Master0fFate/fateUI/refs/heads/persistence/persistence-update/fateUI-showcase-1080p60.mp4) · 0:39 · 1080p60 · [Visual transcript and video checks](qa/showcase.md)
+
+[Download the full comparison film](https://raw.githubusercontent.com/Master0fFate/fateUI/refs/heads/persistence/persistence-update/FateUI-Persistence.mp4) · 2:42 · 1080p60 · 52 comparisons with chapters and an original instrumental score
 
 [104 original PNGs](screenshots/) · [Shot list for editing](shots.csv) · [Offline viewer](index.html)
 

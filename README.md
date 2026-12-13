@@ -1,10 +1,13 @@
 <div align="center">
 
+<a href="https://raw.githubusercontent.com/Master0fFate/fateUI/refs/heads/persistence/persistence-update/fateUI-showcase-1080p60.mp4">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="persistence-update/showcase-light.png">
+    <img src="persistence-update/showcase-dark.png" alt="Your agent. Your rules. Download the 39-second Fate UI showcase." width="100%">
+  </picture>
+</a>
 
-
-https://github.com/user-attachments/assets/d72c03b5-6162-41fd-b8f9-7a11fe950bb1
-
-
+<sub><a href="https://raw.githubusercontent.com/Master0fFate/fateUI/refs/heads/persistence/persistence-update/fateUI-showcase-1080p60.mp4">Download showcase</a> · MP4 · 1080p60 · <a href="persistence-update/qa/showcase.md">Transcript</a></sub>
 
 # Fate UI
 
