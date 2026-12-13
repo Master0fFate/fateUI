@@ -2,7 +2,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import {
-  createBashToolDefinition,
   createEditToolDefinition,
   createFindToolDefinition,
   createGrepToolDefinition,
@@ -14,6 +13,7 @@ import { Type } from 'typebox';
 import type { PermissionLevel } from '../../shared/contracts/ipc';
 import { childToolNames, legacyChildToolNames, type ChildToolName } from '../../shared/contracts/multiAgent';
 import { permissionRank } from '../../core/security/PermissionPolicy';
+import { createCapturedBashTool } from './BashOutputCapture';
 import { BASH_TIMEOUT_GUIDELINE, BASH_TIMEOUT_HINT, createBoundedBashOperations, DEFAULT_BASH_TIMEOUT_SECONDS } from './BoundedBashOperations';
 import { rasterImageMimeType } from '../files/FilesystemService';
 import { PiDesktopError } from './errors';
@@ -569,7 +569,7 @@ export async function createProjectConfinedTools(
     }),
   ] : [];
   const bashOperations = createBoundedBashOperations();
-  const bash = createBashToolDefinition(canonicalCwd, { operations: {
+  const bash = createCapturedBashTool(canonicalCwd, {
     async exec(command, cwd, options) {
       const status = access.observeGoalWorkspace?.() ? passiveGitStatusArgs(command) : null;
       if (!status) return bashOperations.exec(command, cwd, options);
@@ -586,7 +586,7 @@ export async function createProjectConfinedTools(
         return { exitCode: typeof code === 'number' ? code : 1 };
       }
     },
-  } });
+  });
   // The SDK schema says "no default timeout". Fate always applies one, so the
   // model must see the real contract.
   bash.parameters = Type.Object({

@@ -61,7 +61,9 @@ export class RecoverySnapshotService {
   private pending: RecoverySnapshot | null = null;
   private reader: (() => Parameters<typeof snapshotFromRuntime>[0]) | null = null;
   private writeTimer: ReturnType<typeof setTimeout> | null = null;
-  private lastWrite = 0;
+  private lastCapture = 0;
+  private storedState: string | null = null;
+  private writeFailed = false;
   private flushing: Promise<void> = Promise.resolve();
 
   constructor(
@@ -95,15 +97,21 @@ export class RecoverySnapshotService {
     return this.pending;
   }
 
-  /** Persist the live runtime. Throttled so a stream does not hammer disk. */
+  /** Sample at most once per interval, even when the last sample needed no I/O. */
   remember(read: () => Parameters<typeof snapshotFromRuntime>[0]): void {
     this.reader = read;
-    const wait = Math.max(0, WRITE_INTERVAL_MS - (this.now() - this.lastWrite));
     if (this.writeTimer) return;
+    const wait = Math.max(0, WRITE_INTERVAL_MS - (this.now() - this.lastCapture));
     this.writeTimer = setTimeout(() => {
       this.writeTimer = null;
+      this.lastCapture = this.now();
       this.capture();
-      this.flushing = this.flushing.then(() => this.persist(this.pending));
+      this.flushing = this.flushing.then(() => this.persist(this.pending)).catch(() => {
+        // A failed replace must not poison the chain or suppress the next retry.
+        this.storedState = null;
+        if (!this.writeFailed) console.warn('Fate UI could not save the crash recovery snapshot.');
+        this.writeFailed = true;
+      });
     }, wait);
     this.writeTimer.unref?.();
   }
@@ -116,8 +124,11 @@ export class RecoverySnapshotService {
     }
     this.pending = null;
     this.reader = null;
+    this.flushing = this.flushing.then(async () => {
+      this.storedState = null;
+      await this.store.remove(this.filePath).catch(() => undefined);
+    });
     await this.flushing;
-    await this.store.remove(this.filePath).catch(() => undefined);
   }
 
   private capture(): void {
@@ -133,7 +144,12 @@ export class RecoverySnapshotService {
 
   private async persist(snapshot: RecoverySnapshot | null): Promise<void> {
     if (!snapshot?.dirty) return;
-    this.lastWrite = this.now();
+    // Recovery reopens a session. The live event cursor is not a replay token.
+    // Keep it fresh for peek(), and checkpoint it with the next state transition.
+    const state = JSON.stringify({ ...snapshot, writtenAt: undefined, eventCursor: undefined });
+    if (state === this.storedState) return;
     await this.store.write(this.filePath, `${JSON.stringify(snapshot)}\n`);
+    this.storedState = state;
+    this.writeFailed = false;
   }
 }

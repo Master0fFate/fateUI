@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   RecoverySnapshotService,
   recoveryFilePath,
@@ -45,6 +45,11 @@ function memoryStore(initial?: string): RecoverySnapshotStore & { files: Map<str
 }
 
 describe('RecoverySnapshot', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it('captures the live session and running tool from runtime state', () => {
     const captured = snapshotFromRuntime({
       project: { path: '/proj', name: 'proj', trusted: true },
@@ -97,7 +102,67 @@ describe('RecoverySnapshot', () => {
     expect(store.files.get('/recovery.json')).toContain('"sessionId":"sess-1"');
     await service.markClean();
     expect(store.files.has('/recovery.json')).toBe(false);
-    vi.useRealTimers();
+  });
+
+  it('keeps progress in memory without writing the same recovery state every second', async () => {
+    vi.useFakeTimers();
+    const store = memoryStore();
+    const write = vi.spyOn(store, 'write');
+    const service = new RecoverySnapshotService('/recovery.json', store);
+    const runtime = {
+      project: { path: '/proj', name: 'proj', trusted: true },
+      sessionId: 'sess-1',
+      permissionLevel: 'edit' as const,
+      streaming: true,
+      queue: { steering: 0, followUp: 0 },
+      eventCursor: 0,
+      tools: [{ id: 't1', name: 'bash', input: '', output: '', outputTruncated: false, status: 'running' as const, startedAt: 1, updatedAt: 1 }],
+    };
+    const sample = async (change: Partial<Parameters<typeof snapshotFromRuntime>[0]> = {}) => {
+      service.remember(() => ({ ...runtime, ...change }));
+      await vi.advanceTimersByTimeAsync(1_000);
+    };
+    await sample();
+    for (let i = 1; i <= 120; i++) {
+      runtime.eventCursor = i;
+      runtime.tools[0]!.output += 'tick000\n';
+      await sample();
+    }
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(service.peek()?.eventCursor).toBe(120);
+    const restored = await new RecoverySnapshotService('/recovery.json', store).load();
+    expect(restored).toMatchObject({ sessionId: 'sess-1', lastToolName: 'bash', streaming: true, eventCursor: 0 });
+    expect(store.files.get('/recovery.json')).not.toContain('tick000');
+
+    runtime.queue.followUp = 1;
+    await sample();
+    expect(JSON.parse(store.files.get('/recovery.json')!)).toMatchObject({ eventCursor: 120, queueFollowUp: 1 });
+    await sample({ permissionLevel: 'read-only' });
+    await sample({ permissionLevel: 'read-only', tools: [] });
+    await sample({ permissionLevel: 'read-only', tools: [], streaming: false });
+    await sample({ sessionId: 'sess-2' });
+    expect(write).toHaveBeenCalledTimes(6);
+    await service.markClean();
+    await sample({ sessionId: 'sess-2' });
+    expect(write).toHaveBeenCalledTimes(7);
+    expect((await new RecoverySnapshotService('/recovery.json', store).load())?.sessionId).toBe('sess-2');
+  });
+
+  it('retries an unchanged snapshot on the next event after a failed write', async () => {
+    vi.useFakeTimers();
+    const store = memoryStore();
+    const write = vi.spyOn(store, 'write').mockRejectedValueOnce(new Error('disk full'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const service = new RecoverySnapshotService('/recovery.json', store);
+    const read = () => ({ project: { path: '/proj', name: 'proj', trusted: true }, sessionId: 'sess-1', streaming: true, tools: [] });
+    service.remember(read);
+    await vi.runAllTimersAsync();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(store.files.size).toBe(0);
+    service.remember(read);
+    await vi.runAllTimersAsync();
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(store.files.get('/recovery.json')).toContain('"sessionId":"sess-1"');
   });
 
   it('keeps a loaded dirty snapshot until a clean shutdown', async () => {

@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +8,7 @@ import {
   type MutationAttestation,
 } from '../../../shared/contracts/mutationAttestation';
 import type { AppLogService } from '../../logging/AppLogService';
+import { replaceLedger, retentionTarget } from '../JsonlRetention';
 import { pruneAttestations, projectPathHash } from './attestationRecord';
 
 const DEFAULT_MAX_RECORDS = 4_096;
@@ -88,13 +88,14 @@ export class MutationAttestationLedger {
       await this.enforceMode(path.dirname(file), DIR_MODE);
       // Establish the true count on first record for this project so count
       // enforcement survives restart without waiting for a byte-trigger.
-      if (this.counts.get(hash) === undefined) {
-        this.counts.set(hash, (await this.readAll(hash)).length);
-      }
-      await fs.appendFile(file, `${JSON.stringify(row)}\n`, { mode: FILE_MODE });
-      await this.enforceMode(file, FILE_MODE);
-      this.counts.set(hash, (this.counts.get(hash) ?? 0) + 1);
-      await this.maybeCompact(hash);
+      const initial = this.counts.has(hash) ? undefined : await this.readAll(hash);
+      const separator = initial?.missingNewline ? '\n' : '';
+      await fs.appendFile(file, `${separator}${JSON.stringify(row)}\n`, { mode: FILE_MODE });
+      this.counts.set(hash, (initial?.rows.length ?? this.counts.get(hash) ?? 0) + 1);
+      const stat = await fs.stat(file);
+      await this.enforceMode(file, FILE_MODE, stat.mode);
+      initial?.rows.push(row);
+      await this.maybeCompact(hash, stat.size, initial);
     });
   }
 
@@ -102,7 +103,7 @@ export class MutationAttestationLedger {
   async query(input: AttestationQueryInput): Promise<AttestationQueryResult> {
     await this.writeQueue;
     const hash = projectPathHash(input.projectPath);
-    const rows = await this.readAll(hash);
+    const { rows } = await this.readAll(hash);
     // Enforce logical age on read too, so old rows do not reappear when no write
     // has triggered a sweep (for example after restart or read-only use).
     const cutoff = Date.now() - this.maxAgeMs;
@@ -130,15 +131,16 @@ export class MutationAttestationLedger {
     return path.join(this.dataRoot, 'attestations', `${hash}${suffix}.jsonl`);
   }
 
-  private async readAll(hash: string): Promise<MutationAttestation[]> {
+  private async readAll(hash: string) {
     const file = this.filePath(hash);
     let content: string;
     try {
       content = await fs.readFile(file, 'utf8');
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      throw error;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') content = '';
+      else throw error;
     }
+    let corrupt = false;
     const rows: MutationAttestation[] = [];
     for (const line of content.split('\n')) {
       const trimmed = line.trim();
@@ -147,57 +149,46 @@ export class MutationAttestationLedger {
       try {
         json = JSON.parse(trimmed);
       } catch {
+        corrupt = true;
         this.logs.write('warn', 'attestations', 'Skipped a corrupt mutation attestation line.');
         continue;
       }
       const parsed = mutationAttestationSchema.safeParse(json);
       if (parsed.success) rows.push(parsed.data);
-      else this.logs.write('warn', 'attestations', 'Skipped an invalid mutation attestation line.');
+      else {
+        corrupt = true;
+        this.logs.write('warn', 'attestations', 'Skipped an invalid mutation attestation line.');
+      }
     }
-    return rows;
+    return { rows, corrupt, missingNewline: content.length > 0 && !content.endsWith('\n') };
   }
 
-  private async maybeCompact(hash: string): Promise<void> {
-    const file = this.filePath(hash);
-    let sizeOver = false;
-    try {
-      if ((await fs.stat(file)).size > this.maxBytes) sizeOver = true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-      throw error;
-    }
+  private async maybeCompact(hash: string, size: number, initial?: { rows: MutationAttestation[]; corrupt: boolean }): Promise<void> {
+    const sizeOver = size > this.maxBytes;
     const countOver = (this.counts.get(hash) ?? 0) > this.maxRecords;
-    const sweepDue = Date.now() - (this.lastSweep.get(hash) ?? 0) > this.sweepIntervalMs;
+    const now = Date.now();
+    const sweepDue = !this.lastSweep.has(hash) || now - this.lastSweep.get(hash)! >= this.sweepIntervalMs;
     if (!countOver && !sizeOver && !sweepDue) return;
-    const rows = await this.readAll(hash);
-    const kept = pruneAttestations(rows, Date.now(), {
-      maxRecords: this.maxRecords,
-      maxBytes: this.maxBytes,
+    const { rows, corrupt } = initial ?? await this.readAll(hash);
+    if (!countOver && !sizeOver && !corrupt && rows.every((row) => row.recordedAt >= now - this.maxAgeMs)) {
+      this.lastSweep.set(hash, now);
+      return;
+    }
+    const kept = pruneAttestations(rows, now, {
+      maxRecords: retentionTarget(this.maxRecords, countOver),
+      maxBytes: retentionTarget(this.maxBytes, sizeOver),
       maxAgeMs: this.maxAgeMs,
     });
-    await this.writeAtomic(hash, kept);
+    const text = kept.length ? `${kept.map((row) => JSON.stringify(row)).join('\n')}\n` : '';
+    await replaceLedger(this.filePath(hash), text);
     this.counts.set(hash, kept.length);
-    this.lastSweep.set(hash, Date.now());
+    this.lastSweep.set(hash, now);
   }
 
-  private async writeAtomic(hash: string, rows: readonly MutationAttestation[]): Promise<void> {
-    const file = this.filePath(hash);
-    const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-    const data = rows.length ? `${rows.map((row) => JSON.stringify(row)).join('\n')}\n` : '';
-    await fs.mkdir(path.dirname(file), { recursive: true, mode: DIR_MODE });
-    try {
-      await fs.writeFile(temp, data, { mode: FILE_MODE });
-      await fs.rename(temp, file);
-      await this.enforceMode(file, FILE_MODE);
-    } catch (error) {
-      await fs.rm(temp, { force: true }).catch(() => undefined);
-      throw error;
-    }
-  }
-
-  /** The `mode` option only affects creation; tighten an existing permissive file/dir on POSIX. */
-  private async enforceMode(target: string, mode: number): Promise<void> {
-    if (process.platform === 'win32') return; // Mode bits are not meaningful on Windows.
+  /** Tighten pre-existing files without changing metadata on every append. */
+  private async enforceMode(target: string, mode: number, existing?: number): Promise<void> {
+    if (process.platform === 'win32') return;
+    if (((existing ?? (await fs.stat(target)).mode) & 0o7777) === mode) return;
     await fs.chmod(target, mode);
   }
 

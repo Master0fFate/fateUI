@@ -3,11 +3,18 @@ import path from 'node:path';
 import type { InlineExtension } from '@earendil-works/pi-coding-agent';
 import { USAGE_TOP_ROWS, usageRecordSchema, type UsageQueryResult, type UsageRecord, type UsageTotals } from '../../../shared/contracts/usage';
 import { projectPathHash } from '../provenance/attestationRecord';
+import { replaceLedger, retentionTarget } from '../JsonlRetention';
 import { formatSpend } from '../../../shared/formatSpend';
 
 const MAX_RECORDS = 20_000;
 const MAX_BYTES = 8 * 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+interface UsageHistory {
+  records: UsageRecord[];
+  bytes: number;
+  missingNewline: boolean;
+}
 
 const emptyTotals = (): UsageTotals => ({ turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 });
 
@@ -39,7 +46,7 @@ export function usageLedgerFor(dataRoot: string): UsageLedger {
 
 export class UsageLedger {
   private queue: Promise<void> = Promise.resolve();
-  private readonly cache = new Map<string, UsageRecord[]>();
+  private readonly cache = new Map<string, UsageHistory>();
 
   constructor(private readonly dataRoot: string) {}
 
@@ -47,7 +54,7 @@ export class UsageLedger {
     return path.join(this.dataRoot, 'usage', 'v1', `${projectPathHash(projectRoot)}.jsonl`);
   }
 
-  private async load(projectRoot: string): Promise<UsageRecord[]> {
+  private async load(projectRoot: string): Promise<UsageHistory> {
     const cached = this.cache.get(projectRoot);
     if (cached) return cached;
     let text = '';
@@ -66,27 +73,43 @@ export class UsageLedger {
         continue;
       }
     }
-    this.cache.set(projectRoot, records);
-    return records;
+    const history = { records, bytes: Buffer.byteLength(text), missingNewline: text.length > 0 && !text.endsWith('\n') };
+    this.cache.set(projectRoot, history);
+    return history;
   }
 
   record(projectRoot: string, record: UsageRecord): Promise<void> {
     const work = this.queue.then(async () => {
-      const records = await this.load(projectRoot);
-      records.push(record);
+      const entry = usageRecordSchema.parse(record);
+      let history = await this.load(projectRoot);
       const file = this.file(projectRoot);
       await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-      if (records.length > MAX_RECORDS) {
-        records.splice(0, records.length - MAX_RECORDS);
-        await fs.writeFile(file, records.map((row) => `${JSON.stringify(row)}\n`).join(''), { mode: 0o600 });
-        return;
+      const line = `${history.missingNewline ? '\n' : ''}${JSON.stringify(entry)}\n`;
+      await fs.appendFile(file, line, { mode: 0o600 });
+      history.records.push(entry);
+      history.missingNewline = false;
+      history.bytes += Buffer.byteLength(line);
+      // Another instance may have appended since this cache was populated.
+      if ((await fs.stat(file)).size !== history.bytes) {
+        this.cache.delete(projectRoot);
+        history = await this.load(projectRoot);
       }
-      await fs.appendFile(file, `${JSON.stringify(record)}\n`, { mode: 0o600 });
-      const stat = await fs.stat(file);
-      if (stat.size > MAX_BYTES) {
-        records.splice(0, Math.floor(records.length / 2));
-        await fs.writeFile(file, records.map((row) => `${JSON.stringify(row)}\n`).join(''), { mode: 0o600 });
+      const { records } = history;
+      if (records.length <= MAX_RECORDS && history.bytes <= MAX_BYTES) return;
+      const maxRows = retentionTarget(MAX_RECORDS, records.length > MAX_RECORDS);
+      const maxBytes = retentionTarget(MAX_BYTES, history.bytes > MAX_BYTES);
+      const lines: string[] = [];
+      let bytes = 0;
+      for (let i = records.length - 1; i >= 0 && lines.length < maxRows; i--) {
+        const row = `${JSON.stringify(records[i])}\n`;
+        const size = Buffer.byteLength(row);
+        if (bytes + size > maxBytes) break;
+        bytes += size;
+        lines.push(row);
       }
+      await replaceLedger(file, lines.reverse().join(''));
+      history.records = records.slice(records.length - lines.length);
+      history.bytes = bytes;
     });
     this.queue = work.catch(() => undefined);
     return work;
@@ -95,12 +118,12 @@ export class UsageLedger {
   async todayCost(projectRoot: string): Promise<number> {
     const today = localDay(Date.now());
     let total = 0;
-    for (const record of await this.load(projectRoot)) if (localDay(record.at) === today) total += record.costUsd;
+    for (const record of (await this.load(projectRoot)).records) if (localDay(record.at) === today) total += record.costUsd;
     return total;
   }
 
   async query(projectRoot: string, days: number, dailyBudgetUsd: number | null): Promise<UsageQueryResult> {
-    const records = await this.load(projectRoot);
+    const { records } = await this.load(projectRoot);
     const now = Date.now();
     const today = localDay(now);
     const cutoff = now - days * DAY_MS;

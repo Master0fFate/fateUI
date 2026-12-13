@@ -54,6 +54,8 @@ It is deliberately narrow. It does **not** cover shell commands, formatters, scr
 
 The SHA-256 values fingerprint the file content Fate supplied to the tool; they are **not** a signature, and the local JSONL ledger is **not tamper-evident** — a stored row can be edited or removed on disk without detection. Retention is bounded to 4,096 records, 16 MiB, and 90 days per project, and rows are local to the current process/profile slot: each `--new-instance` process keeps its own ledger and rows are not merged across processes.
 
+When the row or size limit is exceeded, Fate removes the oldest entries in batches to leave roughly 1/64 of that limit free. At the row limit this leaves 4,032 entries. Rewind depends on the retained history.
+
 ### Checkpoints and Rewind
 
 Every attested `write`/`edit` also stores the file's **prior bytes** in a content-addressed checkpoint store under the Fate data directory (`checkpoints/v1/<project-hash>/<sha256>`). A ledger row therefore doubles as a restore point. **Rewind** on an Activity ledger row restores every file the ledger touched from that row onward to its state **before** that row: hashed priors are written back, files the agent created are removed. Each restored file is recorded as a `restore` row with its own prior blob, so a rewind can itself be rewound. Rewind is refused while the session is streaming.
@@ -91,6 +93,8 @@ Before every provider request a Pi inline extension estimates what fills the con
 ## Usage and budget
 
 Every assistant turn records provider-reported tokens and cost in `usage/v1/<project-hash>.jsonl` under the Fate data directory, bounded to 20,000 rows and 8 MiB per project. **Settings → Usage** shows today, a 7 to 365 day window, cost per day, and the top models and sessions.
+
+On overflow, Fate trims the oldest usage records to leave room for new turns. A row-based trim keeps 19,688 turns. A size-based trim targets just under 8 MiB. Totals and alerts reflect the retained records.
 
 Set **Settings → AI settings → Daily spend alert per project (USD)** to a nonnegative amount. Each project tracks its own total for the local day. A blank field turns alerts off. Zero warns after the first positive reported charge. The alert appears after a turn takes that project over the threshold. It does not cap spending or cancel runs.
 
@@ -172,6 +176,12 @@ Root sessions and Agent Team members work with PDFs through three tools:
 Both write tools use the same confined write path as `write`, so every saved PDF appears in Activity as a ledger row and can be rewound.
 
 Limits: text comes from the PDF's text layer, so scanned pages return no text and there is no OCR. PDFs that rely on external CJK character maps can return incomplete text. Encrypted PDFs that open without a password can be read but not filled; password-protected PDFs cannot be read. Signature and button fields are listed but cannot be set. The built-in PDF fonts cover Windows-1252 only: other characters in `pdf_fill` values are saved and drawn by the PDF viewer, and such forms cannot be flattened; `pdf_create` prints them as `?`.
+
+## Agent shell output
+
+The agent’s shell tool keeps at most **16 MiB per command** in its automatic temporary log. Larger output keeps the beginning, an omitted-byte count and the latest output. The result labels the file as partial. The command keeps running under the usual timeout and exit rules.
+
+For a complete large log, redirect output explicitly to a file you control. The limit applies only to the automatic log. Commands can still write their own files, and separate commands can leave separate temporary logs.
 
 ## Manual terminal and embedded browser
 

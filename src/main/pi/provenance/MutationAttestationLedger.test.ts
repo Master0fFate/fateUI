@@ -156,6 +156,39 @@ describe('MutationAttestationLedger', () => {
     expect(result.rows.map((row) => row.path)).toEqual(['c.ts', 'd.ts', 'e.ts']);
   });
 
+  it('reuses space after a count sweep instead of replacing the file on every change', async () => {
+    const file = path.join(root, 'attestations', `${projectPathHash(PROJECT_ROOT)}.jsonl`);
+    const row = makeRecord(PROJECT_ROOT, 'src/base.ts', 'before');
+    await fs.mkdir(path.dirname(file));
+    await fs.writeFile(file, `${JSON.stringify(row)}\n`.repeat(4096));
+    const rename = vi.spyOn(fs, 'rename');
+    try {
+      const ledger = new MutationAttestationLedger(logs, root);
+      for (let i = 0; i < 32; i++) await ledger.record(makeRecord(PROJECT_ROOT, `src/${i}.ts`, 'new'));
+      expect(rename).toHaveBeenCalledTimes(1);
+      const latest = await new MutationAttestationLedger(logs, root).query({ projectPath: PROJECT_ROOT, limit: 32 });
+      expect(latest.rows.map((r) => r.path)).toEqual(Array.from({ length: 32 }, (_, i) => `src/${i}.ts`));
+      const count = (await fs.readFile(file, 'utf8')).trimEnd().split('\n').length;
+      expect(count).toBeLessThanOrEqual(4096);
+      expect(count).toBeGreaterThan(4000);
+    } finally { rename.mockRestore(); }
+  });
+
+  it('skips unchanged age sweeps and separates a final line missing its newline', async () => {
+    const file = path.join(root, 'attestations', `${projectPathHash(PROJECT_ROOT)}.jsonl`);
+    await fs.mkdir(path.dirname(file));
+    await fs.writeFile(file, JSON.stringify(makeRecord(PROJECT_ROOT, 'a.ts', 'a')));
+    const rename = vi.spyOn(fs, 'rename');
+    try {
+      const ledger = new MutationAttestationLedger(logs, root, { sweepIntervalMs: 0 });
+      await ledger.record(makeRecord(PROJECT_ROOT, 'b.ts', 'b'));
+      await ledger.record(makeRecord(PROJECT_ROOT, 'c.ts', 'c'));
+      expect(rename).not.toHaveBeenCalled();
+      const saved = await ledger.query({ projectPath: PROJECT_ROOT, limit: 5 });
+      expect(saved.rows.map((r) => r.path)).toEqual(['a.ts', 'b.ts', 'c.ts']);
+    } finally { rename.mockRestore(); }
+  });
+
   it('prunes records older than the age bound on sweep', async () => {
     const ledger = new MutationAttestationLedger(logs, root, { maxAgeMs: 1_000, sweepIntervalMs: 0 });
     await ledger.record(makeRecord(PROJECT_ROOT, 'old.ts', 'old', Date.now() - 10_000));
