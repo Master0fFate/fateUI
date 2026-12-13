@@ -669,6 +669,39 @@ describe('PiRuntimeService', () => {
     } finally { await service.dispose(); }
   });
 
+  it.each(['edit', 'stale edit', 'stale resume'] as const)(
+    'uses the exact saved revision to recover an interrupted Persistence goal for %s', async (action) => {
+      const { service, fake, saved, goals, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
+      try {
+        await service.openProject({ path: '/project', name: 'project', trusted: true });
+        await service.createGoalMax({ objective: 'Check the meeting note', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
+        const current = await service.controlGoalMax({ action: 'pause' });
+        fake.settle();
+        const original = { ...current, id: 'meeting', revision: 1, sessionId: saved.id, persistence: true as const,
+          status: 'active' as const, executionState: 'running-root' as const };
+        await goals.save(original, null);
+        await service.switchSession(saved.id);
+        const preview = await service.getGoalMax();
+        expect(preview).toMatchObject({ status: 'blocked', revision: 1, executionState: 'idle' });
+        expect(service.captureSnapshotView()).toMatchObject({ goal: preview });
+        expect(await goals.load('/project', saved.id)).toMatchObject({ revision: 1, executionState: 'running-root' });
+        expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(1);
+        if (action === 'edit') {
+          const updated = await service.updateGoalMax({ expectedRevision: 1, tokenLimit: 1600 });
+          expect(updated.budget.tokenLimit).toBe(1600);
+          expect(updated.revision).toBeGreaterThan(2);
+        } else {
+          await goals.save({ ...original, revision: 2, objective: 'Review the revised note' }, 1);
+          const change = action === 'stale resume' ? service.controlGoalMax({ action: 'resume' })
+            : service.updateGoalMax({ expectedRevision: 1, tokenLimit: 1600 });
+          await expect(change).rejects.toThrow(/goal changed/iu);
+          expect(await service.getGoalMax()).toMatchObject({ status: 'blocked', objective: 'Review the revised note', budget: { tokenLimit: null } });
+          expect(resumed.session.prompt).not.toHaveBeenCalled();
+          expect(resumed.session.sendCustomMessage).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ triggerTurn: true }));
+        }
+      } finally { await service.dispose(); }
+    });
+
   it.each(['clear', 'edit', 'resume', 'clear active'] as const)('rejects %s if a different goal replaced the saved preview in the same session', async (action) => {
     const { service, fake, saved, goals, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
     try {

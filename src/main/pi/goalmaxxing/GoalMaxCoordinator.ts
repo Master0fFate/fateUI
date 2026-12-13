@@ -173,9 +173,24 @@ const WORKSPACE_VERIFICATION_BLOCKER = 'Persistence could not capture a reliable
 const UNBOUND_VERIFICATION = 'No reliable before/after workspace snapshot was available. ';
 const SHELL_VERIFICATION_BLOCKER = 'Changes need a current test, build, lint, or typecheck result, but Bash is unavailable at the selected permission. Verification did not run. Review the changes or resume with a user-authorized permission that can run the check.';
 
+const INTERRUPTED_TURN = 'The last turn was interrupted. Check its effects before resuming.';
+const INTERRUPTED_CHILD = 'Delegated work was interrupted. Review the results before resuming.';
+
+function hasUnsettledTurn(goal: GoalMaxState): boolean {
+  return goal.executionState !== 'idle' || goal.continuation.pending || goal.status === 'verifying';
+}
+
+function hasUnsettledChild(goal: GoalMaxState): boolean {
+  return goal.childAssignments.some((item) => item.status === 'pending' || item.status === 'running');
+}
+
 export class GoalMaxCoordinator {
   private readonly states = new Map<string, GoalMaxState>();
-  private readonly loadedBindings = new Map<string, string>();
+  private readonly loadedBindings = new Map<string, {
+    key: string;
+    savedRevision?: number;
+    recoveredRevision?: number;
+  }>();
   private readonly sessionKeys = new Map<string, string>();
   private readonly mutationQueues = new Map<string, Promise<void>>();
   private readonly toolStarts = new Map<string, Map<string, ToolStart>>();
@@ -212,7 +227,14 @@ export class GoalMaxCoordinator {
     if (!restored) return null;
     const inhibited = this.failClosedStates.get(sessionId);
     const goal = inhibited?.id === restored.id && inhibited.projectPath === projectPath ? inhibited : restored;
-    return this.recoveryView(goalMaxStateSchema.parse(normalizeGoalReferences(goal)));
+    const view = this.recoveryView(goalMaxStateSchema.parse(normalizeGoalReferences(goal)));
+    if (!view.persistence || (view.status !== 'active' && view.status !== 'verifying')) return view;
+    // An unloaded transcript has no live turn, verifier or scheduler. Offer
+    // Resume without claiming work is happening or touching the checkpoint.
+    const reason = hasUnsettledTurn(view) ? INTERRUPTED_TURN
+      : hasUnsettledChild(view) ? INTERRUPTED_CHILD : 'Work stopped between turns. Resume to continue.';
+    return { ...view, status: 'blocked', executionState: 'idle', blockedReason: reason,
+      continuation: { ...view.continuation, pending: false, reason } };
   }
 
   async bind(projectPath: string, sessionId: string, resumeOnBind = true): Promise<GoalMaxState | null> {
@@ -223,7 +245,7 @@ export class GoalMaxCoordinator {
     if (!this.controlPersistenceInhibitions.has(sessionId)) this.failClosedStates.delete(sessionId);
     const restored = await this.repository.load(projectPath, sessionId);
     if (!restored) {
-      this.loadedBindings.set(sessionId, key);
+      this.loadedBindings.set(sessionId, { key });
       this.states.delete(key);
       this.sessionKeys.delete(sessionId);
       this.failClosedStates.delete(sessionId);
@@ -236,13 +258,12 @@ export class GoalMaxCoordinator {
     let goal = sanitizedOnRestore;
     const runtime = this.host.runtime(sessionId);
     const now = Date.now();
-    const interrupted = goal.executionState !== 'idle' || goal.continuation.pending || goal.status === 'verifying';
-    if (interrupted && !isGoalMaxTerminal(goal.status)) {
+    if (hasUnsettledTurn(goal) && !isGoalMaxTerminal(goal.status)) {
       const expected = goal.revision;
       // Reconstruct context, never replay a turn whose external effects may
       // already have happened. An idle settled checkpoint can still continue.
       const needsReview = goal.persistence && (goal.status === 'active' || goal.status === 'verifying');
-      const reason = needsReview ? 'The last turn was interrupted. Check its effects before resuming.' : 'Recovered after runtime rebind.';
+      const reason = needsReview ? INTERRUPTED_TURN : 'Recovered after runtime rebind.';
       goal = {
         ...goal,
         revision: expected + 1,
@@ -274,8 +295,7 @@ export class GoalMaxCoordinator {
         !runtime?.projectTrusted || !goal.permission.projectTrusted || runtime.permissionLevel !== goal.permission.permissionLevel
           ? 'Project trust or permissions changed. Review access before resuming.'
           : !workspaceAvailable(workspace) || changed ? 'The workspace changed or could not be verified. Review it before resuming.'
-            : goal.childAssignments.some((item) => item.status === 'pending' || item.status === 'running')
-              ? 'Delegated work was interrupted. Review the results before resuming.' : null
+            : hasUnsettledChild(goal) ? INTERRUPTED_CHILD : null
       ) : null;
       if (changed || restoredBaseline || review) {
         const expected = goal.revision;
@@ -303,7 +323,7 @@ export class GoalMaxCoordinator {
       }
     }
     this.states.set(key, goal);
-    this.loadedBindings.set(sessionId, key);
+    this.loadedBindings.set(sessionId, { key, savedRevision: restored.revision, recoveredRevision: goal.revision });
     const retainedInhibition = this.failClosedStates.get(sessionId);
     const visibleGoal = this.recoveryView(retainedInhibition?.id === goal.id && retainedInhibition.projectPath === goal.projectPath ? retainedInhibition : goal);
     this.emitGoalEvent(snapshotEvent(visibleGoal));
@@ -327,7 +347,18 @@ export class GoalMaxCoordinator {
     void this.flushObservations(sessionId).catch(() => undefined);
   }
 
-  hasLoaded(projectPath: string, sessionId: string): boolean { return this.loadedBindings.get(sessionId) === goalKey(projectPath, sessionId); }
+  hasLoaded(projectPath: string, sessionId: string): boolean {
+    return this.loadedBindings.get(sessionId)?.key === goalKey(projectPath, sessionId);
+  }
+
+  /** Only the bind's own reconciliation writes may advance a cold editor's revision. */
+  matchesBoundPreview(projectPath: string, sessionId: string, preview: GoalMaxState | null): boolean {
+    const key = goalKey(projectPath, sessionId);
+    const binding = this.loadedBindings.get(sessionId);
+    const current = this.states.get(key);
+    return binding?.key === key && preview?.id === current?.id
+      && preview?.revision === binding.savedRevision && current?.revision === binding.recoveredRevision;
+  }
 
   get(projectPath: string, sessionId: string): GoalMaxState | null {
     const goal = this.states.get(goalKey(projectPath, sessionId));

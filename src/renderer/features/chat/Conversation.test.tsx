@@ -1539,6 +1539,31 @@ describe('conversation components', () => {
     }
   });
 
+  it.each(['paused', 'blocked', 'budget-limited', 'usage-limited', 'failed'] as const)(
+    'offers Resume instead of a destructive composer stop while the %s goal is idle', (status) => {
+      const controlGoalMax = vi.fn();
+      Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlGoalMax } as unknown as PiDesktopApi });
+      useGoalMaxStore.setState({ goal: { ...activeGoalFixture(status), persistence: true, executionState: 'idle' } });
+      useRuntimeStore.setState({ runtime: ready({ streaming: false }), queue: { steering: 0, followUp: 0, items: [] } });
+      render(<Composer onOpenProject={vi.fn()} />);
+      expect(screen.getByRole('button', { name: 'Resume goal' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Cancel goal' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+      expect(controlGoalMax).not.toHaveBeenCalled();
+    });
+
+  it('can still interrupt an in-flight turn after a pause without cancelling the saved goal', () => {
+    const controlGoalMax = vi.fn();
+    const abort = vi.fn(async () => ({ aborted: true }));
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlGoalMax, abort } as unknown as PiDesktopApi });
+    useGoalMaxStore.setState({ goal: { ...activeGoalFixture('paused'), persistence: true } });
+    useRuntimeStore.setState({ runtime: ready({ streaming: true }), queue: { steering: 0, followUp: 0, items: [] } });
+    render(<Composer onOpenProject={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Pi' }));
+    expect(abort).toHaveBeenCalledOnce();
+    expect(controlGoalMax).not.toHaveBeenCalled();
+  });
+
   it('cancels an active goal with one click', () => {
     vi.useFakeTimers();
     try {

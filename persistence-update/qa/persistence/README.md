@@ -36,6 +36,16 @@ The production Electron build used the real Pi SDK, an isolated profile, native 
 | Real SQLite | A fresh desktop selected Pi Durable. A process killed after a FULL commit preserved its acknowledged state. An uncommitted transaction rolled back. Existing stores keep their original selection. |
 | Reduced motion | The full-width rail becomes static. The level remains legible without animation. |
 
+## Abrupt exit and recovery
+
+[Reopened before](cold-recovery-before.png) · [Reopened after](cold-recovery-after.png) · [Production Electron test](../../../tests/e2e/provider-hyp3rc0d3.spec.ts)
+
+With both Pi Durable and legacy JSON, the fixture asked the SDK to write a meeting note and held the next provider response after receiving the write result. The test terminated the isolated Electron process without a graceful shutdown, edited the note outside Fate and reopened the same project and session. The initial build showed **Pursuing**, Pause and a red Stop button in an idle transcript.
+
+After the fix the prompt and receipt returned with **Needs input** and Resume. Browsing caused no extra provider request. After Resume the fixture saw the saved write result and requested no second write. The external edit survived. The same test passed twice on each backend. The user must still check external effects when a receipt is missing. This exercise simulated an abrupt process exit on Linux. We did not cut power to the storage device.
+
+Additional tests cover a pending continuation, interrupted verification and a settled checkpoint in history. None of the four previews opened Pi, inspected the workspace or changed the stored revision. The editor accepts its own recovery updates and rejects another writer’s later revision, even on the same goal ID. A paused or blocked goal keeps **Resume** and **Clear**. You can still stop a live turn after pausing.
+
 ## Personal skins
 
 [Previous designer](skin-creator-before.png) · [Choose colors and motion](skin-creator-after.png) · [200% zoom](skin-creator-compact.png)

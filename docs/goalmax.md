@@ -45,7 +45,9 @@ If a provider fails, review the error before resuming. Fate also stops automatic
 
 ## Queues and recovery
 
-Fate saves the objective, criteria, evidence, work state and budgets. After a restart, reopen the chat. An eligible active objective between turns can continue. If a Persistence turn was interrupted or access, workspace or delegated work needs review, inspect the last effects and choose **Resume**. Paused and cancelled goals stay stopped. A closed app does no work.
+Fate saves the objective, criteria, evidence, work state and budgets. After a restart, reopen the chat. Browsing history never starts work. A saved Persistence run without a live worker shows **Needs input**. Review the transcript and any file changes, then choose **Resume**. If the run changed in another window, review the new version first.
+
+When an active runtime reconnects between turns, a settled checkpoint can continue if trust, access, workspace state and delegated work still match. An interrupted Persistence turn needs explicit review. Paused and cancelled objectives stay stopped. A closed app does no work.
 
 New desktop profiles use Pi Durable. Acknowledged updates commit in SQLite. Small changes use bounded deltas between full checkpoints. Existing JSON profiles keep their original store and write atomic snapshots on changes. For an existing installation, [back up and migrate explicitly](v2/migration-cli.md). See the [storage measurements](../persistence-update/benchmarks/persistence.md).
 

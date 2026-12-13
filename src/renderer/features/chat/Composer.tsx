@@ -24,6 +24,7 @@ import { selectGitStatusView, useWorkspaceStore } from '../../stores/workspaceSt
 import { useUiStore } from '../../stores/uiStore';
 import { captureGoalUpdate, useGoalMaxStore } from '../../stores/goalMaxStore';
 import { useBrowserStore } from '../../stores/browserStore';
+import type { GoalMaxState } from '../../../shared/contracts/goalmaxxing';
 import { GoalMaxRail } from '../goalmaxxing/GoalMaxRail';
 import { GoalMaxTaskStrip } from '../goalmaxxing/GoalMaxTaskStrip';
 import { availableEfforts, type Effort } from '../../../shared/effort';
@@ -181,6 +182,11 @@ const MAX_ATTACHMENT_DIMENSION = 8_192;
 const MAX_TOTAL_ATTACHMENT_PIXELS = 24_000_000;
 const supportedImageTypes = new Set<Attachment['mimeType']>(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp']);
 const thinkingLevels = thinkingLevelSchema.options;
+
+function canCancelRunningGoal(goal: GoalMaxState | null, runtime: Pick<RuntimeState, 'sessionId' | 'project'>): boolean {
+  return goal !== null && goal.sessionId === runtime.sessionId && goal.projectPath === runtime.project?.path
+    && (goal.status === 'active' || goal.status === 'verifying' || goal.status === 'normalising');
+}
 
 function sameChat(a: RuntimeState, b: RuntimeState): boolean {
   return a.sessionId === b.sessionId && a.project?.path === b.project?.path;
@@ -979,7 +985,10 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   // available during that interval, including immediately after a handoff.
   const activeSessionRunning = runtime.streaming || runtime.activeSessionRunning === true;
   const childWorkActive = runtime.childWorkActive;
-  const goalCancelable = Boolean(activeGoal && activeGoal.status !== 'completed' && activeGoal.status !== 'cancelled');
+  // A paused or blocked goal still owns its brief. There is no running
+  // objective to stop. The rail keeps Resume and confirmed Clear available.
+  const hasOpenGoal = Boolean(activeGoal && activeGoal.status !== 'completed' && activeGoal.status !== 'cancelled');
+  const goalCancelable = canCancelRunningGoal(activeGoal, runtime);
   const hasPendingPrompt = Boolean(draft.trim() || images.length > 0 || browserAnnotationIds.length > 0 || sessionReferences.length > 0);
   const liveAgentMessageTarget = liveAgentTarget !== null;
   const sendButtonStops = !liveAgentMessageTarget && !hasPendingPrompt && (activeSessionRunning || goalCancelable || childWorkActive);
@@ -1002,7 +1011,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const nextModelName = nextModel?.name ?? 'No model';
   const persistentRun = activeGoal?.persistence === true && activeGoal.sessionId === runtime.sessionId
     && (activeGoal.status === 'active' || activeGoal.status === 'verifying');
-  const canStartPersistence = !goalCancelable && !activeSessionRunning && !childWorkActive && !liveAgentMessageTarget;
+  const canStartPersistence = !hasOpenGoal && !activeSessionRunning && !childWorkActive && !liveAgentMessageTarget;
   const efforts = availableEfforts(reasoningCapable, availableThinking)
     .filter((level) => level !== 'persistence' || persistentRun || persistentDraft || canStartPersistence);
   const effort: Effort = persistentRun || persistentDraft ? 'persistence' : reasoningCapable ? nextThinkingLevel : 'off';
@@ -1627,7 +1636,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         throw new Error('Select the sender in the local desktop before changing messaging authorization.');
       }
       const startPersistence = Boolean(originDraftKey && sessionDrafts.current.get(originDraftKey)?.persistence
-        && !goalCancelable && !messaging && !/^\/(?!skill:)/iu.test(text));
+        && !hasOpenGoal && !messaging && !/^\/(?!skill:)/iu.test(text));
       const acceptance = await getFateApi().prompt({
         text,
         behavior,
@@ -1673,7 +1682,9 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const stopActiveRun = async () => {
     const runtimeNow = useRuntimeStore.getState().runtime;
     const goalNow = useGoalMaxStore.getState().goal;
-    const cancellableGoal = Boolean(goalNow && goalNow.status !== 'completed' && goalNow.status !== 'cancelled');
+    if (runtimeNow.sessionId !== runtime.sessionId || runtimeNow.project?.path !== runtime.project?.path
+      || goalNow?.id !== activeGoal?.id) return;
+    const cancellableGoal = canCancelRunningGoal(goalNow, runtimeNow);
     if (
       runtimeNow.status !== 'ready'
       || (!runtimeNow.streaming && !runtimeNow.activeSessionRunning && !cancellableGoal && !hasStoppableChildWork(runtimeNow))
@@ -2598,7 +2609,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     const key = activeDraftKey.current;
     if (!key || modelBusyRef.current || useRuntimeStore.getState().pendingSessionSwitch) return;
     if (level === 'persistence' && !canStartPersistence) {
-      setComposerError(goalCancelable ? 'Resume or clear the current goal first.' : 'Wait for this turn to finish before starting Persistence.');
+      setComposerError(hasOpenGoal ? 'Resume or clear the current goal first.' : 'Wait for this turn to finish before starting Persistence.');
       return;
     }
     if (persistentRun && level !== 'persistence') {

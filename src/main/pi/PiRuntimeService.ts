@@ -4215,7 +4215,7 @@ export class PiRuntimeService {
       ? this.goalMax.get(project.path, session.sessionId) : this.goalMax.bind(project.path, session.sessionId);
   }
 
-  private async wakeForGoal<T>(action: () => Promise<T>): Promise<T> {
+  private async wakeForGoal<T>(action: (recovered: GoalMaxState | null) => Promise<T>): Promise<T> {
     const cold = this.coldSession;
     if (!cold || cold.wakingForGoal) throw this.activeOperationError('changing the goal');
     if (cold.goal === undefined) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Reload this goal before changing it.', retryable: true });
@@ -4226,12 +4226,13 @@ export class PiRuntimeService {
       await this.materializeColdSession();
       if (project !== this.project || generation !== this.coldSelectionGeneration || this.coldSession
         || this.selectedSessionId !== cold.snapshot.summary.id) throw this.replacementSuperseded();
-      // Reopening the transcript can restore a different goal, even one
-      // with the same revision. Never apply the preview's action to it.
-      if (!project || this.goalMax.get(project.path, cold.snapshot.summary.id)?.id !== cold.goal?.id) {
+      // Only act on the precise snapshot that was shown. Binding can append
+      // recovery events of its own. Changes by another writer require review.
+      const sessionId = cold.snapshot.summary.id;
+      if (!project || !this.goalMax.matchesBoundPreview(project.path, sessionId, cold.goal)) {
         throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The saved goal changed. Review it before trying again.', retryable: true });
       }
-      const result = await action();
+      const result = await action(this.goalMax.get(project.path, sessionId));
       if (project === this.project && generation === this.coldSelectionGeneration && this.selectedSessionId === cold.snapshot.summary.id) {
         this.syncGoalChildren(cold.snapshot.summary.id);
       }
@@ -4252,7 +4253,13 @@ export class PiRuntimeService {
   }
 
   async updateGoalMax(input: GoalMaxUpdateInput): Promise<GoalMaxState> {
-    if (this.coldSession) return this.wakeForGoal(() => this.updateGoalMax(input));
+    const cold = this.coldSession;
+    if (cold) return this.wakeForGoal((recovered) => {
+      if (!recovered || cold.goal?.revision !== input.expectedRevision) {
+        throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The saved goal changed. Review it before trying again.', retryable: true });
+      }
+      return this.updateGoalMax({ ...input, expectedRevision: recovered.revision });
+    });
     this.requireSession();
     return this.goalMax.update(input);
   }

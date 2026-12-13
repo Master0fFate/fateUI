@@ -126,6 +126,36 @@ describe('GoalMax coordinator', () => {
     await coordinator.dispose();
   });
 
+  it.each(['running', 'verification', 'pending', 'settled'] as const)(
+    'shows Resume for a saved %s Persistence objective without changing it or waking the runtime', async (phase) => {
+      const { coordinator, host, progress, repository } = fixture();
+      const saved = await coordinator.create({
+        objective: 'Check the meeting note', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null,
+      }, 'session-1', { assertCurrent: () => {}, start: async () => true });
+      await coordinator.dispose();
+      await repository.save({
+        ...saved, revision: 2, executionState: phase === 'running' ? 'running-root' : 'idle',
+        status: phase === 'verification' ? 'verifying' : 'active',
+        continuation: { ...saved.continuation, pending: phase === 'pending' },
+      }, 1);
+      const restored = new GoalMaxCoordinator(host, repository, progress as never);
+      const before = await repository.load('/project', 'session-1');
+      vi.clearAllMocks();
+      const view = await restored.preview('/project', 'session-1');
+      expect(view).toMatchObject({
+        id: saved.id, revision: 2, status: 'blocked', executionState: 'idle', continuation: { pending: false },
+        blockedReason: expect.stringContaining(phase === 'settled' ? 'between turns' : 'interrupted'),
+      });
+      expect(restored.hasLoaded('/project', 'session-1')).toBe(false);
+      expect(await repository.load('/project', 'session-1')).toEqual(before);
+      expect(progress.capture).not.toHaveBeenCalled();
+      expect(host.runtime).not.toHaveBeenCalled();
+      expect(host.emit).not.toHaveBeenCalled();
+      expect(host.persistSessionEvent).not.toHaveBeenCalled();
+      expect(host.continueGoal).not.toHaveBeenCalled();
+      await restored.dispose();
+    });
+
   it.each(['interrupted', 'workspace', 'permission', 'untrusted', 'unchanged'] as const)(
     'restores Persistence from a %s checkpoint without replaying uncertain actions', async (scenario) => {
       const { coordinator, repository, runtime, host, progress } = fixture();

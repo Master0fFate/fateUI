@@ -185,7 +185,13 @@ export default function (pi) {
           const startCommand = !child && user.match(/^e2e:start:([a-z0-9-]+)\\n([\\s\\S]+)$/);
           const resultsCommand = !child && user.match(/^e2e:results:([a-z0-9-]+)\\n([\\s\\S]+)$/);
           let reply = title ? 'E2E session' : child ? 'child-complete-sentinel' : 'reply:' + user;
-          if (!title && child && user.includes('independent read-only Persistence verifier')) {
+          if (!title && !child && context.messages.some((item) => item.role === 'user' && text(item).includes('Record the team meeting in meeting.md'))) {
+            if (!toolResults.some((item) => item.toolName === 'write')) {
+              tag = 'meeting:write'; tool = 'write'; args = { path: 'meeting.md', content: 'Tuesday at 10:00.' };
+            } else {
+              tag = 'meeting:ack'; hold = 'after-meeting'; reply = 'Meeting saved.';
+            }
+          } else if (!title && child && user.includes('independent read-only Persistence verifier')) {
             tag = 'independent:verify'; hold = 'independent-verify';
             reply = 'VERDICT: pass\\nFINDINGS:\\n- note — hours — Friday closes at 18:30.\\nUNCERTAINTY: none';
           } else if (!title && !child && context.messages.some((item) => item.role === 'user' && text(item).includes('Check Friday closing in hours.md.'))) {
@@ -1267,3 +1273,66 @@ test('production Hyp3rc0d3 sends through the SDK, preserves effort and receives 
     finally { await rm(fixture.root, { recursive: true, force: true }); }
   }
 });
+
+for (const backend of ['native-durable', 'legacy-json'] as const) {
+  test('production Persistence recovers a confirmed write after an unexpected exit on ' + backend, async ({}, info) => {
+    test.setTimeout(120_000);
+    const fixture = await projectFixture('fate-recovery-e2e-');
+    const records = path.join(fixture.root, 'requests.jsonl');
+    const note = path.join(fixture.project, 'meeting.md');
+    const text = 'Record the team meeting in meeting.md and check your work.';
+    let application: ElectronApplication | undefined;
+    try {
+      await installSyntheticProvider(fixture.agent, records);
+      const launched = await launchProduction(fixture, backend);
+      application = launched.application;
+      const { page } = launched;
+      await readySynthetic(page);
+      const saved = await page.evaluate(() => window.piDesktop.setPermissionLevel('edit'));
+      await page.evaluate((text) => window.piDesktop.prompt({ text, behavior: 'prompt', persistence: true }), text);
+      await expect.poll(() => application!.evaluate(() => (globalThis as SyntheticGlobal).fateE2eSynthetic?.held.has('after-meeting')), READY).toBe(true);
+      const checkpoint = await page.evaluate(() => window.piDesktop.getGoalMax());
+      expect(checkpoint).toMatchObject({ persistence: true, status: 'active' });
+      const calls = await requestRecords(records);
+      expect(calls.map((item) => item.tag)).toEqual(['meeting:write', 'meeting:ack']);
+      expect(await readFile(note, 'utf8')).toBe('Tuesday at 10:00.');
+
+      // Stop only this isolated instance, after the write receipt but
+      // before the provider's final reply. A graceful close would drain it.
+      const instance = application.process();
+      const exited = new Promise((resolve) => instance.once('exit', resolve));
+      expect(instance.kill('SIGKILL')).toBe(true);
+      await exited;
+      application = undefined;
+      // Preserve a second editor's change. An accidental replay would lose it.
+      const edited = 'Tuesday at 10:00. Bring notes.';
+      await writeFile(note, edited);
+      const second = await launchProduction(fixture, backend);
+      application = second.application;
+      await second.page.evaluate((id) => window.piDesktop.switchSession(id), saved.sessionId!);
+      expect(await second.page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject({
+        persistence: true, id: checkpoint!.id, status: 'blocked', executionState: 'idle',
+        blockedReason: expect.stringContaining('interrupted'),
+      });
+      const rail = second.page.getByRole('region', { name: 'Current goal' });
+      const resume = rail.getByRole('button', { name: 'Resume goal' });
+      await expect(resume).toBeEnabled(READY);
+      await expect(rail).toContainText('Needs input');
+      await expect(second.page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
+      await expect(second.page.getByRole('button', { name: 'Cancel goal', exact: true })).toHaveCount(0);
+      const transcript = second.page.getByLabel('Conversation timeline');
+      await expect(transcript).toContainText(text);
+      await expect(transcript).toContainText('write');
+      await expect(transcript.locator('.message-source').first()).toBeVisible();
+      await second.page.screenshot({ path: info.outputPath('recovered.png') });
+      expect(await requestRecords(records)).toEqual(calls);
+      expect(await readFile(note, 'utf8')).toBe(edited);
+
+      await resume.click();
+      await expect.poll(async () => (await requestRecords(records)).map((item) => item.tag), READY)
+        .toEqual(['meeting:write', 'meeting:ack', 'meeting:ack']);
+      expect(await readFile(note, 'utf8')).toBe(edited);
+      await second.page.evaluate(() => window.piDesktop.controlGoalMax({ action: 'pause' }));
+    } finally { await closeSynthetic(application, fixture.root); }
+  });
+}
