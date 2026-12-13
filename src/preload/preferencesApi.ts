@@ -6,7 +6,7 @@ import {
   skinPackRequestSchema,
 } from '../shared/skins';
 import { userResourceInputSchema, userResourceResultSchema } from '../shared/contracts/userResources';
-import { skinExportRequestSchema } from '../shared/skinDesign';
+import { skinExportRequestSchema, skinImportRequestSchema } from '../shared/skinDesign';
 import {
   appCommandSchema,
   appInfoSchema,
@@ -61,7 +61,7 @@ export const preferencesApi = {
   cancelUpdate: () => invoke(ipcChannels.updatesCancel, emptyInputSchema, updateStateSchema),
   installUpdate: () => invoke(ipcChannels.updatesInstall, emptyInputSchema, updateStateSchema),
   getSkins: (input?: { discover?: boolean }) => invoke(ipcChannels.skinsGet, skinCatalogRequestSchema, skinCatalogSchema, input ?? {}),
-  importSkinPack: () => invoke(ipcChannels.skinsImport, emptyInputSchema, skinImportResultSchema),
+  importSkinPack: (design) => invoke(ipcChannels.skinsImport, skinImportRequestSchema, skinImportResultSchema, design === undefined ? {} : { design }),
   removeSkinPack: (id) => invoke(ipcChannels.skinsRemove, skinPackRequestSchema, skinRemovalResultSchema, { id }),
   exportSkinPack: (source) => invoke(ipcChannels.skinsExport, skinExportRequestSchema, skinExportResultSchema,
     typeof source === 'string' ? { id: source } : { design: source }),

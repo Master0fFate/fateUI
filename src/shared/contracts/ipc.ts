@@ -1945,7 +1945,7 @@ export interface PiDesktopApi extends LearningApi, DesktopConnectionApi, WordRev
   installUpdate: () => Promise<UpdateState>;
   getThemes: () => Promise<ThemeDefinition[]>;
   getSkins: (input?: { discover?: boolean }) => Promise<z.infer<typeof skinCatalogSchema>>;
-  importSkinPack: () => Promise<z.infer<typeof skinImportResultSchema>>;
+  importSkinPack: (design?: SkinDesign) => Promise<z.infer<typeof skinImportResultSchema>>;
   removeSkinPack: (id: string) => Promise<z.infer<typeof skinRemovalResultSchema>>;
   exportSkinPack: (source: string | SkinDesign) => Promise<z.infer<typeof skinExportResultSchema>>;
   userResource: (input: z.infer<typeof userResourceInputSchema>) => Promise<z.infer<typeof userResourceResultSchema>>;

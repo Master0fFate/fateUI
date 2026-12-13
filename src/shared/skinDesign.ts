@@ -15,7 +15,11 @@ const skinDesignSchema = z.object({
   palette: z.object({ tone: z.enum(['dark', 'light']), colors: themeColorsSchema }).strict(),
 }).strict();
 export type SkinDesign = z.infer<typeof skinDesignSchema>;
-export const skinExportRequestSchema = z.union([skinPackRequestSchema, z.object({ design: skinDesignSchema }).strict()]);
+const designRequest = z.object({ design: skinDesignSchema }).strict();
+export const skinExportRequestSchema = z.union([skinPackRequestSchema, designRequest]);
+// Loading a folder still uses the OS picker. A design supplies only validated
+// visual settings. The main process chooses its storage folder from the name.
+export const skinImportRequestSchema = z.union([z.object({}).strict(), designRequest]);
 
 export function skinDesignId(name: string): string {
   const part = name.trim().normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/gu, '-').slice(0, 32).replace(/^-|-$/gu, '');

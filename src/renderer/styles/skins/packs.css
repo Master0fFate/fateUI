@@ -17,8 +17,6 @@
 .skin-pack-row > p, .skin-pack-help { margin-block: 5px; color: var(--theme-muted); font-size: 11px; line-height: 1.5; }
 .skin-pack-warning { color: var(--theme-warning); font-size: 11px; overflow-wrap: anywhere; }
 
-.skin-design .settings-input-row { min-width: 90px; flex: 1; padding: 0; }
-.skin-design .settings-input-row input { width: 100%; }
 .skin-pulse-preview {
   flex: 1 1 108px;
   max-width: 144px;

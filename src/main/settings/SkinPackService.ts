@@ -166,7 +166,7 @@ export class SkinPackService {
     const target = path.join(await directory(parent), pack.manifest.id);
     try { await fs.mkdir(target, { mode: 0o700 }); }
     catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('A folder with this skin ID already exists. Remove the old pack or choose a different ID.');
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error(`The skin folder “${pack.manifest.id}” already exists. Choose another name or folder.`);
       throw error;
     }
     try {
@@ -182,11 +182,19 @@ export class SkinPackService {
     }
   }
 
-  importFolder(source: string): Promise<{ catalog: SkinCatalog; importedId: string }> {
+  importFolder(source: string) {
+    return this.install(() => this.readPack(source));
+  }
+
+  create(design: SkinDesign) {
+    return this.install(() => ({ manifest: skinDesignManifest(design), files: new Map() }));
+  }
+
+  private install(read: () => ReadPack | Promise<ReadPack>): Promise<{ catalog: SkinCatalog; importedId: string }> {
     return this.run(async () => {
       const current = await this.catalog();
       if (current.skins.filter((skin) => skin.origin === 'pack').length + current.diagnostics.length >= MAX_SKIN_PACKS) throw new Error(`At most ${MAX_SKIN_PACKS} skin packs can be installed.`);
-      const pack = await this.readPack(source);
+      const pack = await read();
       const image = pack.files.get('background.png');
       if (image) {
         if (!this.prepareImage) throw new UnsupportedHostCapabilityError('skin-background-decoding');

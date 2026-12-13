@@ -1,3 +1,12 @@
+/* Resolve the fallback on the slider, before overriding the accent on its
+   children. Keep a custom pulse visible even when motion is disabled. */
+.effort-slider[data-persistence] {
+  --persistence-rail: var(--skin-pulse-color, var(--theme-accent));
+}
+.effort-slider[data-persistence] :is(.effort-slider-fill, .effort-slider-thumb) {
+  --theme-accent: var(--persistence-rail);
+}
+
 /* Only mounted while the Persistence stop is visible. The rail stays still.
    Two prepainted crests converge, then the whole filament brightens and settles. */
 .effort-pulse {
@@ -64,25 +73,31 @@
 
 /* Angelcore's terminal skin uses an unmoving, pixel-aligned screen. Only
    luminance changes underneath it, avoiding shimmer on fractional displays. */
-:root[data-persistence-pulse="dither"] .effort-pulse {
+:root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview]),
+.effort-pulse[data-preview="dither"] {
   --core: var(--theme-text);
   inset: 5px 0;
   border-radius: 0;
   mask: repeating-conic-gradient(#000 0 25%, transparent 0 50%) 0 0 / 4px 4px;
 }
-:root[data-persistence-pulse="dither"] .effort-pulse > i {
+:root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview]) > i,
+.effort-pulse[data-preview="dither"] > i {
   mask: none;
   background: var(--beam);
 }
-:root[data-persistence-pulse="dither"] .effort-pulse > i::before,
-:root[data-persistence-pulse="dither"] .effort-pulse > i::after {
+:root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview]) > i::before,
+.effort-pulse[data-preview="dither"] > i::before,
+:root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview]) > i::after,
+.effort-pulse[data-preview="dither"] > i::after {
   background: linear-gradient(90deg, transparent, var(--theme-canvas) 35%, var(--core) 55%, transparent);
   animation-timing-function: steps(16);
 }
-:root[data-persistence-pulse="dither"] .effort-pulse > i::after {
+:root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview]) > i::after,
+.effort-pulse[data-preview="dither"] > i::after {
   background: linear-gradient(-90deg, transparent, var(--theme-canvas) 35%, var(--core) 55%, transparent);
 }
-:root:is([data-persistence-pulse="static"], [data-reduce-motion="true"], [data-performance-mode="true"], [data-holy-shit-mode="true"]) .effort-pulse {
+:root[data-persistence-pulse="static"] .effort-pulse:not([data-preview]), .effort-pulse[data-preview="static"],
+:root:is([data-reduce-motion="true"], [data-performance-mode="true"], [data-holy-shit-mode="true"]) .effort-pulse {
   display: none;
 }
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {

@@ -7,6 +7,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 ### Persistence
 
 - On desktop, select **Persistence** on the effort slider in Home or chat. The model uses its highest supported reasoning setting. The objective, current checks and controls stay with the chat. The `/goalmax` shortcut is retired.
+- The effort slider now updates the visible level and screen reader together. Reduced motion keeps a custom Persistence color on the rail and thumb.
 - Use skills and Hyp3rc0d3 with Persistence. Repeated failures, empty turns and stalled work stop for review. Interrupted actions require review after restart. An eligible active goal between turns can continue when reopened.
 - The first Home request now records its start for recovery and active time. Persistence catches three identical tool failures even within one turn. New input, a successful tool or a different diagnostic breaks that streak.
 - **Run → Activity** shows accumulated active time. The clock stops when idle and never writes a tick to disk.
@@ -21,7 +22,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 ### Skin creation
 
-- Export the current look as an editable skin folder from **Settings → Skins**. The starter includes layout, palette, built-in fonts and Persistence styling. Try [Quiet Orbit](examples/skins/quiet-orbit).
+- Create and preview a skin locally in **Settings → Skins**. Edit all 20 palette colors, check text contrast and tune the Persistence pulse by color and cycle. Export a folder when you want to share it. [Quiet Orbit](examples/skins/quiet-orbit) is an editable example.
 - Preview Wave, Dither and Static per skin. Version 2 packs can specify color and period. User and system motion preferences take priority. Default-based packs inherit the updated components without losing local layout overrides.
 
 ### Interactive answers

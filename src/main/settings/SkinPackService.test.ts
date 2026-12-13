@@ -60,6 +60,23 @@ describe('skin pack filesystem boundary', () => {
       expect(skinExportRequestSchema.safeParse({ design: { ...custom, ...extra } }).success).toBe(false);
     }
   });
+  it('installs a design once without an intermediate export and preserves it on slug collisions', async () => {
+    const packs = service();
+    const pulse = { color: '#47c8ba', periodMs: 3700, pulse: 'dither' as const };
+    const custom = skinDesign('Slá te', builtInSkins[0]!, builtInThemes[0]!, { persistence: pulse });
+    custom.palette.colors.accent = '#b78305';
+    const result = await packs.create(custom);
+    expect(result.importedId).toBe('pack:sla-te');
+    const folder = path.join(packs.storagePath, 'sla-te');
+    expect(await readdir(folder)).toEqual(['skin.json']);
+    const file = path.join(folder, 'skin.json');
+    const original = await readFile(file);
+    await expect(packs.create({ ...custom, name: 'Sla-te', appearance: {} })).rejects.toThrow('already exists');
+    expect(await readFile(file)).toEqual(original);
+    const reloaded = (await service().list()).skins.find((skin) => skin.id === result.importedId);
+    expect(reloaded).toMatchObject({ name: 'Slá te', appearance: { persistence: pulse }, palette: { colors: { accent: '#b78305' } } });
+  });
+
   it('keeps all built-ins first and all sixteen pack slots available', async () => {
     const packs = service();
     for (let index = 0; index < MAX_SKIN_PACKS; index += 1) {
@@ -69,6 +86,7 @@ describe('skin pack filesystem boundary', () => {
     expect(catalog.skins.slice(0, builtInSkins.length)).toEqual(builtInSkins);
     expect(catalog.skins).toHaveLength(builtInSkins.length + MAX_SKIN_PACKS);
     await expect(packs.importFolder(await source({ id: 'one-too-many' }))).rejects.toThrow('At most 16');
+    await expect(packs.create(skinDesign('Extra', builtInSkins[0]!, builtInThemes[0]!, {}))).rejects.toThrow('At most 16');
   });
   it('imports v2 bundled fonts and normalizes embedded PNG data into a managed file', async () => {
     const png = await readFile(path.resolve('examples/skins/ashen-terminal/background.png'));

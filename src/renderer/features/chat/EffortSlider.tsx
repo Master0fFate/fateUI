@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type TransitionEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { PersistencePulse } from './PersistencePulse';
 
 const KEY_STEPS: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 2, PageDown: -2 };
 const STEP_UP_AT = 0.5;
 const STEP_DOWN_AT = 0.25;
 const SETTLE_TIMEOUT_MS = 1_500;
-const LABEL_FALLBACK_MS = 400;
 
 function stepTowards(level: number, position: number, last: number): number {
   let next = level;
@@ -31,13 +30,7 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
   const level = Math.min(last, drag ?? settling ?? index);
   const persistent = levels[level] === 'persistence';
   const fraction = last > 0 ? level / last : 0;
-  const [settledLevel, setSettledLevel] = useState(level);
-  const shownLevel = Math.min(last, drag !== null ? level : settledLevel);
-  useEffect(() => {
-    if (settledLevel === level) return;
-    const timer = setTimeout(() => setSettledLevel(level), LABEL_FALLBACK_MS);
-    return () => clearTimeout(timer);
-  }, [level, settledLevel]);
+  const levelText = format(levels[level]!);
   useEffect(() => {
     if (settling === null) return;
     if (settling === index) {
@@ -68,11 +61,7 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
   const onPointerUp = () => {
     if (drag === null) return;
     setDrag(null);
-    setSettledLevel(drag);
     commit(drag);
-  };
-  const onTransitionEnd = (event: TransitionEvent<HTMLDivElement>) => {
-    if (event.propertyName === '--effort') setSettledLevel(level);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (locked) return;
@@ -90,7 +79,7 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
       aria-valuemin={0}
       aria-valuemax={last}
       aria-valuenow={level}
-      aria-valuetext={format(levels[level]!)}
+      aria-valuetext={levelText}
       aria-disabled={locked || undefined}
       data-dragging={drag !== null || undefined}
       data-level={level}
@@ -101,7 +90,6 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={() => setDrag(null)}
-      onTransitionEnd={onTransitionEnd}
       onKeyDown={onKeyDown}
     >
       <div ref={rail} className="effort-slider-rail">
@@ -109,7 +97,7 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
         <i className="effort-slider-fill" />
         {persistent && <PersistencePulse />}
         <i className="effort-slider-thumb" />
-        <span className="effort-slider-value">{format(levels[shownLevel]!)}</span>
+        <span className="effort-slider-value">{levelText}</span>
       </div>
     </div>
   );

@@ -38,9 +38,17 @@ The production Electron build used the real Pi SDK, an isolated profile, native 
 
 ## Personal skins
 
-[Create a skin](skin-creator.png) · [Custom pack before](custom-skin-before.png) · [Same pack after](custom-skin-after.png)
+[Previous designer](skin-creator-before.png) · [Choose colors and motion](skin-creator-after.png) · [200% zoom](skin-creator-compact.png)
+
+[Custom pack before](custom-skin-before.png) · [Same pack after](custom-skin-after.png)
 
 A new [desktop test](../../../tests/e2e/skin-creator.spec.ts) caught a mismatch when applying a Default-based pack. In the first build the composer acquired a filled background, text shrank from 15 to 14 px and line height fell from 24 to 21 px. The two captures show the same Home draft in the same window. The fix made inherited styles follow the component base. The 1280 × 800 retest matched all five geometry and color checks. Dither, a custom 3.7-second wave, Static, operating-system reduced motion, reset, app reload and switching back to Default passed.
+
+A second desktop flow built **Field Notes** in Settings. It checked the wrong-length hex warning, arrow keys, reset, a 1.0:1 contrast warning, clearing a custom color and a 1.65-second Dither cycle. At 320 logical pixels wide and 200% zoom the action buttons and cycle control stayed reachable without horizontal scrolling. Install opened no folder picker. A duplicate kept the draft and the original file byte for byte. Closing Settings after previewing a copy restored the saved palette and motion. The copy was still available after reload.
+
+[Reduced motion before](static-rail-before.png) · [After](static-rail-after.png) · [Stale label before](effort-label-before.png) · [After](effort-label-after.png)
+
+The **Field Notes** palette uses gold for ordinary effort and teal for Persistence. With motion off, the real model picker initially lost the teal. Both rail and thumb now keep the custom color until you step down. Inspecting the new capture showed the visible label could still read Medium with Persistence selected. A [regression test](../../../src/renderer/features/chat/EffortSlider.test.tsx) reproduced it from High. Keyboard selection previously waited on an animation or a 400 ms fallback. The label and accessible value now use the same render, including while a selection is pending or rolls back.
 
 The filesystem test exports a design to a new folder, refuses to overwrite it and imports it into a clean profile. It also checks that no personal assets or operational settings enter the exported file. Both official presets and version 1 and 2 packs were exercised in Electron.
 

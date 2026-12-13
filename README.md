@@ -136,7 +136,7 @@ You can change how Fate UI looks without changing how it works. Skins restyle th
 
 **Default** is the established workbench. **Angelcore** is the compact terminal-style surface: text actions, a command composer, labeled transcript entries, and a numeric context gauge. **M3 Expressive** uses a continuous tonal shell, shaped navigation, and a floating composer; its matching dark palette is selected independently. All three remain the same GUI underneath — browser, Monaco, trust prompts, and the manual terminal. See [M3 Expressive design and screenshots](docs/m3-expressive.md).
 
-Create an editable pack from **Settings → Skins** or try [Quiet Orbit](examples/skins/quiet-orbit). Choose Wave, Dither or Static for the Persistence slider. Packs can restyle owned surfaces, bundle fonts, and ship a still background. They cannot add scripts, remote assets, or new privileges.
+[Design your own skin](docs/skins.md#create-a-pack-in-settings) in **Settings → Skins** or try [Quiet Orbit](examples/skins/quiet-orbit). Edit 20 colors and preview the Persistence rail as Wave, Dither or Static. Install directly or export a folder to share. Packs can restyle owned surfaces, bundle fonts, and ship a still background. They cannot add scripts, remote assets, or new privileges.
 
 [Skins →](docs/skins.md)
 

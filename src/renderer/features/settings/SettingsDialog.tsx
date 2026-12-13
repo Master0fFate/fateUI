@@ -934,7 +934,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                     <div className="settings-font-preview" aria-label="Extended Unicode font preview"><span lang="hr">Čć Đđ Šš Žž</span><span lang="ru">Привет</span><span lang="hi">नमस्ते</span><span lang="he" dir="rtl">שלום</span><span lang="zh-Hans">中文</span></div>
                   </div>
                   <SkinPackSettings catalog={skinCatalog} selectedId={settings.skinId}
-                    design={(name) => skinDesign(name, skinChoices.find((skin) => skin.id === settings.skinId) ?? builtInSkins[0]!, resolveTheme(themeCatalog, settings.themeId), appearance)} disabled={!settingsLoaded || saving} onSelect={(skinId) => setSettings((current) => ({ ...current, skinId }))} onCatalog={updateSkinCatalog}
+                    design={(name) => skinDesign(name, skinChoices.find((skin) => skin.id === settings.skinId) ?? builtInSkins[0]!, resolveTheme(themeCatalog, settings.themeId), appearance)} disabled={!settingsLoaded || saving} onSelect={(skinId, themeId) => setSettings((current) => ({ ...current, skinId, themeId: themeId ?? current.themeId }))} onCatalog={updateSkinCatalog}
                     onNotice={(title, message) => setToast({ kind: 'success', title, ...(message ? { message } : {}) })} />
                   <BackgroundSettings compact={appearance.compactMode} />
                 </div>

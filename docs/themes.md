@@ -1,14 +1,14 @@
 # Themes
 
-Fate UI ships with built-in themes across dark and light tones — and maps any Pi-compatible theme into the same palette. Pick one under **Settings → Skins → Color theme**.
-
-Themes provide colors; [interface skins](skins.md) provide structural styling. They are independent: every built-in, custom Fate, or trusted-project Pi palette works under Default, Angelcore, or M3 Expressive, and choosing one never silently changes the other.
+Choose colors under **Settings → Skins → Palette**. You can combine a built-in, custom or trusted-project Pi palette with any [interface skin](skins.md). The **Interface skin** selector changes the component style independently.
 
 The built-in **M3 Expressive** dark palette uses near-black canvas, blue-indigo surfaces, and lavender emphasis. Select it independently from the skin of the same name; selecting either never selects the other. [Design notes and screenshots](m3-expressive.md).
 
 ## Create your own theme
 
-A custom theme is just a small JSON file that Fate UI validates and loads next to the built-ins.
+To design a palette in the app, [create a skin in Settings](skins.md#create-a-pack-in-settings). Adjust the 20 colors and choose a tone for native controls. You can use its palette separately with any other skin.
+
+For a standalone palette file, Fate UI reads and validates `themes.json` alongside the built-ins.
 
 1. Put a `themes.json` in your Fate UI data folder. Fate UI drops a filled-in `themes.example.json` there on first launch, so you can copy that to get going.
 

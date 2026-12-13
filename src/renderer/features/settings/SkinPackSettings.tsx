@@ -1,32 +1,28 @@
 import { actionErrorMessage } from '../../../shared/actionErrorMessage';
 import { getDesktopApi, getDesktopApiOptional } from '../../platform/api';
 import { useRef, useState } from 'react';
-import { skinDesignId, type SkinDesign } from '../../../shared/skinDesign';
+import type { SkinDesign } from '../../../shared/skinDesign';
+import { SkinDesigner } from './SkinDesigner';
 import type { AppSettings } from '../../../shared/contracts/ipc';
 import { builtInSkinName, type SkinCatalog } from '../../../shared/skins';
 import { InlineConfirm } from '../../components/InlineConfirm';
 import { IconButton } from '../../components/IconButton';
-import { Download, FolderOpen, RefreshCw, SquarePen, Trash2, X } from 'lucide-react';
+import { Download, FolderOpen, RefreshCw, SquarePen, Trash2 } from 'lucide-react';
 
 export interface RemovedSkin { id: string; settings: AppSettings }
 interface Props {
   catalog: SkinCatalog;
   selectedId: string;
   disabled: boolean;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, themeId?: string) => void;
   design: (name: string) => SkinDesign;
   onNotice: (title: string, message?: string) => void;
   onCatalog: (catalog: SkinCatalog, removed?: RemovedSkin) => Promise<void>;
 }
 
 export function SkinPackSettings({ catalog, selectedId, disabled, onSelect, onCatalog, onNotice, design }: Props) {
-  const [name, setName] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const designToggle = useRef<HTMLSpanElement>(null);
-  const closeDesigner = () => {
-    setName(null);
-    setError(null);
-    designToggle.current?.querySelector('button')?.focus();
-  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [removeId, setRemoveId] = useState<string | null>(null);
@@ -47,42 +43,30 @@ export function SkinPackSettings({ catalog, selectedId, disabled, onSelect, onCa
         await onCatalog(result.catalog);
         onNotice('Skin imported');
       })}>Import skin folder</button>
-      <span ref={designToggle}><IconButton label="Create skin from current appearance" aria-expanded={name !== null}
-        terminalLabel="create" type="button" disabled={!available || disabled || busy} onClick={() => name === null ? setName('') : closeDesigner()}>
+      <span ref={designToggle}><IconButton label="Create skin from current appearance" aria-haspopup="dialog" aria-expanded={creating}
+        terminalLabel="create" type="button" disabled={!available || disabled || busy} onClick={() => { setError(null); setCreating(true); }}>
         <SquarePen size={15} aria-hidden="true" />
       </IconButton></span>
       <IconButton label="Open skins folder" type="button" disabled={!available || disabled || busy} onClick={() => void perform(async () => { await getDesktopApi().openSkinsFolder(); })}><FolderOpen size={15} aria-hidden="true" /></IconButton>
       <IconButton label="Refresh packs" type="button" disabled={!available || disabled || busy} onClick={() => void perform(async () => { await onCatalog(await getDesktopApi().getSkins()); })}><RefreshCw size={14} aria-hidden="true" /></IconButton>
     </div>
-    {name !== null && <form className="skin-design" aria-label="Create skin" onKeyDown={(event) => {
-      if (event.key === 'Escape' && !event.nativeEvent.isComposing && !busy) {
-        event.preventDefault();
-        event.stopPropagation();
-        closeDesigner();
-      }
-    }} onSubmit={(event) => {
-      event.preventDefault();
-      if (name.trim().length < 2) return;
-      void perform(async () => {
-        const result = await getDesktopApi().exportSkinPack(design(name.trim()));
-        if (!result) return;
-        setName(null);
-        onNotice('Skin exported', result.path);
-        requestAnimationFrame(() => designToggle.current?.querySelector('button')?.focus());
-      });
-    }}>
-      <div className="skin-pack-actions">
-        <label className="settings-input-row"><input autoFocus required aria-label="Skin name" placeholder="Skin name"
-          value={name} disabled={busy} minLength={2} maxLength={48} onChange={(event) => setName(event.target.value)} /></label>
-        <IconButton type="submit" label="Export new skin" terminalLabel="export" disabled={disabled || busy || name.trim().length < 2}>
-          <Download size={15} aria-hidden="true" />
-        </IconButton>
-        <IconButton type="button" label="Cancel skin creation" terminalLabel="cancel" disabled={busy} onClick={closeDesigner}>
-          <X size={15} aria-hidden="true" />
-        </IconButton>
-      </div>
-      {name.trim().length >= 2 && <code className="skin-pack-storage">{skinDesignId(name)}/skin.json</code>}
-    </form>}
+    {creating && <SkinDesigner design={design} trigger={designToggle} onClose={() => setCreating(false)}
+      onSave={async (draft, action) => {
+        if (action === 'export') {
+          const result = await getDesktopApi().exportSkinPack(draft);
+          if (!result) return false;
+          onNotice('Skin exported', result.path);
+        } else {
+          const result = await getDesktopApi().importSkinPack(draft);
+          if (!result) return false;
+          await onCatalog(result.catalog);
+          const created = result.catalog.skins.find((entry) => entry.id === result.importedId);
+          if (!created) throw new Error('Refresh packs to load this skin.');
+          onSelect(created.id, created.palette?.id);
+          onNotice('Skin created', created.name);
+        }
+        return true;
+      }} />}
     <details className="workspace-preference-details">
       <summary>Skin sources</summary>
       {catalog.storagePath && <code className="skin-pack-storage">{catalog.storagePath}</code>}

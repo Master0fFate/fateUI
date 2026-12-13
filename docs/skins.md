@@ -14,9 +14,14 @@ For a manual offline install, download [`angelcore.json`](../skins/angelcore.jso
 
 ## Create a pack in Settings
 
-Choose a skin, palette, fonts and Persistence pulse. In **Settings → Skins**, click the pencil beside **Import skin folder**, name the design and select the export icon. Choose a destination folder. Fate creates a new subfolder with an editable `skin.json`. The ID is derived from the name. An existing folder stays untouched.
+Start with a skin and fonts you like. In **Settings → Skins**, click the pencil next to **Import skin folder**. Give the skin a name.
 
-This starter includes the component base, palette, layout, surface styles, built-in fonts, compact choices and pulse. Personal wallpaper, files, account data, third-party font binaries and operational settings stay local. To copy an installed pack with its original assets and licenses, use that pack's own export control. Import the folder to test it. [Quiet Orbit](../examples/skins/quiet-orbit) is a complete example.
+- Choose a swatch or move through the 20 colors with the arrow keys. Click its color well or type six hex digits. The curved arrow resets that color. Choose the light or dark tone to match your palette. A warning appears if your text and canvas or panel have a contrast ratio below 4.5 to 1.
+- Choose **Wave**, **Dither** or **Static**. Set the rail color, or clear it to follow the skin. Wave and Dither also have a cycle time. With reduced motion, the rail keeps its color and stays still.
+- Click the checkmark to install the skin and preview its palette. **Save changes** makes the pair active on future launches. Closing Settings without saving returns to your previous look. The installed skin stays available.
+- The download icon exports a folder instead. Choose a destination and Fate creates a subfolder with an editable `skin.json`. Both actions derive the folder ID from the name and leave existing folders untouched.
+
+The [designer](../persistence-update/qa/persistence/skin-creator-after.png) copies the component base, palette, layout, surface styles, built-in fonts, compact choices and pulse. Personal wallpaper, files, account data, third-party font binaries and operational settings stay local. To copy an installed pack with its original assets and licenses, use that pack’s own export control. [Quiet Orbit](../examples/skins/quiet-orbit) is a complete example.
 
 ## Import a pack
 
