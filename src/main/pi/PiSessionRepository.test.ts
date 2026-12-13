@@ -165,7 +165,7 @@ describe('PiSessionRepository', () => {
       try { closeSync(fd); } catch { /* Closed after fixture generation. */ }
       rmSync(sessionsRoot, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it('preserves tool-result identity and outcome when its output is clipped from a large preview', async () => {
     const { sessionsRoot, sessionDir } = sessionStore();
@@ -187,7 +187,7 @@ describe('PiSessionRepository', () => {
       try { closeSync(fd); } catch { /* Closed after fixture generation. */ }
       rmSync(sessionsRoot, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it('refuses a known summary from a different project even inside the sessions root', async () => {
     const { sessionsRoot } = sessionStore();

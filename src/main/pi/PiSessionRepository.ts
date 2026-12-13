@@ -54,7 +54,7 @@ export function persistHyp3rc0d3Session(manager: SessionManager, enabled: boolea
 }
 
 export type ColdTeamRead =
-  | { state: 'ok'; teams: ReadonlyMap<string, AgentTeam | null> }
+  | { state: 'ok'; teams: ReadonlyMap<string, AgentTeam | null>; inactiveTeams?: AgentTeam[] }
   | { state: 'unknown'; reason: 'missing' | 'oversized' | 'partial-tail' | 'corrupt' | 'unavailable' };
 
 export interface SessionSnapshot {
@@ -376,7 +376,10 @@ function copyIndexId(id: string): string {
   return Buffer.from(id, 'utf16le').toString('utf16le');
 }
 
-async function scanColdTeams(handle: FileHandle, size: number, cwd: string, sessionId: string): Promise<ColdTeamRead> {
+async function scanColdTeams(handle: FileHandle, size: number, cwd: string, sessionId: string, allBranches: boolean): Promise<ColdTeamRead> {
+  // A chat owns its entire fork tree. Index branch tips only for explicit
+  // deletion. Ordinary readers must never surface an inactive branch.
+  const tips = allBranches ? new Set<string>() : undefined;
   const entries = new Map<string, ColdTeamIndexEntry>();
   let leaf: string | null = null;
   let indexBytes = 0;
@@ -405,39 +408,55 @@ async function scanColdTeams(handle: FileHandle, size: number, cwd: string, sess
       if (!event.applied) node.event = { teamId: copyIndexId(event.teamId), sequence: event.sequence, snapshot: event.snapshot ? { offset, length, bytes: event.bytes } : null };
     }
     leaf = copyIndexId(entry.id);
+    if (tips && node.parentId !== null) {
+      if (!entries.has(node.parentId)) return { state: 'unknown', reason: 'corrupt' };
+      tips.delete(node.parentId);
+    }
+    tips?.add(leaf);
     entries.set(leaf, node);
   });
   if (rejected !== undefined) return rejected;
   const teams = new Map<string, AgentTeam | null>();
-  const sequences = new Map<string, number>();
+  const inactiveTeams: AgentTeam[] = [];
   let resultBytes = 0;
-  while (leaf !== null) {
-    const node = entries.get(leaf);
-    if (!node) return { state: 'unknown', reason: 'corrupt' };
-    entries.delete(leaf);
-    const event = node.event;
-    if (event?.teamId) {
-      const last = sequences.get(event.teamId);
-      if (last !== undefined && event.sequence > last) return { state: 'unknown', reason: 'corrupt' };
-      sequences.set(event.teamId, event.sequence);
-      if (last === undefined) {
-        let team: AgentTeam | null = null;
-        if (event.snapshot) {
-          const { offset, length } = event.snapshot;
-          resultBytes += Math.max(length, event.snapshot.bytes);
-          if (resultBytes > MAX_COLD_TEAM_RESULT_BYTES) return { state: 'unknown', reason: 'oversized' };
-          const entry = parseJsonRecord(await readFileRange(handle, offset, length));
-          const saved = entry && coldTeamEvent(entry, sessionId);
-          if (entry?.id !== leaf || entry.parentId !== node.parentId || !saved?.team
-            || saved.teamId !== event.teamId || saved.sequence !== event.sequence) return { state: 'unknown', reason: 'unavailable' };
-          team = saved.team;
-        }
-        teams.set(event.teamId, team);
+  if (leaf !== null) tips?.delete(leaf);
+  // Walk shared ancestors only once. The active branch always gets first
+  // choice. All forks share one bounded index and one expansion budget.
+  for (const tip of [leaf, ...(tips ?? [])]) {
+    const sequences = new Map<string, number>();
+    let cursor = tip;
+    while (cursor !== null) {
+      const node = entries.get(cursor);
+      if (!node) {
+        if (tip !== leaf) break; // Parent links already verified in the forward pass.
+        return { state: 'unknown', reason: 'corrupt' };
       }
+      entries.delete(cursor);
+      const event = node.event;
+      if (event?.teamId) {
+        const last = sequences.get(event.teamId);
+        if (last !== undefined && event.sequence > last) return { state: 'unknown', reason: 'corrupt' };
+        sequences.set(event.teamId, event.sequence);
+        if (last === undefined) {
+          let team: AgentTeam | null = null;
+          if (event.snapshot) {
+            const { offset, length } = event.snapshot;
+            resultBytes += Math.max(length, event.snapshot.bytes);
+            if (resultBytes > MAX_COLD_TEAM_RESULT_BYTES) return { state: 'unknown', reason: 'oversized' };
+            const entry = parseJsonRecord(await readFileRange(handle, offset, length));
+            const saved = entry && coldTeamEvent(entry, sessionId);
+            if (entry?.id !== cursor || entry.parentId !== node.parentId || !saved?.team
+              || saved.teamId !== event.teamId || saved.sequence !== event.sequence) return { state: 'unknown', reason: 'unavailable' };
+            team = saved.team;
+          }
+          if (tip === leaf) teams.set(event.teamId, team);
+          else if (team) inactiveTeams.push(team);
+        }
+      }
+      cursor = node.parentId;
     }
-    leaf = node.parentId;
   }
-  return { state: 'ok', teams };
+  return inactiveTeams.length ? { state: 'ok', teams, inactiveTeams } : { state: 'ok', teams };
 }
 
 class SessionMetadataRecoveryCache {
@@ -880,7 +899,7 @@ export class PiSessionRepository {
   /** Side-effect-free cold Team lookup. SDK getBranch follows parentId from the last
    * complete entry; never infer the selected branch from a tail alone. Refuse large
    * transcripts rather than loading a user's multi-GB conversation into memory. */
-  async readColdTeams(cwd: string, sessionId: string, listed?: SessionSummary): Promise<ColdTeamRead> {
+  async readColdTeams(cwd: string, sessionId: string, listed?: SessionSummary, scope: 'active' | 'session' = 'active'): Promise<ColdTeamRead> {
     try {
       // Bulk deletion already has the project listing. Reuse its candidate
       // path, while still verifying the file, header and active branch below.
@@ -905,7 +924,7 @@ export class PiSessionRepository {
       const handle = await open(summary.path, 'r');
       try {
         if (!sameFile(await handle.stat())) return { state: 'unknown', reason: 'unavailable' };
-        const result = await scanColdTeams(handle, file.size, cwd, sessionId);
+        const result = await scanColdTeams(handle, file.size, cwd, sessionId, scope === 'session');
         if (!sameFile(await handle.stat()) || !sameFile(await lstat(summary.path)) || await realpath(summary.path) !== canonicalFile) {
           return { state: 'unknown', reason: 'unavailable' };
         }

@@ -5074,7 +5074,7 @@ export class PiRuntimeService {
         const stillUnused = () => initialization === this.initialization && !this.findLiveSlot(candidate.id)
           && this.coldSession?.snapshot.summary.id !== candidate.id;
         const outcome = await this.agentTeams.reclaimSessionWorktrees(candidate.id, projectPath,
-          () => this.sessionRepository.readColdTeams(projectPath, candidate.id, candidate), stillUnused);
+          () => this.sessionRepository.readColdTeams(projectPath, candidate.id, candidate, 'session'), stillUnused);
         retainedWorktrees += outcome.retained;
       } catch {
         blocked.add(candidate.id);
@@ -5143,7 +5143,7 @@ export class PiRuntimeService {
     await this.agentTeams.deleteRootStorage(sessionId);
     if (stale()) throw this.replacementSuperseded();
     const outcome = await this.agentTeams.reclaimSessionWorktrees(sessionId, projectPath,
-      () => this.sessionRepository.readColdTeams(projectPath, sessionId), () => !stale() && !this.findLiveSlot(sessionId)
+      () => this.sessionRepository.readColdTeams(projectPath, sessionId, undefined, 'session'), () => !stale() && !this.findLiveSlot(sessionId)
         && this.coldSession?.snapshot.summary.id !== sessionId);
     if (stale()) throw this.replacementSuperseded();
     await this.sessionRepository.delete(projectPath, sessionId);

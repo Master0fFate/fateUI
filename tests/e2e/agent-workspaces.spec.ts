@@ -28,11 +28,15 @@ test('Settings owns workspace policy while Run Agents reviews and retains work',
     await settings.getByRole('tab', { name: 'AI settings' }).click();
     const preferred = settings.getByRole('radio', { name: 'Isolated worktree' });
     const strict = settings.getByRole('checkbox', { name: 'Strict workspace mode' });
-    await expect(preferred).toBeChecked();
+    const shared = settings.getByRole('radio', { name: 'Shared checkout' });
+    await expect(shared).toBeChecked();
+    await expect(shared).toHaveAccessibleDescription('One checkout. Writers take turns.');
+    await expect(preferred).not.toBeChecked();
     await expect(strict).not.toBeChecked();
     await expect(settings.getByRole('heading', { name: 'Agent workspaces', exact: true })).toBeVisible();
     await expect(settings.getByText('New agents · Global')).toBeVisible();
-    await expect(preferred).toHaveAccessibleDescription('A separate branch for each agent.');
+    await expect(preferred).toHaveAccessibleDescription('Separate branches for parallel edits.');
+    await preferred.check();
     await expect(settings.getByRole('combobox', { name: 'Agent orchestration mode' })).toHaveCount(0);
     await settings.getByText('Strict mode', { exact: true }).click();
     await settings.getByRole('button', { name: 'Save changes' }).click();
@@ -89,7 +93,7 @@ test('Settings owns workspace policy while Run Agents reviews and retains work',
     await settings.getByRole('tab', { name: 'AI settings' }).click();
     await expect(preferred).toBeChecked();
     await expect(strict).toBeChecked();
-    await settings.getByRole('radio', { name: 'Shared checkout' }).check();
+    await shared.check();
     await settings.getByRole('button', { name: 'Save changes' }).click();
     await expect(settings.getByRole('status').filter({ hasText: 'Settings saved' })).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.piDesktop.getSettings())).toMatchObject({ agentWorkspace: { preferredMode: 'shared', strict: true } });

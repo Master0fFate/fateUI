@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentSession, ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { AGENT_TEAM_MAX_MESSAGE_BYTES, agentTeamSchema, type AgentTeam } from '../../../shared/contracts/multiAgent';
 import { AgentWorkspaceGitService } from '../../git/AgentWorkspaceGitService';
+import { AgentWorkflowCoordinator } from '../AgentWorkflowCoordinator';
 import { createSdkChildSession, type ChildSessionInput } from '../SubagentSessionFactory';
 import type { AgentTeamLedgerEvent } from './AgentTeamTypes';
 
@@ -321,14 +322,29 @@ describe('AgentTeamCoordinator vertical slice', () => {
   });
 
   it('only retires a successful isolated edit after verified integration, preserving the destination branch', async () => {
-    const { coordinator, rootId, root, child, git, repository } = await workspaceFixture();
+    const { coordinator, rootId, root, child, git, repository, service } = await workspaceFixture();
+    const validation = vi.spyOn(service, 'validate');
+    const workflow = new AgentWorkflowCoordinator(coordinator, {
+      resolveParent: () => ({ projectPath: repository, session: root }),
+      emit: () => undefined, persist: () => undefined,
+    }).createTool(runtime());
+    const finalize = async () => {
+      const { content } = await workflow.execute('readiness', { action: 'finalize' } as never, undefined, undefined,
+        { cwd: repository, sessionManager: root.sessionManager } as never);
+      if (content[0]?.type !== 'text') throw new Error('Missing readiness report');
+      return JSON.parse(content[0].text) as unknown;
+    };
     receiveAll(root, coordinator);
     await fs.writeFile(path.join(child.workspace!.path, 'tracked.txt'), 'child work\n');
-    expect(await coordinator.pendingIntegrations(root.sessionId)).toEqual([expect.objectContaining({ state: 'dirty', nodeId: child.nodeId })]);
+    expect(await finalize()).toMatchObject({
+      ready: false, status: 'needs_attention', instructions: expect.stringContaining('agent_workspace'),
+      worktrees: [{ state: 'dirty', nodeId: child.nodeId }],
+    });
+    expect(validation).toHaveBeenCalledTimes(1);
     await expect(coordinator.release(rootId, child.nodeId)).rejects.toThrow('Review and integrate');
     expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(0);
     await coordinator.workspace(rootId, child.nodeId, 'checkpoint', { message: 'complete task' });
-    expect(await coordinator.pendingIntegrations(root.sessionId)).toEqual([expect.objectContaining({ state: 'pending', nodeId: child.nodeId })]);
+    expect(await finalize()).toMatchObject({ ready: false, worktrees: [{ state: 'pending', nodeId: child.nodeId }] });
     await expect(coordinator.release(rootId, child.nodeId, true)).rejects.toThrow('Review and integrate');
     expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(0);
     const before = git('rev-parse', 'main');
@@ -336,8 +352,10 @@ describe('AgentTeamCoordinator vertical slice', () => {
     const review = await coordinator.workspace(rootId, child.nodeId, 'review');
     if (!('sourceHead' in review)) throw new Error('Review missing');
     await coordinator.workspace(rootId, child.nodeId, 'integrate', { expectedSourceHead: review.sourceHead, expectedTargetHead: review.targetHead });
-    expect(await coordinator.pendingIntegrations(root.sessionId)).toEqual([]);
+    expect(await finalize()).toMatchObject({ ready: true, status: 'ready' });
+    validation.mockClear();
     expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(1);
+    expect(validation).toHaveBeenCalledTimes(1);
     expect(git('rev-parse', 'main')).toBe(before);
     expect(git('branch', '--show-current')).toBe('user-feature');
     expect(git('worktree', 'list', '--porcelain').match(/^worktree /gmu)).toHaveLength(1);

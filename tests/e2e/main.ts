@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { appCommandSchema, appSettingsSchema, ipcChannels, type AppSettings, type ProjectState, type SpeechModelId, type SpeechStreamUpdate, type TerminalEvent } from '../../src/shared/contracts/ipc';
 import { browserEventBatchSchema } from '../../src/shared/contracts/browser';
 import { builtInThemes } from '../../src/shared/themes';
+import { defaultAgentWorkspacePolicy } from '../../src/shared/contracts/multiAgent';
 import { LearningService } from '../../src/main/learning/LearningService';
 import { LearningRepository } from '../../src/main/learning/LearningRepository';
 import { FilesystemService } from '../../src/main/files/FilesystemService';
@@ -68,7 +69,7 @@ const projects = {
 } as unknown as ProjectService;
 const profileVisualMode = process.env.FATE_GUI_PROFILE_VISUAL_MODE;
 const settingsPath = path.join(process.env.FATE_GUI_DATA_DIR ?? app.getPath('userData'), 'settings.json');
-const defaultSettings: AppSettings = { memoryLearning: { enabled: false, global: true, project: true }, appearance: 'dark', defaultModel: 'test/deterministic', disabledModels: [], thinkingLevel: 'medium', defaultSessionPermission: 'full-access', agentTeamMode: 'legacy', agentWorkspace: { preferredMode: 'worktree', strict: false }, confirmRiskyCommands: true, piCodemode: false, dailyBudgetUsd: null, terminalShell: null, reduceMotion: profileVisualMode === 'performance', performanceMode: profileVisualMode === 'performance', holyShitMode: profileVisualMode === 'holy', musicPlayerEnabled: false, sendMessageWithModifier: false, compactMode: false, compactSessions: false, advancedPromptImprovement: false, crashTelemetryEnabled: false, betaUpdates: false, webSearchEnabled: true, skinId: 'default', themeId: 'midnight', interfaceFont: 'noto-sans', codeFont: 'jetbrains-mono', speech: { enabled: true, modelId: 'canary-flash', language: 'auto', inputDeviceId: null, liveTranscription: true, finalAccuracyPass: false, voiceHotkey: null, voiceHotkeyMode: 'toggle' }, computerUseElevated: false, autonomousGitHubWatches: true };
+const defaultSettings: AppSettings = { memoryLearning: { enabled: false, global: true, project: true }, appearance: 'dark', defaultModel: 'test/deterministic', disabledModels: [], thinkingLevel: 'medium', defaultSessionPermission: 'full-access', agentTeamMode: 'legacy', agentWorkspace: defaultAgentWorkspacePolicy, confirmRiskyCommands: true, piCodemode: false, dailyBudgetUsd: null, terminalShell: null, reduceMotion: profileVisualMode === 'performance', performanceMode: profileVisualMode === 'performance', holyShitMode: profileVisualMode === 'holy', musicPlayerEnabled: false, sendMessageWithModifier: false, compactMode: false, compactSessions: false, advancedPromptImprovement: false, crashTelemetryEnabled: false, betaUpdates: false, webSearchEnabled: true, skinId: 'default', themeId: 'midnight', interfaceFont: 'noto-sans', codeFont: 'jetbrains-mono', speech: { enabled: true, modelId: 'canary-flash', language: 'auto', inputDeviceId: null, liveTranscription: true, finalAccuracyPass: false, voiceHotkey: null, voiceHotkeyMode: 'toggle' }, computerUseElevated: false, autonomousGitHubWatches: true };
 let settingsValue = defaultSettings;
 try {
   settingsValue = appSettingsSchema.parse(JSON.parse(readFileSync(settingsPath, 'utf8')));

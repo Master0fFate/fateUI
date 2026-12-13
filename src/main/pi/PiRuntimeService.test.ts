@@ -4224,7 +4224,9 @@ describe('PiRuntimeService', () => {
   });
 
   it('reclaims only the deleted sessions’ saved checkouts, including nested worktrees, without loading a model', async () => {
-    const dataDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'fate-prune-')));
+    // Use the host's native canonical path, including expansion of Windows
+    // 8.3 temporary directory aliases, just like project admission.
+    const dataDir = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'fate-prune-')));
     vi.stubEnv('FATE_GUI_DATA_DIR', dataDir);
     const project = path.join(dataDir, 'project');
     const sessions = path.join(dataDir, 'sessions');
@@ -4236,6 +4238,7 @@ describe('PiRuntimeService', () => {
     const save = async (label: string, nested = false) => {
       const manager = SessionManager.create(project, projectSessionDirectory(project, sessions));
       manager.appendMessage({ role: 'user', content: label, timestamp: Date.now() });
+      const fork = manager.getLeafId()!;
       const id = manager.getSessionId();
       const { provider, id: modelId, name, reasoning, contextWindow } = model;
       const team = createTeamRuntime(id, project, { provider, id: modelId, name, reasoning, contextWindow }, 'medium', 'edit');
@@ -4256,6 +4259,10 @@ describe('PiRuntimeService', () => {
         parentPath = checkout.path;
       }
       persistTeamCheckpoint(manager, ledgerSnapshot(team, 'node.closed'));
+      if (nested) {
+        manager.branch(fork);
+        manager.appendMessage({ role: 'user', content: 'Other branch', timestamp: Date.now() });
+      }
       return { id, file: manager.getSessionFile()!, paths };
     };
     try {
@@ -4268,9 +4275,18 @@ describe('PiRuntimeService', () => {
       const personal = path.join(dirty.paths[0]!, 'my-work.txt');
       await fs.writeFile(personal, 'keep');
       const unrelated = await git.create(project, 'test/unrelated', undefined, 'other/team/node');
+      expect(await fs.realpath(project)).toBe(project);
+      expect(await git.hasManagedWorktrees(project)).toBe(true);
+      expect(await repository.readColdTeams(project, one.id)).toEqual({ state: 'ok', teams: new Map() });
+      expect(await repository.readColdTeams(project, one.id, undefined, 'session')).toMatchObject({
+        state: 'ok', inactiveTeams: [{ projectPath: project, rootSessionId: one.id }],
+      });
       await service.openProject({ path: project, name: 'project', trusted: true });
       const openCount = vi.mocked(fake.adapter.createRuntime).mock.calls.length;
+      const cleanup = vi.spyOn(AgentWorkspaceGitService.prototype, 'reclaim');
       await service.deleteSession(one.id);
+      await expect(Promise.all(cleanup.mock.results.map(result => result.value))).resolves.toEqual(['removed', 'removed']);
+      expect(cleanup.mock.calls.map(([workspace]) => workspace.path)).toEqual([...one.paths].reverse());
       for (const file of [one.file, ...one.paths]) await expect(fs.lstat(file)).rejects.toMatchObject({ code: 'ENOENT' });
       expect((await fs.lstat(two.paths[0]!)).isDirectory()).toBe(true);
       await expect(service.deleteSessionsForPath(project)).resolves.toMatchObject({ deleted: 2 });

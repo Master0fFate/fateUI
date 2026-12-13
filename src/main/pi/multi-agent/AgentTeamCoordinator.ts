@@ -1662,11 +1662,21 @@ export class AgentTeamCoordinator {
     for (const [id, team] of saved.teams) {
       if (team?.id === id) candidates.push(...savedWorkspaces(team, rootSessionId, canonical));
     }
+    for (const team of saved.inactiveTeams ?? []) candidates.push(...savedWorkspaces(team, rootSessionId, canonical));
+    // Branches inherit checkouts. Validate each physical directory once.
+    // Conflicting records cannot supply a safe ownership proof.
+    const distinct = new Map<string, OwnedWorkspace | null>();
+    for (const item of candidates) {
+      const previous = distinct.get(item.path);
+      if (previous === undefined) distinct.set(item.path, item);
+      else if (previous && (previous.owner !== item.owner || previous.parentPath !== item.parentPath || previous.branch !== item.branch
+        || previous.commonDirectory !== item.commonDirectory || previous.baseCommit !== item.baseCommit)) distinct.set(item.path, null);
+    }
     const verified = new Set([canonical]);
     const owned: OwnedWorkspace[] = [];
-    for (const item of candidates) {
+    for (const item of distinct.values()) {
       assertCurrent();
-      if (!verified.has(item.parentPath) || verified.has(item.path)) { result.retained++; continue; }
+      if (!item || !verified.has(item.parentPath) || verified.has(item.path)) { result.retained++; continue; }
       try {
         if ([...this.teamsById.values()].some(team => team.state.rootSessionId !== rootSessionId
           && [...team.nodes.values()].some(node => node.workspace?.path === item.path))) throw new Error('Checkout is in use.');
@@ -1872,14 +1882,25 @@ export class AgentTeamCoordinator {
   }
 
   private async validateNodeWorkspace(runtime: AgentTeamRuntime, node: AgentTeamNode): Promise<string> {
-    const rootPath = path.normalize(await fs.realpath(this.host.resolveRoot(runtime.state.rootSessionId)?.projectPath ?? runtime.state.projectPath));
-    if (!node.workspace) return rootPath; // Only legacy nodes may inherit the root checkout.
+    const canonical = await this.bindNodeWorkspace(runtime, node);
+    if (node.workspace?.mode === 'worktree') {
+      const { parentPath, branch, baseCommit, commonDirectory } = node.workspace;
+      await this.workspaceGit.validate(canonical, parentPath, branch, baseCommit, commonDirectory, this.workspaceOwner(runtime, node));
+    }
+    return canonical;
+  }
+
+  /** Resolve the chain and own the checkout lock. Callers must also verify
+   * the leaf's Git identity. disposition and reclaim do so themselves, with
+   * reclaim checking it inside the common repository mutation lock. */
+  private async bindNodeWorkspace(runtime: AgentTeamRuntime, node: AgentTeamNode): Promise<string> {
+    const root = async () => path.normalize(await fs.realpath(this.host.resolveRoot(runtime.state.rootSessionId)?.projectPath ?? runtime.state.projectPath));
+    if (!node.workspace) return root(); // Legacy nodes inherit the root checkout.
     if (node.workspace.state !== 'ready') throw new Error(`Workspace for ${node.path} was removed and cannot be reused.`);
     const canonical = path.normalize(await fs.realpath(node.workspace.path));
-    const parentCanonical = path.normalize(await fs.realpath(node.workspace.parentPath));
     const parent = node.parentNodeId ? runtime.nodes.get(node.parentNodeId) : undefined;
-    const expectedParent = parent ? await this.validateNodeWorkspace(runtime, parent) : rootPath;
-    if (canonical !== path.normalize(node.workspace.path) || parentCanonical !== expectedParent) throw new Error(`Workspace metadata for ${node.path} no longer matches its parent checkout.`);
+    const expectedParent = parent ? await this.validateNodeWorkspace(runtime, parent) : await root();
+    if (canonical !== path.normalize(node.workspace.path) || node.workspace.parentPath !== expectedParent) throw new Error(`Workspace metadata for ${node.path} no longer matches its parent checkout.`);
     if (node.workspace.mode === 'worktree') {
       if (!node.workspace.branch || !node.workspace.baseCommit || !node.workspace.commonDirectory) throw new Error(`Workspace metadata for ${node.path} is incomplete.`);
       const duplicateOwner = [...this.teamsById.values()].some((team) => [...team.nodes.values()].some((candidate) => candidate.id !== node.id && candidate.workspace?.mode === 'worktree' && candidate.workspace.state === 'ready' && this.checkoutKey(candidate.workspace.path) === this.checkoutKey(canonical)));
@@ -1887,7 +1908,6 @@ export class AgentTeamCoordinator {
       if (this.checkoutOwnership && !this.ownedWorktrees.has(canonical)) {
         this.ownedWorktrees.set(canonical, await this.checkoutOwnership.checkout(canonical));
       }
-      await this.workspaceGit.validate(canonical, parentCanonical, node.workspace.branch, node.workspace.baseCommit, node.workspace.commonDirectory, this.workspaceOwner(runtime, node));
     } else if (canonical !== expectedParent) throw new Error(`Shared workspace for ${node.path} no longer inherits its parent checkout.`);
     return canonical;
   }
@@ -3169,7 +3189,7 @@ export class AgentTeamCoordinator {
     const owner = ownedWorkspace(runtime.state, node);
     if (!owner) return 'protected';
     try {
-      await this.validateNodeWorkspace(runtime, node);
+      await this.bindNodeWorkspace(runtime, node);
       return await this.workspaceGit.disposition(owner);
     } catch { return 'protected'; } // Never claim unverified work landed.
   }
@@ -3225,7 +3245,7 @@ export class AgentTeamCoordinator {
     try {
       assertCurrent();
       return await this.withWorkspaceLocks(caller, [owner.path, owner.parentPath], 'cleanup', async () => {
-        await this.validateNodeWorkspace(runtime, node);
+        await this.bindNodeWorkspace(runtime, node);
         if (await this.workspaceGit.reclaim(owner, reason, assertCurrent) !== 'removed') return false;
         this.markReclaimed(runtime, owner.path);
         await this.releaseWorktreeOwnership(owner.path);
@@ -3269,10 +3289,16 @@ export class AgentTeamCoordinator {
           const valid = () => available() && this.teamsById.get(runtime.state.id) === runtime && runtime.state.status !== 'paused';
           const ids = new Set<string>();
           const retired: AgentTeamNode[] = [];
+          if (!valid()) return;
           for (const node of candidates) {
-            if (!valid()) return;
             if (node.childIds.some(id => runtime.nodes.has(id) && !ids.has(id))) continue;
-            if (!await this.reclaimNode(runtime, root, node, 'finished', valid)) continue;
+            // Shared children need no Git I/O or async boundary. Avoid
+            // rescanning the entire team between each pair of siblings.
+            if (node.workspace?.mode === 'worktree' && node.workspace.state === 'ready') {
+              const removed = await this.reclaimNode(runtime, root, node, 'finished', valid);
+              if (!valid()) return;
+              if (!removed) continue;
+            }
             ids.add(node.id);
             retired.push(node);
           }

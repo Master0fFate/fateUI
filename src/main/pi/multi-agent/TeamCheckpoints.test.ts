@@ -80,7 +80,13 @@ describe('Agent Team checkpoint storage', () => {
     const repo = new PiSessionRepository(undefined, sessions);
     const saved = await repo.readColdTeams(root, sessionId);
     expect(saved.state).toBe('ok');
-    if (saved.state === 'ok') expect(saved.teams.get(team.state.id)).toEqual(expected);
+    if (saved.state === 'ok') {
+      expect(saved.teams.get(team.state.id)).toEqual(expected);
+      expect(saved.inactiveTeams).toBeUndefined();
+    }
+    const deletion = await repo.readColdTeams(root, sessionId, undefined, 'session');
+    expect(deletion).toMatchObject({ state: 'ok', inactiveTeams: [{ id: team.state.id, name: 'Sibling' }] });
+    if (deletion.state === 'ok') expect(deletion.teams.get(team.state.id)).toEqual(expected);
     const preview = await readSessionSnapshot(file, sessionId, root);
     const selected = preview?.branch.at(-1)?.data as { payload: { team: unknown } };
     expect(selected.payload.team).toEqual(expected);
