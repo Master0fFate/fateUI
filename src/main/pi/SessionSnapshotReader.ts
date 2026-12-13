@@ -1,6 +1,7 @@
 import { open, type FileHandle } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import { TEAM_CHECKPOINT_PRUNED } from '../../shared/contracts/multiAgent';
+import { packedTeamBytes, unpackTeam } from './multi-agent/TeamCheckpointCodec';
 import { sessionProjectMatches } from './SessionProjectIdentity';
 import { hyp3rc0d3EntryEnabled } from './context/Hyp3rc0d3';
 
@@ -315,6 +316,8 @@ interface IndexedEntry {
   /** Latest team/subagent state must survive even when its event is old. */
   childKey?: string;
   childVersion?: number;
+  childMarker?: boolean;
+  unpackedBytes?: number;
 }
 
 function childStateKey(entry: SnapshotRecord): { key: string; version: number } | undefined {
@@ -474,14 +477,23 @@ export async function readSessionSnapshot(filePath: string, sessionId: string, e
           if (indexed.length >= MAX_INDEX_ENTRIES) throw new SessionSnapshotLimitError(`has more than ${MAX_INDEX_ENTRIES.toLocaleString()} entries`);
           const mode = hyp3rc0d3EntryEnabled(parsed);
           if (mode !== undefined) hyp3rc0d3 = mode;
-          const value = retainFullFile && !oversized ? parsed : compactEntry(parsed);
+          const teamEvent = parsed.type === 'custom' && parsed.customType === 'fate-agent-team-event' && record(parsed.data) ? parsed.data : null;
+          const childMarker = teamEvent?.type === TEAM_CHECKPOINT_PRUNED || teamEvent?.type === 'node.delete-applied';
+          const unpackedBytes = teamEvent && record(teamEvent.payload) ? packedTeamBytes(teamEvent.payload.team) : 0;
+          // Decode only the winning checkpoint on the selected branch, even
+          // when the compressed transcript is small enough to fit in memory.
+          // Also compact older, uncompressed team events. A broken or
+          // oversized replacement must never reveal an older agent as live.
+          const value = retainFullFile && !oversized && !teamEvent ? parsed : compactEntry(parsed);
           indexBytes += Buffer.byteLength(JSON.stringify(value), 'utf8');
           if (indexBytes > MAX_INDEX_BYTES) throw new SessionSnapshotLimitError('has more session metadata than the reader budget');
           const child = childStateKey(parsed);
           indexed.push({ value, offset: lineStart, byteLength: lineBytes,
             ...(child ? { childKey: child.key, childVersion: child.version } : {}),
+            ...(childMarker ? { childMarker } : {}),
+            ...(unpackedBytes ? { unpackedBytes } : {}),
           });
-          if (oversized || (parsed.type === 'custom' && (parsed.customType === 'fate-agent-team-event' || parsed.customType === 'fate-subagent-run') && !child)) {
+          if (oversized || (parsed.type === 'custom' && (parsed.customType === 'fate-agent-team-event' || parsed.customType === 'fate-subagent-run') && !child && !childMarker)) {
             previewClipped = true;
             if (parsed.type === 'custom') childStateClipped = true;
           }
@@ -584,7 +596,7 @@ export async function readSessionSnapshot(filePath: string, sessionId: string, e
     const unavailableChildTypes = new Set<string>();
     for (const index of branchIndexes) {
       const item = indexed[index]!;
-      if (item.value.type === 'custom' && !item.childKey
+      if (item.value.type === 'custom' && !item.childKey && !item.childMarker
         && (item.value.customType === 'fate-agent-team-event' || item.value.customType === 'fate-subagent-run')) {
         unavailableChildTypes.add(item.value.customType);
       }
@@ -610,7 +622,8 @@ export async function readSessionSnapshot(filePath: string, sessionId: string, e
     for (const index of [...latestChildren.values()].sort((left, right) => right - left)) {
       const item = indexed[index]!;
       if (item.value.data !== undefined) continue; // Already in the recent-history budget.
-      if (item.byteLength > MAX_PARSED_RECORD_BYTES || item.byteLength + childBytes > MAX_RETAINED_CHILD_STATE_BYTES) {
+      const required = item.unpackedBytes ?? item.byteLength;
+      if (item.byteLength > MAX_PARSED_RECORD_BYTES || required + childBytes > MAX_RETAINED_CHILD_STATE_BYTES) {
         childStateClipped = true;
         continue;
       }
@@ -619,8 +632,14 @@ export async function readSessionSnapshot(filePath: string, sessionId: string, e
         childStateClipped = true;
         continue;
       }
+      if (item.unpackedBytes) {
+        const payload = record(full.data) && record(full.data.payload) ? full.data.payload : null;
+        const team = payload && unpackTeam(payload.team, item.unpackedBytes);
+        if (!payload || !record(team)) { childStateClipped = true; continue; }
+        payload.team = team;
+      }
       item.value = full;
-      childBytes += item.byteLength;
+      childBytes += required;
     }
     return {
       hyp3rc0d3,

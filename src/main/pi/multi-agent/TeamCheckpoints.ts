@@ -4,13 +4,15 @@ import type { SessionEntry, SessionManager } from '@earendil-works/pi-coding-age
 import type { AgentTeamLedgerEvent } from './AgentTeamTypes';
 import { agentTeamSchema, TEAM_CHECKPOINT_PRUNED } from '../../../shared/contracts/multiAgent';
 import type { SubagentWorkflow, SubagentWorkflowSnapshot } from '../SubagentWorkflow';
+import { packCheckpoint, unpackTeam } from './TeamCheckpointCodec';
 import { omitAgentSubtrees } from './AgentTeamHistory';
 
 const TEAM_EVENT = 'fate-agent-team-event';
 const REWRITE_INTERVAL_BYTES = 24 * 1024 * 1024;
 const CHECKPOINT_INTERVAL = 8;
+const MIN_RECLAIM_BYTES = 512 * 1024;
 export const MAX_LIVE_SESSION_BYTES = 128 * 1024 * 1024;
-const checks = new WeakMap<SessionManager, { file: string; count: number; nextSize: number }>();
+const checks = new WeakMap<SessionManager, { file: string; count: number; nextSize: number; packedBytes: number }>();
 
 export function assertSessionFitsInMemory(file: string): void {
   const stat = lstatSync(file, { throwIfNoEntry: false });
@@ -53,7 +55,7 @@ export function agentCheckpointNodeIds(manager: SessionManager, rootSessionId: s
     if (entry.type !== 'custom' || entry.customType !== TEAM_EVENT) continue;
     const event = entry.data as AgentTeamLedgerEvent | undefined;
     if (event?.kind !== TEAM_EVENT || event.version !== 1 || event.teamId !== teamId || !event.payload?.team) continue;
-    const parsed = agentTeamSchema.safeParse(event.payload.team);
+    const parsed = agentTeamSchema.safeParse(unpackTeam(event.payload.team));
     if (!parsed.success) throw new Error('Cannot safely clean an unreadable saved Agent Team checkpoint.');
     const team = parsed.data;
     if (team.rootSessionId !== rootSessionId || team.id !== teamId) continue;
@@ -118,7 +120,7 @@ export function purgeTeamNodeCheckpoints(manager: SessionManager, rootSessionId:
         continue;
       }
       if (!event.payload?.team) continue;
-      const parsed = agentTeamSchema.safeParse(event.payload.team);
+      const parsed = agentTeamSchema.safeParse(unpackTeam(event.payload.team));
       if (!parsed.success) throw new Error('Cannot safely clean an unreadable saved Agent Team checkpoint.');
       const team = parsed.data;
       if (team.rootSessionId !== rootSessionId || team.id !== teamId) continue;
@@ -129,7 +131,7 @@ export function purgeTeamNodeCheckpoints(manager: SessionManager, rootSessionId:
       }
       const retained = omitAgentSubtrees(team, nodeIds);
       if (retained.nodes.length !== team.nodes.length || retained.tasks.length !== team.tasks.length || retained.envelopes.length !== team.envelopes.length) {
-        replacements.set(entry.id, { entry, data: { ...event, type: 'team.checkpoint', payload: { team: retained } } });
+        replacements.set(entry.id, { entry, data: packCheckpoint({ ...event, type: 'team.checkpoint', payload: { team: retained } }) });
       }
     }
   }
@@ -164,22 +166,28 @@ export function purgeTeamNodeCheckpoints(manager: SessionManager, rootSessionId:
 }
 
 export function persistTeamCheckpoint(manager: SessionManager, event: AgentTeamLedgerEvent): void {
-  manager.appendCustomEntry(TEAM_EVENT, event);
+  const saved = packCheckpoint(event);
+  manager.appendCustomEntry(TEAM_EVENT, saved);
   if (!manager.isPersisted?.()) return;
   const file = manager.getSessionFile();
   if (!file) return;
   let check = checks.get(manager);
   if (check?.file !== file) {
-    check = { file, count: 0, nextSize: REWRITE_INTERVAL_BYTES };
+    check = { file, count: 0, nextSize: REWRITE_INTERVAL_BYTES, packedBytes: 0 };
     checks.set(manager, check);
   }
-  if (++check.count < CHECKPOINT_INTERVAL) return;
+  if (saved !== event) check.packedBytes += (saved.payload.team as { data: string }).data.length;
+  // A large retirement can reclaim superseded history in one pass. Never
+  // rewrite a long conversation for a small batch of agent updates.
+  const retired = event.type === 'node.released' && check.packedBytes >= MIN_RECLAIM_BYTES;
+  if (++check.count < CHECKPOINT_INTERVAL && !retired) return;
   check.count = 0;
   try {
     const before = lstatSync(file, { throwIfNoEntry: false });
-    if (!before?.isFile() || before.size < check.nextSize) return;
+    if (!before?.isFile() || before.nlink !== 1 || (before.size < check.nextSize && (!retired || check.packedBytes * 2 < before.size))) return;
     check.nextSize = before.size + REWRITE_INTERVAL_BYTES;
     const compactedSize = compactTeamCheckpoints(manager, file, before);
+    check.packedBytes = 0;
     if (compactedSize !== undefined) check.nextSize = compactedSize + REWRITE_INTERVAL_BYTES;
   } catch (error) {
     console.warn('Team checkpoint cleanup failed; the last checkpoint was saved.', error);
@@ -192,6 +200,16 @@ function compactTeamCheckpoints(manager: SessionManager, file: string, before: R
   const entries = manager.getEntries();
   const replacements = checkpointReplacements(entries);
   if (replacements.size < CHECKPOINT_INTERVAL) return;
+  // Crossing 24 MiB can be caused entirely by other chat messages. Keep
+  // compaction proportional to the data actually freed, including on reopen.
+  const minimum = Math.max(MIN_RECLAIM_BYTES, Math.min(REWRITE_INTERVAL_BYTES, Number(before.size) / 3));
+  let reclaimable = 0;
+  for (const { entry } of replacements.values()) {
+    const team = (entry.data as AgentTeamLedgerEvent).payload.team;
+    reclaimable += Buffer.byteLength(JSON.stringify(team));
+    if (reclaimable >= minimum) break;
+  }
+  if (reclaimable < minimum) return;
   const compactedSize = rewriteSessionFile(file, before, (fd) => {
     writeFileSync(fd, `${JSON.stringify(header)}\n`);
     for (const entry of entries) {

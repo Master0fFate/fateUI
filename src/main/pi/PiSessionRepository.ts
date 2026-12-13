@@ -16,6 +16,7 @@ import type { SnapshotItem } from '../../shared/protocol/snapshots';
 import { messageText } from './PiEventNormalizer';
 import { agentTeamSchema, TEAM_CHECKPOINT_PRUNED, type AgentTeam } from '../../shared/contracts/multiAgent';
 import { assertSessionFitsInMemory } from './multi-agent/TeamCheckpoints';
+import { packedTeamBytes, unpackTeam } from './multi-agent/TeamCheckpointCodec';
 import { OversizedRecordFields, readSessionSnapshot, SessionSnapshotLimitError, type SnapshotRecord } from './SessionSnapshotReader';
 import { sessionProjectMatches } from './SessionProjectIdentity';
 import { HYP3RC0D3_CUSTOM_TYPE, hyp3rc0d3EntryEnabled } from './context/Hyp3rc0d3';
@@ -349,23 +350,26 @@ async function recoverSessionMetadata(handle: FileHandle, size: number, expected
   return !invalid && headerSeen ? { metadata, complete } : null;
 }
 
-function coldTeamEvent(entry: JsonRecord, sessionId: string) {
+function coldTeamEvent(entry: JsonRecord, sessionId: string, indexOnly = false) {
   const event = entry.data;
   if (entry.type !== 'custom' || entry.customType !== 'fate-agent-team-event' || !isRecord(event)
     || event.kind !== 'fate-agent-team-event' || event.version !== 1 || typeof event.teamId !== 'string'
     || !Number.isSafeInteger(event.sequence) || !isRecord(event.payload)) return null;
   let team: AgentTeam | null = null;
-  if (event.type !== 'team.deleted' && event.type !== TEAM_CHECKPOINT_PRUNED) {
-    const parsed = agentTeamSchema.safeParse(event.payload.team);
+  const bytes = packedTeamBytes(event.payload.team);
+  if (!Number.isFinite(bytes)) return null;
+  const snapshot = event.type !== 'team.deleted' && event.type !== TEAM_CHECKPOINT_PRUNED && event.type !== 'node.delete-applied';
+  if (snapshot && !(indexOnly && bytes)) {
+    const parsed = agentTeamSchema.safeParse(unpackTeam(event.payload.team));
     if (!parsed.success || parsed.data.id !== event.teamId || parsed.data.rootSessionId !== sessionId) return null;
     team = parsed.data;
   }
-  return { teamId: event.teamId, sequence: event.sequence as number, team };
+  return { teamId: event.teamId, sequence: event.sequence as number, team, bytes, snapshot, applied: event.type === 'node.delete-applied' };
 }
 
 interface ColdTeamIndexEntry {
   parentId: string | null;
-  event?: { teamId: string; sequence: number; snapshot: { offset: number; length: number } | null };
+  event?: { teamId: string; sequence: number; snapshot: { offset: number; length: number; bytes: number } | null };
 }
 
 function copyIndexId(id: string): string {
@@ -394,11 +398,11 @@ async function scanColdTeams(handle: FileHandle, size: number, cwd: string, sess
     const node: ColdTeamIndexEntry = { parentId: entry.parentId === null ? null : copyIndexId(entry.parentId) };
     if (entry.type === 'custom' && entry.customType === 'fate-agent-team-event') {
       if (projected) return { state: 'unknown', reason: 'oversized' };
-      const event = coldTeamEvent(entry, sessionId);
+      const event = coldTeamEvent(entry, sessionId, true);
       if (!event) return { state: 'unknown', reason: 'corrupt' };
       indexBytes += 2 * event.teamId.length;
       if (indexBytes > MAX_COLD_TEAM_INDEX_BYTES) return { state: 'unknown', reason: 'oversized' };
-      node.event = { teamId: copyIndexId(event.teamId), sequence: event.sequence, snapshot: event.team ? { offset, length } : null };
+      if (!event.applied) node.event = { teamId: copyIndexId(event.teamId), sequence: event.sequence, snapshot: event.snapshot ? { offset, length, bytes: event.bytes } : null };
     }
     leaf = copyIndexId(entry.id);
     entries.set(leaf, node);
@@ -420,7 +424,7 @@ async function scanColdTeams(handle: FileHandle, size: number, cwd: string, sess
         let team: AgentTeam | null = null;
         if (event.snapshot) {
           const { offset, length } = event.snapshot;
-          resultBytes += length;
+          resultBytes += Math.max(length, event.snapshot.bytes);
           if (resultBytes > MAX_COLD_TEAM_RESULT_BYTES) return { state: 'unknown', reason: 'oversized' };
           const entry = parseJsonRecord(await readFileRange(handle, offset, length));
           const saved = entry && coldTeamEvent(entry, sessionId);
@@ -876,16 +880,19 @@ export class PiSessionRepository {
   /** Side-effect-free cold Team lookup. SDK getBranch follows parentId from the last
    * complete entry; never infer the selected branch from a tail alone. Refuse large
    * transcripts rather than loading a user's multi-GB conversation into memory. */
-  async readColdTeams(cwd: string, sessionId: string): Promise<ColdTeamRead> {
+  async readColdTeams(cwd: string, sessionId: string, listed?: SessionSummary): Promise<ColdTeamRead> {
     try {
-      // A partial sidebar list is useful but cannot prove a cold Team identity.
-      const directory = await opendir(projectSessionDirectory(cwd, this.sessionsRoot));
-      let count = 0;
-      for await (const _entry of directory) {
-        if (++count > MAX_CACHED_SESSIONS * 2) return { state: 'unknown', reason: 'oversized' };
+      // Bulk deletion already has the project listing. Reuse its candidate
+      // path, while still verifying the file, header and active branch below.
+      if (!listed) {
+        const directory = await opendir(projectSessionDirectory(cwd, this.sessionsRoot));
+        let count = 0;
+        for await (const _entry of directory) {
+          if (++count > MAX_CACHED_SESSIONS * 2) return { state: 'unknown', reason: 'oversized' };
+        }
       }
-      const summary = await this.resolve(cwd, sessionId);
-      if (!summary || !isSafeSessionPath(this.sessionsRoot, summary.path)
+      const summary = listed ?? await this.resolve(cwd, sessionId);
+      if (!summary || summary.id !== sessionId || !isSafeSessionPath(this.sessionsRoot, summary.path)
         || dirname(resolve(summary.path)) !== projectSessionDirectory(cwd, this.sessionsRoot)) return { state: 'unknown', reason: 'missing' };
       const [file, canonicalRoot, canonicalDir, canonicalFile] = await Promise.all([
         lstat(summary.path), realpath(this.sessionsRoot), realpath(dirname(summary.path)), realpath(summary.path),

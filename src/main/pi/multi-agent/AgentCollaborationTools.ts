@@ -65,7 +65,7 @@ export function createAgentCollaborationTools(
   const caller = (sessionId: string, requestedTeamId?: string) => callerNodeId ?? coordinator.rootNodeId(sessionId, requestedTeamId);
   const workspacePolicyTool = defineTool({
     name: 'get_agent_workspace_policy', label: 'Get Agent workspace policy', promptSnippet: 'Inspect the current global Agent workspace policy',
-    description: 'Read the live global preference for future Agent Team executable admissions. Omitted spawn workspace uses preferredMode, except that a child of an agent in an isolated worktree stays in that worktree; strict policy rejects incompatible requested modes. Change it only in Settings > AI settings.',
+    description: 'Read the global agent workspace policy. Writers use the preferred mode. Read-only agents share by default unless strict isolation applies. An isolated parent shares its worktree with children by default.',
     parameters: Type.Object({}, { additionalProperties: false }), executionMode: 'parallel',
     execute: async () => {
       const policy = coordinator.getWorkspacePolicy();
@@ -113,8 +113,8 @@ export function createAgentCollaborationTools(
   return [
     defineTool({
       name: 'spawn_agent', label: 'Spawn agent', promptSnippet: 'Create one direct child agent',
-      description: 'Create a direct child in the current agent tree and start its initial task. Omit workspace to use the live global preference, or, when you already work in an isolated worktree, to keep the child in your worktree; an explicit mode overrides only when global strict mode is off. Omitted permission inherits the caller authority. Worktrees are not security sandboxes. Existing depth, authority, context, and per-checkout writer ownership apply; there is no fixed agent-count or concurrent-turn ceiling.',
-      promptGuidelines: ['Delegate one bounded outcome. Before a root final report after delegation, call agent_workflow action finalize (discover it with tool_search if needed), collect and synthesize all recursive results, and recheck after further work; do not finish until ready. Use bounded wait_agent with stateOnly:true rather than status polling; review paused or unresolved work explicitly. Delayed notifications warrant user updates only for material changes.', 'Omit workspace to use the global preference; if you already work in an isolated worktree, an omitted workspace keeps the child in your worktree, and you request mode worktree to give it its own. When policy is soft, shared children inherit the caller checkout and only the authorized parent can explicitly integrate an isolated worktree; strict policy rejects an incompatible explicit mode.', 'Worktrees start from committed files; uncommitted parent changes stay behind. Choose shared explicitly if the task needs those files and strict policy permits it.', 'If wait_agent reports blocked-by-caller-turn for a shared-checkout writer child, finish your current turn to yield its writer lease; automatic child joining resumes you for synthesis.'],
+      description: 'Start a bounded child task. Use read-only for research. Omitted permission inherits your authority. Shared writers queue on one checkout. Use worktree for independent edits from committed files when policy permits. Worktrees are not security sandboxes.',
+      promptGuidelines: ['Delegate one bounded outcome. Before a root final report after delegation, call agent_workflow action finalize (discover it with tool_search if needed), collect and synthesize all recursive results, and recheck after further work; do not finish until ready. Use bounded wait_agent with stateOnly:true rather than status polling; review paused or unresolved work explicitly. Delayed notifications warrant user updates only for material changes.', 'Prefer shared for ordinary work and read-only for research. An isolated parent shares its checkout unless another worktree is requested. Respect strict policy. Review isolated edits, checkpoint intended files only, and integrate into your checkout before your final answer. Use standby_agent to keep a child for later.', 'If wait_agent reports blocked-by-caller-turn for a shared-checkout writer child, finish your current turn to yield its writer lease; automatic child joining resumes you for synthesis.'],
       parameters: spawnParameters, executionMode: 'sequential',
       execute: async (toolCallId, params, signal, _onUpdate, ctx) => {
         const sessionId = ctx.sessionManager.getSessionId();
@@ -197,12 +197,12 @@ export function createAgentCollaborationTools(
       },
     }),
     defineTool({
-      name: 'close_agent', label: 'Close agent', promptSnippet: 'Close an agent node while retaining history',
-      description: 'Close a node so it cannot accept future work. Active work is refused unless force is explicit. Close unloads the child but preserves saved history.',
+      name: 'close_agent', label: 'Close agent', promptSnippet: 'End reuse of an agent',
+      description: 'Close a node so it cannot accept future work. Active work is refused unless force is explicit. Clean integrated worktrees are reclaimed. Read the report before your final answer. Choose standby_agent to keep context.',
       parameters: Type.Object({ teamId, target, force: Type.Optional(Type.Boolean()) }, { additionalProperties: false }), executionMode: 'sequential',
       execute: async (_id, params, _signal, _update, ctx) => {
         const result = await coordinator.close(caller(ctx.sessionManager.getSessionId(), params.teamId), params.target, params.force === true);
-        return text(`Closed ${result.path}; history is retained.`, result);
+        return text(`Closed ${result.path}.`, result);
       },
     }),
     defineTool({
@@ -216,7 +216,7 @@ export function createAgentCollaborationTools(
     }),
     defineTool({
       name: 'release_agent', label: 'Release agent (delete)', promptSnippet: 'Permanently delete an owned agent subtree and its saved history',
-      description: 'Permanently delete an owned descendant, its descendants, saved child sessions, and retained Team results. Active or queued work requires force and must settle before deletion. Git worktrees and copies already delivered into other chats are kept. Use standby_agent to unload without deleting.',
+      description: 'Permanently delete an owned descendant, its descendants, saved child sessions, and retained Team results. Active or queued work requires force and must settle before deletion. Review and integrate isolated work first. Finished agents retire automatically after your answer. Use standby_agent to keep context.',
       parameters: Type.Object({ teamId, target, force: Type.Optional(Type.Boolean()) }, { additionalProperties: false }), executionMode: 'sequential',
       execute: async (_id, params, _signal, _update, ctx) => {
         const result = await coordinator.release(caller(ctx.sessionManager.getSessionId(), params.teamId), params.target, params.force === true);

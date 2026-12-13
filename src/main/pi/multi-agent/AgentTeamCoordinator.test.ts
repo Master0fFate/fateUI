@@ -269,6 +269,157 @@ describe('AgentTeamCoordinator vertical slice', () => {
     return { repository, root, service, host, coordinator, rootId, child, git };
   }
 
+  function receiveAll(root: AgentSession, coordinator: AgentTeamCoordinator) {
+    Object.assign(root, { isStreaming: false });
+    for (const message of root.messages) coordinator.observeDeliveredMessage(root.sessionId, root, message);
+  }
+
+  it('retires delivered children in one checkpoint, keeping standby and time-limited mailboxes', async () => {
+    const root = rootSession();
+    const persist = vi.fn();
+    const service = new AgentWorkspaceGitService();
+    const create = vi.spyOn(service, 'create');
+    const coordinator = new AgentTeamCoordinator({
+      resolveRoot: () => ({ projectPath: dataRoot, session: root, permissionLevel: 'edit' }),
+      emit: () => undefined, persist,
+    }, dataRoot, undefined, service);
+    const rootId = coordinator.rootNodeId(root.sessionId);
+    const children = [];
+    for (let i = 0; i < 10; i++) {
+      children.push(await coordinator.spawn(rootId, { task: 'inspect ' + i, permission: i % 2 ? 'read-only' : 'edit' },
+        'task-' + i, runtime(), undefined, i === 9 ? { idleReleaseMs: 120_000 } : {}));
+    }
+    await vi.waitFor(() => expect(coordinator.hasActiveWork(root.sessionId)).toBe(false));
+    await coordinator.standby(rootId, children[8]!.nodeId);
+    await coordinator.close(rootId, children[1]!.nodeId);
+    expect(create).not.toHaveBeenCalled();
+    expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(0);
+    Object.assign(root, { isStreaming: false });
+    // Queued or dispatching reports are not proof that the parent received them.
+    expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(0);
+    receiveAll(root, coordinator);
+    const teamId = coordinator.getTeams(root.sessionId)[0]!.id;
+    expect(await coordinator.retireFinished(root.sessionId, () => true, 1)).toBe(0);
+    coordinator.pauseTeam(root.sessionId, teamId);
+    expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(0);
+    coordinator.resumeTeam(root.sessionId, teamId);
+    expect(await coordinator.retireFinished(root.sessionId, () => false)).toBe(0);
+    const before = coordinator.teamUsage(root.sessionId);
+    persist.mockClear();
+    expect(await coordinator.retireFinished(root.sessionId, () => true, Date.now())).toBe(8);
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(coordinator.teamUsage(root.sessionId)).toEqual(before);
+    const remaining = coordinator.getTeams(root.sessionId)[0]!;
+    expect(remaining.nodes.map(node => node.id).sort()).toEqual([rootId, children[8]!.nodeId, children[9]!.nodeId].sort());
+    expect(remaining.tasks).toHaveLength(2);
+    expect(remaining.envelopes.filter(item => item.kind === 'FINAL_ANSWER')).toHaveLength(2);
+    for (const input of createdInputs.slice(0, 8)) await expect(fs.stat(input.sessionDirectory!)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(root.messages).toHaveLength(10);
+    expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(0);
+    expect(persist).toHaveBeenCalledTimes(1);
+    await coordinator.deleteRootStorage(root.sessionId);
+  });
+
+  it('only retires a successful isolated edit after verified integration, preserving the destination branch', async () => {
+    const { coordinator, rootId, root, child, git, repository } = await workspaceFixture();
+    receiveAll(root, coordinator);
+    await fs.writeFile(path.join(child.workspace!.path, 'tracked.txt'), 'child work\n');
+    expect(await coordinator.pendingIntegrations(root.sessionId)).toEqual([expect.objectContaining({ state: 'dirty', nodeId: child.nodeId })]);
+    await expect(coordinator.release(rootId, child.nodeId)).rejects.toThrow('Review and integrate');
+    expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(0);
+    await coordinator.workspace(rootId, child.nodeId, 'checkpoint', { message: 'complete task' });
+    expect(await coordinator.pendingIntegrations(root.sessionId)).toEqual([expect.objectContaining({ state: 'pending', nodeId: child.nodeId })]);
+    await expect(coordinator.release(rootId, child.nodeId, true)).rejects.toThrow('Review and integrate');
+    expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(0);
+    const before = git('rev-parse', 'main');
+    git('switch', '-c', 'user-feature');
+    const review = await coordinator.workspace(rootId, child.nodeId, 'review');
+    if (!('sourceHead' in review)) throw new Error('Review missing');
+    await coordinator.workspace(rootId, child.nodeId, 'integrate', { expectedSourceHead: review.sourceHead, expectedTargetHead: review.targetHead });
+    expect(await coordinator.pendingIntegrations(root.sessionId)).toEqual([]);
+    expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(1);
+    expect(git('rev-parse', 'main')).toBe(before);
+    expect(git('branch', '--show-current')).toBe('user-feature');
+    expect(git('worktree', 'list', '--porcelain').match(/^worktree /gmu)).toHaveLength(1);
+    expect(await fs.readFile(path.join(repository, 'tracked.txt'), 'utf8')).toBe('child work\n');
+    expect(coordinator.getTeams(root.sessionId)[0]!.nodes.map(node => node.id)).toEqual([rootId]);
+    expect(root.messages).toHaveLength(1);
+  }, 60_000);
+
+  it('reclaims a fully cherry-picked checkout but protects a partial handoff and preserves the source ref', async () => {
+    const { coordinator, rootId, root, child, git, repository } = await workspaceFixture();
+    receiveAll(root, coordinator);
+    for (const file of ['one', 'two']) {
+      await fs.writeFile(path.join(child.workspace!.path, file), file);
+      await coordinator.workspace(rootId, child.nodeId, 'checkpoint', { message: 'add ' + file });
+    }
+    git('commit', '--allow-empty', '-m', 'diverge');
+    const pick = async (index: number) => {
+      const review = await coordinator.workspace(rootId, child.nodeId, 'review');
+      if (!('sourceHead' in review)) throw new Error('Review missing');
+      await coordinator.workspace(rootId, child.nodeId, 'integrate', { strategy: 'cherry-pick', commits: [review.commits[index]!.hash],
+        expectedSourceHead: review.sourceHead, expectedTargetHead: review.targetHead });
+    };
+    const source = git('rev-parse', child.workspace!.branch!);
+    await pick(0);
+    expect(await coordinator.pendingIntegrations(root.sessionId)).toEqual([expect.objectContaining({ state: 'pending', nodeId: child.nodeId })]);
+    expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(0);
+    await pick(1);
+    expect(await coordinator.pendingIntegrations(root.sessionId)).toEqual([]);
+    expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(1);
+    await expect(fs.stat(child.workspace!.path)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(git('rev-parse', child.workspace!.branch!)).toBe(source);
+    for (const file of ['one', 'two']) expect(await fs.readFile(path.join(repository, file), 'utf8')).toBe(file);
+  }, 60_000);
+
+  it('preserves nested standby work until its owning session is explicitly deleted', async () => {
+    const { coordinator, root, child, git } = await workspaceFixture();
+    const nested = await coordinator.spawn(child.nodeId, { task: 'inspect', permission: 'read-only' }, 'nested', runtime());
+    await vi.waitFor(() => expect(coordinator.hasActiveWork(root.sessionId)).toBe(false));
+    await coordinator.standby(child.nodeId, nested.nodeId);
+    receiveAll(root, coordinator);
+    expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(0);
+    expect(git('worktree', 'list', '--porcelain').match(/^worktree /gmu)).toHaveLength(2);
+    await coordinator.deleteRootStorage(root.sessionId);
+    expect(git('worktree', 'list', '--porcelain').match(/^worktree /gmu)).toHaveLength(1);
+  }, 40_000);
+
+  it('deletes only proven cold-session checkouts, protecting another session and local edits', async () => {
+    const { coordinator, repository, rootId, child, root, service, host, git } = await workspaceFixture();
+    const other = await service.create(repository, 'agents/other', undefined, 'other/team/child');
+    const second = await coordinator.spawn(rootId, { task: 'more work', permission: 'edit', workspace: { mode: 'worktree' } }, 'second', runtime());
+    await vi.waitFor(() => expect(coordinator.hasActiveWork(root.sessionId)).toBe(false));
+    await fs.writeFile(path.join(second.workspace!.path, 'local.txt'), 'untouched');
+    const team = coordinator.getTeams(root.sessionId)[0]!;
+    const saved = async () => ({ state: 'ok' as const, teams: new Map([[team.id, team]]) });
+    const cold = new AgentTeamCoordinator(host, dataRoot, undefined, service);
+    await expect(cold.reclaimSessionWorktrees('other-session', repository, saved, () => true)).resolves.toEqual({ removed: 0, retained: 0 });
+    await expect(cold.reclaimSessionWorktrees(root.sessionId, repository, saved, () => false)).rejects.toThrow('in use');
+    expect(git('worktree', 'list', '--porcelain').match(/^worktree /gmu)).toHaveLength(4);
+    await expect(cold.reclaimSessionWorktrees(root.sessionId, repository, saved, () => true)).resolves.toEqual({ removed: 1, retained: 1 });
+    await expect(fs.stat(child.workspace!.path)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await fs.readFile(path.join(second.workspace!.path, 'local.txt'), 'utf8')).toBe('untouched');
+    expect(await fs.readFile(path.join(other.path, 'tracked.txt'), 'utf8')).toBe('base\n');
+    expect(git('worktree', 'list', '--porcelain').match(/^worktree /gmu)).toHaveLength(3);
+  }, 60_000);
+
+  it('revokes an in-flight automatic cleanup if the parent starts another turn', async () => {
+    const { coordinator, service, root, child } = await workspaceFixture();
+    receiveAll(root, coordinator);
+    let valid = true;
+    const original = service.reclaim.bind(service);
+    const hook = vi.spyOn(service, 'reclaim').mockImplementationOnce((workspace, reason, guard) => {
+      valid = false;
+      return original(workspace, reason, guard);
+    });
+    expect(await coordinator.retireFinished(root.sessionId, () => valid)).toBe(0);
+    expect(hook).toHaveBeenCalledOnce();
+    await expect(fs.stat(child.workspace!.path)).resolves.toBeDefined();
+    expect(coordinator.getTeams(root.sessionId)[0]!.nodes).toHaveLength(2);
+    expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(1);
+    await expect(fs.stat(child.workspace!.path)).rejects.toMatchObject({ code: 'ENOENT' });
+  }, 40_000);
+
   it('deletes an idle team with nested children and a dirty retained worktree without touching Git', async () => {
     const { coordinator, rootId, child, root, repository, git, service } = await workspaceFixture();
     const grandchild = await coordinator.spawn(child.nodeId, { task: 'nested review', permission: 'read-only', workspace: { mode: 'shared' } }, 'delete-nested', runtime(), undefined, { idleReleaseMs: 30_000 });
@@ -348,9 +499,9 @@ describe('AgentTeamCoordinator vertical slice', () => {
     git('checkout', 'main');
     await coordinator.workspace(rootId, child.nodeId, 'integrate', { expectedSourceHead: review.sourceHead, expectedTargetHead: review.targetHead });
     expect(coordinator.getTeams('root-session')[0]!.nodes.find((node) => node.id === child.nodeId)!.workspace!.review).toBeUndefined();
-    await expect(coordinator.resetTeam('root-session', coordinator.getTeams('root-session')[0]!.id)).rejects.toThrow('retained');
     await coordinator.release(rootId, child.nodeId);
-    await expect(fs.stat(child.workspace!.path)).resolves.toBeDefined();
+    await expect(fs.stat(child.workspace!.path)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(git('rev-parse', 'main')).toBe(review.sourceHead);
     await expect(coordinator.workspace(rootId, child.nodeId, 'cleanup')).rejects.toThrow('Unknown');
   }, 30_000);
 
@@ -569,7 +720,11 @@ describe('AgentTeamCoordinator vertical slice', () => {
     expect(strictPreferredWorktree.workspace?.mode).toBe('worktree');
 
     policy = { preferredMode: 'worktree', strict: false };
-    const preferredWorktree = await coordinator.spawn(rootId, { task: 'worktree default', permission: 'read-only' }, 'policy-worktree-default', runtime());
+    const reviewer = await coordinator.spawn(rootId, { task: 'read the changes', permission: 'read-only' }, 'policy-review', runtime());
+    await settle();
+    expect(reviewer.workspace?.mode).toBe('shared');
+    expect(create).toHaveBeenCalledTimes(2);
+    const preferredWorktree = await coordinator.spawn(rootId, { task: 'worktree default', permission: 'edit' }, 'policy-worktree-default', runtime());
     await settle();
     expect(preferredWorktree.workspace?.mode).toBe('worktree');
     policy = { preferredMode: 'worktree', strict: true };
@@ -860,6 +1015,34 @@ describe('AgentTeamCoordinator vertical slice', () => {
     await restored.restoreRoot(reopened);
     expect(restored.getTeams('root-session')[0]?.tasks.find((candidate) => candidate.id === task.id)).toMatchObject({ deliverFinalAnswer: false, status: 'completed' });
     expect(sendRootMessage).not.toHaveBeenCalled();
+  });
+
+  it('suspends mailbox expiry on pause and keeps explicit standby across the old deadline', async () => {
+    vi.useFakeTimers();
+    const root = rootSession();
+    const coordinator = new AgentTeamCoordinator({
+      resolveRoot: () => ({ projectPath: dataRoot, session: root, permissionLevel: 'read-only' }),
+      emit: () => undefined, persist: () => undefined,
+    }, dataRoot);
+    const rootId = coordinator.rootNodeId(root.sessionId);
+    const child = await coordinator.spawn(rootId, { task: 'report' }, 'pause-expiry', runtime(), undefined, {
+      deliverFinalAnswer: false, idleReleaseMs: 10_000,
+    });
+    const armed = () => coordinator.inspectNode(rootId, child.nodeId).resources.idleReleaseTimerArmed;
+    await vi.waitFor(() => expect(armed()).toBe(true));
+    const teamId = coordinator.getTeams(root.sessionId)[0]!.id;
+    coordinator.pauseTeam(root.sessionId, teamId);
+    expect(armed()).toBe(false);
+    await vi.advanceTimersByTimeAsync(20_000);
+    coordinator.resumeTeam(root.sessionId, teamId);
+    expect(armed()).toBe(true);
+    await coordinator.standby(rootId, child.nodeId);
+    expect(armed()).toBe(false);
+    await vi.advanceTimersByTimeAsync(20_000);
+    receiveAll(root, coordinator);
+    expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(0);
+    expect(coordinator.getTeams(root.sessionId)[0]?.nodes.find(node => node.id === child.nodeId)?.status).toBe('standby');
+    await coordinator.deleteRootStorage(root.sessionId);
   });
 
   it('retains a workflow node through follow-up, resets its idle deadline, and releases capacity after restored expiry', async () => {
@@ -2137,7 +2320,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
     expect(restored.getTeams('root-session')).toEqual([]);
   });
 
-  it('keeps failed storage deletion retryable and never removes the child checkout', async () => {
+  it('keeps failed storage deletion retryable and reclaims the clean checkout only after retry', async () => {
     const { coordinator, rootId, child } = await workspaceFixture();
     const teamId = coordinator.getTeams('root-session')[0]!.id;
     const workspacePath = child.workspace!.path;
@@ -2157,7 +2340,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
       await expect(fs.stat(workspacePath)).resolves.toBeDefined();
       await coordinator.deleteTeam('root-session', teamId);
       expect(coordinator.getTeams('root-session')).toEqual([]);
-      await expect(fs.stat(workspacePath)).resolves.toBeDefined();
+      await expect(fs.stat(workspacePath)).rejects.toMatchObject({ code: 'ENOENT' });
     } finally { spy.mockRestore(); }
     expect(() => coordinator.inspectNode(rootId, child.nodeId)).toThrow(/not bound/);
   }, 30_000);

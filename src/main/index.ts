@@ -630,6 +630,7 @@ app.whenReady().then(async () => {
     return autonomous ? desktopWatches.startAutonomous(scope, resolve, current, signal, owner, ttlMs) : desktopWatches.startChat(scope, resolve, current, signal, ttlMs);
   };
   chatWatchStarter.autonomousEnabled = () => settings.get().autonomousGitHubWatches === true;
+  chatWatchStarter.hasActiveChild = nodeId => desktopWatches.hasActiveChild(nodeId);
   desktopRuntime.setChatWatchStarter(chatWatchStarter);
   desktopRuntime.setChildMonitorTargetInvalidation((owner) => desktopWatches.clearOwner(owner));
   desktopRuntime.setMonitorWorkspacePins((root) => desktopWatches.hasActiveWork(root));

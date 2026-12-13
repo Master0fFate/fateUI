@@ -536,6 +536,7 @@ interface RuntimeSlot {
   extensionUiState: ExtensionUiState;
   attention: SessionAttention | null;
   runFailed: boolean;
+  completedTeamTurn?: { session: AgentSession; generation: number; epoch: number; restoredThrough?: number };
   sessionTurnPhase: SessionTurnPhase;
   deferredChildMessages: DeferredChildMessage[];
   messagingPermissionRevision: number;
@@ -1405,6 +1406,12 @@ function deferOlderImages(messages: RuntimeMessage[], tools: RuntimeTool[], budg
 
 const noopScopedPiSink = (_event: PiEvent, _sessionId: string | null): void => undefined;
 
+function isFinalTeamReply(message: { stopReason?: unknown; isError?: unknown; content?: unknown }): boolean {
+  const { stopReason, content } = message;
+  return stopReason === 'stop' && message.isError !== true && (typeof content === 'string' ? Boolean(content.trim())
+    : Array.isArray(content) && content.some(part => part?.type === 'text' && typeof part.text === 'string' && part.text.trim()));
+}
+
 export class PiRuntimeService {
   private project: ProjectState | null = null;
   private selectedSlot: RuntimeSlot | null = null;
@@ -1778,6 +1785,7 @@ export class PiRuntimeService {
       ],
       createChildWatchTool: (owner, resolveCaller, canUse) => this.createChildChatWatchTool(owner, resolveCaller, canUse),
       invalidateChildMonitorTarget: (owner) => this.childMonitorTargetInvalidation?.(owner),
+      hasActiveChildWatch: nodeId => this.chatWatchStarter?.hasActiveChild?.(nodeId) ?? false,
       hasActiveChildWorkflow: (owner) => this.agentWorkflows.hasActiveChildWorkflow(owner),
       cancelChildWorkflows: (owner) => this.agentWorkflows.cancelChildWorkflows(owner),
       assertExecutionAdmission: (sessionId) => {
@@ -1846,12 +1854,13 @@ export class PiRuntimeService {
         const slot = this.findLiveSlot(rootSessionId);
         if (!slot || slot.disposed) return;
         this.syncGoalChildren(rootSessionId);
+        if (slot.completedTeamTurn) this.retireSettledAgents(slot);
         if (this.selectedSlot === slot) {
           this.emitState();
         } else if (!this.hasOwnedAgentWork(rootSessionId) && !this.goalMax.hasRunnableGoal(rootSessionId) && !this.sessionHasActiveWork(slot.runtime.session)) this.settleInactiveSlot(slot);
       },
     }, this.paths ? path.join(this.paths.dataRoot, 'agent-teams') : undefined, childSessionFactory,
-      this.paths && this.paths.profileKind === 'server' ? new AgentWorkspaceGitService(path.join(this.paths.dataRoot, 'agent-team-worktrees'), this.paths.attachmentRoot, checkoutOwnership) : undefined,
+      this.paths && this.paths.profileKind === 'server' ? new AgentWorkspaceGitService(path.join(this.paths.dataRoot, 'agent-team-worktrees'), this.paths.attachmentRoot, checkoutOwnership) : new AgentWorkspaceGitService(undefined, undefined, checkoutOwnership),
       this.paths?.piAgentDir, checkoutOwnership);
     this.agentWorkflows = new AgentWorkflowCoordinator(this.agentTeams, {
       assertExecutionAdmission: (id) => {
@@ -5054,6 +5063,7 @@ export class PiRuntimeService {
     const initialization = this.initialization;
     const deletable: SessionSummary[] = [];
     const blocked = new Set<string>();
+    let retainedWorktrees = 0;
     for (const candidate of sessions) {
       if (liveSessionIds.has(candidate.id)) continue;
       // A parent session with a descendant Agent Team turn still writing to it
@@ -5061,6 +5071,11 @@ export class PiRuntimeService {
       // whole batch: skip it and keep deleting everything else.
       try {
         await this.agentTeams.deleteRootStorage(candidate.id);
+        const stillUnused = () => initialization === this.initialization && !this.findLiveSlot(candidate.id)
+          && this.coldSession?.snapshot.summary.id !== candidate.id;
+        const outcome = await this.agentTeams.reclaimSessionWorktrees(candidate.id, projectPath,
+          () => this.sessionRepository.readColdTeams(projectPath, candidate.id, candidate), stillUnused);
+        retainedWorktrees += outcome.retained;
       } catch {
         blocked.add(candidate.id);
         continue;
@@ -5074,6 +5089,7 @@ export class PiRuntimeService {
     // invalidated by the previous removal — one full disk scan per session.
     const excluded = new Set([...liveSessionIds, ...blocked]);
     const deleted = await this.sessionRepository.deleteAll(projectPath, excluded);
+    if (retainedWorktrees && initialization === this.initialization) this.warnRetainedWorktrees(retainedWorktrees);
     // Metadata cleanup is auxiliary: it must never strand or abort the batch.
     for (const candidate of deletable) {
       await this.goalMax.deleteSession(projectPath, candidate.id).catch(() => undefined);
@@ -5102,6 +5118,10 @@ export class PiRuntimeService {
     return { deleted, skipped: listedLive + blocked.size };
   }
 
+  private warnRetainedWorktrees(count: number): void {
+    this.emitSystemMessage(`Kept ${count} agent worktree${count === 1 ? '' : 's'} with local files, a lock or unverified ownership.`, 'warning');
+  }
+
   async deleteSession(sessionId: string, targetProjectPath?: string): Promise<RuntimeState> {
     const focusedPath = this.project?.path;
     const projectPath = targetProjectPath ?? focusedPath;
@@ -5122,7 +5142,12 @@ export class PiRuntimeService {
     // A successful parent deletion must never strand persistent child transcripts.
     await this.agentTeams.deleteRootStorage(sessionId);
     if (stale()) throw this.replacementSuperseded();
+    const outcome = await this.agentTeams.reclaimSessionWorktrees(sessionId, projectPath,
+      () => this.sessionRepository.readColdTeams(projectPath, sessionId), () => !stale() && !this.findLiveSlot(sessionId)
+        && this.coldSession?.snapshot.summary.id !== sessionId);
+    if (stale()) throw this.replacementSuperseded();
     await this.sessionRepository.delete(projectPath, sessionId);
+    if (!stale() && outcome.retained) this.warnRetainedWorktrees(outcome.retained);
     if (stale()) throw this.replacementSuperseded();
     this.manualSessionNames.add(this.sessionClaimKey(projectPath, sessionId));
     while (this.manualSessionNames.size > MAX_MANUAL_SESSION_NAME_CLAIMS) this.manualSessionNames.delete(this.manualSessionNames.values().next().value!);
@@ -5736,6 +5761,16 @@ export class PiRuntimeService {
     if (!ownsSession()) return;
     this.syncGoalChildren(session.sessionId);
     this.syncBrowserRoot();
+    // Catch up an older version or an exit just after synthesis. Only use
+    // the final message of this branch. Newer child work is never covered by
+    // an older answer. No filesystem walk or background model invocation.
+    if (this.project?.trusted && !slot.recoveredMessages.length && this.agentTeams.hasChildren(session.sessionId)) {
+      const last = session.messages.at(-1);
+      if (last?.role === 'assistant' && isFinalTeamReply(last) && Number.isFinite(last.timestamp) && last.timestamp > 0) {
+        slot.completedTeamTurn = { session, generation, epoch: slot.promptEpoch, restoredThrough: last.timestamp };
+        this.retireSettledAgents(slot);
+      }
+    }
   }
 
   private installModelBoundary(slot: RuntimeSlot, session: AgentSession, ownsSession: () => boolean): void {
@@ -6093,8 +6128,12 @@ export class PiRuntimeService {
       if (admitted) { slot.pendingDirectIntentIds.delete(admitted); this.recordFreshExecutionIntent(session.sessionId); }
     }
     this.goalMax.observeSessionEvent(session.sessionId, event);
-    if (event.type === 'message_end') this.agentTeams.observeDeliveredMessage(session.sessionId, session, event.message);
+    if (event.type === 'message_end') {
+      if (event.message.role === 'custom') delete slot.completedTeamTurn;
+      this.agentTeams.observeDeliveredMessage(session.sessionId, session, event.message);
+    }
     if (event.type === 'agent_start') {
+      delete slot.completedTeamTurn;
       slot.sessionTurnPhase = 'active';
       if (!slot.disabledModelsForTurn) slot.disabledModelsForTurn = [...this.disabledModelsSource()];
     } else if (event.type === 'agent_end') {
@@ -6138,6 +6177,10 @@ export class PiRuntimeService {
       const queuedUserRequest = slot.queuedMessages.length > 0
         || (session.getSteeringMessages?.().length ?? 0) > 0
         || (session.getFollowUpMessages?.().length ?? 0) > 0;
+      if (isFinalTeamReply(message) && !queuedUserRequest && !slot.deferredChildMessages.length
+        && this.agentTeams.hasChildren(session.sessionId) && !this.hasActiveAgentWork(session.sessionId)) {
+        slot.completedTeamTurn = { session, generation, epoch: slot.promptEpoch };
+      } else delete slot.completedTeamTurn;
       if (message.stopReason === 'length' && message.isError !== true && !queuedUserRequest && !this.goalMax.hasRunnableGoal(session.sessionId)) {
         if (slot.lengthContinuationCount < MAX_LENGTH_CONTINUATIONS_PER_USER_TURN) {
           slot.lengthContinuationCount += 1;
@@ -6206,6 +6249,7 @@ export class PiRuntimeService {
         queueMicrotask(() => { void this.releaseHeldCompactionMessages(slot).catch(() => undefined); });
       }
       this.flushDeferredChildMessages(slot, session, generation);
+      this.retireSettledAgents(slot);
       // An agent_settled extension handler may synchronously start another run.
       // Keep that slot live and yellow instead of disposing the successor run.
       if (this.sessionHasActiveWork(session)) {
@@ -6231,6 +6275,28 @@ export class PiRuntimeService {
       this.mergeLiveSessionSummaries();
       this.emitState();
     }
+  }
+
+  /** A finished child remains available for follow-ups until the parent has
+   * answered. Recheck the run identity after every asynchronous Git operation. */
+  private retireSettledAgents(slot: RuntimeSlot): void {
+    const turn = slot.completedTeamTurn;
+    if (!turn) return;
+    const { session, generation, epoch } = turn;
+    const id = session.sessionId;
+    const current = () => slot.completedTeamTurn === turn && this.initialization === slot.projectGeneration
+      && !slot.disposed && slot.runtime.session === session && generation === slot.sessionGeneration && epoch === slot.promptEpoch
+      && !slot.runFailed && slot.sessionTurnPhase === 'idle' && !slot.permissionChange && !slot.permissionError
+      && !this.sessionHasActiveWork(session) && !slot.queuedMessages.length && !slot.deferredChildMessages.length
+      && !slot.heldCompactionMessages.length && !session.getSteeringMessages?.().length && !session.getFollowUpMessages?.().length
+      && !this.agentWorkflows.hasActive(id) && !this.goalMax.hasRunnableGoal(id);
+    if (!current() || !this.agentTeams.hasChildren(id) || this.agentWorkflows.getWorkflowViews(id).some(workflow => workflow.status === 'paused')) return;
+    void this.agentTeams.retireFinished(id, current, turn.restoredThrough).then(count => {
+      if (!current() || this.selectedSlot === slot) return;
+      if (count || !this.hasOwnedAgentWork(id)) this.settleInactiveSlot(slot);
+    }).catch((error: unknown) => {
+      if (current()) this.emitSystemMessage(`Agent cleanup paused: ${error instanceof Error ? error.message : String(error)}`, 'warning');
+    });
   }
 
   private refreshSettledSlot(slot: RuntimeSlot, session: AgentSession, generation: number): void {

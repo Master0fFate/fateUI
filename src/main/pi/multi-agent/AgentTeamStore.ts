@@ -123,7 +123,7 @@ export function hydrateTeamRuntime(value: unknown, fallbackProjectPath = 'unknow
       envelope.error = 'Delivery was interrupted before acknowledgement. Check the recipient transcript before sending again; this message was not replayed.';
     }
   }
-  state.status = state.status === 'closed' || state.status === 'released' ? state.status : 'restored-interrupted';
+  state.status = state.status === 'closed' || state.status === 'released' || state.status === 'paused' ? state.status : 'restored-interrupted';
   state.activeTurns = 0;
   state.writerNodeId = null;
   state.updatedAt = Date.now();

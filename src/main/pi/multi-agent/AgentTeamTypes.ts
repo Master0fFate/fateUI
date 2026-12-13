@@ -105,13 +105,14 @@ export interface AgentTeamCoordinatorHost {
   createChildOrchestrationTools?(owner: { rootSessionId: string; teamId: string; ownerNodeId: string; cwd: string }, modelRuntime: ModelRuntime, resolveCaller: () => AgentSession | null): ToolDefinition[];
   createChildWatchTool?(owner: { rootSessionId: string; teamId: string; ownerNodeId: string; cwd: string }, resolveCaller: () => AgentSession | null, canUse: () => boolean): ToolDefinition | undefined;
   invalidateChildMonitorTarget?(owner: MonitorWatchOwner): void;
+  hasActiveChildWatch?(nodeId: string): boolean;
   hasActiveChildWorkflow?(owner: { rootSessionId: string; teamId: string; ownerNodeId: string }): boolean;
   cancelChildWorkflows?(owner: { rootSessionId: string; teamId: string; ownerNodeId: string }): Promise<void>;
   /** Checked at actual SDK child turn/provider admission, including already queued work. */
   assertExecutionAdmission?: (rootSessionId: string) => void;
   resolveRoot(sessionId: string): { projectPath: string; session: AgentSession; permissionLevel: PermissionLevel; agentStrategy?: 'auto' | 'off' | 'read-only' } | null;
   getDisabledModels?: (sessionId?: string) => readonly string[];
-  /** Live global policy. Omission is intentionally fail-safe worktree/soft for standalone callers. */
+  /** Shared checkout with a single writer unless the live global policy requests isolation. */
   getAgentWorkspacePolicy?: () => AgentWorkspacePolicy;
   /**
    * Routes child-generated messages through the root session's lifecycle gate.

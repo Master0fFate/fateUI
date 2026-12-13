@@ -80,7 +80,7 @@ function sameConnector(left: Connector, right: Connector): boolean {
 export class DesktopMonitorWatches {
   private readonly watches = new Map<string, Watch>();
   private readonly history: { workspaceRoot: string; sessionId: string; status: MonitorWatchStatus; owner?: MonitorWatchOwner }[] = [];
-  private readonly starting = new Set<WatchScope & { controller: AbortController }>();
+  private readonly starting = new Set<WatchScope & { controller: AbortController; owner?: MonitorWatchOwner }>();
   private readonly consumed = new Set<string>();
   private readonly working = new Set<Watch>();
   private readonly answering = new Set<string>();
@@ -122,6 +122,11 @@ export class DesktopMonitorWatches {
       || [...this.starting].some((scope) => scope.workspaceRoot === workspaceRoot && !scope.controller.signal.aborted);
   }
 
+  hasActiveChild(nodeId: string): boolean {
+    return [...this.watches.values(), ...this.working].some(entry => entry.owner?.nodeId === nodeId)
+      || [...this.starting].some(entry => entry.owner?.nodeId === nodeId && !entry.controller.signal.aborted);
+  }
+
   async start(input: unknown, scopeIsCurrent?: () => boolean): Promise<void> {
     const request = monitorWatchRequestSchema.parse(input);
     await this.register({ workspaceRoot: request.workspaceRoot, sessionId: request.sessionId }, request.wake, 'monitor', () => request, scopeIsCurrent);
@@ -152,7 +157,7 @@ export class DesktopMonitorWatches {
     if (!target) throw new Error('Open the original trusted saved chat before starting a watch.');
     if (wake && !target.report) throw new Error('The original chat is unavailable for Monitor updates.');
     if (wake && origin === 'monitor' && !target.answer) throw new Error('A configured chat model is required for an automatic Monitor reply.');
-    const admission = { ...scope, controller: new AbortController() };
+    const admission = { ...scope, controller: new AbortController(), ...(owner ? { owner } : {}) };
     const signal = callerSignal ? AbortSignal.any([callerSignal, admission.controller.signal]) : admission.controller.signal;
     const assertCurrent = () => {
       if (signal.aborted || this.disposed || !this.deps.isLocal() || scopeIsCurrent?.() === false) {

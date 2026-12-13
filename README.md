@@ -41,7 +41,7 @@ An agent should not turn your workspace into a black box. Fate UI brings the con
 
 ### Delegate with clear ownership
 
-Run individual agents or dependency-based workflows through one execution engine. Choose each agent’s model, reasoning effort, tools, and skills. Use shared checkouts or isolated Git worktrees, with explicit review before integration.
+Run individual agents or dependency-based workflows through one execution engine. Choose each agent’s model, reasoning effort, tools, and skills. Agents share the current checkout by default. Choose isolated Git worktrees for parallel edits. The parent reviews and integrates isolated changes. [Finished agents and their clean checkouts retire automatically](docs/agent-orchestration.md#automatic-cleanup) after handoff.
 
 [Agent orchestration →](docs/agent-orchestration.md)
 

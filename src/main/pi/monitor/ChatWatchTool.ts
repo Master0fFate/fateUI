@@ -27,7 +27,7 @@ export type ChatWatchStarter = ((
   signal: AbortSignal,
   autonomous?: boolean,
   owner?: MonitorWatchOwner,
-) => Promise<MonitorWatchStatus>) & { autonomousEnabled?: () => boolean };
+) => Promise<MonitorWatchStatus>) & { autonomousEnabled?: () => boolean; hasActiveChild?: (nodeId: string) => boolean };
 
 export function createChatWatchTool(start: (sessionId: string, input: ChatWatchInput, signal?: AbortSignal) => Promise<MonitorWatchStatus>, child = false): ToolDefinition {
   return defineTool({

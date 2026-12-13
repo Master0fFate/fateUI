@@ -427,9 +427,9 @@ describe('SettingsDialog feedback', () => {
     expect(screen.getByText('Preferred: isolated worktree')).toBeVisible();
     expect(screen.getByRole('checkbox', { name: 'Strict workspace mode' })).toHaveAccessibleDescription(/agent can choose the other mode/u);
     await user.click(screen.getByText('How it works'));
-    expect(screen.getByText(/Applies after saving to all newly created agents/u)).toBeVisible();
+    expect(screen.getByText(/Applies to new agents/u)).toBeVisible();
     expect(screen.getByText(/Strict mode also applies to resumed work/u)).toBeVisible();
-    expect(screen.getByText(/No project restart is needed/u)).toBeVisible();
+    expect(screen.getByText(/merged worktrees close automatically/u)).toBeVisible();
     expect(useRuntimeStore.getState().runtime.agentTeams ?? []).toHaveLength(0);
   });
 
@@ -450,9 +450,9 @@ describe('SettingsDialog feedback', () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ agentWorkspace: { preferredMode: 'shared', strict: true } })));
     expect(controlTeam).not.toHaveBeenCalled();
     await user.click(screen.getByText('How it works'));
-    expect(screen.getByText(/Applies after saving to all newly created agents/u)).toBeVisible();
+    expect(screen.getByText(/Applies to new agents/u)).toBeVisible();
     expect(screen.getByText(/Strict mode also applies to resumed work/u)).toBeVisible();
-    expect(screen.getByText(/No project restart is needed/u)).toBeVisible();
+    expect(screen.getByText(/merged worktrees close automatically/u)).toBeVisible();
   });
 
   it('loads saved strict policy and can relax enforcement independently of the preferred mode', async () => {

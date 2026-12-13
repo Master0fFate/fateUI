@@ -214,7 +214,7 @@ export class AgentWorkflowCoordinator {
           ? 'Your workflow runs use your direct child authority and checkout. Notifications return to you, never to the root session; finalize does not inspect siblings or the root.'
           : 'agent_workflow defaults an omitted graph-level notifyParent to immediate in Hyp3rc0d3 mode; explicit never and next-turn are preserved.',
         'Budget thresholds are advisory telemetry. Native workflow tasks never replay after interruption; review retained child sessions and start a reviewed new graph. Legacy graphs require explicit resume.',
-        'After delegation, call finalize immediately before your final report. Collect and synthesize all required results, wait for ready, and recheck after further work. Use bounded wait_agent with stateOnly:true, not tight status polling; yield progress only for a blocked writer. Delayed notifications warrant user updates only for material changes.',
+        'After delegation, call finalize immediately before your final report. Integrate reviewed edits from isolated children. Collect and synthesize results, wait for ready, and recheck after further work. Use standby_agent to retain context after your answer. Use bounded wait_agent with stateOnly:true, not tight status polling; yield progress only for a blocked writer. Delayed notifications warrant user updates only for material changes.',
       ],
       parameters: workflowParameters,
       executionMode: 'sequential',
@@ -256,15 +256,18 @@ export class AgentWorkflowCoordinator {
           const schedulerActive = this.workflows.hasActive(root, matchOwner);
           const attention = teams.some((team) => team.needsAttention) || workflows.some((workflow) => workflow.status === 'paused' || workflow.nodes.some((node) => node.status === 'interrupted' || (node.status === 'pending' && workflow.status !== 'running')));
           const active = schedulerActive || teams.some((team) => team.active.length > 0) || workflows.some((workflow) => workflow.status === 'running' || workflow.nodes.some((node) => node.status === 'running' || node.status === 'pending'));
-          const status = attention ? 'needs_attention' : teams.some((team) => team.blockedByCaller.length > 0) ? 'yield' : active ? 'wait' : 'ready';
-          const instructions = status === 'needs_attention'
+          const worktrees = active ? [] : await this.teams.pendingIntegrations(root, owner?.ownerNodeId);
+          const status = attention || worktrees.length ? 'needs_attention' : teams.some((team) => team.blockedByCaller.length > 0) ? 'yield' : active ? 'wait' : 'ready';
+          const instructions = worktrees.length
+            ? 'Use agent_workspace review on each pending worktree. Checkpoint only intended edits after inspection, review again and integrate using the exact reviewed heads into your checkout. Recheck finalize. If blocked by conflicts, unknown changes or permissions, preserve the work and report what remains. Never force cleanup.'
+            : status === 'needs_attention'
             ? 'Review unresolved work. For interrupted agents, explicitly use followup_task or close_agent/release_agent after review (release permanently deletes their history); for paused workflows, explicitly resume or cancel as appropriate. Do not replay automatically.'
             : status === 'yield'
               ? 'Yield a brief progress-only turn, not a final report, to release the shared writer lease; continue on automatic join.'
               : status === 'wait'
                 ? 'Use bounded wait_agent with stateOnly:true on relevant direct children by teamId; do not tight-loop status. Wait for scheduler and notification delivery to settle.'
                 : 'Collect and synthesize required task and workflow results, including full ranges where needed. Recheck finalize immediately before reporting if further work was spawned.';
-          const snapshot = { ready: status === 'ready', status, instructions, schedulerActive, teams, workflows };
+          const snapshot = { ready: status === 'ready', status, instructions, schedulerActive, teams, workflows, ...(worktrees.length ? { worktrees } : {}) };
           return { content: [{ type: 'text' as const, text: JSON.stringify(snapshot) }], details: { kind: 'fate-subagent-workflow' as const, version: 1 as const, workflowIds: workflows.map((workflow) => workflow.workflowId), runIds: workflows.flatMap((workflow) => workflow.nodes.flatMap((node) => node.runId ? [node.runId] : [])) } };
         }
         if (!input.workflowId) throw new Error(`${input.action} requires workflowId.`);

@@ -18,7 +18,9 @@ const boundedText = z.string().max(AGENT_TEAM_MAX_MESSAGE_BYTES);
 const permission = z.enum(['read-only', 'edit', 'full-access']);
 const thinking = z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 export const agentWorkspaceModeSchema = z.enum(['shared', 'worktree']);
-export const defaultAgentWorkspacePolicy = { preferredMode: 'worktree', strict: false } as const;
+// Sharing uses the existing per-checkout writer queue. A swarm of readers
+// must not materialize a full copy of every tracked file for every child.
+export const defaultAgentWorkspacePolicy = { preferredMode: 'shared', strict: false } as const;
 /** Global user preference for future Agent Team executable admissions. */
 export const agentWorkspacePolicySchema = z.object({
   preferredMode: agentWorkspaceModeSchema.default(defaultAgentWorkspacePolicy.preferredMode),

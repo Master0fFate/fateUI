@@ -36,6 +36,15 @@ export interface CreatedWorkspace {
   commonDirectory: string;
 }
 
+export interface OwnedWorkspace extends CreatedWorkspace {
+  owner: string;
+  parentPath: string;
+  generatedBranch: boolean;
+  integratedHead?: string;
+}
+
+export type WorkspaceDisposition = 'clean' | 'pending' | 'dirty' | 'protected';
+
 function isMissing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
 }
@@ -61,6 +70,22 @@ export class AgentWorkspaceGitService {
 
   private managedRootFor(parentRoot: string): string {
     return this.managedRoot ?? path.join(parentRoot, MANAGED_DIRECTORY, 'worktrees');
+  }
+
+  /** Skip even opening a saved chat when there are no managed checkouts. */
+  async hasManagedWorktrees(parentRoot: string): Promise<boolean> {
+    const root = this.managedRootFor(parentRoot);
+    try {
+      if ((await fs.lstat(root)).isSymbolicLink() || (!this.managedRoot && path.normalize(await fs.realpath(root)) !== path.resolve(root))) return false;
+      const entries = await fs.opendir(root);
+      for await (const entry of entries) {
+        if (entry.isDirectory() && /^agent-[a-f0-9]{24}-/u.test(entry.name)) return true;
+      }
+      return false;
+    } catch (error) {
+      if (isMissing(error)) return false;
+      throw error;
+    }
   }
 
   private async withConfig<T>(root: string, work: (config: string[]) => Promise<T>): Promise<T> {
@@ -132,7 +157,7 @@ export class AgentWorkspaceGitService {
       await this.assertNoOperation(root, config);
       const [head, status, branch] = await Promise.all([
         this.run(root, ['rev-parse', '--verify', 'HEAD'], config).then((value) => value.trim()),
-        this.run(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none'], config),
+        this.run(root, ['status', '--porcelain=v1', '-z', '--untracked-files=normal', '--ignore-submodules=none'], config),
         this.run(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'], config).then((value) => value.trim()).catch((error: unknown) => {
           if ((error as { code?: unknown }).code === 1) return '';
           throw error;
@@ -149,7 +174,8 @@ export class AgentWorkspaceGitService {
     if (rootStat.isSymbolicLink() || workspaceStat.isSymbolicLink() || !workspaceStat.isDirectory()) throw new Error('Linked agent workspace directories are not supported.');
     const managed = path.normalize(await fs.realpath(managedRoot));
     const canonical = path.normalize(await fs.realpath(workspace));
-    if (canonical !== path.resolve(workspace) || path.dirname(canonical) !== managed) throw new Error('Workspace is not inside Fate UI managed storage.');
+    if ((!this.managedRoot && managed !== path.resolve(managedRoot)) || canonical !== path.resolve(workspace) || path.dirname(canonical) !== managed) throw new Error('Workspace is not inside Fate UI managed storage.');
+    if (!(await fs.lstat(path.join(canonical, '.git'))).isFile()) throw new Error('Workspace Git metadata must be a regular file.');
     await validateSelectedRoot(canonical);
     return canonical;
   }
@@ -165,7 +191,7 @@ export class AgentWorkspaceGitService {
     if (!registered || !branch || registered.branch !== branch) throw new Error('Workspace registration or branch no longer matches its retained identity.');
     const actualBranch = (await this.run(source, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim();
     if (actualBranch !== branch || !baseCommit || !HASH.test(baseCommit)) throw new Error('Workspace branch or base identity is invalid.');
-    await this.run(source, ['merge-base', '--is-ancestor', baseCommit, 'HEAD']).catch(() => { throw new Error('Workspace history no longer contains its original base commit.'); });
+    await this.run(source, ['--no-replace-objects', 'merge-base', '--is-ancestor', baseCommit, 'HEAD']).catch(() => { throw new Error('Workspace history no longer contains its original base commit.'); });
     return source;
   }
 
@@ -184,10 +210,16 @@ export class AgentWorkspaceGitService {
       if (!HASH.test(baseCommit)) throw new Error('Workspace base ref does not resolve to a commit.');
       await this.run(parentRoot, ['check-ref-format', '--branch', branch], config);
       const managedRoot = this.managedRootFor(parentRoot);
+      if (!this.managedRoot) {
+        const container = path.dirname(managedRoot);
+        await fs.mkdir(container, { recursive: true, mode: 0o700 });
+        if (path.normalize(await fs.realpath(container)) !== container) throw new Error('Linked managed workspace storage is not supported.');
+      }
       if (!this.managedRoot) await excludeManagedDirectory(parentRoot);
       await fs.mkdir(managedRoot, { recursive: true, mode: 0o700 });
       if ((await fs.lstat(managedRoot)).isSymbolicLink()) throw new Error('Linked managed workspace storage is not supported.');
       const managed = path.normalize(await fs.realpath(managedRoot));
+      if (!this.managedRoot && managed !== path.resolve(managedRoot)) throw new Error('Linked managed workspace storage is not supported.');
       const destination = path.normalize(await fs.mkdtemp(path.join(managed, owner ? ownerPrefix(owner) : 'agent-')));
       let branchCreated = false;
       let checkoutCreated = false;
@@ -319,7 +351,7 @@ export class AgentWorkspaceGitService {
         }
         await assertCurrent();
         binding?.beforeMutation();
-        await this.run(target, ['merge', '--ff-only', '--no-verify', '--no-gpg-sign', expectedSourceHead], config);
+        await this.run(target, ['merge', '--ff-only', '--no-overwrite-ignore', '--no-verify', '--no-gpg-sign', expectedSourceHead], config);
       } else if (strategy === 'cherry-pick') {
         if (!commits?.length || commits.length > 128 || commits.some((hash) => !HASH.test(hash)) || new Set(commits).size !== commits.length) throw new Error('Cherry-pick requires unique selected full commit hashes.');
         await assertCurrent();
@@ -355,6 +387,84 @@ export class AgentWorkspaceGitService {
     else await deleteRef();
   }
 
+  private async contains(parent: string, head: string): Promise<boolean> {
+    try {
+      await this.run(parent, ['--no-replace-objects', 'merge-base', '--is-ancestor', head, 'HEAD']);
+      return true;
+    } catch (error) {
+      if (Number((error as NodeJS.ErrnoException).code) === 1) return false;
+      throw error;
+    }
+  }
+
+  /** Cherry-picking creates different commit IDs. Check for any source-only
+   * patch against the actual integration tip, and require that tip to still
+   * be on the parent. Never delete the source ref on patch equivalence. */
+  private async patchesLanded(workspace: OwnedWorkspace, head: string): Promise<boolean> {
+    const { parentPath, integratedHead, baseCommit } = workspace;
+    if (!integratedHead || !HASH.test(integratedHead) || !await this.contains(parentPath, integratedHead)) return false;
+    const outstanding = await this.run(parentPath, ['--no-replace-objects', 'rev-list', '--right-only', '--cherry-pick', '--max-count=1',
+      `${integratedHead}...${head}`, '--not', baseCommit, '--']);
+    return !outstanding.trim();
+  }
+
+  /** A clean porcelain status alone misses ignored files and hidden index changes. */
+  private async protectedFiles(source: string, config: readonly string[]): Promise<boolean> {
+    const ignored = await this.run(source, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '--no-empty-directory', '-z'], config);
+    if (ignored) return true;
+    const index = await this.run(source, ['ls-files', '--cached', '-v', '-z'], config);
+    // Lowercase marks assume-unchanged. S marks skip-worktree. Both may hide local edits.
+    return /(?:^|\0)(?!H )[^\0]/u.test(index);
+  }
+
+  /** For the owning agent's finalization check. Never mutates the checkout. */
+  async disposition(workspace: OwnedWorkspace): Promise<WorkspaceDisposition> {
+    const { path: source, parentPath, branch, baseCommit, commonDirectory, owner } = workspace;
+    await this.validate(source, parentPath, branch, baseCommit, commonDirectory, owner);
+    const current = await this.status(source);
+    if (current.branch !== branch) return 'protected';
+    if (current.dirty) return 'dirty';
+    if (current.head !== baseCommit && !await this.contains(parentPath, current.head) && !await this.patchesLanded(workspace, current.head)) return 'pending';
+    return 'clean';
+  }
+
+  /** Retire an owned checkout only. Explicit deletion may detach clean,
+   * unpublished commits from disk, but must keep the branch pointing to them.
+   * No branch switch, stage, reset, forced removal or repository-wide prune. */
+  async reclaim(workspace: OwnedWorkspace, reason: 'finished' | 'delete', beforeMutation: () => void): Promise<'removed' | Exclude<WorkspaceDisposition, 'clean'>> {
+    const { path: source, parentPath, branch, baseCommit, commonDirectory, owner } = workspace;
+    const work = async () => {
+      beforeMutation();
+      await this.validate(source, parentPath, branch, baseCommit, commonDirectory, owner);
+      const current = await this.status(source);
+      if (current.branch !== branch) return 'protected' as const;
+      if (current.dirty) return 'dirty' as const;
+      const merged = await this.contains(parentPath, current.head);
+      if (reason === 'finished' && current.head !== baseCommit && !merged && !await this.patchesLanded(workspace, current.head)) return 'pending' as const;
+      return this.withConfig(parentPath, async (config) => {
+        if (await this.protectedFiles(source, config)) return 'protected' as const;
+        const refs = parseGitWorktrees(await this.run(parentPath, ['worktree', 'list', '--porcelain', '-z'], config), parentPath);
+        const entry = refs.find((item) => path.normalize(item.path) === source);
+        if (!entry || entry.bare || entry.branch !== branch || entry.head !== current.head) return 'protected' as const;
+        beforeMutation();
+        await this.run(parentPath, ['worktree', 'remove', '--', source], config);
+        // Only drop an ephemeral, already integrated ref. Compare and delete
+        // the exact tip. A concurrent ref change always wins.
+        if (merged && workspace.generatedBranch && branch.startsWith('fate/agent/')) {
+          try {
+            const checkouts = parseGitWorktrees(await this.run(parentPath, ['worktree', 'list', '--porcelain', '-z'], config), parentPath);
+            if (!checkouts.some((item) => item.branch === branch) && await this.contains(parentPath, current.head)) {
+              beforeMutation();
+              await this.run(parentPath, ['update-ref', '-d', `refs/heads/${branch}`, current.head], config);
+            }
+          } catch { /* The checkout is gone. Keeping the ref is safe. */ }
+        }
+        return 'removed' as const;
+      });
+    };
+    return this.ownership ? this.ownership.mutation(parentPath, work) : work();
+  }
+
   async cleanup(parentRoot: string, workspace: string, beforeMutation?: () => void): Promise<void> {
     const run = () => this.cleanupUnlocked(parentRoot, workspace, beforeMutation);
     return this.ownership ? this.ownership.mutation(parentRoot, run) : run();
@@ -369,8 +479,7 @@ export class AgentWorkspaceGitService {
     const current = await this.status(canonical);
     if (current.dirty) throw new Error('Workspace cleanup requires a clean worktree.');
     await this.withConfig(canonical, async (config) => {
-      const ignored = await this.run(canonical, ['ls-files', '--others', '--ignored', '--exclude-standard', '-z'], config);
-      if (ignored) throw new Error('Workspace contains ignored files. Remove or preserve them explicitly before cleanup.');
+      if (await this.protectedFiles(canonical, config)) throw new Error('Workspace contains ignored files or hidden index entries. Preserve them explicitly before cleanup.');
       beforeMutation?.();
       await this.run(parentRoot, ['worktree', 'remove', '--', canonical], config);
     });

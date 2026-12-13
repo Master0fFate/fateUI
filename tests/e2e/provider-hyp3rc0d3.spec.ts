@@ -626,6 +626,10 @@ test('production workflow descendants join for synthesis and omitted node permis
     }
     await releaseStreams(application, ['leaf', 'reader']);
     await completedWorkflow(page, workflow.id);
+    // The parent has received and synthesized the reports. The workflow
+    // results below must remain available without a live agent roster.
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState())
+      .agentTeams?.flatMap(team => team.nodes).filter(node => node.depth > 0).length ?? 0), READY).toBe(0);
     const response = await retrieveResults(page, recordsPath, 'nested-full', { action: 'results', workflowId: workflow.id });
     expect(response.error).toBe(false);
     expect((JSON.parse(response.text) as RetainedResults).nodes.find((node) => node.id === 'parent')).toMatchObject({ status: 'completed', result: 'parent-synthesis:held-complete:leaf' });
@@ -750,6 +754,8 @@ test('production Hyp3rc0d3 sends through the SDK, preserves effort and receives 
     }), READY).toEqual([{ status: 'completed', notification: 'immediate', nodes: [{ status: 'completed' }] }]);
     await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.messages.some((message) => message.role === 'assistant' && message.text === 'workflow-notification-received-sentinel'))), READY).toBe(true);
     await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.activeSessionRunning ?? state.streaming)), READY).toBe(false);
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState())
+      .agentTeams?.flatMap(team => team.nodes).filter(node => node.depth > 0).length ?? 0), READY).toBe(0);
     await toggleHyp3rc0d3(page, false);
     await sendMessage(page, 'hello after graph mode', 'reply:hello after graph mode');
     const records: RequestRecord[] = (await readFile(recordsPath, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));

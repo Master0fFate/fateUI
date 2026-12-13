@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { AgentWorkspaceGitService } from '../../git/AgentWorkspaceGitService';
+import { AgentWorkspaceGitService, type OwnedWorkspace, type WorkspaceDisposition } from '../../git/AgentWorkspaceGitService';
+import type { ColdTeamRead } from '../PiSessionRepository';
 import { CheckoutOwnership } from '../../../core/ownership/CheckoutOwnership';
 import { OwnerLock } from '../../../core/ownership/OwnerLock';
 import { promises as fs } from 'node:fs';
@@ -25,6 +26,8 @@ import { disabledModelMessage, isModelDisabled, visibleModels } from '../../../s
 import { createAgentCollaborationTools } from './AgentCollaborationTools';
 import { sanitizedRecentTurns } from './AgentContextForker';
 import { reserveAgentPath } from './AgentPath';
+import { finishedAgents, generatedAgentBranch, ownedWorkspace, savedWorkspaces } from './AgentRetirement';
+import { packedTeamBytes, unpackTeam } from './TeamCheckpointCodec';
 import { agentTeamStorageRoots, hideLegacyReleasedAgents, omitAgentSubtrees, prepareAgentNodeSessionDeletion, reconcileAgentTeamHistory, safeDirectoryKey } from './AgentTeamHistory';
 import { AgentTeamScheduler, type TurnLease } from './AgentTeamScheduler';
 import { anthropicUsesSubscription, resolveClaudeReference, routeClaudeReference, routeClaudeSelection } from '../ClaudeSubscriptionRoute';
@@ -171,6 +174,10 @@ export class AgentTeamCoordinator {
 
   hasActiveWork(rootSessionId: string): boolean {
     return this.runtimesForRoot(rootSessionId).some((runtime) => [...runtime.nodes.values()].some((node) => node.depth > 0 && this.isNodeBusy(runtime, node)));
+  }
+
+  hasChildren(rootSessionId: string): boolean {
+    return this.runtimesForRoot(rootSessionId).some(runtime => runtime.nodes.size > 1);
   }
 
   finalizationSnapshot(rootSessionId: string, callerNodeId?: string) {
@@ -538,7 +545,7 @@ export class AgentTeamCoordinator {
   }
 
   private armIdleRelease(runtime: AgentTeamRuntime, node: AgentTeamNode, resetDeadline: boolean): void {
-    if (!node.idleReleaseMs || node.status === 'closed' || node.status === 'released' || node.status === 'failed') return;
+    if (!node.idleReleaseMs || runtime.state.status === 'paused' || node.status !== 'ready') return;
     this.cancelIdleRelease(runtime, node, false);
     const deadline = resetDeadline || !node.idleReleaseAt ? Date.now() + node.idleReleaseMs : node.idleReleaseAt;
     node.idleReleaseAt = deadline;
@@ -560,19 +567,21 @@ export class AgentTeamCoordinator {
         };
         void this.serializeMutation(runtime, async () => {
           const current = runtime.nodes.get(node.id);
-          if (current !== node || node.idleReleaseAt !== deadline || node.status === 'released') return;
+          if (current !== node || node.idleReleaseAt !== deadline || runtime.state.status === 'paused' || node.status === 'standby' || node.status === 'released') return;
           if (Date.now() < deadline) {
             armAt(deadline);
             return;
           }
           const queuedWork = [...runtime.tasks.values()].some((task) => task.assigneeNodeId === node.id && task.status === 'queued');
-          if (node.status !== 'closed' && ((node.status !== 'ready' && node.status !== 'standby') || this.hasOutstandingTurn(runtime, node) || this.hasLiveCurrentTask(runtime, node) || queuedWork || this.hasRetainedDescendants(runtime, node))) {
+          if (node.status !== 'closed' && (node.status !== 'ready' || this.hasOutstandingTurn(runtime, node) || this.hasLiveCurrentTask(runtime, node) || queuedWork || this.hasRetainedDescendants(runtime, node) || this.host.hasActiveChildWatch?.(node.id))) {
             armAt(Date.now() + retryDelay);
             return;
           }
           try {
             await this.closeNode(runtime, node, 'Workflow mailbox retention expired.');
             this.cancelIdleRelease(runtime, node);
+            await this.reclaimClosed(runtime, this.requireNode(runtime, runtime.state.rootNodeId), [node], 'finished');
+            this.host.settled?.(runtime.state.rootSessionId);
           } catch (error) {
             retryRelease(error);
           }
@@ -1005,6 +1014,7 @@ export class AgentTeamCoordinator {
       const node = this.resolveTarget(runtime, target);
       if (node.id === caller.id || node.depth === 0 || !node.path.startsWith(`${caller.path}/`)) throw new Error('Agents may close only owned descendants.');
       await this.closeNode(runtime, node, 'Closed by the owning agent.', force);
+      if (!force) await this.reclaimClosed(runtime, caller, [...runtime.nodes.values()].filter(child => child === node || child.path.startsWith(`${node.path}/`)), 'finished');
       return { nodeId: node.id, path: node.path, status: node.status };
     });
   }
@@ -1021,6 +1031,8 @@ export class AgentTeamCoordinator {
         this.invalidateChildMonitorTarget(runtime, node);
         if (resources) this.unloadNodeSession(resources);
         node.status = 'standby';
+        this.cancelIdleRelease(runtime, node);
+        delete node.idleReleaseMs;
         node.updatedAt = Date.now();
         appendTimeline(runtime, 'node.standby', `${node.path} on standby; context retained.`, { nodeId: node.id });
       }
@@ -1030,7 +1042,7 @@ export class AgentTeamCoordinator {
     });
   }
 
-  async release(callerNodeId: string, target: string, force = false) {
+  async release(callerNodeId: string, target: string, force = false, human = false) {
     const runtime = this.runtimeForCaller(callerNodeId);
     const attempt = (identity: string, interrupt: boolean) => this.serializeMutation(runtime, async () => {
       const caller = this.requireNode(runtime, callerNodeId);
@@ -1046,7 +1058,15 @@ export class AgentTeamCoordinator {
         for (const child of outstanding) await this.interrupt(callerNodeId, child.id, 'Interrupted for requested agent deletion.');
         return { result: null, turns, nodeId: node.id };
       }
-      await this.deleteNodes(runtime, subtree, force);
+      if (!human) {
+        for (const child of subtree) {
+          if (child.workspace?.mode !== 'worktree' || child.workspace.state !== 'ready') continue;
+          if (await this.workspaceDisposition(runtime, child) !== 'clean') {
+            throw new Error(`Review and integrate ${child.path} with agent_workspace before releasing it. Keep blocked work on standby.`);
+          }
+        }
+      }
+      await this.deleteNodes(runtime, subtree, force, false, caller);
       return { result: { nodeId: node.id, path: node.path, status: 'deleted' as const } };
     });
     const first = await attempt(target, true);
@@ -1201,6 +1221,7 @@ export class AgentTeamCoordinator {
     if (runtime.state.status === 'paused') return projectTeam(runtime);
     if (runtime.state.status !== 'active' && runtime.state.status !== 'restored-interrupted') throw new Error(`Agent team ${runtime.state.name} (${teamId}) cannot be paused from ${runtime.state.status}.`);
     runtime.state.status = 'paused';
+    for (const node of runtime.nodes.values()) if (node.idleReleaseMs) this.cancelIdleRelease(runtime, node);
     appendTimeline(runtime, 'team.paused', `Agent team ${runtime.state.name} paused.`);
     this.changed(runtime, `Agent team ${runtime.state.name} paused.`, 'team.paused');
     const checkouts = new Set([...runtime.nodes.values()].filter((node) => node.depth > 0)
@@ -1213,7 +1234,9 @@ export class AgentTeamCoordinator {
     const runtime = this.requireTeam(rootSessionId, teamId);
     if (runtime.state.status === 'active') return projectTeam(runtime);
     if (runtime.state.status !== 'paused' && runtime.state.status !== 'restored-interrupted') throw new Error(`Agent team ${runtime.state.name} (${teamId}) cannot resume from ${runtime.state.status}.`);
+    const paused = runtime.state.status === 'paused';
     runtime.state.status = 'active';
+    if (paused) for (const node of runtime.nodes.values()) this.armIdleRelease(runtime, node, true);
     appendTimeline(runtime, 'team.resumed', `Agent team ${runtime.state.name} resumed.`);
     this.changed(runtime, `Agent team ${runtime.state.name} resumed.`, 'team.resumed');
     void this.serializeMutation(runtime, () => this.drainAcceptedWork(runtime)).catch(() => undefined);
@@ -1234,7 +1257,11 @@ export class AgentTeamCoordinator {
 
   async closeTeam(rootSessionId: string, teamId: string, force = false): Promise<AgentTeam> {
     const runtime = this.requireTeam(rootSessionId, teamId);
-    return this.serializeMutation(runtime, () => this.closeTeamRuntime(runtime, force));
+    return this.serializeMutation(runtime, async () => {
+      await this.closeTeamRuntime(runtime, force);
+      if (!force) await this.reclaimClosed(runtime, this.requireNode(runtime, runtime.state.rootNodeId), [...runtime.nodes.values()].filter(node => node.depth > 0), 'finished');
+      return projectTeam(runtime);
+    });
   }
 
   private async closeTeamRuntime(runtime: AgentTeamRuntime, force: boolean): Promise<AgentTeam> {
@@ -1247,7 +1274,7 @@ export class AgentTeamCoordinator {
     const failures: unknown[] = [];
     for (const node of [...runtime.nodes.values()].filter((item) => item.depth > 0).sort((left, right) => right.depth - left.depth)) {
       try {
-        await this.closeNode(runtime, node, 'Closed with the Agent Team.', force);
+        await this.closeNode(runtime, node, 'Closed with the Agent Team.', force, true);
       } catch (error) {
         failures.push(error);
       }
@@ -1292,7 +1319,6 @@ export class AgentTeamCoordinator {
 
   private async resetTeamRuntime(runtime: AgentTeamRuntime, force: boolean): Promise<AgentTeam> {
     const teamId = runtime.state.id;
-    if ([...runtime.nodes.values()].some((node) => node.workspace?.mode === 'worktree' && node.workspace.state === 'ready')) throw new Error('Clean up retained Agent Team worktrees before resetting team history.');
     const active = [...runtime.nodes.values()].filter((node) => node.depth > 0 && this.isNodeBusy(runtime, node));
     if (active.length && !force) throw new Error(`Cannot reset team ${runtime.state.name} (${teamId}); ${active.length} node turn(s) are active. Use force to clean them up.`);
     await this.deleteNodes(runtime, [...runtime.nodes.values()].filter((node) => node.depth > 0), force, true);
@@ -1313,8 +1339,7 @@ export class AgentTeamCoordinator {
   async deleteTeam(rootSessionId: string, teamId: string): Promise<void> {
     const runtime = this.requireTeam(rootSessionId, teamId);
     return this.serializeMutation(runtime, async () => {
-      // The root session may be streaming. Only descendant work blocks deletion;
-      // never force-abort a turn or clean a Git worktree on a history-only action.
+      // The root may be streaming. Never interrupt a descendant for deletion.
       if (this.teamHasActiveWork(runtime)) throw new Error(`Cannot delete team ${runtime.state.name} (${teamId}) while descendant work is active or creating.`);
       await this.closeTeamRuntime(runtime, false);
       await this.deleteNodes(runtime, [...runtime.nodes.values()].filter((node) => node.depth > 0), false, true);
@@ -1394,6 +1419,7 @@ export class AgentTeamCoordinator {
       if (operation !== 'review') assertWriteAuthority();
       if (!node.workspace || node.workspace.mode !== 'worktree') throw new Error(`${node.path} does not own an isolated worktree.`);
       const workspace = node.workspace;
+      if (operation === 'cleanup' && workspace.state === 'removed') return { state: 'removed' as const };
       const checkouts = [workspace.path, ...ancestors.slice(0, callerIndex + 1).map((ancestor) => this.checkoutForNode(runtime, ancestor))];
       return this.withWorkspaceLocks(caller, checkouts, operation, async () => {
         await this.validateNodeWorkspace(runtime, node);
@@ -1448,13 +1474,7 @@ export class AgentTeamCoordinator {
         if (node.status !== 'closed' && node.status !== 'released') throw new Error('Close the child before explicitly cleaning up its worktree.');
         await this.workspaceGit.cleanup(workspace.parentPath, workspace.path, assertWriteAuthority);
         await this.releaseWorktreeOwnership(workspace.path);
-        for (const candidate of runtime.nodes.values()) {
-          if (candidate.workspace?.path === workspace.path) {
-            candidate.workspace.state = 'removed';
-            candidate.updatedAt = Date.now();
-          }
-        }
-        node.updatedAt = Date.now();
+        this.markReclaimed(runtime, workspace.path);
         this.changed(runtime, `${caller.path} cleaned up ${node.path} workspace; branch retained.`);
         return { state: 'removed' as const };
       });
@@ -1490,7 +1510,7 @@ export class AgentTeamCoordinator {
       else if (input.action === 'interrupt') await this.interrupt(root, input.target, input.reason);
       else {
         if (input.action === 'standby') await this.standby(root, input.target);
-        else if (input.action === 'release') await this.release(root, input.target, input.force);
+        else if (input.action === 'release') await this.release(root, input.target, input.force, true);
         else await this.close(root, input.target, input.force);
       }
     }
@@ -1533,12 +1553,15 @@ export class AgentTeamCoordinator {
       const previous = latest.get(event.teamId);
       if (!previous || event.sequence >= previous.sequence) latest.set(event.teamId, event);
     }
+    let remainingBytes = 16 * 1024 * 1024;
     for (const event of latest.values()) {
       // Root session branches are append-only. The last event for a deleted team
       // must win over earlier snapshots, or reopening the root resurrects history.
       if (event.type === 'team.deleted') continue;
-      const runtime = hydrateTeamRuntime(event.payload?.team, projectPath);
-      if (!runtime || runtime.state.rootSessionId !== session.sessionId) continue;
+      const packed = event.payload?.team;
+      const runtime = hydrateTeamRuntime(unpackTeam(packed, remainingBytes), projectPath);
+      if (!runtime || runtime.state.rootSessionId !== session.sessionId || runtime.state.id !== event.teamId) continue;
+      remainingBytes -= packedTeamBytes(packed);
       runtime.sequence = Math.max(runtime.sequence, event.sequence);
       const snapshot = projectTeam(runtime);
       const history = await reconcileAgentTeamHistory(hideLegacyReleasedAgents(snapshot), this.storageRoots);
@@ -1569,7 +1592,10 @@ export class AgentTeamCoordinator {
       this.reconcileRootPermission(runtime, permission ?? (authority?.session === session ? authority.permissionLevel : 'read-only'));
       this.installRuntime(runtime);
       for (const node of runtime.nodes.values()) {
-        if ((node.status === 'ready' || node.status === 'standby') && node.idleReleaseMs) this.armIdleRelease(runtime, node, !node.idleReleaseAt);
+        if (node.status === 'standby') {
+          delete node.idleReleaseMs;
+          delete node.idleReleaseAt;
+        } else if (node.status === 'ready' && node.idleReleaseMs) this.armIdleRelease(runtime, node, !node.idleReleaseAt);
       }
       appendTimeline(runtime, 'team.restored', 'Agent team restored; in-flight turns are interrupted.', {}, Date.now());
       this.changed(runtime, `Agent team ${runtime.state.name} restored.`, 'team.restored');
@@ -1618,9 +1644,69 @@ export class AgentTeamCoordinator {
     for (const runtime of this.runtimesForRoot(rootSessionId)) this.uninstallRuntime(runtime);
   }
 
+  /** Explicit session deletion includes stopped/unloaded Teams. A cold read
+   * never starts a model or reopens the project. Reject missing identities. */
+  async reclaimSessionWorktrees(rootSessionId: string, projectPath: string, read: () => Promise<ColdTeamRead>, current: () => boolean): Promise<{ removed: number; retained: number }> {
+    const result = { removed: 0, retained: 0 };
+    const assertCurrent = () => {
+      if (!current() || this.hasActiveWork(rootSessionId) || this.deletingNodesByRoot.has(rootSessionId)) {
+        throw new Error('Cannot remove worktrees while an Agent Team or its session is in use.');
+      }
+    };
+    assertCurrent();
+    const canonical = await fs.realpath(projectPath).catch(() => undefined);
+    if (!canonical || path.normalize(projectPath) !== canonical || !await this.workspaceGit.hasManagedWorktrees(canonical)) return result;
+    const saved = await read();
+    if (saved.state !== 'ok') return result;
+    const candidates: OwnedWorkspace[] = [];
+    for (const [id, team] of saved.teams) {
+      if (team?.id === id) candidates.push(...savedWorkspaces(team, rootSessionId, canonical));
+    }
+    const verified = new Set([canonical]);
+    const owned: OwnedWorkspace[] = [];
+    for (const item of candidates) {
+      assertCurrent();
+      if (!verified.has(item.parentPath) || verified.has(item.path)) { result.retained++; continue; }
+      try {
+        if ([...this.teamsById.values()].some(team => team.state.rootSessionId !== rootSessionId
+          && [...team.nodes.values()].some(node => node.workspace?.path === item.path))) throw new Error('Checkout is in use.');
+        await this.workspaceGit.validate(item.path, item.parentPath, item.branch, item.baseCommit, item.commonDirectory, item.owner);
+        verified.add(item.path);
+        owned.push(item);
+      } catch {
+        if (await fs.lstat(item.path).catch(() => null)) result.retained++;
+      }
+    }
+    const keep = new Set<string>();
+    for (const item of owned.reverse()) {
+      assertCurrent();
+      let removed = false;
+      try {
+        if (!keep.has(item.path)) {
+          if (this.checkoutOwnership && !this.ownedWorktrees.has(item.path)) {
+            this.ownedWorktrees.set(item.path, await this.checkoutOwnership.checkout(item.path));
+          }
+          removed = await this.workspaceGit.reclaim(item, 'delete', assertCurrent) === 'removed';
+        }
+      } catch { /* Locked or changed since inspection. Keep it, then continue with other agents. */ }
+      finally { await this.releaseWorktreeOwnership(item.path); }
+      if (removed) result.removed++;
+      else { result.retained++; keep.add(item.parentPath); }
+    }
+    assertCurrent();
+    return result;
+  }
+
   async deleteRootStorage(rootSessionId: string): Promise<void> {
     if (this.hasActiveWork(rootSessionId)) throw new Error('Cannot delete Agent Team child history while a descendant turn is active.');
     await this.cancelRoot(rootSessionId);
+    const installed = this.runtimesForRoot(rootSessionId);
+    for (const runtime of installed) {
+      if (![...runtime.nodes.values()].some(node => node.workspace?.mode === 'worktree' && node.workspace.state === 'ready')) continue;
+      const { projectPath, id } = runtime.state;
+      await this.reclaimSessionWorktrees(rootSessionId, projectPath,
+        async () => ({ state: 'ok', teams: new Map([[id, projectTeam(runtime)]]) }), () => this.teamsById.get(id) === runtime);
+    }
     this.releaseRoot(rootSessionId);
     await Promise.all(this.storageRoots.map((dataRoot) => fs.rm(path.join(dataRoot, safeDirectoryKey(rootSessionId)), { recursive: true, force: true, maxRetries: 2, retryDelay: 50 })));
   }
@@ -1844,7 +1930,7 @@ export class AgentTeamCoordinator {
       ...policy,
       explanation: policy.strict
         ? `Global strict policy requires ${policy.preferredMode} for future executable admissions; incompatible workspace modes are refused.`
-        : `Global preference defaults future spawns to ${policy.preferredMode}; an explicit per-spawn workspace mode may override it. A child of an agent that already works in an isolated worktree stays in that worktree unless its parent requests a mode.`,
+        : `Writers prefer ${policy.preferredMode}. Read-only agents and children of isolated agents inherit the parent checkout. An explicit workspace mode can override this.`,
     };
   }
 
@@ -1867,13 +1953,15 @@ export class AgentTeamCoordinator {
     if (requested) this.assertWorkspacePolicy(node, judged(requested));
     const parentPath = await this.validateNodeWorkspace(runtime, parent);
     // Resolve omission only after async validation so a just-saved preference applies before any Git mutation.
-    const choice = requested ?? { mode: isolatedParent ? 'shared' as const : this.workspacePolicy().preferredMode };
+    const policy = this.workspacePolicy();
+    const share = isolatedParent || (!policy.strict && node.permissionLevel === 'read-only');
+    const choice = requested ?? { mode: share ? 'shared' as const : policy.preferredMode };
     this.assertWorkspacePolicy(node, judged(choice));
     if (choice.mode === 'shared') {
       node.workspace = { mode: 'shared', path: parentPath, parentPath, state: 'ready' };
       return;
     }
-    const branch = choice.branch ?? `fate/agent/${node.handle}-${node.id.slice(-8)}`;
+    const branch = choice.branch ?? generatedAgentBranch(node);
     if (parent.permissionLevel === 'read-only' || this.host.resolveRoot(runtime.state.rootSessionId)?.permissionLevel === 'read-only') {
       const sharedHint = !requested && !this.workspacePolicy().strict ? ' Request a shared workspace explicitly to delegate without creating a worktree.' : '';
       throw new Error(`Creating an agent worktree requires edit or full-access authority.${sharedHint}`);
@@ -2024,7 +2112,7 @@ export class AgentTeamCoordinator {
 
   private invalidateChildMonitorTarget(runtime: AgentTeamRuntime, node: AgentTeamNode): void {
     const session = runtime.nodeRuntime.get(node.id)?.session;
-    if (!session) return;
+    if (!session || node.workspace?.state === 'removed') return;
     const owner = this.monitorWatchOwner({ ...this.childWorkflowIdentity(runtime, node), cwd: this.checkoutForNode(runtime, node) }, session);
     if (owner) this.host.invalidateChildMonitorTarget?.(owner);
   }
@@ -2480,11 +2568,12 @@ export class AgentTeamCoordinator {
           try {
             result = addEnvelope(runtime, { kind: 'FINAL_ANSWER', authorNodeId: node.id, recipientNodeId: task.requesterNodeId, taskId: task.id, content: resultText, triggerTurn: false });
             task.resultEnvelopeId = result.id;
-            this.persist(runtime, 'envelope.created');
+            // Dispatch persists the result before its first external effect.
+            // Suppressed or deferred reports are saved at settlement. Avoid
+            // appending the same full team twice in this synchronous step.
             if (task.deliverFinalAnswer === false) {
               result.state = 'consumed';
               appendTimeline(runtime, 'envelope.updated', `FINAL_ANSWER ${result.id} retained without requester notification.`, { envelopeId: result.id, nodeId: task.requesterNodeId, taskId: task.id });
-              this.persist(runtime, 'envelope.notification-suppressed');
             } else {
               // Result delivery is a notification side effect. Persist its failure on the
               // envelope, but never downgrade or retry successfully executed work.
@@ -2943,6 +3032,7 @@ export class AgentTeamCoordinator {
       delete nodeRuntime.retentionTimer;
       const acceptedQueuedTask = [...runtime.tasks.values()].some((task) => task.assigneeNodeId === node.id && task.status === 'queued');
       if (activeNodeStatuses.has(node.status) || nodeRuntime.session?.isStreaming || this.hasLiveCurrentTask(runtime, node) || acceptedQueuedTask) return;
+      if (this.host.hasActiveChildWatch?.(node.id)) return;
       try {
         this.invalidateChildMonitorTarget(runtime, node);
         this.unloadNodeSession(nodeRuntime);
@@ -2955,7 +3045,7 @@ export class AgentTeamCoordinator {
     nodeRuntime.retentionTimer.unref?.();
   }
 
-  private async closeNode(runtime: AgentTeamRuntime, node: AgentTeamNode, reason: string, force = false): Promise<void> {
+  private async closeNode(runtime: AgentTeamRuntime, node: AgentTeamNode, reason: string, force = false, batch = false): Promise<void> {
     if (node.status === 'closed' || node.status === 'released') return;
     if (node.depth === 0) throw new Error('The logical team root cannot be closed as a node. Close the team instead.');
     const activeSubtree = [...runtime.nodes.values()].filter((candidate) => (candidate.id === node.id || candidate.path.startsWith(`${node.path}/`)) && this.isNodeBusy(runtime, candidate));
@@ -2970,7 +3060,7 @@ export class AgentTeamCoordinator {
       const child = runtime.nodes.get(childId);
       if (!child || child.status === 'closed' || child.status === 'released') continue;
       try {
-        await this.closeNode(runtime, child, reason, force);
+        await this.closeNode(runtime, child, reason, force, batch);
       } catch (error) {
         failures.push(error);
       }
@@ -3056,7 +3146,7 @@ export class AgentTeamCoordinator {
     if (cancelledFollowUp) this.wakeQueuedTasks(runtime.state.projectPath, new Set([this.checkoutKey(node.workspace?.path ?? runtime.state.projectPath)]));
     this.syncScheduler(runtime);
     try {
-      this.changed(runtime, `${node.path} closed.`, 'node.closed');
+      if (!batch || failures.length) this.changed(runtime, `${node.path} closed.`, 'node.closed');
     } catch (error) {
       failures.push(error);
     }
@@ -3075,7 +3165,145 @@ export class AgentTeamCoordinator {
     resources.toolProvenanceByCall.clear();
   }
 
-  private async deleteNodes(runtime: AgentTeamRuntime, nodes: AgentTeamNode[], force: boolean, all = false): Promise<void> {
+  private async workspaceDisposition(runtime: AgentTeamRuntime, node: AgentTeamNode): Promise<WorkspaceDisposition> {
+    const owner = ownedWorkspace(runtime.state, node);
+    if (!owner) return 'protected';
+    try {
+      await this.validateNodeWorkspace(runtime, node);
+      return await this.workspaceGit.disposition(owner);
+    } catch { return 'protected'; } // Never claim unverified work landed.
+  }
+
+  /** A parent must see outstanding patches before reporting success. This
+   * path is read-only. Only agent_workspace can checkpoint or merge changes. */
+  async pendingIntegrations(rootSessionId: string, callerNodeId?: string) {
+    const pending: Array<{ teamId: string; nodeId: string; path: string; state: Exclude<WorkspaceDisposition, 'clean'> }> = [];
+    for (const runtime of this.runtimesForRoot(rootSessionId)) {
+      const caller = runtime.nodes.get(callerNodeId ?? runtime.state.rootNodeId);
+      if (!caller || runtime.state.status === 'paused') continue;
+      const targets = [...runtime.nodes.values()].filter(node => node.path.startsWith(`${caller.path}/`)
+        && node.workspace?.mode === 'worktree' && node.workspace.state === 'ready'
+        && (node.status === 'ready' || node.status === 'closed') && !this.isNodeBusy(runtime, node));
+      for (const node of targets.sort((a, b) => b.depth - a.depth)) {
+        const state = await this.workspaceDisposition(runtime, node);
+        if (state !== 'clean') pending.push({ teamId: runtime.state.id, nodeId: node.id, path: node.path, state });
+      }
+    }
+    return pending;
+  }
+
+  private markReclaimed(runtime: AgentTeamRuntime, workspace: string): void {
+    for (const candidate of runtime.nodes.values()) {
+      if (candidate.workspace?.path === workspace) {
+        this.invalidateChildMonitorTarget(runtime, candidate);
+        const resources = runtime.nodeRuntime.get(candidate.id);
+        if (resources) this.unloadNodeSession(resources);
+        candidate.workspace.state = 'removed';
+        delete candidate.workspace.review;
+        candidate.status = 'closed';
+        candidate.closedAt ??= Date.now();
+        candidate.updatedAt = Date.now();
+      }
+    }
+  }
+
+  private async reclaimNode(runtime: AgentTeamRuntime, caller: AgentTeamNode, node: AgentTeamNode, reason: 'finished' | 'delete', current: () => boolean): Promise<boolean> {
+    if (node.workspace?.mode !== 'worktree' || node.workspace.state === 'removed') return true;
+    const owner = ownedWorkspace(runtime.state, node);
+    if (!owner) return false;
+    const { rootSessionId } = runtime.state;
+    const assertCurrent = () => {
+      const root = this.host.resolveRoot(rootSessionId);
+      if (!root || !current() || this.teamsById.get(runtime.state.id) !== runtime || runtime.nodes.get(node.id) !== node
+        || this.isNodeBusy(runtime, node) || this.cancellingRoots.has(rootSessionId)
+        || effectivePermission(caller.permissionLevel, root.permissionLevel) === 'read-only'
+        || (caller.depth && (!this.nodeAllowsExecution(runtime, caller) || this.explicitlyInterrupted.has(caller)))) {
+        throw new Error('Agent workspace cleanup is no longer authorized.');
+      }
+      this.host.assertExecutionAdmission?.(rootSessionId);
+    };
+    try {
+      assertCurrent();
+      return await this.withWorkspaceLocks(caller, [owner.path, owner.parentPath], 'cleanup', async () => {
+        await this.validateNodeWorkspace(runtime, node);
+        if (await this.workspaceGit.reclaim(owner, reason, assertCurrent) !== 'removed') return false;
+        this.markReclaimed(runtime, owner.path);
+        await this.releaseWorktreeOwnership(owner.path);
+        return true;
+      });
+    } catch { return false; } // A locked, modified or unverified checkout stays recoverable.
+  }
+
+  /** Process a forest bottom-up. Protect the whole ancestor chain of any retained checkout. */
+  private async reclaimClosed(runtime: AgentTeamRuntime, caller: AgentTeamNode, nodes: AgentTeamNode[], reason: 'finished' | 'delete'): Promise<number> {
+    const retained = new Set<string>();
+    const current = () => this.teamsById.get(runtime.state.id) === runtime;
+    let removed = 0;
+    for (const node of [...nodes].sort((a, b) => b.depth - a.depth)) {
+      const checkout = node.workspace?.mode === 'worktree' && node.workspace.state === 'ready';
+      if (node.status !== 'closed' || retained.has(node.id) || !await this.reclaimNode(runtime, caller, node, reason, current)) {
+        if (node.parentNodeId) retained.add(node.parentNodeId);
+      } else if (checkout) removed++;
+    }
+    if (removed && reason === 'finished') this.changed(runtime, `Reclaimed ${removed} finished agent worktree(s).`);
+    return removed;
+  }
+
+  /** One lifecycle boundary, one Team checkpoint. Do not rewrite the root
+   * transcript or scrub results that have already reached the conversation. */
+  async retireFinished(rootSessionId: string, current: () => boolean, through?: number): Promise<number> {
+    let count = 0;
+    const available = () => current() && !this.cancellingRoots.has(rootSessionId)
+      && !this.hasActiveWork(rootSessionId) && this.host.resolveRoot(rootSessionId)?.session.isStreaming === false;
+    if (!available() || this.deletingNodesByRoot.has(rootSessionId)) return 0;
+    this.deletingNodesByRoot.set(rootSessionId, 1);
+    try {
+      for (const runtime of this.runtimesForRoot(rootSessionId)) {
+        if (!available()) break;
+        await this.serializeMutation(runtime, async () => {
+          const busy = (node: AgentTeamNode) => this.isNodeBusy(runtime, node) || this.host.hasActiveChildWatch?.(node.id) === true
+            || Boolean(this.host.hasActiveChildWorkflow?.(this.childWorkflowIdentity(runtime, node)));
+          const candidates = finishedAgents(runtime, busy, through);
+          if (!candidates.length) return;
+          const root = this.requireNode(runtime, runtime.state.rootNodeId);
+          const valid = () => available() && this.teamsById.get(runtime.state.id) === runtime && runtime.state.status !== 'paused';
+          const ids = new Set<string>();
+          const retired: AgentTeamNode[] = [];
+          for (const node of candidates) {
+            if (!valid()) return;
+            if (node.childIds.some(id => runtime.nodes.has(id) && !ids.has(id))) continue;
+            if (!await this.reclaimNode(runtime, root, node, 'finished', valid)) continue;
+            ids.add(node.id);
+            retired.push(node);
+          }
+          if (!ids.size || !valid()) return;
+          const remove = await prepareAgentNodeSessionDeletion(this.storageRoots, rootSessionId, runtime.state.id, ids);
+          if (!valid() || retired.some(node => busy(node) || runtime.nodes.get(node.id) !== node)) return;
+          for (const node of retired) {
+            this.invalidateChildMonitorTarget(runtime, node);
+            const resources = runtime.nodeRuntime.get(node.id);
+            if (resources) this.unloadNodeSession(resources);
+          }
+          await remove();
+          // Usage belongs to the conversation even after the executable nodes go away.
+          root.usage = retired.reduce((sum, node) => addUsage(sum, node.usage), root.usage);
+          this.removeDeletedNodes(runtime, retired, ids);
+          count += ids.size;
+        });
+      }
+      return count;
+    } finally {
+      this.endNodeDeletion(rootSessionId);
+    }
+  }
+
+  private endNodeDeletion(rootSessionId: string): void {
+    const remaining = this.deletingNodesByRoot.get(rootSessionId)! - 1;
+    if (remaining) this.deletingNodesByRoot.set(rootSessionId, remaining);
+    else this.deletingNodesByRoot.delete(rootSessionId);
+  }
+
+  private async deleteNodes(runtime: AgentTeamRuntime, nodes: AgentTeamNode[], force: boolean, all = false, caller = this.requireNode(runtime, runtime.state.rootNodeId)): Promise<void> {
     const { rootSessionId, id: teamId } = runtime.state;
     if (nodes.some((node) => this.hasOutstandingTurn(runtime, node))) throw new Error('Wait for the outstanding SDK work to settle before deleting agent history.');
     const liveIds = new Set(nodes.map((node) => node.id));
@@ -3084,7 +3312,7 @@ export class AgentTeamCoordinator {
     this.deletingNodesByRoot.set(rootSessionId, (this.deletingNodesByRoot.get(rootSessionId) ?? 0) + 1);
     try {
       for (const node of [...nodes].sort((a, b) => b.depth - a.depth)) {
-        await this.closeNode(runtime, node, 'Closed for agent deletion.', force);
+        await this.closeNode(runtime, node, 'Closed for agent deletion.', force, true);
         if (this.isNodeBusy(runtime, node)) throw new Error(`Cannot delete ${node.path} until its SDK session settles.`);
       }
       const remove = await prepareAgentNodeSessionDeletion(this.storageRoots, rootSessionId, teamId, ids);
@@ -3093,12 +3321,14 @@ export class AgentTeamCoordinator {
         timestamp: Date.now(), type: 'node.delete-pending', payload: { rootSessionId, nodeIds: [...ids] },
       });
       await remove();
+      await this.reclaimClosed(runtime, caller, nodes, 'delete');
+      for (const node of nodes) {
+        if (node.workspace?.mode === 'worktree') await this.releaseWorktreeOwnership(node.workspace.path);
+      }
       this.host.purgeNodeHistory?.(rootSessionId, teamId, ids);
       this.removeDeletedNodes(runtime, nodes, ids);
     } finally {
-      const remaining = this.deletingNodesByRoot.get(rootSessionId)! - 1;
-      if (remaining) this.deletingNodesByRoot.set(rootSessionId, remaining);
-      else this.deletingNodesByRoot.delete(rootSessionId);
+      this.endNodeDeletion(rootSessionId);
     }
   }
 

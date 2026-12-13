@@ -1001,8 +1001,8 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                     <div className="settings-title settings-title--spaced"><div><h3>Agent workspaces</h3></div><span className="settings-value">New agents · Global</span></div>
                     <div className="settings-effects" role="radiogroup" aria-label="Preferred workspace">
                       {([
-                        { mode: 'shared', title: 'Shared checkout', description: 'Work directly in the parent’s files.' },
-                        { mode: 'worktree', title: 'Isolated worktree', description: 'A separate branch for each agent.' },
+                        { mode: 'shared', title: 'Shared checkout', description: 'One checkout. Writers take turns.' },
+                        { mode: 'worktree', title: 'Isolated worktree', description: 'Separate branches for parallel edits.' },
                       ] as const).map(({ mode, title, description }) => (
                         <AppTooltip key={mode} content={description}>
                           <label>
@@ -1016,7 +1016,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                       onChange={(event) => setSettings({ ...settings, agentWorkspace: { ...workspacePolicy, strict: event.target.checked } })} />
                     <div className="workspace-preference-footer">
                       <span>{workspacePolicy.strict ? 'Required' : 'Preferred'}: {workspacePolicy.preferredMode === 'worktree' ? 'isolated worktree' : 'shared checkout'}</span>
-                      <details className="workspace-preference-details"><summary>How it works</summary><p>Applies after saving to all newly created agents. Strict mode also applies to resumed work. Running work stays in place.</p><p>No project restart is needed for workspace policy changes. Worktrees start from committed files, not uncommitted changes, and are not security sandboxes.</p></details>
+                      <details className="workspace-preference-details"><summary>How it works</summary><p>Applies to new agents. Strict mode also applies to resumed work. Running work stays in place.</p><p>Readers share by default. Worktrees start from committed files and are not security sandboxes. Clean, merged worktrees close automatically. Standby keeps context.</p></details>
                     </div>
                   </section>
 

@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import fsSync, { mkdirSync, mkdtempSync, promises as fs, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -29,6 +31,7 @@ import { InMemorySessionQueueRepository, type SessionQueuePersistence } from './
 import { AgentWorkspaceGitService } from '../git/AgentWorkspaceGitService';
 import type { AgentTeamCoordinator } from './multi-agent/AgentTeamCoordinator';
 import { createTeamRuntime, ledgerSnapshot } from './multi-agent/AgentTeamStore';
+import { persistTeamCheckpoint } from './multi-agent/TeamCheckpoints';
 import { safeDirectoryKey } from './multi-agent/AgentTeamHistory';
 import type { AgentTeam } from '../../shared/contracts/multiAgent';
 import { LearningService } from '../learning/LearningService';
@@ -3225,6 +3228,51 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
+  it('only catches up a restored handoff through the last successful answer on that branch', async () => {
+    const fake = fixture();
+    fake.session.messages.push({ role: 'assistant', content: [{ type: 'text', text: 'Ready.' }], timestamp: 12345, stopReason: 'stop' });
+    const service = new PiRuntimeService(fake.adapter);
+    const teams = (service as unknown as { agentTeams: AgentTeamCoordinator }).agentTeams;
+    vi.spyOn(teams, 'hasChildren').mockReturnValue(true);
+    const retire = vi.spyOn(teams, 'retireFinished').mockResolvedValue(0);
+    await service.openProject({ path: '/project', name: 'project', trusted: true });
+    expect(retire).toHaveBeenCalledWith('session-1', expect.any(Function), 12345);
+    await service.dispose();
+  });
+
+  it('retires delegates after a completed parent reply and never on error, cancellation, pending input or handoff', async () => {
+    const fake = fixture();
+    const service = new PiRuntimeService(fake.adapter);
+    await service.openProject({ path: '/project', name: 'project', trusted: true });
+    const teams = (service as unknown as { agentTeams: AgentTeamCoordinator }).agentTeams;
+    vi.spyOn(teams, 'hasChildren').mockReturnValue(true);
+    const retire = vi.spyOn(teams, 'retireFinished').mockResolvedValue(0);
+    const answer = (stopReason: string) => {
+      fake.emitSession({ type: 'agent_start' });
+      fake.emitSession({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'result' }], stopReason } });
+      fake.emitSession({ type: 'agent_end' });
+      fake.emitSession({ type: 'agent_settled' });
+    };
+    answer('error');
+    answer('aborted');
+    answer('toolUse');
+    fake.setQueue(['additional request'], []);
+    answer('stop');
+    fake.setQueue([], []);
+    const active = vi.spyOn(teams, 'hasActiveWork').mockReturnValue(true);
+    answer('stop');
+    active.mockReturnValue(false);
+    expect(retire).not.toHaveBeenCalled();
+    answer('stop');
+    expect(retire).toHaveBeenCalledOnce();
+    const [session, current] = retire.mock.calls[0]!;
+    expect(session).toBe('session-1');
+    expect(current()).toBe(true);
+    fake.emitSession({ type: 'agent_start' });
+    expect(current()).toBe(false);
+    await service.dispose();
+  });
+
   it('continues an unfinished turn automatically after an output-length stop', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
@@ -4174,6 +4222,69 @@ describe('PiRuntimeService', () => {
     ]);
     await service.dispose();
   });
+
+  it('reclaims only the deleted sessions’ saved checkouts, including nested worktrees, without loading a model', async () => {
+    const dataDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'fate-prune-')));
+    vi.stubEnv('FATE_GUI_DATA_DIR', dataDir);
+    const project = path.join(dataDir, 'project');
+    const sessions = path.join(dataDir, 'sessions');
+    const repository = new PiSessionRepository(undefined, sessions);
+    const fake = fixture();
+    const service = new PiRuntimeService(fake.adapter, repository);
+    const git = new AgentWorkspaceGitService();
+    const run = (...args: string[]) => promisify(execFile)('git', args, { cwd: project });
+    const save = async (label: string, nested = false) => {
+      const manager = SessionManager.create(project, projectSessionDirectory(project, sessions));
+      manager.appendMessage({ role: 'user', content: label, timestamp: Date.now() });
+      const id = manager.getSessionId();
+      const { provider, id: modelId, name, reasoning, contextWindow } = model;
+      const team = createTeamRuntime(id, project, { provider, id: modelId, name, reasoning, contextWindow }, 'medium', 'edit');
+      let owner = team.nodes.get(team.state.rootNodeId)!;
+      let parentPath = project;
+      const paths: string[] = [];
+      for (const handle of nested ? [label, 'nested'] : [label]) {
+        const nodeId = 'node-' + handle;
+        const checkout = await git.create(parentPath, 'test/' + handle, undefined, [id, team.state.id, nodeId].join('/'));
+        const child = { ...owner, id: nodeId, parentNodeId: owner.id, depth: owner.depth + 1,
+          path: owner.path + '/' + handle, handle, displayName: handle, agentName: 'direct', status: 'closed' as const,
+          childIds: [], workspace: { ...checkout, mode: 'worktree' as const, state: 'ready' as const, parentPath },
+        };
+        owner.childIds.push(nodeId);
+        team.nodes.set(nodeId, child);
+        paths.push(checkout.path);
+        owner = child;
+        parentPath = checkout.path;
+      }
+      persistTeamCheckpoint(manager, ledgerSnapshot(team, 'node.closed'));
+      return { id, file: manager.getSessionFile()!, paths };
+    };
+    try {
+      await fs.mkdir(project);
+      await run('init', '-b', 'main');
+      await run('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '--no-gpg-sign', '-m', 'base');
+      const one = await save('one', true);
+      const two = await save('two');
+      const dirty = await save('dirty');
+      const personal = path.join(dirty.paths[0]!, 'my-work.txt');
+      await fs.writeFile(personal, 'keep');
+      const unrelated = await git.create(project, 'test/unrelated', undefined, 'other/team/node');
+      await service.openProject({ path: project, name: 'project', trusted: true });
+      const openCount = vi.mocked(fake.adapter.createRuntime).mock.calls.length;
+      await service.deleteSession(one.id);
+      for (const file of [one.file, ...one.paths]) await expect(fs.lstat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+      expect((await fs.lstat(two.paths[0]!)).isDirectory()).toBe(true);
+      await expect(service.deleteSessionsForPath(project)).resolves.toMatchObject({ deleted: 2 });
+      for (const file of [two.file, ...two.paths, dirty.file]) await expect(fs.lstat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(await fs.readFile(personal, 'utf8')).toBe('keep');
+      expect((await fs.lstat(unrelated.path)).isDirectory()).toBe(true);
+      expect((await run('worktree', 'list', '--porcelain')).stdout).not.toContain('refs/heads/test/nested');
+      expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(openCount);
+    } finally {
+      await service.dispose();
+      vi.unstubAllEnvs();
+      await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
+    }
+  }, 60_000);
 
   it('does not delete a parent session when persistent Agent Team history cleanup fails', async () => {
     const fake = fixture();

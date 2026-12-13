@@ -188,6 +188,69 @@ describe('AgentWorkspaceGitService', { timeout: 30_000 }, () => {
     await expect(fs.readFile(path.join(changed.path, 'work.txt'), 'utf8')).resolves.toBe('retain work');
   });
 
+  it('reclaims only the assigned, clean worktree and drops only a merged generated branch', async () => {
+    const { root, service } = await fixture();
+    const owner = 'session/team/child';
+    const branch = 'fate/agent/worker-1234';
+    const source = await service.create(root, branch, undefined, owner);
+    const workspace = { ...source, owner, parentPath: root, generatedBranch: true };
+    const check = () => undefined;
+    expect(await service.hasManagedWorktrees(root)).toBe(true);
+    await expect(service.reclaim({ ...workspace, owner: 'other/team/child' }, 'delete', check)).rejects.toThrow('owner');
+    await expect(service.reclaim(workspace, 'delete', () => { throw new Error('revoked'); })).rejects.toThrow('revoked');
+    await git(root, 'worktree', 'lock', source.path);
+    await expect(service.reclaim(workspace, 'delete', check)).rejects.toThrow();
+    await git(root, 'worktree', 'unlock', source.path);
+    await fs.writeFile(path.join(source.path, 'file.txt'), 'child only\n');
+    expect(await service.disposition(workspace)).toBe('dirty');
+    expect(await service.reclaim(workspace, 'delete', check)).toBe('dirty');
+    const tip = await service.checkpoint(source.path, 'commit');
+    expect(await service.disposition(workspace)).toBe('pending');
+    expect(await service.reclaim(workspace, 'finished', check)).toBe('pending');
+    expect(await fs.readFile(path.join(root, 'file.txt'), 'utf8')).toBe('base\n');
+    await service.integrate(source.path, root, tip, source.baseCommit, 'ff-only');
+    expect(await service.disposition(workspace)).toBe('clean');
+    expect(await service.reclaim(workspace, 'finished', check)).toBe('removed');
+    await expect(fs.stat(source.path)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await git(root, 'branch', '--list', branch)).toBe('');
+    expect(await git(root, 'rev-parse', 'main')).toBe(tip);
+    expect(await service.hasManagedWorktrees(root)).toBe(false);
+  }, 90_000);
+
+  it('preserves local files hidden from porcelain and keeps unpublished commits recoverable on deletion', async () => {
+    const { root, service } = await fixture();
+    const owner = 'session/team/child';
+    const source = await service.create(root, 'fate/agent/unpublished', undefined, owner);
+    const workspace = { ...source, owner, parentPath: root, generatedBranch: true };
+    const check = () => undefined;
+    const file = path.join(source.path, 'file.txt');
+    await git(source.path, 'update-index', '--assume-unchanged', 'file.txt');
+    await fs.writeFile(file, 'local secret\n');
+    expect(await service.reclaim(workspace, 'delete', check)).toBe('protected');
+    expect(await fs.readFile(file, 'utf8')).toBe('local secret\n');
+    await git(source.path, 'update-index', '--no-assume-unchanged', 'file.txt');
+    await fs.writeFile(path.join(source.path, '.gitignore'), 'scratch/\n');
+    const tip = await service.checkpoint(source.path, 'committed');
+    await fs.mkdir(path.join(source.path, 'scratch'));
+    const ignored = path.join(source.path, 'scratch', 'notes');
+    await fs.writeFile(ignored, 'keep');
+    expect(await service.reclaim(workspace, 'delete', check)).toBe('protected');
+    expect(await fs.readFile(ignored, 'utf8')).toBe('keep');
+    await fs.unlink(ignored);
+    expect(await service.reclaim(workspace, 'delete', check)).toBe('removed');
+    expect(await git(root, 'rev-parse', source.branch)).toBe(tip);
+    expect(await git(root, 'rev-parse', 'main')).toBe(source.baseCommit);
+  }, 60_000);
+
+  it('never follows a redirected .fate directory when provisioning local checkouts', async () => {
+    const { root, managed } = await fixture();
+    await fs.mkdir(managed);
+    await fs.symlink(managed, path.join(root, '.fate'), process.platform === 'win32' ? 'junction' : 'dir');
+    const service = new AgentWorkspaceGitService();
+    await expect(service.create(root, 'fate/agent/linked', undefined, 'session/team/child')).rejects.toThrow('Linked');
+    expect(await fs.readdir(managed)).toEqual([]);
+  });
+
   it('marks oversized diffs incomplete rather than pretending they are empty', async () => {
     const { root, service } = await fixture();
     const source = await service.create(root, 'agents/large');

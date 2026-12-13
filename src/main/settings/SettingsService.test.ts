@@ -99,7 +99,7 @@ describe('SettingsService', () => {
     }), 'utf8');
     const logs = new AppLogService();
     const loaded = await createSettings(logs).load();
-    expect(loaded).toMatchObject({ appearance: 'system', thinkingLevel: 'high', agentTeamMode: 'v2', agentWorkspace: { preferredMode: 'worktree', strict: false }, holyShitMode: false, sendMessageWithModifier: false, skinId: 'default', interfaceFont: 'noto-sans', codeFont: 'jetbrains-mono', });
+    expect(loaded).toMatchObject({ appearance: 'system', thinkingLevel: 'high', agentTeamMode: 'v2', agentWorkspace: { preferredMode: 'shared', strict: false }, holyShitMode: false, sendMessageWithModifier: false, skinId: 'default', interfaceFont: 'noto-sans', codeFont: 'jetbrains-mono', });
     expect(JSON.parse(await readFile(path.join(dataRoot, 'settings.json'), 'utf8'))).toEqual(loaded);
   });
 
