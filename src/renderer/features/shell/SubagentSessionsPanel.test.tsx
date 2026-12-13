@@ -478,6 +478,23 @@ describe('subagent session inspector', () => {
     expect(within(preview).getByText('Review complete.')).toBeInTheDocument();
   });
 
+  it('shows the queued task until the available worker actually completes it', async () => {
+    const user = userEvent.setup();
+    useRuntimeStore.getState().hydrateRuntime({
+      ...state, subagents: [], agentTeams: [{
+        ...team, envelopes: [], timeline: [],
+        tasks: team.tasks.map((task) => ({ ...task, status: 'queued' as const })),
+      }],
+    });
+    render(<SubagentSessionsPanel />);
+    const reviewer = screen.getByRole('button', { name: 'Reviewer Agent Team node queued (@reviewer)' });
+    expect(reviewer.closest('article')).toHaveClass('subagent-session-row--queued');
+    await user.click(reviewer);
+    expect(screen.getByText('Read-only · @reviewer · Queued')).toBeVisible();
+    act(() => useRuntimeStore.getState().hydrateRuntime({ ...state, subagents: [], agentTeams: [team] }));
+    expect(screen.getByText('Read-only · @reviewer · Completed')).toBeVisible();
+  });
+
   it('opens an agent child and shows its retained conversation', async () => {
     const user = userEvent.setup();
     useRuntimeStore.getState().hydrateRuntime({ ...state, subagents: [], agentTeams: [team] });

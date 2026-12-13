@@ -142,6 +142,23 @@ describe('conversation components', () => {
     expect(screen.getByText('draft').tagName).toBe('STRONG');
   });
 
+  it('formats a completed answer immediately while the agent continues working', () => {
+    const messageId = 'plan';
+    const store = useRuntimeStore.getState();
+    store.applyEvents([
+      { type: 'run.started', runId: 'run', timestamp: 1 },
+      { type: 'assistant.text', messageId, delta: '**Search team**', timestamp: 2 },
+    ]);
+    render(<MessageRow messageId={messageId} />);
+    expect(screen.getByText('**Search team**')).toBeInTheDocument();
+    act(() => store.applyEvents([
+      { type: 'message.completed', messageId, role: 'assistant', text: '**Search team**', timestamp: 3 },
+      { type: 'tool.started', toolCallId: 'edit', name: 'edit', input: '{}', timestamp: 4 },
+    ]));
+    expect(useRuntimeStore.getState().runtime.streaming).toBe(true);
+    expect(screen.getByText('Search team').tagName).toBe('STRONG');
+  });
+
   it('renders assistant Markdown as semantic formatted content', () => {
     const { container } = render(<AssistantMarkdown text={'## Result\n\n**Ready** with `code`:\n\n- one\n- two'} />);
     expect(screen.getByRole('heading', { name: 'Result' })).toBeInTheDocument();

@@ -3605,7 +3605,7 @@ margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color
 :root[data-skin-id="default"] .chat-message-row--user > .chat-message.chat-message--user {
   margin-left: auto;
 }
-:root[data-skin-id="default"] .chat-message .markdown-content :is(h3, h4) { font-size: 14px; }
+:root[data-skin-id="default"] .chat-message .markdown-content :is(h3, h4):not(.iui-title) { font-size: 14px; }
 :root[data-skin-id="default"] .chat-message .markdown-content code { font-size: 12px; }
 :root[data-skin-id="default"] .message-footer { position: static; width: 100%; min-width: 0; min-height: 28px; padding-inline: 0; color: var(--theme-muted); opacity: 1; pointer-events: auto; }
 :root[data-skin-id="default"] .message-footer-meta { font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }

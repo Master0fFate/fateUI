@@ -9,8 +9,8 @@
     "./zod": "./zod.ts"
   },
   "dependencies": {
-    "@openuidev/lang-core": "1.1.1",
-    "@openuidev/react-lang": "1.1.1",
+    "@openuidev/lang-core": "1.3.0",
+    "@openuidev/react-lang": "1.3.0",
     "zod": "4.1.13"
   },
   "peerDependencies": {

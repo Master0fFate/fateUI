@@ -1,4 +1,5 @@
 import { Renderer, type ActionEvent, type OpenUIError, type ParseResult } from '@fate-ui/openui/react';
+import { CodeXml } from 'lucide-react';
 import { Component, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnswerActionsContext, intelligentComponentNames, intelligentFunctionNames, intelligentLibrary } from './library';
 import { MAX_PROGRAM_LENGTH, normalizeProgram, programIssue, restoreAnswerState, saveAnswerState } from './safety';
@@ -11,8 +12,13 @@ export interface IntelligentAnswerProps {
   onFollowUp?: (text: string) => void;
 }
 
-function Source({ source }: { source: string }) {
-  return <details className="iui-source"><summary>View source</summary><pre><code>{source.slice(0, MAX_PROGRAM_LENGTH)}{source.length > MAX_PROGRAM_LENGTH ? '\n… source truncated …' : ''}</code></pre></details>;
+function Source({ source, compact }: { source: string; compact?: boolean }) {
+  return <details className="iui-source">
+    {compact
+      ? <summary className="iui-icon" aria-label="View source" title="View source"><CodeXml size={15} aria-hidden="true" /></summary>
+      : <summary>View source</summary>}
+    <pre><code>{source.slice(0, MAX_PROGRAM_LENGTH)}{source.length > MAX_PROGRAM_LENGTH ? '\n… source truncated …' : ''}</code></pre>
+  </details>;
 }
 
 function Failure({ source, reason }: { source: string; reason: string }) {
@@ -28,6 +34,18 @@ class AnswerBoundary extends Component<{ source: string; children: ReactNode }, 
   override render() {
     return this.state.failed ? <Failure source={this.props.source} reason="This answer could not be displayed. The source is still available." /> : this.props.children;
   }
+}
+
+// OpenUI retains the "$" on bound fields. A follow-up will often repeat a
+// field without that prefix. Compare both name and value before omitting it.
+function additionalFields(context: unknown, fields: Record<string, unknown> | undefined) {
+  if (!fields) return '';
+  const entries = Object.entries(fields).filter(([key, value]) => {
+    if (!context || typeof context !== 'object' || Array.isArray(context)) return true;
+    const name = key.startsWith('$') ? key.slice(1) : key;
+    return !Object.hasOwn(context, name) || JSON.stringify((context as Record<string, unknown>)[name]) !== JSON.stringify(value);
+  });
+  return entries.length ? JSON.stringify(Object.fromEntries(entries)) : '';
 }
 
 function AnswerRuntime({ source, isStreaming = false, stateKey, onFollowUp }: IntelligentAnswerProps) {
@@ -62,20 +80,17 @@ function AnswerRuntime({ source, isStreaming = false, stateKey, onFollowUp }: In
     if (isStreaming || issue || event.type !== 'continue_conversation' || !onFollowUp) return;
     const message = event.humanFriendlyMessage?.trim();
     if (!message || message.length > 4000) { setFeedback('Follow-up is too long.'); return; }
-    let payload = message;
     const context = event.params.context;
-    if (context !== undefined) {
-      const serialized = typeof context === 'string' ? context : JSON.stringify(context);
-      if (serialized && serialized.length <= 8000) payload += `\n\nAnswer context:\n${serialized}`;
-    }
-    if (event.formState && Object.keys(event.formState).length) {
-      const serialized = JSON.stringify(event.formState);
-      if (serialized.length > 16_000) { setFeedback('Form is too large. Reduce its contents.'); return; }
-      payload += `\n\nForm values:\n${serialized}`;
-    }
+    const details = typeof context === 'string' ? context : JSON.stringify(context);
+    if (details && details.length > 8000) { setFeedback('Answer context is too long.'); return; }
+    const fields = additionalFields(context, event.formState);
+    if (fields.length > 16_000) { setFeedback('Form is too large. Reduce its contents.'); return; }
+    const values = details && fields && details !== fields
+      ? `Answer context:\n${details}\n\nForm values:\n${fields}`
+      : details || fields;
     try {
-      onFollowUp(payload);
-      setFeedback('Review composer');
+      onFollowUp(values ? `${message}\n\n${values}` : message);
+      setFeedback('');
     } catch {
       setFeedback('Follow-up failed. Try again.');
     }
@@ -89,11 +104,11 @@ function AnswerRuntime({ source, isStreaming = false, stateKey, onFollowUp }: In
       <Renderer response={response} library={intelligentLibrary} isStreaming={isStreaming} {...(initialState ? { initialState } : {})} onAction={onAction} onStateUpdate={onStateUpdate} onParseResult={onParseResult} onError={onError} publishObservability={false} toolProvider={null} />
       {isStreaming && (!parsed?.visible || !response) ? <div className="iui-loading" role="status">Building answer…</div> : null}
       {isStreaming && parsed?.visible ? <span className="iui-streaming" role="status">Updating…</span> : null}
-      {!isStreaming ? <div className="iui-answer-footer"><Source source={source} /><span className="iui-feedback" role="status" aria-live="polite">{feedback}</span></div> : null}
+      {!isStreaming ? <div className="iui-answer-footer"><Source source={source} compact /><span className="iui-feedback" role="status" aria-live="polite">{feedback}</span></div> : null}
     </div>
   </AnswerActionsContext.Provider>;
 }
 
 export function IntelligentAnswer(props: IntelligentAnswerProps) {
-  return <div className="intelligent-answer" aria-label="Interactive answer" aria-busy={props.isStreaming || undefined}><AnswerBoundary source={props.source}><AnswerRuntime key={props.stateKey ?? 'answer'} {...props} /></AnswerBoundary></div>;
+  return <div className="intelligent-answer iui-surface" role="group" aria-label="Interactive answer" aria-busy={props.isStreaming || undefined}><AnswerBoundary source={props.source}><AnswerRuntime key={props.stateKey ?? 'answer'} {...props} /></AnswerBoundary></div>;
 }

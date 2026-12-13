@@ -156,6 +156,7 @@ const disconnected: RuntimeState = {
 
 interface RuntimeStore extends WorkspaceViewState {
   runtime: RuntimeState;
+  streamingMessageId: string | null;
   messagesById: Record<string, RuntimeMessage>;
   messageOrder: string[];
   reasoningByMessageId: Record<string, string>;
@@ -422,7 +423,11 @@ function visibleAfterEviction(timelineOrder: readonly string[], visibleTimelineI
   return { visibleTimelineOrder, visibleTimelineIds: new Set(visibleTimelineOrder) };
 }
 
-function indexed(messages: RuntimeMessage[], tools: RuntimeTool[] = []) {
+function indexed(messages: RuntimeMessage[], tools: RuntimeTool[] = [], streaming = false) {
+  // A snapshot can arrive mid-answer. Once live, message events are more
+  // precise than the run status, which also includes time spent in tools.
+  const tail = messages.at(-1);
+  const streamingMessageId = streaming && tail?.role === 'assistant' ? tail.id : null;
   let messagesById = Object.fromEntries(messages.map((message) => [message.id, message]));
   let messageOrder = messages.map((message) => message.id);
   const reasoningByMessageId = Object.fromEntries(
@@ -464,7 +469,7 @@ function indexed(messages: RuntimeMessage[], tools: RuntimeTool[] = []) {
     if (entry.kind === 'reasoning') return Boolean(reasoningByMessageId[entry.messageId]);
     return true;
   });
-  return { messagesById, messageOrder, reasoningByMessageId, toolsById, toolOrder, timelineById, timelineOrder, visibleTimelineOrder, visibleTimelineIds: new Set(visibleTimelineOrder), historyExpanded: false };
+  return { messagesById, messageOrder, streamingMessageId, reasoningByMessageId, toolsById, toolOrder, timelineById, timelineOrder, visibleTimelineOrder, visibleTimelineIds: new Set(visibleTimelineOrder), historyExpanded: false };
 }
 
 export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
@@ -690,7 +695,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
           : null,
       };
     }
-    const projection = indexed(runtime.messages, runtime.tools);
+    const projection = indexed(runtime.messages, runtime.tools, runtime.streaming);
     const subagents = indexedSubagents(runtime.subagents);
     const agentTeams = indexedAgentTeams(runtime.agentTeams);
     return {
@@ -724,7 +729,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
   }),
   hydrateRuntime: (runtime) => set((current) => {
     if (current.source === 'network') return current;
-    const projection = indexed(runtime.messages, runtime.tools);
+    const projection = indexed(runtime.messages, runtime.tools, runtime.streaming);
     const subagents = indexedSubagents(runtime.subagents);
     const agentTeams = indexedAgentTeams(runtime.agentTeams);
     return {
@@ -820,7 +825,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
       }
       if (pending.generation !== generation || pending.projectPath !== runtime.project?.path || pending.sessionId !== targetId) return current;
       completed = true;
-      const projection = indexed(runtime.messages, runtime.tools);
+      const projection = indexed(runtime.messages, runtime.tools, runtime.streaming);
       const subagents = indexedSubagents(runtime.subagents);
       const agentTeams = indexedAgentTeams(runtime.agentTeams);
       return {
@@ -855,7 +860,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
     set((current) => {
       if (current.source === 'network' || current.pendingSessionSwitch?.generation !== generation) return current;
       cancelled = true;
-      const projection = indexed(runtime.messages, runtime.tools);
+      const projection = indexed(runtime.messages, runtime.tools, runtime.streaming);
       const subagents = indexedSubagents(runtime.subagents);
       const agentTeams = indexedAgentTeams(runtime.agentTeams);
       return {
@@ -890,6 +895,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
     let runtime = current.runtime;
     let messagesById = current.messagesById;
     let messageOrder = current.messageOrder;
+    let streamingMessageId = current.streamingMessageId;
     let reasoningByMessageId = current.reasoningByMessageId;
     let toolsById = current.toolsById;
     let toolOrder = current.toolOrder;
@@ -1032,7 +1038,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
           && (runtime.sessionId === null ? messageOrder.length > 0 || toolOrder.length > 0 : runtime.sessionId === event.state.sessionId);
         if (event.messagesIncluded || !sameSession) {
           runtime = event.state;
-          ({ messagesById, messageOrder, reasoningByMessageId, toolsById, toolOrder, timelineById, timelineOrder, visibleTimelineOrder, visibleTimelineIds, historyExpanded } = indexed(event.state.messages, event.state.tools));
+          ({ messagesById, messageOrder, streamingMessageId, reasoningByMessageId, toolsById, toolOrder, timelineById, timelineOrder, visibleTimelineOrder, visibleTimelineIds, historyExpanded } = indexed(event.state.messages, event.state.tools, event.state.streaming));
           runtimeHistoryChanged = true;
           messagesChanged = true;
           reasoningChanged = true;
@@ -1066,8 +1072,10 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
         }
         lastError = event.state.error;
       } else if (event.type === 'message.started') {
+        if (event.role === 'assistant') streamingMessageId = event.messageId;
         appendMessage(event.messageId, event.role, event.timestamp);
       } else if (event.type === 'assistant.text') {
+        streamingMessageId = event.messageId;
         appendMessage(event.messageId, 'assistant', event.timestamp);
         const existing = messagesById[event.messageId]!;
         setMessage(event.messageId, { ...existing, text: boundLiveText(existing.text + event.delta) });
@@ -1077,6 +1085,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
         appendReasoning(event.messageId, event.timestamp);
         setReasoning(event.messageId, boundLiveText((reasoningByMessageId[event.messageId] ?? '') + event.delta));
       } else if (event.type === 'message.completed') {
+        if (streamingMessageId === event.messageId) streamingMessageId = null;
         appendMessage(event.messageId, event.role, event.timestamp);
         const existing = messagesById[event.messageId];
         setMessage(event.messageId, {
@@ -1246,6 +1255,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
       } else if (event.type === 'run.started') {
         runtime = { ...runtime, streaming: true };
       } else if (event.type === 'run.completed') {
+        streamingMessageId = null;
         runtime = { ...runtime, streaming: false };
       }
     }
@@ -1289,7 +1299,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
     }
 
     return {
-      runtime, messagesById, messageOrder, reasoningByMessageId, toolsById, toolOrder,
+      runtime, messagesById, messageOrder, streamingMessageId, reasoningByMessageId, toolsById, toolOrder,
       subagentsById, subagentOrder,
       agentTeamsById, agentTeamOrder, agentNodesById, agentTasksById, agentEnvelopesById,
       timelineById, timelineOrder, visibleTimelineOrder, visibleTimelineIds, historyExpanded,

@@ -243,6 +243,7 @@ Fate UI is an independent community project, not an official Pi distribution.
 | You want to… | Start here |
 | :-- | :-- |
 | Understand the workspace | [Features](docs/features.md) |
+| Use charts, calculators and forms in chat | [Interactive answers](docs/intelligent-answers.md) |
 | Delegate and review agent work | [Agent orchestration](docs/agent-orchestration.md) |
 | Run goals and manage queued work | [GoalMax](docs/goalmax.md) · [Sessions](docs/sessions-and-processes.md) |
 | Customize the interface | [Skins](docs/skins.md) · [Themes](docs/themes.md) |
@@ -254,5 +255,7 @@ Fate UI is an independent community project, not an official Pi distribution.
 ## Build with us
 
 Found a bug or have a focused feature idea? [Open an issue](https://github.com/Master0fFate/fateUI/issues). For code contributions, start with [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately through [GitHub Security Advisories](https://github.com/Master0fFate/fateUI/security/advisories/new).
+
+[OpenUI by Thesys](https://github.com/thesysdev/openui) powers interactive answers in Fate UI. Charts and controls run locally with your selected Pi model.
 
 Fate UI is licensed under [Apache-2.0](LICENSE). Distribution requirements and third-party attribution are documented in [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [FONT_LICENSES.md](FONT_LICENSES.md). The license does not grant trademark rights; see [TRADEMARKS.md](TRADEMARKS.md).

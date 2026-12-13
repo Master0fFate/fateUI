@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Interactive answers
+
+- Pi now gets short, runnable [OpenUI examples](docs/intelligent-answers.md). Ask for a chart, comparison, calculator or checklist in chat, or use `/openui` to request one directly. Existing extensions and prompt templates keep their command names.
+- Inspect trend points by pointer or keyboard, switch charts to data tables, sort columns and check off tasks. Simple two-column data tables can also open as bar charts. Ordinary Markdown answers with plain tables gain the same controls, including saved conversations.
+- Assistant messages accept `openui` and `openui-lang` fences in either case. Incomplete programs keep their controls disabled while streaming. Missing chart measurements stay visible in a table. Follow-ups still require review and a manual send.
+- Completed answers finish formatting as soon as the message closes, even while the agent is busy. The composer lists each matching form value once in a follow-up draft.
+- Updated the [Thesys OpenUI](https://github.com/thesysdev/openui) parser and React runtime from 1.1.1 to 1.3.0. The renderer remains local and loads on demand.
+
 ### Storage and recovery
 
 - Automatic shell logs now keep up to **16 MiB per command**. Larger results retain the beginning, an omitted-byte count and the latest output. Redirect output to a file if you need the full log.
@@ -13,6 +21,7 @@
 
 - Home keeps your draft through folder selection, provider setup and cancelled approvals. The composer uses aligned outline icons and drops the redundant mark beside the model name.
 - Find messages in the current chat with **Ctrl+F** or **⌘F**. Expand files and diffs without losing your review notes or draft.
+- A ready teammate with a queued assignment shows a clock until work starts. Its preview and the agent list use the same task status.
 - Reverting a file or rejecting a hunk now asks for confirmation. Worktree removal checks for local changes before deleting files.
 - Repeat search time across 640 generated chats fell from 396 ms to 21 ms in the [session benchmark](persistence-update/benchmarks/performance.html).
 

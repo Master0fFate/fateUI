@@ -1,13 +1,14 @@
 import { getFateApiOptional, getDesktopApi, getDesktopApiOptional } from '../../platform/api';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Check, Copy, Download, Expand, Image as ImageIcon, ImageOff, X } from 'lucide-react';
-import { Children, Component, Suspense, createContext, isValidElement, lazy, memo, useCallback, useContext, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Children, Component, Suspense, createContext, isValidElement, lazy, memo, useCallback, useContext, useEffect, useId, useRef, useState, type ComponentPropsWithoutRef, type ReactElement, type ReactNode } from 'react';
 import ReactMarkdown, { type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { normalizeBrowserWebUrl } from '../../../shared/contracts/browser';
 import type { HistoryImagesInput, RuntimeImage } from '../../../shared/contracts/ipc';
 import { AppTooltip } from '../../components/AppTooltip';
 import { writeClipboardText } from '../../lib/clipboard';
+import { isOpenUiCode, isUnclosedFence } from './openUiFence';
 import { AgentMentionLink, remarkAgentMentions } from './AgentMention';
 import { isLocalMarkdownLink } from '../../../shared/markdownLinks';
 
@@ -356,11 +357,13 @@ function CodeBlock({ child }: { child: ReactElement<{ className?: string; childr
 
 const IntelligentAnswer = memo(lazy(() => import('./intelligent-ui/IntelligentAnswer').then((module) => ({ default: module.IntelligentAnswer }))));
 
-class IntelligentAnswerBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+const MarkdownTable = lazy(() => import('./intelligent-ui/MarkdownTable').then((module) => ({ default: module.MarkdownTable })));
+
+class IntelligentAnswerBoundary extends Component<{ children: ReactNode; fallback?: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   override render() {
-    return this.state.failed ? <div role="alert">Interactive answer unavailable.</div> : this.props.children;
+    return this.state.failed ? this.props.fallback ?? <div role="alert">Interactive answer unavailable.</div> : this.props.children;
   }
 }
 
@@ -375,15 +378,23 @@ interface MarkdownContextValue {
 
 const MarkdownContext = createContext<MarkdownContextValue>({ enabled: false, allowMedia: true, text: '', isStreaming: false });
 
+function AssistantTable({ node, ...props }: ComponentPropsWithoutRef<'table'> & ExtraProps) {
+  const { enabled, isStreaming } = useContext(MarkdownContext);
+  const original = <table {...props} />;
+  if (!enabled || isStreaming || !node) return original;
+  return <IntelligentAnswerBoundary fallback={original}>
+    <Suspense fallback={original}><MarkdownTable node={node} fallback={original} /></Suspense>
+  </IntelligentAnswerBoundary>;
+}
+
 function MermaidAwarePre({ children, node }: { children?: ReactNode } & ExtraProps) {
   const context = useContext(MarkdownContext);
   const child = Children.count(children) === 1 ? Children.only(children) : null;
   if (isValidElement<{ className?: string; children?: ReactNode }>(child)) {
-    if (context.enabled && child.props.className?.split(' ').includes('language-openui')) {
+    if (context.enabled && isOpenUiCode(child.props.className)) {
       const offset = node?.position?.start.offset ?? 0;
       const end = node?.position?.end.offset ?? context.text.length;
-      const open = context.isStreaming && end >= context.text.length
-        && !/(?:^|\n)[ \t]*(?:`{3,}|~{3,})[ \t]*$/u.test(context.text.slice(offset, end));
+      const open = context.isStreaming && isUnclosedFence(context.text, offset, end);
       const stateKey = context.stateKey ? JSON.stringify([context.stateKey, offset]) : undefined;
       return <IntelligentAnswerBoundary key={stateKey}><Suspense fallback={<div role="status">Loading interactive answer…</div>}><IntelligentAnswer source={String(child.props.children ?? '').replace(/\n$/, '')} isStreaming={open} {...(stateKey ? { stateKey } : {})} {...(context.onFollowUp ? { onFollowUp: context.onFollowUp } : {})} /></Suspense></IntelligentAnswerBoundary>;
     }
@@ -434,7 +445,7 @@ function MarkdownImage({ src, alt }: { src?: string | undefined; alt?: string | 
 }
 
 const markdownPlugins = [remarkGfm, remarkAgentMentions];
-const markdownComponents = { a: AgentMentionLink, img: MarkdownImage, pre: MermaidAwarePre };
+const markdownComponents = { a: AgentMentionLink, img: MarkdownImage, pre: MermaidAwarePre, table: AssistantTable };
 const MarkdownBody = memo(ReactMarkdown);
 
 // A single paragraph beginning with a letter and free of Markdown syntax

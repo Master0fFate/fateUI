@@ -6473,8 +6473,11 @@ export class PiRuntimeService {
       { name: 'reload', description: 'Reload skills, templates, and extensions', source: 'builtin' },
       { name: 'goalmax', description: 'Start or manage a persistent goal · /goalmax <objective>, pause, resume, clear', source: 'builtin' },
     ];
+    // This cue stays in the user turn so it also works on queued turns and
+    // forks. Leave an installed Pi command or template with this name alone.
+    const openUi = { name: 'openui', description: 'Request an interactive chart, comparison, calculator or form', source: 'builtin' } as const;
     const session = runtime?.session;
-    if (!session) return builtinCommands;
+    if (!session) return [...builtinCommands, openUi];
     const availableName = (name: string) => name !== 'goalmax' && name !== 'reload';
     const extensionCommands = session.extensionRunner?.getRegisteredCommands?.().filter((command) => availableName(command.invocationName.toLocaleLowerCase())).map((command) => ({
       name: command.invocationName.slice(0, 500),
@@ -6491,6 +6494,10 @@ export class PiRuntimeService {
       description: skill.description.slice(0, 2_000),
       source: 'skill' as const,
     })) ?? [];
+    const usesOpenUiName = ({ name }: { name: string }) => name.toLowerCase() === openUi.name;
+    if (!extensionCommands.some(usesOpenUiName) && !promptCommands.some(usesOpenUiName)) {
+      builtinCommands.push(openUi);
+    }
     return [...builtinCommands, ...extensionCommands, ...promptCommands, ...skillCommands].slice(0, 5_000);
   }
 

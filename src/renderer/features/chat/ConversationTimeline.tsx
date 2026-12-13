@@ -1,5 +1,6 @@
 import { getDesktopApiOptional, getDesktopConnectionState, getFateApi, getFateApiOptional, getWebApiOptional } from '../../platform/api';
 import { Brain, Check, CircleAlert, Copy, GitFork, History, PackageCheck, PackageOpen, Plug, RotateCcw } from 'lucide-react';
+import { hasOpenUiFence } from './openUiFence';
 import { ChatFind } from './ChatFind';
 import { useLearningStore } from '../learning/learningStore';
 import { memo, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type Ref, type SetStateAction, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -119,7 +120,7 @@ export const MessageRow = memo(function MessageRow({ messageId }: { messageId: s
   const { ActionContent, MessageHeading } = useSkinComponents();
   const { sessionId, projectPath, streaming, modelName, forkPoints, forkCapable, sessionOperation } = useRuntimeStore(useShallow(selectRowControls));
   const message = useRuntimeStore((state) => state.messagesById[messageId]);
-  const streamingThisMessage = useRuntimeStore((state) => state.runtime.streaming && state.messageOrder.at(-1) === messageId);
+  const streamingThisMessage = useRuntimeStore((state) => state.runtime.streaming && state.streamingMessageId === messageId);
   const forkMessageOrder = useRuntimeStore((state) => state.runtime.forkPoints?.length ? state.messageOrder : EMPTY_MESSAGE_ORDER);
   const connectionGeneration = getDesktopConnectionState()?.generation ?? null;
   const [copied, setCopied] = useState(false);
@@ -204,7 +205,7 @@ export const MessageRow = memo(function MessageRow({ messageId }: { messageId: s
     }
     useUiStore.getState().requestComposerFollowUp({ source: 'desktop', connectionGeneration, projectPath, sessionId }, text);
   };
-  const streamingOpenUI = message.role === 'assistant' && streamingThisMessage && /(?:`{3,}|~{3,})openui\b/iu.test(message.text);
+  const streamingOpenUI = message.role === 'assistant' && streamingThisMessage && hasOpenUiFence(message.text);
   const timestamp = formatMessageTimestamp(message.timestamp);
 
   return (

@@ -1403,7 +1403,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     updateDraftForKey(targetKey, nextDraft);
     updateForkNoticeForKey(targetKey, null);
     setCaretPosition(nextDraft.length);
-    if (!review) showToast({ kind: 'info', title: 'Review draft', message: 'The answer was appended to this conversation’s draft, not sent.' });
+    if (!review) showToast({ kind: 'info', title: 'Added to draft', message: 'Review before sending.' });
   }, [clearComposerFollowUpRequest, composerFollowUpRequest, liveAgentBusy, showToast, updateDraftForKey, updateForkNoticeForKey]);
 
   const onNarrowChange = useCallback((narrow: boolean) => {

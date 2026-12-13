@@ -296,9 +296,9 @@ function SubagentPreviewHeader({ name, detail, status }: { name: string; detail:
 function AgentTeamChatPreview({ team, node, goalLink, height }: AgentTeamSelection & { goalLink?: GoalMaxAgentLink | undefined; height: number }) {
   const activities = useMemo(() => agentTeamActivities(team, node), [node, team]);
   const transcriptScroll = useBottomAnchoredTranscript(`${team.id}:${node.id}`, activities.length);
-  const status = teamNodeStatus(node);
-  const active = status === 'queued' || status === 'running';
   const task = node.currentTaskId ? team.tasks.find((candidate) => candidate.id === node.currentTaskId) : undefined;
+  const status = teamNodeStatus(node, task);
+  const active = status === 'queued' || status === 'running';
   const error = node.lastError ?? task?.error ?? task?.resultTransportError;
   return (
     <section className="subagent-chat-preview" aria-label={`${node.displayName} chat preview`} style={{ flexBasis: height }}>
@@ -490,11 +490,24 @@ function teamJumpNodeId(team: AgentTeam, target: FlightDeckTarget): string | nul
   return target.nodeId ?? team.tasks.find((task) => task.id === target.taskId)?.assigneeNodeId ?? null;
 }
 
-function teamNodeStatus(node: AgentTeamNode): AgentDisplayStatus {
+function teamNodeStatus(node: AgentTeamNode, task?: AgentTeam['tasks'][number]): AgentDisplayStatus {
   if (node.status === 'standby') return 'standby';
   if (node.status === 'creating') return 'queued';
   if (node.status === 'active') return 'running';
-  if (node.status === 'ready') return 'completed';
+  // An available worker may already have its next assignment in the queue.
+  if (node.status === 'ready') {
+    if (task?.assigneeNodeId === node.id && task.teamId === node.teamId) {
+      switch (task.status) {
+        case 'queued': return 'queued';
+        case 'running':
+        case 'waiting-for-children': return 'running';
+        case 'failed': return 'error';
+        case 'interrupted': return 'interrupted';
+        case 'cancelled': return 'cancelled';
+      }
+    }
+    return 'completed';
+  }
   if (node.status === 'failed') return 'error';
   if (node.status === 'interrupted') return 'interrupted';
   if (node.status === 'closed') return 'closed';
@@ -535,12 +548,14 @@ function AgentTeamNodeRow({ team, entry: { node, children }, goalLinks }: { team
     row.focus({ preventScroll: true });
     if (document.activeElement === row) useUiStore.getState().clearFlightDeckJump(jump.nonce);
   }, [focused, jump, node.id, openNode, team.id]);
-  const status = teamNodeStatus(node);
+  const task = useRuntimeStore((state) => node.currentTaskId ? state.agentTasksById[node.currentTaskId] : undefined);
+  const status = teamNodeStatus(node, task);
+  const accessibleStatus = node.status === 'ready' && status !== 'completed' ? statusLabel(status).toLowerCase() : node.status;
   return (
     <li className="agent-tree-node" data-depth={node.depth}>
       <AgentRow rowRef={rowRef} focused={focused} selected={selected} name={`@${node.handle}`} status={status}
         model={node.model.name} effort={thinkingLabel(node.thinkingLevel)} goalLink={goalLinks.get(node.id)}
-        label={`${node.displayName} Agent Team node ${node.status} (@${node.handle})`}
+        label={`${node.displayName} Agent Team node ${accessibleStatus} (@${node.handle})`}
         description={node.unreadMessages ? `${node.unreadMessages} unread` : undefined}
         onOpen={() => openNode(team.id, node.id)} workspace={<AgentWorkspaceDetails team={team} node={node} iconOnly />} />
       {children.length ? <ul className="agent-tree-children" aria-label={`Subagents of @${node.handle}`}>{children.map((child) => <AgentTeamNodeRow key={child.node.id} team={team} entry={child} goalLinks={goalLinks} />)}</ul> : null}

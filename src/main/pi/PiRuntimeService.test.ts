@@ -3744,11 +3744,28 @@ describe('PiRuntimeService', () => {
       { name: 'compact', description: 'Compact the conversation context · /compact [instructions]', source: 'builtin' },
       { name: 'reload', description: 'Reload skills, templates, and extensions', source: 'builtin' },
       { name: 'goalmax', description: 'Start or manage a persistent goal · /goalmax <objective>, pause, resume, clear', source: 'builtin' },
+      { name: 'openui', description: 'Request an interactive chart, comparison, calculator or form', source: 'builtin' },
       { name: 'parallax', description: 'Control Parallax', source: 'extension' },
       { name: 'review', description: 'Review changes', source: 'prompt' },
       { name: 'skill:vibesecurity', description: 'Defensive security review', source: 'skill' },
     ]);
     await service.dispose();
+  });
+
+  it.each(['prompt', 'extension'])('keeps an installed /openui %s in charge of its name', async (source) => {
+    const fake = fixture();
+    const name = source === 'extension' ? 'OpenUI' : 'openui';
+    const description = 'Installed command';
+    Object.assign(fake.session, source === 'extension'
+      ? { extensionRunner: { getRegisteredCommands: () => [{ invocationName: name, description }] } }
+      : { promptTemplates: [{ name, description }] });
+    const service = new PiRuntimeService(fake.adapter);
+    try {
+      const state = await service.openProject({ path: '/project', name: 'project', trusted: true });
+      expect(state.commands?.filter((item) => item.name.toLowerCase() === 'openui')).toEqual([{ name, description, source }]);
+    } finally {
+      await service.dispose();
+    }
   });
 
   it('adds confined nested project resources to the transport prompt', async () => {

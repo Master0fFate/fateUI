@@ -183,7 +183,15 @@ export default function (pi) {
           const startCommand = !child && user.match(/^e2e:start:([a-z0-9-]+)\\n([\\s\\S]+)$/);
           const resultsCommand = !child && user.match(/^e2e:results:([a-z0-9-]+)\\n([\\s\\S]+)$/);
           let reply = title ? 'E2E session' : child ? 'child-complete-sentinel' : 'reply:' + user;
-          if (!title && childCommand) {
+          if (!title && !child && (user === 'Plot the daily test results' || user === '/openui Estimate the review cost')) {
+            // Reply with only what this provider actually received through the SDK.
+            const fence = String.fromCharCode(96).repeat(3);
+            const kind = user.startsWith('/openui') ? 'Slider(' : 'Chart(';
+            const blocks = system.split(fence + 'openui\\n').slice(1).map((part) => part.split(fence)[0]);
+            const program = blocks.find((block) => block.includes(kind));
+            if (!program) throw new Error('Missing OpenUI recipe');
+            reply = fence + 'openui\\n' + program + fence;
+          } else if (!title && childCommand) {
             const [, action, name] = childCommand;
             tag = action + ':' + name;
             if (action === 'hold') { hold = name; reply = 'held-complete:' + name; }
@@ -427,6 +435,40 @@ async function completedWorkflow(page: Page, workflowId: string, status = 'compl
   await expect.poll(() => page.evaluate(async (reply) => (await window.piDesktop.getRuntimeState()).messages.filter((item) => item.role === 'assistant' && item.text === reply).length, `e2e-notified:${workflowId}`), READY).toBe(1);
   await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.activeSessionRunning ?? state.streaming)), READY).toBe(false);
 }
+
+test('production OpenUI recipes reach the provider and render back through chat', async () => {
+  test.setTimeout(120_000);
+  const fixture = await projectFixture('fate-openui-provider-');
+  const records = path.join(fixture.root, 'requests.jsonl');
+  let application: ElectronApplication | undefined;
+  try {
+    await installSyntheticProvider(fixture.agent, records);
+    const launched = await launchProduction(fixture);
+    application = launched.application;
+    const { page } = launched;
+    await readySynthetic(page);
+    await page.evaluate(() => window.piDesktop.setHyp3rc0d3(false));
+    const composer = page.getByRole('textbox', { name: 'Message Pi', exact: true });
+    const send = page.getByRole('button', { name: 'Send message', exact: true });
+    await composer.fill('Plot the daily test results');
+    await send.click();
+    const chart = page.getByRole('figure', { name: 'Tests by day' });
+    await expect(chart).toBeVisible(READY);
+    await chart.getByRole('button', { name: 'Show data table' }).click();
+    await expect(chart.getByRole('table')).toContainText('Tue');
+    await composer.fill('/openu');
+    await page.getByRole('option', { name: 'openui · builtin' }).click();
+    await expect(composer).toHaveValue('/openui ');
+    await composer.pressSequentially('Estimate the review cost');
+    await send.click();
+    const hours = page.getByRole('slider', { name: 'Hours' });
+    await expect(hours).toBeEnabled(READY);
+    await hours.press('Home');
+    await expect(page.getByText('$60.00', { exact: true })).toBeVisible();
+    await expect(page.locator('.iui-error, .chat-message--assistant .code-block-shell')).toHaveCount(0);
+    expect(await requestRecords(records)).toHaveLength(2);
+  } finally { await closeSynthetic(application, fixture.root); }
+});
 
 test('production plain-model Hypercode persists cold session mode and accepts both keyword aliases without forcing effort', async () => {
   test.setTimeout(240_000);

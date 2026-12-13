@@ -1,10 +1,13 @@
 import { action, createLibrary, defineComponent, FormNameContext, reactive, useFormName, useIsStreaming, useStateField, useTriggerAction } from '@fate-ui/openui/react';
+import { MessageSquarePlus } from 'lucide-react';
 import { cloneElement, createContext, useContext, useId, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { z } from '@fate-ui/openui/zod';
 import { normalizeBrowserWebUrl } from '../../../../shared/contracts/browser';
 import { openBrowserLink } from '../../browser/browserLink';
+import { AnswerChart } from './AnswerChart';
+import { InteractiveTable } from './InteractiveTable';
 import { intelligentFunctions } from './functions';
 import { INTERNAL_ACTION_FUNCTION, isSafeActionPlan } from './safety';
 
@@ -50,7 +53,7 @@ function useAction() {
       setRunning(true);
       try {
         await trigger(message, formName, plan);
-        if (!plan.steps.some((step) => step.type === 'continue_conversation')) context.feedback('Updated');
+        if (!plan.steps.some((step) => step.type === 'continue_conversation')) context.feedback('');
       } catch {
         context.feedback('Action failed. Try again.');
       } finally {
@@ -60,7 +63,7 @@ function useAction() {
   };
 }
 
-const Col = defineComponent({ name: 'Col', description: 'Vertical article layout; the recommended root.', props: z.object({ children, gap, align: align.optional() }), component: ({ props, renderNode }) => <div className="iui-col" style={{ gap: spacing(props.gap), alignItems: flexAlign(props.align) }}>{renderNode(props.children)}</div> });
+const Col = defineComponent({ name: 'Col', description: 'Vertical article layout; the recommended root.', props: z.object({ children, gap, align: align.optional() }), component: ({ props, renderNode }) => <div className={props.align ? 'iui-col' : 'iui-col iui-auto'} style={{ gap: spacing(props.gap), alignItems: flexAlign(props.align) }}>{renderNode(props.children)}</div> });
 const Row = defineComponent({ name: 'Row', description: 'Responsive horizontal group; wraps by default.', props: z.object({ children, gap, align: align.optional(), justify: justify.optional(), wrap: z.boolean().optional() }), component: ({ props, renderNode }) => <div className="iui-row" style={{ gap: spacing(props.gap), alignItems: flexAlign(props.align), justifyContent: flexAlign(props.justify), flexWrap: props.wrap === false ? 'nowrap' : 'wrap' }}>{renderNode(props.children)}</div> });
 const Grid = defineComponent({ name: 'Grid', description: 'Responsive equal columns, default two.', props: z.object({ children, columns: z.number().optional(), minChildWidth: z.number().optional(), gap }), component: ({ props, renderNode }) => <div className="iui-grid" style={{ '--iui-columns': clamp(props.columns, 1, 4, 2), '--iui-min-width': `${clamp(props.minChildWidth, 120, 480, 220)}px`, gap: spacing(props.gap) } as CSSProperties}>{renderNode(props.children)}</div> });
 const Card = defineComponent({ name: 'Card', description: 'Group a related section; avoid cards inside cards.', props: z.object({ children, variant: z.enum(['outline', 'soft']).optional(), padding: z.number().optional(), gap }), component: ({ props, renderNode }) => <section className={`iui-card${props.variant === 'soft' ? ' iui-card-soft' : ''}`} style={{ padding: props.padding === undefined ? undefined : spacing(props.padding), gap: spacing(props.gap) }}>{renderNode(props.children)}</section> });
@@ -90,7 +93,14 @@ const Markdown = defineComponent({ name: 'Markdown', description: 'Formatted tex
 
 const Button = defineComponent({ name: 'Button', description: 'Run explicit local @Set/@Reset or user-initiated @ToAssistant. No implicit action.', props: z.object({ label, action: action().optional(), variant: z.enum(['solid', 'outline', 'soft', 'ghost']).optional(), disabled: z.boolean().optional() }), component: ({ props }) => {
   const action = useAction();
-  return <button type="button" className={`iui-button iui-button-${props.variant ?? 'solid'}`} disabled={Boolean(props.disabled) || action.disabled(props.action)} title={action.reason(props.action)} onClick={() => { void action.run(props.label, props.action); }}>{shown(props.label)}</button>;
+  const followUp = isSafeActionPlan(props.action) && props.action.steps.some((step) => step.type === 'continue_conversation');
+  return <button type="button" className={`iui-button iui-button-${props.variant ?? 'ghost'}`}
+    disabled={Boolean(props.disabled) || action.disabled(props.action)}
+    title={action.reason(props.action) ?? (followUp ? 'Add to draft' : undefined)}
+    onClick={() => { void action.run(props.label, props.action); }}>
+    {followUp && <MessageSquarePlus aria-hidden="true" size={15} />}
+    {shown(props.label)}
+  </button>;
 } });
 const Form = defineComponent({ name: 'Form', description: 'Group fields whose values accompany @ToAssistant; optional submit action enables Enter.', props: z.object({ children, action: action().optional() }), component: function FormView({ props, renderNode, statementId }) {
   const id = useId();
@@ -104,7 +114,7 @@ function FormBody({ children, plan }: { children: ReactNode; plan: unknown }) {
 
 const Input = defineComponent({ name: 'Input', description: 'Bound text or number input; number inputs store numbers or null when empty.', props: z.object({ value: reactive(z.union([text, z.number(), z.null()])), label: label.optional(), type: z.enum(['text', 'number']).optional(), placeholder: label.optional(), disabled: z.boolean().optional() }), component: ({ props, statementId }) => {
   const field = useStateField(useFieldName(statementId, props.label), props.value), streaming = useIsStreaming();
-  return <Field label={props.label}><input className="iui-input" type={props.type === 'number' ? 'number' : 'text'} value={shown(field.value)} placeholder={props.placeholder} maxLength={2000} disabled={streaming || Boolean(props.disabled)} onChange={(event) => { const value = event.target.value.slice(0, 2000); if (props.type !== 'number') field.setValue(value); else field.setValue(value.trim() && Number.isFinite(Number(value)) ? Number(value) : null); }} /></Field>;
+  return <Field label={props.label}><input className="iui-input" type={props.type === 'number' ? 'number' : 'text'} step={props.type === 'number' ? 'any' : undefined} value={shown(field.value)} placeholder={props.placeholder} maxLength={2000} disabled={streaming || Boolean(props.disabled)} onChange={(event) => { const value = event.target.value.slice(0, 2000); if (props.type !== 'number') field.setValue(value); else field.setValue(value.trim() && Number.isFinite(Number(value)) ? Number(value) : null); }} /></Field>;
 } });
 const TextArea = defineComponent({ name: 'TextArea', description: 'Bound multiline text.', props: z.object({ value: reactive(text), label: label.optional(), placeholder: label.optional(), rows: z.number().optional(), disabled: z.boolean().optional() }), component: ({ props, statementId }) => {
   const field = useStateField(useFieldName(statementId, props.label), props.value), streaming = useIsStreaming();
@@ -116,12 +126,37 @@ const Select = defineComponent({ name: 'Select', description: 'Bound choice; opt
 } });
 const Slider = defineComponent({ name: 'Slider', description: 'Bound number with visible label and current value.', props: z.object({ value: reactive(z.number()), min: z.number(), max: z.number(), step: z.number().optional(), label: label.optional(), unit: label.optional(), disabled: z.boolean().optional() }), component: ({ props, statementId }) => {
   const field = useStateField(useFieldName(statementId, props.label), props.value), streaming = useIsStreaming(), id = useId(), min = clamp(props.min, -1e9, 1e9, 0), max = Math.max(min + 0.001, clamp(props.max, -1e9, 1e9, 100)), value = clamp(Number(field.value), min, max, min);
-  return <div className="iui-field"><div className="iui-slider-label"><label htmlFor={id}>{props.label || 'Value'}</label><output htmlFor={id}>{value.toLocaleString()} {props.unit}</output></div><input id={id} className="iui-range" type="range" min={min} max={max} step={clamp(props.step, 0.001, max - min, 1)} value={value} disabled={streaming || Boolean(props.disabled)} onChange={(event) => field.setValue(Number(event.target.value))} /></div>;
+  return <div className="iui-field"><div className="iui-slider-label"><label htmlFor={id}>{props.label || 'Value'}</label><output htmlFor={id}>{value.toLocaleString()} {props.unit}</output></div><input id={id} className="iui-range" type="range" style={{ '--iui-fill': `${(value - min) / (max - min) * 100}%` } as CSSProperties} min={min} max={max} step={clamp(props.step, 0.001, max - min, 1)} value={value} disabled={streaming || Boolean(props.disabled)} onChange={(event) => field.setValue(Number(event.target.value))} /></div>;
 } });
 const Checkbox = defineComponent({ name: 'Checkbox', description: 'Bound boolean checkbox.', props: z.object({ checked: reactive(z.boolean()), label, disabled: z.boolean().optional() }), component: ({ props, statementId }) => {
   const field = useStateField(useFieldName(statementId, props.label), props.checked), streaming = useIsStreaming();
   return <label className="iui-checkbox"><input type="checkbox" checked={field.value === true} disabled={streaming || Boolean(props.disabled)} onChange={(event) => field.setValue(event.target.checked)} /><span>{props.label}</span></label>;
 } });
+const Checklist = defineComponent({
+  name: 'Checklist',
+  description: 'Toggle tasks with a live remaining count. Bind an array of completed task names.',
+  props: z.object({ done: reactive(z.array(label).max(128)), items: z.array(label).max(128), label: label.optional() }),
+  component: function ChecklistView({ props, statementId }) {
+    const field = useStateField(useFieldName(statementId, props.label), props.done);
+    const streaming = useIsStreaming();
+    const items = [...new Set((Array.isArray(props.items) ? props.items : []).slice(0, 128)
+      .filter((item) => typeof item === 'string' && item.trim() && item.length <= 240))];
+    const selected = new Set(Array.isArray(field.value) ? field.value : []);
+    const remaining = items.filter((item) => !selected.has(item)).length;
+    return <fieldset className="iui-checklist" disabled={streaming}>
+      <legend><span>{props.label || 'Checklist'}</span><output>{remaining} left</output></legend>
+      {items.map((item) => (
+        <label key={item} className="iui-checkbox">
+          <input type="checkbox" checked={selected.has(item)} onChange={(event) => {
+            const checked = event.currentTarget.checked;
+            field.setValue(items.filter((task) => task === item ? checked : selected.has(task)));
+          }} />
+          <span>{item}</span>
+        </label>
+      ))}
+    </fieldset>;
+  },
+});
 const SegmentedControl = defineComponent({ name: 'SegmentedControl', description: 'Bound short choices rendered as a radio group.', props: z.object({ value: reactive(label), options: z.array(option).max(8), label: label.optional() }), component: ({ props, statementId }) => {
   const field = useStateField(useFieldName(statementId, props.label), props.value), streaming = useIsStreaming();
   return <div className="iui-segmented" role="radiogroup" aria-label={props.label || 'Choice'}>{choices(props.options).map((option, index) => <button key={`${index}:${option.value}`} type="button" role="radio" aria-checked={field.value === option.value} disabled={streaming} onClick={() => field.setValue(option.value)}>{option.label}</button>)}</div>;
@@ -145,31 +180,15 @@ const Tabs = defineComponent({ name: 'Tabs', description: 'Bound tab choice; lab
 } });
 
 const Table = defineComponent({ name: 'Table', description: 'Comparison table; rows contain plain values or library components. At most 128 displayed rows.', props: z.object({ headers: z.array(label).max(16), rows: z.array(z.array(z.any()).max(16)).max(512), caption: label.optional() }), component: ({ props, renderNode }) => {
-  const headers = Array.isArray(props.headers) ? props.headers.slice(0, 16) : [], rows = Array.isArray(props.rows) ? props.rows : [];
-  return <div className="iui-table-scroll" tabIndex={0} role="region" aria-label={props.caption || 'Data table'}><table className="iui-table">{props.caption ? <caption>{props.caption}</caption> : null}<thead><tr>{headers.map((header, index) => <th key={index} scope="col">{header}</th>)}</tr></thead><tbody>{rows.slice(0, 128).map((row, index) => <tr key={index}>{headers.map((_, column) => <td key={column}>{renderNode(Array.isArray(row) ? row[column] : null)}</td>)}</tr>)}</tbody></table>{!rows.length ? <p className="iui-caption">No matching rows</p> : null}{rows.length > 128 ? <p className="iui-caption">Showing 128 of {rows.length} rows</p> : null}</div>;
+  const headers = Array.isArray(props.headers) ? props.headers.slice(0, 16).map(shown) : [];
+  const rows = Array.isArray(props.rows) ? props.rows.slice(0, 512).filter(Array.isArray) : [];
+  return <InteractiveTable headers={headers} rows={rows} caption={props.caption} renderCell={renderNode} disabled={useIsStreaming()} />;
 } });
 
-function chartValue(value: number, format: string | undefined) {
-  if (format === 'currency') return value.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-  return value.toLocaleString('en-US', { maximumFractionDigits: 2 }) + (format === 'percent' ? '%' : '');
-}
-
-const Chart = defineComponent({ name: 'Chart', description: 'Local bar, line, area or donut chart from data rows. x names the label field; series names numeric fields. No remote resources.', props: z.object({ type: z.enum(['bar', 'line', 'area', 'donut']), data: z.array(z.record(z.string(), z.any())).max(512), x: label, series: z.array(label).min(1).max(4), format: z.enum(['number', 'currency', 'percent']).optional(), label: label.optional() }), component: ({ props }) => {
-  const data = (Array.isArray(props.data) ? props.data : []).slice(0, 64), series = (Array.isArray(props.series) ? props.series : []).slice(0, 4), values = data.map((row) => series.map((key) => typeof row[key] === 'number' && Number.isFinite(row[key]) ? row[key] as number : 0)), all = values.flat(), min = Math.min(0, ...all), max = Math.max(1, ...all), range = max - min;
-  const chartLabel = props.label || `${series.join(', ')} by ${props.x}`;
-  if (!data.length || !series.length) return <div className="iui-chart-empty" role="status">No chart data</div>;
-  const description = data.map((row, index) => `${shown(row[props.x])}: ${series.map((key, column) => `${key} ${chartValue(values[index]?.[column] ?? 0, props.format)}`).join(', ')}`).join('; ');
-  if (props.type === 'bar') return <figure className="iui-chart" aria-label={chartLabel}><figcaption>{chartLabel}</figcaption><div className="iui-bars">{data.map((row, index) => <div className="iui-bar-row" key={index}><span title={shown(row[props.x])}>{shown(row[props.x])}</span><div>{series.map((key, column) => <div className="iui-bar-track" key={key}><span className={`iui-chart-color-${column}`} style={{ width: `${Math.max(0.5, Math.abs(values[index]?.[column] ?? 0) / Math.max(Math.abs(min), max) * 100)}%` }} /><output>{chartValue(values[index]?.[column] ?? 0, props.format)}</output></div>)}</div></div>)}</div>{series.length > 1 ? <div className="iui-chart-legend">{series.map((key, column) => <span key={key}><i className={`iui-chart-color-${column}`} />{key}</span>)}</div> : null}</figure>;
-  if (props.type === 'donut') {
-    const positive = values.map((row) => Math.max(0, row[0] ?? 0)), total = positive.reduce((sum, value) => sum + value, 0);
-    let angle = 0;
-    const stops = positive.map((value, index) => { const start = angle; angle += total ? value / total * 360 : 0; return `var(--iui-chart-${index % 4}) ${start}deg ${angle}deg`; });
-    return <figure className="iui-chart" aria-label={chartLabel}><figcaption>{chartLabel}</figcaption><div className="iui-donut-layout"><div className="iui-donut" role="img" aria-label={description} style={{ background: total ? `conic-gradient(${stops.join(',')})` : 'var(--theme-border)' }}><span>{chartValue(total, props.format)}</span></div><div className="iui-chart-legend iui-chart-legend-vertical">{data.map((row, index) => <span key={index}><i className={`iui-chart-color-${index % 4}`} />{shown(row[props.x])}<output>{chartValue(positive[index] ?? 0, props.format)}</output></span>)}</div></div></figure>;
-  }
-  const x = (index: number) => 36 + index / Math.max(1, data.length - 1) * 548, y = (value: number) => 190 - (value - min) / range * 164;
-  return <figure className="iui-chart" aria-label={chartLabel}><figcaption>{chartLabel}</figcaption><svg className="iui-line-chart" viewBox="0 0 608 224" role="img" aria-label={description}><line x1="36" y1="190" x2="584" y2="190" className="iui-chart-axis" /><text x="36" y="16">{chartValue(max, props.format)}</text><text x="36" y="213">{shown(data[0]?.[props.x]).slice(0, 28)}</text><text x="584" y="213" textAnchor="end">{shown(data[data.length - 1]?.[props.x]).slice(0, 28)}</text>{series.map((key, column) => { const points = data.map((_, index) => `${x(index)},${y(values[index]?.[column] ?? 0)}`).join(' '); return <g key={key} className={`iui-line-series-${column}`}>{props.type === 'area' ? <polygon points={`36,190 ${points} 584,190`} fill="currentColor" opacity="0.1" /> : null}<polyline points={points} fill="none" stroke="currentColor" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />{data.map((row, index) => <circle key={index} cx={x(index)} cy={y(values[index]?.[column] ?? 0)} r="3" fill="currentColor"><title>{shown(row[props.x])}: {chartValue(values[index]?.[column] ?? 0, props.format)}</title></circle>)}</g>; })}</svg><div className="iui-chart-legend">{series.map((key, column) => <span key={key}><i className={`iui-chart-color-${column}`} />{key}</span>)}</div></figure>;
+const Chart = defineComponent({ name: 'Chart', description: 'Local bar, line, area or donut chart from data rows. x names the label field; series names numeric fields. No remote resources.', props: z.object({ type: z.enum(['bar', 'line', 'area', 'donut']), data: z.array(z.record(z.string(), z.any())).max(512), x: label, series: z.union([label, z.array(label).min(1).max(64)]), format: label.optional(), label: label.optional() }), component: ({ props }) => {
+  return <AnswerChart {...props} disabled={useIsStreaming()} />;
 } });
 
-export const intelligentLibrary = createLibrary({ root: 'Col', components: [Col, Row, Grid, Card, Divider, Spacer, Title, Text, Caption, Badge, Metric, Callout, Progress, Code, Link, Markdown, Button, Form, Input, TextArea, Select, Slider, Checkbox, SegmentedControl, RadioGroup, DatePicker, Details, Tabs, Table, Chart], functions: intelligentFunctions });
+export const intelligentLibrary = createLibrary({ root: 'Col', components: [Col, Row, Grid, Card, Divider, Spacer, Title, Text, Caption, Badge, Metric, Callout, Progress, Code, Link, Markdown, Button, Form, Input, TextArea, Select, Slider, Checkbox, Checklist, SegmentedControl, RadioGroup, DatePicker, Details, Tabs, Table, Chart], functions: intelligentFunctions });
 export const intelligentComponentNames = Object.keys(intelligentLibrary.components);
 export const intelligentFunctionNames = intelligentFunctions.map((fn) => fn.name).filter((name) => name !== INTERNAL_ACTION_FUNCTION);

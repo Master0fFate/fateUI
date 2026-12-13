@@ -4,7 +4,7 @@ Fate UI includes third-party software. This file records license notices that mu
 
 ## OpenUI intelligent answers
 
-Fate UI bundles `@openuidev/react-lang` 1.1.1, `@openuidev/lang-core` 1.1.1 and `@openuidev/observability` 0.0.4 from [OpenUI](https://github.com/thesysdev/openui). Their exact published license files contain the MIT terms below with `Copyright (c) 2011-2024 Thesys Inc.`. The React runtime's development-only inspector dependency is not enabled in production. Fate disables renderer observability publication and the Lang Core installation-telemetry script.
+Fate UI bundles `@openuidev/react-lang` 1.3.0, `@openuidev/lang-core` 1.3.0 and `@openuidev/observability` 0.0.4 from [OpenUI by Thesys](https://github.com/thesysdev/openui). The [1.3.0 source](https://github.com/thesysdev/openui/tree/fa0fc4132318cb869f4bca0d3193188f71f60fd4) supplies both the language parser and React renderer. Their exact published license files contain the MIT terms below with `Copyright (c) 2011-2024 Thesys Inc.`. The React runtime's development-only inspector dependency is not enabled in production. Fate disables renderer observability publication and the Lang Core installation-telemetry script.
 
 The local component composition, reactive-control patterns, and computation functions in `src/renderer/features/chat/intelligent-ui/` adapt ideas and portions of [open-intelligent-ui at commit 8ecdd17297d1f15cecfbc8750817dda5a576c401](https://github.com/thesysdev/open-intelligent-ui/tree/8ecdd17297d1f15cecfbc8750817dda5a576c401). That source is MIT, `Copyright (c) 2026 Thesys Inc.`. Fate's library is independently themed and deliberately omits that example's arbitrary HTML, raw SVG, remote media, maps, search and service/tool integrations.
 
