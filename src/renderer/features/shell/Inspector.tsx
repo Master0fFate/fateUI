@@ -15,6 +15,7 @@ import { ResourcesPanel } from '../resources/ResourcesPanel';
 import { ContextPanel } from './ContextPanel';
 import { ActivityPanel } from './ActivityPanel';
 import { MonitorDashboardPanel } from './MonitorDashboardPanel';
+import { taskFocusScope } from '../goalmaxxing/scopedDraft';
 import { currentNetworkScope, useRuntimeStore, type ReadView } from '../../stores/runtimeStore';
 import { selectGitStatusView, useWorkspaceStore } from '../../stores/workspaceStore';
 import { getWebApiOptional } from '../../platform/api';
@@ -161,9 +162,24 @@ export function Inspector(_props: InspectorProps = {}) {
   // Each refreshed snapshot remounts the agent list. Carry only the focus
   // target across that boundary, restricted to the newly confirmed scope.
   const [savedTask, setSavedTask] = useState<{ scopeKey: string; focus: { id: string } | 'new' } | null>(null);
+  const taskScope = savedTask && taskFocusScope(web);
   useEffect(() => {
-    if (savedTask && (selectedTab !== 'sessions' || currentNetworkScope()?.key !== savedTask.scopeKey)) setSavedTask(null);
-  }, [selectedTab, savedTask, snapshot]);
+    if (!savedTask) return;
+    if (selectedTab !== 'sessions' || taskScope !== savedTask.scopeKey || webPhase === 'disconnected' || !web?.control) setSavedTask(null);
+  }, [selectedTab, savedTask, taskScope, webPhase, web]);
+  useEffect(() => {
+    if (!savedTask) return;
+    // A second snapshot may replace the first. Stop restoring as soon as the user moves on.
+    const clear = () => setSavedTask(null);
+    const expiry = setTimeout(clear, 5_000);
+    document.addEventListener('keydown', clear, true);
+    document.addEventListener('pointerdown', clear, true);
+    return () => {
+      clearTimeout(expiry);
+      document.removeEventListener('keydown', clear, true);
+      document.removeEventListener('pointerdown', clear, true);
+    };
+  }, [savedTask]);
   const setActiveTab = useUiStore((state) => state.setInspectorTab);
   const openDestination = useUiStore((state) => state.openInspectorDestination);
   const availableDestinations = web ? webDestinations : destinations;
@@ -192,7 +208,7 @@ export function Inspector(_props: InspectorProps = {}) {
       <Tabs.Content value="sessions" className="tab-content">
         <DeferredPanel label="agent sessions" className="inspector-empty">
           <SubagentSessionsPanel key={web ? confirmed?.header.snapshotId : undefined}
-            restore={savedTask && savedTask.scopeKey === currentNetworkScope()?.key ? savedTask.focus : null} onSaved={setSavedTask} />
+            restore={savedTask && confirmed && savedTask.scopeKey === taskScope ? savedTask.focus : null} onSaved={setSavedTask} />
         </DeferredPanel>
       </Tabs.Content>
       <Tabs.Content value="monitor" className="tab-content">{web && !confirmed ? <p className="inspector-empty" role="status">Monitor is not current. Last confirmed {snapshot ? new Date(snapshot.header.capturedAt).toLocaleString() : 'unknown'}; host work may continue. Reconnect or refresh before review.</p>

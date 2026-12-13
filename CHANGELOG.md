@@ -60,7 +60,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 - Fixed Add Provider keys disappearing on restart. The key stays in the local Pi credential store and is removed with the provider. Unchanged catalogs no longer rewrite timestamps.
 
 - Updated the Pi coding agent, Pi AI, Pi Durable and Chord from 1.5.0 to 1.10.0. **Stop the host and back up its profile before upgrading.** Pi Durable upgrades writable databases to schema 3. Older builds require the pre-upgrade backup. See the [upgrade guide](docs/sdk-compatibility.md#upgrading-from-pi-15-to-110).
-- A live refresh no longer marks an in-flight browser action as lost. Saving a goal restores keyboard focus even if the first follow-up read fails. Unconfirmed actions still require review.
+- A live refresh no longer marks an in-flight browser action as lost. Saving a goal or task restores keyboard focus even if the first follow-up read fails. Saved edits no longer reappear as unsaved task drafts. Unconfirmed actions still require review.
 - Fixed new Pi sessions failing to load in the browser or appearing signed out after claiming control. Conversation IDs now accept both UUIDv4 and UUIDv7.
 
 [39-second showcase](https://raw.githubusercontent.com/Master0fFate/fateUI/refs/heads/persistence/persistence-update/fateUI-showcase-1080p60.mp4) · [Comparison film with all 52 scenes](https://raw.githubusercontent.com/Master0fFate/fateUI/refs/heads/persistence/persistence-update/FateUI-Persistence.mp4)

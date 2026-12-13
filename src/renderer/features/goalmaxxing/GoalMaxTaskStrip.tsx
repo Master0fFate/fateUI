@@ -3,7 +3,7 @@ import { canMutateNetwork, currentNetworkScope, useRuntimeStore } from '../../st
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, LoaderCircle, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import './networkFocus.css';
-import { draftScopeKey, useScopedDraft } from './scopedDraft';
+import { draftScopeKey, taskFocusScope, useScopedDraft } from './scopedDraft';
 const taskTitles = new Map<string, string>();
 type TaskDraft = Pick<Task, 'title' | 'detail' | 'required' | 'status' | 'updatedAt'>;
 const taskEdits = new Map<string, TaskDraft>();
@@ -301,16 +301,19 @@ export function TaskControlsPanel({ restore = null, onSaved = () => undefined }:
   const create = async () => {
     if (!web || !title.trim() || titleKey !== draftScopeKey(web)) return;
     const sessionId = currentNetworkScope()?.sessionId;
+    const scopeKey = taskFocusScope(web);
+    if (!sessionId || !scopeKey) return;
     try {
-      const ok = await useRuntimeStore.getState().runNetworkMutation(web, 'task.control', async (scope) => {
+      await useRuntimeStore.getState().runNetworkMutation(web, 'task.control', async (scope) => {
         const receipt = await web.createTask(scope, { title: title.trim(), detail: '', required: false, status: 'todo' });
         // The next snapshot mounts a new input. Drop only the acknowledged
         // draft before that refresh so Enter cannot create it a second time.
-        if (receipt.operation === 'task.create' && receipt.sessionId === sessionId && taskTitles.get(titleKey) === title) resetTitle();
+        if (receipt.operation === 'task.create' && receipt.sessionId === sessionId && taskTitles.get(titleKey) === title) {
+          resetTitle();
+          if (scopeKey === taskFocusScope(web)) onSaved({ scopeKey, focus: 'new' });
+        }
         return receipt;
       });
-      const refreshed = currentNetworkScope();
-      if (ok && refreshed && titleKey === draftScopeKey(web)) onSaved({ scopeKey: refreshed.key, focus: 'new' });
     } catch { setError('Couldn’t create the task.'); }
   };
   const clear = async () => {
@@ -344,7 +347,7 @@ export function TaskControlsPanel({ restore = null, onSaved = () => undefined }:
     </form>}
     {source === 'network' && network.status !== 'ready'
       ? <HostReadStatus label="tasks" status={network.status} retry={() => { if (web) void useTaskStore.getState().loadNetwork(web); }} />
-      : list?.tasks.length ? <TaskListStrip tasks={list.tasks} controls={{ restore, onSaved }} {...(focusTaskId ? { focusTaskId } : {})} />
+      : list?.tasks.length ? <TaskListStrip tasks={list.tasks} controls={{ restore: disabled ? null : restore, onSaved }} {...(focusTaskId ? { focusTaskId } : {})} />
         : <p>No tasks</p>}
     {controller && confirmClear !== null && list?.revision === confirmClear && <ConfirmDialog
       title={`Clear ${ordinary} ${ordinary === 1 ? 'task' : 'tasks'}?`}
@@ -375,22 +378,34 @@ function TaskRowEditor({ task, tasks, onSaved, onClose }: {
   const orderedIds = [...tasks].sort((a, b) => a.order - b.order).map((row) => row.id);
   const index = orderedIds.indexOf(task.id);
   const current = () => !stale && editKey === `${draftScopeKey(web)}:task:${task.id}`;
-  const returnToRow = () => {
-    const scope = currentNetworkScope();
-    if (scope && current()) onSaved({ scopeKey: scope.key, focus: { id: task.id } });
-  };
   const save = async () => {
-    if (!web || !current() || !title.trim() || !dirty) return;
-    if (await useRuntimeStore.getState().runNetworkMutation(web, 'task.control', (scope) => web.updateTask(scope, { id: task.id, ...changes }))) {
-      if (taskEdits.get(editKey) === draft) drop();
-      returnToRow();
-    }
+    const sessionId = currentNetworkScope()?.sessionId;
+    const scopeKey = taskFocusScope(web);
+    if (!web || !sessionId || !scopeKey || !current() || !title.trim() || !dirty) return;
+    await useRuntimeStore.getState().runNetworkMutation(web, 'task.control', async (scope) => {
+      const receipt = await web.updateTask(scope, { id: task.id, ...changes });
+      // A replacement snapshot can supersede the read after a committed edit.
+      // Settle only this exact draft, even if the following read fails.
+      if (receipt.operation === 'task.update' && receipt.sessionId === sessionId && taskEdits.get(editKey) === draft) {
+        drop();
+        if (scopeKey === taskFocusScope(web)) onSaved({ scopeKey, focus: { id: task.id } });
+      }
+      return receipt;
+    });
   };
   const move = async (direction: -1 | 1) => {
     const target = index + direction;
-    if (!web || !current() || dirty || index < 0 || target < 0 || target >= orderedIds.length) return;
+    const sessionId = currentNetworkScope()?.sessionId;
+    const scopeKey = taskFocusScope(web);
+    if (!web || !sessionId || !scopeKey || !current() || dirty || index < 0 || target < 0 || target >= orderedIds.length) return;
     [orderedIds[index], orderedIds[target]] = [orderedIds[target]!, orderedIds[index]!];
-    if (await useRuntimeStore.getState().runNetworkMutation(web, 'task.control', (scope) => web.reorderTasks(scope, { orderedIds }))) returnToRow();
+    await useRuntimeStore.getState().runNetworkMutation(web, 'task.control', async (scope) => {
+      const receipt = await web.reorderTasks(scope, { orderedIds });
+      if (receipt.operation === 'task.reorder' && receipt.sessionId === sessionId && scopeKey === taskFocusScope(web)) {
+        onSaved({ scopeKey, focus: { id: task.id } });
+      }
+      return receipt;
+    });
   };
   return <fieldset className="host-task-editor" disabled={disabled} onKeyDown={(event) => {
     if (event.key !== 'Escape' || event.nativeEvent.isComposing || !(event.target instanceof HTMLElement)

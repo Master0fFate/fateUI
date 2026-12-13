@@ -11,6 +11,12 @@ export function draftScopeKey(api: NetworkWorkspaceApi | null | undefined): stri
     header?.serverEpoch, state.selected?.workspaceId, state.selected?.workspaceGeneration, header?.sessionId]);
 }
 
+/** A task can regain focus after a new snapshot, only within the original selection. */
+export function taskFocusScope(api: NetworkWorkspaceApi | null | undefined): string | null {
+  const selection = useRuntimeStore.getState().snapshot?.header.selectionRevision;
+  return api && selection !== undefined ? JSON.stringify([draftScopeKey(api), selection]) : null;
+}
+
 /** Each caller supplies a typed, bounded text-only cache. No RuntimeState or authority is cached. */
 export function useScopedDraft<T>(cache: Map<string, T>, key: string, initial: () => T): readonly [T, Dispatch<SetStateAction<T>>, () => void, () => void] {
   const [draft, setDraft] = useState<T>(() => cache.get(key) ?? initial());

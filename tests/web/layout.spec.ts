@@ -50,10 +50,17 @@ test('a long host task list stays readable and exposes editing on demand to a co
   await panel.getByRole('button', { name: `Edit task ${tasks.tasks[26]!.title}`, exact: true }).click();
   const end = panel.getByRole('group', { name: /^Edit task / });
   await end.getByLabel('Title').fill('Revisit Saturday');
+  // A committed edit must survive a lost refresh without reviving an old draft.
+  host.proxy.dropNextResponse('workspace.snapshot');
   await end.getByRole('button', { name: 'Save task' }).click();
   const finalRow = panel.getByRole('button', { name: 'Edit task Revisit Saturday', exact: true });
   await expect(finalRow).toBeFocused();
   await expect(finalRow).toBeInViewport();
+  await expect(finalRow).not.toHaveAttribute('data-draft', 'true');
+  await finalRow.click();
+  await expect(end.getByLabel('Title')).toHaveValue('Revisit Saturday');
+  await expect(end.getByText('Task changed on host. Your draft is unsaved.')).toHaveCount(0);
+  expect(host.proxy.commands.some((request) => request.method === 'workspace.snapshot' && request.dropped)).toBe(true);
   expect(host.proxy.commands.filter((request) => request.method === 'task.update')).toHaveLength(2);
 });
 
