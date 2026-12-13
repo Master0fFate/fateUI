@@ -71,6 +71,9 @@ export async function buildSubagentCatalog(
     description: profile.description,
     source: profile.source,
     ...(profile.tools ? { tools: profile.tools } : {}),
+    ...(profile.skills ? { skills: profile.skills } : {}),
+    ...(profile.permission ? { permission: profile.permission } : {}),
+    ...(profile.thinkingLevel ? { thinkingLevel: profile.thinkingLevel } : {}),
     ...(profile.modelReference ? { modelReference: profile.modelReference } : {}),
   })) : [];
   const skills = section === 'all' || section === 'skills' ? matchingSkills.slice(0, limit) : [];
@@ -81,7 +84,14 @@ export async function buildSubagentCatalog(
     const pricing = selected.cost.input || selected.cost.output ? ` · $/1M in:${selected.cost.input} out:${selected.cost.output}` : '';
     return `- ${model.provider}/${model.id} · ${model.name} · thinking:${modelThinkingLevels(selected as ParentModel).join(',')} · context:${model.contextWindow}${pricing}${current}`;
   });
-  const agentLines = agents.map((agent) => `- ${agent.selector} · ${agent.description}${agent.modelReference ? ` · model:${agent.modelReference}` : ''}${agent.tools ? ` · tools:${agent.tools.join(',')}` : ''}`);
+  const agentLines = agents.map((agent) => [
+    `- ${agent.selector}`, agent.description,
+    agent.modelReference && `model:${agent.modelReference}`,
+    agent.thinkingLevel && `thinking:${agent.thinkingLevel}`,
+    agent.permission && `permission:${agent.permission}`,
+    agent.tools && `tools:${agent.tools.join(',') || 'none'}`,
+    agent.skills && `skills:${agent.skills.join(',') || 'none'}`,
+  ].filter(Boolean).join(' · '));
   const skillLines = skills.map((skill) => `- ${skill.name} · ${skill.description} · ${skill.scope}/${skill.source}${skill.disableModelInvocation ? ' · explicit-only' : ''}${skill.requiredTools.length ? ` · requires:${skill.requiredTools.join(',')}` : ''}`);
   const capabilities = [
     'One canonical agent system: spawn_agent and the Team lifecycle/workspace/message tools execute direct or recursive delegation; agent_workflow schedules an acyclic graph through the same Team executor. No separate executor or alternate tool contract is selected.',

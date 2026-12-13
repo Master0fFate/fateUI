@@ -256,7 +256,7 @@
 }
 :root[data-skin="dreamcore"] .settings-panel { padding: 30px 34px 38px; }
 :root[data-skin="dreamcore"] :is(.settings-group, .settings-card, .settings-card-head, .usage-table, .usage-days, .hunk-strip, .hunk-row) { border-color: var(--dreamcore-hairline); }
-:root[data-skin="dreamcore"] .settings-dialog .custom-select-trigger,
+:root[data-skin="dreamcore"] :is(.settings-dialog, .user-resource-dialog) .custom-select-trigger,
 :root[data-skin="dreamcore"] .settings-inline-action,
 :root[data-skin="dreamcore"] .settings-input-row input,
 :root[data-skin="dreamcore"] .settings-input-row select,

@@ -663,6 +663,44 @@ test('preferences and palette respect the same available reasoning levels as the
   expect(await calls.jsonValue()).toEqual(['spring']);
 });
 
+test('Persistence team defaults reach a fresh project without changing the saved draft', async ({ home }, info) => {
+  await configure(home);
+  const { page } = home;
+  await editor(home).fill(initialRequest);
+  await button(home, 'Settings').click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'AI settings' }).click();
+  const delegation = settings.getByRole('combobox', { name: 'Persistence delegation' });
+  await delegation.click();
+  await page.getByRole('option', { name: 'Off', exact: true }).click();
+  const verification = settings.getByRole('combobox', { name: 'Persistence verification' });
+  await verification.click();
+  await page.getByRole('option', { name: 'Strict', exact: true }).click();
+  await expect(verification).toContainText('Strict');
+  await delegation.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await captureWindow(home, info.outputPath('team-defaults.png'));
+  await button(home, 'Save changes').click();
+  await expect(settings.getByRole('status')).toContainText('Settings saved');
+  await button(home, 'Close settings').click();
+  await expect(editor(home)).toHaveValue(initialRequest);
+  await installReply(home);
+  const release = await holdReply(home);
+  try {
+    await button(home, 'Model: Orchard Spring').click();
+    await page.getByRole('slider', { name: 'Reasoning level' }).press('End');
+    await page.keyboard.press('Escape');
+    await button(home, 'Choose folder').click();
+    await button(home, 'Send message').click();
+    const rail = page.locator('.goalmax-rail');
+    await expect(rail).toContainText(initialRequest, { timeout: 20_000 });
+    await expect.poll(() => page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject({
+      persistence: true, agentStrategy: 'off', verificationLevel: 'strict', objective: initialRequest,
+    });
+    await rail.getByRole('button', { name: 'Pause goal' }).click();
+  } finally { await release(); }
+  await expect(page.locator('.goalmax-rail')).toContainText('Paused');
+});
+
 test('Persistence starts from Home, stops stalled work and accepts a fresh max-effort brief in chat', async ({ home }, info) => {
   const { page } = home;
   expect((await stat(path.join(home.root, 'data', 'durable', 'v1', 'state.sqlite'))).size).toBeGreaterThan(0);

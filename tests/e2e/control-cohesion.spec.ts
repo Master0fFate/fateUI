@@ -144,17 +144,18 @@ for (const skin of ['default', 'dreamcore'] as const) {
           await page.mouse.move(1, 1);
           const current = suggestions.locator('[aria-selected="true"]');
           const preview = suggestions.locator('.slash-command-preview');
-          await expect(preview).toContainText('engineering goal');
-          await expect(current).toHaveAccessibleDescription(/engineering goal/u);
+          await expect(suggestions.getByRole('option', { name: /goalmax/iu })).toHaveCount(0);
+          await expect(current).toContainText('parallax');
+          await expect(preview).toContainText('Parallax engineering');
+          await expect(current).toHaveAccessibleDescription(/Parallax engineering/u);
           const legible = () => preview.evaluate((label) =>
             label.clientWidth > 0 && label.scrollWidth <= label.clientWidth + 1 && label.scrollHeight <= label.clientHeight + 1);
           await expect.soft.poll(legible, { timeout: 500 }).toBe(true);
           await editor.press('ArrowDown');
-          await expect(current).toContainText('parallax');
-          await expect(preview).toContainText('Parallax engineering');
-          await expect(current).toHaveAccessibleDescription(/Parallax engineering/u);
+          await expect(current).toContainText('vibesecurity');
+          await expect(preview).toContainText('Defensive, evidence-first');
+          await expect(current).toHaveAccessibleDescription(/Defensive, evidence-first/u);
           await expect.soft.poll(legible, { timeout: 500 }).toBe(true);
-          await editor.press('ArrowDown');
           await editor.press('ArrowDown');
           await expect(current).toContainText('review');
           await expect.soft(current).toBeInViewport({ ratio: 0.99, timeout: 750 });

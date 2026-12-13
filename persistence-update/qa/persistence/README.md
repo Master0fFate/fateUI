@@ -2,6 +2,21 @@
 
 [Watch both slider treatments at 60 fps](effort.mp4) · [Activity during a run](activity.png) · [Usage and recovery](../../../docs/goalmax.md) · [Write measurements](../../benchmarks/persistence.md)
 
+## Skills and teams
+
+[Create a skill](skill-creator.png) · [Agent profile](agent-creator.png) · [420 px window](agent-compact.png) · [Ordered handoff](team-creator.png) · [Persistence defaults](team-defaults.png) · [Example files](../../../examples/teams/release-review)
+
+The production Electron build used the real Pi SDK, an isolated profile, native Pi Durable storage and a deterministic local provider. The provider inspected the actual prompt and tools it received. These checks cover app behavior. They do not measure how often a particular hosted model will elect to delegate.
+
+| Task | Check |
+| --- | --- |
+| Make a skill from a chat | “Shop hours” appeared as `/skill:shop-hours` in the same chat and ran under Hyp3rc0d3 and Persistence. |
+| Use an ordinary message | The provider saw the new automatic skill in its system prompt. The manual-only skill remained out of automatic discovery. A duplicate create preserved the original and the new draft. |
+| Build a reviewer | Kept the form after Escape and Keep editing. A model without reasoning offered no High setting. Selecting Orchard Spring routed the child to that test model. The intended skill and read tool arrived. Billing instructions and write tools stayed out. |
+| Reuse an ordered pair | The test provider read the two named profiles from the generated team skill and requested an ordered workflow. The auditor received the reviewer's result. Both were read-only. Pausing and reopening preserved the Strict and Read only settings without another request. |
+| Protect private context | A grandchild could not acquire skills its parent lacked. Cold reopen restored the selected scope and rejected changes to selected skill contents. |
+| Save defaults | A stalled first reply left the new chat accessible. Saved preferences applied to that new objective and the previous draft remained intact. |
+
 ## What we exercised
 
 | Workflow | Observed result |

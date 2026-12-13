@@ -3116,6 +3116,29 @@ describe('PiRuntimeService', () => {
     } finally { fake.settle(); await service.dispose(); }
   });
 
+  it('takes one snapshot of delegation and verification without weakening the current run or the root', async () => {
+    const fake = fixture();
+    const service = new PiRuntimeService(fake.adapter);
+    let subsequent = false;
+    service.setPersistenceDefaultsSource(() => subsequent
+      ? { agentStrategy: 'read-only', verificationLevel: 'normal' }
+      : { agentStrategy: 'off', verificationLevel: 'strict' });
+    try {
+      await service.openProject({ path: '/project', name: 'project', trusted: true });
+      const run = () => service.prompt({ text: 'Verify the report', behavior: 'prompt', persistence: true });
+      await run();
+      subsequent = true;
+      await expect(service.getGoalMax()).resolves.toMatchObject({ agentStrategy: 'off', verificationLevel: 'strict' });
+      expect(fake.session.getActiveToolNames()).not.toContain('spawn_agent');
+      expect(fake.session.getActiveToolNames()).toContain('goalmax_complete');
+      await service.controlGoalMax({ action: 'cancel' });
+      await run();
+      await expect(service.getGoalMax()).resolves.toMatchObject({ agentStrategy: 'read-only', verificationLevel: 'normal' });
+      expect(fake.session.getActiveToolNames()).toContain('spawn_agent');
+      await service.controlGoalMax({ action: 'cancel' });
+    } finally { fake.settle(); await service.dispose(); }
+  });
+
   it('reserves one Persistence start across concurrent prompts and preserves cancellation before native admission', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);

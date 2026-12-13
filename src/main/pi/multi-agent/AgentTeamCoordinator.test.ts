@@ -3,6 +3,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadSkillsFromDir } from '@earendil-works/pi-coding-agent';
+import { buildSubagentCatalog } from '../SubagentCatalog';
 import type { AgentSession, ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { AGENT_TEAM_MAX_MESSAGE_BYTES, agentTeamSchema, type AgentTeam } from '../../../shared/contracts/multiAgent';
 import { AgentWorkspaceGitService } from '../../git/AgentWorkspaceGitService';
@@ -210,6 +212,46 @@ describe('AgentTeamCoordinator spawn preflight', () => {
     await coordinator.spawn(coordinator.rootNodeId('root-session'), { task: 'inspect', permission: 'full-access', tools: ['read'] }, 'capped-spawn', runtime());
     await settle();
     expect(createdInputs[0]).toMatchObject({ permissionLevel: 'read-only', toolNames: ['read'] });
+  });
+
+  it('uses the profile skill and permission boundary for direct children and passes the parent library to grandchildren', async () => {
+    const directory = path.join(dataRoot, '.pi', 'agents');
+    await fs.mkdir(directory, { recursive: true });
+    const skillDir = path.join(dataRoot, '.pi', 'skills');
+    for (const name of ['hours', 'billing']) {
+      await fs.mkdir(path.join(skillDir, name), { recursive: true });
+      await fs.writeFile(path.join(skillDir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: Check ${name}.\nrequired-tools: read\n---\nReview ${name}.`);
+    }
+    await fs.writeFile(path.join(directory, 'reader.md'), [
+      '---', 'name: reader', 'description: Check the schedule', 'tools: read, grep', 'skills: [hours]',
+      'permission: read-only', 'thinkingLevel: low', '---', 'Report citations.',
+    ].join('\n'));
+    const root = rootSession();
+    const library = loadSkillsFromDir({ dir: skillDir, source: 'test' });
+    root.resourceLoader.getSkills = () => library;
+    const modelRuntime = runtime();
+    const catalog = await buildSubagentCatalog(dataRoot, root, modelRuntime, { section: 'agents' });
+    expect(catalog.details.agents.find((entry) => entry.selector === 'project/reader')).toMatchObject({
+      skills: ['hours'], permission: 'read-only', thinkingLevel: 'low',
+    });
+    const coordinator = coordinatorFor(root);
+    const rootId = coordinator.rootNodeId('root-session');
+    const spec = { task: 'inspect', agent: 'project/reader', permission: 'full-access' };
+    await expect(coordinator.spawn(rootId, { ...spec, skills: ['billing'] }, 'wrong', modelRuntime)).rejects.toThrow('outside agent profile');
+    await expect(coordinator.spawn(rootId, { ...spec, tools: ['write'] }, 'write', modelRuntime)).rejects.toThrow('read-only');
+    await expect(coordinator.spawn(rootId, { ...spec, tools: ['grep'] }, 'missing', modelRuntime)).rejects.toThrow('requires child tools');
+    expect(createdInputs).toHaveLength(0);
+    const reader = await coordinator.spawn(rootId, spec, 'profile-reader', modelRuntime);
+    expect(createdInputs[0]).toMatchObject({
+      agentName: 'reader', profileSystemPrompt: 'Report citations.', permissionLevel: 'read-only',
+      skillMode: 'selected', selectedSkills: [expect.objectContaining({ name: 'hours', content: expect.stringContaining('Review hours.') })],
+      thinkingLevel: 'low',
+    });
+    const readerSession = childSessions[0]!;
+    readerSession.resourceLoader.getSkills = () => ({ ...library, skills: library.skills.filter((skill) => skill.name === 'hours') });
+    await coordinator.spawn(reader.nodeId, { task: 'check', skillMode: 'all' }, 'check', modelRuntime);
+    expect(createdInputs[1]?.approvedSkills?.map((skill) => skill.name)).toEqual(['hours']);
+    await settle();
   });
 
   it('rejects explicit tools blocked by the resolved profile while preserving implicit profile narrowing', async () => {

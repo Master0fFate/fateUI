@@ -4,6 +4,8 @@ On desktop, open the model picker in **Home** or chat. Move the effort slider al
 
 Pi uses the highest reasoning effort the model supports, including **Max** or **X High** where available. Models without reasoning keep it off. Fate manages the extra turns, including with Hyp3rc0d3 enabled. Tool use, verification and the quality of the result depend on the provider. Automatic turns can incur charges.
 
+In **Settings → AI settings → Persistence**, save **Delegation** (Auto, Read only or Off) and **Verification** (Normal or Strict) for future slider launches. Existing objectives keep their settings. [Create a team](agent-orchestration.md#skills-and-teams) to apply tighter preferences to a particular workflow. Send its `/skill:name` in an open chat. Persistence belongs to the root, so a child uses native reasoning levels without recursively creating another objective.
+
 ## Start and guide a goal
 
 The goal above the composer opens the criteria, evidence and timeline. Expand the task row to see the next steps. Checking off an ordinary task does not verify a criterion.

@@ -19,6 +19,7 @@ import { subagentDisplayName } from '../../../shared/subagentIdentity';
 import { scheduleLongTimeout, type CancelableTimer } from '../SubagentTimer';
 import { createToolProvenance } from '../ToolProvenance';
 import { discoverSubagentProfiles, resolveSubagentProfile } from '../SubagentProfiles';
+import { parentSkillScope } from '../ChildSessionBinding';
 import { assertSkillTools, selectSubagentSkills } from '../SubagentSkills';
 import { childToolNames, clampThinkingLevel, modelInfo, permissions, thinkingLevels, type ChildToolName, type ParentModel } from '../SubagentProtocol';
 import { NativeEffectNotStartedError, NativeExecutionUnknownError } from '../durable/NativeExecutionFence';
@@ -2077,6 +2078,14 @@ export class AgentTeamCoordinator {
     if ('tools' in value && (!Array.isArray(value.tools) || value.tools.some((tool) => !(childToolNames as readonly unknown[]).includes(tool)))) {
       throw new Error(`spawn_agent tools must be an array of supported child tools: ${childToolNames.join(', ')}.`);
     }
+    if ('skills' in value && (!Array.isArray(value.skills) || value.skills.length > 64
+      || value.skills.some((name) => typeof name !== 'string' || name.trim().length === 0 || name.length > 64))) {
+      throw new Error('spawn_agent skills must be a list of up to 64 exact names.');
+    }
+    if ('skillMode' in value && value.skillMode !== 'all' && value.skillMode !== 'none' && value.skillMode !== 'selected') {
+      throw new Error('spawn_agent skillMode must be all, selected or none.');
+    }
+    if ('preloadSkills' in value && typeof value.preloadSkills !== 'boolean') throw new Error('spawn_agent preloadSkills must be a boolean.');
     const permission = value.permission as PermissionLevel | undefined;
     const thinkingLevel = value.thinkingLevel as ThinkingLevel | undefined;
     return {
@@ -2179,12 +2188,15 @@ export class AgentTeamCoordinator {
   private async prepareRequest(runtime: AgentTeamRuntime, caller: AgentTeamNode, request: SpawnAgentRequest, modelRuntime: ModelRuntime, bypassGoalPolicy = false): Promise<PreparedAgentRequest> {
     const root = this.host.resolveRoot(runtime.state.rootSessionId);
     if (!root?.session.model) throw new Error('The root Pi session is unavailable.');
-    const profiles = await discoverSubagentProfiles(root.projectPath, this.piAgentDir);
+    // A direct child uses no profile. Avoid scanning every Markdown file in
+    // both agent folders on every ordinary spawn and workflow node.
+    const profiles = request.agent ? await discoverSubagentProfiles(root.projectPath, this.piAgentDir) : [];
     const profile = resolveSubagentProfile(profiles, request.agent);
     if (!profile) throw new Error(`Unknown Pi agent profile ${request.agent}. Use subagent_catalog for exact selectors.`);
     const callerPermission = caller.depth > 0 ? this.childPermission(runtime, caller)
       : effectivePermission(caller.permissionLevel, !bypassGoalPolicy && root.agentStrategy === 'read-only' ? 'read-only' : root.permissionLevel);
-    const permission = effectivePermission(request.permission ?? callerPermission, callerPermission);
+    const ceiling = effectivePermission(profile.permission ?? callerPermission, callerPermission);
+    const permission = effectivePermission(request.permission ?? ceiling, ceiling);
     const available = request.model || profile.modelReference ? [...await modelRuntime.getAvailable()] as ParentModel[] : [];
     const disabledModels = this.host.getDisabledModels?.(runtime.state.rootSessionId) ?? [];
     const enabled = visibleModels(available, disabledModels);
@@ -2240,11 +2252,21 @@ export class AgentTeamCoordinator {
       }
     }
     const tools = permitted.filter((tool) => callerCap.has(tool) && (!requested || requested.has(tool)) && (!profileTools || profileTools.has(tool)));
-    const skillMode = request.skillMode ?? 'all';
-    const callerSession = this.sessionForNode(runtime, caller.id) ?? root.session;
-    const selectedSkills = await selectSubagentSkills(callerSession, request.skills ?? [], skillMode, request.preloadSkills ?? true);
+    const callerSession = this.sessionForNode(runtime, caller.id);
+    if (!callerSession) throw new Error('The caller session is no longer available.');
+    const requestedSkills = [...new Set(request.skills?.map((name) => name.trim()) ?? [])];
+    if (request.skillMode === 'none' && requestedSkills.length) throw new Error('A child with skills disabled cannot request skills.');
+    if (profile.skills && requestedSkills.some((name) => !profile.skills!.includes(name))) {
+      throw new Error(`The requested skills are outside agent profile '${profile.selector}'.`);
+    }
+    const names = request.skillMode === 'none' ? [] : requestedSkills.length ? requestedSkills : profile.skills ?? [];
+    const skillMode = request.skillMode === 'none' ? 'none' : profile.skills
+      ? names.length ? 'selected' : 'none'
+      : request.skillMode ?? 'all';
+    if (skillMode === 'selected' && !names.length) throw new Error('Selected skill mode needs at least one approved skill.');
+    const selectedSkills = await selectSubagentSkills(callerSession, names, skillMode, request.preloadSkills ?? true);
     assertSkillTools(selectedSkills, tools);
-    const desiredThinking = clampThinkingLevel(selected, request.thinkingLevel ?? caller.thinkingLevel);
+    const desiredThinking = clampThinkingLevel(selected, request.thinkingLevel ?? profile.thinkingLevel ?? caller.thinkingLevel);
     return {
       ...request,
       agentName: profile.name,
@@ -2270,12 +2292,16 @@ export class AgentTeamCoordinator {
     const assertExecutionAdmission = this.host.assertExecutionAdmission
       ? () => this.host.assertExecutionAdmission!(runtime.state.rootSessionId) : undefined;
     assertExecutionAdmission?.();
+    const caller = this.sessionForNode(runtime, parent.id);
+    if (!caller) throw new Error('The caller session is no longer available.');
+    const approvedSkills = caller.resourceLoader.getSkills().skills;
     const session = await this.childSessionFactory({
       ...(assertExecutionAdmission ? { assertExecutionAdmission } : {}),
       projectPath: workspacePath,
       settingsProjectPath: root.projectPath,
       goalRootSessionId: runtime.state.rootSessionId,
-      approvedSkills: root.session.resourceLoader.getSkills().skills,
+      approvedSkills,
+      parentSkillNames: parentSkillScope(caller),
       modelRuntime,
       model: prepared.modelValue,
       thinkingLevel: prepared.thinkingLevel,

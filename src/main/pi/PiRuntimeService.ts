@@ -101,6 +101,8 @@ import type {
   GoalMaxSteeringRemoveInput,
   GoalMaxUpdateInput,
 } from '../../shared/contracts/goalmaxxing';
+import { teamSkillDefaults } from './TeamSkillDefaults';
+import { defaultPersistence, type PersistenceDefaults } from '../../shared/contracts/goalmaxxing';
 import { PiEventBatcher } from './PiEventBatcher';
 import { PiEventNormalizer, messageImages, messageText, safeText, safeToolInput, subagentRunIds } from './PiEventNormalizer';
 import { createToolProvenance } from './ToolProvenance';
@@ -1507,6 +1509,7 @@ export class PiRuntimeService {
   private modelsDevRefreshInflight: Promise<void> | null = null;
   private providerFileSync: ProviderFileSync | null = null;
   private disabledModelsSource: () => readonly string[] = () => [];
+  private persistenceDefaultsSource?: () => PersistenceDefaults | undefined;
   private agentWorkspacePolicySource: () => AgentWorkspacePolicy = () => defaultAgentWorkspacePolicy;
   private readonly goalReviewGit: AgentWorkspaceGitService;
   private onSessionSettled: ((sessionId: string) => void) | null = null;
@@ -1993,6 +1996,10 @@ export class PiRuntimeService {
     this.disabledModelsSource = source;
   }
 
+  setPersistenceDefaultsSource(source: () => PersistenceDefaults | undefined): void {
+    this.persistenceDefaultsSource = source;
+  }
+
   setAgentWorkspacePolicySource(source: () => AgentWorkspacePolicy): void {
     this.agentWorkspacePolicySource = source;
   }
@@ -2125,7 +2132,10 @@ export class PiRuntimeService {
     const taskList = selectedSessionId && this.project ? this.tasks.get(this.project.path, selectedSessionId) : null;
     const taskListSummary = summarizeTaskList(taskList);
     const resources = this.resourceRuntime();
-    const skills = resources?.services?.resourceLoader?.getSkills?.().skills.slice(0, 5_000).map((skill) => ({ name: skill.name.slice(0, 500), description: skill.description.slice(0, 2_000) }));
+    const skills = resources?.services?.resourceLoader?.getSkills?.().skills.slice(0, 5_000).map((skill) => ({
+      name: skill.name.slice(0, 500), description: skill.description.slice(0, 2_000),
+      ...(skill.disableModelInvocation ? { disableModelInvocation: true } : {}),
+    }));
     return {
       status: this.status,
       project: this.project,
@@ -2776,8 +2786,13 @@ export class PiRuntimeService {
       const reservation = Symbol('persistence-start');
       owner = slot.persistenceStarting = reservation;
       try {
+        const defaults = this.persistenceDefaultsSource?.() ?? defaultPersistence;
+        const preferences = !skipCommandExpansion && message.text.includes('/skill:')
+          ? await teamSkillDefaults(message.text, session.resourceLoader.getSkills().skills, defaults)
+          : defaults;
+        assertCurrent();
         await this.goalMax.create({
-          objective: message.text, verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null,
+          ...preferences, objective: message.text, tokenLimit: null, timeLimitMs: null,
         }, sessionId, {
           assertCurrent,
           start: async () => {
@@ -2809,10 +2824,12 @@ export class PiRuntimeService {
     if (learning?.pins.length && !slot.learningContext) throw this.unsupported('Memory Learning context attachment');
     if (learning?.pins.length && input.text.trimStart().startsWith('/')) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Use selected learning on a plain user turn, not an extension command.', retryable: true });
     let activeGoal = this.project ? this.goalMax.get(this.project.path, session.sessionId) : null;
-    const commandPrompt = skipCommandExpansion
-      ? input.text
-      : expandMultipleSkillCommands(input.text, session.resourceLoader.getSkills().skills)
-        ?? promoteInlineResourceCommand(input.text, this.getCommands(slot.runtime));
+    const combinedSkills = !skipCommandExpansion && expandMultipleSkillCommands(input.text, session.resourceLoader.getSkills().skills);
+    const commandPrompt = skipCommandExpansion ? input.text
+      : combinedSkills ? await combinedSkills : promoteInlineResourceCommand(input.text, this.getCommands(slot.runtime));
+    if (combinedSkills && (initialization !== this.initialization || slot.disposed || !targeted() || slot.runtime.session !== session)) {
+      throw this.replacementSuperseded();
+    }
     const includesProjectResources = !preparedPrompt && hasProjectResourceTags(input.text);
     const resourcePromptText = includesProjectResources
       ? await appendProjectResourceContext(commandPrompt, this.project?.path ?? null, input.text)
@@ -5881,6 +5898,11 @@ export class PiRuntimeService {
               check(requestModel);
               const transformed = await options?.onPayload?.(payload, requestModel);
               check(requestModel);
+              // The staged transcript and authority are committed, and the SDK
+              // now owns this payload. Expose Pause/Stop even if the provider
+              // takes minutes to send its first event. Other adapters can
+              // still acknowledge via the stream below. accept is idempotent.
+              if (home.forwarded) home.accept?.();
               return transformed;
             } catch (error) { home.failure = error; throw error; }
           },
@@ -6597,6 +6619,29 @@ export class PiRuntimeService {
     const result = this.replacementQueue.then(execute, execute);
     this.replacementQueue = result.then(() => undefined, () => undefined);
     return result;
+  }
+
+  /** Extend only an idle desktop session. No project extensions or prompt
+   * templates are executed, and in-progress contexts keep their old tools. */
+  publishUserSkill(name: string, filePath: string): 'created' | 'reload' | 'shadowed' {
+    const slot = this.selectedSlot;
+    if (!slot || !this.project?.trusted) return this.project ? 'reload' : 'created';
+    const { session } = slot.runtime;
+    if (this.paths?.profileKind === 'server' || this.replacementActive || slot.disposed || slot.activeRunId !== null
+      || this.sessionHasActiveWork(session) || session.isIdle === false || this.hasActiveAgentWork(session.sessionId)
+      || this.goalMax.hasRunnableGoal(session.sessionId)) return 'reload';
+    const loader = session.resourceLoader;
+    const existing = loader.getSkills().skills.find((skill) => skill.name === name);
+    if (existing) return existing.filePath === filePath ? 'created' : 'shadowed';
+    loader.extendResources({ skillPaths: [{ path: filePath, metadata: { scope: 'user', source: 'local', origin: 'top-level' } }] });
+    const loaded = loader.getSkills().skills.find((skill) => skill.name === name);
+    if (!loaded) return 'reload';
+    // Pi caches the skill list when it builds the base prompt. Reuse its
+    // public rebuild path with exactly the current grants. This makes a new
+    // non-manual skill discoverable on the next ordinary turn as well.
+    session.setActiveToolsByName(session.getActiveToolNames());
+    this.emitState();
+    return loaded.filePath === filePath ? 'created' : 'shadowed';
   }
 
   private resourceRuntime(): AgentSessionRuntime | null {

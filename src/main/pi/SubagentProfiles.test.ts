@@ -47,6 +47,23 @@ describe('SubagentProfiles', () => {
     expect(resolveSubagentProfile(profiles, undefined)).toMatchObject({ selector: 'direct', source: 'direct', systemPrompt: '' });
   });
 
+  it('distinguishes empty tool and skill lists from missing defaults and rejects malformed boundaries', async () => {
+    const directory = await project();
+    for (const [name, fields] of Object.entries({
+      empty: 'tools: []\nskills: []', missing: '', invalid: 'permission: admin',
+      typo: 'thinkingLevel: persistence', malformed: 'skills: 14', badtools: 'tools: [null]',
+    })) {
+      await fs.writeFile(path.join(directory, '.pi', 'agents', name + '.md'), [
+        '---', 'name: ' + name, 'description: A test profile', fields, '---', 'Review the task.',
+      ].join('\n'));
+    }
+    const profiles = (await discoverSubagentProfiles(directory)).filter((profile) => profile.source === 'project');
+    expect(profiles.map((profile) => profile.name)).toEqual(['empty', 'missing']);
+    expect(profiles[0]).toMatchObject({ tools: [], skills: [] });
+    expect(profiles[1]?.skills).toBeUndefined();
+    expect(profiles[1]?.tools).toBeUndefined();
+  });
+
   it('ignores malformed, oversized, and path-ambiguous profile definitions', async () => {
     const directory = await project();
     const agents = path.join(directory, '.pi', 'agents');

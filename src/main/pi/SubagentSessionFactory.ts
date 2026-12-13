@@ -21,6 +21,7 @@ import type {
   ThinkingLevel,
 } from '../../shared/contracts/ipc';
 import { INTELLIGENT_UI_PROMPT } from '../../shared/intelligentUiPrompt';
+import { bindChildContext, recordChildScope } from './ChildSessionBinding';
 import { assertSessionFitsInMemory } from './multi-agent/TeamCheckpoints';
 import { createProjectConfinedTools, requiredPermissionForTool, type ProjectToolAccess } from './PiToolPolicy';
 import { effectivePermission, permissionRank } from '../../core/security/PermissionPolicy';
@@ -42,6 +43,7 @@ export interface ChildSessionInput {
   settingsProjectPath?: string;
   agentDir?: string;
   serverProfile?: boolean;
+  parentSkillNames?: readonly string[] | undefined;
   approvedSkills?: ReturnType<AgentSession['resourceLoader']['getSkills']>['skills'];
   modelRuntime: ModelRuntime;
   model: ParentModel;
@@ -172,6 +174,14 @@ export async function createSdkChildSession(input: ChildSessionInput): Promise<A
   const separateCheckout = input.settingsProjectPath !== undefined && input.settingsProjectPath !== input.projectPath;
   const isolatedContext = input.serverProfile === true || separateCheckout;
   const globalSystemPrompt = isolatedContext && (!input.serverProfile || input.agentDir) ? resolve(agentDir, 'SYSTEM.md') : '';
+  if (input.sessionFile) assertSessionFitsInMemory(input.sessionFile);
+  const sessionManager = input.sessionFile
+    ? SessionManager.open(input.sessionFile, input.sessionDirectory, input.projectPath)
+    : input.sessionDirectory
+      ? SessionManager.create(input.projectPath, input.sessionDirectory)
+      : SessionManager.inMemory(input.projectPath);
+  input = await bindChildContext(input, sessionManager);
+  input.assertExecutionAdmission?.();
   const selectedNames = input.selectedSkills.map((skill) => skill.name);
   const literalAppendSystemPrompt = [
     INTELLIGENT_UI_PROMPT,
@@ -240,12 +250,6 @@ export async function createSdkChildSession(input: ChildSessionInput): Promise<A
       finally { await finish?.(); }
     }) as typeof bash.execute;
   }
-  if (input.sessionFile) assertSessionFitsInMemory(input.sessionFile);
-  const sessionManager = input.sessionFile
-    ? SessionManager.open(input.sessionFile, input.sessionDirectory, input.projectPath)
-    : input.sessionDirectory
-      ? SessionManager.create(input.projectPath, input.sessionDirectory)
-      : SessionManager.inMemory(input.projectPath);
   const collaborationTools = input.collaborationTools ?? [];
   const selected = new Set<string>(input.toolNames);
   const ordinaryTools = [...confinedTools, ...await input.createScopedTools?.(access) ?? []].filter((tool) => selected.has(tool.name));
@@ -276,6 +280,7 @@ export async function createSdkChildSession(input: ChildSessionInput): Promise<A
     throw new Error(`Pi refused to start the Agent Team child because another tool replaced Fate UI's owned ${tool.name} capability.`);
   }
   if (input.assertExecutionAdmission) installChildExecutionAdmission(created.session, input.assertExecutionAdmission);
+  recordChildScope(created.session, input);
   return created.session;
 }
 

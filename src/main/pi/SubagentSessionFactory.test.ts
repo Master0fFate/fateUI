@@ -47,8 +47,8 @@ describe('SubagentSessionFactory boundaries', () => {
         toolNames: ['read', 'edit'], skillMode: 'all', selectedSkills: [],
       });
       expect(session.resourceLoader.getSkills().skills).toEqual([]);
-      expect(session.agent.state.systemPrompt).not.toContain('WORKTREE_CONTEXT_INJECTION');
-      expect(session.agent.state.systemPrompt).not.toContain('WORKTREE_SKILL_INJECTION');
+      expect(session.systemPrompt).not.toContain('WORKTREE_CONTEXT_INJECTION');
+      expect(session.systemPrompt).not.toContain('WORKTREE_SKILL_INJECTION');
     } finally {
       session?.dispose();
       await fs.rm(directory, { recursive: true, force: true });

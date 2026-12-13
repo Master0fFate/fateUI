@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { MAX_PRELOADED_SKILL_BYTES, readSkill } from './SkillFiles';
 import { stripFrontmatter } from '@earendil-works/pi-coding-agent';
 import type { RuntimeState } from '../../shared/contracts/ipc';
 
@@ -64,7 +64,8 @@ export function promoteInlineResourceCommand(text: string, commands: readonly Ru
  * available skills, compose the same skill blocks Pi would have produced so
  * every tagged skill reaches the model in the same turn.
  */
-export function expandMultipleSkillCommands(text: string, skills: readonly InlineSkill[]): string | null {
+export function expandMultipleSkillCommands(text: string, skills: readonly InlineSkill[]): Promise<string> | null {
+  if (!text.includes('/skill:')) return null;
   const skillsByCommand = new Map(skills.map((skill) => [`skill:${skill.name}`, skill]));
   const leadingCommand = /^\s*\/([^\s/]+)/u.exec(text)?.[1];
   if (leadingCommand && !skillsByCommand.has(leadingCommand)) return null;
@@ -80,19 +81,28 @@ export function expandMultipleSkillCommands(text: string, skills: readonly Inlin
   }
   if (invocations.length < 2) return null;
 
-  const selected = invocations.filter((invocation, index) => (
-    invocations.findIndex((candidate) => candidate.skill.name === invocation.skill.name) === index
-  ));
-  const blocks = selected.map(({ skill }) => {
+  return combineSkills(text, invocations);
+}
+
+async function combineSkills(text: string, invocations: SkillInvocation[]): Promise<string> {
+  const selected = new Set<string>();
+  const blocks: string[] = [];
+  let bytes = 0;
+  for (const { skill } of invocations) {
+    if (selected.has(skill.name)) continue;
+    selected.add(skill.name);
+    if (selected.size > 64) throw new Error('Tag up to 64 skills per message.');
     let content: string;
     try {
-      content = readFileSync(skill.filePath, 'utf8');
+      content = await readSkill(skill);
     } catch (cause) {
       throw new Error(`Could not load tagged skill "${skill.name}" from ${skill.filePath}.`, { cause });
     }
+    bytes += Buffer.byteLength(content);
+    if (bytes > MAX_PRELOADED_SKILL_BYTES) throw new Error('Tagged skills together exceed the 1 MiB preload limit.');
     const body = stripFrontmatter(content).trim();
-    return `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`;
-  });
+    blocks.push(`<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`);
+  }
 
   let requestStart = text.search(/\S/u);
   for (const invocation of invocations) {

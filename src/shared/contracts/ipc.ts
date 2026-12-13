@@ -41,6 +41,8 @@ import {
 } from './browser';
 
 export * from './browser';
+import type { userResourceInputSchema, userResourceResultSchema } from './userResources';
+import { persistenceDefaultsSchema } from './goalmaxxing';
 import type {
   GoalMaxClearResult,
   GoalMaxControlInput,
@@ -247,6 +249,7 @@ export const ipcChannels = {
   skinsRemove: 'skins:remove',
   skinsExport: 'skins:export',
   skinsOpenFolder: 'skins:open-folder',
+  userResource: 'user-resources:manage',
   speechGetStatus: 'speech:get-status',
   speechClaimAttempt: 'speech:claim-attempt',
   speechReleaseAttempt: 'speech:release-attempt',
@@ -734,7 +737,11 @@ export const slashCommandSchema = z.object({
   description: z.string().max(2_000),
   source: z.enum(['builtin', 'extension', 'prompt', 'skill']).optional(),
 });
-export const skillInfoSchema = z.object({ name: z.string().min(1).max(500), description: z.string().max(2_000) });
+export const skillInfoSchema = z.object({
+  name: z.string().min(1).max(500),
+  description: z.string().max(2_000),
+  disableModelInvocation: z.boolean().optional(),
+});
 export const contextUsageSchema = z.object({
   tokens: z.number().int().nonnegative().nullable(),
   contextWindow: z.number().int().positive(),
@@ -1566,6 +1573,7 @@ const appSettingsObjectSchema = z.object({
   defaultSessionPermission: permissionLevelSchema.default('full-access'),
   agentTeamMode: z.enum(['legacy', 'v2']).default('v2').transform((): 'legacy' | 'v2' => 'v2'),
   agentWorkspace: agentWorkspacePolicySchema,
+  persistenceDefaults: persistenceDefaultsSchema.optional(),
   /** Retired saved-Agent preference; retained only to round-trip existing settings files. */
   unlimitedProjectAgentRuns: z.boolean().optional(),
   autonomousGitHubWatches: z.boolean().default(true),
@@ -1937,6 +1945,7 @@ export interface PiDesktopApi extends LearningApi, DesktopConnectionApi, WordRev
   importSkinPack: () => Promise<z.infer<typeof skinImportResultSchema>>;
   removeSkinPack: (id: string) => Promise<z.infer<typeof skinRemovalResultSchema>>;
   exportSkinPack: (source: string | SkinDesign) => Promise<z.infer<typeof skinExportResultSchema>>;
+  userResource: (input: z.infer<typeof userResourceInputSchema>) => Promise<z.infer<typeof userResourceResultSchema>>;
   openSkinsFolder: () => Promise<z.infer<typeof skinExportResultSchema>>;
   getSpeechStatus: () => Promise<SpeechStatus>;
   ensureSpeechModel: (modelId: SpeechModelId) => Promise<void>;

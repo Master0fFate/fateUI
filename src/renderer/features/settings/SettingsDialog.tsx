@@ -1,3 +1,4 @@
+import { UserResources } from './UserResources';
 import { useComputerUseSwitch } from '../computerUseSwitch';
 import { getDesktopConnectionState, getFateApiOptional, getDesktopApi, getDesktopApiOptional, hasCapability } from '../../platform/api';
 import { unavailableExplanation } from '../../platform/capabilityPolicy';
@@ -36,6 +37,7 @@ import type { EditorId, EditorState } from './EditorSaveAction';
 import type { AppSettings, Diagnostics, LogEntry, ModelInfo, SpeechDownloadProgress, SpeechHotkeyStatus, SpeechModelId, SpeechStatus, SpeechTier, UpdateCheckResult, UpdateState, VoiceHotkeyMode } from '../../../shared/contracts/ipc';
 import { defaultSpeechSettings, thinkingLevelSchema } from '../../../shared/contracts/ipc';
 import { thinkingLabel } from '../../lib/thinkingLabel';
+import { defaultPersistence } from '../../../shared/contracts/goalmaxxing';
 import { defaultAgentWorkspacePolicy } from '../../../shared/contracts/multiAgent';
 import { defaultMemoryLearning, type LearningStorage } from '../../../shared/contracts/learning';
 import { useLearningStore } from '../learning/learningStore';
@@ -251,6 +253,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   const fontStatus = useSyncExternalStore(subscribeFontStatus, getFontStatus, getFontStatus);
   const interfaceFontOptions = useMemo(() => getFontOptions(skinCatalog.skins, 'interface'), [skinCatalog]);
   const codeFontOptions = useMemo(() => getFontOptions(skinCatalog.skins, 'code'), [skinCatalog]);
+  const persistence = settings.persistenceDefaults ?? defaultPersistence;
   const workspacePolicy = settings.agentWorkspace ?? fallback.agentWorkspace;
   const strictHint = workspacePolicy.strict ? 'The agent must use your preferred mode.' : 'The agent can choose the other mode when needed.';
   const memoryLearning = settings.memoryLearning ?? defaultMemoryLearning;
@@ -674,12 +677,13 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   const availableSections = sections.filter(({ id }) => id !== 'hosts' || executionHost !== null);
 
   const disabledModels = settings.disabledModels ?? [];
-  const pickerGroups = groupModelsByProvider(visibleModels(pickerModels, disabledModels)).map((group) => {
+  const enabledModels = visibleModels(pickerModels, disabledModels);
+  const pickerGroups = groupModelsByProvider(enabledModels).map((group) => {
     const managed = managedById.get(group.provider);
     return managed ? { ...group, title: managed.name } : group;
   });
   const selectedGroup = pickerGroups.find((group) => group.provider === selectedProvider);
-  const selectedModel = visibleModels(pickerModels, disabledModels).find((model) => modelIdentity(model.provider, model.id) === settings.defaultModel);
+  const selectedModel = enabledModels.find((model) => modelIdentity(model.provider, model.id) === settings.defaultModel);
   // Match the SDK's effective level without overwriting a preference when
   // browsing models with a narrower range (or no reasoning at all).
   const allLevels = thinkingLevelSchema.options;
@@ -1007,6 +1011,33 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                       onChange={(event) => setBudgetText(event.target.value)} />
                     {budgetInvalid && <span role="alert" id="budget-error">Enter a nonnegative amount or leave blank.</span>}
                   </label>
+                  {desktop?.userResource && getDesktopConnectionState()?.kind !== 'remote' && <UserResources compact={appearance.compactMode} models={enabledModels}
+                    notice={(title, message) => setToast({ kind: 'success', title, ...(message ? { message } : {}) })} />}
+                  <section aria-label="Persistence defaults">
+                    <div className="settings-title settings-title--spaced"><div><h3>Persistence</h3></div></div>
+                    <div className="settings-group">
+                      <div className="settings-theme-row">
+                        <div><strong>Delegation</strong></div>
+                        <SelectControl label="Persistence delegation" value={persistence.agentStrategy} compact={appearance.compactMode} className="settings-theme-select"
+                          options={[{ value: 'auto', label: 'Auto' }, { value: 'read-only', label: 'Read only' }, { value: 'off', label: 'Off' }]}
+                          onValueChange={(agentStrategy) => {
+                            if (agentStrategy === 'auto' || agentStrategy === 'read-only' || agentStrategy === 'off') {
+                              setSettings({ ...settings, persistenceDefaults: { ...persistence, agentStrategy } });
+                            }
+                          }} />
+                      </div>
+                      <div className="settings-theme-row">
+                        <div><strong>Verification</strong></div>
+                        <SelectControl label="Persistence verification" value={persistence.verificationLevel} compact={appearance.compactMode} className="settings-theme-select"
+                          options={[{ value: 'normal', label: 'Normal' }, { value: 'strict', label: 'Strict' }]}
+                          onValueChange={(verificationLevel) => {
+                            if (verificationLevel === 'normal' || verificationLevel === 'strict') {
+                              setSettings({ ...settings, persistenceDefaults: { ...persistence, verificationLevel } });
+                            }
+                          }} />
+                      </div>
+                    </div>
+                  </section>
                   <section className="workspace-preference" aria-label="Agent workspace policy">
                     <div className="settings-title settings-title--spaced"><div><h3>Agent workspaces</h3></div><span className="settings-value">New agents · Global</span></div>
                     <div className="settings-effects" role="radiogroup" aria-label="Preferred workspace">

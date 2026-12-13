@@ -77,6 +77,33 @@ export const childToolNames = [
 export const childToolNameSchema = z.enum(childToolNames);
 const legacyAgentRoleSchema = z.string().min(1).max(80);
 export type ChildToolName = typeof childToolNames[number];
+export const toolMinimumPermission: Record<ChildToolName | 'computer', 'read-only' | 'edit' | 'full-access'> = {
+  read: 'read-only',
+  grep: 'read-only',
+  find: 'read-only',
+  ls: 'read-only',
+  pdf_read: 'read-only',
+  generate_image: 'read-only',
+  write: 'edit',
+  edit: 'edit',
+  pdf_fill: 'edit',
+  pdf_create: 'edit',
+  bash: 'full-access',
+  computer: 'full-access',
+  fate_mcp: 'full-access',
+  git_branch: 'read-only',
+  git_push: 'full-access',
+  pr_create: 'full-access',
+  pr_status: 'read-only',
+  watch_ci: 'full-access',
+  web_search: 'read-only',
+  web_fetch: 'read-only',
+  lsp_diagnostics: 'read-only',
+  lsp_definition: 'read-only',
+  lsp_references: 'read-only',
+  lsp_symbols: 'read-only',
+};
+
 const model = z.object({
   provider: z.string().min(1).max(200),
   id: z.string().min(1).max(500),

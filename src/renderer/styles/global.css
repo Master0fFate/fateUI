@@ -3415,10 +3415,10 @@ margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color
 :root[data-skin="default"] .settings-dialog .settings-model-meta:empty { display: none; }
 :root[data-skin="default"] .settings-dialog .settings-model-picker:has(.settings-model-meta:only-child:empty) { display: none; }
 :root[data-skin="default"] .settings-dialog .settings-model-meta span:not(:only-child) { background: transparent; padding: 0; }
-:root[data-skin="default"] .settings-dialog :is(.custom-select-trigger, .settings-input-row input:not([type="checkbox"])) {
+:root[data-skin="default"] :is(.settings-dialog, .user-resource-dialog) :is(.custom-select-trigger, .settings-input-row input:not([type="checkbox"])) {
   border-width: 0 0 1px; border-radius: 0; background: transparent; padding-inline: 4px; box-shadow: none;
 }
-:root[data-skin="default"] .settings-dialog :is(.custom-select-trigger, .settings-input-row input):focus-visible {
+:root[data-skin="default"] :is(.settings-dialog, .user-resource-dialog) :is(.custom-select-trigger, .settings-input-row input):focus-visible {
   outline: 2px solid var(--theme-accent); outline-offset: 1px;
 }
 .settings-dialog .settings-budget { display: grid; grid-template-columns: 1fr minmax(80px, 30%); align-items: center; min-height: 48px; }

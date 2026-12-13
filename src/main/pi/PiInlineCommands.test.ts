@@ -30,7 +30,7 @@ describe('inline Pi resource commands', () => {
       .toBe('/skill:vibesecurity inspect');
   });
 
-  it('expands every skill when multiple skills are tagged in one prompt', () => {
+  it('expands every skill when multiple skills are tagged in one prompt', async () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'fate-inline-skills-'));
     const firstPath = path.join(directory, 'first.md');
     const secondPath = path.join(directory, 'second.md');
@@ -42,7 +42,7 @@ describe('inline Pi resource commands', () => {
         { name: 'first', filePath: firstPath, baseDir: directory },
         { name: 'second', filePath: secondPath, baseDir: directory },
       ];
-      expect(expandMultipleSkillCommands('/skill:first /skill:second Fix the issue', skills)).toBe([
+      expect(await expandMultipleSkillCommands('/skill:first /skill:second Fix the issue', skills)).toBe([
         `<skill name="first" location="${firstPath}">`,
         `References are relative to ${directory}.`,
         '',
@@ -61,8 +61,14 @@ describe('inline Pi resource commands', () => {
         '',
         'Fix the issue',
       ].join('\n'));
-      expect(expandMultipleSkillCommands('Use /skill:first and /skill:second together', skills))
+      expect(await expandMultipleSkillCommands('Use /skill:first and /skill:second together', skills))
         .toMatch(/<skill name="first"[\s\S]*<skill name="second"[\s\S]*Use \/skill:first and \/skill:second together$/u);
+      const many = '/skill:first '.repeat(5_000) + 'Review';
+      const repeated = await expandMultipleSkillCommands(many, skills);
+      expect(repeated?.match(/<skill /gu)).toHaveLength(1);
+      expect(repeated?.endsWith('\n\nReview')).toBe(true);
+      writeFileSync(firstPath, 'x'.repeat(256 * 1024 + 1));
+      await expect(expandMultipleSkillCommands('/skill:first /skill:second', skills)).rejects.toThrow('first');
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

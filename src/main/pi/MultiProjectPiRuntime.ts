@@ -1,7 +1,7 @@
 import type { PermissionHostPolicy } from '../../core/security/PermissionPolicy';
 import type { NativeWorkflowSchedulerFactory } from './durable/NativeWorkflowScheduler';
 import type { LearningService } from '../learning/LearningService';
-import type { GoalMaxEvent } from '../../shared/contracts/goalmaxxing';
+import type { GoalMaxEvent, PersistenceDefaults } from '../../shared/contracts/goalmaxxing';
 import type { PermissionLevel, PiEvent, ProjectState, RuntimeState, SessionSummary } from '../../shared/contracts/ipc';
 import type { AgentWorkspacePolicy } from '../../shared/contracts/multiAgent';
 import type { TaskEvent } from '../../shared/contracts/tasks';
@@ -131,6 +131,7 @@ export interface MultiProjectPiRuntimeDeps {
   getDisabledModels?: () => readonly string[];
   /** Live global policy used by all focused and background Agent Team runtimes. */
   getAgentWorkspacePolicy?: () => AgentWorkspacePolicy;
+  getPersistenceDefaults?: () => PersistenceDefaults | undefined;
   /** Optional mutation-attestation recorder threaded to root and child confined tools. */
   recordAttestation?: MutationRecorder;
   /** Native taskbar/Dock attention when any root session settles. */
@@ -640,6 +641,7 @@ export class MultiProjectPiRuntime {
     if (this.deps.getDisabledModels) service.setDisabledModelsSource(this.deps.getDisabledModels);
     if (this.deps.getDefaultSessionPermission) service.setDefaultSessionPermissionSource(this.deps.getDefaultSessionPermission);
     if (this.deps.getAgentWorkspacePolicy) service.setAgentWorkspacePolicySource(this.deps.getAgentWorkspacePolicy);
+    if (this.deps.getPersistenceDefaults) service.setPersistenceDefaultsSource(this.deps.getPersistenceDefaults);
     return service;
   }
 

@@ -107,6 +107,7 @@ export function selectDesktopMethods(bridge: DesktopOnlyApi): DesktopOnlyApi {
     openFile: bridge.openFile,
     openProject: bridge.openProject,
     openSkinsFolder: bridge.openSkinsFolder,
+    userResource: bridge.userResource,
     openUpdateDownload: bridge.openUpdateDownload,
     previewLearningEvidence: bridge.previewLearningEvidence,
     previewLearningSelection: bridge.previewLearningSelection,

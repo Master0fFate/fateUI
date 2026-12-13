@@ -156,7 +156,7 @@ const control = globalThis.fateE2eSynthetic ??= { held: new Map(), released: new
 export default function (pi) {
   pi.registerProvider(${JSON.stringify(PROVIDER)}, {
     name: 'Isolated E2E', baseUrl: 'http://127.0.0.1:1', apiKey: 'synthetic-e2e-not-a-secret', api: 'fate-e2e-stream',
-    models: ['reasoning', 'plain'].map((id) => ({ id, name: 'E2E ' + id, reasoning: id === 'reasoning', input: ['text'],
+    models: ['reasoning', 'plain'].map((id) => ({ id, name: id === 'reasoning' ? 'Orchard Spring' : 'Field Notes', reasoning: id === 'reasoning', input: ['text'],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 128000, maxTokens: 32768 })),
     streamSimple(model, context, options) {
       const stream = createAssistantMessageEventStream();
@@ -178,12 +178,17 @@ export default function (pi) {
           const tools = getCurrentTools(context.messages).map((item) => item.name);
           const lastUserIndex = context.messages.findLastIndex((item) => item.role === 'user');
           const turnResults = context.messages.slice(lastUserIndex + 1).filter((item) => item.role === 'toolResult');
+          const teamRequest = !child && context.messages.filter((item) => item.role === 'user').map(text)
+            .find((value) => value.includes('Check the upcoming release.') && value.includes('in the listed order:'));
           const task = child ? context.messages.filter((item) => item.role === 'user').map(text).find((value) => value.includes('e2e:child:')) : undefined;
           const childCommand = task?.match(/e2e:child:([a-z-]+):([a-z0-9-]+)/);
           const startCommand = !child && user.match(/^e2e:start:([a-z0-9-]+)\\n([\\s\\S]+)$/);
           const resultsCommand = !child && user.match(/^e2e:results:([a-z0-9-]+)\\n([\\s\\S]+)$/);
           let reply = title ? 'E2E session' : child ? 'child-complete-sentinel' : 'reply:' + user;
-          if (!title && !child && (user === 'Plot the daily test results' || user === '/openui Estimate the review cost')) {
+          if (!title && !child && user === 'Check the release notes') {
+            reply = system.includes('Review the changelog for missing entries.') && !system.includes('This should stay manual.')
+              && !system.includes('Never overwrite the original.') ? 'skills-discovered' : 'skill-discovery-failed';
+          } else if (!title && !child && (user === 'Plot the daily test results' || user === '/openui Estimate the review cost')) {
             // Reply with only what this provider actually received through the SDK.
             const fence = String.fromCharCode(96).repeat(3);
             const kind = user.startsWith('/openui') ? 'Slider(' : 'Chart(';
@@ -191,7 +196,27 @@ export default function (pi) {
             const program = blocks.find((block) => block.includes(kind));
             if (!program) throw new Error('Missing OpenUI recipe');
             reply = fence + 'openui\\n' + program + fence;
-          } else if (!child && !title && context.messages.some((item) => item.role === 'user' && text(item).includes('shop-schedule-check'))) {
+          } else if (!child && !title && teamRequest) {
+            const members = teamRequest.match(/in the listed order: (user\\/[a-z-]+), (user\\/[a-z-]+)\\./);
+            const started = toolResults.find((item) => item.toolName === 'agent_workflow');
+            tag = 'team:root';
+            if (!members || !teamRequest.includes('dependsOn and includeDependencyResults')) throw new Error('Missing ordered team prompt');
+            if (started) {
+              if (started.isError) throw new Error('Could not launch team: ' + text(started));
+              hold = 'team-report';
+              reply = 'Release check completed.';
+            } else if (!tools.includes('agent_workflow')) {
+              if (turnResults.some((item) => item.toolName === 'tool_search')) throw new Error('Workflow discovery failed');
+              tool = 'tool_search'; args = { query: 'agent_workflow', limit: 1 };
+            } else {
+              tool = 'agent_workflow';
+              args = { action: 'start', notifyParent: 'never', nodes: [
+                { id: 'check', agent: members[1], task: 'e2e:child:team:check', notifyParent: 'never' },
+                { id: 'signoff', agent: members[2], task: 'e2e:child:team:signoff', notifyParent: 'never',
+                  dependsOn: ['check'], includeDependencyResults: true },
+              ] };
+            }
+          } else if (!child && !title && context.messages.some((item) => item.role === 'user' && text(item).includes('Read hours.md before answering.'))) {
             const checked = toolResults.find((item) => item.toolName === 'read');
             const status = toolResults.find((item) => item.toolName === 'goalmax_status');
             const done = toolResults.find((item) => item.toolName === 'goalmax_complete');
@@ -218,6 +243,20 @@ export default function (pi) {
             const [, action, name] = childCommand;
             tag = action + ':' + name;
             if (action === 'hold') { hold = name; reply = 'held-complete:' + name; }
+            if (action === 'team') {
+              const evidence = context.messages.map(text).join(' ');
+              const readOnly = !tools.includes('write') && !tools.includes('edit') && !tools.includes('bash');
+              if (!readOnly) throw new Error('A read-only team can write');
+              reply = name === 'check' && system.includes('Review the release draft.') ? 'release-notes-checked'
+                : name === 'signoff' && system.includes('Check the review evidence.') && evidence.includes('release-notes-checked')
+                ? 'signoff-confirmed' : 'task-or-dependency-missing';
+            }
+            if (action === 'profile') {
+              const hasPrompt = system.includes('Review the posted hours before publication.');
+              const hasScope = system.includes('Compare the opening time with the website.') && !system.includes('List outstanding invoices');
+              const bounded = tools.includes('read') && !tools.some((name) => ['write', 'edit', 'bash'].includes(name));
+              reply = hasPrompt && hasScope && bounded ? 'profile-ok' : JSON.stringify({ hasPrompt, hasScope, bounded, tools });
+            }
             if (action === 'large') { hold = name; reply = 'L'.repeat(70000) + ':large-result-tail'; }
             if (action === 'error') { hold = name; failure = 'E'.repeat(7000) + ':large-error-tail'; }
             if (action === 'empty') { hold = name; reply = ''; }
@@ -430,7 +469,7 @@ function workflowNode(id: string, task: string, permission: 'read-only' | 'inher
     workspace: { mode: 'shared' }, model: { provider: PROVIDER, id: 'plain' } };
 }
 
-async function startWorkflow(page: Page, tag: string, nodes: ReturnType<typeof workflowNode>[], maxConcurrency: number) {
+async function startWorkflow(page: Page, tag: string, nodes: (Omit<ReturnType<typeof workflowNode>, 'model'> & { model?: { provider: string; id: string } | undefined })[], maxConcurrency: number) {
   await sendMessage(page, `e2e:start:${tag}\n${JSON.stringify({ action: 'start', nodes, maxConcurrency })}`, `e2e-started:${tag}`);
   const workflow = (await page.evaluate(() => window.piDesktop.getRuntimeState())).subagentWorkflows?.findLast((candidate) =>
     candidate.nodes.length === nodes.length && candidate.nodes.every((node, index) => node.id === nodes[index]?.id));
@@ -459,7 +498,15 @@ async function completedWorkflow(page: Page, workflowId: string, status = 'compl
   await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.activeSessionRunning ?? state.streaming)), READY).toBe(false);
 }
 
-test('production Persistence resumes a custom skill under Hypercode, verifies the result and reopens without replay', async () => {
+async function openResourceEditor(page: Page, resource: 'skill' | 'agent' | 'team') {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'AI settings' }).click();
+  await settings.getByRole('button', { name: resource === 'agent' ? 'New agent profile' : 'New ' + resource, exact: true }).click();
+  return page.getByRole('form', { name: 'New ' + resource });
+}
+
+test('production Persistence resumes a custom skill under Hypercode, verifies the result and reopens without replay', async ({}, info) => {
   test.setTimeout(150_000);
   const fixture = await projectFixture('fate-persistence-skill-');
   const records = path.join(fixture.root, 'requests.jsonl');
@@ -467,23 +514,41 @@ test('production Persistence resumes a custom skill under Hypercode, verifies th
   try {
     await installSyntheticProvider(fixture.agent, records);
     const skill = path.join(fixture.agent, 'skills', 'shop-hours');
-    await mkdir(skill, { recursive: true });
-    await writeFile(path.join(skill, 'SKILL.md'), '---\nname: shop-hours\ndescription: Check opening hours from this project.\n---\nshop-schedule-check\nRead hours.md before answering.\n');
     await writeFile(path.join(fixture.project, 'hours.md'), 'Friday 09:00–18:30\n');
     const launched = await launchProduction(fixture, 'native-durable');
     application = launched.application;
     const { page } = launched;
     await readySynthetic(page);
+    const form = await openResourceEditor(page, 'skill');
+    await form.getByLabel('Resource name').fill('Shop hours');
+    await form.getByLabel('Description').fill('Check opening hours from this project.');
+    await form.getByLabel('Instructions').fill('Read hours.md before answering. Report the local closing time and flag holiday exceptions.');
+    await expect(form.locator('code')).toHaveText('/skill:shop-hours');
+    const create = form.getByRole('button', { name: 'Create skill' });
+    await create.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath('skill-creator.png') });
+    await create.click();
+    await expect(form).toBeHidden();
+    expect(await readFile(path.join(skill, 'SKILL.md'), 'utf8')).toContain('Read hours.md before answering.');
+    await page.getByRole('button', { name: 'Close settings' }).click();
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).commands?.map((command) => command.name))).toContain('skill:shop-hours');
     const saved = await page.evaluate(() => window.piDesktop.setPermissionLevel('read-only'));
     expect(saved.permissionLevel).toBe('read-only');
-    await page.getByRole('button', { name: 'Model and reasoning settings' }).click();
+    await expect(page.getByRole('button', { name: /Permission level: Read.only/iu })).toBeVisible();
+    const modelSettings = page.getByRole('button', { name: 'Model and reasoning settings' });
+    await modelSettings.click();
     const slider = page.getByRole('slider', { name: 'Reasoning level' });
     await slider.press('End');
     await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
     await page.keyboard.press('Escape');
+    await expect(slider).toBeHidden();
+    await expect(modelSettings).toContainText('Persistence');
     const composer = page.getByRole('textbox', { name: 'Message Pi', exact: true });
-    await composer.fill('/skill:shop-hours When does the shop close on Friday?');
+    const request = '/skill:shop-hours When does the shop close on Friday?';
+    await composer.fill(request);
+    await expect(composer).toHaveValue(request);
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await expect(page.locator('.goalmax-rail')).toBeVisible(READY);
     await expect.poll(async () => {
       const state = await page.evaluate(() => window.piDesktop.getGoalMax());
       return state && { status: state.status, reason: state.blockedReason, evidence: state.evidence.map((entry) => entry.title) };
@@ -508,6 +573,211 @@ test('production Persistence resumes a custom skill under Hypercode, verifies th
     expect(await requestRecords(records)).toEqual(calls);
   } catch (error) {
     console.error('Persistence requests', (await requestRecords(records)).map(({ tag, tool, reply, results }) => ({ tag, tool, reply: reply.slice(0, 100), last: results?.at(-1)?.text.slice(0, 800) })).slice(-8));
+    throw error;
+  } finally { await closeSynthetic(application, fixture.root); }
+});
+
+test('production skill creation keeps manual content out of discovery and preserves an existing file', async ({}, info) => {
+  test.setTimeout(100_000);
+  const fixture = await projectFixture('fate-skill-discovery-');
+  let application: ElectronApplication | undefined;
+  try {
+    await installSyntheticProvider(fixture.agent, path.join(fixture.root, 'requests.jsonl'));
+    const launched = await launchProduction(fixture);
+    application = launched.application;
+    const { page } = launched;
+    await readySynthetic(page);
+    const form = await openResourceEditor(page, 'skill');
+    const name = form.getByLabel('Resource name');
+    const description = form.getByLabel('Description');
+    const instructions = form.getByLabel('Instructions');
+    const submit = form.getByRole('button', { name: 'Create skill' });
+    await name.fill('Release check');
+    await description.fill('Review the changelog for missing entries.');
+    await instructions.fill('Compare the draft with the release notes.');
+    await submit.click();
+    await expect(form).toBeHidden();
+    await page.getByRole('button', { name: 'New skill', exact: true }).click();
+    await name.fill('release-check');
+    await description.fill('Never overwrite the original.');
+    await instructions.fill('Look up the original release date.');
+    await submit.click();
+    await expect(form.getByRole('alert')).toContainText('already taken');
+    await expect(instructions).toHaveValue('Look up the original release date.');
+    await name.fill('Release lookup');
+    await description.fill('This should stay manual.');
+    await form.getByText('Manual invocation only', { exact: true }).click();
+    await submit.click();
+    await expect(form).toBeHidden();
+    await page.getByRole('button', { name: 'Close settings' }).click();
+    await sendMessage(page, 'Check the release notes', 'skills-discovered');
+    const disk = await readFile(path.join(fixture.agent, 'skills', 'release-check', 'SKILL.md'), 'utf8');
+    expect(disk).toContain('Compare the draft with the release notes.');
+    const again = await openResourceEditor(page, 'agent');
+    const bounds = await application.evaluate(({ BrowserWindow }) => {
+      const current = BrowserWindow.getAllWindows().find((win) => win.isVisible())!;
+      const previous = current.getBounds();
+      current.setMinimumSize(360, 400);
+      current.setSize(420, 510);
+      return previous;
+    });
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThan(550);
+    await again.getByLabel('Resource name').fill('Release reviewer');
+    await again.getByLabel('Description').fill('Check release notes against completed work.');
+    await again.getByLabel('Instructions').fill('List any missing or inaccurate entries.');
+    await again.getByRole('button', { name: 'Skills: Inherit' }).click();
+    await expect(page.getByRole('checkbox', { name: 'release-lookup' })).toHaveCount(0);
+    await page.getByRole('checkbox', { name: 'release-check' }).click();
+    await page.keyboard.press('Escape');
+    await expect(again.getByRole('button', { name: 'Skills: release-check' })).toBeVisible();
+    const dialog = page.getByRole('dialog', { name: 'New agent profile' });
+    expect(await dialog.evaluate((node) => [node, ...node.querySelectorAll('.user-resource-scroll')].every((item) =>
+      item.scrollWidth <= item.clientWidth + 1 && item.getBoundingClientRect().right <= window.innerWidth))).toBe(true);
+    await page.screenshot({ path: info.outputPath('agent-compact.png') });
+    await again.getByRole('button', { name: 'Create agent' }).click();
+    await expect(again).toBeHidden();
+    await application.evaluate(({ BrowserWindow }, previous) => {
+      BrowserWindow.getAllWindows().find((win) => win.isVisible())!.setBounds(previous);
+    }, bounds);
+  } finally { await closeSynthetic(application, fixture.root); }
+});
+
+test('production workflow applies a custom agent profile with only its selected skills and tools', async ({}, info) => {
+  test.setTimeout(120_000);
+  const fixture = await projectFixture('fate-custom-agent-');
+  const records = path.join(fixture.root, 'requests.jsonl');
+  let application: ElectronApplication | undefined;
+  try {
+    await installSyntheticProvider(fixture.agent, records);
+    for (const [name, description, body] of [
+      ['hours', 'Check store hours', 'Compare the opening time with the website.'],
+      ['billing', 'List outstanding invoices', 'Check for overdue bills.'],
+    ] as const) {
+      const dir = path.join(fixture.agent, 'skills', name);
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, 'SKILL.md'), ['---', 'name: ' + name, 'description: ' + description,
+        'required-tools: read', '---', body, ''].join('\n'));
+    }
+    const launched = await launchProduction(fixture, 'native-durable');
+    application = launched.application;
+    const { page } = launched;
+    await readySynthetic(page);
+    const form = await openResourceEditor(page, 'agent');
+    await form.getByLabel('Resource name').fill('Reviewer');
+    await form.getByLabel('Description').fill('Check the store schedule.');
+    await form.getByLabel('Instructions').fill('Review the posted hours before publication.');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(form.getByLabel('Resource name')).toHaveValue('Reviewer');
+    const chooseModel = form.getByRole('combobox', { name: 'Agent model', exact: true });
+    const chooseThinking = form.getByRole('combobox', { name: 'Agent reasoning', exact: true });
+    await chooseModel.click();
+    await page.getByRole('option', { name: /Field Notes/u }).click();
+    await chooseThinking.click();
+    await expect(page.getByRole('option', { name: 'High', exact: true })).toHaveCount(0);
+    await page.getByRole('option', { name: 'Off', exact: true }).click();
+    await chooseModel.click();
+    await page.getByRole('option', { name: /Orchard Spring/u }).click();
+    await chooseThinking.click();
+    await page.getByRole('option', { name: 'High', exact: true }).click();
+    await form.getByRole('button', { name: 'Skills: Inherit' }).click();
+    await page.getByLabel('Filter skills').fill('hours');
+    await page.getByRole('checkbox', { name: 'hours', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(form.getByRole('button', { name: 'Skills: hours' })).toBeVisible();
+    await form.getByRole('button', { name: 'Tools: Inherit' }).click();
+    await expect(page.getByRole('checkbox', { name: 'write', exact: true })).toHaveCount(0);
+    await page.getByLabel('Filter tools').fill('read');
+    await page.getByRole('checkbox', { name: 'read', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(form.getByRole('button', { name: 'Tools: read' })).toBeVisible();
+    await expect(form.locator('code')).toHaveText('user/reviewer');
+    const create = form.getByRole('button', { name: 'Create agent' });
+    await create.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath('agent-creator.png') });
+    await create.click();
+    await expect(form).toBeHidden();
+    await page.getByRole('button', { name: 'Close settings' }).click();
+    expect(await readFile(path.join(fixture.agent, 'agents', 'reviewer.md'), 'utf8')).toContain('permission: read-only');
+    await page.evaluate(() => window.piDesktop.setPermissionLevel('read-only'));
+    const node = { ...workflowNode('reviewer', 'e2e:child:profile:reviewer', 'inherit', ['read']), agent: 'user/reviewer',
+      skillMode: 'all', model: undefined };
+    const workflow = await startWorkflow(page, 'custom', [node], 1);
+    await completedWorkflow(page, workflow.id);
+    const result = await retrieveResults(page, records, 'profile', { action: 'results', workflowId: workflow.id });
+    expect(result.error).toBe(false);
+    expect((JSON.parse(result.text) as RetainedResults).nodes[0]?.result).toBe('profile-ok');
+    expect((await requestRecords(records)).find((call) => call.tag === 'profile:reviewer')).toMatchObject({ model: 'reasoning', child: true });
+  } catch (error) {
+    console.error('Profile requests', (await requestRecords(records)).map(({ tag, tool, reply, results }) =>
+      ({ tag, tool, reply: reply.slice(0, 200), last: results?.at(-1)?.text.slice(0, 350) })).slice(-8));
+    throw error;
+  } finally { await closeSynthetic(application, fixture.root); }
+});
+
+test('production team skill orders two reviewers and carries tighter Persistence defaults across restart', async ({}, info) => {
+  test.setTimeout(150_000);
+  const fixture = await projectFixture('fate-team-skill-');
+  const records = path.join(fixture.root, 'requests.jsonl');
+  let application: ElectronApplication | undefined;
+  try {
+    await installSyntheticProvider(fixture.agent, records);
+    const agents = path.join(fixture.agent, 'agents');
+    await mkdir(agents, { recursive: true });
+    for (const [name, text] of [['reviewer', 'Review the release draft.'], ['auditor', 'Check the review evidence.']] as const) {
+      await writeFile(path.join(agents, name + '.md'), ['---', 'name: ' + name, 'description: ' + text, '---', text].join('\n'));
+    }
+    const launched = await launchProduction(fixture, 'native-durable');
+    application = launched.application;
+    const { page } = launched;
+    await readySynthetic(page);
+    const form = await openResourceEditor(page, 'team');
+    await form.getByLabel('Resource name').fill('Release review');
+    await form.getByLabel('Description').fill('Check the draft and verify each finding.');
+    await form.getByLabel('Instructions').fill('Compare the notes with changes since the last release. Flag missing evidence.');
+    await form.getByRole('button', { name: 'Members: Choose' }).click();
+    await page.getByRole('checkbox', { name: 'user/reviewer' }).click();
+    await page.getByRole('checkbox', { name: 'user/auditor' }).click();
+    await page.keyboard.press('Escape');
+    for (const [label, option] of [['Team workflow', 'In order'], ['Team delegation', 'Read only'], ['Team verification', 'Strict']] as const) {
+      await form.getByRole('combobox', { name: label }).click();
+      await page.getByRole('option', { name: option, exact: true }).click();
+    }
+    await expect(form.locator('.team-order')).toHaveText('user/reviewer → user/auditor');
+    await expect(form.getByText('/skill:release-review', { exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('team-creator.png') });
+    await form.getByRole('button', { name: 'Create team' }).click();
+    await expect(form).toBeHidden();
+    await page.getByRole('button', { name: 'Close settings' }).click();
+    const id = await page.evaluate(async () => (await window.piDesktop.getRuntimeState()).sessionId);
+    await page.getByRole('button', { name: 'Model and reasoning settings' }).click();
+    const slider = page.getByRole('slider', { name: 'Reasoning level' });
+    await slider.press('End');
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
+    await page.keyboard.press('Escape');
+    await expect(slider).toBeHidden();
+    await page.getByRole('textbox', { name: 'Message Pi', exact: true }).fill('/skill:release-review Check the upcoming release.');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    const policy = { persistence: true, agentStrategy: 'read-only', verificationLevel: 'strict' };
+    await expect.poll(() => page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject(policy);
+    await expect.poll(async () => (await requestRecords(records)).filter((item) => item.child).map((item) => [item.tag, item.reply]), READY)
+      .toEqual([['team:check', 'release-notes-checked'], ['team:signoff', 'signoff-confirmed']]);
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).subagentWorkflows?.[0]?.status), READY).toBe('completed');
+    await page.getByRole('region', { name: 'Current goal' }).getByRole('button', { name: 'Pause goal' }).click();
+    await releaseStreams(application);
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getGoalMax())?.status)).toBe('paused');
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).streaming), READY).toBe(false);
+    const calls = await requestRecords(records);
+    await closeOrExplain(application);
+    application = undefined;
+    const again = await launchProduction(fixture, 'native-durable');
+    application = again.application;
+    await again.page.evaluate((sessionId) => window.piDesktop.switchSession(sessionId), id!);
+    expect(await again.page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject({ ...policy, status: 'paused' });
+    expect(await requestRecords(records)).toEqual(calls);
+  } catch (error) {
+    console.error('Team requests', (await requestRecords(records)).map(({ tag, tool, reply, results }) =>
+      ({ tag, tool, reply: reply.slice(0, 100), last: results?.at(-1)?.text.slice(0, 360) })).slice(-8));
     throw error;
   } finally { await closeSynthetic(application, fixture.root); }
 });

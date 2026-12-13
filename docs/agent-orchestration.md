@@ -132,7 +132,28 @@ Saved standalone agent records from earlier versions stay visible as historical 
 
 ## Reusable agent profiles
 
-Reusable Markdown profiles load from `~/.pi/agent/agents/*.md` and, in trusted projects, `.pi/agents/*.md`. Frontmatter can specify a name, description, tool allowlist, and model. Spawn names, profile names, and task summaries identify agents; none grants access. Live spawn and workflow inputs no longer accept `role`. Saved transcripts and display names are not rewritten.
+Open **Settings → AI settings → Skills & teams** on your local desktop. Use the plus beside **Agent profiles** to create a reviewer. Set its permission limit, model, reasoning level, skills and tools. Save with the checkmark. The profile is available to the next launch as `user/name`. Open the folder beside the plus to edit the Markdown.
+
+User profiles live in `~/.pi/agent/agents/*.md` or the configured Pi agent directory. Trusted projects can also use `.pi/agents/*.md` with `project/name` selectors. Selectors identify an agent. The host, parent, goal and profile all limit its authority. Live spawn and workflow inputs no longer accept `role`. Existing transcripts and display names are preserved.
+
+| Field | When present | When omitted |
+| --- | --- | --- |
+| `name`, `description` | Required for discovery | Profile is skipped |
+| `model`, `thinkingLevel` | Default provider/model ID and native Pi level for the child | Inherit from caller |
+| `permission` | Upper limit, subject to all parent and host restrictions | Inherit from caller |
+| `tools` | Restrict the available tool names | Keep tools already permitted |
+| `skills` | Select these skills and limit further selection to them | Use the caller’s allowed catalog |
+
+**None** writes an empty list. **Inherit** omits the field. An explicit task may choose a different available model and reasoning level. A child cannot grant a grandchild a skill its own scope excluded. A changed or missing preselected skill blocks restoring that child until the user can review it. Start a fresh agent after intentional changes. A legacy transcript without a recorded skill scope reopens with no skills. Manual-only skills require an explicit user invocation.
+
+### Skills and teams
+
+- **Skills** creates a Pi `skills/name/SKILL.md` file. In an idle trusted local chat, the skill appears immediately as `/skill:name`. Use `/reload` when idle after editing files or creating a skill during a run. Reload also refreshes extensions, so use it in trusted projects.
+- **Teams** saves a manual skill in the same folder. Pick user profiles in the order you want. Parallel work and ordered handoffs are instructions for a tool-capable model. The actual workflow and its results appear in Run. Selecting a team does not start a background worker.
+- Choose **Persistence** on the root chat to apply the team's delegation and verification preferences to a new objective. A manual skill can specify `fate-persistence: { delegation: read-only, verification: strict }` in its frontmatter. Either value may be `inherit`. A team cannot enable disabled delegation or lower strict verification. The parent still controls the child tools and actual execution.
+- New files never replace existing ones. Each generated file is at most 64 KiB. Discovery considers up to 200 Markdown profiles per folder. Multi-skill prompts accept up to 64 distinct tags, with a 256 KiB limit per file and 1 MiB combined.
+
+Try the [release review example](../examples/teams/release-review) or see [the editor screenshots](../persistence-update/qa/persistence/README.md).
 
 ## Permissions and authority
 

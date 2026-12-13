@@ -8,6 +8,7 @@ import { defaultAgentWorkspacePolicy } from '../../shared/contracts/multiAgent';
 import { DEFAULT_THEME_ID, builtInThemes, customThemeFileSchema, themeCatalogSchema, type ThemeDefinition } from '../../shared/themes';
 import type { AppLogService } from '../logging/AppLogService';
 import { PiThemeService } from './PiThemeService';
+import { UserResourceService } from './UserResourceService';
 import { SkinPackService, type SkinImagePreparer } from './SkinPackService';
 import type { SkinCatalogFetch } from './OfficialSkinCatalog';
 import { skinPackIdSchema, skinPackThemeId, type SkinCatalog } from '../../shared/skins';
@@ -63,6 +64,7 @@ export class SettingsService {
   private loaded = false;
   private writeQueue: Promise<void> = Promise.resolve();
   readonly skinPacks: SkinPackService;
+  readonly userResources: UserResourceService;
 
   constructor(
     private readonly logs: AppLogService,
@@ -72,7 +74,10 @@ export class SettingsService {
     private readonly piThemes: Pick<PiThemeService, 'discover'> = new PiThemeService(),
     private readonly piAgentDir = getAgentDir(),
     private readonly host: SettingsHostOptions = {},
-  ) { this.skinPacks = new SkinPackService(this.dataRoot, host.prepareImage, host.fetchOfficialSkins); }
+  ) {
+    this.skinPacks = new SkinPackService(this.dataRoot, host.prepareImage, host.fetchOfficialSkins);
+    this.userResources = new UserResourceService(this.piAgentDir);
+  }
 
   async load(): Promise<AppSettings> {
     if (this.loaded) return this.get();

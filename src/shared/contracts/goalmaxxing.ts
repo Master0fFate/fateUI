@@ -251,6 +251,11 @@ export const goalMaxCreateInputSchema = z.object({
   timeLimitMs: z.number().int().positive().safe().max(365 * 24 * 60 * 60 * 1_000).nullable().default(null),
 }).strict();
 
+/** Defaults for a new slider objective, copied once into its own revision. */
+export const persistenceDefaultsSchema = goalMaxCreateInputSchema.pick({ agentStrategy: true, verificationLevel: true });
+export type PersistenceDefaults = z.infer<typeof persistenceDefaultsSchema>;
+export const defaultPersistence: PersistenceDefaults = { agentStrategy: 'auto', verificationLevel: 'normal' };
+
 export const goalMaxControlInputSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('pause'), reason: z.string().trim().min(1).max(500).optional() }).strict(),
   z.object({ action: z.literal('resume') }).strict(),
