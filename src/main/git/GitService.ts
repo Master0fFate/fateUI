@@ -239,6 +239,23 @@ export function readHomeCheckout(root: string): { branch: string | null; head: s
 
 type HomeCheckout = ReturnType<typeof readHomeCheckout>;
 
+export function homeSwitchFailure(status: number | undefined, stderr: string): HomeBranchFailure {
+  const text = stderr.replace(/\r\n/gu, '\n').trimEnd();
+  const header = /^error: (?:Your local changes to the following files|The following untracked working tree files) would be (?:overwritten|removed) by checkout:$/mu.exec(text);
+  if (status !== 1 || !header) return { status: 'failed' };
+
+  // Git launchers can emit diagnostics before checkout, and advice is optional.
+  // Git does not escape embedded newlines. Never pick a line from a longer
+  // path list or pass through an arbitrary diagnostic as a filename.
+  if (/^(?:error:|\t)/mu.test(text.slice(0, header.index))) return { status: 'conflict' };
+  const [, entry, advice, abort, extra] = text.slice(header.index).split('\n', 5);
+  if (!entry?.startsWith('\t') || abort !== 'Aborting' || extra !== undefined
+    || (advice !== '' && advice !== 'Please commit your changes or stash them before you switch branches.'
+      && advice !== 'Please move or remove them before you switch branches.')) return { status: 'conflict' };
+  const result = homeBranchFailureSchema.safeParse({ status: 'conflict', file: entry.slice(1) });
+  return result.success ? result.data : { status: 'conflict' };
+}
+
 export function switchHomeBranch(root: string, name: string, expected?: HomeCheckout): HomeCheckout | HomeBranchFailure {
   if (!name || name.startsWith('-') || name.includes('..') || /[\p{Cc}\p{Cf}]/u.test(name)) return { status: 'failed' };
   try {
@@ -258,6 +275,7 @@ export function switchHomeBranch(root: string, name: string, expected?: HomeChec
     const hooksDirectory = mkdtempSync(path.join(tmpdir(), 'fate-home-hooks-'));
     try {
       execFileSync(executable, [...SAFE_GIT_CONFIG, '-c', `core.hooksPath=${hooksDirectory}`, '-c', 'protocol.allow=never', '-c', 'protocol.file.allow=never', '-c', 'protocol.ext.allow=never',
+        '-c', 'advice.commitBeforeMerge=false', '-c', 'color.ui=false',
         'switch', '--no-overwrite-ignore', local ? '--no-guess' : '--guess', '--', name], {
         cwd: root, env: { ...gitEnvironment(), LC_ALL: 'C' }, encoding: 'utf8', maxBuffer: 1_000_000, timeout: MAX_GIT_RUNTIME_MS, windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -269,16 +287,7 @@ export function switchHomeBranch(root: string, name: string, expected?: HomeChec
     return checkout.branch === name ? checkout : { status: 'stale' };
   } catch (error) {
     const { status, stderr } = error as { status?: number; stderr?: string | Buffer };
-    const text = stderr?.toString() ?? '';
-    const header = /^error: (?:Your local changes to the following files|The following untracked working tree files) would be (?:overwritten|removed) by checkout:$/mu.exec(text);
-    if (status !== 1 || !header) return { status: 'failed' };
-    // Git prints embedded newlines literally. Only show a name for the complete single-file diagnostic.
-    const [, entry, advice, abort, extra] = text.replace(/\r?\n$/u, '').split(/\r?\n/u, 5);
-    if (header.index !== 0 || !entry?.startsWith('\t') || abort !== 'Aborting' || extra !== undefined
-      || (advice !== 'Please commit your changes or stash them before you switch branches.'
-        && advice !== 'Please move or remove them before you switch branches.')) return { status: 'conflict' };
-    const result = homeBranchFailureSchema.safeParse({ status: 'conflict', file: entry.slice(1) });
-    return result.success ? result.data : { status: 'conflict' };
+    return homeSwitchFailure(status, stderr?.toString() ?? '');
   }
 }
 

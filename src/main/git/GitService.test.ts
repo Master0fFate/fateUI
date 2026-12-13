@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FilesystemService } from '../files/FilesystemService';
 import { createPullRequestTools } from '../pi/git/PullRequestTools';
-import { GitService, githubRepositoryUrl, parseCredentialConfig, parseGitDecorations, parseGitHistory, parseGitWorktrees, parseNumstat, parsePorcelainStatus, pushBranchToOrigin, pushBranchToVerifiedUrl, readHomeCheckout, switchHomeBranch } from './GitService';
+import { GitService, githubRepositoryUrl, homeSwitchFailure, parseCredentialConfig, parseGitDecorations, parseGitHistory, parseGitWorktrees, parseNumstat, parsePorcelainStatus, pushBranchToOrigin, pushBranchToVerifiedUrl, readHomeCheckout, switchHomeBranch } from './GitService';
 
 const run = promisify(execFile);
 const temporary: string[] = [];
@@ -1119,6 +1119,21 @@ describe('GitService', { timeout: 30_000 }, () => {
     if (linked) expect(await fs.readFile(path.join(root, 'keep.txt'), 'utf8')).toBe('local work');
   });
 
+  it('recognizes one conflict across launcher warnings, Git advice settings and CRLF', () => {
+    const header = 'error: Your local changes to the following files would be overwritten by checkout:';
+    const advice = 'Please commit your changes or stash them before you switch branches.';
+    const conflict = (name: string, help = '') => [header, '\t' + name, help, 'Aborting', ''].join('\r\n');
+    const result = { status: 'conflict', file: 'docs/my notes.txt' };
+    expect(homeSwitchFailure(1, conflict(result.file, advice))).toEqual(result);
+    expect(homeSwitchFailure(1, 'warning: runner message\r\n' + conflict(result.file))).toEqual(result);
+    expect(homeSwitchFailure(128, conflict(result.file))).toEqual({ status: 'failed' });
+    for (const diagnostic of [
+      conflict('one.txt\n\ttwo.txt'), conflict('a\nb'), conflict('../notes'), conflict('a\u202eb'),
+      conflict('one.txt') + conflict(result.file), conflict('one.txt', 'two.txt'),
+      conflict('one.txt') + 'unexpected suffix', conflict('one.txt').replace('Aborting', ''),
+    ]) expect(homeSwitchFailure(1, diagnostic)).toEqual({ status: 'conflict' });
+  });
+
   it('Home omits ambiguous conflict labels and reports a single safe relative name', async () => {
     const root = await repository();
     const git = (...args: string[]) => run('git', args, { cwd: root });
@@ -1135,12 +1150,15 @@ describe('GitService', { timeout: 30_000 }, () => {
     await git('commit', '-am', 'topic');
     await git('switch', 'main');
     const before = readHomeCheckout(root);
+    // Restore the exact checkout bytes. On Windows an LF-only rewrite can
+    // still block a switch when Git checked out CRLF.
+    const original = await fs.readFile(ambiguous);
     await fs.writeFile(ambiguous, 'local edit\n');
     expect(switchHomeBranch(root, 'topic', before)).toEqual({ status: 'conflict' });
     await fs.writeFile(safe, 'another local edit\n');
     expect(switchHomeBranch(root, 'topic', before)).toEqual({ status: 'conflict' });
     expect(await fs.readFile(ambiguous, 'utf8')).toBe('local edit\n');
-    await fs.writeFile(ambiguous, 'original\n');
+    await fs.writeFile(ambiguous, original);
     expect(switchHomeBranch(root, 'topic', before)).toEqual({ status: 'conflict', file: 'docs/draft notes.txt' });
     expect(await fs.readFile(safe, 'utf8')).toBe('another local edit\n');
     expect((await git('branch', '--show-current')).stdout.trim()).toBe('main');
