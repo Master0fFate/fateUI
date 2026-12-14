@@ -95,6 +95,10 @@ An hour-long run across 360 test schedules stopped at 1:08:30. Reconstructing th
 
 An 18-schedule replay with 39 provider requests showed 43,506 ms at rest and exactly 43,506 ms after restarting. Reopening sent no further prompts. The [sustained test](../benchmarks/sustained.spec.ts.inc) now compares the two readings to the millisecond. Time for interrupted or overlapping work can still be approximate when the transcript has only partial intervals.
 
+A slow local provider exposed a second issue. Two automatic summaries took over six minutes after the last answer. Activity counted that time live and lost it at settlement. Pi records when a summary finishes, but a later manual summary could follow hours of idle time. When automatic summarization ends, Fate records the active interval once. It counts the time since the last recorded reply, including preparation. There are no writes per second.
+
+A controlled desktop replay delayed each of two summary requests by 3.6 seconds. The previous Linux package showed over seven seconds and saved just 276 ms. An early fix missed preparation time under load. The corrected build saved 7,452 ms on Pi Durable and 7,460 ms on legacy storage. Both readings matched exactly after quitting and launching a new process. Neither session replayed a request. Each added one 168-byte journal entry. A subsequent prompt caused no extra summary. These are logical record sizes. Device writes depend on the filesystem.
+
 ## What happens when the evidence log fills up?
 
 The log holds 256 records. In a run with two required tasks, the last verification receipt could evict the only evidence for one task just as the run finished. That left a verified run active. Finalization now keeps one current, successful result for every required task it satisfies. Older duplicates still expire. The log stays bounded.
@@ -120,5 +124,13 @@ A real Qwen3-4B-Instruct-2507 run using a 12,288-token window read a schedule, c
 The follow-up test checks which store the model names. The model now receives an instruction to compare its conclusion with its sources before submitting evidence and to wait for the completion result. The first reply in the repeat run correctly identified Tamarack, 19:15 and the 35-minute difference. This checks the visible answer separately from the run state. Evidence can confirm that the assistant read a file. Its interpretation can still be wrong.
 
 On an intermediate build the same model repeated its correct answer and checked status again without closing the run. The status response had asked it to fetch the IDs it had just received. The shorter response now identifies the next action and a continued turn can reuse the current IDs until further work changes them. The host still verifies the evidence before accepting completion.
+
+## What if a model answers before checking its work?
+
+A local model correctly found the package manager in this repository but repeated its answer four times. The original question was at the top of each automatic follow-up. The run stalled with 1,804 tokens left for an answer.
+
+For a single inspection with successful reads, the next turn now asks for the remaining work or a completion check using the current IDs. Plans, edits, steering, limits, strict verification and longer histories keep the full instructions. A failed check never accepts the answer. The runtime skips a redundant final call only when Pi receives an exact confirmation of the immediately preceding visible answer and the completion check passes.
+
+The controlled Friday-hours comparison went from four provider requests and two copies of the answer to three requests and one answer. The serialized follow-up content fell from 2,627 to 951 bytes. Reopening retained one answer. A separate run changed the summary and preserved the correction after reopening. Automated tests also check intervening work, missing history, stale evidence and an unrelated run.
 
 The [first requests and twelve-read comparisons](../benchmarks/model-context.md) measure available reply length separately from answer quality. The [desktop test](../../tests/e2e/provider-hyp3rc0d3.spec.ts#L144) checks that a read-only session can look up allowed tools without gaining a shell.

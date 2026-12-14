@@ -1173,6 +1173,83 @@ describe('Persistence coordinator', () => {
     expect(Buffer.byteLength(JSON.stringify(state))).toBeLessThan(4 * 1024 * 1024);
   });
 
+  it('hands a visible inspection reply back for a decision without repeating the user question', async () => {
+    const { coordinator, runtime, host } = fixture();
+    runtime.permissionLevel = 'read-only';
+    const objective = 'Which version does the manifest pin?';
+    const run = await startTestRun(coordinator, { objective, verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    coordinator.observeSessionEvent('session-1', { type: 'agent_start' } as never);
+    coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'read', toolName: 'read', args: { path: 'package.json' } } as never);
+    coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'read', toolName: 'read', result: '{"version":"3.4.2"}', isError: false } as never);
+    const summary = 'The manifest pins 3.4.2.';
+    coordinator.observeSessionEvent('session-1', { type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: summary }] } } as never);
+    coordinator.observeSessionEvent('session-1', { type: 'agent_settled' } as never);
+    await vi.waitFor(() => expect(host.continueRun).toHaveBeenCalledOnce());
+    const active = (await coordinator.statusForModel('session-1')).details;
+    const capsule = vi.mocked(host.continueRun).mock.calls[0]![1];
+    const criterionId = active.criteria[0]!.id;
+    const evidenceId = active.evidence[0]!.id;
+    expect(active.status).toBe('active');
+    expect(capsule).not.toContain(objective);
+    expect(capsule).toContain('read-only');
+    expect(capsule).toContain(criterionId);
+    expect(capsule).toContain(evidenceId);
+    expect(capsule).toContain('persistence_complete');
+
+    const complete = coordinator.createTools().find((tool) => tool.name === 'persistence_complete')!;
+    const entries = {
+      continuation: { type: 'custom_message', parentId: 'snapshot', customType: 'fate-persistence-continuation', display: false, details: { goalId: run.id } },
+      snapshot: { type: 'custom', parentId: 'answer', customType: 'fate-persistence-event', data: { status: 'active', goalId: run.id } },
+      answer: { type: 'message', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: summary }] } },
+    };
+    const sessionManager = {
+      getSessionId: () => 'session-1',
+      getEntry: (key: keyof typeof entries) => entries[key],
+      getLeafEntry: () => ({ type: 'message', parentId: 'continuation', message: {
+        role: 'assistant', stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'confirm', name: 'persistence_complete' }],
+      } }),
+    };
+    const confirm = (id: string) => complete.execute('confirm', { summary, criterionEvidence: [{ criterionId, evidenceIds: [id] }] },
+      undefined, undefined, { sessionManager } as never);
+    const rejected = await confirm('missing');
+    expect(rejected.details).toMatchObject({ status: 'active' });
+    expect(rejected.terminate).not.toBe(true);
+    const accepted = await confirm(evidenceId);
+    expect(accepted.details).toMatchObject({ status: 'completed' });
+    expect(accepted.terminate).toBe(true);
+  });
+
+  it('keeps the normal final response on a correction, a different run, intervening work or incomplete history', async () => {
+    const { coordinator } = fixture();
+    const run = await startTestRun(coordinator, { objective: 'Read the hours', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    const check = vi.spyOn(coordinator, 'requestCompletion').mockResolvedValue({ text: 'Done', details: { ...run, status: 'completed' } });
+    const complete = coordinator.createTools().find((tool) => tool.name === 'persistence_complete')!;
+    const action = { type: 'toolCall', id: 'c', name: 'persistence_complete' };
+    const answer = { type: 'message', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Closed at 17:30.' }] } };
+    const control = { type: 'custom_message', parentId: 'reply', customType: 'fate-persistence-continuation', display: false, details: { goalId: run.id } };
+    const content = [action];
+    for (const override of [
+      { summary: 'Closed at 17:31.' }, { callId: 'other' }, { control: { ...control, display: true } },
+      { control: { ...control, details: { goalId: 'different' } } }, { answer: { type: 'compaction' } },
+      { answer: { ...answer, message: { ...answer.message, role: 'user' } } },
+      { content: [action, { type: 'text', text: 'One more thing.' }] },
+      { content: [action, action] }, { error: true },
+    ]) {
+      const sessionManager = {
+        getSessionId: () => 'session-1',
+        getEntry: (id: string) => id === 'control' ? override.control ?? control : override.answer ?? answer,
+        getLeafEntry: () => {
+          if (override.error) throw new Error('unavailable');
+          return { type: 'message', parentId: 'control', message: { role: 'assistant', stopReason: 'toolUse', content: override.content ?? content } };
+        },
+      };
+      const result = await complete.execute(override.callId ?? 'c', { summary: override.summary ?? 'Closed at 17:30.' },
+        undefined, undefined, { sessionManager } as never);
+      expect(result.terminate).not.toBe(true);
+    }
+    expect(check).toHaveBeenCalledTimes(9);
+  });
+
   it('counts a novel relevant read-only investigation as progress without treating repeated reads as mutations', async () => {
     const { coordinator, host, runtime } = fixture();
     await startTestRun(coordinator, { objective: 'Investigate the authentication token refresh lifecycle failure', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });

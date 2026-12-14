@@ -11,6 +11,8 @@ const READY = { timeout: 45_000 };
 const PROVIDER = 'fate-e2e-synthetic';
 const BACKEND = process.env.FATE_BENCH_BACKEND === 'legacy-json' ? 'legacy-json' : 'native-durable';
 const TURNS = Number(process.env.FATE_BENCH_TURNS ?? 108);
+const DELAY_MS = Number(process.env.FATE_BENCH_DELAY_MS ?? 0);
+if (!Number.isSafeInteger(DELAY_MS) || DELAY_MS < 0 || DELAY_MS > 10_000) throw new Error('Expected 0–10000 ms');
 if (!Number.isSafeInteger(TURNS) || TURNS < 1 || TURNS > 360) throw new Error('Expected 1–360 turns');
 
 type RequestRecord = { model: string; reasoning: string | undefined; hyp3rc0d3: boolean; child: boolean; reply: string; tool: string | undefined;
@@ -83,6 +85,7 @@ export default function (pi) {
           const system = getCurrentSystemPrompt(context.messages);
           const child = system.includes('This is an isolated Fate UI child Pi session');
           const title = system.includes('Create a concise sidebar title') || context.systemPrompt?.includes('Create a concise sidebar title');
+          if (!title && ${DELAY_MS} > 0) await new Promise(resolve => setTimeout(resolve, ${DELAY_MS}));
           const user = text(context.messages.filter((item) => item.role === 'user').at(-1) ?? { content: '' });
           const toolResults = context.messages.filter((item) => item.role === 'toolResult');
           let tool;
@@ -179,6 +182,17 @@ async function readySynthetic(page: Page, model = 'plain'): Promise<void> {
   }, { provider: PROVIDER, id: model });
 }
 
+async function openActivityClock(page: Page) {
+  const timer = page.getByRole('timer', { name: 'Active session time' });
+  if (!await timer.isVisible()) {
+    const tab = page.getByRole('tab', { name: 'Activity', exact: true });
+    if (!await tab.isVisible()) await page.getByRole('button', { name: 'Run', exact: true }).click();
+    await tab.click();
+  }
+  await expect(timer).toBeVisible(READY);
+  return timer;
+}
+
 async function openResourceEditor(page: Page, resource: 'skill' | 'agent' | 'team') {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -190,7 +204,7 @@ async function openResourceEditor(page: Page, resource: 'skill' | 'agent' | 'tea
 test('production long-run audit resumes a custom skill under Hypercode, verifies the result and reopens without replay', async ({}, info) => {
   // strace on shared runners can take several seconds per continuation.
   // Keep a hard ceiling, including the three cold starts and CLI handoff.
-  const budget = Math.max(120_000, TURNS * 10_000);
+  const budget = Math.max(120_000, TURNS * 10_000) + 2 * (TURNS * 2 + 3) * DELAY_MS;
   test.setTimeout(budget + 240_000);
   const fixture = await projectFixture('fate-persistence-skill-');
   const records = path.join(fixture.root, 'requests.jsonl');
@@ -235,23 +249,31 @@ test('production long-run audit resumes a custom skill under Hypercode, verifies
     const request = '/skill:shop-hours Check Friday hours at all ' + TURNS + ' shop locations. Confirm the closing times after checking every schedule.';
     const pid = await application.evaluate(() => process.pid);
     let samples = 0;
-    const stats = async () => {
-      const memory = await application!.evaluate(async ({ app }, count) => {
-        const heapWas = process.memoryUsage().heapUsed;
-        const gc = count % 4 === 0;
-        if (gc) {
-          const { Session } = process.getBuiltinModule('node:inspector');
-          const inspector = new Session();
-          inspector.connect();
-          try {
-            await new Promise<void>((resolve, reject) =>
-              inspector.post('HeapProfiler.collectGarbage', (error) => error ? reject(error) : resolve()));
-          } finally { inspector.disconnect(); }
-        }
+    const memorySample = (count: number) => application!.evaluate(({ app }, count) => {
+      const heapWas = process.memoryUsage().heapUsed;
+      const gc = count % 4 === 0;
+      const snapshot = () => {
         const { heapUsed, heapTotal, external, arrayBuffers } = process.memoryUsage();
         const renderer = app.getAppMetrics().filter((entry) => entry.type === 'Tab').map((entry) => entry.memory.workingSetSize);
         return { heapWas, gc, heapUsed, heapTotal, external, arrayBuffers, renderer };
-      }, samples++);
+      };
+      if (!gc) return snapshot();
+      const { Session } = process.getBuiltinModule('node:inspector');
+      const inspector = new Session();
+      inspector.connect();
+      return new Promise<void>((resolve, reject) =>
+        inspector.post('HeapProfiler.collectGarbage', (error) => error ? reject(error) : resolve())
+      ).then(snapshot).finally(() => inspector.disconnect());
+    }, count);
+    const stats = async () => {
+      const count = samples++;
+      // Playwright can lose its promise when V8 collects the remote handle.
+      // Repeat only this measurement, once, keeping the same sampling cadence.
+      const memory = await memorySample(count).catch((error: unknown) => {
+        if (!(error instanceof Error) || !error.message.includes('Resulting promise was garbage collected.')) throw error;
+        console.log('MEMORY_SAMPLE_RETRY', count);
+        return memorySample(count);
+      });
       const proc = await readFile('/proc/' + pid + '/io', 'utf8');
       const status = await readFile('/proc/' + pid + '/status', 'utf8');
       return {
@@ -284,6 +306,7 @@ test('production long-run audit resumes a custom skill under Hypercode, verifies
     await composer.fill(request);
     await expect(composer).toHaveValue(request);
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    const clock = DELAY_MS > 0 ? await openActivityClock(page) : null;
     // Observe progress through the test provider. The app exposes only run status.
     let cursor = 0;
     let attempt = 0;
@@ -310,12 +333,13 @@ test('production long-run audit resumes a custom skill under Hypercode, verifies
       }
       if (state && attempt >= mark + 5) {
         console.log('LONG_SAMPLE', JSON.stringify({
+          ...(clock ? { active: await clock.getAttribute('datetime') } : {}),
           attempt, revision: state.revision, stateBytes: Buffer.byteLength(JSON.stringify(state)), ...(await stats()),
         }));
         mark = attempt;
       }
       return state && { status: state.status };
-    }, { timeout: budget, intervals: [100, 150, 350] }).toMatchObject({ status: 'completed' });
+    }, { timeout: budget, intervals: DELAY_MS >= 5_000 ? [550, 1000, 1800] : [100, 150, 350] }).toMatchObject({ status: 'completed' });
     await expect(page.getByText('Friday closes at 18:30.', { exact: true })).toBeVisible(READY);
     const finished = await page.evaluate(() => window.piDesktop.getPersistence());
     expect(finished).toMatchObject({ status: 'completed', sessionId: saved.sessionId });
@@ -323,6 +347,11 @@ test('production long-run audit resumes a custom skill under Hypercode, verifies
     const settled = await page.evaluate(() => window.piDesktop.getRuntimeState());
     expect(settled).toMatchObject({ permissionLevel: 'read-only' });
     expect(settled.sessionTiming?.elapsedMs).toBeGreaterThan(0);
+    const duration = 'PT' + Math.floor(settled.sessionTiming!.elapsedMs / 1000) + 'S';
+    if (clock) {
+      await expect(clock).not.toHaveAttribute('data-running', 'true', READY);
+      await expect(clock).toHaveAttribute('datetime', duration, READY);
+    }
     const calls = await requestRecords(records);
     expect(calls.map((call) => call.tag)).toEqual([
       ...Array.from({ length: TURNS }, (_, i) => ['shop:read:' + (i + 1), 'shop:evidence:' + (i + 1)]).flat(),
@@ -371,6 +400,15 @@ test('production long-run audit resumes a custom skill under Hypercode, verifies
     expect(restoredTiming).toEqual(settled.sessionTiming);
     expect(await readFile(saved.sessionFile!, 'utf8')).toEqual(transcript);
     await expect(count(again.page)).toContainText(label, READY);
+    if (clock) {
+      const restored = await openActivityClock(again.page);
+      await expect(restored).not.toHaveAttribute('data-running', 'true', READY);
+      await expect(restored).toHaveAttribute('datetime', duration, READY);
+      console.log('LONG_CLOCK', JSON.stringify({
+        replyDelayMs: DELAY_MS, atRestMs: settled.sessionTiming!.elapsedMs,
+        afterRestartMs: restoredTiming!.elapsedMs, displayed: duration,
+      }));
+    }
     await again.page.screenshot({ path: info.outputPath('reopened.png') });
     expect(await requestRecords(records)).toEqual(calls);
     if (BACKEND === 'legacy-json') {

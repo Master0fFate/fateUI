@@ -140,7 +140,7 @@ import { hostPermissionMaximum, permissionRank, resolvePermission, type Permissi
 import { PersistenceCoordinator, PersistenceVerificationRequiresInput, type PersistenceRuntimeChild, type PersistenceRuntimeChildObservation, type PersistenceRuntimeSnapshot, type PersistenceVerificationResult } from './persistence/PersistenceCoordinator';
 import { PERSISTENCE_TOOL_NAME_SET } from './persistence/PersistenceTools';
 import { persistenceCapsule } from './persistence/PersistencePrompt';
-import { recordedTurnMs, sessionTimingFromBranch, updateSessionTiming } from './SessionTiming';
+import { ACTIVE_COMPACTION, recordedTurnMs, sessionTimingFromBranch, updateSessionTiming } from './SessionTiming';
 import { InMemoryPersistenceRepository, type PersistenceStorage } from './persistence/PersistenceRepository';
 import { classifyPersistenceTool, PersistenceProgressEngine, isReadOnlyWorkspaceCommand, stableWorkspaceCapture } from './persistence/PersistenceProgressEngine';
 import { TaskService } from './tasks/TaskService';
@@ -498,6 +498,7 @@ interface HomePromptAttempt {
 interface RuntimeSlot {
   timing: ReturnType<typeof sessionTimingFromBranch>;
   timingLeaf?: string | null;
+  activeCompaction?: boolean;
   persistenceStarting?: symbol;
   runtime: AgentSessionRuntime;
   projectPath: string;
@@ -5866,6 +5867,8 @@ export class PiRuntimeService {
     }
     this.installModelBoundary(slot, session, ownsSession);
     slot.sessionTurnPhase = session.isStreaming ? 'active' : 'idle';
+    delete slot.timingLeaf;
+    delete slot.activeCompaction;
     slot.timing = updateSessionTiming(sessionTimingFromBranch(session.sessionManager.getBranch?.() ?? []), session.isStreaming);
     slot.unsubscribeSession = session.subscribe((event: AgentSessionEvent) => this.handleSessionEvent(slot, session, generation, event));
     slot.boundSession = session;
@@ -6309,7 +6312,23 @@ export class PiRuntimeService {
       // child may already own the live clock when a root turn starts.
       if (slot.timing.startedAt === null) slot.timingLeaf = session.sessionManager.getLeafId?.();
       slot.timing = updateSessionTiming(slot.timing, true);
+    } else if (event.type === 'compaction_start') {
+      slot.activeCompaction = event.reason !== 'manual' && slot.timing.startedAt !== null;
+    } else if (event.type === 'compaction_end' && slot.activeCompaction) {
+      delete slot.activeCompaction;
+      // Pi may spend minutes preparing and generating the summary after
+      // saving the reply. The branch clock clips this active interval to the
+      // last recorded end, including preparation without counting work twice.
+      const startedAt = slot.timing.startedAt;
+      if (event.reason !== 'manual' && startedAt !== null && Date.now() > startedAt) {
+        try { session.sessionManager.appendCustomEntry(ACTIVE_COMPACTION, { startedAt }); }
+        catch { delete slot.timingLeaf; } // Keep the live interval if the journal is unavailable.
+      }
     } else if (event.type === 'agent_settled') {
+      if (slot.activeCompaction) {
+        delete slot.activeCompaction;
+        delete slot.timingLeaf;
+      }
       const active = this.hasActiveAgentWork(session.sessionId);
       const recorded = !active && slot.timingLeaf !== undefined ? recordedTurnMs(session.sessionManager, slot.timingLeaf) : null;
       delete slot.timingLeaf;

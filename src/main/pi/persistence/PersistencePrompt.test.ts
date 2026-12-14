@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PersistenceState } from '../../../shared/contracts/persistence';
 import { AGENT_TEAM_MAX_MESSAGE_BYTES } from '../../../shared/contracts/multiAgent';
+import { PERSISTENCE_DELIVERY_TITLE, PERSISTENCE_VERIFICATION_TITLE } from './PersistenceStateMachine';
 import { PERSISTENCE_CAPSULE_MAX_BYTES, PERSISTENCE_VERIFIER_PROMPT_MAX_BYTES, persistenceCapsule, persistenceReferenceUpdate, persistenceVerificationPrompt } from './PersistencePrompt';
 
 function largeRun(): PersistenceState {
@@ -86,6 +87,42 @@ describe('Persistence prompts', () => {
     expect(capsule).not.toContain('�');
     expect(capsule).toContain('call persistence_complete with current evidence');
     expect(capsule).toMatch(/Completion is decided atomically by the control plane from current evidence\.$/u);
+  });
+
+  it('uses current IDs after an inspection reply and keeps full instructions for scoped work', () => {
+    const base = largeRun();
+    const run: PersistenceState = {
+      ...base, status: 'active', persistence: true, objective: 'Which version is in the manifest?', verificationLevel: 'normal',
+      criteria: [
+        { ...base.criteria[0]!, title: PERSISTENCE_DELIVERY_TITLE },
+        { ...base.criteria[1]!, title: PERSISTENCE_VERIFICATION_TITLE },
+      ],
+      evidence: [{ ...base.evidence[0]!, title: 'Inspected manifest', kind: 'runtime' }],
+    };
+    const text = persistenceCapsule(run, 'after-reply');
+    expect(text).not.toContain(run.objective);
+    expect(text).toContain('criterion-0');
+    expect(text).not.toContain('criterion-1');
+    expect(text).toContain('evidence-0');
+    expect(text.match(/persistence_complete/gu)).toHaveLength(1);
+    expect(text).toContain('verbatim');
+    expect(Buffer.byteLength(text)).toBeLessThan(1_024);
+    expect(persistenceCapsule(run)).toContain(run.objective);
+    expect(persistenceCapsule(run, 'status')).toContain(run.objective);
+    const evidence = run.evidence[0]!;
+    const safeguards: Array<Partial<PersistenceState>> = [
+      { persistence: undefined }, { status: 'blocked' }, { verificationLevel: 'strict' },
+      { taskPlanCaptured: true }, { criteria: base.criteria }, { originalBriefRef: 'paged' },
+      { budget: { ...run.budget, tokenLimit: 4_000 } }, { budget: { ...run.budget, timeLimitMs: 10_000 } },
+      { steering: [{ id: 's', revision: 2, text: 'Also check the lockfile', behavior: 'steer', timestamp: Date.now() }] },
+      { evidence: [] }, { evidence: [evidence, { ...evidence, current: false }] },
+      { evidence: [{ ...evidence, kind: 'file' }] }, { evidence: [{ ...evidence, exitCode: 1 }] },
+      { evidence: [{ ...evidence, source: 'child-tool' }] },
+    ];
+    for (const override of safeguards) {
+      const scoped = { ...run, ...override };
+      expect(persistenceCapsule(scoped, 'after-reply')).toBe(persistenceCapsule(scoped));
+    }
   });
 
   it('returns only usable results in a bounded task update', () => {

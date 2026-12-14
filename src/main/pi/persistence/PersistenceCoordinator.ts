@@ -133,6 +133,7 @@ type TurnMarker = {
   meaningful: boolean;
   novelInvestigation: boolean;
   latestAssistantText: string;
+  answered?: boolean;
   usedTool?: boolean;
   failedBatch?: { hash: string; count: number };
   repeatedToolFailure?: boolean;
@@ -818,7 +819,7 @@ export class PersistenceCoordinator {
       }, 'goal.updated', 'Completion was accepted but the task projection needs a rebind to repair.', now)).catch(() => undefined);
     }
     return {
-      text: 'Persistence completed. The persisted objective is achieved. Stop using tools and end the current turn.',
+      text: 'Persistence completed. The submitted evidence passed the checks. Stop using tools and end the current turn.',
       details: structuredClone(this.requireState(sessionId)),
     };
   }
@@ -1164,6 +1165,7 @@ export class PersistenceCoordinator {
         // Pi may retry inside a turn. Only its final outcome matters, and
         // provider error bodies must never be copied into durable state.
         const { stopReason, errorMessage } = event.message;
+        marker.answered = stopReason === 'stop' && Boolean(marker.latestAssistantText.trim());
         marker.interruption = stopReason === 'aborted' ? 'aborted'
           : stopReason !== 'error' ? undefined
           : /quota|rate.?limit|credits?|usage.?limit|\b429\b/iu.test(errorMessage ?? '') ? 'usage' : 'provider';
@@ -1175,6 +1177,8 @@ export class PersistenceCoordinator {
       return;
     }
     if (event.type === 'compaction_end' && !event.aborted && !event.errorMessage && run.status === 'active') {
+      const marker = this.turnMarkers.get(sessionId);
+      if (marker) marker.answered = false; // The previous answer may no longer be in context.
       this.schedule(run, 'compaction-complete');
     }
   }
@@ -1400,7 +1404,7 @@ export class PersistenceCoordinator {
       return;
     }
     if (activeWorkflowCount(this.host.runtime(sessionId)) > 0) return;
-    this.schedule(current, 'root-settled');
+    this.schedule(current, 'root-settled', marker.answered);
   }
 
   private deterministicVerification(run: PersistenceState): ReturnType<typeof deterministicVerification> {
@@ -1726,12 +1730,12 @@ export class PersistenceCoordinator {
     }
   }
 
-  private schedule(run: PersistenceState, reason: string): void {
+  private schedule(run: PersistenceState, reason: string, afterReply = false): void {
     if (run.status !== 'active' || this.executionInhibited(run.sessionId) || activeWorkflowCount(this.host.runtime(run.sessionId)) > 0) return;
-    this.scheduler.schedule({ goalId: run.id, expectedRevision: run.revision, reason }, (request) => this.maybeContinue(run.sessionId, request.expectedRevision, request.reason));
+    this.scheduler.schedule({ goalId: run.id, expectedRevision: run.revision, reason }, (request) => this.maybeContinue(run.sessionId, request.expectedRevision, request.reason, afterReply));
   }
 
-  private async maybeContinue(sessionId: string, expectedRevision: number, reason: string): Promise<void> {
+  private async maybeContinue(sessionId: string, expectedRevision: number, reason: string, afterReply: boolean): Promise<void> {
     await this.flushObservations(sessionId);
     const initial = this.stateForSession(sessionId);
     if (this.executionInhibited(sessionId) || !initial || initial.status !== 'active' || initial.executionState !== 'idle') return;
@@ -1799,7 +1803,7 @@ export class PersistenceCoordinator {
     if (run.status !== 'active') return;
     try {
       await this.host.beforePersistentTurn?.();
-      await this.host.continueRun(sessionId, persistenceCapsule(run), run.id, run.revision);
+      await this.host.continueRun(sessionId, persistenceCapsule(run, afterReply ? 'after-reply' : 'turn'), run.id, run.revision);
     } catch (error) {
       const failure = classifyContinuationFailure(error);
       try { await this.mutate(sessionId, (latest, timestamp) => {

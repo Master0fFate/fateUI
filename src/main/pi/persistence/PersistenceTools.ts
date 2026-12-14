@@ -1,5 +1,5 @@
 import { Type } from 'typebox';
-import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent';
+import { defineTool, type SessionManager, type ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { PERSISTENCE_BRIEF_LIMIT, PERSISTENCE_MAX_CRITERIA, type PersistenceState } from '../../../shared/contracts/persistence';
 import type { PersistenceCoordinator } from './PersistenceCoordinator';
 
@@ -42,6 +42,38 @@ export interface PersistenceCompletionInput {
 
 // Pi serializes tool details into the session file. Keep the durable state in
 // its repository instead of duplicating a multi-megabyte snapshot per call.
+// Only an accepted, verbatim confirmation of the immediately preceding
+// visible answer can end without another provider call. Inspect a bounded
+// chain of Pi parent links, never search earlier turns or match substrings.
+function confirmingReply(
+  session: Pick<SessionManager, 'getLeafEntry' | 'getEntry'>, callId: string, summary: string,
+): string | undefined {
+  const entry = session.getLeafEntry();
+  if (entry?.type !== 'message' || entry.message.role !== 'assistant' || !entry.parentId
+    || entry.message.stopReason !== 'toolUse') return;
+  const actions = entry.message.content.filter((item) => item.type !== 'thinking');
+  if (actions.length !== 1 || actions[0]?.type !== 'toolCall' || actions[0].id !== callId
+    || actions[0].name !== PERSISTENCE_TOOL_NAMES.complete) return;
+
+  const next = session.getEntry(entry.parentId);
+  if (next?.type !== 'custom_message' || next.customType !== 'fate-persistence-continuation'
+    || next.display !== false || !next.parentId || !next.details || typeof next.details !== 'object'
+    || !('goalId' in next.details) || typeof next.details.goalId !== 'string' || !next.details.goalId) return;
+  const runId = next.details.goalId;
+  let previous = session.getEntry(next.parentId);
+  // A slow turn can checkpoint the same active run between these messages.
+  if (previous?.type === 'custom' && previous.customType === 'fate-persistence-event' && previous.parentId) {
+    const saved = previous.data as Partial<PersistenceState> & { goalId?: string };
+    if (saved?.goalId !== runId || saved.status !== 'active') return;
+    previous = session.getEntry(previous.parentId);
+  }
+  if (previous?.type !== 'message' || previous.message.role !== 'assistant' || previous.message.stopReason !== 'stop') return;
+  const parts = previous.message.content.filter((item) => item.type !== 'thinking');
+  if (parts.length === 1 && parts[0]?.type === 'text' && summary.trim() && parts[0].text.trim() === summary.trim()) {
+    return runId;
+  }
+}
+
 function receipt({ id, revision, status, phase }: PersistenceState) {
   return { id, revision, status, phase };
 }
@@ -134,9 +166,18 @@ export function createPersistenceTools(coordinator: PersistenceCoordinator): Too
         }, { additionalProperties: false }), { maxItems: 32 })),
       }, { additionalProperties: false }),
       executionMode: 'sequential',
-      execute: async (_toolCallId, params, _signal, _onUpdate, context) => {
-        const result = await coordinator.requestCompletion(context.sessionManager.getSessionId(), params as PersistenceCompletionInput);
-        return { content: [{ type: 'text' as const, text: result.text }], details: receipt(result.details), ...(result.details.status === 'blocked' ? { terminate: true } : {}) };
+      execute: async (toolCallId, params, _signal, _onUpdate, context) => {
+        const input = params as PersistenceCompletionInput;
+        let previous: string | undefined;
+        try { previous = confirmingReply(context.sessionManager, toolCallId, input.summary); }
+        catch { /* A missing history adapter keeps the normal final response. */ }
+        const result = await coordinator.requestCompletion(context.sessionManager.getSessionId(), input);
+        const confirmed = previous !== undefined && result.details.status === 'completed' && previous === result.details.id;
+        return {
+          content: [{ type: 'text' as const, text: result.text }],
+          details: receipt(result.details),
+          ...(confirmed || result.details.status === 'blocked' ? { terminate: true } : {}),
+        };
       },
     }),
   ] as ToolDefinition[];

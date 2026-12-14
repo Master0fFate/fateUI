@@ -70,7 +70,11 @@ bash persistence-update/benchmarks/sustained.sh 6 legacy-json
 bash persistence-update/benchmarks/sustained.sh 108 legacy-json
 bash persistence-update/benchmarks/sustained.sh 180 native-durable events
 bash persistence-update/benchmarks/sustained.sh 360
+bash persistence-update/benchmarks/sustained.sh 180 native-durable events 10000
+bash persistence-update/benchmarks/sustained.sh 360 native-durable events 5000
 ```
+
+The optional fourth argument delays each scripted provider response except the title by 0–10,000 milliseconds. It defaults to zero. The last two commands each add about an hour of waiting. With a delay, the benchmark also compares the Activity clock with saved work time before and after a restart, and checks for replayed requests. If Playwright loses a pending measurement to garbage collection, the sampler can retry that measurement once. It never repeats a provider request.
 
 The [launcher](sustained.sh) uses a private temporary home, installs a temporary [Playwright test](sustained.spec.ts.inc), runs the desktop offline and removes the spec and trace on exit. It prints the directory containing the local report, screenshots and log. The [aggregator](sustained.py) counts successful writes to app data and Pi session files from just before send until after the final answer. It excludes Chromium profile traffic, setup, provider logs, test files, screenshots, reopen and migration. It counts both SQLite files, including checkpoints.
 

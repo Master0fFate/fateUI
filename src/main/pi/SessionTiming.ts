@@ -1,7 +1,11 @@
 import type { RuntimeState } from '../../shared/contracts/ipc';
 
 type Timing = NonNullable<RuntimeState['sessionTiming']>;
-interface Entry { type?: unknown; timestamp?: unknown; message?: unknown; customType?: unknown }
+interface Entry { type?: unknown; timestamp?: unknown; message?: unknown; customType?: unknown; data?: unknown }
+
+// Pi records the end of a compaction but not its start or whether it was
+// automatic. Never charge the idle gap before a later manual compaction.
+export const ACTIVE_COMPACTION = 'fate-active-compaction';
 
 function valid(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 8.64e15;
@@ -16,6 +20,14 @@ export function sessionTimingFromBranch(entries: readonly Entry[]): Timing {
   let started: number | null = null;
   for (const entry of entries) {
     const at = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : Number.NaN;
+    if (entry.type === 'custom' && entry.customType === ACTIVE_COMPACTION) {
+      const from = (entry.data as { startedAt?: unknown } | null)?.startedAt;
+      if (valid(from) && valid(at) && from <= at) {
+        total += Math.max(0, at - Math.max(previousEnd, from));
+        previousEnd = Math.max(previousEnd, at);
+      }
+      continue;
+    }
     if (entry.type === 'custom_message' && (entry.customType === 'fate-persistence-continuation' || entry.customType === 'fate-goalmax-continuation') && valid(at)) started = at;
     if (entry.type !== 'message' || !entry.message || typeof entry.message !== 'object') continue;
     const message = entry.message as { role?: unknown; timestamp?: unknown; durationMs?: unknown; stopReason?: unknown };
@@ -58,7 +70,8 @@ export function recordedTurnMs(journal: TurnJournal, previousLeaf: string | null
     visited.add(cursor);
     const entry = journal.getEntry(cursor);
     if (!entry) return null;
-    if (entry.type === 'message' || entry.type === 'custom_message') entries.push(entry);
+    if (entry.type === 'message' || entry.type === 'custom_message' ||
+      (entry.type === 'custom' && entry.customType === ACTIVE_COMPACTION)) entries.push(entry);
     cursor = entry.parentId;
   }
   if (!entries.some((entry) => entry.type === 'message' && (entry.message as { role?: unknown } | null)?.role === 'assistant')) return null;

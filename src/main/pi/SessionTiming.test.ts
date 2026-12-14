@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { recordedTurnMs, sessionTimingFromBranch, updateSessionTiming } from './SessionTiming';
+import { ACTIVE_COMPACTION, recordedTurnMs, sessionTimingFromBranch, updateSessionTiming } from './SessionTiming';
 
 describe('session work time', () => {
   it('counts parent and child work once and excludes idle time', () => {
@@ -27,6 +27,38 @@ describe('session work time', () => {
     expect(requested).toEqual(['reply', 'result', 'tool', 'start']);
     expect(stored).toBe(5000);
     expect(stored).toBe(sessionTimingFromBranch([...records.values()]).elapsedMs);
+  });
+
+  it('keeps automatic summary time once across settlement and reopening without counting manual or idle gaps', () => {
+    const at = (ms: number) => new Date(ms).toISOString();
+    const records = new Map<string, Parameters<typeof sessionTimingFromBranch>[0][number] & { parentId: string }>([
+      ['start', { parentId: 'old', type: 'message', timestamp: at(1_000), message: { role: 'user' } }],
+      ['reply', { parentId: 'start', type: 'message', timestamp: at(2_000), message: { role: 'assistant', stopReason: 'stop' } }],
+      ['summary', { parentId: 'reply', type: 'compaction', timestamp: at(371_990) }],
+      ['elapsed', { parentId: 'summary', type: 'custom', customType: ACTIVE_COMPACTION, timestamp: at(372_000), data: { startedAt: 1_000 } }],
+    ]);
+    const journal = { getLeafId: () => 'elapsed', getEntry: (id: string) => records.get(id) };
+    expect(recordedTurnMs(journal, 'old')).toBe(371_000);
+    const tail = records.get('elapsed')!;
+    expect(sessionTimingFromBranch([
+      ...records.values(), tail,
+      { ...tail, data: { startedAt: 'invalid' } },
+      { ...tail, data: { startedAt: 400_000 } },
+      { ...tail, timestamp: at(400_000), customType: 'unrelated' },
+      { type: 'compaction', timestamp: at(9_000_000) },
+      { type: 'message', timestamp: at(9_100_000), message: { role: 'user' } },
+      { type: 'message', timestamp: at(9_110_000), message: { role: 'assistant' } },
+    ])).toEqual({ elapsedMs: 381_000, startedAt: null });
+  });
+
+  it('does not count the same work twice when a retry overlaps compaction', () => {
+    const events = [
+      { type: 'message', timestamp: new Date(100).toISOString(), message: { role: 'user' } },
+      { type: 'message', timestamp: new Date(300).toISOString(), message: { role: 'assistant', stopReason: 'toolUse' } },
+      { type: 'custom', customType: ACTIVE_COMPACTION, timestamp: new Date(500).toISOString(), data: { startedAt: 290 } },
+      { type: 'message', timestamp: new Date(600).toISOString(), message: { role: 'assistant', timestamp: 450, stopReason: 'stop' } },
+    ];
+    expect(sessionTimingFromBranch(events).elapsedMs).toBe(500);
   });
 
   it('keeps the live interval when the branch changes or a turn has no reply', () => {

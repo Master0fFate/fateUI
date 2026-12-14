@@ -1,7 +1,7 @@
 import type { PersistenceState } from '../../../shared/contracts/persistence';
 import { formatRunDuration } from '../../../shared/persistenceTime';
 import { AGENT_TEAM_MAX_MESSAGE_BYTES } from '../../../shared/contracts/multiAgent';
-import { PERSISTENCE_VERIFICATION_TITLE, criterionEvidenceFilter, hasPersistenceTaskPlan, isPersistenceCriterionEvidence } from './PersistenceStateMachine';
+import { PERSISTENCE_DELIVERY_TITLE, PERSISTENCE_VERIFICATION_TITLE, criterionEvidenceFilter, hasPersistenceTaskPlan, isPersistenceCriterionEvidence } from './PersistenceStateMachine';
 
 export const PERSISTENCE_CAPSULE_MAX_BYTES = 30 * 1_024;
 export const PERSISTENCE_VERIFIER_PROMPT_MAX_BYTES = AGENT_TEAM_MAX_MESSAGE_BYTES - 1_024;
@@ -46,7 +46,7 @@ function statusAction(run: PersistenceState): string {
  * references without another provider call or a second state snapshot.
  * The completion check still evaluates the evidence for each task.
  */
-export function persistenceReferenceUpdate(run: PersistenceState): string {
+export function persistenceReferenceUpdate(run: PersistenceState, purpose: 'update' | 'after-reply' = 'update'): string {
   if (run.status !== 'active') return '';
   const tasks = run.criteria.filter((item) => item.title !== PERSISTENCE_VERIFICATION_TITLE && item.status !== 'waived');
   const eligible = criterionEvidenceFilter(run);
@@ -60,7 +60,9 @@ export function persistenceReferenceUpdate(run: PersistenceState): string {
     ...(recent.length ? [
       'Recent evidenceIds:',
       ...recent.map((item) => `- ${item.id}: ${label(item.title)}`),
-      'Only cite results that support the task. If all checks are done, call persistence_complete with criterionEvidence. Refresh IDs after further work.',
+      purpose === 'after-reply'
+        ? 'If the reply is correct and complete, call persistence_complete now with that reply verbatim as summary. In criterionEvidence link the criterionId to only the supporting evidenceIds. Otherwise correct the work first. Refresh IDs after new work.'
+        : 'Only cite results that support the task. If all checks are done, call persistence_complete with criterionEvidence. Refresh IDs after further work.',
     ] : ['Do the work first, then get the evidence IDs with persistence_status.']),
   ].join('\n');
   // A partial ID is unusable. Unusually long imported IDs can exceed this bound.
@@ -69,7 +71,29 @@ export function persistenceReferenceUpdate(run: PersistenceState): string {
     : '\nUse persistence_status for the current task and evidence IDs before completion.';
 }
 
-export function persistenceCapsule(run: PersistenceState, purpose: 'turn' | 'status' = 'turn'): string {
+// Repeating the original question as a new user turn can elicit the same
+// answer indefinitely. Only narrow the handoff for a single inspection.
+// Edits, plans, steering, budgets and independent checks keep the full brief.
+function isInspectionReply(run: PersistenceState): boolean {
+  return Boolean(run.persistence && run.status === 'active' && run.verificationLevel === 'normal'
+    && !run.originalBriefRef && !run.steering.length && !run.blockedReason && !hasPersistenceTaskPlan(run)
+    && run.budget.tokenLimit === null && run.budget.timeLimitMs === null && !run.childAssignments.length
+    && run.criteria.length === 2 && run.criteria[0]?.title === PERSISTENCE_DELIVERY_TITLE
+    && run.criteria[1]?.title === PERSISTENCE_VERIFICATION_TITLE
+    && run.evidence.length > 0 && run.evidence.length <= 4 && run.evidence.every((item) =>
+      item.kind === 'runtime' && item.source === 'root-tool' && item.current && item.exitCode === 0));
+}
+
+export function persistenceCapsule(run: PersistenceState, purpose: 'turn' | 'status' | 'after-reply' = 'turn'): string {
+  if (purpose === 'after-reply' && isInspectionReply(run)) {
+    return [
+      'Automatic follow-up. Your last reply is already visible. Use a tool now. Do not repeat the answer.',
+      'Check the reply against the request and source, including the requested conditions, values and units.',
+      'For missing context use persistence_status. For unfinished work use the next authorized tool. For a blocker use persistence_report.',
+      `Access: ${run.permission.permissionLevel}. Never raise permissions or change limits.`,
+      persistenceReferenceUpdate(run, 'after-reply').trim(),
+    ].join('\n');
+  }
   const criteria = boundedItems(run.criteria, 7 * 1_024, (criterion) => {
     if (criterion.title === PERSISTENCE_VERIFICATION_TITLE) {
       return '- [automatic] Fate handles final verification.';

@@ -184,8 +184,91 @@ test('8K Persistence discovers the authorized shell and keeps file tools direct'
   for (const turn of turns) expect(turn.room).toBeGreaterThan(100);
 });
 
+test('Persistence closes an early answer once and keeps it after restarting', async () => {
+  const turns = await smallModelProbe(16_384, 'read-only', [{ name: 'read', args: { path: 'schedule-1.md' } }],
+    'Tamarack closes later, at 19:15 on Friday.');
+  expect(turns).toHaveLength(3);
+  const next = JSON.stringify(turns[2]!.last);
+  expect(next).toContain('persistence_complete');
+  expect(next).not.toContain('Compare the Friday opening hours');
+  expect(Buffer.byteLength(next)).toBeLessThan(1_200);
+});
+
+test('Activity counts automatic summaries after the last reply and survives a process restart', async () => {
+  const fixture = await projectFixture('fate-summary-time-');
+  let application: ElectronApplication | undefined;
+  try {
+    const baseUrl = await installLocalModel(fixture, 128_000);
+    await writeFile(path.join(fixture.agent, 'settings.json'), JSON.stringify({
+      compaction: { enabled: true, reserveTokens: 8192, keepRecentTokens: 60 },
+    }));
+    const launched = await launchProduction(fixture, 'native-durable');
+    application = launched.application;
+    const { page } = launched;
+    await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.status)), READY).toBe('ready');
+    const requests = await application.evaluateHandle((_, endpoint) => {
+      const stats = { turns: 0, summaryMs: 0 };
+      const offline = globalThis.fetch;
+      globalThis.fetch = async (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (!url.startsWith(endpoint + '/') || typeof init?.body !== 'string') return offline(input, init);
+        const body = JSON.parse(init.body);
+        const main = Boolean(body.tools?.length);
+        if (main) stats.turns++;
+        else if (stats.turns === 2 && (body.max_tokens ?? body.max_completion_tokens) > 512) {
+          const start = Date.now();
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          stats.summaryMs += Date.now() - start;
+        }
+        const content = main ? 'The hours apply on weekdays. '.repeat(70) : 'Friday opening hours';
+        const chunk = { id: 'chatcmpl-summary', object: 'chat.completion.chunk', model: body.model, created: Math.floor(Date.now() / 1000),
+          choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: 'stop' }],
+          // Force the second answer over Pi's threshold without generating a long transcript.
+          ...(main && stats.turns === 2 ? { usage: { prompt_tokens: 125000, completion_tokens: 100, total_tokens: 125100 } } : {}),
+        };
+        return new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+      };
+      return stats;
+    }, baseUrl);
+    const read = () => page.evaluate(() => window.piDesktop.getRuntimeState());
+    const ask = async (turn: number) => {
+      await page.evaluate((n) => window.piDesktop.prompt({ text: 'Confirm the hours for location ' + n, behavior: 'prompt' }), turn);
+      await expect.poll(() => requests.evaluate((stats) => stats.turns), READY).toBe(turn);
+      await expect.poll(read, READY).toMatchObject({ activeSessionRunning: false, sessionTiming: { startedAt: null } });
+      return read();
+    };
+    await page.evaluate(() => window.piDesktop.setModel('local', 'compact'));
+    const first = await ask(1);
+    const second = await ask(2);
+    const { summaryMs } = await requests.jsonValue();
+    expect(summaryMs).toBeGreaterThan(0);
+    expect(second.sessionTiming!.elapsedMs - first.sessionTiming!.elapsedMs).toBeGreaterThanOrEqual(summaryMs);
+    await closeOrExplain(application);
+    application = undefined;
+    const again = await launchProduction(fixture, 'native-durable');
+    application = again.application;
+    await again.page.evaluate((id) => window.piDesktop.switchSession(id), second.sessionId!);
+    await expect.poll(() => again.page.evaluate(() => window.piDesktop.getRuntimeState().then((s) => s.sessionTiming)), READY)
+      .toEqual(second.sessionTiming);
+  } finally {
+    try { await closeOrExplain(application); }
+    finally { await rm(fixture.root, { recursive: true, force: true, maxRetries: 8, retryDelay: 125 }); }
+  }
+});
+
+async function installLocalModel(fixture: Awaited<ReturnType<typeof projectFixture>>, contextWindow: number) {
+  const baseUrl = 'http://127.0.0.1:1/v1';
+  await writeFile(path.join(fixture.data, 'models.json'), JSON.stringify({ providers: { local: {
+    baseUrl, api: 'openai-completions', apiKey: 'synthetic-offline-only',
+    models: [{ id: 'compact', name: 'Small model', reasoning: false, contextWindow, maxTokens: 4000 }],
+  } } }));
+  await writeFile(path.join(fixture.data, 'settings.json'), JSON.stringify({ themeId: 'graphite', appearance: 'dark', thinkingLevel: 'medium', terminalShell: null,
+    skinId: 'default', defaultModel: 'local/compact', webSearchEnabled: false, reduceMotion: false, confirmRiskyCommands: true }));
+  return baseUrl;
+}
+
 async function smallModelProbe(contextWindow: number, permission: 'read-only' | 'full-access',
-  calls: Array<{ name: string; args: Record<string, unknown> }>) {
+  calls: Array<{ name: string; args: Record<string, unknown> }>, earlyAnswer?: string) {
   const fixture = await projectFixture('fate-context-budget-');
   let application: ElectronApplication | undefined;
   try {
@@ -195,13 +278,7 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
       const schedule = 'Location ' + location + '\nTamarack closes at 19:15 on Friday. Linden closes at 18:40.\n';
       await writeFile(path.join(fixture.project, String(args.path)), schedule + 'These hours apply year round.\n'.repeat(26));
     }
-    const baseUrl = 'http://127.0.0.1:1/v1';
-    await writeFile(path.join(fixture.data, 'models.json'), JSON.stringify({ providers: { local: {
-      baseUrl, api: 'openai-completions', apiKey: 'synthetic-offline-only',
-      models: [{ id: 'compact', name: 'Small model', reasoning: false, contextWindow, maxTokens: 4000 }],
-    } } }));
-    await writeFile(path.join(fixture.data, 'settings.json'), JSON.stringify({ themeId: 'graphite', appearance: 'dark', thinkingLevel: 'medium', terminalShell: null,
-      skinId: 'default', defaultModel: 'local/compact', webSearchEnabled: false, reduceMotion: false, confirmRiskyCommands: true }));
+    const baseUrl = await installLocalModel(fixture, contextWindow);
     const launched = await launchProduction(fixture, 'native-durable');
     application = launched.application;
     const { page } = launched;
@@ -209,7 +286,7 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
 
     // Inspect Pi's final wire payload, including its provider-side output cap.
     // No real provider, shell or worker is invoked. Omit usage to exercise Pi's estimator.
-    const requests = await application.evaluateHandle((_, { endpoint, actions }) => {
+    const requests = await application.evaluateHandle((_, { endpoint, actions, answer }) => {
       const seen: Array<{ room: number; names: string[]; last?: string; summaries: number }> = [];
       let summaries = 0;
       const offline = globalThis.fetch;
@@ -225,8 +302,16 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
           names: body.tools.map((tool: { function: { name: string } }) => tool.function.name),
           last: body.messages.at(-1).content,
         });
-        const action = main ? actions[seen.length - 1] : undefined;
-        if (main && !action) {
+        let action = main ? actions[seen.length - 1] : undefined;
+        const replying = main && answer && seen.length === actions.length + 1;
+        if (main && answer && seen.length === actions.length + 2) {
+          // Use only the IDs actually sent on the automatic follow-up.
+          const last = JSON.stringify(body.messages.at(-1).content);
+          const criterionId = last.match(/criterion-[a-f0-9-]{36}/u)?.[0];
+          const evidenceId = last.match(/evidence-[a-f0-9-]{36}/u)?.[0];
+          action = { name: 'persistence_complete', args: { summary: answer, criterionEvidence: [{ criterionId, evidenceIds: [evidenceId] }] } };
+        }
+        if (main && !action && !replying) {
           return new Promise<Response>((_, reject) => {
             const abort = () => reject(new DOMException('Stopped by test', 'AbortError'));
             if (init.signal?.aborted) abort();
@@ -234,18 +319,33 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
           });
         }
         const delta = action ? { role: 'assistant', tool_calls: [{ index: 0, id: 'lookup_' + seen.length, type: 'function',
-          function: { name: action.name, arguments: JSON.stringify(action.args) } }] } : { role: 'assistant', content: 'Check the opening hours' };
+          function: { name: action.name, arguments: JSON.stringify(action.args) } }] } : { role: 'assistant', content: replying ? answer : 'Check the opening hours' };
         const chunk = { id: 'chatcmpl-' + seen.length, created: 1780772403, object: 'chat.completion.chunk', model: body.model,
           choices: [{ index: 0, delta, finish_reason: action ? 'tool_calls' : 'stop' }] };
         return new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
       };
       return seen;
-    }, { endpoint: baseUrl, actions: calls });
+    }, { endpoint: baseUrl, actions: calls, answer: earlyAnswer });
     await page.evaluate(async (level) => {
       await window.piDesktop.setModel('local', 'compact');
       await window.piDesktop.setPermissionLevel(level);
       await window.piDesktop.prompt({ text: 'Compare the Friday opening hours in hours.md.', behavior: 'prompt', persistence: true });
     }, permission);
+    if (earlyAnswer) {
+      await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence()), READY).toMatchObject({ status: 'completed' });
+      await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.activeSessionRunning)), READY).toBe(false);
+      await expect(page.locator('.chat-message--assistant')).toHaveText([earlyAnswer], READY);
+      const turns = await requests.jsonValue();
+      const id = await page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.sessionId));
+      await closeOrExplain(application);
+      application = undefined;
+      const again = await launchProduction(fixture, 'native-durable');
+      application = again.application;
+      await again.page.evaluate((sessionId) => window.piDesktop.switchSession(sessionId), id!);
+      await expect(again.page.locator('.chat-message--assistant')).toHaveText([earlyAnswer], READY);
+      expect(await again.page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({ status: 'completed' });
+      return turns;
+    }
     await expect.poll(() => requests.evaluate((items) => items.length), READY).toBe(calls.length + 1);
     const turns = await requests.jsonValue();
     await page.evaluate(async () => {

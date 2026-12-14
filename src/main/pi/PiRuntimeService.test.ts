@@ -2855,6 +2855,38 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
+  it('records one automatic summary interval for an active turn, even on failure, without timer ticks', async () => {
+    vi.useFakeTimers();
+    const fake = fixture();
+    const service = new PiRuntimeService(fake.adapter);
+    await service.openProject({ path: '/project', name: 'project', trusted: true });
+    const journal = fake.session.sessionManager.appendCustomEntry;
+    journal.mockClear();
+    const compact = (reason: 'manual' | 'threshold' | 'overflow', fail = false) => {
+      fake.emitSession({ type: 'compaction_start', reason });
+      vi.advanceTimersByTime(91_000);
+      fake.emitSession({ type: 'compaction_end', reason, aborted: false, willRetry: false,
+        ...(fail ? { errorMessage: 'Could not summarize.' } : { result: {} }) });
+    };
+    compact('manual');
+    compact('threshold');
+    expect(journal).not.toHaveBeenCalled();
+    fake.emitSession({ type: 'agent_start' });
+    fake.emitSession({ type: 'agent_end', messages: [] });
+    const startedAt = Date.now();
+    vi.advanceTimersByTime(500); // Pi prepares the summary before compaction_start.
+    compact('threshold');
+    expect(journal).toHaveBeenCalledExactlyOnceWith('fate-active-compaction', { startedAt });
+    fake.emitSession({ type: 'compaction_end', reason: 'threshold', aborted: false, willRetry: false });
+    expect(journal).toHaveBeenCalledOnce();
+    journal.mockImplementationOnce(() => { throw new Error('Journal unavailable'); });
+    compact('overflow', true);
+    fake.emitSession({ type: 'agent_settled' });
+    expect(journal).toHaveBeenCalledTimes(2);
+    expect(service.getState(false).sessionTiming).toEqual({ startedAt: null, elapsedMs: 182_500 });
+    await service.dispose();
+  });
+
   it('publishes compaction activity and holds a prompt that reaches an auto-compaction gap', async () => {
     vi.useFakeTimers();
     const fake = fixture();

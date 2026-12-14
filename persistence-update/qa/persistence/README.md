@@ -26,6 +26,7 @@ The production Electron build used the real Pi SDK, an isolated profile, native 
 | Workflow | Observed result |
 | --- | --- |
 | First project, keyboard only | End selected Persistence. Two steps back selected Max and X High. Selecting a model without reasoning preserved the objective and sent native effort off. |
+| A reply before the check | [Before](inspection-reply-before.png), the model sent a second copy of its answer. [After](inspection-reply-after.png), the same scripted answer appears once and stays that way on restart. The completion result remains visible. See the [request comparison](../upgrade.md#what-if-a-model-answers-before-checking-its-work). |
 | Stalled provider | The fixture deliberately returned the same answer four times. Exactly four requests, one user message and a visible **No progress** state. The Activity capture uses a second fixture with different replies and a follow-up. |
 | A missing file on the first Home turn | In a capped replay, the old build made 14 provider requests, including all 12 failed reads. The same fixture now stops after three, with the errors visible and the run awaiting input. The regression test caps reads at five. An ordinary chat reached its sixth request and finished normally. |
 | Fresh request in the same chat | After Stop, switching to Orchard Spring and choosing Persistence started a new run at Max. The test stopped that run and confirmed the model’s native effort stayed at Max. |

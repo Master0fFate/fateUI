@@ -64,8 +64,21 @@ def summarize(base):
     if not totals[required]['writes'] or not totals['transcript']['writes']:
         raise ValueError('Missing state or transcript writes in the trace')
     transport = [json.loads(line[15:]) for line in lines if line.startswith('LONG_TRANSPORT ')]
+    clock = [json.loads(line[11:]) for line in lines if line.startswith('LONG_CLOCK ')]
+    retries = [int(line.split()[-1]) for line in lines if line.startswith('MEMORY_SAMPLE_RETRY ')]
+    if clock:
+        if len(clock) != 1 or clock[0]['afterRestartMs'] != clock[0]['atRestMs']:
+            raise ValueError('Activity time changed on restart')
+        for sample, interval in zip(samples, intervals):
+            duration = re.fullmatch(r'PT([0-9]+)S', sample['active'])
+            if not duration:
+                raise ValueError('Expected an Activity clock reading')
+            interval['activeSeconds'] = int(duration[1])
+        intervals[-1]['activeSeconds'] = clock[0]['atRestMs'] // 1000
     migration = [json.loads(line[15:]) for line in lines if line.startswith('LONG_MIGRATION ')]
     return {
+        **({'clock': clock[0]} if clock else {}),
+        **({'memorySamplesRetried': retries} if retries else {}),
         'backend': data['backend'], **({'migration': migration[0]} if migration else {}),
         'turns': data['attempts'], 'requests': data['providerRequests'],
         'revision': data['revision'],

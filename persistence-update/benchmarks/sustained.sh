@@ -11,6 +11,8 @@ fi
 turns=${1:-108}
 backend=${2:-native-durable}
 observer=${3:-events}
+reply_delay_ms=${4:-0}
+[[ "$reply_delay_ms" =~ ^(0|[1-9][0-9]{0,3}|10000)$ ]] || { echo 'Use a synthetic delay of 0–10000 ms.' >&2; exit 1; }
 case "$observer" in
   poll|events) ;;
   *) echo 'Choose poll or events.' >&2; exit 1 ;;
@@ -32,6 +34,7 @@ echo "Local report and screenshots in $run"
 display=()
 if [[ -z "${DISPLAY:-}" ]]; then display=(xvfb-run -a); fi
 env -i PATH="$PATH" HOME="$run/home" LC_ALL=C.UTF-8 DISPLAY="${DISPLAY:-}" XAUTHORITY="${XAUTHORITY:-}" \
+  FATE_BENCH_DELAY_MS="$reply_delay_ms" \
   PI_OFFLINE=1 FATE_E2E_SOFTWARE_RENDERING=1 GIT_TERMINAL_PROMPT=0 FATE_BENCH_TURNS="$turns" FATE_BENCH_BACKEND="$backend" FATE_BENCH_OBSERVER="$observer" \
   "${display[@]}" strace -qq -f -ttt -yy -s 0 \
   -e trace=write,writev,pwrite64,pwritev,pwritev2,ftruncate,truncate,fsync,fdatasync,msync,copy_file_range,rename,renameat,renameat2 \

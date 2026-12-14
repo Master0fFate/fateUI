@@ -19,10 +19,12 @@ Use a [skill or a saved team](agent-orchestration.md) to define repeatable work.
 ## During a run
 
 - **Chat** shows messages, tool results and the current task when one is available. Expand the task strip to see more. The assistant manages its own plan. Your separate tasks stay editable.
-- **Run → Activity** on desktop shows active time. Overlapping work counts once. The clock stops when idle and writes no ticks to disk. Completed turns use the same recorded timestamps after reopening. A partial timeline, including interrupted or overlapping work, can give an estimate.
+- **Run → Activity** on desktop shows active time. Overlapping work counts once. The clock stops when idle and writes no ticks to disk. Time spent summarizing a long conversation during a run counts toward active time. Completed turns use the same recorded timestamps after reopening. A partial timeline, including interrupted or overlapping work, can give an estimate.
 - **Work → Changes** lets you inspect edits whenever you like. Opening the diff is optional. For delegated work the parent can review, checkpoint and integrate a clean branch using its tools. See [automatic cleanup](agent-orchestration.md#automatic-cleanup).
 
 ## Completion
+
+If the model answers a simple lookup before the check, Persistence asks it to verify the answer using the current results. When the check passes and the model confirms the exact answer, that message stands. A correction can still follow. An answer alone never closes the run.
 
 The assistant uses `persistence_status`, `persistence_report` and `persistence_complete` internally. The runtime checks whether the requested work has current evidence. A checked box or a statement that the job is done cannot complete a run on its own. A model can still misinterpret a file it read or draw the wrong conclusion from a passing check.
 
