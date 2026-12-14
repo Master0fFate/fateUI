@@ -248,6 +248,46 @@ describe('Persistence coordinator', () => {
     expect((await coordinator.statusForModel('session-1')).details).toMatchObject({ status: 'active', blockedReason: null });
   });
 
+  it('shows fresh inspection IDs once when a simple progress report follows a read', async () => {
+    const { coordinator, runtime } = fixture();
+    runtime.permissionLevel = 'read-only';
+    const run = await startTestRun(coordinator, {
+      objective: 'Compare Friday closing times in the schedule.',
+      verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null,
+    });
+    const progress = () => coordinator.report('session-1', {
+      outcome: 'progress', phase: 'research', summary: 'Checking the schedule.',
+    });
+    const inspect = (path: string) => {
+      coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: path, toolName: 'read', args: { path } } as never);
+      coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: path, toolName: 'read', result: 'Friday closes at 19:15', isError: false } as never);
+    };
+
+    expect((await progress()).text).toBe('Run progress recorded.');
+    inspect('schedule.md');
+    const first = await progress();
+    const proof = first.details.evidence.at(-1)!;
+    expect(first.text).toContain(proof.id);
+    expect(first.text).toContain(run.criteria[0]!.id);
+    expect(first.text).not.toContain(run.criteria[1]!.id);
+    expect(first.text).not.toContain('19:15');
+    expect(first.details.criteria[0]?.evidenceIds).toEqual([]);
+    expect((await progress()).text).toBe('Run progress recorded.');
+
+    inspect('exceptions.md');
+    const second = await progress();
+    expect(second.text).toContain(second.details.evidence.at(-1)!.id);
+    expect(second.details.status).toBe('active');
+    const invented = await coordinator.requestCompletion('session-1', {
+      summary: 'The file was read.', criterionEvidence: [{ criterionId: run.criteria[0]!.id, evidenceIds: ['read-schedule-md'] }],
+    });
+    expect(invented.details.status).toBe('active');
+    expect(invented.text).toContain('Completion was not accepted');
+    await captureTestPlan(coordinator);
+    inspect('holidays.md');
+    expect((await progress()).text).toBe('Run progress recorded.');
+  });
+
   it('supplies fresh task and evidence IDs after a plan replaces the initial criteria', async () => {
     const { coordinator } = fixture();
     const original = await startTestRun(coordinator, {

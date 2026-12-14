@@ -1052,7 +1052,12 @@ export class PersistenceCoordinator {
         : rejections.length === 0
           ? 'Run progress recorded.'
           : `Satisfaction was not recorded for ${rejections.length} ${rejections.length === 1 ? 'criterion' : 'criteria'}:\n${rejectionLines}`.slice(0, 8_000);
-    const references = rejections.length > 0 ? persistenceReferenceUpdate(updated) : '';
+    // Read tools return file content, so the model has not yet seen its evidence IDs.
+    // Reuse this tool result once after an inspection, without another status call.
+    const freshInspection = input.outcome === 'progress' && !input.criterionUpdates?.length && !input.ownerAssignments?.length
+      && run.timeline.at(-1)?.revision !== run.revision;
+    const references = rejections.length > 0 ? persistenceReferenceUpdate(updated)
+      : freshInspection ? persistenceReferenceUpdate(updated, 'progress') : '';
     return { text: text.slice(0, 8_000 - references.length) + references, details: structuredClone(updated), rejections };
   }
 

@@ -46,8 +46,8 @@ function statusAction(run: PersistenceState): string {
  * references without another provider call or a second state snapshot.
  * The completion check still evaluates the evidence for each task.
  */
-export function persistenceReferenceUpdate(run: PersistenceState, purpose: 'update' | 'after-reply' = 'update'): string {
-  if (run.status !== 'active') return '';
+export function persistenceReferenceUpdate(run: PersistenceState, purpose: 'update' | 'after-reply' | 'progress' = 'update'): string {
+  if (run.status !== 'active' || (purpose === 'progress' && !isInspectionReply(run))) return '';
   const tasks = run.criteria.filter((item) => item.title !== PERSISTENCE_VERIFICATION_TITLE && item.status !== 'waived');
   const eligible = criterionEvidenceFilter(run);
   const recent = run.evidence.filter((item) => isPersistenceCriterionEvidence(item)
