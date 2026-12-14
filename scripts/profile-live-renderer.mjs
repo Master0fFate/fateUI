@@ -216,6 +216,9 @@ async function runProfile(iteration) {
       scriptDurationMs: round((after.ScriptDuration ?? 0) * 1_000 - (before.ScriptDuration ?? 0) * 1_000),
       layoutDurationMs: round((after.LayoutDuration ?? 0) * 1_000 - (before.LayoutDuration ?? 0) * 1_000),
       recalcStyleDurationMs: round((after.RecalcStyleDuration ?? 0) * 1_000 - (before.RecalcStyleDuration ?? 0) * 1_000),
+      // Keep the observations behind the percentile. With a short stream,
+      // one slow frame can move p95 by several refresh intervals.
+      frameGapsMs: browserSignals.frameGaps.map(round),
       frameGapP95Ms: round(percentile(browserSignals.frameGaps, 0.95)),
       frameGapMaxMs: round(Math.max(0, ...browserSignals.frameGaps)),
       timerLagP95Ms: round(percentile(browserSignals.timerLags, 0.95)),
