@@ -576,6 +576,34 @@ for (const permission of ['read-only', 'edit'] as const) test('production indepe
   } finally { await closeSynthetic(application, fixture.root); }
 });
 
+// Only used with disposable projects and synthetic, offline prompts. A submit
+// failure must preserve the first attempt. Clicking again could duplicate work.
+async function startPersistentSkill(page: Page, request: string, capture: string) {
+  const model = page.getByRole('button', { name: 'Model and reasoning settings' });
+  await expect(model).toContainText('Persistence');
+  const composer = page.getByRole('textbox', { name: 'Message Pi', exact: true });
+  await composer.fill(request);
+  await expect(composer).toHaveValue(request);
+  const send = page.getByRole('button', { name: 'Send message', exact: true });
+  const events = await send.evaluateHandle((button) => {
+    const log = { pressed: 0, clicked: 0, submitted: 0 };
+    button.addEventListener('pointerdown', () => { log.pressed++; }, { once: true });
+    button.addEventListener('click', () => { log.clicked++; }, { once: true });
+    button.closest('form')?.addEventListener('submit', () => { log.submitted++; }, { once: true });
+    return log;
+  });
+  try {
+    await send.click();
+    expect(await events.jsonValue()).toEqual({ pressed: 1, clicked: 1, submitted: 1 });
+    await expect(page.locator('.goalmax-rail')).toBeVisible(READY);
+  } catch (error) {
+    await page.screenshot({ path: capture, timeout: 4_000 }).catch(() => undefined);
+    throw error;
+  } finally {
+    await events.dispose();
+  }
+}
+
 test('production Persistence resumes a custom skill under Hypercode, verifies the result and reopens without replay', async ({}, info) => {
   test.setTimeout(150_000);
   const fixture = await projectFixture('fate-persistence-skill-');
@@ -612,13 +640,8 @@ test('production Persistence resumes a custom skill under Hypercode, verifies th
     await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
     await page.keyboard.press('Escape');
     await expect(slider).toBeHidden();
-    await expect(modelSettings).toContainText('Persistence');
-    const composer = page.getByRole('textbox', { name: 'Message Pi', exact: true });
     const request = '/skill:shop-hours When does the shop close on Friday?';
-    await composer.fill(request);
-    await expect(composer).toHaveValue(request);
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
-    await expect(page.locator('.goalmax-rail')).toBeVisible(READY);
+    await startPersistentSkill(page, request, info.outputPath('skill-send.png'));
     await expect.poll(async () => {
       const state = await page.evaluate(() => window.piDesktop.getGoalMax());
       return state && { status: state.status, reason: state.blockedReason, evidence: state.evidence.map((entry) => entry.title) };
@@ -905,8 +928,7 @@ test('production team skill orders two reviewers and carries tighter Persistence
     await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
     await page.keyboard.press('Escape');
     await expect(slider).toBeHidden();
-    await page.getByRole('textbox', { name: 'Message Pi', exact: true }).fill('/skill:release-review Check the upcoming release.');
-    await page.getByRole('button', { name: 'Send message', exact: true }).click();
+    await startPersistentSkill(page, '/skill:release-review Check the upcoming release.', info.outputPath('team-send.png'));
     const policy = { persistence: true, agentStrategy: 'read-only', verificationLevel: 'strict' };
     await expect.poll(() => page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject(policy);
     await expect.poll(async () => (await requestRecords(records)).filter((item) => item.child).map((item) => [item.tag, item.reply]), READY)
