@@ -1,9 +1,9 @@
 name: V2 candidate verification
 
 # Runs for pull requests into main that touch the product, and manually.
-# A pull request always includes the browser workflows and the package jobs;
-# a manual run selects them. Package jobs produce CI artifacts only, never
-# releases or deployments. Native desktop installers are a separate workflow.
+# Pull requests include the browser and package jobs. Manual runs select
+# those checks and can add native Windows profile tests. This workflow
+# produces CI artifacts only. Native desktop installers are separate.
 on:
   pull_request:
     branches: [main]
@@ -23,6 +23,11 @@ on:
     inputs:
       browser:
         description: Also install the pinned Chromium test dependency and run browser workflows
+        required: false
+        default: false
+        type: boolean
+      windows:
+        description: Exercise Windows profile permissions, session isolation, migration and shell output on Windows x64
         required: false
         default: false
         type: boolean
@@ -80,6 +85,43 @@ jobs:
             echo "Native desktop, Windows/macOS, real SSH/systemd, package notices/artifacts and human acceptance remain separate gates."
             echo "No private profiles or failure fixture roots are uploaded."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  windows-profile:
+    if: github.event_name == 'workflow_dispatch' && inputs.windows
+    name: Windows x64 / Profile and migration checks
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      PI_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+      - name: Verify target identity
+        run: node -e "if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('Expected native Windows x64')"
+      - name: Install frozen test dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Check shell log writes and session metadata
+        run: pnpm exec vitest run src/main/pi/BashOutputCapture.test.ts src/main/pi/PiSessionRepository.test.ts
+      - name: Exercise private profiles, ACL changes, migration and terminal ownership
+        run: >-
+          pnpm test:v2
+          tests/v2/testInfrastructure.test.ts
+          tests/v2/windowsAcl.test.ts
+          tests/v2/windowsAclScope.test.ts
+          tests/v2/workflowReview.test.ts
+          tests/v2/migration.test.ts
+          tests/v2/sessionProjectIsolation.test.ts
+          tests/v2/nativePtyPort.test.ts
+          tests/v2/terminalOwnership.test.ts
+      - name: Reject unsafe provider permissions before listening
+        run: pnpm test:network tests/network/windowsProfileAcl.test.ts
 
   linux-packages:
     name: Linux x64 / Node package / terminal=${{ matrix.terminal }}

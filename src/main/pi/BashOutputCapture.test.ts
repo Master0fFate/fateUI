@@ -1,3 +1,4 @@
+import { WriteStream } from 'node:fs';
 import { readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -72,6 +73,36 @@ function overflow(onData: (data: Buffer) => void): void {
   for (let i = 0; i * block.length <= MAX_BASH_CAPTURE_BYTES; i++) onData(block);
   onData(Buffer.from('\nfinal line\n'));
 }
+
+describe('Pi shell log writes', () => {
+  it('writes just the new bytes after a 200 KiB burst through the installed SDK', async () => {
+    await withShellLog(async (take) => {
+      const burst = Buffer.alloc(200 * 1024, 0x78);
+      const ticks = Array.from({ length: 10 }, (_, i) => Buffer.from(`tick00${i}\n`));
+      const tool = createCapturedBashTool(tmpdir(), {
+        async exec(_command, _cwd, { onData }) {
+          onData(burst);
+          for (const tick of ticks) onData(tick);
+          return { exitCode: 0 };
+        },
+      });
+      // A size check alone would also pass if each update replaced the log.
+      // Observe the real file stream and count its completed writes.
+      const writes = vi.spyOn(WriteStream.prototype, 'write');
+      try {
+        const result = await tool.execute('a', { command: 'ticks' }, undefined, undefined, undefined as never);
+        const file = take(`Full output: ${result.details?.fullOutputPath}`);
+        const streams = new Set(writes.mock.contexts.filter(
+          (stream): stream is WriteStream => stream instanceof WriteStream && stream.path === file,
+        ));
+        expect([...streams].map((stream) => stream.bytesWritten)).toEqual([burst.length + 80]);
+        expect((await readFile(file)).equals(Buffer.concat([burst, ...ticks]))).toBe(true);
+      } finally {
+        writes.mockRestore();
+      }
+    });
+  });
+});
 
 describe('Pi shell results after the capture limit', () => {
   it('preserves the exit code, labels the partial log, and isolates simultaneous commands', async () => {

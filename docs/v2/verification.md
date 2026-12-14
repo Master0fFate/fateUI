@@ -50,7 +50,13 @@ separate final platform acceptance. These checks do not change release readiness
 `.github/workflows/v2-server.yml` runs for pull requests into `main` that touch
 the product, and manually. It runs Linux x64 source verification. A pull
 request always adds the browser workflows and the package jobs; a manual run
-selects them with the `browser` and `packages` inputs. The package jobs build
+selects them with the `browser` and `packages` inputs. A manual run can also
+enable `windows` to check shell log writes, session metadata, profile access,
+migration and terminal ownership on a Windows x64 runner. The profile and
+network suites use disposable homes and the standard isolation guards. This
+job publishes no artifacts. It does not enable Windows server packaging.
+
+The Linux package jobs build
 independent Linux x64 Node packages with and without native PTY. Each job
 builds and smokes its own extracted artifact before uploading only its archive
 and checksum. The manifest binds the commit and actual source-byte digest;
