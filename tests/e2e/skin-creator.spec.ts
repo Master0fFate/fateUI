@@ -138,6 +138,13 @@ test('create, preview, and save a personal palette and pulse without opening a f
   await expect(period).toHaveAttribute('aria-valuetext', '1.65 seconds');
   expect(await beam.evaluate((node) => getComputedStyle(node).maskImage)).toContain('repeating-conic-gradient');
   await expect(beam.locator('i')).toHaveCSS('animation-duration', '1.65s');
+  const crests = beam.locator('i > span');
+  await expect(crests).toHaveCount(2);
+  for (const crest of await crests.all()) {
+    await expect(crest).toHaveCSS('animation-name', 'effort-converge');
+    await expect(crest).toHaveCSS('animation-duration', '1.65s');
+    await expect(crest).toHaveCSS('animation-timing-function', 'steps(16)');
+  }
   await expect(html).toHaveAttribute('data-theme', original!);
   await expect(html).toHaveAttribute('data-persistence-pulse', 'wave');
   expect(await html.evaluate((el) => el.style.getPropertyValue('--theme-accent'))).not.toBe('#e7b276');

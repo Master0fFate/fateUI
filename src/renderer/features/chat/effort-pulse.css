@@ -43,8 +43,7 @@
   mask: linear-gradient(90deg, transparent 7px, black 12px, black calc(100% - 12px), transparent calc(100% - 7px));
   animation: effort-discharge var(--cycle) ease-in-out infinite;
 }
-.effort-pulse > i::before, .effort-pulse > i::after {
-  content: "";
+.effort-pulse > i > span {
   position: absolute;
   width: 64%;
   inset-block: 0;
@@ -54,8 +53,8 @@
     radial-gradient(ellipse 49% 45%, color-mix(in srgb, var(--mist, var(--beam)) 52%, transparent), transparent);
   animation: effort-converge var(--cycle) cubic-bezier(.4,.1,.62,1) infinite;
 }
-.effort-pulse > i::before { left: 0; --from: -56%; --to: 28%; }
-.effort-pulse > i::after { right: 0; --from: 56%; --to: -28%; }
+.effort-pulse > i > span:first-child { left: 0; --from: -56%; --to: 28%; }
+.effort-pulse > i > span:last-child { right: 0; --from: 56%; --to: -28%; }
 
 @keyframes effort-ignite { from { opacity: 0; } }
 @keyframes effort-converge {
@@ -85,15 +84,13 @@
   mask: none;
   background: var(--beam);
 }
-:root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview]) > i::before,
-.effort-pulse[data-preview="dither"] > i::before,
-:root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview]) > i::after,
-.effort-pulse[data-preview="dither"] > i::after {
+:root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview]) > i > span,
+.effort-pulse[data-preview="dither"] > i > span {
   background: linear-gradient(90deg, transparent, var(--theme-canvas) 35%, var(--core) 55%, transparent);
   animation-timing-function: steps(16);
 }
-:root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview]) > i::after,
-.effort-pulse[data-preview="dither"] > i::after {
+:root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview]) > i > span:last-child,
+.effort-pulse[data-preview="dither"] > i > span:last-child {
   background: linear-gradient(-90deg, transparent, var(--theme-canvas) 35%, var(--core) 55%, transparent);
 }
 :root[data-persistence-pulse="static"] .effort-pulse:not([data-preview]), .effort-pulse[data-preview="static"],
