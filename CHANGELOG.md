@@ -12,6 +12,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 - Saved Persistence chats show **Needs input** and Resume after an interruption. Viewing history leaves the checkpoint untouched. A changed objective must be reviewed again. Idle paused or blocked work no longer shows Stop in the composer.
 - The first Home request now records its start for recovery and active time. Persistence catches three identical tool failures even within one turn. New input, a successful tool or a different diagnostic breaks that streak.
 - **Run → Activity** shows accumulated active time. The clock stops when idle and never writes a tick to disk.
+- Progress updates leave unrelated tasks and their manual ordering intact. Adding a task and clearing a list together now follow click order. Opening saved history can no longer overwrite a newer list.
 - Fresh desktop profiles use Pi Durable. Existing stores retain their format. Bounded goal deltas reduced process writes by 90.85% across 120 commits in the [local benchmark](persistence-update/benchmarks/persistence.md). [See the QA record](persistence-update/qa/persistence/README.md).
 
 ### Personal skills and teams
@@ -36,6 +37,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 ### Storage and recovery
 
+- Native Persistence checkpoints update individual counters without rewriting the full file inventory. The desktop also waits until a network client needs event history before keeping a second copy of the session.
 - [Clean up completed agents](docs/agent-orchestration.md#automatic-cleanup) after their results reach the parent. Shared checkouts are the default for new profiles. Reviewed isolated work can be integrated into the parent branch. Standby, paused and unresolved work stays available.
 - Persistence releases an independent reviewer after saving its verdict, even when the parent already finished. Paused and blocked objectives retain their working team. An incompatible Strict workspace policy stops for a decision before another provider request.
 - Deleting a session now checks its managed worktrees, including nested and unloaded ones. Git protects local files and unmerged commits. Large Team snapshots use bounded compression and batch cleanup preserves chat and workflow results.
@@ -50,6 +52,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 ### Workspace
 
 - Home keeps your draft through folder selection, provider setup and cancelled approvals. The composer uses aligned outline icons and drops the redundant mark beside the model name.
+- Changing the query, project or folder trust immediately clears file actions from the previous search in the command palette.
 - Find messages in the current chat with **Ctrl+F** or **⌘F**. Expand files and diffs without losing your review notes or draft.
 - A ready teammate with a queued assignment shows a clock until work starts. Its preview and the agent list use the same task status.
 - Reverting a file or rejecting a hunk now asks for confirmation. Worktree removal checks for local changes before deleting files.

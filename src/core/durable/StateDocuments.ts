@@ -69,7 +69,20 @@ export function updateGoalDocument(document: GoalDocument, previous: Goal | null
       const before = previous[key];
       const after = next[key];
       if (isDeepStrictEqual(before, after)) continue;
-      if (key === 'evidence' || key === 'timeline' || key === 'steering' || key === 'criteria' || key === 'childAssignments') {
+      if (key === 'progress') {
+        // The baseline can hold thousands of file fingerprints. Updating a
+        // counter must not copy that inventory into each durable operation.
+        const progress: Record<string, JsonValue> = document.state.progress;
+        for (const field of Object.keys(previous.progress)) {
+          if (!Object.hasOwn(next.progress, field)) delete progress[field];
+        }
+        for (const field of Object.keys(next.progress) as (keyof Goal['progress'])[]) {
+          const value = next.progress[field];
+          if (isDeepStrictEqual(previous.progress[field], value)) continue;
+          if (value === undefined) delete progress[field];
+          else progress[field] = jsonValue(value);
+        }
+      } else if (key === 'evidence' || key === 'timeline' || key === 'steering' || key === 'criteria' || key === 'childAssignments') {
         const rows: JsonValue[] = document.state[key];
         const old = previous[key];
         const fresh = next[key];

@@ -75,6 +75,129 @@ describe('TaskService', () => {
     expect(deleted.tasks.map((task) => task.order)).toEqual([0, 1]);
   });
 
+  it('keeps unchanged task revisions and timestamps through progress, restarts and hand reordering', async () => {
+    const repository = new InMemoryTaskRepository();
+    const write = vi.spyOn(repository, 'save');
+    const sink = host();
+    const svc = new TaskService(sink, repository);
+    const goal = goalFixture();
+    const sync = () => svc.syncGoal('/project', 'session-1', goal);
+    const first = await sync();
+    for (let i = 1; i <= 20; i++) {
+      goal.revision++;
+      goal.tokensUsed += 50;
+      goal.progress.meaningfulTurnCount++;
+      goal.updatedAt++;
+      expect(await sync()).toEqual(first);
+    }
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(sink.emit).toHaveBeenCalledTimes(1);
+    const more = await svc.create('/project', 'session-1', { title: 'My follow-up' });
+    const reordered = await svc.reorder('/project', 'session-1', { orderedIds: more.tasks.map((task) => task.id).reverse() });
+    await svc.bind('/project', 'session-1');
+    expect(await sync()).toEqual(reordered);
+    expect(write).toHaveBeenCalledTimes(3);
+    goal.criteria[0]!.status = 'active';
+    const advanced = await sync();
+    expect(advanced.revision).toBe(reordered.revision + 1);
+    expect(advanced.tasks.map((task) => task.id)).toEqual(reordered.tasks.map((task) => task.id));
+    expect(advanced.tasks.slice(0, 2)).toEqual(reordered.tasks.slice(0, 2));
+    expect(advanced.tasks[2]?.status).toBe('in-progress');
+    expect(await sync()).toEqual(advanced);
+    expect(write).toHaveBeenCalledTimes(4);
+  });
+
+  async function startBlockedSave() {
+    const repository = new InMemoryTaskRepository();
+    const persist = repository.save.bind(repository);
+    let notifyStarted!: () => void;
+    let allowSave!: () => void;
+    const started = new Promise<void>((resolve) => { notifyStarted = resolve; });
+    const release = new Promise<void>((resolve) => { allowSave = resolve; });
+    const write = vi.spyOn(repository, 'save').mockImplementationOnce(async (...args) => {
+      notifyStarted();
+      await release;
+      return persist(...args);
+    });
+    const svc = new TaskService(host(), repository);
+    const first = svc.syncGoal('/project', 'session-1', goalFixture());
+    await started;
+    return { first, repository, svc, write, allowSave };
+  }
+
+  it('orders the first goal save and a user task even when binding changes during the save', async () => {
+    const { repository, svc, first, write, allowSave } = await startBlockedSave();
+    const second = svc.create('/project', 'session-1', { title: 'Added while saving' });
+    const completion = Promise.allSettled([first, second]);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    allowSave();
+    expect((await completion).map((entry) => entry.status)).toEqual(['fulfilled', 'fulfilled']);
+    expect(write.mock.calls.map(([, revision]) => revision)).toEqual([null, 1]);
+    expect((await repository.load('/project', 'session-1'))?.tasks.map((task) => task.title))
+      .toEqual(['Implement A', 'Verify the delivered result', 'Added while saving']);
+  });
+
+  it.each(['clear', 'delete'] as const)('lets %s finish after an in-flight goal save', async (action) => {
+    const { repository, svc, first, allowSave } = await startBlockedSave();
+    const pending = action === 'clear' ? svc.clear('/project', 'session-1') : svc.deleteSession('/project', 'session-1');
+    const completion = Promise.all([first, pending]);
+    allowSave();
+    const [saved] = await completion;
+    expect(saved.tasks).toHaveLength(2);
+    const final = await repository.load('/project', 'session-1');
+    if (action === 'clear') expect(final).toMatchObject({ tasks: [], revision: 2, goalId: null });
+    else expect(final).toBeNull();
+    expect(svc.get('/project', 'session-1')).toEqual(final);
+  });
+
+  it('saves a manual task before a clear requested in the same tick', async () => {
+    const svc = new TaskService(host());
+    const adding = svc.create('/project', 'session-1', { title: 'Before clear' });
+    const clearing = svc.clear('/project', 'session-1');
+    const [created, cleared] = await Promise.all([adding, clearing]);
+    expect(created.tasks[0]?.title).toBe('Before clear');
+    expect(cleared).toMatchObject({ revision: 2, tasks: [] });
+    expect(svc.get('/project', 'session-1')).toEqual(cleared);
+  });
+
+  it('rejects a staged history snapshot superseded by a commit or deletion', async () => {
+    const repository = new InMemoryTaskRepository();
+    const svc = new TaskService(host(), repository);
+    await svc.syncGoal('/project', 'session-1', goalFixture());
+    const publish = await svc.prepareBinding('/project', 'session-1');
+    const next = await svc.create('/project', 'session-1', { title: 'Newer' });
+    expect(publish()).toEqual(next);
+    expect(svc.get('/project', 'session-1')).toEqual(next);
+    const reopened = new TaskService(host(), repository);
+    const publishOld = await reopened.prepareBinding('/project', 'session-1');
+    await reopened.deleteSession('/project', 'session-1');
+    expect(publishOld()).toBeNull();
+    expect(reopened.hasLoaded('/project', 'session-1')).toBe(false);
+  });
+
+  it('retains stored user work when a goal advances before the first history view', async () => {
+    const repository = new InMemoryTaskRepository();
+    const writer = new TaskService(host(), repository);
+    const first = await writer.create('/project', 'session-1', { title: 'Keep after restart' });
+    const reopened = new TaskService(host(), repository);
+    const next = await reopened.syncGoal('/project', 'session-1', goalFixture());
+    expect(next.revision).toBe(first.revision + 1);
+    expect(next.tasks[0]).toEqual(first.tasks[0]);
+    expect(next.tasks).toHaveLength(3);
+    expect(await repository.load('/project', 'session-1')).toEqual(next);
+  });
+
+  it('does not transfer tasks between goals with the same criterion IDs', async () => {
+    const svc = new TaskService(host());
+    const first = await svc.syncGoal('/project', 'session-1', goalFixture());
+    const next = await svc.syncGoal('/project', 'session-1', goalFixture({ id: 'goal-2' }));
+    expect(next.tasks).toHaveLength(2);
+    for (const task of next.tasks) {
+      expect(task.goalId).toBe('goal-2');
+      expect(first.tasks.some((old) => old.id === task.id)).toBe(false);
+    }
+  });
+
   it('mirrors GoalMax criteria into the canonical list and derives verification from evidence', async () => {
     const svc = new TaskService(host());
     const goal = goalFixture();

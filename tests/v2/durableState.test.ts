@@ -73,6 +73,48 @@ describe('native durable state repositories', () => {
     expect(await (await open()).createGoals().load('/project', 'session')).toEqual(goal(2));
   });
 
+  it('keeps the original file inventory out of progress deltas and persists changes and removals exactly', async () => {
+    const { open } = await fixture();
+    const store = await open();
+    const goals = store.createGoals();
+    const state = goal();
+    state.persistence = true;
+    state.progress.artifactBaseline = {
+      scope: 'inventory', facts: Array.from({ length: 1024 }, (_, i) => String(i).padStart(86, 'a')),
+    };
+    await goals.save(state, null);
+    for (let i = 1; i <= 8; i++) {
+      const previous = state.revision++;
+      state.progress.meaningfulTurnCount++;
+      state.progress.latestEvidenceAt = ++state.updatedAt;
+      if (i === 2) state.progress.unclassifiedFileWrite = true;
+      if (i === 3) delete state.progress.unclassifiedFileWrite;
+      await goals.save(state, previous);
+    }
+    const db = new DatabaseSync(store.filename, { readOnly: true });
+    try {
+      const rows = db.prepare("SELECT kind, length(CAST(content AS BLOB)) AS bytes FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = 'fate.state.goal') ORDER BY seq").all();
+      expect(rows).toHaveLength(9);
+      for (const row of rows.slice(1)) {
+        expect(row.kind).toBe('delta');
+        expect(row.bytes).toBeLessThan(1024);
+      }
+    } finally { db.close(); }
+    await store.close();
+    const next = await open();
+    const reopened = next.createGoals();
+    expect(await reopened.load('/project', 'session')).toEqual(state);
+    state.progress.artifactBaseline = { scope: 'changed', facts: [], pdfFacts: ['b'.repeat(86)] };
+    const beforeChange = state.revision++;
+    await reopened.save(state, beforeChange);
+    expect(await reopened.load('/project', 'session')).toEqual(state);
+    delete state.progress.artifactBaseline;
+    const previous = state.revision++;
+    await reopened.save(state, previous);
+    await next.close();
+    expect(await (await open()).createGoals().load('/project', 'session')).toEqual(state);
+  });
+
   it('keeps bounded deltas for rolling evidence, clears optional fields and reopens the exact goal', async () => {
     const { open } = await fixture();
     const store = await open();

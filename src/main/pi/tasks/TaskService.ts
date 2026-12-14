@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   TASK_MAX_ITEMS,
   taskCreateInputSchema,
@@ -72,6 +73,7 @@ export class TaskService {
   private readonly loaded = new Set<string>();
   private readonly loadedBindings = new Map<string, string>();
   private readonly sessionKeys = new Map<string, string>();
+  private readonly stagedReads = new Map<string, symbol>();
   private readonly mutationQueues = new Map<string, Promise<void>>();
 
   constructor(
@@ -85,8 +87,22 @@ export class TaskService {
 
   /** Stage a read alongside history. Only the selected session publishes it. */
   async prepareBinding(projectPath: string, sessionId: string): Promise<() => TaskList | null> {
-    const restored = await this.repository.load(projectPath, sessionId);
-    return () => this.publishBinding(projectPath, sessionId, restored);
+    const key = listKey(projectPath, sessionId);
+    // History can finish opening long after this read. A commit or deletion
+    // in the meantime supersedes every outstanding copy of that snapshot.
+    const ticket = this.stagedReads.get(key) ?? Symbol();
+    this.stagedReads.set(key, ticket);
+    try {
+      const restored = await this.repository.load(projectPath, sessionId);
+      return () => {
+        if (this.stagedReads.get(key) !== ticket) return this.get(projectPath, sessionId);
+        this.stagedReads.delete(key);
+        return this.publishBinding(projectPath, sessionId, restored);
+      };
+    } catch (error) {
+      if (this.stagedReads.get(key) === ticket) this.stagedReads.delete(key);
+      throw error;
+    }
   }
 
   private publishBinding(projectPath: string, sessionId: string, restored: TaskList | null): TaskList | null {
@@ -107,7 +123,10 @@ export class TaskService {
 
   unbind(sessionId: string): void {
     const key = this.loadedBindings.get(sessionId);
-    if (key) this.loaded.delete(key);
+    if (key) {
+      this.stagedReads.delete(key);
+      this.loaded.delete(key);
+    }
     this.loadedBindings.delete(sessionId);
     this.sessionKeys.delete(sessionId);
   }
@@ -119,25 +138,18 @@ export class TaskService {
     return list ? structuredClone(list) : null;
   }
 
-  async ensure(projectPath: string, sessionId: string): Promise<TaskList> {
-    const existing = this.get(projectPath, sessionId);
-    if (existing) return existing;
-    // revision 0 is an in-memory placeholder for an empty list that has never been
-    // persisted; the first durable commit creates revision 1.
-    const list = freshList(projectPath, sessionId, Date.now());
-    this.states.set(listKey(projectPath, sessionId), list);
-    this.sessionKeys.set(sessionId, listKey(projectPath, sessionId));
-    this.loaded.add(listKey(projectPath, sessionId));
-    this.loadedBindings.set(sessionId, listKey(projectPath, sessionId));
-    return structuredClone(list);
+  /** Mutations may arrive before the history view has bound the list. */
+  private async currentList(projectPath: string, sessionId: string): Promise<TaskList> {
+    const key = listKey(projectPath, sessionId);
+    if (!this.loaded.has(key)) await this.bind(projectPath, sessionId);
+    return this.states.get(key) ?? freshList(projectPath, sessionId, Date.now());
   }
 
   async create(projectPath: string, sessionId: string, input: TaskCreateInput, assertAdmission?: () => void): Promise<TaskList> {
     const parsed = taskCreateInputSchema.parse(input);
-    await this.ensure(projectPath, sessionId);
-    await this.mutate(projectPath, sessionId, (list, now) => {
+    return this.mutate(projectPath, sessionId, (list, now) => {
       if (list.tasks.length >= TASK_MAX_ITEMS) throw new Error('The task list is full.');
-      const order = parsed.status === 'done' ? nextOrderId(list.tasks) : nextOrderId(list.tasks);
+      const order = nextOrderId(list.tasks);
       const task: Task = {
         id: `task-${randomUUID()}`,
         title: parsed.title,
@@ -156,13 +168,11 @@ export class TaskService {
       const tasks = [...list.tasks, task];
       return { ...list, tasks, currentTaskId: recomputeCurrent(tasks) };
     }, assertAdmission);
-    return this.requireList(projectPath, sessionId);
   }
 
   async update(projectPath: string, sessionId: string, input: TaskUpdateInput, assertAdmission?: () => void): Promise<TaskList> {
     const parsed = taskUpdateInputSchema.parse(input);
-    await this.ensure(projectPath, sessionId);
-    await this.mutate(projectPath, sessionId, (list, now) => {
+    return this.mutate(projectPath, sessionId, (list, now) => {
       const existing = list.tasks.find((task) => task.id === parsed.id);
       if (!existing) throw new Error('That task no longer exists.');
       if (existing.source === 'goalmax') throw new Error('GoalMax tasks are managed by the active goal. Edit or clear the goal instead.');
@@ -172,7 +182,7 @@ export class TaskService {
         const required = parsed.required ?? task.required;
         // A required task cannot be self-verified. Only an independent
         // verification outcome sets verified=true.
-        const verified = !required && status === 'done' ? task.verified : status === 'done' ? task.verified && !required : false;
+        const verified = status === 'done' && !required && task.verified;
         return {
           ...task,
           ...(parsed.title !== undefined ? { title: parsed.title } : {}),
@@ -186,13 +196,11 @@ export class TaskService {
       });
       return { ...list, tasks, currentTaskId: recomputeCurrent(tasks) };
     }, assertAdmission);
-    return this.requireList(projectPath, sessionId);
   }
 
   async reorder(projectPath: string, sessionId: string, input: TaskReorderInput): Promise<TaskList> {
     const parsed = taskReorderInputSchema.parse(input);
-    await this.ensure(projectPath, sessionId);
-    await this.mutate(projectPath, sessionId, (list, now) => {
+    return this.mutate(projectPath, sessionId, (list, now) => {
       const byId = new Map(list.tasks.map((task) => [task.id, task]));
       const ordered: Task[] = [];
       const seen = new Set<string>();
@@ -207,37 +215,38 @@ export class TaskService {
       const tasks = ordered.map((task, index) => ({ ...task, order: index, updatedAt: index === task.order ? task.updatedAt : now }));
       return { ...list, tasks, currentTaskId: recomputeCurrent(tasks) };
     });
-    return this.requireList(projectPath, sessionId);
   }
 
   async delete(projectPath: string, sessionId: string, input: TaskDeleteInput, assertAdmission?: () => void): Promise<TaskList> {
     const parsed = taskDeleteInputSchema.parse(input);
-    await this.ensure(projectPath, sessionId);
-    await this.mutate(projectPath, sessionId, (list, now) => {
+    return this.mutate(projectPath, sessionId, (list, now) => {
       const existing = list.tasks.find((task) => task.id === parsed.id);
       if (!existing) throw new Error('That task no longer exists.');
       if (existing.source === 'goalmax') throw new Error('GoalMax tasks are managed by the active goal. Edit or clear the goal instead.');
       const tasks = list.tasks.filter((task) => task.id !== parsed.id).map((task, index) => ({ ...task, order: index }));
       return { ...list, tasks, currentTaskId: recomputeCurrent(tasks), updatedAt: now };
     }, assertAdmission);
-    return this.requireList(projectPath, sessionId);
   }
 
   async clear(projectPath: string, sessionId: string): Promise<TaskList> {
     const key = listKey(projectPath, sessionId);
-    const currentRevision = this.states.get(key)?.revision ?? 0;
-    const now = Date.now();
-    const list: TaskList = { ...freshList(projectPath, sessionId, now), revision: currentRevision + 1, updatedAt: now };
-    await this.commit(list, currentRevision);
-    return structuredClone(this.requireList(projectPath, sessionId));
+    return this.serialize(key, async () => {
+      const current = await this.currentList(projectPath, sessionId);
+      const list = freshList(projectPath, sessionId, Date.now());
+      return this.commit({ ...list, revision: current.revision + 1 }, current.revision);
+    });
   }
 
   async deleteSession(projectPath: string, sessionId: string): Promise<void> {
-    this.states.delete(listKey(projectPath, sessionId));
-    this.loaded.delete(listKey(projectPath, sessionId));
-    this.loadedBindings.delete(sessionId);
-    this.sessionKeys.delete(sessionId);
-    await this.repository.deleteSession(projectPath, sessionId);
+    const key = listKey(projectPath, sessionId);
+    await this.serialize(key, async () => {
+      await this.repository.deleteSession(projectPath, sessionId);
+      this.stagedReads.delete(key);
+      this.states.delete(key);
+      this.loaded.delete(key);
+      if (this.loadedBindings.get(sessionId) === key) this.loadedBindings.delete(sessionId);
+      if (this.sessionKeys.get(sessionId) === key) this.sessionKeys.delete(sessionId);
+    });
   }
 
   /**
@@ -247,13 +256,12 @@ export class TaskService {
    * workspace invalidation never self-verifies a task.
    */
   syncGoal(projectPath: string, sessionId: string, goal: GoalMaxState): Promise<TaskList> {
-    return this.serialize(sessionId, async () => {
-      await this.ensure(projectPath, sessionId);
-      const expected = this.states.get(listKey(projectPath, sessionId))?.revision ?? null;
-      const current = structuredClone(this.requireList(projectPath, sessionId));
+    const key = listKey(projectPath, sessionId);
+    return this.serialize(key, async () => {
+      const current = await this.currentList(projectPath, sessionId);
       const now = Date.now();
       const goalTasksByCriterion = new Map(
-        current.tasks.filter((task) => task.source === 'goalmax' && task.goalCriterionId).map((task) => [task.goalCriterionId!, task]),
+        current.tasks.filter((task) => task.source === 'goalmax' && task.goalId === goal.id && task.goalCriterionId).map((task) => [task.goalCriterionId!, task]),
       );
       const userTasks = current.tasks.filter((task) => task.source !== 'goalmax');
       const goalTasks: Task[] = [];
@@ -267,7 +275,7 @@ export class TaskService {
         // changed criterion never self-verifies a task.
         const verified = goal.status === 'completed'
           && goal.evidence.some((evidence) => evidence.kind === 'verification' && evidence.current && evidence.criterionIds.includes(criterion.id));
-        goalTasks.push({
+        const task: Task = {
           id: existing?.id ?? `task-${randomUUID()}`,
           title: criterion.title,
           detail: criterion.description,
@@ -276,45 +284,44 @@ export class TaskService {
           source: 'goalmax',
           goalId: goal.id,
           goalCriterionId: criterion.id,
-          order: 0,
+          order: existing?.order ?? userTasks.length + goalTasks.length,
           // Derived above from current verification evidence.
           verified,
           verifiedAt: verified ? existing?.verifiedAt ?? now : null,
           createdAt: existing?.createdAt ?? now,
-          updatedAt: now,
-        });
+          updatedAt: existing?.updatedAt ?? now,
+        };
+        goalTasks.push(existing && isDeepStrictEqual(existing, task) ? existing : { ...task, updatedAt: now });
       }
-      // Drop goal tasks whose criterion disappeared.
-      const combined = [...userTasks, ...goalTasks]
-        .sort((left, right) => {
-          // Keep user tasks first (stable by existing order), then goal tasks.
-          const lu = left.source !== 'goalmax' ? 0 : 1;
-          const ru = right.source !== 'goalmax' ? 0 : 1;
-          return lu - ru;
-        })
-        .map((task, index) => ({ ...task, order: index }));
-      const next: TaskList = {
-        ...current,
-        revision: current.revision + 1,
-        goalId: goal.id,
-        tasks: combined,
-        currentTaskId: recomputeCurrent(combined),
-        updatedAt: now,
-      };
-      await this.commit(next, expected);
-    }).then(() => this.requireList(projectPath, sessionId));
+
+      // Progress counters and tool receipts don't necessarily change a task.
+      // Preserve hand ordering until membership changes, then put user tasks first.
+      const combined = [...userTasks, ...goalTasks];
+      const byId = new Map(combined.map((task) => [task.id, task]));
+      const sameMembers = current.goalId === goal.id && current.tasks.length === combined.length
+        && current.tasks.every((task) => byId.has(task.id));
+      const ordered = sameMembers ? current.tasks.map((task) => byId.get(task.id)!) : combined;
+      const tasks = ordered.map((task, order) => task.order === order ? task : { ...task, order, updatedAt: now });
+      const currentTaskId = recomputeCurrent(tasks);
+      if (sameMembers && current.currentTaskId === currentTaskId && tasks.every((task, i) => task === current.tasks[i])) {
+        return structuredClone(current);
+      }
+      return this.commit({
+        ...current, revision: current.revision + 1, goalId: goal.id, tasks, currentTaskId, updatedAt: now,
+      }, current.revision);
+    });
   }
 
   /** Remove GoalMax-sourced tasks and clear the bound goal (used on goal clear). */
   detachGoal(projectPath: string, sessionId: string, goalId: string): Promise<void> {
-    return this.serialize(sessionId, async () => {
-      const expected = this.states.get(listKey(projectPath, sessionId))?.revision ?? null;
-      const current = structuredClone(this.requireList(projectPath, sessionId));
+    return this.serialize(listKey(projectPath, sessionId), async () => {
+      const current = await this.currentList(projectPath, sessionId);
+      if (current.goalId !== goalId && !current.tasks.some((task) => task.goalId === goalId)) return;
       const tasks = current.tasks
         .filter((task) => !(task.source === 'goalmax' && task.goalId === goalId))
         .map((task, index) => ({ ...task, order: index }));
       const now = Date.now();
-      await this.commit({ ...current, revision: current.revision + 1, goalId: current.goalId === goalId ? null : current.goalId, tasks, currentTaskId: recomputeCurrent(tasks), updatedAt: now }, expected);
+      await this.commit({ ...current, revision: current.revision + 1, goalId: current.goalId === goalId ? null : current.goalId, tasks, currentTaskId: recomputeCurrent(tasks), updatedAt: now }, current.revision);
     });
   }
 
@@ -323,6 +330,8 @@ export class TaskService {
   }
 
   async dispose(): Promise<void> {
+    await Promise.all(this.mutationQueues.values());
+    this.stagedReads.clear();
     this.loaded.clear();
     this.loadedBindings.clear();
     this.states.clear();
@@ -330,47 +339,44 @@ export class TaskService {
     this.mutationQueues.clear();
   }
 
-  private requireList(projectPath: string, sessionId: string): TaskList {
-    const list = this.states.get(listKey(projectPath, sessionId));
-    if (!list) throw new Error('This session has no task list.');
-    return structuredClone(list);
-  }
-
   private mutate(
     projectPath: string,
     sessionId: string,
     operation: (list: TaskList, now: number) => TaskList,
     assertAdmission?: () => void,
-  ): Promise<void> {
-    return this.serialize(sessionId, async () => {
+  ): Promise<TaskList> {
+    return this.serialize(listKey(projectPath, sessionId), async () => {
       assertAdmission?.();
-      const expected = this.states.get(listKey(projectPath, sessionId))?.revision ?? null;
-      const current = structuredClone(this.requireList(projectPath, sessionId));
+      const current = await this.currentList(projectPath, sessionId);
       const now = Date.now();
-      const next = taskListSchema.parse({ ...operation(current, now), revision: current.revision + 1, updatedAt: now });
-      if (next.projectPath !== current.projectPath || next.sessionId !== current.sessionId || next.revision !== current.revision + 1) {
-        throw new Error('Task list mutations must preserve identity and increment one revision.');
+      const next = { ...operation(current, now), revision: current.revision + 1, updatedAt: now };
+      if (next.projectPath !== current.projectPath || next.sessionId !== current.sessionId) {
+        throw new Error('Task list mutations must preserve identity.');
       }
-      await this.commit(next, expected, assertAdmission);
+      return this.commit(next, current.revision, assertAdmission);
     });
   }
 
-  private async commit(next: TaskList, expectedRevision: number | null, assertAdmission?: () => void): Promise<void> {
+  private async commit(next: TaskList, expectedRevision: number, assertAdmission?: () => void): Promise<TaskList> {
     const parsed = taskListSchema.parse(next);
     // revision 0 is an in-memory placeholder; the first durable commit (advancing
     // 0 -> 1) is a repository create, so it must present a null expected revision.
     const repoExpected = expectedRevision === 0 ? null : expectedRevision;
     assertAdmission?.();
     await this.repository.save(parsed, repoExpected);
-    this.states.set(listKey(parsed.projectPath, parsed.sessionId), parsed);
-    this.sessionKeys.set(parsed.sessionId, listKey(parsed.projectPath, parsed.sessionId));
-    this.loaded.add(listKey(parsed.projectPath, parsed.sessionId));
-    this.loadedBindings.set(parsed.sessionId, listKey(parsed.projectPath, parsed.sessionId));
+    const key = listKey(parsed.projectPath, parsed.sessionId);
+    this.stagedReads.delete(key);
+    this.states.set(key, parsed);
+    this.sessionKeys.set(parsed.sessionId, key);
+    this.loaded.add(key);
+    this.loadedBindings.set(parsed.sessionId, key);
     this.host.emit(snapshotEvent(parsed));
+    return structuredClone(parsed);
   }
 
-  private serialize(sessionId: string, operation: () => Promise<void>): Promise<void> {
-    const key = this.sessionKeys.get(sessionId) ?? sessionId;
+  // The first save can still be pending when a session binds. Keep the
+  // same project/session queue before and after that transition.
+  private serialize<T>(key: string, operation: () => Promise<T>): Promise<T> {
     const previous = this.mutationQueues.get(key) ?? Promise.resolve();
     const result = previous.then(operation, operation);
     const queued = result.then(() => undefined, () => undefined);

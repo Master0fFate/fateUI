@@ -66,10 +66,11 @@ export class TaskRepository implements TaskPersistence {
 
   async load(projectPath: string, sessionId: string): Promise<TaskList | null> {
     const key = stateKey(projectPath, sessionId);
-    await this.queues.get(key)?.catch(() => undefined);
-    const state = await this.readCurrent(projectPath, sessionId);
-    this.revisions.set(key, state?.revision ?? null);
-    return state;
+    return this.enqueue(projectPath, sessionId, async () => {
+      const state = await this.readCurrent(projectPath, sessionId);
+      this.revisions.set(key, state?.revision ?? null);
+      return state;
+    });
   }
 
   /** Recovery-only health query; existing desktop load keeps its legacy fallback. */
