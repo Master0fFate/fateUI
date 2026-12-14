@@ -106,7 +106,15 @@ async function startChatFixture(seconds) {
       },
     },
   });
-  write('settings.json', { defaultModel: 'orchard/spring', webSearchEnabled: false });
+  write('settings.json', {
+    appearance: 'dark',
+    defaultModel: 'orchard/spring',
+    thinkingLevel: 'medium',
+    terminalShell: null,
+    webSearchEnabled: false,
+    reduceMotion: false,
+    confirmRiskyCommands: true,
+  });
   return {
     done,
     close() {

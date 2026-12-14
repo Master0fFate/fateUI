@@ -51,6 +51,8 @@ Chromium maintained its own profile and temporary files. The web rows cover the 
 
 ## Reproduce
 
+The original test profiles supplied only part of the settings file, so the loader could choose defaults. The scripts now specify the required fields and use normal motion. A [subsequent Linux build](https://github.com/Master0fFate/fateUI/actions/runs/49222021415/job/151425742441) repeated the 200 KiB, 8 MiB and 245 MiB cases with those profiles on both backends. The command log byte totals matched the table above. Both 150-second host sessions again recorded zero process write bytes.
+
 Use Linux with strace, Xvfb and a trusted build. Install the frozen dependencies and build the web client and CLI as described in the [disk test guide](disk-writes.md#how-to-reproduce). Set FATE_DESKTOP to the absolute path of the extracted executable.
 
 ```sh

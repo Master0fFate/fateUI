@@ -75,6 +75,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 ### Pi and web hosts
 
+- Opening a task or agent from Monitor now moves keyboard focus when the selected row first appears.
 - Open projects from local models while Pi, models.dev and managed providers refresh. The picker updates in place. Home keeps its draft, selection and filter. [Live checks and offline restart](persistence-update/benchmarks/model-catalogs.md)
 - Discover matching OpenAI and Codex chat IDs between Pi updates. Provider login, custom endpoints and supported reasoning levels stay with Pi.
 - Fixed Add Provider keys disappearing on restart. The key stays in the local Pi credential store and is removed with the provider. Unchanged catalogs no longer rewrite timestamps.

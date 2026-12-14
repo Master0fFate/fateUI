@@ -294,6 +294,7 @@ test('actual Persistence and task transitions and paged Monitor rows agree with 
   await expect(focusedTask).toHaveCount(1);
   await expect(focusedTask).toHaveAttribute('data-task-id', targetTask.id);
   await expect(focusedTask.getByText(targetTask.title, { exact: true })).toBeVisible();
+  await expect(focusedTask).toBeFocused();
   await inspector(client.page, 'Run', 'Monitor');
   await monitor.getByRole('button', { name: /^Tasks/ }).click();
   await expect(monitor.locator('.monitor-dashboard-row')).toHaveCount(25);

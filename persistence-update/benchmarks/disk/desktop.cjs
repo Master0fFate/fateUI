@@ -49,9 +49,12 @@ function setup() {
   git('add', 'file.md');
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'Initial file');
   save('settings.json', {
+    appearance: 'dark',
     defaultModel: 'orchard/spring',
+    thinkingLevel: 'medium',
+    terminalShell: null,
     webSearchEnabled: false,
-    reduceMotion: true,
+    reduceMotion: false,
     confirmRiskyCommands: true,
   });
   save('models.json', {

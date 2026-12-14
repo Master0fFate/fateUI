@@ -1,7 +1,7 @@
 import { getFateApi, getFateApiOptional, getWebApiOptional } from '../../platform/api';
 import { canMutateNetwork, currentNetworkScope, useRuntimeStore } from '../../stores/runtimeStore';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, CircleAlert, Clock3, LoaderCircle, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import './networkFocus.css';
 import { draftScopeKey, taskFocusScope, useScopedDraft } from './scopedDraft';
 const taskTitles = new Map<string, string>();
@@ -101,8 +101,10 @@ function TaskListStrip({ tasks, controls, focusTaskId, duplicate }: {
     setEditing(null);
     restoreTriggerFocus(rowRefs.current.get(id)?.querySelector<HTMLButtonElement>('.host-task-edit'));
   }
-  useEffect(() => { if (focusTaskId) setExpanded(true); }, [focusTaskId]);
-  useEffect(() => {
+  // Hand focus to the requested row before its selection is painted. The
+  // Monitor button that initiated navigation has already unmounted.
+  useLayoutEffect(() => { if (focusTaskId) setExpanded(true); }, [focusTaskId]);
+  useLayoutEffect(() => {
     if (!expanded || !focusTaskId) return;
     const row = rowRefs.current.get(focusTaskId); row?.focus({ preventScroll: true });
     row?.scrollIntoView?.({ block: 'nearest' });

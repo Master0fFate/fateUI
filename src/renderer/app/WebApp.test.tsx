@@ -193,6 +193,9 @@ describe('shared AppShell browser projection', () => {
     fireEvent.click(await screen.findByRole('button', { name: `Open Monitor row ${monitorRowId}` }));
     fireEvent.click(await screen.findByRole('button', { name: 'Open corresponding work' }));
     await waitFor(() => expect(f.api.readMonitorDetail).toHaveBeenCalledTimes(2));
+    // The target lives in the lazy Agents panel. Wait for that module on a
+    // cold load, then require focus as soon as the selected row appears.
+    await act(() => vi.dynamicImportSettled());
     const selector = target.kind === 'task' ? '[data-network-task-id="task-target"]'
       : '[data-team-id="team-target"][data-node-id="node-target"]';
     await waitFor(() => expect(document.querySelector(selector)).toHaveAttribute('data-network-focus', 'true'));

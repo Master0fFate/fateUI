@@ -23,7 +23,11 @@ The uninstaller now waits up to 15 seconds for sharing or lock errors. Other err
 - A lock that remains in place must return code 7 and leave the app, uninstaller, shortcut and registration in place.
 - A lock released after 6.5 seconds must let the same uninstall finish and remove the installation. The test also checks that the user and system PATH values stay intact.
 
+The [Windows rerun](https://github.com/Master0fFate/fateUI/actions/runs/49222021415/job/151425742689) passed both cases, the normal per-user upgrade and uninstall, and 132 desktop workflows.
+
 ## Can a worker finish without making me review a diff?
+
+In a plain folder and in a Git project, the shared default let an editor update Friday hours with no Git identity configured. Both tests kept a separate notes file untouched. After delivery only the parent remained active. The plain folder gained no Git metadata. The Git project kept its original commit, one checkout and the requested unstaged edit.
 
 The packaged app opened a temporary Git repository with an author configured. The tester trusted the project and used Full access with strict workspace isolation. A scripted provider then drove Pi's tools from one prompt.
 
@@ -51,6 +55,12 @@ In the same beta package, a local Qwen3-4B-Instruct-2507 model received the [cos
 | [![Daily cost of 58.80 dollars](openui/packaged-input-before.png)](openui/packaged-input-before.png) | [![Daily cost of 61.25 dollars](openui/packaged-input-after.png)](openui/packaged-input-after.png) |
 
 The streamed markup stayed hidden. The controls became editable only after the answer was complete. Each build took seven minutes at $0.35 per minute. The result updated locally from **$58.80 to $61.25**. This is one live example. The [wider prompt study](openui.md) includes cases where the model chose prose.
+
+## Does Monitor take keyboard focus to the right row?
+
+One desktop component test found a highlighted task while the page body still held keyboard focus. In 70 instrumented jumps, one task had that gap at the instant its row appeared. All eight Chromium runs focused the right row by the first animation frame.
+
+Task and agent navigation now transfers focus before painting the selection. The component test waits for the lazy panel to load, then checks focus immediately. All 50 task jumps and 50 agent jumps had focus when the selection appeared. All eight repeat browser runs passed. The [browser workflow](../../tests/web/workspace.spec.ts#L286) now verifies keyboard focus as well as the selected row ID.
 
 ## Can I stop when a host update is interrupted?
 

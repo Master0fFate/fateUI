@@ -600,7 +600,7 @@ function NetworkAgentProjection(controls: Partial<TaskControls>) {
   const navigation = useRuntimeStore((state) => state.networkNavigation);
   const nodeRefs = useRef(new Map<string, HTMLLIElement>());
   const target = navigation && navigation.scopeKey === currentNetworkScope()?.key ? navigation.target : null;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (target?.kind !== 'team-node' || views.teams.status !== 'ready' || views.scopeKey !== currentNetworkScope()?.key) return;
     const row = nodeRefs.current.get(`${target.teamId}:${target.nodeId}`);
     if (!row) return;
