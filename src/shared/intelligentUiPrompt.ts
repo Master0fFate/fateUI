@@ -51,7 +51,7 @@ For a rate use the two original counts directly. @Format(@Percent(3, 24), "perce
 
 // Constrained models still get working OpenUI examples.
 export const COMPACT_UI_PROMPT = `## Interactive answers in Fate UI
-For /openui, comparisons, charts, calculators or checklists, answer in a fenced \`\`\`openui block with real data. Respect explicit formats and plain-text requests. Use Markdown for ordinary answers. One assignment per line. No secrets, HTML, scripts, files or network. Replace the example data.
+For /openui, comparisons, charts, calculators or checklists use \`\`\`openui with real data. Honor requested formats. Else use Markdown. Define each $field separately. Label controls inline. No secrets, HTML, scripts, files or network.
 \`\`\`openui
 root = Col([Table(["Plan","Price"], [["Basic",10],["Plus",20]])])
 \`\`\`
@@ -59,8 +59,9 @@ root = Col([Table(["Plan","Price"], [["Basic",10],["Plus",20]])])
 root = Col([Chart("bar", [{day:"Mon",n:2},{day:"Tue",n:4}], "day", ["n"], "number", "Builds")])
 \`\`\`
 \`\`\`openui
-root = Col([Slider($hours, 1, 24, 1, "Hours"), Metric("Total", @Format($hours * 60, "currency"))])
+root = Col([Row([Slider($hours,1,24,1,"Hours"),Input($rate,"Hourly rate","number")]),Metric("Total",@Format($hours*$rate,"currency"))])
 $hours = 3
+$rate = 60
 \`\`\`
 \`\`\`openui
 root = Col([Checklist($done, ["Build","Test"], "Release")])

@@ -2,7 +2,7 @@ import { Renderer, type ActionEvent, type OpenUIError, type ParseResult } from '
 import { CodeXml } from 'lucide-react';
 import { Component, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnswerActionsContext, intelligentComponentNames, intelligentFunctionNames, intelligentLibrary } from './library';
-import { MAX_PROGRAM_LENGTH, normalizeProgram, programIssue, restoreAnswerState, saveAnswerState } from './safety';
+import { MAX_PROGRAM_LENGTH, prepareProgram, restoreAnswerState, saveAnswerState } from './safety';
 import './intelligent-ui.css';
 
 export interface IntelligentAnswerProps {
@@ -49,10 +49,7 @@ function additionalFields(context: unknown, fields: Record<string, unknown> | un
 }
 
 function AnswerRuntime({ source, isStreaming = false, stateKey, onFollowUp }: IntelligentAnswerProps) {
-  const program = useMemo(() => {
-    const issue = programIssue(source, intelligentComponentNames, intelligentFunctionNames, isStreaming);
-    return { issue, response: issue ? '' : normalizeProgram(source) };
-  }, [source, isStreaming]);
+  const program = useMemo(() => prepareProgram(source, intelligentComponentNames, intelligentFunctionNames, isStreaming), [source, isStreaming]);
   const issue = program.issue;
   const initialState = useMemo(() => restoreAnswerState(stateKey), [stateKey]);
   const [feedback, setFeedback] = useState('');

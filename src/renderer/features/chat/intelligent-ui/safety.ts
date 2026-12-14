@@ -118,9 +118,35 @@ export function isSafeActionPlan(value: unknown): value is ActionPlan {
     && value.steps.every((step: unknown) => step !== null && typeof step === 'object' && trustedActionSteps.has(step)));
 }
 
-export function programIssue(source: string, components: readonly string[], functions: readonly string[], isStreaming = false): string | null {
+// Some compact models put a numeric default and limits next to the field
+// instead of declaring the state separately. Accept only the unambiguous
+// two-item row. All other labels still fail the ordinary component check.
+function bindNumberRow(node: Extract<ASTNode, { k: 'Comp' }>, statements: Map<string, ASTNode>) {
+  const row = node.args[0];
+  if (node.fn || node.name !== 'Row' || row?.k !== 'Arr' || row.els.length !== 2) return;
+  const [label, input] = row.els;
+  if (label?.k !== 'Comp' || label.fn || label.name !== 'Label' || label.args.length !== 1
+    || input?.k !== 'Comp' || input.fn || input.name !== 'Input' || input.args.length !== 5) return;
+  const title = label.args[0];
+  const [field, value, min, max, name] = input.args;
+  if (title?.k !== 'Str' || !title.v.trim() || title.v.length > 240 || name?.k !== 'Str' || name.v.length > 240
+    || field?.k !== 'StateRef' || value?.k !== 'Num' || min?.k !== 'Num' || max?.k !== 'Num'
+    || !(min.v <= value.v && value.v <= max.v)) return;
+  const id = requireIdentifier(field.n, true);
+  const existing = statements.get(id);
+  if (existing && (existing.k !== 'Num' || existing.v !== value.v)) throw new Error('Conflicting input defaults.');
+  if (!existing && statements.size >= 256) throw new Error('This answer has too many statements.');
+  statements.set(id, value);
+  const text = title.v.trim().replace(/:$/u, '').trim() || name.v;
+  // Keep one visible, accessible label. Only the normal numeric Input reaches
+  // the renderer. Its parameters and the new literal still pass inspection.
+  row.els = [{ ...input, args: [field, { k: 'Str', v: text }, { k: 'Str', v: 'number' },
+    { k: 'Null' }, { k: 'Bool', v: false }, min, max] }];
+}
+
+function validatedProgram(source: string, components: readonly string[], functions: readonly string[], isStreaming: boolean): Map<string, ASTNode> | string {
   if (source.length > MAX_PROGRAM_LENGTH) return 'This answer exceeds the 48,000-character limit.';
-  if (!source.trim()) return null;
+  if (!source.trim()) return new Map();
   if (source.split('\n', 514).length > 512) return 'This answer has too many lines.';
   let quoted = false, escaped = false, run = 0;
   const delimiters: string[] = [];
@@ -148,7 +174,12 @@ export function programIssue(source: string, components: readonly string[], func
     if (tokens.length > 12_000) return 'This answer has too many expressions.';
     const statements = split(tokens);
     if (statements.length > 256) return 'This answer has too many statements.';
-    const expressions = new Map(statements.map((statement) => [requireIdentifier(statement.id, statement.id.startsWith('$')), parseExpression(statement.tokens)]));
+    const expressions = new Map<string, ASTNode>();
+    for (const statement of statements) {
+      const name = requireIdentifier(statement.id, statement.id.startsWith('$'));
+      if (expressions.has(name)) return 'Each name must have a single definition.';
+      expressions.set(name, parseExpression(statement.tokens));
+    }
     const allowed = new Set([...components, ...functions, ...builtinFunctions, ...localActions, 'Action']);
     const cache = new Map<string, { work: number; size: number }>();
     const visiting = new Set<string>();
@@ -187,6 +218,7 @@ export function programIssue(source: string, components: readonly string[], func
         children = node.entries.map(([, value]) => value);
       } else if (node.k === 'Comp') {
         if (node.name === INTERNAL_ACTION_FUNCTION || !allowed.has(node.name)) throw new Error(`Unsupported component or function: ${node.name}.`);
+        bindNumberRow(node, expressions);
         children = node.args;
       } else if (node.k === 'BinOp') children = [node.left, node.right];
       else if (node.k === 'UnaryOp') children = [node.operand];
@@ -223,13 +255,16 @@ export function programIssue(source: string, components: readonly string[], func
       totalWork += inspect(expression).work;
       if (totalWork > 24_000) return 'This program generates too much local work.';
     }
-    return null;
+    return expressions;
   } catch (error) {
     return error instanceof Error ? error.message : 'This answer could not be parsed.';
   }
 }
 
-export function normalizeProgram(source: string): string {
+// Serialize the same tree we checked, once per source update.
+export function prepareProgram(source: string, components: readonly string[], functions: readonly string[], isStreaming = false) {
+  const expressions = validatedProgram(source, components, functions, isStreaming);
+  if (typeof expressions === 'string') return { issue: expressions, response: '' };
   function serialize(node: ASTNode): string {
     switch (node.k) {
       case 'Str': return JSON.stringify(node.v);
@@ -258,7 +293,8 @@ export function normalizeProgram(source: string): string {
       case 'RuntimeRef': throw new Error('Unsupported expression.');
     }
   }
-  return split(tokenize(autoClose(source).text)).map((statement) => `${requireIdentifier(statement.id, statement.id.startsWith('$'))} = ${serialize(parseExpression(statement.tokens))}`).join('\n');
+  const response = Array.from(expressions, ([id, node]) => `${id} = ${serialize(node)}`).join('\n');
+  return { issue: null, response };
 }
 
 interface SavedState { value: Record<string, unknown>; size: number }

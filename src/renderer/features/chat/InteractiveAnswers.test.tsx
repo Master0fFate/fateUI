@@ -4,6 +4,7 @@ import { Profiler } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { COMPACT_UI_PROMPT, INTELLIGENT_UI_PROMPT } from '../../../shared/intelligentUiPrompt';
 import { intelligentComponentNames, intelligentFunctionNames } from './intelligent-ui/library';
+import { prepareProgram } from './intelligent-ui/safety';
 import { AssistantMarkdown } from './RichMessageContent';
 import { hasOpenUiFence } from './openUiFence';
 
@@ -67,6 +68,78 @@ describe('OpenUI chat integration', () => {
     expect(await screen.findByText('$61.25')).toBeVisible();
   });
 
+  it('renders a compact model’s labeled inline number inputs with their exact defaults', async () => {
+    const source = [
+      '```openui',
+      'root = Col([',
+      '  Row([',
+      '    Label("CI Cost per Minute ($):"),',
+      '    Input($cost_per_minute, 0.35, 0.01, 10, "Cost per minute")',
+      '  ]),',
+      '  Row([',
+      '    Label("Builds per Day:"),',
+      '    Input($builds_per_day, 24, 1, 100, "Builds per day")',
+      '  ]),',
+      '  Row([',
+      '    Label("Minutes per Build:"),',
+      '    Input($minutes_per_build, 7, 1, 100, "Minutes per build")',
+      '  ]),',
+      '  Metric("Daily Cost ($)", @Format($cost_per_minute * $builds_per_day * $minutes_per_build, "currency"))',
+      '])',
+      '```',
+    ].join('\n');
+    const partial = source.slice(0, source.lastIndexOf('\n'));
+    const { container, rerender } = render(<AssistantMarkdown text={partial} interpretOpenUI isStreaming />);
+    const builds = await screen.findByRole('spinbutton', { name: 'Builds per Day' }, { timeout: 5_000 });
+    expect(builds).toBeDisabled();
+    rerender(<AssistantMarkdown text={source} interpretOpenUI />);
+    expect(await screen.findByText('$58.80')).toBeVisible();
+    expect(container.querySelectorAll('label')).toHaveLength(3);
+    const rate = screen.getByRole('spinbutton', { name: 'CI Cost per Minute ($)' });
+    expect(rate).toHaveValue(0.35);
+    expect(rate).toHaveAttribute('min', '0.01');
+    expect(rate).toHaveAttribute('max', '10');
+    expect(screen.getByRole('spinbutton', { name: 'Minutes per Build' })).toHaveValue(7);
+    const days = screen.getByRole('spinbutton', { name: 'Builds per Day' });
+    expect(days).toHaveValue(24);
+    fireEvent.change(days, { target: { value: '25' } });
+    expect(await screen.findByText('$61.25')).toBeVisible();
+    fireEvent.change(rate, { target: { value: '0.4' } });
+    expect(await screen.findByText('$70.00')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(container.querySelector('.iui-source code')?.textContent).toContain('Label("Builds per Day:")');
+  });
+
+  it.each([
+    ['a mismatched default', 'Input($n, 3, 1, 12, "Count")', '\n$n = 4'],
+    ['an out-of-range default', 'Input($n, 13, 1, 12, "Count")', ''],
+    ['a computed default', 'Input($n, 1 + 2, 1, 12, "Count")', ''],
+    ['an action in the label', 'Input($n, 3, 1, 12, @ToAssistant("Hi"))', ''],
+    ['an undeclared component', 'Unknown($n, 3, 1, 12, "Count")', ''],
+  ])('does not silently repair %s', async (_case, field, extra) => {
+    const source = '```openui\nroot = Col([Row([Label("Count"), ' + field + '])])' + extra + '\n```';
+    const onFollowUp = vi.fn();
+    render(<AssistantMarkdown text={source} interpretOpenUI onFollowUp={onFollowUp} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Interactive answer unavailable');
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    expect(onFollowUp).not.toHaveBeenCalled();
+  });
+
+  it('counts inline numeric defaults against the program limit and rejects redefinitions', () => {
+    const inspect = (source: string) => prepareProgram(source, intelligentComponentNames, intelligentFunctionNames);
+    const row = 'Row([Label("Hours"), Input($h, 3, 1, 24, "Hours")])';
+    const source = 'root = Col([' + row + '])';
+    const withDefaults = (count: number) => source + Array.from({ length: count }, (_, i) => '\nv' + i + ' = 0').join('');
+    expect(inspect(withDefaults(254)).issue).toBeNull();
+    expect(inspect(withDefaults(255))).toEqual({ issue: 'This answer has too many statements.', response: '' });
+    const matching = inspect(source + '\n$h = 3');
+    expect(matching.issue).toBeNull();
+    expect(matching.response.match(/\$h = 3/gu)).toHaveLength(1);
+    expect(inspect(source + '\n$h = 3\n$h = 4').issue).toContain('single definition');
+    expect(inspect('root = Col([Label("Hours")])').issue).toContain('Unsupported component');
+    expect(inspect(source.replace('Label', '@Label')).issue).toContain('Unsupported component');
+  });
+
   it('keeps the public calculator and chart examples runnable', async () => {
     const examples = docs.match(/^```openui\n[\s\S]*?^```$/gmu) ?? [];
     expect(examples).toHaveLength(2);
@@ -104,6 +177,10 @@ describe('OpenUI chat integration', () => {
     expect(screen.getByText('$180.00')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Hours'), { target: { value: '5' } });
     expect(await screen.findByText('$300.00')).toBeVisible();
+    const rate = screen.getByRole('spinbutton', { name: 'Hourly rate' });
+    expect(rate).toHaveValue(60);
+    fireEvent.change(rate, { target: { value: '7.50' } });
+    expect(await screen.findByText('$37.50')).toBeVisible();
     const check = screen.getByRole('checkbox', { name: 'Build' });
     fireEvent.click(check);
     expect(check).toBeChecked();

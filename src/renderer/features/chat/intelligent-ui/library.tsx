@@ -112,10 +112,35 @@ function FormBody({ children, plan }: { children: ReactNode; plan: unknown }) {
   return <form className="iui-col" onSubmit={(event) => { event.preventDefault(); if (plan) void action.run('Submit', plan); }}>{children}{plan ? <button className="iui-submit" type="submit" disabled={action.disabled(plan)} tabIndex={-1} aria-hidden="true">Submit</button> : null}</form>;
 }
 
-const Input = defineComponent({ name: 'Input', description: 'Bound text or number input; number inputs store numbers or null when empty.', props: z.object({ value: reactive(z.union([text, z.number(), z.null()])), label: label.optional(), type: z.enum(['text', 'number']).optional(), placeholder: label.optional(), disabled: z.boolean().optional() }), component: ({ props, statementId }) => {
-  const field = useStateField(useFieldName(statementId, props.label), props.value), streaming = useIsStreaming();
-  return <Field label={props.label}><input className="iui-input" type={props.type === 'number' ? 'number' : 'text'} step={props.type === 'number' ? 'any' : undefined} value={shown(field.value)} placeholder={props.placeholder} maxLength={2000} disabled={streaming || Boolean(props.disabled)} onChange={(event) => { const value = event.target.value.slice(0, 2000); if (props.type !== 'number') field.setValue(value); else field.setValue(value.trim() && Number.isFinite(Number(value)) ? Number(value) : null); }} /></Field>;
-} });
+const Input = defineComponent({
+  name: 'Input',
+  description: 'Bound text or number input. Empty numeric fields store null.',
+  props: z.object({
+    value: reactive(z.union([text, z.number(), z.null()])),
+    label: label.optional(),
+    type: z.enum(['text', 'number']).optional(),
+    placeholder: label.optional(),
+    disabled: z.boolean().optional(),
+    min: z.number().optional(),
+    max: z.number().optional(),
+  }),
+  component: ({ props, statementId }) => {
+    const field = useStateField(useFieldName(statementId, props.label), props.value);
+    const streaming = useIsStreaming();
+    const numeric = props.type === 'number';
+    return <Field label={props.label}>
+      <input className="iui-input" type={numeric ? 'number' : 'text'}
+        {...(numeric ? { step: 'any', min: props.min, max: props.max } : {})}
+        value={shown(field.value)} placeholder={props.placeholder} maxLength={2000}
+        disabled={streaming || Boolean(props.disabled)}
+        onChange={(event) => {
+          const value = event.target.value.slice(0, 2000);
+          if (!numeric) field.setValue(value);
+          else field.setValue(value.trim() && Number.isFinite(Number(value)) ? Number(value) : null);
+        }} />
+    </Field>;
+  },
+});
 const TextArea = defineComponent({ name: 'TextArea', description: 'Bound multiline text.', props: z.object({ value: reactive(text), label: label.optional(), placeholder: label.optional(), rows: z.number().optional(), disabled: z.boolean().optional() }), component: ({ props, statementId }) => {
   const field = useStateField(useFieldName(statementId, props.label), props.value), streaming = useIsStreaming();
   return <Field label={props.label}><textarea className="iui-input" rows={clamp(props.rows, 2, 10, 3)} value={shown(field.value)} placeholder={props.placeholder} maxLength={4000} disabled={streaming || Boolean(props.disabled)} onChange={(event) => field.setValue(event.target.value.slice(0, 4000))} /></Field>;

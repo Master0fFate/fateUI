@@ -107,7 +107,7 @@ Sizes are `sm`, `md`, `lg` and `xl`. Tones are `default`, `muted`, `accent`, `su
 ```text
 Button(label, action?, variant?, disabled?)
 Form(children, action?)
-Input(value, label?, type?, placeholder?, disabled?)
+Input(value, label?, type?, placeholder?, disabled?, min?, max?)
 TextArea(value, label?, placeholder?, rows?, disabled?)
 Select(value, options, label?, placeholder?, disabled?)
 Slider(value, min, max, step?, label?, unit?, disabled?)
@@ -120,7 +120,8 @@ Details(label, children, open?)
 Tabs(value, labels, panels, label?)
 ```
 
-- Input types are `text` and `number`. Limit entered text to 2,000 characters in an input and 4,000 in a text area. A slider step defaults to 1. Dates use `YYYY-MM-DD`.
+- Input types are `text` and `number`. Numeric inputs support native `min` and `max` attributes. Limit entered text to 2,000 characters in an input and 4,000 in a text area. A slider step defaults to 1. Dates use `YYYY-MM-DD`.
+- Put the label inside `Input` and declare its initial value separately. For an existing answer of the form `Row([Label("Hours"), Input($h, 3, 1, 24, "Hours")])`, Fate uses the row label and treats the three numbers as the default, minimum and maximum. The default must be in range and match any separate declaration. Only this exact pair accepts `Label`.
 - Select, SegmentedControl and RadioGroup accept strings or records like `{value: "id", label: "Name"}`. Their limits are 128, 8 and 32 options respectively. Tabs accept up to eight labels with matching panels.
 - Checklist takes an array of completed labels followed by up to 128 distinct task names. Checkbox takes a boolean.
 - Button variants are `ghost` (default), `solid`, `outline` and `soft`. A button needs an explicit action. Use `@Set($name, expression)`, `@Reset($name)`, `@ToAssistant("Request", context)` or `Action([@Set(...), @Reset(...)])`. A form can also run its action on Enter.
