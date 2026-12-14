@@ -82,6 +82,8 @@ Enter the one-use code in the login form before its five-minute expiry. Do not p
 
 Choose a registered workspace. New clients start as observers. Use **Claim control** before sending a prompt. Another controller can change the shared selection. Check the host, workspace, session and permission before acting.
 
+Control expires after 15 seconds unless renewed. In **Edit goal**, choose **Claim control** to continue editing after expiry. Check your draft and press **Save** to submit it. If another controller has changed the goal, **Use host goal** replaces your draft with their version.
+
 In desktop chat, choose **Persistence** on the effort slider for an objective that can take multiple turns. Track active time in **Run → Activity**.
 
 In **Run → Agents / Tasks**, observers see the shared list. Controllers can add ordinary tasks or use the pencil to edit a task and **Save**. **Clear tasks** asks for confirmation. Manage criteria from **Run → Goal**. Starting a [goal](../goalmax.md) can launch automatic work and incur provider charges. Session permissions still govern what the agent can do.

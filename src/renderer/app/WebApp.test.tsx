@@ -386,6 +386,40 @@ describe('shared AppShell browser projection', () => {
     expect(f.api.clearPendingPromptReview).not.toHaveBeenCalled();
     expect(f.api.reviewPromptStatus).not.toHaveBeenCalled();
   });
+  it('keeps a denied edit local and ignores a late control claim after another selection', async () => {
+    const f = networkFixture(undefined, true);
+    canonicalWork(f);
+    f.host.goal!.id = 'goal-lease';
+    installWebFateApi(f.api);
+    render(<App />);
+    await expectRetainedAlpha();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit goal' }));
+    const editor = within(await screen.findByRole('dialog', { name: 'Edit goal' }));
+    f.host.control = null;
+    fireEvent.change(editor.getByLabelText('Objective'), { target: { value: 'My unsent edit' } });
+    const claim = editor.getByRole('button', { name: 'Claim control' });
+    expect(f.api.claimControl).not.toHaveBeenCalled();
+    f.api.claimControl.mockRejectedValueOnce(new Error('Already controlled'));
+    fireEvent.click(claim);
+    expect(await editor.findByRole('alert')).toHaveTextContent('Could not claim control');
+    expect(editor.getByLabelText('Objective')).toHaveValue('My unsent edit');
+    expect(editor.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    // Even a return to the same goal can have a different selection revision.
+    f.api.claimControl.mockImplementationOnce(async () => {
+      f.host.control = 8;
+      f.host.selectionRevision++;
+      await useRuntimeStore.getState().refresh(f.api);
+      return { generation: 8, expiresAt: 31000 };
+    });
+    fireEvent.click(claim);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit goal' })).not.toBeInTheDocument());
+    expect(await screen.findByRole('button', { name: 'Edit goal' })).toBeEnabled();
+    expect(screen.queryByRole('dialog', { name: 'Edit goal' })).not.toBeInTheDocument();
+    expect(f.api.claimControl).toHaveBeenCalledTimes(2);
+    expect(f.api.updateGoal).not.toHaveBeenCalled();
+  });
+
   it('does not strand an acknowledged goal when a live snapshot beats the command response', async () => {
     const f = networkFixture(undefined, true); installWebFateApi(f.api); render(<App />);
     await expectRetainedAlpha();

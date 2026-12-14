@@ -151,10 +151,22 @@ test('a controller can prepare a goal with limits while the observer only sees s
   await dialog.getByRole('button', { name: 'Keep time limit' }).click();
   await expect(minutes).toHaveAttribute('placeholder', 'Unchanged');
   await dialog.getByRole('button', { name: 'Remove time limit' }).click();
+  // Editing can outlast the real host lease. Reclaiming from inside the
+  // modal must preserve the draft and still require a distinct Save action.
+  const claim = dialog.getByRole('button', { name: 'Claim control', exact: true });
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
+  await expect(claim).toBeEnabled({ timeout: 25_000 });
+  await expect(save).toBeDisabled();
+  expect(host.proxy.commands.filter((request) => request.method === 'control.claim')).toHaveLength(1);
+  await claim.click();
+  await expect(save).toBeEnabled();
+  await expect(minutes).toHaveAttribute('placeholder', 'None');
+  expect(host.proxy.commands.filter((request) => request.method === 'control.claim')).toHaveLength(2);
+  expect(host.proxy.commands.some((request) => request.method === 'goal.update')).toBe(false);
   // Lose the first read after a committed edit. Focus must follow the
   // refreshed selection without resending the edit or restoring its draft.
   host.proxy.dropNextResponse('workspace.snapshot');
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await save.click();
   await expect.poll(() => host.proxy.commands.filter((request) => request.method === 'goal.update' && request.response?.ok).length).toBe(1);
   await expect(dialog).toHaveCount(0);
   await expect(edit).toBeFocused();

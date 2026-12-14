@@ -16,7 +16,10 @@ import { draftScopeKey, useScopedDraft } from './scopedDraft';
 const resumable = new Set<GoalMaxState['status']>(['paused', 'blocked', 'budget-limited', 'usage-limited', 'failed']);
 const terminal = new Set<GoalMaxState['status']>(['completed', 'cancelled']);
 const editorDrafts = new Map<string, GoalEdit>();
-type SavedEdit = { scope: string; selection: number; id: string };
+type EditorReturn = { scope: string; selection: number; id: string } & (
+  | { action: 'saved' }
+  | { action: 'claimed'; generation: number }
+);
 
 function RailStatusIcon({ goal }: { goal: GoalView }) {
   if (goal.status === 'completed') return <Check size={13} aria-hidden="true" />;
@@ -30,32 +33,37 @@ export function GoalMaxRail() {
   const phase = useRuntimeStore((state) => state.phase);
   const web = getWebApiOptional();
   const goal = useGoalMaxStore((state) => selectGoalView(state, source));
-  const [saved, setSaved] = useState<SavedEdit | null>(null);
+  const [returnTo, setReturnTo] = useState<EditorReturn | null>(null);
   const networkBusy = useRuntimeStore((state) => state.networkBusy);
   const editTrigger = useRef<HTMLButtonElement>(null);
   const scope = draftScopeKey(web);
   useEffect(() => {
-    if (!saved) return;
-    if (!web || saved.scope !== scope || phase === 'disconnected') { setSaved(null); return; }
+    if (!returnTo) return;
+    if (!web || returnTo.scope !== scope || phase === 'disconnected') { setReturnTo(null); return; }
     // A replacement snapshot has a new cursor even for the same selection.
     // Wait for that selection's live controls and never steal a new focus.
     if (networkBusy || phase !== 'observing' || !goal) return;
-    if (saved.id === goal.id && saved.selection === currentNetworkScope()?.header.selectionRevision
-      && document.activeElement === document.body) restoreTriggerFocus(editTrigger.current);
-    setSaved(null);
-  }, [goal, networkBusy, phase, saved, scope, web]);
+    if (returnTo.id === goal.id && returnTo.selection === currentNetworkScope()?.header.selectionRevision
+      && document.activeElement === document.body) {
+      if (returnTo.action === 'saved') restoreTriggerFocus(editTrigger.current);
+      else if (web.control === returnTo.generation && !terminal.has(goal.status) && canMutateNetwork(web, 'goal.control')) {
+        useUiStore.getState().setGoalEditorOpen(true);
+      }
+    }
+    setReturnTo(null);
+  }, [goal, networkBusy, phase, returnTo, scope, web]);
   useEffect(() => {
-    if (!saved) return;
-    const expiry = setTimeout(() => setSaved(null), 5_000);
+    if (!returnTo) return;
+    const expiry = setTimeout(() => setReturnTo(null), 5_000);
     return () => clearTimeout(expiry);
-  }, [saved]);
-  return goal ? <GoalControls key={`${scope}:${goal.id}`} goal={goal} editTrigger={editTrigger} onSaved={setSaved} /> : null;
+  }, [returnTo]);
+  return goal ? <GoalControls key={`${scope}:${goal.id}`} goal={goal} editTrigger={editTrigger} onReturn={setReturnTo} /> : null;
 }
 
-function GoalControls({ goal, editTrigger, onSaved }: {
+function GoalControls({ goal, editTrigger, onReturn }: {
   goal: GoalView;
   editTrigger: React.RefObject<HTMLButtonElement>;
-  onSaved: (saved: SavedEdit) => void;
+  onReturn: (returnTo: EditorReturn) => void;
 }) {
   const { ActionContent, Symbol } = useSkinComponents();
   const networkBusy = useRuntimeStore((state) => state.networkBusy);
@@ -124,7 +132,7 @@ function GoalControls({ goal, editTrigger, onSaved }: {
           </AppTooltip>
         </div>}
       </section>
-      <GoalMaxEditor goal={goal} onSaved={onSaved} />
+      <GoalMaxEditor goal={goal} onReturn={onReturn} />
       <Dialog.Root open={confirmClear} onOpenChange={(open) => { if (!busy && !networkBusy) setConfirmClear(open); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="dialog-overlay" />
@@ -139,9 +147,9 @@ function GoalControls({ goal, editTrigger, onSaved }: {
   );
 }
 
-function GoalMaxEditor({ goal, onSaved }: { goal: GoalView; onSaved: (saved: SavedEdit) => void }) {
+function GoalMaxEditor({ goal, onReturn }: { goal: GoalView; onReturn: (returnTo: EditorReturn) => void }) {
   const web = getWebApiOptional();
-  useRuntimeStore((state) => state.networkBusy);
+  const networkBusy = useRuntimeStore((state) => state.networkBusy);
   const draftKey = `${draftScopeKey(web)}:${goal.id}`;
   const [draft, setDraft, dropDraft, resetDraft] = useScopedDraft(editorDrafts, draftKey, () => beginGoalEdit(goal));
   const { objective, criteria } = draft;
@@ -152,7 +160,9 @@ function GoalMaxEditor({ goal, onSaved }: { goal: GoalView; onSaved: (saved: Sav
   const open = useUiStore((state) => state.goalEditorOpen);
   const setOpen = useUiStore((state) => state.setGoalEditorOpen);
   const showToast = useUiStore((state) => state.showToast);
-  const [saving, setSaving] = useState(false);
+  const [pending, setPending] = useState<'save' | 'claim' | null>(null);
+  const busy = pending !== null;
+  const canClaim = web?.control === null && web.isConnected && web.supports('workspace.control') && web.supports('goal.control');
   const [error, setError] = useState<string | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -168,7 +178,7 @@ function GoalMaxEditor({ goal, onSaved }: { goal: GoalView; onSaved: (saved: Sav
   const changes = 'error' in validation.limits ? null : goalChanges(goal, draft, validation.limits);
   const resume = resumable.has(goal.status) && goal.status !== 'paused';
   const saveLabel = resume ? 'Save & resume' : 'Save';
-  const saveDisabled = saving || unavailable || conflict || terminal.has(goal.status) || !objective.trim() || (!invalid && !changes);
+  const saveDisabled = busy || unavailable || conflict || terminal.has(goal.status) || !objective.trim() || (!invalid && !changes);
   const criteriaSection = useRef<HTMLDetailsElement>(null);
   const firstBlank = criteria.findIndex((criterion) => !criterion.title.trim());
   const [checkCriteria, setCheckCriteria] = useState(false);
@@ -182,6 +192,24 @@ function GoalMaxEditor({ goal, onSaved }: { goal: GoalView; onSaved: (saved: Sav
     focusNewCriterion.current = true;
     setCriteria((current) => [...current, { title: '', description: '', required: true }]);
     setCheckCriteria(false);
+  };
+  // Control expires independently of the draft. A claim invalidates the
+  // snapshot and can unmount this dialog. Only return to the same selection
+  // after the fresh goal arrives. Saving remains a separate user action.
+  const claim = async () => {
+    const selected = currentNetworkScope();
+    if (!web || !canClaim || web.control !== null || busy || networkBusy
+      || selected?.header.selectionRevision === undefined || draftScopeKey(web) + ':' + goal.id !== draftKey) return;
+    const scope = draftScopeKey(web);
+    const selection = selected.header.selectionRevision;
+    setPending('claim');
+    setError(null);
+    try {
+      const { generation } = await web.claimControl(selected.scope);
+      onReturn({ action: 'claimed', scope, selection, id: goal.id, generation });
+    } catch {
+      setError('Could not claim control. Your draft is kept.');
+    } finally { setPending(null); }
   };
   const save = async () => {
     if (saveDisabled || criteria.length === 0) return;
@@ -200,7 +228,7 @@ function GoalMaxEditor({ goal, onSaved }: { goal: GoalView; onSaved: (saved: Sav
       if (!selected || selected.header.selectionRevision === undefined) return;
       const selection = selected.header.selectionRevision;
       const target = draftScopeKey(web);
-      setSaving(true); setError(null);
+      setPending('save'); setError(null);
       let applied = false;
       await useRuntimeStore.getState().runNetworkMutation(web, 'goal.control', async (scope) => {
         const receipt = await web.updateGoal(scope, changes);
@@ -210,18 +238,18 @@ function GoalMaxEditor({ goal, onSaved }: { goal: GoalView; onSaved: (saved: Sav
           applied = true;
           if (editorDrafts.get(draftKey) === draft) dropDraft();
           if (target === draftScopeKey(web)) {
-            onSaved({ scope: target, selection, id: goal.id });
+            onReturn({ action: 'saved', scope: target, selection, id: goal.id });
             if (selectGoalView(useGoalMaxStore.getState(), 'network')?.id === goal.id) setOpen(false);
           }
         }
         return receipt;
       });
       if (!applied) setError('Save unconfirmed. Your draft is kept.');
-      setSaving(false);
+      setPending(null);
       return;
     }
     if (typeof getFateApiOptional()?.updateGoalMax !== 'function') return;
-    setSaving(true); setError(null);
+    setPending('save'); setError(null);
     try {
       const setGoal = captureGoalUpdate();
       const updated = await getFateApi().updateGoalMax(changes);
@@ -231,10 +259,10 @@ function GoalMaxEditor({ goal, onSaved }: { goal: GoalView; onSaved: (saved: Sav
       const message = failure instanceof Error ? failure.message : 'The goal could not be saved.';
       setError(message);
       showToast({ kind: 'error', title: 'Goal edit failed', message });
-    } finally { setSaving(false); }
+    } finally { setPending(null); }
   };
   return (
-    <Dialog.Root open={open} onOpenChange={(next) => { if (!saving) setOpen(next); }}>
+    <Dialog.Root open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-overlay" />
         <Dialog.Content className="goalmax-editor-dialog" aria-describedby="goalmax-editor-description"
@@ -244,32 +272,36 @@ function GoalMaxEditor({ goal, onSaved }: { goal: GoalView; onSaved: (saved: Sav
             returnFocus.current = null;
             restoreTriggerFocus(target);
           }}>
-          <header><div><Dialog.Title>Edit goal</Dialog.Title><Dialog.Description id="goalmax-editor-description" className="visually-hidden">Objective, criteria and limits.</Dialog.Description></div><Dialog.Close aria-label="Close goal editor" disabled={saving}><ActionContent text="x"><X size={15} /></ActionContent></Dialog.Close></header>
+          <header><div><Dialog.Title>Edit goal</Dialog.Title><Dialog.Description id="goalmax-editor-description" className="visually-hidden">Objective, criteria and limits.</Dialog.Description></div><Dialog.Close aria-label="Close goal editor" disabled={busy}><ActionContent text="x"><X size={15} /></ActionContent></Dialog.Close></header>
           <div className="goalmax-edit-scroll">
-            <label className="goalmax-field"><span>Objective</span><textarea value={objective} maxLength={200_000} rows={6} disabled={saving} onChange={(event) => setObjective(event.target.value)} autoFocus /></label>
+            <label className="goalmax-field"><span>Objective</span><textarea value={objective} maxLength={200_000} rows={6} disabled={busy} onChange={(event) => setObjective(event.target.value)} autoFocus /></label>
             <details className="goalmax-criteria-editor" ref={criteriaSection}>
               <summary>Criteria <span>{criteria.length}</span></summary>
               <div>{criteria.map((criterion, index) => (
                 <div className="goalmax-criterion-edit" key={criterion.id ?? index}>
-                  <input aria-label={`Criterion ${index + 1}`} value={criterion.title} maxLength={240} disabled={saving} aria-invalid={checkCriteria && !criterion.title.trim() || undefined} onChange={(event) => setCriteria((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item))} />
-                  <button type="button" aria-label={`Remove criterion ${index + 1}`} disabled={saving || criteria.length === 1} onClick={() => setCriteria((current) => current.filter((_item, itemIndex) => itemIndex !== index))}><ActionContent text="x"><X size={13} /></ActionContent></button>
+                  <input aria-label={`Criterion ${index + 1}`} value={criterion.title} maxLength={240} disabled={busy} aria-invalid={checkCriteria && !criterion.title.trim() || undefined} onChange={(event) => setCriteria((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item))} />
+                  <button type="button" aria-label={`Remove criterion ${index + 1}`} disabled={busy || criteria.length === 1} onClick={() => setCriteria((current) => current.filter((_item, itemIndex) => itemIndex !== index))}><ActionContent text="x"><X size={13} /></ActionContent></button>
                 </div>
-              ))}<button className="goalmax-add-criterion" type="button" aria-label="Add criterion" disabled={saving || criteria.length >= 32} onClick={addCriterion}><ActionContent text="add">Add criterion</ActionContent></button></div>
+              ))}<button className="goalmax-add-criterion" type="button" aria-label="Add criterion" disabled={busy || criteria.length >= 32} onClick={addCriterion}><ActionContent text="add">Add criterion</ActionContent></button></div>
             </details>
             {checkCriteria && firstBlank !== -1 && <p className="goalmax-dialog-error" role="alert">Criterion {firstBlank + 1} needs a title.</p>}
-            <GoalOptions draft={draft} validation={validation} hostEdit={Boolean(web)} disabled={saving}
+            <GoalOptions draft={draft} validation={validation} hostEdit={Boolean(web)} disabled={busy}
               onChange={(changes) => setDraft((current) => ({ ...current, ...changes }))} />
           </div>
           {error ? <p className="goalmax-dialog-error" role="alert">{error}</p> : null}
-          {conflict && !saving && <p role="status" className="goalmax-dialog-error">Goal changed. {web ? 'Use host goal' : 'Reset'} to load the latest version.</p>}
+          {conflict && !busy && <p role="status" className="goalmax-dialog-error">Goal changed. {web ? 'Use host goal' : 'Reset'} to load the latest version.</p>}
           <div className="goalmax-dialog-actions">
             <button type="button" className="settings-inline-action" aria-label={web ? 'Use host goal' : 'Reset'}
-              disabled={saving} onClick={() => { resetDraft(); setCheckCriteria(false); setError(null); }}>
+              disabled={busy} onClick={() => { resetDraft(); setCheckCriteria(false); setError(null); }}>
               <ActionContent text="reset">{web ? 'Use host goal' : 'Reset'}</ActionContent>
             </button>
-            <Dialog.Close aria-label="Cancel" disabled={saving} onClick={resetDraft}><ActionContent text="cancel">Cancel</ActionContent></Dialog.Close>
+            {canClaim && <button type="button" disabled={busy || networkBusy} onClick={() => void claim()}>
+              {pending === 'claim' && <LoaderCircle className="tool-spinner" size={14} />}
+              <ActionContent text="claim">Claim control</ActionContent>
+            </button>}
+            <Dialog.Close aria-label="Cancel" disabled={busy} onClick={resetDraft}><ActionContent text="cancel">Cancel</ActionContent></Dialog.Close>
             <button type="button" aria-label={saveLabel} disabled={saveDisabled} onClick={() => void save()}>
-              {saving && <LoaderCircle className="tool-spinner" size={14} />}
+              {pending === 'save' && <LoaderCircle className="tool-spinner" size={14} />}
               <ActionContent text={resume ? 'save+run' : 'save'}>{saveLabel}</ActionContent>
             </button>
           </div>
