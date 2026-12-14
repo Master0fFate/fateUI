@@ -110,6 +110,82 @@ describe('T39 safe browser adapter', () => {
     web.close();
   });
 
+  it.each(['workspace.snapshot', 'workspace.snapshotPage'])('recovers one interrupted %s read and subscribes only after both pages', async (drop) => {
+    const f = mockClient();
+    let dropped = false;
+    const send: typeof fetch = async (input, init) => {
+      const response = await f.send(input, init);
+      if (dropped || f.requests.at(-1)?.body?.method !== drop) return response;
+      dropped = true;
+      if (drop === 'workspace.snapshot') throw new TypeError('network unavailable');
+      return new Response(new ReadableStream({ pull(controller) { controller.error(new TypeError('network error')); } }));
+    };
+    const web = new WebFateApi(origin, browserSession, { send, makeEvents: f.makeEvents });
+    await web.connect();
+    const snapshot = await web.readSnapshot(selected);
+    expect(snapshot.items).toEqual([...first.items, ...second.items]);
+    const reads = f.requests.map(entry => entry.body).filter(request => request?.method === drop);
+    expect(reads).toHaveLength(2);
+    expect(reads[0]?.requestId).not.toBe(reads[1]?.requestId);
+    expect(reads[0]?.input).toEqual(reads[1]?.input);
+    expect(f.subscriptions).toHaveLength(1);
+    web.close();
+  });
+
+  it('limits recovery to a single extra read across the whole snapshot', async () => {
+    const f = mockClient();
+    let attempts = 0;
+    const send: typeof fetch = async (input, init) => {
+      const response = await f.send(input, init);
+      if (String(f.requests.at(-1)?.body?.method).startsWith('workspace.snapshot') && ++attempts !== 2) {
+        throw new TypeError('network unavailable');
+      }
+      return response;
+    };
+    const web = new WebFateApi(origin, browserSession, { send, makeEvents: f.makeEvents });
+    await web.connect();
+    await expect(web.readSnapshot(selected)).rejects.toThrow('network unavailable');
+    expect(attempts).toBe(3);
+    expect(f.subscriptions).toHaveLength(0);
+    web.close();
+  });
+
+  it('does not treat a malformed UTF-8 snapshot as a transport interruption', async () => {
+    const f = mockClient();
+    const send: typeof fetch = async (input, init) => {
+      const response = await f.send(input, init);
+      return f.requests.at(-1)?.body?.method === 'workspace.snapshot' ? new Response(new Uint8Array([0xff])) : response;
+    };
+    const web = new WebFateApi(origin, browserSession, { send, makeEvents: f.makeEvents });
+    await web.connect();
+    await expect(web.readSnapshot(selected)).rejects.toBeInstanceOf(TypeError);
+    expect(f.requests.filter(request => request.body?.method === 'workspace.snapshot')).toHaveLength(1);
+    expect(f.subscriptions).toHaveLength(0);
+    web.close();
+  });
+
+  it('never retries a lost read after a newer view has taken over', async () => {
+    const f = mockClient();
+    let reject!: (error: Error) => void;
+    const lost = new Promise<Response>((_, fail) => { reject = fail; });
+    let starts = 0;
+    const send: typeof fetch = async (input, init) => {
+      const response = await f.send(input, init);
+      if (f.requests.at(-1)?.body?.method === 'workspace.snapshot' && ++starts === 1) return lost;
+      return response;
+    };
+    const web = new WebFateApi(origin, browserSession, { send, makeEvents: f.makeEvents });
+    await web.connect();
+    const stale = expect(web.readSnapshot(selected)).rejects.toThrow('lost response');
+    await vi.waitFor(() => expect(starts).toBe(1));
+    await web.readSnapshot(selected);
+    reject(new TypeError('lost response'));
+    await stale;
+    expect(starts).toBe(2);
+    expect(f.subscriptions).toHaveLength(1);
+    web.close();
+  });
+
   it('keeps the newer snapshot header when an older overlapping replay barrier settles', async () => {
     const f = mockClient();
     const acknowledgements: Array<() => void> = [];

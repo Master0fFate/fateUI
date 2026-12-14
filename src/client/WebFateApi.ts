@@ -7,7 +7,7 @@ import { type SnapshotHeader, type SnapshotItem, type SnapshotPage, SNAPSHOT_PAG
 import { type EventCursor } from '../shared/protocol/events';
 import { createMutationIdentity, createServerEpoch, mutationRequestIdSchema } from '../shared/protocol/requestIds';
 import type { CommandStatus, MutationReceipt } from '../shared/protocol/commandOutcomes';
-import { HttpCommandTransport, UnconfirmedCommand } from './HttpCommandTransport';
+import { HttpCommandTransport, TransportInterrupted, UnconfirmedCommand } from './HttpCommandTransport';
 import { EventTransport, type EventConnectionInfo } from './EventTransport';
 import type { FateApi } from './FateApi';
 import type { InputOf } from '../shared/protocol/methods';
@@ -516,7 +516,18 @@ export class WebFateApi {
     this.selected = scope;
     this.selectedSnapshot = null;
     const revision = ++this.viewRevision;
-    const first = await this.capturePage(scope);
+    // A late status event can be the last refresh before the user presses Stop.
+    // Recover one lost read per snapshot, without replaying a mutation or switching scopes.
+    let retried = false;
+    const readPage = async (pageId?: string) => {
+      try { return await this.capturePage(scope, pageId); }
+      catch (error) {
+        if (retried || !(error instanceof TransportInterrupted) || revision !== this.viewRevision || !this.isConnected) throw error;
+        retried = true;
+        return this.capturePage(scope, pageId);
+      }
+    };
+    const first = await readPage();
     const header = first.header;
     if (!header || first.index !== 0 || first.pageId !== header.pageIds[0] || first.snapshotId !== header.snapshotId
       || header.serverEpoch !== this.epoch || header.workspaceId !== scope.workspaceId
@@ -540,7 +551,7 @@ export class WebFateApi {
         throw new Error('Snapshot expired or exceeded its read limit.');
       }
       items.push(...page.items);
-      if (page.nextPageId) page = await this.capturePage(scope, page.nextPageId);
+      if (page.nextPageId) page = await readPage(page.nextPageId);
     }
     if (revision !== this.viewRevision || !this.isConnected) throw new Error('Snapshot invalidated. Refresh this workspace.');
     // Snapshot high-water is a replay cursor. Subscribe from it and wait for the

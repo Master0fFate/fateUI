@@ -450,9 +450,9 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
     && snapshot.header.serverEpoch === epoch && snapshot.header.workspaceId === workspace.workspaceId
     && snapshot.header.workspaceGeneration === workspace.workspaceGeneration;
   const ready = phase === 'observing' && sameSession;
-  // A background snapshot refresh must not throw away the next keystroke.
-  // Admission still needs a current, fully confirmed selection and lease.
-  const canWriteDraft = ready || phase === 'synchronizing' && sameSession;
+  // Keep the draft and run controls in place while the same session refreshes.
+  // Sending or controlling the run still needs a confirmed selection and lease.
+  const showingSession = ready || phase === 'synchronizing' && sameSession;
   // expiresAt bounds snapshot page assembly, not an already acknowledged live view.
   // The adapter rejects incomplete/expired assembly before publishing this snapshot.
   const controlling = ready && web.control !== null;
@@ -692,7 +692,7 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   const hostLabel = web.hostName || new URL(web.origin).host;
   const controls = ready ? snapshot.header.controls : null;
   const model = controls?.model;
-  const run = ready ? snapshot.header.persistence : null;
+  const run = showingSession ? snapshot.header.persistence : null;
   const running = isPersisting(run?.status);
   const hasRun = running || canContinuePersistence(run?.status);
   const canStartPersistence = Boolean(controls && !hasRun && !controls.activeSessionRunning && !controls.streaming
@@ -755,7 +755,7 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   return <>
     {connectionControlsMounted && <NetworkQueue draftOccupied={draftOccupied} onEdit={(id, text) => void editQueued(id, text)} />}
     {run && canContinuePersistence(run.status) && <InterruptedRun key={run.id} status={run.status} issue={run.issue}
-      disabled={busy || controls?.activeSessionRunning || !canMutateNetwork(web, 'persistence.control')}
+      disabled={!ready || busy || controls?.activeSessionRunning || !canMutateNetwork(web, 'persistence.control')}
       onAction={async (action) => {
         if (!sameSelection()) return;
         await useRuntimeStore.getState().runNetworkMutation(web, 'persistence.control',
@@ -770,7 +770,7 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
     } }}
     input={{ id: 'web-prompt', 'aria-label': 'Message to selected host session', placeholder: 'Message the selected session…', value: draft, maxLength: 200_000, rows: 1,
       onChange: (event) => { setAdmitted(false); save(event.target.value, uncertainId); },
-      disabled: !canWriteDraft || busy || Boolean(uncertainId) || recoveryBlocked }}
+      disabled: !showingSession || busy || Boolean(uncertainId) || recoveryBlocked }}
     action={{ label: 'Send prompt', content: admitted && !draft
       ? <Check className="composer-accepted" size={18} aria-hidden="true" />
       : <ArrowUp size={18} aria-hidden="true" />, attributes: { 'data-mode': 'send' },

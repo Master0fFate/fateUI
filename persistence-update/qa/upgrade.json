@@ -1,0 +1,280 @@
+{
+  "source": "b0c5bf93f1c54647045f28937a6c711b90e31ec0",
+  "installerSource": "56d289d57b52bebcbeda7c677697bcd38514b82f",
+  "platform": "linux-x64",
+  "downloads": {
+    "Fate-UI-2.6.0-Linux-x64.deb": {
+      "bytes": 247662716,
+      "sha256": "d95c01d4238ed3e46cf3018fd206e49bce3ec81977cc48909ef9b918a4e204b1"
+    },
+    "Fate-UI-3.0.0-beta-Linux-x64.deb": {
+      "bytes": 179702184,
+      "sha256": "ada5eb7ee44de9a8f8c0c97b646cb9dce3cc9a9f0c224bd4113c391a7ead6c09"
+    }
+  },
+  "profiles": {
+    "chat": {
+      "originalBytes": 41375,
+      "previousTranscriptPreserved": true,
+      "continuedBytes": 55714,
+      "unchanged": [
+        "settings.json",
+        "auth.json",
+        "models.json",
+        "trusted-projects.json",
+        "recent-project.json"
+      ],
+      "promptsToContinue": 1,
+      "priorUserAndAssistantInContext": true,
+      "reopenModelCalls": 0
+    },
+    "paused": {
+      "originalBytes": 86915,
+      "previousTranscriptPreserved": true,
+      "continuedBytes": 114078,
+      "unchanged": [
+        "settings.json",
+        "auth.json",
+        "models.json",
+        "trusted-projects.json",
+        "recent-project.json"
+      ],
+      "promptsToContinue": 1,
+      "priorUserAndAssistantInContext": true,
+      "reopenModelCalls": 0,
+      "statusOnUpgrade": "paused",
+      "statusAfterStop": "cancelled"
+    }
+  },
+  "workspaceHandoff": {
+    "provider": "deterministic local fixture",
+    "branch": "main",
+    "workspaceMode": "worktree",
+    "promptedDuringSetup": [
+      "trust project"
+    ],
+    "dialogsAfterSetup": 0,
+    "extraBranches": 0,
+    "extraWorktrees": 0,
+    "file": "file.md",
+    "committedText": "Friday closes at 18:30.",
+    "toolCalls": [
+      {
+        "actor": "root",
+        "name": "tool_search",
+        "argument": "spawn_agent"
+      },
+      {
+        "actor": "root",
+        "name": "spawn_agent"
+      },
+      {
+        "actor": "child",
+        "name": "write"
+      },
+      {
+        "actor": "root",
+        "name": "tool_search",
+        "argument": "wait_agent"
+      },
+      {
+        "actor": "root",
+        "name": "wait_agent"
+      },
+      {
+        "actor": "root",
+        "name": "tool_search",
+        "argument": "agent_workspace"
+      },
+      {
+        "actor": "root",
+        "name": "agent_workspace",
+        "argument": "review"
+      },
+      {
+        "actor": "root",
+        "name": "agent_workspace",
+        "argument": "checkpoint"
+      },
+      {
+        "actor": "root",
+        "name": "agent_workspace",
+        "argument": "review"
+      },
+      {
+        "actor": "root",
+        "name": "agent_workspace",
+        "argument": "integrate"
+      },
+      {
+        "actor": "root",
+        "name": "tool_search",
+        "argument": "agent_workflow"
+      },
+      {
+        "actor": "root",
+        "name": "agent_workflow"
+      }
+    ]
+  },
+  "lifecycle": [
+    {
+      "count": 60,
+      "files": 9500,
+      "strict": false,
+      "skipAnswer": false,
+      "deliveries": 60,
+      "launchMs": 4409,
+      "retireMs": 83,
+      "deleteMs": 11,
+      "full": {
+        "directories": 0,
+        "registered": 0,
+        "files": 0,
+        "logicalBytes": 0,
+        "agents": 60,
+        "checkpoints": 301,
+        "checkpointBytes": 44914624,
+        "persistedWriteBytes": 8733982,
+        "sessionBytes": 8734359
+      },
+      "afterAnswer": {
+        "directories": 0,
+        "registered": 0,
+        "files": 0,
+        "logicalBytes": 0,
+        "agents": 0,
+        "checkpoints": 302,
+        "checkpointBytes": 44916310,
+        "persistedWriteBytes": 8835176,
+        "sessionBytes": 99368
+      },
+      "afterDeletion": {
+        "directories": 0,
+        "registered": 0,
+        "files": 0,
+        "logicalBytes": 0,
+        "agents": 0,
+        "checkpoints": 304,
+        "checkpointBytes": 44920064,
+        "persistedWriteBytes": 8839210,
+        "sessionBytes": 103402
+      }
+    },
+    {
+      "count": 60,
+      "files": 9500,
+      "strict": true,
+      "skipAnswer": false,
+      "deliveries": 60,
+      "launchMs": 53127,
+      "retireMs": 23115,
+      "deleteMs": 3,
+      "full": {
+        "directories": 60,
+        "registered": 60,
+        "files": 570060,
+        "logicalBytes": 291848520,
+        "agents": 60,
+        "checkpoints": 301,
+        "checkpointBytes": 47245099,
+        "persistedWriteBytes": 9343961,
+        "sessionBytes": 9344330
+      },
+      "afterAnswer": {
+        "directories": 0,
+        "registered": 0,
+        "files": 0,
+        "logicalBytes": 0,
+        "agents": 0,
+        "checkpoints": 302,
+        "checkpointBytes": 47246785,
+        "persistedWriteBytes": 9445155,
+        "sessionBytes": 99368
+      },
+      "afterDeletion": {
+        "directories": 0,
+        "registered": 0,
+        "files": 0,
+        "logicalBytes": 0,
+        "agents": 0,
+        "checkpoints": 304,
+        "checkpointBytes": 47250539,
+        "persistedWriteBytes": 9449189,
+        "sessionBytes": 103402
+      }
+    },
+    {
+      "count": 60,
+      "files": 9500,
+      "strict": true,
+      "skipAnswer": true,
+      "deliveries": 60,
+      "launchMs": 59807,
+      "retireMs": 0,
+      "deleteMs": 33305,
+      "full": {
+        "directories": 60,
+        "registered": 60,
+        "files": 570060,
+        "logicalBytes": 291848520,
+        "agents": 60,
+        "checkpoints": 301,
+        "checkpointBytes": 47245099,
+        "persistedWriteBytes": 9324873,
+        "sessionBytes": 9325242
+      },
+      "afterAnswer": {
+        "directories": 60,
+        "registered": 60,
+        "files": 570060,
+        "logicalBytes": 291848520,
+        "agents": 60,
+        "checkpoints": 301,
+        "checkpointBytes": 47245099,
+        "persistedWriteBytes": 9324873,
+        "sessionBytes": 9325242
+      },
+      "afterDeletion": {
+        "directories": 0,
+        "registered": 0,
+        "files": 0,
+        "logicalBytes": 0,
+        "agents": 0,
+        "checkpoints": 303,
+        "checkpointBytes": 47768615,
+        "persistedWriteBytes": 9437244,
+        "sessionBytes": 9437613
+      }
+    }
+  ],
+  "interactive": {
+    "calls": [
+      {
+        "main": false,
+        "model": "qwen3-instruct",
+        "tools": 0,
+        "hasExamples": false
+      },
+      {
+        "main": true,
+        "model": "qwen3-instruct",
+        "tools": 17,
+        "hasExamples": true
+      }
+    ],
+    "raw": "```openui\nroot = Col([\n  fields,\n  total\n])\n$ciCostPerMinute = 0.35\n$buildsPerDay = 24\n$buildDurationMinutes = 7\nfields = Row([\n  Input($ciCostPerMinute, \"CI Cost per Minute ($)\", \"number\"),\n  Input($buildsPerDay, \"Builds per Day\", \"number\"),\n  Input($buildDurationMinutes, \"Build Duration (minutes)\", \"number\")\n])\ntotal = Metric(\"Daily Cost\", @Format(@Round($ciCostPerMinute * $buildsPerDay * $buildDurationMinutes, 2), \"currency\"))\n```",
+    "finished": true,
+    "errors": [],
+    "question": "Our CI costs $0.35 per minute. We run 24 builds a day and each build takes 7 minutes. Give me a daily cost calculator here in chat so I can vary all three inputs.",
+    "totals": [
+      "$58.80",
+      "$61.25"
+    ],
+    "stream": {
+      "raw": false,
+      "activeBeforeComplete": false,
+      "stream": true
+    }
+  }
+}

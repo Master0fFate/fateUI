@@ -1,0 +1,52 @@
+# Upgrade and recovery checks
+
+[Run data](upgrade.json) · [Release QA](beta.md) · [Disk checks](../benchmarks/packaged-disk.md) · [Profile backup](../../docs/sdk-compatibility.md#upgrading-from-pi-15-to-110)
+
+## Can I keep working in a 2.6.0 chat?
+
+Yes, in both Linux profiles tested. Each test started the [published 2.6.0 app](https://github.com/Master0fFate/fateUI/releases/tag/v2.6.0), closed it and launched the [staged 3.0.0-beta app](https://github.com/Master0fFate/fateUI/actions/runs/49213517104) with the same profile. The DEBs were checksum verified and unpacked in separate directories. Each app used a disposable Git project and a local provider fixture.
+
+| Starting point | Result |
+| --- | --- |
+| Ordinary conversation | The assistant received the earlier question and reply with the follow-up. The 41,375 original transcript bytes remained intact as the file grew to 55,714 bytes. |
+| Work already paused | Persistence opened paused and kept the same run ID. Stop cancelled the run. The next ordinary message stayed in the conversation. All 86,915 original transcript bytes survived. |
+| Restart the beta | Both profiles reopened with the earlier and later replies. Neither sent another model request. Settings, authentication, provider definitions, trusted projects and the recent project file stayed byte-identical. |
+
+These profiles used the existing JSON store. [Database upgrades](../../docs/v2/migration.md) have a separate backup and rollback procedure. The Linux x64 DEB went from 247,662,716 bytes to 179,702,184 bytes in this comparison, a 27.4% reduction. The run data includes both hashes. The final release workflow builds its own installers.
+
+## Can a worker finish without making me review a diff?
+
+The packaged app opened a temporary Git repository with an author configured. The tester trusted the project and used Full access with strict workspace isolation. A scripted provider then drove Pi's tools from one prompt.
+
+1. The worker wrote the new Friday hours in its isolated checkout.
+2. The parent waited for delivery, reviewed the edit, saved a checkpoint and reviewed the committed change.
+3. The parent requested a fast-forward using only the target and strategy. Fate obtained the reviewed revision IDs internally.
+4. The final answer left the change on `main`, one checkout, no agent branches and a clean Git status. No dialog appeared after project trust.
+
+The script verified tool execution and the resulting files. Different models may choose different actions. Fate preserves unmerged edits and detects a changed target branch. [Ownership and recovery](agent-worktrees.md) covers interrupted handoffs.
+
+The [60-worker benchmark](../benchmarks/agent-worktrees.md#reproduce) also ran on [the merged source](https://github.com/Master0fFate/fateUI/commit/b0c5bf93f1c54647045f28937a6c711b90e31ec0) with 9,500 tracked files. Each run delivered all 60 results. Extra checkouts and files lived in RAM.
+
+| Mode | Extra files before handoff | Extra files after handoff | Extra files after session deletion |
+| --- | ---: | ---: | ---: |
+| Shared default | 0 | 0 | 0 |
+| Strict isolation | 570,060 | 0 | 0 |
+| Strict isolation, session deleted before handoff | 570,060 | Skipped | 0 |
+
+## Can a model create an interactive answer on its own?
+
+In the same beta package, a local Qwen3-4B-Instruct-2507 model received the [cost prompt](openui.md#a-live-chat) through Pi. This time it chose three editable number fields. The question asked for a calculator in ordinary language. The user supplied no slash command or example markup. One chat request produced the calculator. The model received the app's production instructions and 17 tools. A separate request generated the chat title.
+
+| 24 builds per day | 25 builds per day |
+| --- | --- |
+| [![Daily cost of 58.80 dollars](openui/packaged-input-before.png)](openui/packaged-input-before.png) | [![Daily cost of 61.25 dollars](openui/packaged-input-after.png)](openui/packaged-input-after.png) |
+
+The streamed markup stayed hidden. The controls became editable only after the answer was complete. Each build took seven minutes at $0.35 per minute. The result updated locally from **$58.80 to $61.25**. This is one live example. The [wider prompt study](openui.md) includes cases where the model chose prose.
+
+## Can I stop when a host update is interrupted?
+
+The [first verification on main](https://github.com/Master0fFate/fateUI/actions/runs/49217870074) timed out on both storage backends. Chrome Headless Shell 151.0.7922.34 reproduced the failure in three of 12 local trials. A late status update could take the deliberately interrupted response before Stop reached the host. The paused controls disappeared and the browser stayed in an error state.
+
+The browser now keeps the controls visible and disabled during a same-session refresh. It can repeat one interrupted page read per snapshot. A newer selection, lost connection, invalid payload or second failure prevents further retries. The [adapter tests](../../tests/v2/webAdapter.test.ts) cover recovery, superseded reads, malformed data and the retry limit.
+
+The original browser test passed 18 consecutive trials with the read fix. The [stronger test](../../tests/web/layout.spec.ts#L100) interrupts a refresh as the host pauses and another around Stop. With the controls kept in place it passed six times on each backend. Each trial confirmed one prompt, one Stop and a cancelled run. No mutation was replayed.

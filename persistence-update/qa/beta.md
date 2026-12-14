@@ -16,8 +16,11 @@ The [first pass](initial.html) found nine problems. The [retest](retest.html) co
 
 ## What failed on the way to the release
 
+[Packaged upgrade and interruption tests](upgrade.md) cover a 2.6.0 profile, independent Git edits, the live calculator and a browser failure caught during release verification.
+
 | Symptom | Change and regression check |
 | --- | --- |
+| A dropped background response could strand a paused browser session without Stop | The browser retries one interrupted read within the same view. The [regression](../../tests/web/layout.spec.ts#L100) drops two responses and checks for exactly one prompt and one Stop. |
 | Enter could be lost just as a folder opened | Sent on the first frame with the new folder name. A pending approval still blocks sending. [Home tests](../../tests/e2e/home-workflow.spec.ts) |
 | Escape closed the host settings window along with a confirmation | The focused dialog handles Escape before its parent. A fast follow-up command also keeps focus when the previous picker finishes closing. [Host tests](../../tests/e2e/host-settings.spec.ts) · [Picker tests](../../src/renderer/components/SelectControl.test.tsx) |
 | An ordinary text revert interrupted the user and changed the draft | Reverted tracked text, undid the action and verified the saved draft. A newer edit blocked stale Undo. The agent can integrate clean work without a user diff check. |

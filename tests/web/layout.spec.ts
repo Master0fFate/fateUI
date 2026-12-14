@@ -126,8 +126,12 @@ test('a single browser prompt starts Persistence with no setup and a stale host 
     const saved = await host.inspect();
     expect(saved.persistence).toMatchObject({ objective: 'Review Friday hours', persistence: true, status: 'active' });
     await expect(slider).toHaveAttribute('aria-disabled', 'true');
+    // Losing the refresh which announces the pause must not strand the user without Stop.
+    host.proxy.dropNextResponse('workspace.snapshot');
     await host.rpc({ type: 'persistence', operation: 'pause' });
   } finally { await host.rpc({ type: 'barrier', operation: 'release', name: 'emit' }); }
+  const lostSnapshots = () => host.proxy.commands.filter(request => request.method === 'workspace.snapshot' && request.dropped);
+  await expect.poll(() => lostSnapshots().length).toBe(1);
   const rail = page.getByRole('group', { name: 'Persistence', exact: true });
   await expect(rail).toContainText('Paused');
   const stop = rail.getByRole('button', { name: 'Stop Persistence' });
@@ -137,7 +141,8 @@ test('a single browser prompt starts Persistence with no setup and a stale host 
   await stop.click();
   await expect.poll(async () => (await host.inspect()).persistence?.status).toBe('cancelled');
   await expect(rail).toHaveCount(0);
-  expect(host.proxy.commands.some(request => request.method === 'workspace.snapshot' && request.dropped)).toBe(true);
+  await expect.poll(() => lostSnapshots().length).toBe(2);
+  await expect(editor).toBeEnabled();
   expect(host.proxy.commands.filter(request => request.method === 'persistence.control')).toHaveLength(1);
   expect(host.proxy.commands.filter(request => request.method === 'runtime.prompt')).toHaveLength(1);
   await expect(page.getByRole('dialog')).toHaveCount(0);

@@ -80,6 +80,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 - Updated the Pi coding agent, Pi AI, Pi Durable and Chord from 1.5.0 to 1.10.0. **Stop the host and back up its profile before upgrading.** Pi Durable upgrades writable databases to schema 3. Older builds require the pre-upgrade backup. See the [upgrade guide](docs/sdk-compatibility.md#upgrading-from-pi-15-to-110).
 - Observers can see a run’s status in chat. Only controllers can act on it. Old browser actions cannot wake or stop another run after a session change.
+- Resume and Stop stay in place during a same-session refresh. The browser can recover one interrupted snapshot read without resending a prompt or command.
 - A live refresh no longer marks an in-flight browser action as lost. Saving a task restores keyboard focus even if the first follow-up read fails. Saved edits no longer reappear as unsaved task drafts.
 - Fixed new Pi sessions failing to load in the browser or appearing signed out after claiming control. Conversation IDs now accept both UUIDv4 and UUIDv7.
 

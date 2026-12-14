@@ -401,6 +401,26 @@ describe('shared AppShell browser projection', () => {
     expect(screen.queryByRole('button', { name: /edit (goal|persistence)/iu })).toBeNull();
   });
 
+  it('keeps the paused run in place while a same-session refresh temporarily disables its actions', async () => {
+    const f = networkFixture(undefined, true);
+    f.host.running = false;
+    f.host.run = { id: 'first', revision: 1, status: 'paused' };
+    installWebFateApi(f.api); render(<App />);
+    await expectRetainedAlpha();
+    const stop = await screen.findByRole('button', { name: 'Stop Persistence' });
+    await waitFor(() => expect(stop).toBeEnabled());
+    act(() => useRuntimeStore.getState().invalidate());
+    expect(stop).toBeInTheDocument();
+    expect(stop).toBeDisabled();
+    fireEvent.click(stop);
+    expect(f.api.controlPersistenceRun).not.toHaveBeenCalled();
+    await act(async () => { await useRuntimeStore.getState().refresh(f.api); });
+    expect(screen.getByRole('button', { name: 'Stop Persistence' })).toBe(stop);
+    expect(stop).toBeEnabled();
+    act(() => f.disconnect());
+    expect(stop).not.toBeInTheDocument();
+  });
+
   it('does not strand an acknowledged stop when a live snapshot beats the command response', async () => {
     const f = networkFixture(undefined, true); installWebFateApi(f.api); render(<App />);
     await expectRetainedAlpha();

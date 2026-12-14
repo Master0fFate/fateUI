@@ -3,6 +3,13 @@ import { createServerEpoch } from '../shared/protocol/requestIds';
 import { tailscaleServeOriginSchema } from '../shared/protocol/tailscaleServe';
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+/** Only a rejected fetch or interrupted response body. Decode and protocol failures stay separate. */
+export class TransportInterrupted extends TypeError {}
+
+function transportError(error: unknown): unknown {
+  return error instanceof TypeError ? new TransportInterrupted(error.message, { cause: error }) : error;
+}
+
 export class UnconfirmedCommand extends Error {
   constructor(readonly requestId: string, readonly status: ProtocolResponse | null = null) {
     super('The command outcome is not confirmed. Query its original request ID; do not submit a new mutation.');
@@ -22,6 +29,8 @@ async function boundedResponse(response: Response): Promise<ProtocolResponse> {
       if (size > MAX_RESPONSE_BYTES) throw new Error('The command response exceeds the protocol limit.');
       chunks.push(next.value);
     }
+  } catch (error) {
+    throw response.ok ? transportError(error) : error;
   } finally { reader.releaseLock(); }
   const bytes = new Uint8Array(size);
   let position = 0;
@@ -44,7 +53,7 @@ export class HttpCommandTransport {
     if (!ticket) throw new Error('An authenticated event connection is required for commands.');
     const response = await this.send(`${this.baseUrl}/api/command`, { method: 'POST', credentials: 'include',
       headers: { 'Content-Type': 'application/json', 'X-Fate-Client-Ticket': ticket, ...this.credentials() },
-      body: JSON.stringify(parsed) });
+      body: JSON.stringify(parsed) }).catch((error: unknown) => { throw transportError(error); });
     const result = await boundedResponse(response);
     if (result.requestId !== parsed.requestId || result.serverEpoch !== parsed.serverEpoch) throw new Error('Stale command response.');
     return result;
