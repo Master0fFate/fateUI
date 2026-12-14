@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { lstat, mkdtemp, mkdir, readdir, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, mkdir, readdir, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -39,7 +39,10 @@ async function containsRetainedOwnedWork(root) {
 // Deliberately an allowlist: new provider credentials, proxies, Git config and
 // NODE_OPTIONS/NODE_PATH must not silently enter the child as integrations grow.
 export async function createIsolatedEnvironment(inherited = process.env) {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'fate-v2-'));
+  // TEMP can use an 8.3 alias on Windows. Use the same path spelling as
+  // native watchers, profile locks and terminal working directory checks.
+  const parent = process.platform === 'win32' ? await realpath(os.tmpdir()) : os.tmpdir();
+  const root = await mkdtemp(path.join(parent, 'fate-v2-'));
   try {
     if (process.platform === 'win32') {
       // A disposable test HOME must really be private. Windows ignores POSIX

@@ -68,6 +68,8 @@ describe('isolated v2 test infrastructure', () => {
   });
 
   test.skipIf(process.platform !== 'win32')('Windows known folders resolve inside the private home, never to an empty path', async () => {
+    const root = process.env.FATE_V2_TEST_ROOT!;
+    expect(root).toBe(await realpath(root));
     // An empty known-folder path makes Windows PowerShell write its module
     // cache relative to the working directory, changing the verified source.
     const output = execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
