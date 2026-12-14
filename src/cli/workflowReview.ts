@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { createDesktopFatePaths, type FatePaths } from '../core/FatePaths';
 import { hostCheckoutLockRoot } from '../core/ownership/CheckoutOwnership';
 import { NativeWorkflowReviewService, nativeWorkflowReviewFormat, nativeWorkflowReviewReason, type NativeWorkflowReviewPlan } from '../core/recovery/NativeWorkflowReview';
-import { assertPrivateMigrationPath, migrationHash, overlaps } from '../core/storage/MigrationFiles';
+import { assertPrivateMigrationPath, migrationHash, overlapsPlanStorage } from '../core/storage/MigrationFiles';
 import { withPrivateWindowsAclScope } from '../core/storage/WindowsPrivateAcl';
 import type { CliCommand } from './args';
 import { readHostProfile, writePrivateHostOutput } from './profile';
@@ -20,8 +20,9 @@ function absolute(value: string): string {
 }
 async function placement(target: string, paths: FatePaths, projects: readonly string[] = []): Promise<void> {
   absolute(target);
-  if ([paths.profileKind === 'server' ? path.dirname(paths.dataRoot) : paths.dataRoot, paths.piAgentDir, paths.sessionsRoot, paths.lockRoot,
-    hostCheckoutLockRoot(), ...projects.map(absolute)].some((root) => overlaps(root, target))) throw new WorkflowReviewOperatorError();
+  const storage = [paths.profileKind === 'server' ? path.dirname(paths.dataRoot) : paths.dataRoot, paths.piAgentDir, paths.sessionsRoot, paths.lockRoot,
+    hostCheckoutLockRoot(), ...projects.map(absolute)];
+  if (await overlapsPlanStorage(target, storage)) throw new WorkflowReviewOperatorError();
   await assertPrivateMigrationPath(path.dirname(target), true);
 }
 async function readExactPlan(target: string, digest: string): Promise<unknown> {

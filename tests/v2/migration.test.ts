@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +9,7 @@ import { MigrationService } from '../../src/core/storage/MigrationService';
 import { OwnerLock, findOwnerRecord } from '../../src/core/ownership/OwnerLock';
 import { hostCheckoutLockRoot } from '../../src/core/ownership/CheckoutOwnership';
 import { openFateDurableStore } from '../../src/core/durable/FateDurableStore';
-import { fingerprintMigrationFile } from '../../src/core/storage/MigrationFiles';
+import { fingerprintMigrationFile, overlapsPlanStorage } from '../../src/core/storage/MigrationFiles';
 import type { GoalMaxState } from '../../src/shared/contracts/goalmaxxing';
 import { createTeamRuntime, projectTeam } from '../../src/main/pi/multi-agent/AgentTeamStore';
 import { createFateCore } from '../../src/core/createFateCore';
@@ -78,6 +79,37 @@ describe('explicit native state migration', () => {
     expect(await fs.readdir(f.backupRoot)).toEqual([]);
     await expect(fs.stat(f.paths.lockRoot)).rejects.toMatchObject({ code: 'ENOENT' });
   });
+  it.for(process.platform === 'win32' ? ['separator', 'short name'] : ['separator'])(
+    'respects a live profile owner across a path alias (%s)', async (kind, context) => {
+      const f = await fixture();
+      let dataRoot = f.paths.dataRoot + path.sep;
+      if (kind === 'short name') {
+        const script = String.raw`$ErrorActionPreference='Stop'
+          $env:PSModulePath="$PSHOME\Modules"
+          [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+          [Console]::Write((New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:FATE_TEST_FOLDER).ShortPath)`;
+        dataRoot = execFileSync('powershell.exe', ['-NoProfile', '-NoLogo', '-NonInteractive', '-Command', script],
+          { env: { ...process.env, FATE_TEST_FOLDER: f.paths.dataRoot }, windowsHide: true, timeout: 10_000, encoding: 'utf8' }).trim();
+        if (dataRoot.toLowerCase() === f.paths.dataRoot.toLowerCase()) context.skip('This volume does not assign 8.3 names.');
+      }
+      expect(await fs.realpath(dataRoot)).toBe(await fs.realpath(f.paths.dataRoot));
+      const paths = new FatePaths({ ...f.paths, dataRoot });
+      const settings = { paths, sourceVersion: '1.1.0', targetVersion: '2.0.0' };
+      const service = new MigrationService({ ...settings, backupRoot: f.backupRoot });
+      const report = await service.dryRun();
+      expect(report.errors).toEqual([]);
+      expect(report.plan?.dataRoot).toBe(dataRoot);
+      expect(await overlapsPlanStorage(path.join(f.paths.dataRoot, 'plan.json'), [dataRoot])).toBe(true);
+      const overlap = await new MigrationService({ ...settings, backupRoot: f.paths.dataRoot }).dryRun();
+      expect(overlap.errors.join(' ')).toContain('overlap');
+      const owner = await OwnerLock.acquire(paths.lockRoot, 'profile', await fs.realpath(dataRoot));
+      try {
+        expect((await service.dryRun()).errors.join(' ')).toContain('Profile already in use');
+        await expect(service.apply(report.plan!)).rejects.toThrow('Owner already in use');
+        expect(await fs.readdir(f.backupRoot)).toEqual([]);
+        await expect(fs.stat(path.join(dataRoot, 'durable'))).rejects.toMatchObject({ code: 'ENOENT' });
+      } finally { await owner.release(); }
+    });
   it('uses real native storage, preserves all source/archives/briefs and imports no execution or authority', async () => {
     const f = await fixture(); const g = await addGoal(f);
     await fs.writeFile(path.join(f.paths.dataRoot, 'auth.json'), '{"fixture":"excluded"}', { mode: 0o600 });

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import packageMetadata from '../../package.json';
 import { createDesktopFatePaths, type FatePaths } from '../core/FatePaths';
 import { MigrationService, type MigrationPlan } from '../core/storage/MigrationService';
-import { assertPrivateMigrationPath, overlaps } from '../core/storage/MigrationFiles';
+import { assertPrivateMigrationPath, overlapsPlanStorage } from '../core/storage/MigrationFiles';
 import { withPrivateWindowsAclScope } from '../core/storage/WindowsPrivateAcl';
 import { hostCheckoutLockRoot } from '../core/ownership/CheckoutOwnership';
 import type { CliCommand } from './args';
@@ -41,8 +41,8 @@ function blocker(message: string): string {
 async function planLocation(target: string, paths: FatePaths, projects: readonly { path: string }[] = []): Promise<void> {
   absolute(target);
   const root = paths.profileKind === 'server' ? path.dirname(paths.dataRoot) : paths.dataRoot;
-  if ([root, paths.piAgentDir, paths.sessionsRoot, paths.lockRoot, hostCheckoutLockRoot(), ...projects.map((project) => project.path)]
-    .some((source) => overlaps(source, target))) throw new MigrationOperatorError('plan');
+  const storage = [root, paths.piAgentDir, paths.sessionsRoot, paths.lockRoot, hostCheckoutLockRoot(), ...projects.map((project) => project.path)];
+  if (await overlapsPlanStorage(target, storage)) throw new MigrationOperatorError('plan');
   await assertPrivateMigrationPath(path.dirname(target), true);
 }
 /** One no-follow file handle, bounded allocation, stable identity and exact byte digest. */

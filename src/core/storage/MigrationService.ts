@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { FatePaths } from '../FatePaths';
-import { OwnerLock, lockName, ownerRecordPath } from '../ownership/OwnerLock';
+import { OwnerLock, canonicalFuturePath, lockName, ownerRecordPath } from '../ownership/OwnerLock';
 import { hostCheckoutLockRoot } from '../ownership/CheckoutOwnership';
 import { withPrivateWindowsAclScope } from './WindowsPrivateAcl';
 import { openFateDurableStore, verifyCompletedDurableImport, type FateDurableStore } from '../durable/FateDurableStore';
@@ -55,17 +55,25 @@ export class MigrationService {
     version.parse(options.sourceVersion); version.parse(options.targetVersion);
   }
   private resource(): string { return this.options.paths.profileKind === 'server' ? path.dirname(this.options.paths.dataRoot) : this.options.paths.dataRoot; }
-  private profileLock(): string { return path.join(this.options.paths.lockRoot, `profile-${lockName(this.resource())}.lock`); }
+  private profileLock(resource: string): string { return path.join(this.options.paths.lockRoot, `profile-${lockName(resource)}.lock`); }
   private checkoutLock(project: string): string { return path.join(hostCheckoutLockRoot(), `checkout-${lockName(project)}.lock`); }
-  private async locations(): Promise<void> {
+  private async locations() {
     const { paths, backupRoot } = this.options;
     for (const target of [paths.dataRoot, this.resource(), backupRoot]) await assertPrivateMigrationPath(target, true);
     for (const target of [paths.sessionsRoot, paths.piAgentDir, paths.lockRoot, hostCheckoutLockRoot()]) await assertMigrationPath(target, true);
-    if ([this.resource(), paths.piAgentDir, paths.sessionsRoot, paths.lockRoot, hostCheckoutLockRoot()].some((root) => overlaps(root, backupRoot))) throw new Error('Backup location overlaps source, target or ownership storage.');
-    if (overlaps(paths.dataRoot, paths.sessionsRoot) || overlaps(this.resource(), paths.lockRoot)) throw new Error('Migration data and session/lock roots must be disjoint.');
+    // Match the running host's lock keys, including Windows 8.3 aliases.
+    // The plan still binds the original paths, file identities and contents.
+    const [resource, data, backup, agent, sessions, locks, checkouts] = await Promise.all([
+      canonicalFuturePath(this.resource()), canonicalFuturePath(paths.dataRoot), canonicalFuturePath(backupRoot),
+      canonicalFuturePath(paths.piAgentDir), canonicalFuturePath(paths.sessionsRoot), canonicalFuturePath(paths.lockRoot),
+      canonicalFuturePath(hostCheckoutLockRoot()),
+    ]);
+    if ([resource, agent, sessions, locks, checkouts].some((root) => overlaps(root, backup))) throw new Error('Backup location overlaps source, target or ownership storage.');
+    if (overlaps(data, sessions) || overlaps(resource, locks)) throw new Error('Migration data and session/lock roots must be disjoint.');
     if (await exists(path.join(paths.dataRoot, 'session-permissions.intent.json'))) throw new Error('An unresolved permission transaction must be reviewed before migration.');
     await fs.access(backupRoot, constants.W_OK | constants.X_OK);
     await fs.access(paths.dataRoot, constants.W_OK | constants.X_OK);
+    return { resource, data, backup };
   }
   private async preserved(source: MigrationSource): Promise<void> {
     // Record these untouched namespaces so applying or rolling back cannot discard
@@ -98,13 +106,14 @@ export class MigrationService {
     } catch (error) { return { plan: null, errors: [error instanceof Error ? error.message : 'Migration preflight failed.'], notices }; }
   }
   private async observeDryRun(): Promise<MigrationDryRun> {
-    await this.locations();
-    if (await exists(this.profileLock())) throw new Error('Profile already in use or ownership is uncertain. Stop all owners; no stale lock is reclaimed.');
+    const { resource, data, backup } = await this.locations();
+    if (await exists(this.profileLock(resource))) throw new Error('Profile already in use or ownership is uncertain. Stop all owners; no stale lock is reclaimed.');
     if (await exists(path.join(this.options.paths.dataRoot, 'durable'))) throw new Error('A native namespace already exists; inspect its migration rather than overwriting it.');
     const source = await this.observe(); const errors = [...source.errors];
     for (const project of source.projects) {
-      if (overlaps(project.path, this.options.backupRoot) || overlaps(project.path, this.options.paths.dataRoot)) errors.push('Migration storage must not overlap a project/worktree.');
-      if (await exists(this.checkoutLock(project.path))) errors.push('A referenced checkout is owned or uncertain. Stop every owner before migration.');
+      const checkout = await fs.realpath(project.path);
+      if (overlaps(checkout, backup) || overlaps(checkout, data)) errors.push('Migration storage must not overlap a project/worktree.');
+      if (await exists(this.checkoutLock(checkout))) errors.push('A referenced checkout is owned or uncertain. Stop every owner before migration.');
     }
     if (errors.length) return { plan: null, errors, notices };
     const requiredBytes = source.files.reduce((sum, file) => sum + file.bytes, 0) * 4 + 32 * 1024 * 1024; await this.space(requiredBytes);
@@ -132,14 +141,16 @@ export class MigrationService {
     return source;
   }
   private async own<T>(plan: MigrationPlan, operation: (owner: OwnerLock) => Promise<T>): Promise<T> {
-    await this.locations();
-    const owner = await OwnerLock.acquire(this.options.paths.lockRoot, 'profile', this.resource());
+    const { resource, data, backup } = await this.locations();
+    const owner = await OwnerLock.acquire(this.options.paths.lockRoot, 'profile', resource);
     const checkouts: OwnerLock[] = []; let retain = false;
     try {
       for (const project of plan.projects) {
         await assertMigrationPath(project.path); const stat = await fs.stat(project.path);
         if (!stat.isDirectory() || String(stat.dev) !== project.device || String(stat.ino) !== project.inode) throw new Error('Referenced checkout identity changed.');
-        checkouts.push(await OwnerLock.acquire(hostCheckoutLockRoot(), 'checkout', project.path));
+        const checkout = await fs.realpath(project.path);
+        if (overlaps(checkout, backup) || overlaps(checkout, data)) throw new Error('Migration storage must not overlap a project/worktree.');
+        checkouts.push(await OwnerLock.acquire(hostCheckoutLockRoot(), 'checkout', checkout));
       }
       return await operation(owner);
     } catch (error) {

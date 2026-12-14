@@ -1,6 +1,7 @@
 import { constants, promises as fs } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { canonicalFuturePath } from '../ownership/OwnerLock';
 import { assertPrivateWindowsAcl } from './WindowsPrivateAcl';
 
 export const MIGRATION_MAX_FILES = 10_000;
@@ -20,6 +21,19 @@ export function contains(parent: string, child: string): boolean {
   return relative === '' || relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 export function overlaps(left: string, right: string): boolean { return contains(left, right) || contains(right, left); }
+// A plan may refer to a short Windows name while its parent directory is
+// configured with the long name. Keep the no-link checks before resolution.
+export async function overlapsPlanStorage(target: string, roots: readonly string[]): Promise<boolean> {
+  if (roots.some((root) => overlaps(root, target))) return true;
+  if (process.platform !== 'win32') return false;
+  await assertMigrationPath(target, true);
+  const location = await canonicalFuturePath(target);
+  for (const root of roots) {
+    await assertMigrationPath(root, true);
+    if (overlaps(await canonicalFuturePath(root), location)) return true;
+  }
+  return false;
+}
 export async function exists(target: string): Promise<boolean> {
   try { await fs.lstat(target); return true; } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
 }
