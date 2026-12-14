@@ -5807,6 +5807,7 @@ describe('models.dev managed providers', () => {
       hasConfiguredAuth: vi.fn(() => true),
     });
     const dataRoot = mkdtempSync(path.join(tmpdir(), 'fate-modelsdev-rt-'));
+    onTestFinished(() => rmSync(dataRoot, { recursive: true, force: true, maxRetries: 5 }));
     const body = JSON.stringify(catalogPayload());
     const service = new ModelsDevService({
       store: new ModelsDevStore(dataRoot),
