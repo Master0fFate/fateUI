@@ -390,6 +390,23 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
+  it('uses the saved session snapshot count for the open chat and search without rereading history', async () => {
+    const { service, repository, saved } = coldPermissionFixture(new InMemorySessionPermissionStore());
+    saved.messageCount = 64;
+    vi.mocked(repository.snapshot).mockResolvedValue({
+      summary: { ...saved, messageCount: 110 }, entries: [], branch: [], hyp3rc0d3: false,
+    });
+    try {
+      await service.openProject({ path: '/project', name: 'project', trusted: true });
+      const opened = await service.switchSession(saved.id);
+      const selected = { id: saved.id, active: true, messageCount: 110 };
+      expect(opened.sessions).toContainEqual(expect.objectContaining(selected));
+      expect(await service.listSessions('Saved')).toContainEqual(expect.objectContaining(selected));
+      expect(repository.snapshot).toHaveBeenCalledOnce();
+      expect(saved.messageCount).toBe(64);
+    } finally { await service.dispose(); }
+  });
+
   it.each([true, false])('keeps the project error when previewing saved history without Pi (trusted: %s)', async (trusted) => {
     const { fake, service, saved } = coldPermissionFixture(new InMemorySessionPermissionStore());
     const project = { path: '/project', name: 'project', trusted };

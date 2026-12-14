@@ -7789,12 +7789,17 @@ export class PiRuntimeService {
   private mergeSessionSummaries(persisted: readonly SessionSummary[], query = ''): SessionSummary[] {
     const selectedId = this.selectedSessionId;
     const normalizedQuery = query.trim().toLocaleLowerCase();
+    // The project list samples large JSONL files. Opening one has already
+    // counted its records, so use that result for the selected row and search.
+    const opened = this.coldSession?.snapshot.summary;
     const summaries: SessionSummary[] = persisted
       .filter((summary) => summary.messageCount > 0)
       .map((summary) => {
         const attention = this.sessionAttention.get(summary.id);
         return {
           ...summary,
+          messageCount: opened && opened.id === summary.id && opened.path === summary.path
+            ? Math.max(opened.messageCount, summary.messageCount) : summary.messageCount,
           active: summary.id === selectedId,
           attention: attention ? attention.value : summary.attention ?? null,
         };
