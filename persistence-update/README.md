@@ -17,13 +17,20 @@ Download this directory and open `index.html` in a browser. Use **←** and **�
 Each `component-before.png` shares its pixel dimensions with `component-after.png`. All images are separate, without comparison labels. [shots.csv](shots.csv) gives the order, resolution, relative paths and a short note for each scene. Sizes vary between scenes to show narrow layouts and 200% zoom.
 
 - **Before** uses the original [2f0ba83](https://github.com/Master0fFate/fateUI/commit/2f0ba8360bb6236bf1603fcac19c322f808b946c) application, recaptured with equivalent test data. Where a feature was missing, the image shows the original way to approach that task. Check the notes when choosing transitions.
-- **After** uses [420e080](https://github.com/Master0fFate/fateUI/commit/420e08044db9de3f176d9468fec8412cc35b139a). All 52 files are the original PNGs from the retest gallery.
+- **After** shows the 3.0.0-beta interface. The [tested build](https://github.com/Master0fFate/fateUI/commit/56d289d57b52bebcbeda7c677697bcd38514b82f) supplied the desktop, Git, browser and packaged captures. Unchanged theme, layout, settings and Home scenes were also captured on [9a112d1](https://github.com/Master0fFate/fateUI/commit/9a112d1) in the same redesign. The original controls are visible in the historical **Before** frames.
 - These are Linux desktop and browser captures using disposable workspaces, synthetic conversations and local provider fixtures. Zoom, pane visibility, theme and task state are intentional. The desktop and web routes can differ across versions.
 
 ### Evidence
 
+Start with the [beta QA summary](qa/beta.md) for the final workflows, test coverage and platform limits.
+
 | Record | Contents |
 | --- | --- |
+| [Status updates](benchmarks/persistence-reads.md) · [Samples](benchmarks/persistence-reads.json) | Cost of projecting a live run into the UI with up to 12,000 changed files. |
+| [Sustained work](benchmarks/sustained.md) · [Traces](benchmarks/sustained.json) | A custom skill at 108, 180 and 360 automatic continuations, restart checks and a legacy migration |
+| [Native renderers](benchmarks/native-renderer.md) · [Timing samples](benchmarks/native-renderer.json) · [Frame intervals](benchmarks/frame-intervals.json) | Twelve batches of 600-message streaming tests on Windows, Linux, Apple Silicon and Intel Mac |
+| [Installer disk checks](benchmarks/packaged-disk.md) · [Measurements](benchmarks/packaged-disk.json) | The live log, huge single line, idle, terminal and browser tests repeated on the beta |
+| [Session history](benchmarks/session-refresh.md) · [Trials](benchmarks/session-refresh.json) | A 640-chat search benchmark and same-time file changes in the sidebar and search |
 | [Persistence](qa/persistence/README.md) · [Effort slider](qa/persistence/effort.mp4) · [Durable state](benchmarks/persistence.md) | Long sessions, interruption, personal skills, team policies, skins and checkpoint writes |
 | [Tool previews](benchmarks/stream-ipc.md) · [Raw runs](benchmarks/stream-ipc.json) | Real shell output, rapid extension updates and display deadlines under sustained load |
 | [Recovery journal](benchmarks/journal.md) · [Raw runs](benchmarks/journal.json) | Reopen and append costs with over four thousand stored runs, including bytes read and written |
@@ -33,11 +40,11 @@ Each `component-before.png` shares its pixel dimensions with `component-after.pn
 | [Disk writes](benchmarks/disk-writes.md) · [Charts](benchmarks/disk-writes.html) · [Raw counts](benchmarks/disk-writes.json) | A 200 KiB burst followed by 10 eight-byte updates added 80 log bytes. The 245 MiB case stayed below 16 MiB. Includes [reproduction scripts](benchmarks/disk/). |
 | [Storage and host QA](qa/storage.md) · [Verification data](qa/storage.json) | Fresh host sign-in, session compatibility, idle data writes and regression results after the visual retest. |
 | [Initial QA](qa/initial.html) | Persona walkthroughs, setup friction and original findings |
-| [Retest](qa/retest.html) · [Verification data](qa/verification.json) | Workflow checks and test results. The historical report includes a smaller set of earlier comparisons. Use the 52 pairs above for editing. |
+| [Retest](qa/retest.html) · [Verification data](qa/verification.json) | Persona findings, all 52 comparison pairs and individual desktop and browser cases. |
 | [Performance](benchmarks/performance.html) · [Raw results](benchmarks/FateUI-Benchmarks.json) | Timings, build sizes, workloads and limitations. On 640 generated chats, repeat search fell from 396 ms to 21 ms and refresh after one turn from 247 ms to 21 ms. |
 | [Desktop probe](benchmarks/packaged-home.cjs) · [Cache experiment](benchmarks/cache-probe.cjs) | Optional Linux probes for trusted local builds. Run from the repository root with installed dependencies, following the comments in each file. |
 
-The HTML reports are snapshots taken during QA. Their base commit and patch hashes describe the worktree at the time of measurement. Open them locally for interactive results.
+The initial audit and historic performance measurements describe their original test environments. The [beta QA report](qa/beta.md) links the candidate checks. Download the whole directory to read the HTML reports and browse images locally.
 
 ## Shot list
 
@@ -79,18 +86,18 @@ The HTML reports are snapshots taken during QA. Their base commit and patch hash
 | 22 | Diff at 200% | 640 × 760 | [Before](screenshots/diff-zoom-before.png) · [After](screenshots/diff-zoom-after.png) |
 | 23 | Expanded preview | 640 × 760 | [Before](screenshots/diff-expanded-before.png) · [After](screenshots/diff-expanded-after.png) |
 | 24 | 360 changed files | 1280 × 720 | [Before](screenshots/changed-files-before.png) · [After](screenshots/changed-files-after.png) |
-| 25 | Reject a hunk | 1280 × 760 | [Before](screenshots/discard-hunk-before.png) · [After](screenshots/discard-hunk-after.png) |
+| 25 | Undo hunk rejection | 1280 × 760 | [Before](screenshots/discard-hunk-before.png) · [After](screenshots/discard-hunk-after.png) |
 | 26 | Remote branches | 1280 × 720 | [Before](screenshots/remote-branches-before.png) · [After](screenshots/remote-branches-after.png) |
 | 27 | Linked worktree | 1280 × 720 | [Before](screenshots/worktree-edits-before.png) · [After](screenshots/worktree-edits-after.png) |
 
-### Goals
+### Persistence
 
 | # | Scene | Pixels | Images |
 | ---: | --- | --- | --- |
-| 28 | Start a goal | 1280 × 720 | [Before](screenshots/goal-start-before.png) · [After](screenshots/goal-start-after.png) |
-| 29 | Goal limits | 1280 × 720 | [Before](screenshots/goal-limits-before.png) · [After](screenshots/goal-limits-after.png) |
-| 30 | Edit at 200% | 640 × 760 | [Before](screenshots/goal-zoom-before.png) · [After](screenshots/goal-zoom-after.png) |
-| 31 | Paused goal | 1280 × 720 | [Before](screenshots/goal-paused-before.png) · [After](screenshots/goal-paused-after.png) |
+| 28 | Effort slider | 1280 × 720 | [Before](screenshots/persistence-effort-before.png) · [After](screenshots/persistence-effort-after.png) |
+| 29 | Active time | 1280 × 720 | [Before](screenshots/persistence-active-before.png) · [After](screenshots/persistence-active-after.png) |
+| 30 | Recovery at 200% | 640 × 760 | [Before](screenshots/persistence-zoom-before.png) · [After](screenshots/persistence-zoom-after.png) |
+| 31 | Resume and stop | 1280 × 720 | [Before](screenshots/persistence-recovery-before.png) · [After](screenshots/persistence-recovery-after.png) |
 
 ### Browser
 
@@ -100,7 +107,7 @@ The HTML reports are snapshots taken during QA. Their base commit and patch hash
 | 33 | Narrow browser | 320 × 568 | [Before](screenshots/browser-narrow-before.png) · [After](screenshots/browser-narrow-after.png) |
 | 34 | Observer tasks | 1440 × 1000 | [Before](screenshots/browser-tasks-before.png) · [After](screenshots/browser-tasks-after.png) |
 | 35 | Editing a task | 1440 × 1000 | [Before](screenshots/browser-edit-task-before.png) · [After](screenshots/browser-edit-task-after.png) |
-| 36 | Observer goal | 1440 × 1000 | [Before](screenshots/browser-goal-before.png) · [After](screenshots/browser-goal-after.png) |
+| 36 | Observer status | 1440 × 1000 | [Before](screenshots/browser-persistence-before.png) · [After](screenshots/browser-persistence-after.png) |
 
 ### Preferences
 

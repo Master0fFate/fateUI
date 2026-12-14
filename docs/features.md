@@ -22,9 +22,9 @@ Search covers message text in the current chat. Tool inputs, reasoning and other
 
 The double chevron above the transcript expands or collapses reasoning and tool results together. The separate chevron beside extension output opens the complete status, including a single line that no longer fits.
 
-## Run a goal
+## Keep working across turns
 
-On desktop, move the effort slider to **Persistence** and send an objective. Use **Run → Goal** to set limits in advance. **Pause** prevents the next turn. See [Persistence and durable work](goalmax.md) for verification and restart behavior.
+Choose **Persistence** at the end of the effort slider and send a prompt. Follow the work in chat and see active time in **Run → Activity** on desktop. See [Persistence and recovery](persistence.md) for verification and restart behavior.
 
 ## Flight Deck: see what your agents are doing
 
@@ -70,9 +70,9 @@ Use **Expand preview** in a file or diff header to give the preview the full wor
 
 Move through changed files with the arrow keys or **J** and **K**. **Home** and **End** jump to the first and last file. When Git returns partial line counts, **+16…** means at least 16 added lines. **+?** or **−?** marks an unknown count. This can happen when only a sample of new files has been read.
 
-Open **Work → Changes** and select a changed file. **Keep hunk** marks a section reviewed. **Reject hunk** asks before reverting that section and appending feedback to the current draft. For a fully staged file this updates both the file and the index. For a file with both staged and unstaged edits, this reverts the selected hunk in the working file and preserves the index. Fate checks the reviewed version, including the index, HEAD and hunk text, before applying a reverse patch. If the file or staging state changed, refresh and review it again.
+Open **Work → Changes** and select a file. **Keep hunk** marks the section reviewed. **Reject hunk** reverts that section immediately. **Undo** restores the last eligible change. Use the separate add-to-chat action to put feedback in your draft. For a fully staged file, the reversal updates both file and index. For mixed staged and unstaged edits, rejecting a hunk preserves the index. Fate refuses a stale patch if the file, commit or staging state has moved.
 
-**Explain**, **Test** and **Revise** append a request to the current draft. Review and send it when ready. The whole-file revert action asks for confirmation because it can discard staged and unstaged changes or remove a new file.
+**Explain**, **Test** and **Revise** add a request to your draft. A reversible tracked text revert or local note deletion offers **Undo**. Whole-file operations such as removing an untracked file or discarding both staged and unstaged edits can still require confirmation. These controls are optional. They never hold up an agent waiting for someone to open a diff.
 
 ### Local diff notes
 

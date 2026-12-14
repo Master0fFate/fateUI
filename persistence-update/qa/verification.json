@@ -1,315 +1,91 @@
 {
-  "loopbackStress": {
-    "workload": {
-      "socketDurationMs": 8000,
-      "nativeDurationMs": 4000,
-      "tickMs": 50,
-      "maxTicks": 200,
-      "eventsPerTickA": 400,
-      "eventsPerTickB": 1,
-      "rawDeltaCharacters": 1024
-    },
-    "sockets": {
-      "elapsedMs": 8038.178106,
-      "ticks": 151,
-      "producedA": 60400,
-      "producedB": 151,
-      "deliveredB": 151,
-      "deliveredAfterRecoveryA": 44000,
-      "closeRequestedAtMs": 1814.956787,
-      "closeCode": 1013,
-      "slowSocketPeakPendingFrames": 2000,
-      "slowSocketPeakBufferedBytes": 692000,
-      "replayAttempts": 2,
-      "recoveryElapsedMs": 62.93060299999888,
-      "maxFrameBytes": 342,
-      "receivedDiagnosticBytes": 19943858
-    },
-    "nativePty": {
-      "nativePortLoads": 1,
-      "hostNativeAddonResolutions": 0,
-      "hostNativeMetadataResolutions": 1,
-      "actualNativeStarts": 1,
-      "elapsedMs": 4098.431154,
-      "ticks": 40,
-      "initialBurstLines": 1600,
-      "initialBurstLineCharacters": 1024,
-      "steadyLinesPerTick": 32,
-      "steadyLineCharacters": 256,
-      "totalOutputCharacters": 1986124,
-      "totalOutputUtf8Bytes": 1986124,
-      "hostPauseRequests": 1,
-      "hostResumeRequests": 1,
-      "hostKillRequestsBeforePortDispose": 1,
-      "maxClientAckMetadata": 15,
-      "withheldAckMs": 225.5464490000013,
-      "bDeliveredWhileHostCreditPaused": 1,
-      "initialBurstAndRecoveryMs": 452.0484090000009,
-      "bDeliveredDuringNative": 40,
-      "exitObserved": true,
-      "ownerEntriesAfterDisconnect": 0
-    },
-    "combinedHealthyEventLatencyMs": {
-      "count": 192,
-      "min": 0.45499000000017986,
-      "p50": 19.978549999999814,
-      "p95": 47.82641599999988,
-      "max": 268.33283200000005
-    },
-    "combinedHttpLatencyMs": {
-      "count": 21,
-      "min": 1.657070000001113,
-      "p50": 4.543248999998468,
-      "p95": 40.72816299999977,
-      "max": 46.25620100000015
-    }
-  },
-  "productionParity": {
-    "desktop": {
-      "production": true,
-      "files": 320,
-      "entries": {
-        "main": {
-          "files": 5,
-          "sha256": "466f6d4d22080bc3e3efee30b150449b5e4ed33ecd4e7e6d45aa3524d77fe065"
-        },
-        "renderer": {
-          "files": 314,
-          "sha256": "fc280be212bf0bda3731538e35aa8e454bebf84b2d21e688a0144327f483704d"
-        },
-        "preload": {
-          "files": 1,
-          "sha256": "0106d6c0607900e4e5c6a556715ae7864265b31116645fae000b7a314a816980"
-        }
-      }
-    },
-    "web": {
-      "production": true,
-      "files": 215,
-      "copies": 4,
-      "sha256": "0d7a966f8c8a579c3162f9d4f2d391c19e1ea2b390127093498842fb275744ec"
-    },
-    "method": "For each directory, SHA-256 of the UTF-8 JSON array of sorted filename and content-SHA-256 pairs without spaces. Desktop paths start with dist/. Browser paths are relative to dist/web. The final desktop build matches the archive and the minimum-Node installation. The browser comparison covers both Node versions and both standalone server packages."
-  },
-  "date": "2026-12-13",
+  "date": "2026-12-14",
+  "app": "Fate UI 3.0.0-beta",
   "source": {
-    "head": "2f0ba8360bb6236bf1603fcac19c322f808b946c",
-    "files": 1352,
-    "sha256": "8e20f34a68828c9ac54518ad754d625b3b28b1f96ae3611b715d05710ae87359"
+    "head": "56d289d57b52bebcbeda7c677697bcd38514b82f"
   },
-  "patchSha256": "c9c3b07f138a713b3b12e31b3fae9d7353cdef82a655eb4dbabd39b1cd118551",
-  "app": "Fate UI 2.6.0",
-  "linux": "x64",
+  "os": "Linux x64",
   "runtime": {
-    "primary": "Node 24.22.3",
-    "cleanInstall": "Node 22.19.0",
+    "node": "24.22.3",
     "electron": "43.6.0",
     "pnpm": "12.14.0",
-    "browser": "Chromium 156"
+    "pi": "1.10.0"
   },
   "passedBySuite": {
-    "desktop": 116,
+    "desktop": 132,
     "web": 40,
-    "units": 2732,
-    "v2": 1051,
-    "loopbackAndBrowser": 49
+    "units": 2874,
+    "v2": 1071,
+    "contract": 41,
+    "loopback": 48,
+    "browserSmoke": 1
   },
-  "combinedPasses": 3988,
-  "windowsOnlySkips": 38,
-  "counting": "The standalone Chromium smoke covers one test skipped by the loopback runner. Repeat runs, smoke launches of packages, contract subsets and the separate core verifier are excluded.",
-  "timing": "The production desktop and browser suites ran on Node 22.19.0 and 24.22.3. Both builds include the revised sidebar and diff viewer. Unit and core checks and both server archives used the final patch. The archived production app files were compared with both builds.",
+  "skipped": {
+    "units": 2,
+    "v2": 36,
+    "loopback": 2
+  },
+  "counting": "Passes by suite. The browser smoke runs one case skipped in loopback. Counts exclude repeat runs and separate CI matrices.",
   "core": {
     "command": "pnpm verify:v2 --scope core",
-    "environment": "Supervised by a Linux subreaper to collect exited grandchildren in this container. The prior unsupervised run had passing V2 tests but unconfirmed process ownership.",
-    "scope": "core",
     "status": "selected-checks-passed",
-    "automatedPassed": true,
-    "releaseReady": false,
     "sourceUnchanged": true,
-    "steps": [
-      {
-        "id": "typecheck",
-        "nodeEnv": "test",
-        "status": "passed",
-        "code": 0,
-        "startedAt": "2026-12-13T05:03:37.712Z",
-        "finishedAt": "2026-12-13T05:04:26.148Z"
-      },
-      {
-        "id": "boundaries",
-        "nodeEnv": "test",
-        "status": "passed",
-        "code": 0,
-        "startedAt": "2026-12-13T05:04:26.154Z",
-        "finishedAt": "2026-12-13T05:04:28.108Z"
-      },
-      {
-        "id": "v2",
-        "nodeEnv": "test",
-        "status": "passed",
-        "code": 0,
-        "startedAt": "2026-12-13T05:04:28.116Z",
-        "finishedAt": "2026-12-13T05:06:03.988Z"
-      },
-      {
-        "id": "contract",
-        "nodeEnv": "test",
-        "status": "passed",
-        "code": 0,
-        "startedAt": "2026-12-13T05:06:03.994Z",
-        "finishedAt": "2026-12-13T05:06:08.367Z"
-      },
-      {
-        "id": "unit",
-        "nodeEnv": "test",
-        "status": "passed",
-        "code": 0,
-        "startedAt": "2026-12-13T05:06:08.371Z",
-        "finishedAt": "2026-12-13T05:08:49.848Z"
-      },
-      {
-        "id": "build-main",
-        "nodeEnv": "production",
-        "status": "passed",
-        "code": 0,
-        "startedAt": "2026-12-13T05:08:49.870Z",
-        "finishedAt": "2026-12-13T05:08:52.313Z"
-      },
-      {
-        "id": "build-preload",
-        "nodeEnv": "production",
-        "status": "passed",
-        "code": 0,
-        "startedAt": "2026-12-13T05:08:52.352Z",
-        "finishedAt": "2026-12-13T05:08:53.159Z"
-      },
-      {
-        "id": "build-renderer",
-        "nodeEnv": "production",
-        "status": "passed",
-        "code": 0,
-        "startedAt": "2026-12-13T05:08:53.196Z",
-        "finishedAt": "2026-12-13T05:09:03.286Z"
-      },
-      {
-        "id": "build-server",
-        "nodeEnv": "production",
-        "status": "passed",
-        "code": 0,
-        "startedAt": "2026-12-13T05:09:03.316Z",
-        "finishedAt": "2026-12-13T05:09:05.337Z"
-      },
-      {
-        "id": "build-web",
-        "nodeEnv": "production",
-        "status": "passed",
-        "code": 0,
-        "startedAt": "2026-12-13T05:09:05.437Z",
-        "finishedAt": "2026-12-13T05:09:17.499Z"
-      },
-      {
-        "id": "build-cli",
-        "nodeEnv": "production",
-        "status": "passed",
-        "code": 0,
-        "startedAt": "2026-12-13T05:09:17.527Z",
-        "finishedAt": "2026-12-13T05:09:19.598Z"
-      },
-      {
-        "id": "server-smoke",
-        "nodeEnv": "production",
-        "status": "passed",
-        "code": 0,
-        "startedAt": "2026-12-13T05:09:19.629Z",
-        "finishedAt": "2026-12-13T05:09:24.369Z"
-      },
-      {
-        "id": "network",
-        "nodeEnv": "test",
-        "status": "passed",
-        "code": 0,
-        "startedAt": "2026-12-13T05:09:24.408Z",
-        "finishedAt": "2026-12-13T05:10:14.493Z"
-      }
+    "checks": [
+      "typecheck",
+      "boundaries",
+      "v2",
+      "contract",
+      "unit",
+      "build-main",
+      "build-preload",
+      "build-renderer",
+      "build-server",
+      "build-web",
+      "build-cli",
+      "server-smoke",
+      "network"
     ]
   },
-  "additional": {
-    "sidebarCases": 56,
-    "diffViewerCases": 6,
-    "sidebarTimedLaunches": 24,
-    "sidebarToggles": 576,
-    "cleanInstallRepeats": 32,
-    "cleanInstallChecks": 33,
-    "contrast": [
-      "5,441 checked",
-      "140 captured states. Visible enabled text and icons on computed flat backgrounds met the sample thresholds of 4.5:1 for normal text and 3:1 for large text and icons. Repeated controls count again when captured in another state."
-    ],
-    "matrix": {
-      "configurations": 9,
-      "coveredPairs": 109,
-      "possiblePairs": 109
+  "assetReuse": [
+    {
+      "backend": "legacy-json",
+      "first": {
+        "requests": 22,
+        "transfer": 728131,
+        "decoded": 2022824,
+        "cached": 0
+      },
+      "returning": {
+        "requests": 22,
+        "transfer": 0,
+        "decoded": 2022824,
+        "cached": 22
+      }
     },
-    "keyboard": {
-      "settingsAfterSelection": 16,
-      "providerSearch": 14,
-      "settings": 6
+    {
+      "backend": "native-durable",
+      "first": {
+        "requests": 21,
+        "transfer": 687427,
+        "decoded": 1982420,
+        "cached": 0
+      },
+      "returning": {
+        "requests": 21,
+        "transfer": 0,
+        "decoded": 1982420,
+        "cached": 21
+      }
     }
+  ],
+  "github": {
+    "installers": "https://github.com/Master0fFate/fateUI/actions/runs/49213517104",
+    "server": "https://github.com/Master0fFate/fateUI/actions/runs/49212327481"
   },
-  "serverPackages": [
-    {
-      "archiveSha256": "f3b630e2433f1839a4ba0e2805331ceb632667b14891aec9063596e18c04718a",
-      "terminal": false,
-      "node": "v24.22.3",
-      "actualPnpm": "12.14.0",
-      "productionSmoke": {
-        "independentRelocation": true,
-        "pathsWithSpaces": true,
-        "authenticationStatus": 401,
-        "profileLockReleased": true,
-        "restartStopExit": 0,
-        "healthAfterClientExit": 200,
-        "workspaceSentinelUnchanged": true,
-        "paidProviderCallsAllowed": false,
-        "checksumFiles": 22058,
-        "internalLinks": 647
-      }
-    },
-    {
-      "archiveSha256": "702cb3b801bc9b4cea4557de3005d598e75207ed1ed6d047c6072d1ff9ed7bbb",
-      "terminal": true,
-      "node": "v24.22.3",
-      "actualPnpm": "12.14.0",
-      "productionSmoke": {
-        "independentRelocation": true,
-        "pathsWithSpaces": true,
-        "authenticationStatus": 401,
-        "profileLockReleased": true,
-        "restartStopExit": 0,
-        "healthAfterClientExit": 200,
-        "workspaceSentinelUnchanged": true,
-        "paidProviderCallsAllowed": false,
-        "checksumFiles": 22346,
-        "internalLinks": 650
-      }
-    }
-  ],
-  "desktopPackages": [
-    {
-      "localFile": "Fate-UI-2.6.0-Linux-amd64.deb",
-      "sha256": "3d5c5d34bc44fbbd4805a2613baf809a017fbb145eec9ec7d6da12d2c527c4cb",
-      "bytes": 181983772,
-      "test": "extracted Debian payload"
-    },
-    {
-      "localFile": "Fate-UI-2.6.0-Linux-x86_64.AppImage",
-      "sha256": "07ecab9b4d10a5048418044db08fe913494145097e217067399a9df926f6aba7",
-      "bytes": 229955237,
-      "test": "extract-and-run"
-    }
-  ],
   "scopeNotes": [
-    "A beginner still needs to know which folder contains the project. A provider may supply no list price or charge through a separate subscription.",
-    "Real users, assistive hardware and screen readers, Windows, macOS, live accounts, external hosts, billing, system installation and live updates."
+    "Persona reviews are simulated. No user success rates are inferred.",
+    "Desktop and web tests use isolated profiles, local workspaces and deterministic provider fixtures. OAuth and native dialog choices are simulated.",
+    "See beta.md for operating systems, installer tests, live service boundaries and platform exclusions."
   ],
   "desktop": [
     {
@@ -321,7 +97,7 @@
       "scenario": "Angelcore styles populated surfaces and never wraps the composer toolbar with Memory on"
     },
     {
-      "source": "tests/e2e/angelcore-complete.spec.ts:279:1",
+      "source": "tests/e2e/angelcore-complete.spec.ts:273:1",
       "scenario": "v2 pack fonts, embedded image, density styles and user font overrides survive restart"
     },
     {
@@ -373,51 +149,71 @@
       "scenario": "fixed viewport preserves real dialog/select scrolling, geometry and focus"
     },
     {
-      "source": "tests/e2e/home-models.spec.ts:83:1",
+      "source": "tests/e2e/home-models.spec.ts:30:3",
+      "scenario": "startup catalog › refreshes an open Home picker without losing the draft, model, or search"
+    },
+    {
+      "source": "tests/e2e/home-models.spec.ts:142:1",
       "scenario": "default workspace distinguishes speakers and current choices without colored rules"
     },
     {
-      "source": "tests/e2e/home-models.spec.ts:180:1",
-      "scenario": "returning to a saved session restores the paused goal, its tasks, and the draft without a provider turn"
+      "source": "tests/e2e/home-models.spec.ts:239:1",
+      "scenario": "returning to a saved session restores an interrupted run and the draft without a provider turn"
     },
     {
-      "source": "tests/e2e/home-models.spec.ts:223:1",
-      "scenario": "starting a bounded goal from Run preserves a separate draft and the chosen limits"
+      "source": "tests/e2e/home-models.spec.ts:287:1",
+      "scenario": "Persistence stays on the effort slider and recovery fits at 200 percent zoom"
     },
     {
-      "source": "tests/e2e/home-models.spec.ts:305:1",
+      "source": "tests/e2e/home-models.spec.ts:334:1",
       "scenario": "searching for the active session on Home opens it without sending or losing either draft"
     },
     {
-      "source": "tests/e2e/home-models.spec.ts:331:1",
+      "source": "tests/e2e/home-models.spec.ts:360:1",
       "scenario": "Home promotes the first request and streamed reply exactly once and keeps them through the next turn"
     },
     {
-      "source": "tests/e2e/home-models.spec.ts:391:1",
+      "source": "tests/e2e/home-models.spec.ts:420:1",
       "scenario": "hidden models can be enabled in Settings before opening any project"
     },
     {
-      "source": "tests/e2e/home-models.spec.ts:423:1",
+      "source": "tests/e2e/home-models.spec.ts:452:1",
       "scenario": "a failed local catalog load offers a retry and keeps the unsent draft"
     },
     {
-      "source": "tests/e2e/home-models.spec.ts:437:1",
+      "source": "tests/e2e/home-models.spec.ts:466:1",
       "scenario": "a checkout changed before Send clears the stale target and keeps a recoverable draft"
     },
     {
-      "source": "tests/e2e/home-models.spec.ts:461:1",
+      "source": "tests/e2e/home-models.spec.ts:490:1",
       "scenario": "cancelling native trust keeps the chosen permission, folder and draft without calling the provider"
     },
     {
-      "source": "tests/e2e/home-models.spec.ts:490:1",
+      "source": "tests/e2e/home-models.spec.ts:519:1",
       "scenario": "find in chat reaches a saved message across 5000 entries without touching the draft or sending"
     },
     {
-      "source": "tests/e2e/home-models.spec.ts:604:1",
+      "source": "tests/e2e/home-models.spec.ts:633:1",
       "scenario": "preferences and palette respect the same available reasoning levels as the model picker"
     },
     {
-      "source": "tests/e2e/home-models.spec.ts:652:1",
+      "source": "tests/e2e/home-models.spec.ts:681:1",
+      "scenario": "Persistence has no extra setup or per-run form in AI settings"
+    },
+    {
+      "source": "tests/e2e/home-models.spec.ts:695:3",
+      "scenario": "Persistence stops three identical tool failures on the first Home turn"
+    },
+    {
+      "source": "tests/e2e/home-models.spec.ts:695:3",
+      "scenario": "ordinary chats can recover from tool failures on the first Home turn"
+    },
+    {
+      "source": "tests/e2e/home-models.spec.ts:722:1",
+      "scenario": "Persistence starts from Home, stops stalled work and accepts a fresh max-effort brief in chat"
+    },
+    {
+      "source": "tests/e2e/home-models.spec.ts:794:1",
       "scenario": "the reasoning slider supports consecutive keys and retains a choice across models without reasoning"
     },
     {
@@ -429,139 +225,139 @@
       "scenario": "Home setup via Enter chooses a folder then requests a provider without starting a chat"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:62:1",
+      "source": "tests/e2e/home-workflow.spec.ts:78:1",
       "scenario": "zoom to 320 CSS pixels preserves keyboard controls, drawers, draft and desktop layout"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:117:1",
+      "source": "tests/e2e/home-workflow.spec.ts:133:1",
       "scenario": "one Escape dismisses the navigation drawer with a keyboard tooltip open"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:134:1",
+      "source": "tests/e2e/home-workflow.spec.ts:150:1",
       "scenario": "switching between a local session and Home preserves both drafts"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:152:1",
+      "source": "tests/e2e/home-workflow.spec.ts:168:1",
       "scenario": "opening a project by shortcut takes the first keystroke into the composer"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:162:1",
+      "source": "tests/e2e/home-workflow.spec.ts:178:1",
       "scenario": "provider search takes keyboard focus inside Settings and one Escape returns it"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:177:1",
+      "source": "tests/e2e/home-workflow.spec.ts:193:1",
       "scenario": "cancelling Open project on Home does not reveal the previously active project"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:193:1",
+      "source": "tests/e2e/home-workflow.spec.ts:209:1",
       "scenario": "new chat keeps a staged folder and never targets hidden session commands"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:224:1",
+      "source": "tests/e2e/home-workflow.spec.ts:240:1",
       "scenario": "Home keyboard and palette actions reveal the intended input or workspace"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:242:1",
+      "source": "tests/e2e/home-workflow.spec.ts:258:1",
       "scenario": "Enter in a trusted project without models opens setup and keeps the unsent draft"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:259:1",
+      "source": "tests/e2e/home-workflow.spec.ts:275:1",
       "scenario": "typing /login on Home works before folder setup and leaves the next project empty"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:273:1",
+      "source": "tests/e2e/home-workflow.spec.ts:289:1",
       "scenario": "Home rejects chat commands before folder setup without forwarding them to a project"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:288:1",
+      "source": "tests/e2e/home-workflow.spec.ts:304:1",
       "scenario": "Home /login opens providers, restores the caret and leaves the next project empty"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:317:1",
+      "source": "tests/e2e/home-workflow.spec.ts:333:1",
       "scenario": "palette handoff gives keyboard input to the provider search on cold and warm opens"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:340:1",
+      "source": "tests/e2e/home-workflow.spec.ts:356:1",
       "scenario": "a fresh Home without models offers provider setup before choosing a project"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:351:1",
+      "source": "tests/e2e/home-workflow.spec.ts:367:1",
       "scenario": "in a project the same palette action inserts /login into the session draft"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:359:1",
+      "source": "tests/e2e/home-workflow.spec.ts:375:1",
       "scenario": "Choose folder opens the native picker directly and cancellation keeps the Home draft"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:390:1",
+      "source": "tests/e2e/home-workflow.spec.ts:406:1",
       "scenario": "session branches distinguish a switch, a new worktree and a new branch"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:442:1",
+      "source": "tests/e2e/home-workflow.spec.ts:459:1",
       "scenario": "branch removal restores focus, protects a linked draft and rechecks the reviewed branch"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:487:1",
+      "source": "tests/e2e/home-workflow.spec.ts:504:1",
       "scenario": "Switch branch now changes the checkout and protects conflicting local edits"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:522:1",
+      "source": "tests/e2e/home-workflow.spec.ts:539:1",
       "scenario": "an external branch switch at the same commit requires selecting the folder again"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:563:1",
+      "source": "tests/e2e/home-workflow.spec.ts:580:1",
       "scenario": "hundreds of changed files keep keyboard focus and distinguish partial line totals"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:598:1",
+      "source": "tests/e2e/home-workflow.spec.ts:615:1",
       "scenario": "reviewing a short diff uses the available space and preserves the existing prompt"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:613:1",
-      "scenario": "rejecting a hunk or reverting a file requires a deliberate choice"
+      "source": "tests/e2e/home-workflow.spec.ts:630:1",
+      "scenario": "one click reverts a file or hunk and Undo restores the file and original draft"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:638:1",
+      "source": "tests/e2e/home-workflow.spec.ts:670:1",
       "scenario": "discard rejects newer work and restores only the newly reviewed version"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:659:52",
+      "source": "tests/e2e/home-workflow.spec.ts:692:52",
       "scenario": "rejecting a hunk staged before Changes loads updates both file and index"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:659:52",
+      "source": "tests/e2e/home-workflow.spec.ts:692:52",
       "scenario": "rejecting a hunk staged after Changes loads updates both file and index"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:672:1",
+      "source": "tests/e2e/home-workflow.spec.ts:705:1",
       "scenario": "reviewing a line keeps notes local and shows pull request information only on demand"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:714:28",
+      "source": "tests/e2e/home-workflow.spec.ts:746:28",
       "scenario": "expanding a diff at 100% keeps review edits, layout, and keyboard focus"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:714:28",
+      "source": "tests/e2e/home-workflow.spec.ts:746:28",
       "scenario": "expanding a diff at 200% keeps review edits, layout, and keyboard focus"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:764:1",
+      "source": "tests/e2e/home-workflow.spec.ts:796:1",
       "scenario": "switching files keeps the local review draft with its original file"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:792:41",
+      "source": "tests/e2e/home-workflow.spec.ts:824:41",
       "scenario": "restoring Files at 200% keeps the search match in view"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:792:41",
+      "source": "tests/e2e/home-workflow.spec.ts:824:41",
       "scenario": "restoring Changes at 200% keeps the search match in view"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:836:1",
+      "source": "tests/e2e/home-workflow.spec.ts:868:1",
       "scenario": "a linked checkout changed during trust keeps the original chat and draft"
     },
     {
-      "source": "tests/e2e/home-workflow.spec.ts:884:1",
+      "source": "tests/e2e/home-workflow.spec.ts:916:1",
       "scenario": "the session picker distinguishes remotes with identical branch names"
     },
     {
@@ -661,19 +457,19 @@
       "scenario": "left sidebar navigates between Sessions and Resources"
     },
     {
-      "source": "tests/e2e/pi-desktop.spec.ts:273:1",
+      "source": "tests/e2e/pi-desktop.spec.ts:277:1",
       "scenario": "the Monitor tab reads the same compact dashboard through desktop IPC"
     },
     {
-      "source": "tests/e2e/pi-desktop.spec.ts:298:1",
+      "source": "tests/e2e/pi-desktop.spec.ts:302:1",
       "scenario": "expanding the bottom project keeps its sessions contained, indented, and below its header"
     },
     {
-      "source": "tests/e2e/pi-desktop.spec.ts:443:1",
+      "source": "tests/e2e/pi-desktop.spec.ts:447:1",
       "scenario": "built-in Chromium opens local HTML and attaches DevTools-style element annotations to chat"
     },
     {
-      "source": "tests/e2e/pi-desktop.spec.ts:720:1",
+      "source": "tests/e2e/pi-desktop.spec.ts:724:1",
       "scenario": "first launch, project, prompt, tool, diff, Git graph, worktrees, and session switching"
     },
     {
@@ -725,6 +521,14 @@
       "scenario": "shows a validation error at the first incorrect field, even on a collapsed row at 200%"
     },
     {
+      "source": "tests/e2e/skin-creator.spec.ts:6:1",
+      "scenario": "a saved skin inherits the current workspace, can change the whole pulse and keeps overrides local"
+    },
+    {
+      "source": "tests/e2e/skin-creator.spec.ts:85:1",
+      "scenario": "create, preview, and save a personal palette and pulse without opening a folder picker"
+    },
+    {
       "source": "tests/e2e/skin-packs.spec.ts:7:1",
       "scenario": "a folder skin imports into user data, previews, exports, survives restart, and uninstalls safely"
     },
@@ -757,24 +561,60 @@
       "scenario": "production OpenAI OAuth opens the browser safely and keeps its installation ID through cancellation and restart"
     },
     {
-      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:431:1",
+      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:537:58",
+      "scenario": "production independent Persistence verification respects strict worktrees under read-only"
+    },
+    {
+      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:537:58",
+      "scenario": "production independent Persistence verification respects strict worktrees under edit"
+    },
+    {
+      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:605:1",
+      "scenario": "production Persistence resumes a custom skill under Hypercode, verifies the result and reopens without replay"
+    },
+    {
+      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:669:1",
+      "scenario": "production skill creation keeps manual content out of discovery and preserves an existing file"
+    },
+    {
+      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:761:1",
+      "scenario": "production workflow applies a custom agent profile with only its selected skills and tools"
+    },
+    {
+      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:848:1",
+      "scenario": "production team skill orders two reviewers and carries tighter Persistence defaults across restart"
+    },
+    {
+      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:953:1",
+      "scenario": "production OpenUI recipes reach the provider and render back through chat"
+    },
+    {
+      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:987:1",
       "scenario": "production plain-model Hypercode persists cold session mode and accepts both keyword aliases without forcing effort"
     },
     {
-      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:510:1",
+      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:1066:1",
       "scenario": "production Hypercode runs seventeen children concurrently and respects a lower explicit workflow limit"
     },
     {
-      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:550:1",
+      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:1106:1",
       "scenario": "production workflow descendants join for synthesis and omitted node permission inherits actual write authority"
     },
     {
-      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:594:1",
+      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:1159:1",
       "scenario": "production workflow results retain full large outcomes and errors across ranges and restart without reexecuting children"
     },
     {
-      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:680:1",
+      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:1245:1",
       "scenario": "production Hyp3rc0d3 sends through the SDK, preserves effort and receives a real workflow completion"
+    },
+    {
+      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:1297:3",
+      "scenario": "production Persistence recovers a confirmed write after an unexpected exit on native-durable"
+    },
+    {
+      "source": "tests/e2e/provider-hyp3rc0d3.spec.ts:1297:3",
+      "scenario": "production Persistence recovers a confirmed write after an unexpected exit on legacy-json"
     }
   ],
   "web": [
@@ -789,27 +629,27 @@
       "storage": "legacy-json"
     },
     {
-      "source": "tests/web/layout.spec.ts:60:1",
+      "source": "tests/web/layout.spec.ts:67:1",
       "scenario": "a task can be created, reordered, and kept when clearing the list is cancelled",
       "storage": "legacy-json"
     },
     {
-      "source": "tests/web/layout.spec.ts:93:1",
-      "scenario": "a controller can prepare a goal with limits while the observer only sees status",
+      "source": "tests/web/layout.spec.ts:100:1",
+      "scenario": "a single browser prompt starts Persistence with no setup and a stale host read cannot repeat Stop",
       "storage": "legacy-json"
     },
     {
-      "source": "tests/web/layout.spec.ts:148:1",
+      "source": "tests/web/layout.spec.ts:146:1",
       "scenario": "keyboard users can write the next message after admission without clicking back into the composer",
       "storage": "legacy-json"
     },
     {
-      "source": "tests/web/layout.spec.ts:164:1",
+      "source": "tests/web/layout.spec.ts:162:1",
       "scenario": "session, control and draft remain reachable at narrow widths and after restoring the desktop",
       "storage": "legacy-json"
     },
     {
-      "source": "tests/web/layout.spec.ts:206:1",
+      "source": "tests/web/layout.spec.ts:204:1",
       "scenario": "a read-only host file expands by name and restores the unsent draft and inspector width",
       "storage": "legacy-json"
     },
@@ -875,7 +715,7 @@
     },
     {
       "source": "tests/web/workspace.spec.ts:166:1",
-      "scenario": "actual Goal/task transitions and paged Monitor rows agree with the desktop projection; source failures stay unknown",
+      "scenario": "actual Persistence and task transitions and paged Monitor rows agree with the desktop projection; source failures stay unknown",
       "storage": "legacy-json"
     },
     {
@@ -889,27 +729,27 @@
       "storage": "native-durable"
     },
     {
-      "source": "tests/web/layout.spec.ts:60:1",
+      "source": "tests/web/layout.spec.ts:67:1",
       "scenario": "a task can be created, reordered, and kept when clearing the list is cancelled",
       "storage": "native-durable"
     },
     {
-      "source": "tests/web/layout.spec.ts:93:1",
-      "scenario": "a controller can prepare a goal with limits while the observer only sees status",
+      "source": "tests/web/layout.spec.ts:100:1",
+      "scenario": "a single browser prompt starts Persistence with no setup and a stale host read cannot repeat Stop",
       "storage": "native-durable"
     },
     {
-      "source": "tests/web/layout.spec.ts:148:1",
+      "source": "tests/web/layout.spec.ts:146:1",
       "scenario": "keyboard users can write the next message after admission without clicking back into the composer",
       "storage": "native-durable"
     },
     {
-      "source": "tests/web/layout.spec.ts:164:1",
+      "source": "tests/web/layout.spec.ts:162:1",
       "scenario": "session, control and draft remain reachable at narrow widths and after restoring the desktop",
       "storage": "native-durable"
     },
     {
-      "source": "tests/web/layout.spec.ts:206:1",
+      "source": "tests/web/layout.spec.ts:204:1",
       "scenario": "a read-only host file expands by name and restores the unsent draft and inspector width",
       "storage": "native-durable"
     },
@@ -975,138 +815,8 @@
     },
     {
       "source": "tests/web/workspace.spec.ts:166:1",
-      "scenario": "actual Goal/task transitions and paged Monitor rows agree with the desktop projection; source failures stay unknown",
+      "scenario": "actual Persistence and task transitions and paged Monitor rows agree with the desktop projection; source failures stay unknown",
       "storage": "native-durable"
-    }
-  ],
-  "cleanInstallDesktop": [
-    {
-      "source": "tests/e2e/control-cohesion.spec.ts:21:3",
-      "scenario": "default keeps confirmations, folder actions and composer rails coherent"
-    },
-    {
-      "source": "tests/e2e/control-cohesion.spec.ts:21:3",
-      "scenario": "dreamcore keeps confirmations, folder actions and composer rails coherent"
-    },
-    {
-      "source": "tests/e2e/home-models.spec.ts:83:1",
-      "scenario": "default workspace distinguishes speakers and current choices without colored rules"
-    },
-    {
-      "source": "tests/e2e/home-models.spec.ts:180:1",
-      "scenario": "returning to a saved session restores the paused goal, its tasks, and the draft without a provider turn"
-    },
-    {
-      "source": "tests/e2e/home-models.spec.ts:223:1",
-      "scenario": "starting a bounded goal from Run preserves a separate draft and the chosen limits"
-    },
-    {
-      "source": "tests/e2e/home-models.spec.ts:490:1",
-      "scenario": "find in chat reaches a saved message across 5000 entries without touching the draft or sending"
-    },
-    {
-      "source": "tests/e2e/home-models.spec.ts:604:1",
-      "scenario": "preferences and palette respect the same available reasoning levels as the model picker"
-    },
-    {
-      "source": "tests/e2e/home-workflow.spec.ts:288:1",
-      "scenario": "Home /login opens providers, restores the caret and leaves the next project empty"
-    },
-    {
-      "source": "tests/e2e/home-workflow.spec.ts:317:1",
-      "scenario": "palette handoff gives keyboard input to the provider search on cold and warm opens"
-    },
-    {
-      "source": "tests/e2e/home-workflow.spec.ts:390:1",
-      "scenario": "session branches distinguish a switch, a new worktree and a new branch"
-    },
-    {
-      "source": "tests/e2e/home-workflow.spec.ts:442:1",
-      "scenario": "branch removal restores focus, protects a linked draft and rechecks the reviewed branch"
-    },
-    {
-      "source": "tests/e2e/home-workflow.spec.ts:487:1",
-      "scenario": "Switch branch now changes the checkout and protects conflicting local edits"
-    },
-    {
-      "source": "tests/e2e/home-workflow.spec.ts:563:1",
-      "scenario": "hundreds of changed files keep keyboard focus and distinguish partial line totals"
-    },
-    {
-      "source": "tests/e2e/home-workflow.spec.ts:714:28",
-      "scenario": "expanding a diff at 100% keeps review edits, layout, and keyboard focus"
-    },
-    {
-      "source": "tests/e2e/home-workflow.spec.ts:714:28",
-      "scenario": "expanding a diff at 200% keeps review edits, layout, and keyboard focus"
-    },
-    {
-      "source": "tests/e2e/home-workflow.spec.ts:792:41",
-      "scenario": "restoring Files at 200% keeps the search match in view"
-    },
-    {
-      "source": "tests/e2e/home-workflow.spec.ts:792:41",
-      "scenario": "restoring Changes at 200% keeps the search match in view"
-    },
-    {
-      "source": "tests/e2e/home-workflow.spec.ts:836:1",
-      "scenario": "a linked checkout changed during trust keeps the original chat and draft"
-    },
-    {
-      "source": "tests/e2e/home-workflow.spec.ts:884:1",
-      "scenario": "the session picker distinguishes remotes with identical branch names"
-    },
-    {
-      "source": "tests/e2e/host-settings.spec.ts:44:1",
-      "scenario": "a saved host exposes its exact launch command without switching profiles"
-    },
-    {
-      "source": "tests/e2e/host-settings.spec.ts:102:1",
-      "scenario": "saved host removal can be cancelled, retried and refreshed independently"
-    },
-    {
-      "source": "tests/e2e/learning.spec.ts:7:1",
-      "scenario": "off-by-default scoped learning supports manual approval and an actual different-session manifest"
-    },
-    {
-      "source": "tests/e2e/pi-desktop.spec.ts:720:1",
-      "scenario": "first launch, project, prompt, tool, diff, Git graph, worktrees, and session switching"
-    },
-    {
-      "source": "tests/e2e/questionnaire-screenshot.spec.ts:44:1",
-      "scenario": "revisiting an answer shows the actual choice and a pointer action on the last question"
-    },
-    {
-      "source": "tests/e2e/questionnaire-screenshot.spec.ts:133:3",
-      "scenario": "long questions and options wrap without clipping in Default"
-    },
-    {
-      "source": "tests/e2e/questionnaire-screenshot.spec.ts:133:3",
-      "scenario": "long questions and options wrap without clipping in Angelcore"
-    },
-    {
-      "source": "tests/e2e/questionnaire-screenshot.spec.ts:133:3",
-      "scenario": "long questions and options wrap without clipping in M3 Expressive"
-    },
-    {
-      "source": "tests/e2e/settings-editors.spec.ts:5:1",
-      "scenario": "a background update failure leaves the settings editor usable at 200%"
-    },
-    {
-      "source": "tests/e2e/settings-editors.spec.ts:45:1",
-      "scenario": "switches between integration drafts and saves each explicitly from the footer"
-    },
-    {
-      "source": "tests/e2e/settings-editors.spec.ts:83:1",
-      "scenario": "an unfinished editor survives dismissal until explicitly discarded"
-    },
-    {
-      "source": "tests/e2e/settings-editors.spec.ts:115:1",
-      "scenario": "shows a validation error at the first incorrect field, even on a collapsed row at 200%"
-    },
-    {
-      "source": "tests/e2e/skins.spec.ts:56:1",
-      "scenario": "Skins previews independently, preserves live work, and restores after restart"
     }
   ]
 }

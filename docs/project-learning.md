@@ -77,7 +77,7 @@ A live or uncertain lock is never stolen because of age. **Recover dead writer l
 
 Invalid JSON, unsupported versions, mismatched identity and unsafe file targets disable writes and use without replacing the original bytes. A small regular corrupt store can be explicitly reset against its preview digest. Reset loses that store's data. There is no automatic schema downgrade or store migration.
 
-## Evaluation and non-goals
+## Evaluation and limits
 
 See [implementation and verification](project-learning-implementation.md) and the [offline evaluation guide](../scripts/agent-evals/README.md). Deterministic tests establish engineering behavior, not model benefit. Live benefit and provider-specific smoke results are currently **unmeasured**; no provider was called during implementation checks.
 

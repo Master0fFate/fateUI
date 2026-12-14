@@ -34,11 +34,11 @@ The manual terminal is a human-controlled, unsandboxed shell with the execution 
 | Missing acknowledgment | The outcome may be unknown. Review the original request/status and actual effects; do not send the same operation with a fresh request ID merely to retry it. |
 | Abort requested | A cancellation request is not proof that a tool, SDK turn, process or checkout lease has settled. |
 | Host crash, forced kill or power loss | Retain interrupted/unknown history. Startup must not silently replay prompts or external effects. |
-| Recovered drafts, goals or workflows | Review retained state and authorize fresh work explicitly. A saved schedule or old goal must not bypass a retained uncertainty fence. |
+| Recovered drafts, runs or workflows | Review retained state and authorize fresh work explicitly. A saved schedule or old run must not bypass a retained uncertainty fence. |
 | Storage failure or unconfirmed stop | Stop unsafe new admissions and retain ownership/evidence; never report success or clean cancellation solely from a timeout. |
 | Host sleep/shutdown | No live execution until the host is running again. Durable records are persistence, not an always-on computer. |
 
-Request deduplication, native task receipts and Durable resume facilities are not an exactly-once guarantee for external effects. A logical completion/cancellation record is not proof of physical settlement. GoalMax budget advice is not a hard mid-turn spending cap.
+Request deduplication, native task receipts and Durable resume facilities are not an exactly-once guarantee for external effects. A logical completion/cancellation record is not proof of physical settlement. Automatic continuations can incur provider charges.
 
 ## Ownership and operator recovery
 

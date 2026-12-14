@@ -1,7 +1,7 @@
 {
   "method": "Linux /proc/self/io for one Vitest worker, three isolated profiles per build, SQLite FULL synchronization. 100 KiB brief plus 25 x 4 KiB evidence, then 120 commits per trial. Writes measured after initial save and before close. Times exclude reopen and initial seed.",
   "baseline": "6d6153664f20e1422c50b2e703fa53201bc1eade",
-  "candidate": "First bounded Pi Durable goal deltas in 3.0.0-beta",
+  "candidate": "First bounded Pi Durable run deltas in 3.0.0-beta",
   "units": {
     "wchar": "process write bytes requested",
     "writeBytes": "Linux bytes attributed to storage I/O",

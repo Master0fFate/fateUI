@@ -1,0 +1,204 @@
+{
+  "platform": "linux-x64",
+  "before": "47d9ca3ad80fa5fa4ec9108a784db1ec1c4983ce",
+  "after": "4f145ad81de5fbf51e2a822125b09f086e1df5b4",
+  "changedFiles": [
+    "src/renderer/features/chat/Composer.tsx",
+    "src/renderer/features/chat/EffortSlider.tsx"
+  ],
+  "profile": "scripts/profile-live-renderer.mjs",
+  "measurement": "During the marked interval a wrapper counts getBoundingClientRect calls on .composer, .welcome and textareas. measuredMs is their combined duration.",
+  "sampleGroups": [
+    {
+      "instrumented": true,
+      "stage": "before",
+      "samples": [
+        {
+          "formReads": 14,
+          "workspaceReads": 14,
+          "inputReads": 14,
+          "measuredMs": 8.4,
+          "layoutCount": 19,
+          "recalcStyleCount": 33,
+          "wallMs": 1590.9,
+          "taskDurationMs": 1354.15,
+          "scriptDurationMs": 469.99,
+          "frameGapP95Ms": 116.7,
+          "retainedHeapBytes": 18752216
+        },
+        {
+          "formReads": 14,
+          "workspaceReads": 14,
+          "inputReads": 14,
+          "measuredMs": 22.1,
+          "layoutCount": 24,
+          "recalcStyleCount": 38,
+          "wallMs": 1074.69,
+          "taskDurationMs": 672.31,
+          "scriptDurationMs": 242.91,
+          "frameGapP95Ms": 50,
+          "retainedHeapBytes": 18810212
+        },
+        {
+          "formReads": 14,
+          "workspaceReads": 14,
+          "inputReads": 14,
+          "measuredMs": 1.7,
+          "layoutCount": 23,
+          "recalcStyleCount": 39,
+          "wallMs": 1357.09,
+          "taskDurationMs": 765.05,
+          "scriptDurationMs": 224.69,
+          "frameGapP95Ms": 33.3,
+          "retainedHeapBytes": 18764112
+        }
+      ]
+    },
+    {
+      "instrumented": true,
+      "stage": "after",
+      "samples": [
+        {
+          "formReads": 2,
+          "workspaceReads": 2,
+          "inputReads": 2,
+          "measuredMs": 1.4,
+          "layoutCount": 19,
+          "recalcStyleCount": 31,
+          "wallMs": 1399.85,
+          "taskDurationMs": 1811.79,
+          "scriptDurationMs": 403.53,
+          "frameGapP95Ms": 83.4,
+          "retainedHeapBytes": 18797076
+        },
+        {
+          "formReads": 2,
+          "workspaceReads": 2,
+          "inputReads": 2,
+          "measuredMs": 5.4,
+          "layoutCount": 22,
+          "recalcStyleCount": 36,
+          "wallMs": 2408.7,
+          "taskDurationMs": 1126.35,
+          "scriptDurationMs": 357.09,
+          "frameGapP95Ms": 33.4,
+          "retainedHeapBytes": 18854820
+        },
+        {
+          "formReads": 2,
+          "workspaceReads": 2,
+          "inputReads": 2,
+          "measuredMs": 0.9,
+          "layoutCount": 16,
+          "recalcStyleCount": 29,
+          "wallMs": 1765.32,
+          "taskDurationMs": 1433.25,
+          "scriptDurationMs": 577.98,
+          "frameGapP95Ms": 116.7,
+          "retainedHeapBytes": 18719388
+        }
+      ]
+    },
+    {
+      "instrumented": true,
+      "stage": "after",
+      "samples": [
+        {
+          "formReads": 2,
+          "workspaceReads": 2,
+          "inputReads": 2,
+          "measuredMs": 1.3,
+          "layoutCount": 21,
+          "recalcStyleCount": 33,
+          "wallMs": 1146.66,
+          "taskDurationMs": 786.16,
+          "scriptDurationMs": 279.82,
+          "frameGapP95Ms": 50,
+          "retainedHeapBytes": 18786608
+        },
+        {
+          "formReads": 2,
+          "workspaceReads": 2,
+          "inputReads": 2,
+          "measuredMs": 2.6,
+          "layoutCount": 21,
+          "recalcStyleCount": 34,
+          "wallMs": 1115.36,
+          "taskDurationMs": 754.32,
+          "scriptDurationMs": 259.15,
+          "frameGapP95Ms": 50,
+          "retainedHeapBytes": 18770128
+        },
+        {
+          "formReads": 2,
+          "workspaceReads": 2,
+          "inputReads": 2,
+          "measuredMs": 0.8,
+          "layoutCount": 24,
+          "recalcStyleCount": 38,
+          "wallMs": 1304.52,
+          "taskDurationMs": 995.11,
+          "scriptDurationMs": 341.78,
+          "frameGapP95Ms": 50.1,
+          "retainedHeapBytes": 18882740
+        }
+      ]
+    },
+    {
+      "instrumented": true,
+      "stage": "before",
+      "samples": [
+        {
+          "formReads": 14,
+          "workspaceReads": 14,
+          "inputReads": 14,
+          "measuredMs": 4.9,
+          "layoutCount": 25,
+          "recalcStyleCount": 40,
+          "wallMs": 1004.17,
+          "taskDurationMs": 742.63,
+          "scriptDurationMs": 190.95,
+          "frameGapP95Ms": 33.4,
+          "retainedHeapBytes": 18732216
+        },
+        {
+          "formReads": 14,
+          "workspaceReads": 14,
+          "inputReads": 14,
+          "measuredMs": 29.2,
+          "layoutCount": 24,
+          "recalcStyleCount": 41,
+          "wallMs": 1272.5,
+          "taskDurationMs": 896.18,
+          "scriptDurationMs": 322.91,
+          "frameGapP95Ms": 50,
+          "retainedHeapBytes": 18845644
+        },
+        {
+          "formReads": 14,
+          "workspaceReads": 14,
+          "inputReads": 14,
+          "measuredMs": 2.1,
+          "layoutCount": 24,
+          "recalcStyleCount": 39,
+          "wallMs": 1304.86,
+          "taskDurationMs": 785.3,
+          "scriptDurationMs": 255.85,
+          "frameGapP95Ms": 33.3,
+          "retainedHeapBytes": 18762412
+        }
+      ]
+    }
+  ],
+  "workload": {
+    "historyMessages": 600,
+    "assistantDeltas": 6000,
+    "toolUpdateUpperBound": 600,
+    "settleMs": 500,
+    "idleMs": 500,
+    "visualMode": "holy",
+    "viewport": "historical rows during streaming; final output verified after measurement",
+    "transport": "Electron main → validated IPC → preload → Zustand → React/Virtuoso"
+  },
+  "electron": "43.6.0"
+}

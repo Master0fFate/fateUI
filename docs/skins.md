@@ -144,11 +144,11 @@ The only supported `appearance` keys are `interfaceFont`, `codeFont`, `compactMo
 | Entry | UI covered |
 | --- | --- |
 | `shell`, `sidebar` | Workspace chrome, navigation, project/session rows, compact sessions |
-| `conversation`, `composer`, `queue` | Transcript, input, tools menu, queued/held messages, goal steering |
+| `conversation`, `composer`, `queue` | Transcript, input, tools menu, queued/held messages |
 | `home`, `contextRail`, `contextPicker` | Start prompt and recovery controls, execution metadata below Start/chat input, shared portal pickers |
 | `attachments` | Draft image chips and message image tiles |
 | `questionnaire` | Current question card, answer options, and custom answer field |
-| `tasks`, `goal` | Ordinary tasks, Persistence criteria, goal details, goal editor and confirmation |
+| `tasks` | Personal tasks and the assistant’s progress strip |
 | `agents` | Agent library/editor, teams, child sessions, controls, transcripts, workspace review dialog |
 | `tools`, `activity`, `notifications` | Tool cards/output chrome, activity filters/timeline, toasts/notices/error banners |
 | `context`, `resources` | Context metrics, token charts, resource groups and rows |
@@ -210,7 +210,7 @@ For a version 2 pack, put these options inside `appearance`. All are optional.
 - `periodMs` is an integer from 1,600 to 9,000. The default is 2,850.
 - Preview a different treatment under **Settings → Skins → Persistence**. The personal override keeps the pack's color and timing. Reduced motion, forced colors and reduced effects take priority.
 
-These choices only change the visual treatment. Starting work still requires the user to select [Persistence](goalmax.md) and send an objective. Custom skins inherit the current component base. Only declared layout overrides replace its dimensions.
+These choices only change the visual treatment. Starting work still requires the user to select [Persistence](persistence.md) and send an objective. Custom skins inherit the current component base. Only declared layout overrides replace its dimensions.
 
 ### Hyp3rc0d3 chip
 
@@ -276,7 +276,7 @@ Only the processed personal PNG and strength are cached in the renderer profile'
 
 Backgrounds sit behind the central workspace, below its header. Sidebars and the composer remain opaque. Changing palettes reuses the cached bitmap; it does not reprocess the image. There is no animated noise, remote image loading, or per-frame pixel loop. Personal object URLs are revoked when replaced or removed.
 
-The visual regression journey captures populated queues/tasks, goals/editors, agent trees/previews, Context, Resources, model pickers, tooltips, music playlists, and browser chrome, including compact states and Memory-on narrow toolbars. Browser tests also check that the page's own font and background are unchanged. Local-file history can still revisit an expired page capability; this pre-existing browser limitation is separate from the skin and its security policy is not relaxed here.
+The visual regression journey captures populated queues/tasks, the Persistence slider, agent trees/previews, Context, Resources, model pickers, tooltips, music playlists, and browser chrome, including compact states and Memory-on narrow toolbars. Browser tests also check that the page's own font and background are unchanged. Local-file history can still revisit an expired page capability; this pre-existing browser limitation is separate from the skin and its security policy is not relaxed here.
 
 See [Angelcore coverage and screenshot gallery](angelcore-coverage.md) for the exercised surfaces and exact checks.
 

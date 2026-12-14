@@ -19,7 +19,12 @@ TRACE = (
 DESKTOP = {
     "stream-native": ["native-durable", "stream", "10", "200"],
     "stream-legacy": ["legacy-json", "stream", "8", "200"],
+    "long-native": ["native-durable", "stream", "30", "8192"],
+    "long-legacy": ["legacy-json", "stream", "30", "8192"],
     "large-line": ["legacy-json", "stream", "5", "250880"],
+    "large-line-native": ["native-durable", "stream", "5", "250880"],
+    "small-native": ["native-durable", "stream", "5", "8"],
+    "terminal-native": ["native-durable", "pty", "8", "200"],
     "small": ["legacy-json", "stream", "5", "8"],
     "medium": ["legacy-json", "stream", "5", "2048"],
     "terminal": ["legacy-json", "pty", "8", "200"],
@@ -62,13 +67,13 @@ def check(case, row):
     if case in WEB or row["scenario"] in ("home", "idle", "pty"):
         unexpected = [key for key in groups if key.split("/")[0] not in ("profile", "Chromium-temp")]
         assert not unexpected, unexpected
-    if case == "large-line":
+    if case in ("large-line", "large-line-native"):
         assert row["partial"] and groups["pi-bash"]["bytes"] <= 16 * 1024 * 1024
-    if case in ("stream-native", "stream-legacy", "medium"):
+    if case in ("stream-native", "stream-legacy", "medium", "long-native", "long-legacy"):
         ticks = row["bytesDuringTicks"]
         assert ticks["pi-bash"] == 8 * row["seconds"]
         assert not any(key.startswith(("data/", "agent/")) for key in ticks), ticks
-    if case in ("small", "terminal"):
+    if case in ("small", "small-native", "terminal", "terminal-native"):
         assert "pi-bash" not in groups
 
 

@@ -46,10 +46,10 @@ In Agent Teams, descendant permissions can only narrow the caller and host limit
 
 ## One agent system
 
-Delegation, goals, and memory are parts of one runtime, not separate engines:
+Delegation, Persistence and memory share a runtime.
 
-- **Agent Teams** is the only executor for child Pi sessions. `spawn_agent`, `agent_workflow` nodes, and independent GoalMax verifiers all run as Team nodes under the same permission, workspace, and writer-lease rules. Runs saved by the retired standalone subagent engine load as read-only history that can only be renamed.
-- **GoalMax** is a mode of a root conversation. It adds criteria, evidence, and automatic continuation, and reads child progress from the Team executor; with no open goal it does no child bookkeeping.
+- **Agent Teams** is the only executor for child Pi sessions. `spawn_agent`, `agent_workflow` nodes, and independent Persistence verifiers all run as Team nodes under the same permission, workspace, and writer-lease rules. Runs saved by the retired standalone subagent engine load as read-only history that can only be renamed.
+- **Persistence** extends the root conversation. Choosing the final effort setting starts automatic continuation on the next prompt. The runtime tracks evidence, progress and child outcomes. Clients receive a compact status update. They cannot edit the plan, evidence or run state directly.
 - **Memory Learning** attaches reviewed memory at the provider boundary of root turns. A turn that attaches or skips nothing writes nothing.
 
 ## Credentials
@@ -81,7 +81,7 @@ Agent execution, result delivery, and resource cleanup have separate states. A s
 
 Worktree leases coordinate this application runtime, not other processes, external editors, or manual terminals. Outboxes and session records are local plaintext and may include user drafts or attachments. File flushes and atomic replacements mitigate ordinary crashes but do not guarantee recovery from every filesystem or power-loss failure.
 
-Activity path correlation and local SHA-256 records are useful investigation evidence, not cryptographic authorship or tamper-proof audit trails. Automatic model verification does not replace review of important changes. See [GoalMax](goalmax.md), [Agent orchestration](agent-orchestration.md), and [Features](features.md).
+Activity path correlation and local SHA-256 records are useful investigation evidence, not cryptographic authorship or tamper-proof audit trails. Automatic model verification does not replace review of important changes. See [Persistence](persistence.md), [Agent orchestration](agent-orchestration.md), and [Features](features.md).
 
 ## Reporting vulnerabilities
 

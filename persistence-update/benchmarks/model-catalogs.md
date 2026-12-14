@@ -43,6 +43,18 @@ The desktop fixture held Pi's response until the user had typed a draft, selecte
 - An Add Provider key was saved through Pi, reopened from a separate offline runtime and removed with its provider. The unrelated key survived. No key appeared in the public request, model configuration, registry or the returned state.
 - The focused Linux suite passed 421 checks with one Windows-only skip. Three production Electron flows covered live picker changes, recovery after a failed catalog read and consistent effort controls.
 
+## Second live check
+
+On 14 December the [Pi probe](verify16-pi-catalog.json) again showed 53 choices before refresh and 56 after. It took 863 ms cold and 307 ms on relaunch. The cached file and test credentials were unchanged. The public model also appeared in both replays of the older gated catalog. The current SDK already included it.
+
+The [models.dev probe](verify16-models-dev.json) returned the same provider and model counts. After a fresh 6,951,589-byte response, a conditional request returned 304 with zero body bytes. The warmed picker took 13 ms and 10 ms to open. Under concurrent tests the largest event-loop interval during cold preparation reached 163 ms. These background timings depend on network and machine load.
+
+## Release candidate
+
+The [tested source](https://github.com/Master0fFate/fateUI/commit/56d289d57b52bebcbeda7c677697bcd38514b82f) repeated both public probes on 14 December. The [Pi picker](current26-pi-catalog.json) refreshed from 53 to 56 entries in 460 ms and revalidated in 291 ms. The offline restart still showed all three additions. The credentials and cache stayed byte-identical. Replaying the two older feeds again added GPT-6.3 Astra to both. These checks cover discovery and compatibility. They did not make billable requests or test account entitlements.
+
+The [models.dev index](current26-models-dev.json) contained 8,413 models from 304 providers. It took 647 ms to prepare on a fresh profile and 183 ms on the next launch. A conditional HTTP 304 transferred no new body and left the cached file untouched. The warmed picker took 5 ms and 3 ms to open respectively. These are background refresh and picker timings, measured separately from app startup.
+
 ## Repeat the public probes
 
 Use the frozen dependencies, Node 24 and a shell without provider environment variables. Leave `PI_OFFLINE` unset. Each script creates a temporary profile, makes public GET requests, prints JSON and removes its temporary files. Set `FATE_CATALOG_REPORT` to a new file to retain a result. The public lists and response times can change.

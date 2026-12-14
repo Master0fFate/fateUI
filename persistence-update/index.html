@@ -278,7 +278,7 @@ small{font-size:12px;color:var(--sub)}
     "height": 700,
     "before": "screenshots/message-queue-before.png",
     "after": "screenshots/message-queue-after.png",
-    "note": "Compare a follow-up, steering message and goal in compact mode."
+    "note": "Compare the compact message queue with a draft still in the composer."
   },
   {
     "order": 18,
@@ -360,13 +360,13 @@ small{font-size:12px;color:var(--sub)}
   {
     "order": 25,
     "section": "Review",
-    "scene": "Reject a hunk",
+    "scene": "Undo hunk rejection",
     "component": "discard-hunk",
     "width": 1280,
     "height": 760,
     "before": "screenshots/discard-hunk-before.png",
     "after": "screenshots/discard-hunk-after.png",
-    "note": "The original immediately reverted the test edit. The new action waits for confirmation."
+    "note": "Rejecting a tracked text hunk now offers Undo. The draft stays intact unless you choose to add feedback."
   },
   {
     "order": 26,
@@ -392,47 +392,47 @@ small{font-size:12px;color:var(--sub)}
   },
   {
     "order": 28,
-    "section": "Goals",
-    "scene": "Start a goal",
-    "component": "goal-start",
+    "section": "Persistence",
+    "scene": "Effort slider",
+    "component": "persistence-effort",
     "width": 1280,
     "height": 720,
-    "before": "screenshots/goal-start-before.png",
-    "after": "screenshots/goal-start-after.png",
-    "note": "The old Run tab points to a slash command. The new tab accepts an objective beside the unsent chat draft."
+    "before": "screenshots/persistence-effort-before.png",
+    "after": "screenshots/persistence-effort-after.png",
+    "note": "Start from a prompt. The last step on the model’s effort slider selects Persistence."
   },
   {
     "order": 29,
-    "section": "Goals",
-    "scene": "Goal limits",
-    "component": "goal-limits",
+    "section": "Persistence",
+    "scene": "Active time",
+    "component": "persistence-active",
     "width": 1280,
     "height": 720,
-    "before": "screenshots/goal-limits-before.png",
-    "after": "screenshots/goal-limits-after.png",
-    "note": "The same 1,500-token and 90-second limits open for editing."
+    "before": "screenshots/persistence-active-before.png",
+    "after": "screenshots/persistence-active-after.png",
+    "note": "A follow-up supplies the missing source. The timer in Activity advances while the assistant works."
   },
   {
     "order": 30,
-    "section": "Goals",
-    "scene": "Edit at 200%",
-    "component": "goal-zoom",
+    "section": "Persistence",
+    "scene": "Recovery at 200%",
+    "component": "persistence-zoom",
     "width": 640,
     "height": 760,
-    "before": "screenshots/goal-zoom-before.png",
-    "after": "screenshots/goal-zoom-after.png",
-    "note": "After adding a third criterion, check whether Save and Cancel stay visible."
+    "before": "screenshots/persistence-zoom-before.png",
+    "after": "screenshots/persistence-zoom-after.png",
+    "note": "At 320 CSS pixels, Resume and Stop stay within reach of the composer."
   },
   {
     "order": 31,
-    "section": "Goals",
-    "scene": "Paused goal",
-    "component": "goal-paused",
+    "section": "Persistence",
+    "scene": "Resume and stop",
+    "component": "persistence-recovery",
     "width": 1280,
     "height": 720,
-    "before": "screenshots/goal-paused-before.png",
-    "after": "screenshots/goal-paused-after.png",
-    "note": "The same objective and budget with simulated replies. The number of replies depends on pause timing."
+    "before": "screenshots/persistence-recovery-before.png",
+    "after": "screenshots/persistence-recovery-after.png",
+    "note": "A simulated model stalls on conflicting schedules. Send a correction, resume or stop from chat."
   },
   {
     "order": 32,
@@ -481,13 +481,13 @@ small{font-size:12px;color:var(--sub)}
   {
     "order": 36,
     "section": "Browser",
-    "scene": "Observer goal",
-    "component": "browser-goal",
+    "scene": "Observer status",
+    "component": "browser-persistence",
     "width": 1440,
     "height": 1000,
-    "before": "screenshots/browser-goal-before.png",
-    "after": "screenshots/browser-goal-after.png",
-    "note": "The same paused host goal seen by an observer."
+    "before": "screenshots/browser-persistence-before.png",
+    "after": "screenshots/browser-persistence-after.png",
+    "note": "A browser observer sees the run state without editing the work or taking control."
   },
   {
     "order": 37,

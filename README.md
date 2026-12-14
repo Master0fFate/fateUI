@@ -20,7 +20,7 @@ Keep conversations, agents, browser context, files, Git, and terminals in one pl
 [![License](https://img.shields.io/badge/License-Apache--2.0-6f63ff?style=flat-square)](LICENSE)
 [![Build and package](https://github.com/Master0fFate/fateUI/actions/workflows/cross-platform.yml/badge.svg)](https://github.com/Master0fFate/fateUI/actions/workflows/cross-platform.yml)
 
-[**Download**](https://github.com/Master0fFate/fateUI/releases/latest) · [**Get started**](#get-started-in-60-seconds) · [**Skins**](#skins-and-themes) · [**Documentation**](docs/README.md) · [**Changelog**](CHANGELOG.md) · [**Contribute**](CONTRIBUTING.md)
+[**Download**](#download) · [**Get started**](#get-started-in-60-seconds) · [**Skins**](#skins-and-themes) · [**Documentation**](docs/README.md) · [**Changelog**](CHANGELOG.md) · [**Contribute**](CONTRIBUTING.md)
 
 </div>
 
@@ -70,11 +70,11 @@ Inspect changes in Monaco, attach local notes to changed lines, and check GitHub
 </td>
 <td valign="top">
 
-### Keep longer tasks accountable
+### Keep working across turns
 
-Choose **Persistence** at the end of the effort slider. Fate uses the model's highest supported setting, keeps working across turns and checks the result against the objective. Open **Run → Activity** to see how long the session has worked.
+Choose **Persistence** at the end of the effort slider and send a prompt. Fate uses the model’s best available reasoning setting, continues across turns and checks the result. On desktop, **Run → Activity** shows how long the session has worked.
 
-[Persistence and recovery →](docs/goalmax.md)
+[Persistence and recovery →](docs/persistence.md)
 
 </td>
 </tr>
@@ -157,9 +157,9 @@ Drop in a PNG, JPEG, or WebP. Fate converts it on this machine to a still, palet
 
 ## Download
 
-[Latest stable](https://github.com/Master0fFate/fateUI/releases/latest) · [All releases and betas](https://github.com/Master0fFate/fateUI/releases) · [Persistence beta notes](.github/release-notes/v3.0.0-beta.md)
+[**Latest stable**](https://github.com/Master0fFate/fateUI/releases/latest) · [**3.0.0-beta · Persistence**](https://github.com/Master0fFate/fateUI/releases/tag/v3.0.0-beta) · [Beta notes](.github/release-notes/v3.0.0-beta.md) · [All releases](https://github.com/Master0fFate/fateUI/releases)
 
-Choose your installer under **Assets**. The 3.0.0 Persistence beta is opt-in. Stable clients stay on the stable channel.
+Choose your installer under **Assets**. Beta updates are opt-in. Stable clients stay on the stable channel.
 
 | Platform | Architecture | Installer |
 | :-- | :-- | :-- |
@@ -252,7 +252,7 @@ Fate UI is an independent community project, not an official Pi distribution.
 | Understand the workspace | [Features](docs/features.md) |
 | Use charts, calculators and forms in chat | [Interactive answers](docs/intelligent-answers.md) |
 | Delegate and review agent work | [Agent orchestration](docs/agent-orchestration.md) |
-| Run goals and manage queued work | [Persistence](docs/goalmax.md) · [Sessions](docs/sessions-and-processes.md) |
+| Run longer tasks and manage the queue | [Persistence](docs/persistence.md) · [Sessions](docs/sessions-and-processes.md) |
 | Customize the interface | [Skins](docs/skins.md) · [Themes](docs/themes.md) |
 | Review and save useful project knowledge | [Memory Learning](docs/project-learning.md) |
 | Build or stage a release | [Development and release](docs/development.md) |

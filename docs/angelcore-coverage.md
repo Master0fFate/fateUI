@@ -10,7 +10,7 @@ The journey checks populated states, not only empty panels. It verifies:
 
 - One-line composer controls with Memory enabled at 980, 1280, and 1680px window widths, plus compact-mode checks. Project/model labels truncate; secondary actions remain in the tools menu.
 - Non-overlapping workspace header identity and action controls.
-- Queued messages, ordinary tasks, GoalMax criteria/editor, agent trees and clickable child previews, Context, Resources, Activity, and tool cards.
+- Queued messages, ordinary tasks, the Persistence slider, agent trees and clickable child previews, Context, Resources, Activity, and tool cards.
 - Populated music playlists and transport controls in normal and compact modes.
 - Model selection and both app and native-title tooltips.
 - Browser tab creation, Back/Forward/Reload, address field, and device toolbar. The HTTP test page retains its own font and background; Chromium page content is not themed.
@@ -24,7 +24,7 @@ The typed surface inventory in `src/renderer/skins/surfaces.ts` must match the c
 | Surface | Evidence |
 | --- | --- |
 | Queue and ordinary tasks | [Normal](../screenshots/angelcore-complete/angelcore-queue-tasks.png) |
-| GoalMax | [Criteria](../screenshots/angelcore-complete/angelcore-goal.png) · [Editor](../screenshots/angelcore-complete/angelcore-goal-editor.png) · [Compact criteria strip](../screenshots/angelcore-complete/angelcore-goal-tasks-compact.png) |
+| Persistence | [Effort slider](../screenshots/angelcore-complete/angelcore-persistence.png) · [Compact task strip](../screenshots/angelcore-complete/angelcore-tasks-compact.png) |
 | Agents | [Child preview](../screenshots/angelcore-complete/angelcore-agent-preview.png) · [Compact](../screenshots/angelcore-complete/angelcore-agents-compact.png) |
 | Context | [Normal](../screenshots/angelcore-complete/angelcore-context.png) · [Compact](../screenshots/angelcore-complete/angelcore-context-compact.png) |
 | Resources | [Normal](../screenshots/angelcore-complete/angelcore-resources.png) · [Compact](../screenshots/angelcore-complete/angelcore-resources-compact.png) |

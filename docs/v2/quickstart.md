@@ -82,11 +82,11 @@ Enter the one-use code in the login form before its five-minute expiry. Do not p
 
 Choose a registered workspace. New clients start as observers. Use **Claim control** before sending a prompt. Another controller can change the shared selection. Check the host, workspace, session and permission before acting.
 
-Control expires after 15 seconds unless renewed. In **Edit goal**, choose **Claim control** to continue editing after expiry. Check your draft and press **Save** to submit it. If another controller has changed the goal, **Use host goal** replaces your draft with their version.
+Control expires after 15 seconds unless renewed. If it lapses, use **Claim control** again. Check the selected workspace and session before sending a saved draft.
 
-In desktop chat, choose **Persistence** on the effort slider for an objective that can take multiple turns. Track active time in **Run → Activity**.
+Choose [Persistence](../persistence.md) at the end of the effort slider and send a prompt. The assistant works across turns. The host enforces permissions and provider charges can accrue. An observer can follow the status. A controller can stop the run or resume eligible interrupted work.
 
-In **Run → Agents / Tasks**, observers see the shared list. Controllers can add ordinary tasks or use the pencil to edit a task and **Save**. **Clear tasks** asks for confirmation. Manage criteria from **Run → Goal**. Starting a [goal](../goalmax.md) can launch automatic work and incur provider charges. Session permissions still govern what the agent can do.
+In **Run → Agents / Tasks**, observers see the shared list. Controllers can add ordinary tasks or use the pencil to edit a task and **Save**. **Clear tasks** asks for confirmation. The assistant manages the run’s own checks.
 
 **Review controls** shows the session ID and any available permission reductions. Confirm a reduction only after checking the session and both levels. Remote clients cannot raise access on an existing session. A host operator can choose Edit for fresh sessions with `fate-server serve --profile NAME --default-session-permission edit` on a profile whose maximum allows Edit. Existing grants are preserved. If a response goes missing, review the original request before doing anything else. See [limits](security-and-limits.md#control-permission-and-shared-selection).
 

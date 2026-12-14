@@ -1,0 +1,1471 @@
+{
+  "schemaVersion": 1,
+  "platform": "Linux x64",
+  "captured": "2026-12-14",
+  "installerRun": 49213517104,
+  "package": "Fate-UI-3.0.0-beta-Linux-x64.deb",
+  "debSha256": "ada5eb7ee44de9a8f8c0c97b646cb9dce3cc9a9f0c224bd4113c391a7ead6c09",
+  "desktopCommit": "56d289d57b52bebcbeda7c677697bcd38514b82f",
+  "webCommit": "56d289d57b52bebcbeda7c677697bcd38514b82f",
+  "desktop": {
+    "stream-native": {
+      "backend": "native-durable",
+      "scenario": "stream",
+      "seconds": 10,
+      "durationMs": 14842,
+      "procWriteBytes": 245760,
+      "procCancelledWriteBytes": 4096,
+      "fileGroups": {
+        "agent/sessions": {
+          "bytes": 2234,
+          "writes": 4
+        },
+        "data/lifecycle": {
+          "bytes": 699,
+          "writes": 2,
+          "fsync": 2
+        },
+        "data/recovery-slot-1.json.tmp": {
+          "bytes": 650,
+          "writes": 2
+        },
+        "data/usage": {
+          "bytes": 344,
+          "writes": 2
+        },
+        "pi-bash": {
+          "bytes": 204880,
+          "writes": 11
+        },
+        "profile/Cache": {
+          "bytes": 48,
+          "writes": 1
+        },
+        "profile/Chromium-temp": {
+          "bytes": 173,
+          "writes": 3,
+          "fdatasync": 3
+        }
+      },
+      "fileWriteSeconds": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "initialBytes": 204800,
+      "generatedBytes": 204880,
+      "outputWrites": 11,
+      "partial": false,
+      "lastWrites": [
+        [
+          1010,
+          8
+        ],
+        [
+          2006,
+          8
+        ],
+        [
+          3013,
+          8
+        ],
+        [
+          4015,
+          8
+        ],
+        [
+          5034,
+          8
+        ],
+        [
+          6030,
+          8
+        ],
+        [
+          7032,
+          8
+        ],
+        [
+          8040,
+          8
+        ],
+        [
+          9044,
+          8
+        ],
+        [
+          10053,
+          8
+        ]
+      ],
+      "bytesDuringTicks": {
+        "pi-bash": 80,
+        "profile/Chromium-temp": 173
+      },
+      "pageSize": 4096,
+      "wal": true
+    },
+    "stream-legacy": {
+      "backend": "legacy-json",
+      "scenario": "stream",
+      "seconds": 8,
+      "durationMs": 13992,
+      "procWriteBytes": 245760,
+      "procCancelledWriteBytes": 4096,
+      "fileGroups": {
+        "agent/sessions": {
+          "bytes": 2193,
+          "writes": 4
+        },
+        "data/lifecycle": {
+          "bytes": 699,
+          "writes": 2,
+          "fsync": 2
+        },
+        "data/usage": {
+          "bytes": 344,
+          "writes": 2
+        },
+        "pi-bash": {
+          "bytes": 204864,
+          "writes": 9
+        },
+        "profile/Cache": {
+          "bytes": 48,
+          "writes": 1
+        },
+        "profile/Chromium-temp": {
+          "bytes": 59,
+          "writes": 1,
+          "fdatasync": 1
+        }
+      },
+      "fileWriteSeconds": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "initialBytes": 204800,
+      "generatedBytes": 204864,
+      "outputWrites": 9,
+      "partial": false,
+      "lastWrites": [
+        [
+          977,
+          8
+        ],
+        [
+          1978,
+          8
+        ],
+        [
+          3071,
+          8
+        ],
+        [
+          3998,
+          8
+        ],
+        [
+          4994,
+          8
+        ],
+        [
+          6000,
+          8
+        ],
+        [
+          7000,
+          8
+        ],
+        [
+          8002,
+          8
+        ]
+      ],
+      "bytesDuringTicks": {
+        "pi-bash": 64
+      }
+    },
+    "long-native": {
+      "backend": "native-durable",
+      "scenario": "stream",
+      "seconds": 30,
+      "durationMs": 36398,
+      "procWriteBytes": 8454144,
+      "procCancelledWriteBytes": 4096,
+      "fileGroups": {
+        "Chromium-temp": {
+          "bytes": 1041,
+          "writes": 1
+        },
+        "agent/sessions": {
+          "bytes": 2598,
+          "writes": 4
+        },
+        "data/lifecycle": {
+          "bytes": 699,
+          "writes": 2,
+          "fsync": 2
+        },
+        "data/recovery-slot-1.json.tmp": {
+          "bytes": 650,
+          "writes": 2
+        },
+        "data/usage": {
+          "bytes": 344,
+          "writes": 2
+        },
+        "pi-bash": {
+          "bytes": 8388848,
+          "writes": 34
+        },
+        "profile/Cache": {
+          "bytes": 48,
+          "writes": 1
+        },
+        "profile/Chromium-temp": {
+          "bytes": 116,
+          "writes": 2,
+          "fdatasync": 2
+        },
+        "profile/WebStorage": {
+          "fdatasync": 4,
+          "bytes": 20492,
+          "writes": 6,
+          "ftruncate": 1
+        }
+      },
+      "fileWriteSeconds": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        33,
+        34
+      ],
+      "initialBytes": 8388608,
+      "generatedBytes": 8388848,
+      "outputWrites": 34,
+      "partial": false,
+      "lastWrites": [
+        [
+          1245,
+          8
+        ],
+        [
+          2248,
+          8
+        ],
+        [
+          3242,
+          8
+        ],
+        [
+          4256,
+          8
+        ],
+        [
+          5264,
+          8
+        ],
+        [
+          6285,
+          8
+        ],
+        [
+          7283,
+          8
+        ],
+        [
+          8286,
+          8
+        ],
+        [
+          9289,
+          8
+        ],
+        [
+          10295,
+          8
+        ],
+        [
+          11292,
+          8
+        ],
+        [
+          12297,
+          8
+        ],
+        [
+          13301,
+          8
+        ],
+        [
+          14321,
+          8
+        ],
+        [
+          15319,
+          8
+        ],
+        [
+          16325,
+          8
+        ],
+        [
+          17326,
+          8
+        ],
+        [
+          18487,
+          8
+        ],
+        [
+          19331,
+          8
+        ],
+        [
+          20341,
+          8
+        ],
+        [
+          21337,
+          8
+        ],
+        [
+          22383,
+          8
+        ],
+        [
+          23365,
+          8
+        ],
+        [
+          24371,
+          8
+        ],
+        [
+          25378,
+          8
+        ],
+        [
+          26380,
+          8
+        ],
+        [
+          27381,
+          8
+        ],
+        [
+          28383,
+          8
+        ],
+        [
+          29391,
+          8
+        ],
+        [
+          30389,
+          8
+        ]
+      ],
+      "bytesDuringTicks": {
+        "Chromium-temp": 1041,
+        "pi-bash": 240,
+        "profile/Cache": 48,
+        "profile/WebStorage": 20492
+      },
+      "pageSize": 4096,
+      "wal": true
+    },
+    "long-legacy": {
+      "backend": "legacy-json",
+      "scenario": "stream",
+      "seconds": 30,
+      "durationMs": 36462,
+      "procWriteBytes": 8462336,
+      "procCancelledWriteBytes": 4096,
+      "fileGroups": {
+        "Chromium-temp": {
+          "bytes": 1041,
+          "writes": 1
+        },
+        "agent/sessions": {
+          "bytes": 2598,
+          "writes": 4
+        },
+        "data/lifecycle": {
+          "bytes": 699,
+          "writes": 2,
+          "fsync": 2
+        },
+        "data/usage": {
+          "bytes": 344,
+          "writes": 2
+        },
+        "pi-bash": {
+          "bytes": 8388848,
+          "writes": 42
+        },
+        "profile/Cache": {
+          "bytes": 48,
+          "writes": 1
+        },
+        "profile/Chromium-temp": {
+          "bytes": 173,
+          "writes": 3,
+          "fdatasync": 3
+        },
+        "profile/WebStorage": {
+          "fdatasync": 4,
+          "bytes": 20492,
+          "writes": 6,
+          "ftruncate": 1
+        }
+      },
+      "fileWriteSeconds": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33
+      ],
+      "initialBytes": 8388608,
+      "generatedBytes": 8388848,
+      "outputWrites": 42,
+      "partial": false,
+      "lastWrites": [
+        [
+          1513,
+          8
+        ],
+        [
+          2508,
+          8
+        ],
+        [
+          3510,
+          8
+        ],
+        [
+          4511,
+          8
+        ],
+        [
+          5513,
+          8
+        ],
+        [
+          6535,
+          8
+        ],
+        [
+          7557,
+          8
+        ],
+        [
+          8561,
+          8
+        ],
+        [
+          9571,
+          8
+        ],
+        [
+          10567,
+          8
+        ],
+        [
+          11569,
+          8
+        ],
+        [
+          12568,
+          8
+        ],
+        [
+          13574,
+          8
+        ],
+        [
+          14595,
+          8
+        ],
+        [
+          15580,
+          8
+        ],
+        [
+          16588,
+          8
+        ],
+        [
+          17585,
+          8
+        ],
+        [
+          18597,
+          8
+        ],
+        [
+          19643,
+          8
+        ],
+        [
+          20597,
+          8
+        ],
+        [
+          21607,
+          8
+        ],
+        [
+          22598,
+          8
+        ],
+        [
+          23607,
+          8
+        ],
+        [
+          24607,
+          8
+        ],
+        [
+          25607,
+          8
+        ],
+        [
+          26610,
+          8
+        ],
+        [
+          27610,
+          8
+        ],
+        [
+          28612,
+          8
+        ],
+        [
+          29616,
+          8
+        ],
+        [
+          30620,
+          8
+        ]
+      ],
+      "bytesDuringTicks": {
+        "Chromium-temp": 1041,
+        "pi-bash": 240,
+        "profile/Cache": 48,
+        "profile/WebStorage": 20492
+      }
+    },
+    "large-line": {
+      "backend": "legacy-json",
+      "scenario": "stream",
+      "seconds": 5,
+      "durationMs": 16569,
+      "procWriteBytes": 16793600,
+      "procCancelledWriteBytes": 4096,
+      "fileGroups": {
+        "agent/sessions": {
+          "bytes": 2300,
+          "writes": 4
+        },
+        "data/lifecycle": {
+          "bytes": 699,
+          "writes": 2,
+          "fsync": 2
+        },
+        "data/usage": {
+          "bytes": 344,
+          "writes": 2
+        },
+        "pi-bash": {
+          "bytes": 16777134,
+          "writes": 8
+        },
+        "profile/Cache": {
+          "bytes": 48,
+          "writes": 1
+        }
+      },
+      "fileWriteSeconds": [
+        0,
+        1,
+        9,
+        13,
+        14
+      ],
+      "initialBytes": 256901120,
+      "generatedBytes": 256901160,
+      "outputWrites": 8,
+      "partial": true
+    },
+    "large-line-native": {
+      "backend": "native-durable",
+      "scenario": "stream",
+      "seconds": 5,
+      "durationMs": 20106,
+      "procWriteBytes": 16805888,
+      "procCancelledWriteBytes": 4096,
+      "fileGroups": {
+        "agent/sessions": {
+          "bytes": 2300,
+          "writes": 4
+        },
+        "data/lifecycle": {
+          "bytes": 699,
+          "writes": 2,
+          "fsync": 2
+        },
+        "data/recovery-slot-1.json.tmp": {
+          "bytes": 650,
+          "writes": 2
+        },
+        "data/usage": {
+          "bytes": 344,
+          "writes": 2
+        },
+        "pi-bash": {
+          "bytes": 16777134,
+          "writes": 9
+        },
+        "profile/Cache": {
+          "bytes": 48,
+          "writes": 1
+        }
+      },
+      "fileWriteSeconds": [
+        0,
+        1,
+        2,
+        9,
+        16,
+        17
+      ],
+      "initialBytes": 256901120,
+      "generatedBytes": 256901160,
+      "outputWrites": 9,
+      "partial": true,
+      "pageSize": 4096,
+      "wal": true
+    },
+    "small-native": {
+      "backend": "native-durable",
+      "scenario": "stream",
+      "seconds": 5,
+      "durationMs": 10856,
+      "procWriteBytes": 32768,
+      "procCancelledWriteBytes": 4096,
+      "fileGroups": {
+        "agent/sessions": {
+          "bytes": 9842,
+          "writes": 4
+        },
+        "data/lifecycle": {
+          "bytes": 699,
+          "writes": 2,
+          "fsync": 2
+        },
+        "data/recovery-slot-1.json.tmp": {
+          "bytes": 650,
+          "writes": 2
+        },
+        "data/usage": {
+          "bytes": 344,
+          "writes": 2
+        },
+        "profile/Cache": {
+          "bytes": 48,
+          "writes": 1
+        }
+      },
+      "fileWriteSeconds": [
+        0,
+        1,
+        7,
+        8,
+        9
+      ],
+      "initialBytes": 8192,
+      "generatedBytes": 8232,
+      "pageSize": 4096,
+      "wal": true
+    },
+    "terminal-native": {
+      "backend": "native-durable",
+      "scenario": "pty",
+      "seconds": 8,
+      "durationMs": 12659,
+      "procWriteBytes": 12288,
+      "procCancelledWriteBytes": 4096,
+      "fileGroups": {
+        "profile/Cache": {
+          "bytes": 48,
+          "writes": 1
+        }
+      },
+      "fileWriteSeconds": [
+        7
+      ],
+      "initialBytes": 204800,
+      "generatedBytes": 204864,
+      "pageSize": 4096,
+      "wal": true
+    },
+    "small": {
+      "backend": "legacy-json",
+      "scenario": "stream",
+      "seconds": 5,
+      "durationMs": 9726,
+      "procWriteBytes": 24576,
+      "procCancelledWriteBytes": 4096,
+      "fileGroups": {
+        "agent/sessions": {
+          "bytes": 9842,
+          "writes": 4
+        },
+        "data/lifecycle": {
+          "bytes": 699,
+          "writes": 2,
+          "fsync": 2
+        },
+        "data/usage": {
+          "bytes": 344,
+          "writes": 2
+        },
+        "profile/Cache": {
+          "bytes": 48,
+          "writes": 1
+        }
+      },
+      "fileWriteSeconds": [
+        0,
+        7,
+        9
+      ],
+      "initialBytes": 8192,
+      "generatedBytes": 8232
+    },
+    "medium": {
+      "backend": "legacy-json",
+      "scenario": "stream",
+      "seconds": 5,
+      "durationMs": 10886,
+      "procWriteBytes": 2129920,
+      "procCancelledWriteBytes": 4096,
+      "fileGroups": {
+        "agent/sessions": {
+          "bytes": 2141,
+          "writes": 4
+        },
+        "data/lifecycle": {
+          "bytes": 699,
+          "writes": 2,
+          "fsync": 2
+        },
+        "data/usage": {
+          "bytes": 344,
+          "writes": 2
+        },
+        "pi-bash": {
+          "bytes": 2097192,
+          "writes": 6
+        },
+        "profile/Cache": {
+          "bytes": 48,
+          "writes": 1
+        },
+        "profile/Chromium-temp": {
+          "bytes": 59,
+          "writes": 1,
+          "fdatasync": 1
+        }
+      },
+      "fileWriteSeconds": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        10
+      ],
+      "initialBytes": 2097152,
+      "generatedBytes": 2097192,
+      "outputWrites": 6,
+      "partial": false,
+      "lastWrites": [
+        [
+          1108,
+          8
+        ],
+        [
+          2010,
+          8
+        ],
+        [
+          3009,
+          8
+        ],
+        [
+          4016,
+          8
+        ],
+        [
+          5021,
+          8
+        ]
+      ],
+      "bytesDuringTicks": {
+        "pi-bash": 40
+      }
+    },
+    "terminal": {
+      "backend": "legacy-json",
+      "scenario": "pty",
+      "seconds": 8,
+      "durationMs": 12440,
+      "procWriteBytes": 4096,
+      "procCancelledWriteBytes": 4096,
+      "fileGroups": {
+        "profile/Cache": {
+          "bytes": 48,
+          "writes": 1
+        }
+      },
+      "fileWriteSeconds": [
+        5
+      ],
+      "initialBytes": 204800,
+      "generatedBytes": 204864
+    },
+    "idle-legacy": {
+      "backend": "legacy-json",
+      "scenario": "idle",
+      "seconds": 130,
+      "durationMs": 138335,
+      "procWriteBytes": 36864,
+      "procCancelledWriteBytes": 0,
+      "activeStorageSamples": [
+        9,
+        10,
+        92
+      ],
+      "fileGroups": {
+        "Chromium-temp": {
+          "bytes": 1041,
+          "writes": 1
+        },
+        "profile": {
+          "fdatasync": 1
+        },
+        "profile/Local Storage": {
+          "bytes": 19,
+          "writes": 2
+        },
+        "profile/SharedStorage": {
+          "bytes": 4096,
+          "writes": 1,
+          "fdatasync": 1
+        },
+        "profile/SharedStorage-journal": {
+          "bytes": 524,
+          "writes": 2,
+          "fdatasync": 1
+        },
+        "profile/WebStorage": {
+          "fdatasync": 4,
+          "bytes": 20492,
+          "writes": 6,
+          "ftruncate": 1
+        }
+      },
+      "fileWriteSeconds": [
+        9,
+        10,
+        37,
+        97
+      ]
+    },
+    "idle-native": {
+      "backend": "native-durable",
+      "scenario": "idle",
+      "seconds": 130,
+      "durationMs": 143102,
+      "procWriteBytes": 45056,
+      "procCancelledWriteBytes": 0,
+      "activeStorageSamples": [
+        8,
+        10,
+        34,
+        88
+      ],
+      "fileGroups": {
+        "Chromium-temp": {
+          "bytes": 1041,
+          "writes": 1
+        },
+        "profile": {
+          "fdatasync": 1
+        },
+        "profile/Local Storage": {
+          "bytes": 19,
+          "writes": 2
+        },
+        "profile/SharedStorage": {
+          "bytes": 4096,
+          "writes": 1,
+          "fdatasync": 1
+        },
+        "profile/SharedStorage-journal": {
+          "bytes": 524,
+          "writes": 2,
+          "fdatasync": 1
+        },
+        "profile/WebStorage": {
+          "fdatasync": 4,
+          "bytes": 20492,
+          "writes": 6,
+          "ftruncate": 1
+        }
+      },
+      "fileWriteSeconds": [
+        8,
+        10,
+        35,
+        95
+      ],
+      "pageSize": 4096,
+      "wal": true
+    },
+    "home": {
+      "backend": "legacy-json",
+      "scenario": "home",
+      "seconds": 130,
+      "durationMs": 136057,
+      "procWriteBytes": 49152,
+      "procCancelledWriteBytes": 4096,
+      "activeStorageSamples": [
+        3,
+        14,
+        98
+      ],
+      "fileGroups": {
+        "profile": {
+          "fdatasync": 1
+        },
+        "profile/Cache": {
+          "bytes": 48,
+          "writes": 1
+        },
+        "profile/Local Storage": {
+          "bytes": 19,
+          "writes": 2
+        },
+        "profile/SharedStorage": {
+          "bytes": 4096,
+          "writes": 1,
+          "fdatasync": 1
+        },
+        "profile/SharedStorage-journal": {
+          "bytes": 524,
+          "writes": 2,
+          "fdatasync": 1
+        },
+        "profile/WebStorage": {
+          "fdatasync": 4,
+          "bytes": 20492,
+          "writes": 6,
+          "ftruncate": 1
+        }
+      },
+      "fileWriteSeconds": [
+        2,
+        14,
+        42,
+        102
+      ]
+    }
+  },
+  "webAndLedgers": {
+    "chat-native": {
+      "backend": "native-durable",
+      "scenario": "web-chat",
+      "seconds": 10,
+      "durationMs": 15374,
+      "procWriteBytes": 274432,
+      "procCancelledWriteBytes": 0,
+      "fileGroups": {
+        "data/commands": {
+          "bytes": 2014,
+          "writes": 4,
+          "fsync": 8
+        },
+        "data/lifecycle": {
+          "bytes": 707,
+          "writes": 2,
+          "fsync": 2
+        },
+        "data/usage": {
+          "bytes": 172,
+          "writes": 1
+        },
+        "pi/sessions": {
+          "bytes": 220035,
+          "writes": 7
+        }
+      },
+      "fileWriteSeconds": [
+        0,
+        1,
+        12
+      ],
+      "browserProfileBytes": 59,
+      "initialBytes": 204800,
+      "generatedBytes": 204880,
+      "savedReplyBytes": 204880,
+      "bytesDuringTicks": {},
+      "pageSize": 4096,
+      "wal": true
+    },
+    "chat-legacy": {
+      "backend": "legacy-json",
+      "scenario": "web-chat",
+      "seconds": 10,
+      "durationMs": 15143,
+      "procWriteBytes": 253952,
+      "procCancelledWriteBytes": 0,
+      "fileGroups": {
+        "data/commands": {
+          "bytes": 2014,
+          "writes": 4,
+          "fsync": 8
+        },
+        "data/lifecycle": {
+          "bytes": 707,
+          "writes": 2,
+          "fsync": 2
+        },
+        "data/usage": {
+          "bytes": 172,
+          "writes": 1
+        },
+        "pi/sessions": {
+          "bytes": 220035,
+          "writes": 7
+        }
+      },
+      "fileWriteSeconds": [
+        0,
+        1,
+        12
+      ],
+      "browserProfileBytes": 131266,
+      "initialBytes": 204800,
+      "generatedBytes": 204880,
+      "savedReplyBytes": 204880,
+      "bytesDuringTicks": {}
+    },
+    "web-observer": {
+      "backend": "legacy-json",
+      "scenario": "web-observer",
+      "seconds": 150,
+      "durationMs": 151058,
+      "procWriteBytes": 0,
+      "procCancelledWriteBytes": 0,
+      "activeStorageSamples": [],
+      "fileGroups": {},
+      "fileWriteSeconds": [],
+      "browserProfileBytes": 84930
+    },
+    "web-controller": {
+      "backend": "native-durable",
+      "scenario": "web-controller",
+      "seconds": 150,
+      "durationMs": 151210,
+      "procWriteBytes": 0,
+      "procCancelledWriteBytes": 0,
+      "activeStorageSamples": [],
+      "fileGroups": {},
+      "fileWriteSeconds": [],
+      "browserProfileBytes": 84933,
+      "pageSize": 4096,
+      "wal": true
+    },
+    "ledgers": [
+      {
+        "name": "usage",
+        "limit": 20000,
+        "initialBytes": 3600000,
+        "incoming": 5760,
+        "writes": 33,
+        "replacements": 1,
+        "bytes": 3549600,
+        "rows": 19719,
+        "measurements": [
+          {
+            "bytes": 3544020,
+            "ms": 475.47
+          },
+          {
+            "bytes": 180,
+            "ms": 10.68
+          },
+          {
+            "bytes": 180,
+            "ms": 6.77
+          },
+          {
+            "bytes": 180,
+            "ms": 6.74
+          },
+          {
+            "bytes": 180,
+            "ms": 2.55
+          },
+          {
+            "bytes": 180,
+            "ms": 6.4
+          },
+          {
+            "bytes": 180,
+            "ms": 2.83
+          },
+          {
+            "bytes": 180,
+            "ms": 2.73
+          },
+          {
+            "bytes": 180,
+            "ms": 2.89
+          },
+          {
+            "bytes": 180,
+            "ms": 2.23
+          },
+          {
+            "bytes": 180,
+            "ms": 2.02
+          },
+          {
+            "bytes": 180,
+            "ms": 2.14
+          },
+          {
+            "bytes": 180,
+            "ms": 2.14
+          },
+          {
+            "bytes": 180,
+            "ms": 2.18
+          },
+          {
+            "bytes": 180,
+            "ms": 2.12
+          },
+          {
+            "bytes": 180,
+            "ms": 1.65
+          },
+          {
+            "bytes": 180,
+            "ms": 4.26
+          },
+          {
+            "bytes": 180,
+            "ms": 2.87
+          },
+          {
+            "bytes": 180,
+            "ms": 2.52
+          },
+          {
+            "bytes": 180,
+            "ms": 3.09
+          },
+          {
+            "bytes": 180,
+            "ms": 3
+          },
+          {
+            "bytes": 180,
+            "ms": 5.11
+          },
+          {
+            "bytes": 180,
+            "ms": 9.35
+          },
+          {
+            "bytes": 180,
+            "ms": 5.33
+          },
+          {
+            "bytes": 180,
+            "ms": 5.11
+          },
+          {
+            "bytes": 180,
+            "ms": 3.66
+          },
+          {
+            "bytes": 180,
+            "ms": 1.69
+          },
+          {
+            "bytes": 180,
+            "ms": 1.68
+          },
+          {
+            "bytes": 180,
+            "ms": 1.59
+          },
+          {
+            "bytes": 180,
+            "ms": 3.06
+          },
+          {
+            "bytes": 180,
+            "ms": 3.15
+          },
+          {
+            "bytes": 180,
+            "ms": 4.14
+          }
+        ],
+        "tracedBytes": 3549600
+      },
+      {
+        "name": "attestations",
+        "limit": 4096,
+        "initialBytes": 1851392,
+        "incoming": 14464,
+        "writes": 33,
+        "replacements": 1,
+        "bytes": 1836928,
+        "rows": 4063,
+        "measurements": [
+          {
+            "bytes": 1822916,
+            "ms": 202.02
+          },
+          {
+            "bytes": 452,
+            "ms": 8.03
+          },
+          {
+            "bytes": 452,
+            "ms": 8.96
+          },
+          {
+            "bytes": 452,
+            "ms": 8.76
+          },
+          {
+            "bytes": 452,
+            "ms": 3.34
+          },
+          {
+            "bytes": 452,
+            "ms": 6.96
+          },
+          {
+            "bytes": 452,
+            "ms": 4.82
+          },
+          {
+            "bytes": 452,
+            "ms": 4.48
+          },
+          {
+            "bytes": 452,
+            "ms": 5.91
+          },
+          {
+            "bytes": 452,
+            "ms": 4.37
+          },
+          {
+            "bytes": 452,
+            "ms": 3.76
+          },
+          {
+            "bytes": 452,
+            "ms": 9.14
+          },
+          {
+            "bytes": 452,
+            "ms": 6.95
+          },
+          {
+            "bytes": 452,
+            "ms": 4.73
+          },
+          {
+            "bytes": 452,
+            "ms": 5.97
+          },
+          {
+            "bytes": 452,
+            "ms": 4.17
+          },
+          {
+            "bytes": 452,
+            "ms": 7.8
+          },
+          {
+            "bytes": 452,
+            "ms": 10.19
+          },
+          {
+            "bytes": 452,
+            "ms": 8.94
+          },
+          {
+            "bytes": 452,
+            "ms": 8.7
+          },
+          {
+            "bytes": 452,
+            "ms": 14.54
+          },
+          {
+            "bytes": 452,
+            "ms": 9.69
+          },
+          {
+            "bytes": 452,
+            "ms": 9.17
+          },
+          {
+            "bytes": 452,
+            "ms": 7.66
+          },
+          {
+            "bytes": 452,
+            "ms": 6.34
+          },
+          {
+            "bytes": 452,
+            "ms": 8.96
+          },
+          {
+            "bytes": 452,
+            "ms": 8.83
+          },
+          {
+            "bytes": 452,
+            "ms": 7.73
+          },
+          {
+            "bytes": 452,
+            "ms": 8.52
+          },
+          {
+            "bytes": 452,
+            "ms": 10.09
+          },
+          {
+            "bytes": 452,
+            "ms": 9.75
+          },
+          {
+            "bytes": 452,
+            "ms": 7.85
+          }
+        ],
+        "tracedBytes": 1836928
+      }
+    ]
+  },
+  "scopes": {
+    "fileGroups": "Successful file writes requested by traced processes, grouped by path. Sync counts separate.",
+    "procWriteBytes": "Change in Linux process write_bytes during the measured interval. Includes temporary files and other data.",
+    "procCancelledWriteBytes": "Change in cancelled_write_bytes, reported independently.",
+    "bytesDuringTicks": "File groups written from 500 ms before the first update to 500 ms after the last one.",
+    "browserProfileBytes": "Separate Chromium user profile file bytes for web cases."
+  }
+}

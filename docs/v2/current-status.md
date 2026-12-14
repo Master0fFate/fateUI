@@ -31,9 +31,9 @@ The [SDK compatibility guide](../sdk-compatibility.md) lists the exact Pi, Durab
 | Area | Current implementation and boundary |
 | :-- | :-- |
 | Provider, model and conversation execution | Pi SDK owns provider/model/session execution and original JSONL transcripts. |
-| Queue, task and GoalMax document storage | When `native-durable` is selected, one profile-owned Pi Durable/Chord store supplies these repositories. Mixed ownership and fallback over retained native evidence are refused. |
+| Queue, task and Persistence document storage | When `native-durable` is selected, one profile-owned Pi Durable/Chord store supplies these repositories. Mixed ownership and fallback over retained native evidence are refused. |
 | New native workflow graphs | Native Tasks and receipts own DAG admission and dependencies; the existing Team/SDK child path still executes the work. Legacy graph history remains separate. |
-| Retained Fate responsibilities | Project trust, host permissions, control, checkout/worktree review, Team mailbox/capacity, GoalMax evidence, bounded client data and explicit uncertainty review. |
+| Retained Fate responsibilities | Project trust, host permissions, control, checkout/worktree review, Team mailbox/capacity, Persistence evidence, bounded client data and explicit uncertainty review. |
 | Fresh unspecified profile | The desktop app selects `native-durable` when the data directory is absent. Existing profiles keep their store. Server init and other core callers default to `legacy-json`. |
 | Explicit or migrated native profile | Desktop startup accepts `FATE_STATE_PERSISTENCE=native-durable`; trusted core/server composition accepts `statePersistence`. Successful migration activates a namespace that later ordinary startup selects automatically. These selectors do not migrate existing data. New host profiles can explicitly select `init --state-persistence native-durable`; init never overwrites an existing profile. Unspecified server profiles retain the legacy default. |
 | Native transport | Pi 1.2.0 removed `pi-client`, `pi-server` and `pi-protocol`, so Fate no longer depends on them. Fate uses its version 1 JSON HTTP/WebSocket contract. |
@@ -47,7 +47,7 @@ These are source-backed availability boundaries, **not a matrix of accepted plat
 | Feature | Local desktop | Local web / remote desktop connection |
 | :-- | :-- | :-- |
 | Chat, model selection, sessions, queues | Existing native route | Scoped network route implemented; final native-backed end-to-end acceptance pending |
-| GoalMax, tasks, Agent Team controls | Existing runtime | Bounded shared operations implemented; Memory Learning network parity deferred |
+| Persistence, tasks, Agent Team controls | Root prompt and managed run | Browser controllers can start work from chat and resume or stop it. Observers see bounded status. |
 | Monitor | Existing scoped view | Requires host/workspace monitoring support; unsupported is not an empty healthy view |
 | Files and text context | Native files and attachments | Registered-root tree/text preview and bounded text context; remote paths stay on the host |
 | Git | Native reads and actions | Status, diff and history reads; reviewed managed child-worktree operations are separately typed. Ordinary commit, revert, cleanup, fetch, pull and push remain unsupported |

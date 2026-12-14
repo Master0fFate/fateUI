@@ -57,7 +57,7 @@ The patches change only the public unbundled SDK entry points Fate imports. The 
 
 ## What stays application-owned
 
-Fate keeps its renderer/main boundary, project trust, isolated provider store, permissions, editable queues, recovered drafts, browser boundaries, worktree ownership, and GoalMax evidence gates. Native Pi execution/storage must sit behind these host-owned boundaries; installing a newer SDK must not implicitly enable upstream CLI built-in MCP or codemode extensions.
+Fate keeps its renderer/main boundary, project trust, isolated provider store, permissions, editable queues, recovered drafts, browser boundaries, worktree ownership, and Persistence evidence gates. Native Pi execution/storage must sit behind these host-owned boundaries; installing a newer SDK must not implicitly enable upstream CLI built-in MCP or codemode extensions.
 
 The independent server closure explicitly lists native Durable/Chord roots. Both host source-build configs keep their subpath imports external to preserve Chord async-context identity, along with Node built-ins such as `node:sqlite`. Source builds do not establish packaged target readiness or authorize service installation.
 

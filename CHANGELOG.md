@@ -6,14 +6,15 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 ### Persistence
 
-- On desktop, select **Persistence** on the effort slider in Home or chat. The model uses its highest supported reasoning setting. The objective, current checks and controls stay with the chat. The `/goalmax` shortcut is retired.
+- Choose **Persistence** at the end of the effort slider on Home, in chat or as a browser controller. Send a prompt. The assistant plans, carries out and verifies the work using the highest reasoning level the model supports. No special command or separate setup is needed.
 - The effort slider now updates the visible level and screen reader together. Reduced motion keeps a custom Persistence color on the rail and thumb.
-- Use skills and Hyp3rc0d3 with Persistence. Repeated failures, empty turns and stalled work stop for review. Interrupted actions require review after restart. An eligible active goal between turns can continue when reopened.
-- Saved Persistence chats show **Needs input** and Resume after an interruption. Viewing history leaves the checkpoint untouched. A changed objective must be reviewed again. Idle paused or blocked work no longer shows Stop in the composer.
+- Use skills and Hyp3rc0d3 with Persistence. Team authors can choose delegation and verification defaults. Track progress in chat and send corrections as ordinary messages.
+- An interrupted run shows a short reason with Resume and Stop beside the composer. Reopening history never sends a prompt. A settled checkpoint on a live session can continue when the runtime reconnects.
 - The first Home request now records its start for recovery and active time. Persistence catches three identical tool failures even within one turn. New input, a successful tool or a different diagnostic breaks that streak.
+- The desktop now receives just the live status fields for Persistence. An [180-schedule replay](persistence-update/benchmarks/sustained.md#live-status-transport) sent 105,431 bytes of serialized status updates, down from 39,070,477.
 - **Run → Activity** shows accumulated active time. The clock stops when idle and never writes a tick to disk.
 - Progress updates leave unrelated tasks and their manual ordering intact. Adding a task and clearing a list together now follow click order. Opening saved history can no longer overwrite a newer list.
-- Fresh desktop profiles use Pi Durable. Existing stores retain their format. Bounded goal deltas reduced process writes by 90.85% across 120 commits in the [local benchmark](persistence-update/benchmarks/persistence.md). [See the QA record](persistence-update/qa/persistence/README.md).
+- Fresh desktop profiles use Pi Durable. Existing stores retain their format. Bounded run updates reduced process writes by 90.85% across 120 commits in the [local benchmark](persistence-update/benchmarks/persistence.md). [See the QA record](persistence-update/qa/persistence/README.md).
 
 ### Personal skills and teams
 
@@ -37,6 +38,10 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 ### Storage and recovery
 
+- Migration checks the same resolved profile and checkout locations used by a running host. Windows short paths can no longer hide an active lock or place a backup inside the original profile.
+- Saved reminders on existing JSON profiles now survive a desktop restart. Unreadable task files are preserved. [Recovery checks](persistence-update/qa/persistence/README.md#reopening-an-existing-profile)
+- The [108-continuation skill test](persistence-update/benchmarks/sustained.md) cut database writes from 24.4 MB to 7.4 MB. In a separate 360-schedule check, reopening the completed work caused no repeated calls.
+
 - Large projects keep file fingerprints on the host. In the 12,000-file regression test, chat updates now fit within the live event limit and the verifier still sees every fingerprint.
 - Native Persistence checkpoints update individual counters without rewriting the full file inventory. The desktop also waits until a network client needs event history before keeping a second copy of the session.
 - [Clean up completed agents](docs/agent-orchestration.md#automatic-cleanup) after their results reach the parent. Shared checkouts are the default for new profiles. Reviewed isolated work can be integrated into the parent branch. Standby, paused and unresolved work stays available.
@@ -52,12 +57,17 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 ### Workspace
 
-- Home keeps your draft through folder selection, provider setup and cancelled approvals. The composer uses aligned outline icons and drops the redundant mark beside the model name.
+- Open a long chat to see its loaded message count in the sidebar and search. A same-size rewrite within a filesystem clock tick now triggers a [cache check](persistence-update/benchmarks/session-refresh.md).
+- Resizing the composer now updates its keyboard range without forcing a layout read during each chat render. Interrupted slider drags keep the previous effort. [Desktop performance](persistence-update/benchmarks/native-renderer.md)
+
+- Escape stays inside an active confirmation, including on the first focused frame. Cancelling a saved host removal leaves Settings open. Closing a picker leaves focus on the next control if you already moved on.
+- Home keeps your draft through folder selection, provider setup and cancelled approvals. A fast second Enter works as soon as the folder name appears. The composer uses aligned outline icons and drops the redundant mark beside the model name.
 - Changing the query, project or folder trust immediately clears file actions from the previous search in the command palette.
-- Tool rows show the file, command or progress summary. Expand a row for its exact name, arguments and output. A finished goal leaves one summary when the task list only repeats verified work. Personal and open tasks stay visible.
+- Tool rows show the file, command or progress summary. Expand a row for its exact name, arguments and output. Completed checks collapse out of the way. Personal and open tasks stay visible.
 - Find messages in the current chat with **Ctrl+F** or **⌘F**. Expand files and diffs without losing your review notes or draft.
 - A ready teammate with a queued assignment shows a clock until work starts. Its preview and the agent list use the same task status.
-- Reverting a file or rejecting a hunk now asks for confirmation. Worktree removal checks for local changes before deleting files.
+- Agents can review and integrate their own isolated work without a manual diff check. The latest clean review supplies the source and target commits. A changed checkout requires a fresh review by the agent.
+- Undo the last reversible text revert, hunk rejection or local note deletion. Rejected hunks leave your draft alone. Add feedback to chat only when you want it. A newer edit invalidates the old Undo action.
 - Fast tools can stream output without postponing the next chat refresh. The [1,200-preview stress test](persistence-update/benchmarks/stream-ipc.md) sent 20 desktop batches instead of 400. Normal shell output kept the same volume.
 - The first reply can load without restyling the entire window. Chat updates also skip unrelated style checks for the sidebar and settings.
 - Repeat search time across 640 generated chats fell from 396 ms to 21 ms in the [session benchmark](persistence-update/benchmarks/performance.html).
@@ -69,7 +79,8 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 - Fixed Add Provider keys disappearing on restart. The key stays in the local Pi credential store and is removed with the provider. Unchanged catalogs no longer rewrite timestamps.
 
 - Updated the Pi coding agent, Pi AI, Pi Durable and Chord from 1.5.0 to 1.10.0. **Stop the host and back up its profile before upgrading.** Pi Durable upgrades writable databases to schema 3. Older builds require the pre-upgrade backup. See the [upgrade guide](docs/sdk-compatibility.md#upgrading-from-pi-15-to-110).
-- A live refresh no longer marks an in-flight browser action as lost. Saving a goal or task restores keyboard focus even if the first follow-up read fails. Saved edits no longer reappear as unsaved task drafts. Unconfirmed actions still require review.
+- Observers can see a run’s status in chat. Only controllers can act on it. Old browser actions cannot wake or stop another run after a session change.
+- A live refresh no longer marks an in-flight browser action as lost. Saving a task restores keyboard focus even if the first follow-up read fails. Saved edits no longer reappear as unsaved task drafts.
 - Fixed new Pi sessions failing to load in the browser or appearing signed out after claiming control. Conversation IDs now accept both UUIDv4 and UUIDv7.
 
 [39-second showcase](https://raw.githubusercontent.com/Master0fFate/fateUI/refs/heads/persistence/persistence-update/fateUI-showcase-1080p60.mp4) · [Comparison film with all 52 scenes](https://raw.githubusercontent.com/Master0fFate/fateUI/refs/heads/persistence/persistence-update/FateUI-Persistence.mp4)
