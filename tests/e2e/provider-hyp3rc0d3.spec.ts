@@ -445,7 +445,7 @@ async function closeSynthetic(application: ElectronApplication | undefined, root
   try { await releaseStreams(application); }
   finally {
     try { await closeOrExplain(application); }
-    finally { await rm(root, { recursive: true, force: true }); }
+    finally { await rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 125 }); }
   }
 }
 
@@ -1297,11 +1297,16 @@ for (const backend of ['native-durable', 'legacy-json'] as const) {
       expect(calls.map((item) => item.tag)).toEqual(['meeting:write', 'meeting:ack']);
       expect(await readFile(note, 'utf8')).toBe('Tuesday at 10:00.');
 
-      // Stop only this isolated instance, after the write receipt but
-      // before the provider's final reply. A graceful close would drain it.
-      const instance = application.process();
-      const exited = new Promise((resolve) => instance.once('exit', resolve));
-      expect(instance.kill('SIGKILL')).toBe(true);
+      // Playwright launches Electron through cmd.exe on Windows. Killing
+      // that wrapper alone leaves the real profile owner and its files open.
+      // Get the PID from this instance's main process while the reply is held.
+      const launcher = application.process();
+      const owner = await application.evaluate(() => process.pid);
+      expect(owner).toBeGreaterThan(1);
+      expect(owner).not.toBe(process.pid);
+      if (process.platform !== 'win32') expect(owner).toBe(launcher.pid);
+      const exited = new Promise<void>((resolve) => launcher.once('exit', () => resolve()));
+      expect(process.kill(owner, 'SIGKILL')).toBe(true);
       await exited;
       application = undefined;
       // Preserve a second editor's change. An accidental replay would lose it.
@@ -1322,7 +1327,9 @@ for (const backend of ['native-durable', 'legacy-json'] as const) {
       await expect(second.page.getByRole('button', { name: 'Cancel goal', exact: true })).toHaveCount(0);
       const transcript = second.page.getByLabel('Conversation timeline');
       await expect(transcript).toContainText(text);
-      await expect(transcript).toContainText('write');
+      const receipt = transcript.getByRole('article', { name: 'write tool succeeded' });
+      await expect(receipt.getByRole('button')).toContainText('Write');
+      await expect(receipt.getByRole('button')).toContainText('meeting.md');
       await expect(transcript.locator('.message-source').first()).toBeVisible();
       await second.page.screenshot({ path: info.outputPath('recovered.png') });
       expect(await requestRecords(records)).toEqual(calls);
