@@ -372,6 +372,7 @@ export function applySubagentChildEvent(input: SubagentRun, event: SubagentChild
       output: event.output,
       outputTruncated: false,
       status: event.error ? 'error' : 'succeeded',
+      ...(event.persistenceStatus ? { persistenceStatus: event.persistenceStatus } : {}),
       startedAt: existing?.startedAt ?? event.timestamp,
       updatedAt: event.timestamp,
       endedAt: event.timestamp,

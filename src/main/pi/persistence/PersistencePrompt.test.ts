@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PersistenceState } from '../../../shared/contracts/persistence';
 import { AGENT_TEAM_MAX_MESSAGE_BYTES } from '../../../shared/contracts/multiAgent';
-import { PERSISTENCE_CAPSULE_MAX_BYTES, PERSISTENCE_VERIFIER_PROMPT_MAX_BYTES, persistenceCapsule, persistenceVerificationPrompt } from './PersistencePrompt';
+import { PERSISTENCE_CAPSULE_MAX_BYTES, PERSISTENCE_VERIFIER_PROMPT_MAX_BYTES, persistenceCapsule, persistenceReferenceUpdate, persistenceVerificationPrompt } from './PersistencePrompt';
 
 function largeRun(): PersistenceState {
   const now = Date.now();
@@ -88,6 +88,39 @@ describe('Persistence prompts', () => {
     expect(capsule).toMatch(/Completion is decided atomically by the control plane from current evidence\.$/u);
   });
 
+  it('returns only usable results in a bounded task update', () => {
+    const run = largeRun();
+    const task = { ...run.criteria[0]!, status: 'active' as const };
+    const item = { ...run.evidence[0]!, title: 'Read the schedule' };
+    const active: PersistenceState = {
+      ...run, status: 'active', criteria: [task],
+      evidence: [
+        { ...item, id: 'earlier' },
+        { ...item, id: 'current' },
+        { ...item, id: 'stale', current: false },
+        { ...item, id: 'failed', exitCode: 1 },
+        { ...item, id: 'internal', source: 'verifier' },
+        { ...item, id: 'review', kind: 'verification' },
+      ],
+      criterionEdits: [{ criterionId: task.id, changedAt: item.timestamp, lastEvidenceId: 'earlier' }],
+    };
+    const text = persistenceReferenceUpdate(active);
+    expect(text).toContain('current: Read the schedule');
+    expect(text).toContain(task.id);
+    for (const id of ['earlier', 'stale', 'failed', 'internal', 'review']) expect(text).not.toContain(`${id}: Read`);
+    expect(text).not.toContain(item.summary!);
+    expect(persistenceReferenceUpdate({ ...active, status: 'paused' })).toBe('');
+    const full = persistenceReferenceUpdate({ ...run, status: 'active' });
+    expect(Buffer.byteLength(full)).toBeLessThanOrEqual(4_096);
+    expect(full).not.toContain('\uFFFD');
+    for (const task of run.criteria) expect(full).toContain(`${task.id}:`);
+    const imported = persistenceReferenceUpdate({
+      ...run, status: 'active', criteria: run.criteria.map((entry) => ({ ...entry, id: entry.id.padEnd(160, 'a') })),
+    });
+    expect(imported).toContain('persistence_status');
+    expect(imported).not.toContain('criterion-');
+  });
+
   it('returns current IDs once without asking the model to repeat a status read', () => {
     const run = largeRun();
     const active: PersistenceState = { ...run, status: 'active', executionState: 'running-root',
@@ -111,7 +144,8 @@ describe('Persistence prompts', () => {
     expect(status).toContain('criterionEvidence');
     expect(Buffer.byteLength(status)).toBeLessThan(Buffer.byteLength(persistenceCapsule(active)));
     const continuation = persistenceCapsule(active);
-    expect(continuation).toContain('criterion-1');
+    expect(continuation).not.toContain('criterion-1');
+    expect(continuation).toContain('Fate handles final verification');
     expect(continuation).toContain('IDs above are fresh');
     expect(continuation).toContain('After new work, refresh them');
     expect(continuation).not.toContain('Get fresh IDs');

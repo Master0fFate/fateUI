@@ -103,7 +103,7 @@ import type {
 import { teamSkillDefaults } from './TeamSkillDefaults';
 import { defaultPersistence, persistenceActivity, persistenceView, type PersistenceView, type PersistenceDefaults } from '../../shared/contracts/persistence';
 import { PiEventBatcher } from './PiEventBatcher';
-import { PiEventNormalizer, messageImages, messageText, safeText, safeToolInput, subagentRunIds } from './PiEventNormalizer';
+import { PiEventNormalizer, messageImages, messageText, persistenceToolOutcome, safeText, safeToolInput, subagentRunIds } from './PiEventNormalizer';
 import { createToolProvenance } from './ToolProvenance';
 import { expandMultipleSkillCommands, parseCompactCommand, promoteInlineResourceCommand } from './PiInlineCommands';
 import { createPiExtensionUiBridge, emptyExtensionUiState, type ExtensionNoticeLevel, type PiExtensionUiBridge } from './PiExtensionUi';
@@ -988,9 +988,11 @@ function toTools(messages: readonly unknown[], isToolRunning: (toolCallId: strin
     const images = messageImages(message);
     const output = safeText(messageText(message) || (value.details === undefined ? '' : value.details));
     const runIds = subagentRunIds({ details: value.details });
+    const name = typeof value.toolName === 'string' ? value.toolName : existing?.name ?? 'Tool';
     tools.set(value.toolCallId, {
       id: value.toolCallId,
-      name: typeof value.toolName === 'string' ? value.toolName : existing?.name ?? 'Tool',
+      name,
+      ...persistenceToolOutcome(name, value),
       input: existing?.input ?? '',
       output,
       outputTruncated: output.includes('… output truncated by Pi Desktop'),

@@ -28,7 +28,7 @@ import type { ModelInfo, PermissionLevel, ThinkingLevel } from '../../../shared/
 import { createPersistenceTools, type PersistenceCompletionInput, type PersistenceReportInput } from './PersistenceTools';
 import { PersistenceProgressEngine, UNAVAILABLE_WORKSPACE_FINGERPRINT, classifyPersistenceTool, documentChanges, persistenceCheckRan, persistenceCommandKind, isReadOnlyWorkspaceCommand, stableWorkspaceCapture, workspaceArtifactBaseline, type ToolObservation, type WorkspaceSnapshot } from './PersistenceProgressEngine';
 import { artifactReadAttestation, mergeArtifactReadback, type ArtifactRead } from './PersistenceArtifactRead';
-import { persistenceCapsule, persistenceVerificationPrompt } from './PersistencePrompt';
+import { persistenceCapsule, persistenceReferenceUpdate, persistenceVerificationPrompt } from './PersistencePrompt';
 import { InMemoryPersistenceRepository, type PersistenceStorage, type PersistencePublicationGuard } from './PersistenceRepository';
 import { PersistenceScheduler } from './PersistenceScheduler';
 import type { TaskService } from '../tasks/TaskService';
@@ -160,6 +160,14 @@ export interface PersistenceUpdateRejection {
   appliedStatus: 'pending' | 'active' | 'satisfied' | 'failed' | null;
   rejections: PersistenceEvidenceRejection[];
   message: string;
+}
+
+// Keep the rejected reference in the structured diagnostic. Repeating a
+// removed ID beside its replacements invites the model to copy it again.
+function rejectedTaskLine(rejection: PersistenceUpdateRejection): string {
+  return rejection.appliedStatus === null
+    ? `- ${rejection.message}`
+    : `- ${rejection.criterionId} (${rejection.title}): ${rejection.message}`;
 }
 
 const activeRunStateStatuses = new Set<PersistenceState['status']>(['normalising', 'active', 'verifying']);
@@ -710,11 +718,14 @@ export class PersistenceCoordinator {
       const actionable = current.status === 'verifying'
         ? await this.reactivateFromRejectedCompletion(sessionId, current, `Completion was not accepted. Continue the active run and resolve:\n${preflight.findings.map((finding) => `- ${finding}`).join('\n')}`)
         : current;
+      const references = persistenceReferenceUpdate(actionable);
       const rejectionBlock = completionRejections.length === 0
         ? ''
-        : `\nRejected satisfaction updates:\n${completionRejections.map((rejection) => `- ${rejection.criterionId}: ${rejection.message}`).join('\n')}`.slice(0, 4_000);
+        : `\nRejected satisfaction updates:\n${completionRejections.map(rejectedTaskLine).join('\n')}`.slice(0, 4_000);
+      const findings = preflight.findings.map((finding) => `- ${finding}`).join('\n');
+      const text = `Completion was not accepted. Continue the active run and resolve:\n${findings}${rejectionBlock}`;
       return {
-        text: `Completion was not accepted. Continue the active run and resolve:\n${preflight.findings.map((finding) => `- ${finding}`).join('\n')}${rejectionBlock}`.slice(0, 8_000),
+        text: text.slice(0, 8_000 - references.length) + references,
         details: structuredClone(actionable),
       };
     }
@@ -827,11 +838,11 @@ export class PersistenceCoordinator {
     });
     const taskPlanCaptured = hasPersistenceTaskPlan(run);
     if (input.taskPlan) {
+      if (taskPlanCaptured) {
+        throw new Error('The execution task plan is already captured. Omit taskPlan. Use persistence_status if you need current task and evidence IDs.');
+      }
       if (input.outcome !== 'progress' || input.blocker || input.pendingTaskChanges || input.criterionUpdates?.length || input.resolvedFailures?.length || input.ownerAssignments?.length) {
         throw new Error('Submit the initial task plan as a progress report without pending changes, blockers, criterion updates, or owner assignments.');
-      }
-      if (taskPlanCaptured) {
-        throw new Error('The execution task plan is already captured. Update task progress instead of replacing it.');
       }
       const taskPlan = normalizeReportedTaskPlan(input.taskPlan, run.objective);
       await record((current, now) => {
@@ -862,7 +873,10 @@ export class PersistenceCoordinator {
       });
       this.clearFailClosedState(sessionId);
       const updated = this.requireState(sessionId);
-      return { text: updated.status === 'paused' ? 'Task plan recorded. The run remains paused.' : 'Execution task plan recorded. Continue with the first active task.', details: structuredClone(updated), rejections: [] };
+      const text = updated.status === 'paused'
+        ? 'Task plan recorded. The run remains paused.'
+        : 'Execution task plan recorded.' + persistenceReferenceUpdate(updated);
+      return { text, details: structuredClone(updated), rejections: [] };
     }
     if (input.pendingTaskChanges) {
       if (input.outcome !== 'progress' || input.blocker || input.criterionUpdates?.length || input.resolvedFailures?.length || input.ownerAssignments?.length) {
@@ -890,7 +904,8 @@ export class PersistenceCoordinator {
       });
       this.clearFailClosedState(sessionId);
       const updated = this.requireState(sessionId);
-      return { text: 'Pending task changes recorded without changing active or completed work.', details: structuredClone(updated), rejections: [] };
+      const text = 'Pending task changes recorded without changing active or completed work.' + persistenceReferenceUpdate(updated);
+      return { text, details: structuredClone(updated), rejections: [] };
     }
     if (input.resolvedFailures?.length) {
       if (input.outcome !== 'progress' || input.blocker || input.taskPlan || input.pendingTaskChanges
@@ -1023,7 +1038,7 @@ export class PersistenceCoordinator {
     });
     this.clearFailClosedState(sessionId);
     const updated = this.requireState(sessionId);
-    const rejectionLines = rejections.map((rejection) => `- ${rejection.criterionId} (${rejection.title}): ${rejection.message}`).join('\n');
+    const rejectionLines = rejections.map(rejectedTaskLine).join('\n');
     const rejectionBlock = rejections.length === 0
       ? ''
       : `\nSatisfaction was not recorded for ${rejections.length} ${rejections.length === 1 ? 'criterion' : 'criteria'}:\n${rejectionLines}`.slice(0, 6_000);
@@ -1036,7 +1051,8 @@ export class PersistenceCoordinator {
         : rejections.length === 0
           ? 'Run progress recorded.'
           : `Satisfaction was not recorded for ${rejections.length} ${rejections.length === 1 ? 'criterion' : 'criteria'}:\n${rejectionLines}`.slice(0, 8_000);
-    return { text, details: structuredClone(updated), rejections };
+    const references = rejections.length > 0 ? persistenceReferenceUpdate(updated) : '';
+    return { text: text.slice(0, 8_000 - references.length) + references, details: structuredClone(updated), rejections };
   }
 
   async captureToolWorkspace(sessionId: string, toolCallId: string, toolName: string, stage: 'before' | 'after', result?: unknown): Promise<void> {

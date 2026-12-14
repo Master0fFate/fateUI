@@ -1,10 +1,25 @@
 import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { describe, expect, it } from 'vitest';
+import { piEventSchema } from '../../shared/contracts/ipc';
 import { PiEventNormalizer, safeText, safeToolInput, subagentRunIds } from './PiEventNormalizer';
 
 const event = (value: unknown) => value as AgentSessionEvent;
 
 describe('PiEventNormalizer', () => {
+  it('keeps the recorded completion decision separate from tool execution and model prose', () => {
+    const normalizer = new PiEventNormalizer(() => 'run-1');
+    const normalize = (toolName: string, status: string) => piEventSchema.parse(normalizer.normalize(event({
+      type: 'tool_execution_end', toolCallId: 'check', toolName, isError: false,
+      result: { content: [{ type: 'text', text: 'Persistence completed.' }], details: { status, privateField: 'not sent' } },
+    }))[0]);
+    const declined = normalize('persistence_complete', 'active');
+    expect(declined).toMatchObject({ type: 'tool.completed', error: false, persistenceStatus: 'active' });
+    expect(declined).not.toHaveProperty('details');
+    expect(normalize('persistence_complete', 'completed')).toHaveProperty('persistenceStatus', 'completed');
+    expect(normalize('persistence_complete', 'bad')).not.toHaveProperty('persistenceStatus');
+    expect(normalize('read', 'completed')).not.toHaveProperty('persistenceStatus');
+  });
+
   it('normalizes only tagged child references, including empty workflow startup', () => {
     expect(subagentRunIds({ details: { kind: 'fate-agent-team-spawn', version: 1, nodeId: 'node-1' } })).toEqual(['node-1']);
     expect(subagentRunIds({ details: { kind: 'fate-subagent-workflow', version: 1, runIds: [] } })).toEqual([]);

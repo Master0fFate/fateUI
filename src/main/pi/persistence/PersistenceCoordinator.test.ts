@@ -248,6 +248,54 @@ describe('Persistence coordinator', () => {
     expect((await coordinator.statusForModel('session-1')).details).toMatchObject({ status: 'active', blockedReason: null });
   });
 
+  it('supplies fresh task and evidence IDs after a plan replaces the initial criteria', async () => {
+    const { coordinator } = fixture();
+    const original = await startTestRun(coordinator, {
+      objective: 'Read the project test report and confirm the release checks.',
+      verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null,
+    });
+    coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'qa', toolName: 'bash', args: { command: 'pnpm test' } } as never);
+    await coordinator.captureToolWorkspace('session-1', 'qa', 'bash', 'before');
+    await coordinator.captureToolWorkspace('session-1', 'qa', 'bash', 'after');
+    coordinator.observeSessionEvent('session-1', { type: 'tool_execution_end', toolCallId: 'qa', toolName: 'bash', result: 'passed', isError: false } as never);
+    const plan = await coordinator.report('session-1', {
+      outcome: 'progress', summary: 'Test report available.', taskPlan: [
+        { title: 'Identify the passing suites', detail: 'Read the output and collect the names of the suites that ran successfully.' },
+        { title: 'Check the release requirements', detail: 'Compare those suites against the required application checks.' },
+      ],
+    });
+    const tasks = plan.details.criteria.filter((item) => item.title !== 'Verify the delivered result');
+    const evidence = plan.details.evidence.find((item) => item.current && item.kind === 'test')!;
+    expect(tasks).toHaveLength(2);
+    expect(plan.text).toContain(evidence.id);
+    for (const item of tasks) expect(plan.text).toContain(item.id);
+    for (const item of original.criteria) expect(plan.text).not.toContain(item.id);
+    expect(plan.text).not.toContain(plan.details.criteria.at(-1)!.id);
+
+    // A mixed follow-up must not invite the model to submit another initial plan.
+    await expect(coordinator.report('session-1', {
+      outcome: 'progress', summary: 'Checked the test report.',
+      taskPlan: tasks.map((task) => ({ title: task.title, detail: task.description })),
+      criterionUpdates: [{ criterionId: tasks[0]!.id, status: 'satisfied', evidenceIds: [evidence.id] }],
+    })).rejects.toThrow(/already captured.*Omit taskPlan/u);
+    expect((await coordinator.statusForModel('session-1')).details.criteria).toEqual(plan.details.criteria);
+
+    // The earlier IDs must not finish the new plan, even with genuine evidence.
+    const retry = await coordinator.requestCompletion('session-1', {
+      summary: 'The report passed.', criterionEvidence: [{ criterionId: original.criteria[0]!.id, evidenceIds: [evidence.id] }],
+    });
+    expect(retry.details.status).toBe('active');
+    expect(retry.text).toContain('Completion was not accepted');
+    expect(retry.text).toContain(evidence.id);
+    expect(retry.text).toContain('does not exist');
+    expect(retry.text).not.toContain(original.criteria[0]!.id);
+    for (const task of tasks) expect(retry.text).toContain(task.id);
+    const completed = await coordinator.requestCompletion('session-1', {
+      summary: 'Both suites passed.', criterionEvidence: tasks.map(({ id }) => ({ criterionId: id, evidenceIds: [evidence.id] })),
+    });
+    expect(completed.details.status).toBe('completed');
+  });
+
   it('accepts reports without a plan and still requires completion evidence', async () => {
     const { coordinator } = fixture();
     await startTestRun(coordinator, { objective: 'Implement and validate the settings workflow', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
@@ -320,12 +368,17 @@ describe('Persistence coordinator', () => {
     const removable = before.criteria.find((criterion) => criterion.status === 'pending' && criterion.title !== 'Verify the delivered result')!;
     const verification = before.criteria.find((criterion) => criterion.title === 'Verify the delivered result')!;
 
-    const updated = (await coordinator.report('session-1', {
+    const change = await coordinator.report('session-1', {
       outcome: 'progress', summary: 'Reconciled new user scope.', pendingTaskChanges: {
         removeCriterionIds: [removable.id],
         add: [{ title: 'Document the new behavior', detail: 'Record the added workflow behavior and its operator-visible recovery path.' }],
       },
-    })).details;
+    });
+    const updated = change.details;
+    expect(change.text).toContain(active.id);
+    expect(change.text).toContain(updated.criteria.find((item) => item.title === 'Document the new behavior')!.id);
+    expect(change.text).not.toContain(removable.id);
+    expect(change.text).not.toContain(verification.id);
 
     expect(updated.criteria.find((criterion) => criterion.id === active.id)).toEqual(active);
     expect(updated.criteria.some((criterion) => criterion.id === removable.id)).toBe(false);

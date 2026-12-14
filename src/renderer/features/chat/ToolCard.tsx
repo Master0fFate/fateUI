@@ -1,7 +1,8 @@
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleAlert, CircleStop, LoaderCircle } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleAlert, CircleDashed, CircleStop, LoaderCircle, RotateCcw } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef } from 'react';
 import type { RuntimeTool, SubagentRun, SubagentWorkflow } from '../../../shared/contracts/ipc';
 import { useShallow } from 'zustand/react/shallow';
+import { isPersistenceCompletion } from '../../../shared/persistenceTasks';
 import { showScheduledChild } from '../../lib/childAgentIdentity';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -19,7 +20,30 @@ function elapsed(tool: RuntimeTool): string {
 const activeChildStatuses = new Set<SubagentRun['status']>(['blocked', 'queued', 'running']);
 const failedChildStatuses = new Set<SubagentRun['status']>(['error', 'timed-out', 'budget-exceeded', 'interrupted']);
 
-type PresentedToolStatus = RuntimeTool['status'] | 'stopped';
+type PresentedToolStatus = RuntimeTool['status'] | 'stopped' | 'incomplete' | 'unknown';
+
+const toolIcons = {
+  running: [LoaderCircle, '[run]'],
+  error: [CircleAlert, '[err]'],
+  stopped: [CircleStop, '[stop]'],
+  incomplete: [RotateCcw, '[~]'],
+  unknown: [CircleDashed, '[?]'],
+  succeeded: [Check, '[ok]'],
+} as const;
+
+function completionCheck(status: RuntimeTool['persistenceStatus']): { title: string; status: PresentedToolStatus } {
+  switch (status) {
+    case 'completed': return { title: 'Check passed', status: 'succeeded' };
+    case 'active': return { title: 'Check incomplete', status: 'incomplete' };
+    case 'blocked': return { title: 'Check blocked', status: 'stopped' };
+    case 'failed': return { title: 'Check failed', status: 'error' };
+    case 'cancelled': return { title: 'Check stopped', status: 'stopped' };
+    case 'paused': case 'budget-limited': case 'usage-limited': return { title: 'Check paused', status: 'stopped' };
+    case 'normalising': case 'verifying': return { title: 'Check pending', status: 'incomplete' };
+    // Older transcripts may lack the result. Never infer success from model text.
+    default: return { title: 'Check completion', status: 'unknown' };
+  }
+}
 
 export function presentedSubagentToolStatus(toolStatus: RuntimeTool['status'], childStatuses: readonly SubagentRun['status'][]): PresentedToolStatus {
   if (toolStatus === 'error') return 'error';
@@ -82,14 +106,17 @@ export const ToolCard = memo(function ToolCard({ toolCallId, waitPollCount = 1, 
   }, [clearFlightDeckJump, focused, jump]);
   const showImages = expanded || tool?.name === 'generate_image';
   const loadedImages = useHistoryImages(sessionId, 'tool', toolCallId, tool?.images, tool?.deferredImages, showImages);
-  const { title, summary } = useMemo(() => toolHeading(tool?.name ?? '', tool?.input ?? ''), [tool?.name, tool?.input]);
+  const { title: heading, summary } = useMemo(() => toolHeading(tool?.name ?? '', tool?.input ?? ''), [tool?.name, tool?.input]);
   if (!tool) return null;
   const isSubagentTool = /^subagent(?:_|$)/u.test(tool.name);
   const tracksChildWork = isSubagentTool || workflowStatus !== undefined;
-  const presentedStatus = isSubagentTool
+  const completion = isPersistenceCompletion(tool.name);
+  const check = completion && tool.status === 'succeeded' ? completionCheck(tool.persistenceStatus) : null;
+  const title = check?.title ?? heading;
+  const presentedStatus = check?.status ?? (isSubagentTool
     ? presentedSubagentToolStatus(tool.status, childStatusKey ? childStatusKey.split('|') as SubagentRun['status'][] : [])
-    : presentedWorkflowToolStatus(tool.status, workflowStatus);
-  const Icon = presentedStatus === 'running' ? LoaderCircle : presentedStatus === 'error' ? CircleAlert : presentedStatus === 'stopped' ? CircleStop : Check;
+    : presentedWorkflowToolStatus(tool.status, workflowStatus));
+  const [Icon, symbol] = toolIcons[presentedStatus];
   const statusLabel = workflowStatus === 'paused' ? 'Paused' : presentedStatus === 'running' ? 'Running' : presentedStatus === 'error' ? 'Error' : presentedStatus === 'stopped' ? 'Stopped' : 'Completed';
   const presentedStatusLabel = waitPollCount > 1 ? `${waitPollCount} wait polls · ${statusLabel}` : statusLabel;
   const ariaStatus = workflowStatus === 'paused' ? 'paused' : tracksChildWork && presentedStatus === 'succeeded' ? 'completed' : presentedStatus;
@@ -97,9 +124,9 @@ export const ToolCard = memo(function ToolCard({ toolCallId, waitPollCount = 1, 
   const images = showImages && loadedImages?.length ? loadedImages : null;
 
   return (
-    <article ref={cardRef} tabIndex={-1} data-flight-focus={focused || undefined} className={`tool-card tool-card--${presentedStatus}${images ? ' tool-card--with-images' : ''}`} aria-label={`${tool.name} tool ${ariaStatus}`}>
+    <article ref={cardRef} tabIndex={-1} data-flight-focus={focused || undefined} className={`tool-card tool-card--${presentedStatus}${images ? ' tool-card--with-images' : ''}`} aria-label={completion ? check?.title ?? `Completion check ${ariaStatus}` : `${tool.name} tool ${ariaStatus}`}>
       <button className="tool-card-header" type="button" aria-expanded={expanded} onClick={toggle}>
-        <Symbol text={presentedStatus === 'running' ? '[run]' : presentedStatus === 'error' ? '[err]' : presentedStatus === 'stopped' ? '[stop]' : '[ok]'}><Icon size={13} className={`tool-status-icon${presentedStatus === 'running' ? ' tool-spinner' : ''}`} aria-hidden="true" /></Symbol>
+        <Symbol text={symbol}><Icon size={13} className={`tool-status-icon${presentedStatus === 'running' ? ' tool-spinner' : ''}`} aria-hidden="true" /></Symbol>
         <span className="tool-heading icon-label"><strong>{title}</strong>{summary && <small>{summary}</small>}</span>
         <span className="tool-meta icon-label">{tracksChildWork ? presentedStatusLabel : tool.status === 'running' ? 'Running' : elapsed(tool)}</span>
         <Symbol text={expanded ? '-' : '+'}>{expanded ? <ChevronDown className="tool-disclosure-icon" size={13} /> : <ChevronRight className="tool-disclosure-icon" size={13} />}</Symbol>

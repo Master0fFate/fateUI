@@ -1,6 +1,6 @@
 # Room to answer on small models
 
-A local model with a 12,288-token window could receive a request that allowed **one token** for its entire answer. With Persistence active, that first request now allows **3,454 tokens** in read-only and **2,547** in full access. Pi still enforces its 4,096-token safety margin.
+A local model with a 12,288-token window could receive a request that allowed **one token** for its entire answer. With Persistence active, that first request now allows **3,466 tokens** in read-only and **2,558** in full access. Pi still enforces its 4,096-token safety margin.
 
 [20 first requests](model-context.json) · [12 long sessions](model-history.json) · [Linux probe](model-context.cjs) · [Permission and tool test](../../tests/e2e/provider-hyp3rc0d3.spec.ts#L144) · [Pi search tests](../../src/main/pi/context/ToolBudget.test.ts)
 
@@ -8,11 +8,11 @@ A local model with a 12,288-token window could receive a request that allowed **
 
 | Window | Read-only limit | Read-only bytes | Full access limit | Full access bytes |
 | ---: | ---: | ---: | ---: | ---: |
-| 8,192 | 1 → 1,491 | 57,654 → 9,563 | 1 → 876 | 66,466 → 11,659 |
-| 12,288 | 1 → 3,454 | 57,654 → 17,196 | 1 → 2,547 | 66,466 → 20,284 |
-| 16,384 | 1 → 4,000 | 57,654 → 20,608 | 1 → 4,000 | 66,466 → 23,696 |
-| 32,768 | 4,000 → 4,000 | 57,657 → 30,555 | 4,000 → 4,000 | 66,469 → 39,367 |
-| 65,536 | 4,000 → 4,000 | 57,657 → 57,748 | 4,000 → 4,000 | 66,469 → 66,560 |
+| 8,192 | 1 → 1,503 | 57,654 → 9,522 | 1 → 887 | 66,466 → 11,618 |
+| 12,288 | 1 → 3,466 | 57,654 → 17,155 | 1 → 2,558 | 66,466 → 20,243 |
+| 16,384 | 1 → 4,000 | 57,654 → 20,567 | 1 → 4,000 | 66,466 → 23,655 |
+| 32,768 | 4,000 → 4,000 | 57,657 → 30,514 | 4,000 → 4,000 | 66,469 → 39,326 |
+| 65,536 | 4,000 → 4,000 | 57,657 → 57,707 | 4,000 → 4,000 | 66,469 → 66,519 |
 
 ## Ordinary chat
 
@@ -30,22 +30,22 @@ The first fix restored the initial reply budget. [That build](https://github.com
 
 | Window | Access | Usage | Minimum reply | Final reply | Summary requests |
 | ---: | --- | --- | ---: | ---: | ---: |
-| 8,192 | Read | Missing | 1 → 505 | 1 → 946 | 5 → 3 |
+| 8,192 | Read | Missing | 1 → 517 | 1 → 946 | 5 → 3 |
 | 8,192 | Read | Reported | 1 → 849 | 1 → 849 | 5 → 4 |
 | 8,192 | Full | Missing | 1 → 330 | 1 → 330 | 5 → 4 |
-| 8,192 | Full | Reported | 1 → 608 | 1 → 832 | 5 → 8 |
-| 12,288 | Read | Missing | 397 → 688 | 733 → 2,356 | 2 → 2 |
-| 12,288 | Read | Reported | 35 → 1,518 | 733 → 2,909 | 2 → 3 |
-| 12,288 | Full | Missing | 1 → 798 | 1 → 2,001 | 2 → 3 |
+| 8,192 | Full | Reported | 1 → 620 | 1 → 832 | 5 → 8 |
+| 12,288 | Read | Missing | 397 → 700 | 733 → 2,356 | 2 → 2 |
+| 12,288 | Read | Reported | 35 → 1,529 | 733 → 2,909 | 2 → 3 |
+| 12,288 | Full | Missing | 1 → 810 | 1 → 2,001 | 2 → 3 |
 | 12,288 | Full | Reported | 1 → 1,519 | 1 → 2,001 | 2 → 5 |
-| 16,384 | Read | Missing | 2,579 → 2,952 | 2,579 → 2,952 | 0 → 0 |
-| 16,384 | Read | Reported | 2,155 → 2,529 | 2,155 → 2,529 | 0 → 0 |
-| 16,384 | Full | Missing | 1,671 → 2,044 | 1,671 → 2,044 | 0 → 0 |
-| 16,384 | Full | Reported | 1,321 → 2,368 | 1,321 → 4,000 | 0 → 2 |
+| 16,384 | Read | Missing | 2,579 → 2,964 | 2,579 → 2,964 | 0 → 0 |
+| 16,384 | Read | Reported | 2,155 → 2,540 | 2,155 → 2,540 | 0 → 0 |
+| 16,384 | Full | Missing | 1,671 → 2,056 | 1,671 → 2,056 | 0 → 0 |
+| 16,384 | Full | Reported | 1,321 → 2,379 | 1,321 → 4,000 | 0 → 2 |
 
 The fixture runs the production app against a simulated provider. **Missing** omits token counts. **Reported** supplies an estimate of one input token per 3.7 request bytes, rounded up, and 24 output tokens. The provider always requests the next file, including when a real model would have too little room to do so. [Every request](model-history.json) includes the limit and body size.
 
-Pi now counts only visible tool declarations when estimating history. The status result returns current IDs without requesting another lookup. Earlier summarization costs extra calls in some cases. The 8K full-access run with reported usage needed eight summary requests. Larger windows remain better for sustained tool use.
+Pi now counts only visible tool declarations when estimating history. After a change of plan, Fate sends the model the current task IDs and up to four recent evidence IDs. It keeps the final verification ID out of the model’s list of work. Earlier summarization costs extra calls in some cases. The 8K full-access run with reported usage needed eight summary requests. Larger windows remain better for sustained tool use.
 
 ## What changed
 
@@ -57,7 +57,7 @@ Models with windows up to 32,768 tokens can load orchestration tools on demand. 
 
 The first two tables compare [the previous main process](https://github.com/Master0fFate/fateUI/commit/9796f5da86df12272ce3b7364e7ef53bac0821b4) with the code here. The limit is the provider request’s output ceiling in tokens. This fixture caps it at 4,000. Bytes measure the uncompressed JSON request body before transmission. Both include the effect of the instructions, prompt and tool schemas. No inference or download was timed.
 
-Each run opens a fresh Linux x64 Electron profile with Pi 1.10.0 and no personal instructions. It asks about two stores in a local file and intercepts the first chat request before the provider receives it. Longer histories, custom extensions, discovered tools and project instructions still consume space. The 8K full-access case leaves 876 tokens in Persistence. A bigger window is useful for multi-step work. A larger allowance cannot guarantee accurate answers.
+Each run opens a fresh Linux x64 Electron profile with Pi 1.10.0 and no personal instructions. It asks about two stores in a local file and intercepts the first chat request before the provider receives it. Longer histories, custom extensions, discovered tools and project instructions still consume space. The 8K full-access case leaves 887 tokens in Persistence. A bigger window is useful for multi-step work. A larger allowance cannot guarantee accurate answers.
 
 ## Reproduce
 

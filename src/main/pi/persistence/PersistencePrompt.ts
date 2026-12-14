@@ -1,7 +1,7 @@
 import type { PersistenceState } from '../../../shared/contracts/persistence';
 import { formatRunDuration } from '../../../shared/persistenceTime';
 import { AGENT_TEAM_MAX_MESSAGE_BYTES } from '../../../shared/contracts/multiAgent';
-import { PERSISTENCE_VERIFICATION_TITLE, hasPersistenceTaskPlan, isPersistenceCriterionEvidence } from './PersistenceStateMachine';
+import { PERSISTENCE_VERIFICATION_TITLE, criterionEvidenceFilter, hasPersistenceTaskPlan, isPersistenceCriterionEvidence } from './PersistenceStateMachine';
 
 export const PERSISTENCE_CAPSULE_MAX_BYTES = 30 * 1_024;
 export const PERSISTENCE_VERIFIER_PROMPT_MAX_BYTES = AGENT_TEAM_MAX_MESSAGE_BYTES - 1_024;
@@ -41,9 +41,37 @@ function statusAction(run: PersistenceState): string {
   ].join(' ');
 }
 
+/**
+ * A plan can replace every task ID in the opening prompt. Return the new
+ * references without another provider call or a second state snapshot.
+ * The completion check still evaluates the evidence for each task.
+ */
+export function persistenceReferenceUpdate(run: PersistenceState): string {
+  if (run.status !== 'active') return '';
+  const tasks = run.criteria.filter((item) => item.title !== PERSISTENCE_VERIFICATION_TITLE && item.status !== 'waived');
+  const eligible = criterionEvidenceFilter(run);
+  const recent = run.evidence.filter((item) => isPersistenceCriterionEvidence(item)
+    && tasks.some((task) => eligible(task.id, item.id))).slice(-4).reverse();
+  const label = (text: string) => clipUtf8(text.replace(/\s+/gu, ' ').trim(), 54);
+  const index = [
+    'Use these current IDs in place of earlier ones. Never derive evidence IDs from task IDs.',
+    'criterionId by task:',
+    ...tasks.map((item) => `- ${item.id}: ${label(item.title)}${item.required ? '' : ' (optional)'}`),
+    ...(recent.length ? [
+      'Recent evidenceIds:',
+      ...recent.map((item) => `- ${item.id}: ${label(item.title)}`),
+      'Only cite results that support the task. If all checks are done, call persistence_complete with criterionEvidence. Refresh IDs after further work.',
+    ] : ['Do the work first, then get the evidence IDs with persistence_status.']),
+  ].join('\n');
+  // A partial ID is unusable. Unusually long imported IDs can exceed this bound.
+  return Buffer.byteLength(index) < 4_096
+    ? `\n${index}`
+    : '\nUse persistence_status for the current task and evidence IDs before completion.';
+}
+
 export function persistenceCapsule(run: PersistenceState, purpose: 'turn' | 'status' = 'turn'): string {
   const criteria = boundedItems(run.criteria, 7 * 1_024, (criterion) => {
-    if (purpose === 'status' && criterion.title === PERSISTENCE_VERIFICATION_TITLE) {
+    if (criterion.title === PERSISTENCE_VERIFICATION_TITLE) {
       return '- [automatic] Fate handles final verification.';
     }
     const evidenceIds = criterion.evidenceIds.length === 0

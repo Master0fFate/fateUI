@@ -1,6 +1,8 @@
 import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { subagentToolDetailsSchema, type RuntimeImage, type SubagentChildEvent } from '../../shared/contracts/ipc';
 import type { ToolActor, ToolProvenance } from '../../shared/contracts/provenance';
+import { persistenceStatusSchema } from '../../shared/contracts/persistence';
+import { isPersistenceCompletion } from '../../shared/persistenceTasks';
 import { normalizeError } from './errors';
 import { createToolProvenance } from './ToolProvenance';
 import { modelSafeUrl } from './BrowserAnnotationContext';
@@ -156,6 +158,16 @@ function messageError(message: unknown): boolean {
 function boundedReferenceId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 100
     && value.trim() === value && !/[\u0000-\u001f\u007f]/u.test(value);
+}
+
+// A successful tool call can report a declined completion. Retain only the
+// recorded state in the timeline, for both live receipts and history.
+export function persistenceToolOutcome(name: string, value: unknown) {
+  if (!isPersistenceCompletion(name) || !value || typeof value !== 'object') return;
+  const details = (value as { details?: unknown }).details;
+  if (!details || typeof details !== 'object') return;
+  const status = persistenceStatusSchema.safeParse((details as { status?: unknown }).status);
+  return status.success ? { persistenceStatus: status.data } : undefined;
 }
 
 export function subagentRunIds(value: unknown): string[] | undefined {
@@ -315,6 +327,7 @@ export class PiEventNormalizer {
           type: 'tool.completed',
           toolCallId,
           name: event.toolName,
+          ...persistenceToolOutcome(event.toolName, event.result),
           output: text ? safeText(text) : (images.length ? '' : safeText(event.result)),
           ...(images.length ? { images } : {}),
           ...(runIds ? { subagentRunIds: runIds } : {}),

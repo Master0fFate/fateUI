@@ -536,6 +536,33 @@ describe('conversation components', () => {
     expect(failedTool).toHaveTextContent('failed');
   });
 
+  it('reports the outcome of each Persistence check without echoing the proposed answer', async () => {
+    const user = userEvent.setup();
+    const repeated = 'Tamarack closes at 19:15.';
+    const input = JSON.stringify({ summary: repeated, criterionEvidence: [] });
+    for (const [persistenceStatus, label, icon] of [
+      ['active', 'Check incomplete', 'incomplete'], ['blocked', 'Check blocked', 'stopped'],
+      ['completed', 'Check passed', 'succeeded'], [undefined, 'Check completion', 'unknown'],
+    ] as const) {
+      const toolCallId = label;
+      const name = 'persistence_complete';
+      useRuntimeStore.getState().applyEvents([
+        { type: 'tool.started', name, input, toolCallId, timestamp: 1 },
+        { type: 'tool.completed', name, toolCallId, output: 'Test receipt', error: false, timestamp: 2, persistenceStatus },
+      ]);
+      const { unmount } = render(<ToolCard toolCallId={toolCallId} />);
+      const card = screen.getByRole('article', { name: label });
+      expect(card).toHaveClass(`tool-card--${icon}`);
+      const toggle = screen.getByRole('button');
+      expect(toggle).toHaveTextContent(label);
+      expect(card).not.toHaveTextContent(repeated);
+      await user.click(toggle);
+      expect(card).toHaveTextContent(repeated);
+      expect(card).toHaveTextContent('Test receipt');
+      unmount();
+    }
+  });
+
   it('shows file, command and Persistence actions without argument wrappers and preserves exact details', async () => {
     const cases = [
       ['read', JSON.stringify({ path: 'src/main.ts', offset: 8, limit: 15 }), 'Read', 'src/main.ts · L8–22'],
@@ -543,7 +570,7 @@ describe('conversation components', () => {
       ['write', JSON.stringify({ path: 'notes.txt', content: 'unpublished draft' }), 'Write', 'notes.txt'],
       ['persistence_status', '{}', 'Check progress', ''],
       ['persistence_report', JSON.stringify({ outcome: 'progress', summary: 'Checked routing' }), 'Update progress', 'Checked routing'],
-      ['persistence_complete', JSON.stringify({ summary: 'Build passed', criterionEvidence: [] }), 'Check completion', 'Build passed'],
+      ['persistence_complete', JSON.stringify({ summary: 'Build passed', criterionEvidence: [] }), 'Check completion', ''],
       ['spawn_agent', JSON.stringify({ name: 'Reviewer', task: 'Long assignment' }), 'Spawn agent', 'Reviewer'],
       ['agent_workspace', JSON.stringify({ operation: 'integrate', target: '@docs' }), 'Workspace', 'integrate · @docs'],
       ['agent_workflow', JSON.stringify({ action: 'start', nodes: [{ id: 'qa' }] }), 'Workflow', 'start'],

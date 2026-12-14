@@ -99,7 +99,19 @@ An 18-schedule replay with 39 provider requests showed 43,506 ms at rest and exa
 
 The log holds 256 records. In a run with two required tasks, the last verification receipt could evict the only evidence for one task just as the run finished. That left a verified run active. Finalization now keeps one current, successful result for every required task it satisfies. Older duplicates still expire. The log stays bounded.
 
-The [four regression cases](../../src/main/pi/persistence/PersistenceCoordinator.test.ts#L756) exercise both direct completion and independent review, with and without newer supporting evidence. [Transition tests](../../src/main/pi/persistence/PersistenceStateMachine.test.ts#L52) reject failed checks and the verifier’s own report as proof of user work.
+The [regression cases](../../src/main/pi/persistence/PersistenceCoordinator.test.ts#L805) cover direct completion with and without newer evidence, plus independent review when the oldest result is the only proof. [Transition tests](../../src/main/pi/persistence/PersistenceStateMachine.test.ts#L52) reject failed checks and the verifier’s own report as proof of user work.
+
+## What happens if the assistant uses an old task ID?
+
+On an intermediate build a real Qwen3-4B session saved a plan, submitted old task IDs and guessed the ID for a file read. The host rejected the attempt. The model saw a short acknowledgement when the plan changed, with no replacement IDs. Chat showed a green tick even when the check failed, because the tool itself ran successfully.
+
+Plan changes and failed checks now return the current task IDs and recent eligible evidence directly to the model. The host still validates each reference. Chat shows the outcome of the check. Expand a row to see the proposed answer and details.
+
+| Before | After |
+| --- | --- |
+| [![Two green ticks and repeated copies of the answer](completion-check-before.png)](completion-check-before.png) | [![One retry, one passed check and a single answer](completion-check-after.png)](completion-check-after.png) |
+
+These screenshots compare two development builds using the same scripted provider. It read `file.md`, saved a two-task plan and used the file read as evidence. The direct path took four model requests. Deliberately reusing an obsolete task ID took five, including the retry. Neither needed a status lookup or changed the file. After reopening, both checks still showed their original outcomes, details opened and the client sent zero new requests. This tests how the app handles a retry. A real model can still misunderstand the file or ignore the response.
 
 ## Can a small local model finish the job?
 

@@ -1138,6 +1138,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
           input: existing?.input ?? '',
           ...boundOutput(event.output),
           status: event.error ? 'error' : 'succeeded',
+          ...(event.persistenceStatus ? { persistenceStatus: event.persistenceStatus } : {}),
           startedAt: existing?.startedAt ?? event.timestamp,
           updatedAt: event.timestamp,
           endedAt: event.timestamp,
