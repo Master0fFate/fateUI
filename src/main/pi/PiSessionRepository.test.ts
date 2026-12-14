@@ -1,4 +1,5 @@
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, mkdirSync, promises as fs, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { SessionManager, type AgentSession, type SessionInfo } from '@earendil-works/pi-coding-agent';
@@ -339,6 +340,59 @@ describe('PiSessionRepository', () => {
       expect(parse.mock.calls.some(([line]) => line.includes('unused-payload'))).toBe(false);
     } finally {
       parse.mockRestore();
+      rmSync(sessionsRoot, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['', 'calendar'])('rechecks a rewrite inside one filesystem timestamp tick (query "%s")', async (query) => {
+    const { sessionsRoot, sessionDir } = sessionStore();
+    const file = path.join(sessionDir, 'current.jsonl');
+    const write = (cwd: string, prompt: string) => writeFileSync(file, [
+      { type: 'session', version: 3, id: 'same-id', cwd },
+      { type: 'message', message: { role: 'user', content: 'calendar ' + prompt } },
+    ].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+    write('/project', 'first');
+    const frozen = statSync(file, { bigint: true });
+    const open = fs.open.bind(fs);
+    const stat = vi.spyOn(fs, 'lstat').mockResolvedValue(frozen);
+    const reads = vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      const handle = await open(...args);
+      vi.spyOn(handle, 'stat').mockResolvedValue(frozen);
+      return handle;
+    });
+    syncBuiltinESMExports();
+    let now = Number(frozen.ctimeMs);
+    const tick = vi.spyOn(performance, 'now').mockImplementation(() => now - performance.timeOrigin);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const repository = new PiSessionRepository(undefined, sessionsRoot);
+      const list = () => repository.list('/project', null, query);
+      expect(await list()).toMatchObject([{ firstMessage: 'calendar first' }]);
+      expect(reads).toHaveBeenCalledOnce();
+      write('/project', 'third');
+      expect(statSync(file, { bigint: true }).size).toBe(frozen.size);
+      now += 3_000;
+      expect(await list()).toMatchObject([{ firstMessage: 'calendar third' }]);
+      // The second read happened after the clock tick. Repeating an expired
+      // listing should once again need only stat, even after a detected edit.
+      const opened = reads.mock.calls.length;
+      now += 3_000;
+      expect(await list()).toMatchObject([{ firstMessage: 'calendar third' }]);
+      expect(reads).toHaveBeenCalledTimes(opened);
+
+      now = Number(frozen.ctimeMs);
+      repository.invalidate('/project');
+      expect(await list()).toHaveLength(1);
+      write('/foreign', 'third');
+      expect(statSync(file, { bigint: true }).size).toBe(frozen.size);
+      now += 3_000;
+      expect(await list()).toEqual([]);
+    } finally {
+      tick.mockRestore();
+      clock.mockRestore();
+      reads.mockRestore();
+      stat.mockRestore();
+      syncBuiltinESMExports();
       rmSync(sessionsRoot, { recursive: true, force: true });
     }
   });

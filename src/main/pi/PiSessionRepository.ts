@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, writeFileSync } from 'node:fs';
 import { lstat, open, opendir, readdir, realpath, rename, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -493,19 +494,38 @@ class SessionMetadataRecoveryCache {
   }
 }
 
-interface CatalogSession extends SessionInfo { readonly fileVersion?: string }
+interface CatalogSession extends SessionInfo {
+  readonly fileVersion?: string;
+  pendingSample?: { digest: string; until: number };
+}
+
+// A second same-length edit can share the same ctime tick, even on a
+// filesystem exposing nanoseconds. Remember a digest only for recent files.
+// One settled read restores stat-only reuse without retaining any raw text.
+function sessionTimestampWindow(ctimeNs: bigint): number {
+  // Allow for coarse two-second filesystems and for the kernel's timestamp
+  // tick on filesystems that report fractional seconds.
+  return ctimeNs % 1_000_000_000n === 0n ? 2_000 : 50;
+}
 
 async function readSessionMetadata(filePath: string, cwd: string, includeSearchText: boolean, recoveryCache: SessionMetadataRecoveryCache,
   previous?: CatalogSession): Promise<CatalogSession | null> {
   let handle: FileHandle | undefined;
   try {
+    // Keep the short collision window independent of cache TTL and wall
+    // clock adjustments. A remote filesystem can be ahead of this host.
+    const observedAt = performance.timeOrigin + performance.now();
     const stats = await lstat(filePath, { bigint: true });
     const size = Number(stats.size);
     if (!stats.isFile() || stats.isSymbolicLink() || !Number.isSafeInteger(size)) return null;
     const version = (value: typeof stats) =>
       [value.dev, value.ino, value.size, value.mtimeNs, value.ctimeNs, value.birthtimeNs, value.mode].join(':');
     const fileVersion = version(stats);
-    if (previous?.fileVersion === fileVersion) return previous;
+    const cached = previous?.fileVersion === fileVersion ? previous : undefined;
+    if (cached && !cached.pendingSample) return cached;
+    const until = cached?.pendingSample?.until
+      ?? Math.min(observedAt, Number(stats.ctimeMs)) + sessionTimestampWindow(stats.ctimeNs);
+    const recent = observedAt < until;
     handle = await open(filePath, 'r');
     const sameFile = (other: typeof stats) => other.isFile() && other.dev === stats.dev && other.ino === stats.ino
       && other.size === stats.size && other.ctimeNs === stats.ctimeNs && other.mtimeNs === stats.mtimeNs
@@ -513,29 +533,33 @@ async function readSessionMetadata(filePath: string, cwd: string, includeSearchT
     if (!sameFile(await handle.stat({ bigint: true }))) return null;
     const prefixLength = Math.min(size, MAX_SESSION_METADATA_PREFIX_BYTES);
     const prefix = await readFileRange(handle, 0, prefixLength);
+    const tailStart = Math.max(prefixLength, size - MAX_SESSION_METADATA_TAIL_BYTES);
+    const tail = tailStart < size ? await readFileRange(handle, tailStart, size - tailStart) : '';
+    const sampleDigest = () => createHash('sha256').update(prefix).update(tail).digest('base64');
+    const digest = recent || cached ? sampleDigest() : undefined;
+    const stillCurrent = async (opened: FileHandle) => sameFile(await lstat(filePath, { bigint: true }))
+      && sameFile(await opened.stat({ bigint: true }));
+    if (cached && cached.pendingSample?.digest === digest) {
+      if (!await stillCurrent(handle)) return null;
+      if (!recent) delete cached.pendingSample;
+      return cached;
+    }
     const parsedHeader = parseMetadataHeader(prefix);
     if (!parsedHeader || !sessionProjectMatches(parsedHeader.header.cwd, cwd)) return null;
     const prefixEntries = prefix.slice(parsedHeader.end);
     let metadata: ScannedSessionMetadata = { header: parsedHeader.header, firstMessage: '', messageCount: 0, searchText: '' };
-    let sampledRecordsOmitted = false;
+    // A tail beginning immediately after a newline already starts on a valid
+    // JSONL boundary. Otherwise discard its first partial record.
+    const sampledRecordsOmitted = size > prefixLength && (tailStart !== prefixLength || !prefix.endsWith('\n'));
     let recovered: RecoveredSessionMetadata | null = null;
     let recoveryKey: string | undefined;
-
-    let tail = '';
-    if (size > prefixLength) {
-      const tailStart = Math.max(prefixLength, size - MAX_SESSION_METADATA_TAIL_BYTES);
-      tail = await readFileRange(handle, tailStart, size - tailStart);
-      // A tail beginning immediately after a newline already starts on a valid
-      // JSONL boundary. Otherwise discard its first partial record.
-      sampledRecordsOmitted = tailStart !== prefixLength || !prefix.endsWith('\n');
-    }
     if (!sampledRecordsOmitted || mayContainSessionInfo(prefixEntries) || mayContainSessionInfo(tail)) {
       parseMetadataLines(prefixEntries, metadata, includeSearchText);
       if (tail) parseMetadataLines(tail, metadata, includeSearchText, sampledRecordsOmitted);
     }
     if (sampledRecordsOmitted && (!metadata.messageCount || !metadata.firstMessage || !metadata.name)) {
       const project = resolve(cwd);
-      recoveryKey = `${process.platform === 'win32' ? project.toLowerCase() : project}\0${resolve(filePath)}\0${fileVersion}`;
+      recoveryKey = `${process.platform === 'win32' ? project.toLowerCase() : project}\0${resolve(filePath)}\0${fileVersion}\0${digest ?? sampleDigest()}`;
       recovered = await recoveryCache.recover(recoveryKey, handle, size, metadata.header, cwd);
       if (!recovered) return null;
       metadata = recovered.metadata;
@@ -543,8 +567,7 @@ async function readSessionMetadata(filePath: string, cwd: string, includeSearchT
 
     // One handle binds prefix and tail to the validated header. Do not mix a
     // replaced file's tail into another project's catalog entry.
-    const current = await lstat(filePath, { bigint: true });
-    if (current.isSymbolicLink() || !sameFile(current) || !sameFile(await handle.stat({ bigint: true }))) return null;
+    if (!await stillCurrent(handle)) return null;
     if (recovered && recoveryKey) recoveryCache.store(recoveryKey, recovered);
     const id = typeof metadata.header.id === 'string' ? metadata.header.id : '';
     if (!id) return null;
@@ -554,6 +577,7 @@ async function readSessionMetadata(filePath: string, cwd: string, includeSearchT
     return {
       path: filePath,
       fileVersion,
+      ...(recent && digest ? { pendingSample: { digest, until } } : {}),
       id,
       cwd,
       ...(metadata.name === undefined ? {} : { name: metadata.name }),
@@ -858,6 +882,7 @@ export class PiSessionRepository {
       remaining = Math.max(0, remaining - searchText.length);
       const boundedSession: CatalogSession = {
         ...(session.fileVersion ? { fileVersion: session.fileVersion } : {}),
+        ...(session.pendingSample ? { pendingSample: session.pendingSample } : {}),
         path: session.path,
         id: session.id,
         cwd: session.cwd,
