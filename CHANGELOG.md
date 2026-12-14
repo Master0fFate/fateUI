@@ -38,6 +38,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 ### Storage and recovery
 
+- Windows uninstall now waits up to 15 seconds for a temporary executable lock to clear. If the app remains in use, the uninstaller stops before removing files or registration.
 - Migration checks the same resolved profile and checkout locations used by a running host. Windows short paths can no longer hide an active lock or place a backup inside the original profile.
 - Saved reminders on existing JSON profiles now survive a desktop restart. Unreadable task files are preserved. [Recovery checks](persistence-update/qa/persistence/README.md#reopening-an-existing-profile)
 - The [108-continuation skill test](persistence-update/benchmarks/sustained.md) cut database writes from 24.4 MB to 7.4 MB. In a separate 360-schedule check, reopening the completed work caused no repeated calls.

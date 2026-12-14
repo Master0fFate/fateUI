@@ -171,15 +171,37 @@ jobs:
               throw "Setup registered the wrong folder or version under '$key'."
             }
           }
-          function Invoke-SmokeUninstall([string]$directory, [string]$workerDirectory) {
+          function Invoke-SmokeUninstall([string]$directory, [string]$workerDirectory, [switch]$checkLocks) {
             $uninstallWorker = Join-Path $workerDirectory 'fate-uninstall-worker.exe'
             Copy-Item -LiteralPath (Join-Path $directory "Uninstall $executableName.exe") -Destination $uninstallWorker
-            $uninstall = Start-Process -FilePath $uninstallWorker -ArgumentList '/S', "_?=$directory" -Wait -PassThru
+            $start = @{ FilePath = $uninstallWorker; ArgumentList = @('/S', "_?=$directory"); PassThru = $true }
+            if ($checkLocks) {
+              # A busy installation must stay usable. A short-lived lock should
+              # clear during a single uninstall, even past the old five-second limit.
+              $lock = [IO.File]::Open($machineExe, 'Open', 'Read', 'Read')
+              try {
+                $blocked = Start-Process @start -Wait
+                if ($blocked.ExitCode -ne 7) { throw "A locked uninstall exited with $($blocked.ExitCode), expected 7." }
+                Assert-Registration $machineInstallKey $version $directory
+                foreach ($file in @($machineShortcut, $machineUninstaller, $machineVersionFile, (Join-Path $directory 'resources\app.asar'))) {
+                  if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "A blocked uninstall removed $file." }
+                }
+                Write-Host 'Persistent lock preserved the installed app, shortcut and registration.'
+                $uninstall = Start-Process @start
+                if ($uninstall.WaitForExit(6500)) { throw "Uninstall exited before the transient lock cleared, code $($uninstall.ExitCode)." }
+              } finally {
+                $lock.Dispose()
+              }
+              $uninstall.WaitForExit()
+            } else {
+              $uninstall = Start-Process @start -Wait
+            }
             if ($uninstall.ExitCode -ne 0) {
               $reasons = @{ 4 = 'setup or uninstall already running'; 5 = 'registration mismatch'; 6 = 'unsafe directory'; 7 = 'executable still in use or inaccessible'; 8 = 'installation directory could not be removed' }
               throw "NSIS uninstall failed with code $($uninstall.ExitCode): $($reasons[$uninstall.ExitCode])."
             }
             if (Test-Path -LiteralPath $directory) { throw 'Uninstall left its installation directory.' }
+            if ($checkLocks) { Write-Host 'Uninstall completed after a 6.5-second executable lock.' }
           }
           if (@($installKey, $legacyKey, $shortcut, $legacyShortcut) | Where-Object { Test-Path -LiteralPath $_ }) {
             throw 'A Fate UI smoke registration or shortcut already exists on the runner.'
@@ -357,7 +379,7 @@ jobs:
             if ([IO.File]::ReadAllText($machineVersionFile) -cne $version -or -not (Test-Path -LiteralPath $machineShortcut -PathType Leaf)) {
               throw 'The all-users upgrade did not replace the previous payload and shortcut.'
             }
-            Invoke-SmokeUninstall $machineDirectory $scratch
+            Invoke-SmokeUninstall $machineDirectory $scratch -checkLocks
             if ($machineFixturePaths | Where-Object { Test-Path -LiteralPath $_ }) { throw 'All-users uninstall left a fixture artifact behind.' }
           } finally {
             foreach ($file in @($machineLegacyShortcut, $machineShortcut)) {

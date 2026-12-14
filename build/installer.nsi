@@ -772,7 +772,9 @@ FunctionEnd
 !macroend
 
 !insertmacro FateWaitForExe "" 40
-!insertmacro FateWaitForExe "un." 20
+; A shared image can remain locked for more than five seconds after shutdown.
+; Only sharing and lock violations retry. A busy app stays fully installed.
+!insertmacro FateWaitForExe "un." 60
 
 !macro FateTreeCheck scope
 Function ${scope}FateCheckTree

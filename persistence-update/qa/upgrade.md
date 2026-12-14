@@ -14,6 +14,15 @@ Yes, in both Linux profiles tested. Each test started the [published 2.6.0 app](
 
 These profiles used the existing JSON store. [Database upgrades](../../docs/v2/migration.md) have a separate backup and rollback procedure. The Linux x64 DEB went from 247,662,716 bytes to 179,702,184 bytes in this comparison, a 27.4% reduction. The run data includes both hashes. The final release workflow builds its own installers.
 
+## What happens if Windows still has the app open?
+
+In a [Windows installer check](https://github.com/Master0fFate/fateUI/actions/runs/49217904283/job/151412581761), the installed app exited successfully. About five seconds later the uninstaller returned code 7. The log does not identify which process held the executable.
+
+The uninstaller now waits up to 15 seconds for sharing or lock errors. Other errors still fail immediately. The Windows installer test holds the actual upgraded executable open for two cases.
+
+- A lock that remains in place must return code 7 and leave the app, uninstaller, shortcut and registration in place.
+- A lock released after 6.5 seconds must let the same uninstall finish and remove the installation. The test also checks that the user and system PATH values stay intact.
+
 ## Can a worker finish without making me review a diff?
 
 The packaged app opened a temporary Git repository with an author configured. The tester trusted the project and used Full access with strict workspace isolation. A scripted provider then drove Pi's tools from one prompt.
