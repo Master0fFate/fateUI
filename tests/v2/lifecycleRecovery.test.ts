@@ -45,11 +45,11 @@ async function fixture() {
   });
   const reference: LifecycleReference = { projectPath: project, sessionId, teamId: team.id, taskId: 'task-1' };
   const repository = new LifecycleRepository(path.join(root, 'profile', 'lifecycle'));
-  const goals = new InMemoryPersistenceRepository(); const queue = new InMemorySessionQueueRepository();
+  const runStorage = new InMemoryPersistenceRepository(); const queue = new InMemorySessionQueueRepository();
   const taskRepo = new TaskRepository({ write: () => undefined }, path.join(root, 'profile', 'tasks'));
   const sources: RecoverySources = {
     readSession: async () => Boolean(await sessions.resolve(project, sessionId)),
-    readTeams: () => sessions.readColdTeams(project, sessionId), goals, queue,
+    readTeams: () => sessions.readColdTeams(project, sessionId), runStorage, queue,
     readTasks: (p, s) => taskRepo.loadHealth(p, s),
     commandStatus: async () => ({ state: 'absent', receipt: null, rejectionCode: null }),
     validateWorktree: async () => undefined,
@@ -58,7 +58,7 @@ async function fixture() {
   return { root, project, sessions, sessionId, target, team, event, save, reference, repository, sources, taskRepo, queue };
 }
 
-async function registeredCore(root: string, project: string, goals = new InMemoryPersistenceRepository()) {
+async function registeredCore(root: string, project: string, runStorage = new InMemoryPersistenceRepository()) {
   const adapter = new FakePiSdkAdapter();
   let registeredId: string | null = null;
   let sessions: PiSessionRepository;
@@ -66,7 +66,7 @@ async function registeredCore(root: string, project: string, goals = new InMemor
     paths: new FatePaths({ dataRoot: path.join(root, 'profile'), piAgentDir: path.join(root, 'pi'),
       sessionsRoot: path.join(root, 'pi', 'sessions'), attachmentRoot: path.join(root, 'attachments'),
       lockRoot: path.join(root, 'locks'), profileId: 'test' }),
-    persistence: { createGoals: () => goals },
+    persistence: { createRunStorage: () => runStorage },
     createRuntime: (dependencies) => {
       sessions = dependencies.createSessionRepository!();
       return new MultiProjectPiRuntime(dependencies);
@@ -282,7 +282,7 @@ describe('T28 bounded cold recovery', () => {
       steering: [], childAssignments: [], tokensUsed: 0, tokenBaseline: 0, elapsedMs: 0, timeline: [], createdAt: 1, updatedAt: 1,
       startedAt: 1, completedAt: 1, blockedReason: null, failure: null });
     await fs.writeFile(path.join(f.project, 'changed-after-goal.txt'), 'changed');
-    const coordinator = new RecoveryCoordinator(f.repository, { ...f.sources, goals: { load: async () => fakeRun } });
+    const coordinator = new RecoveryCoordinator(f.repository, { ...f.sources, runStorage: { load: async () => fakeRun } });
     expect((await coordinator.recover()).records.at(-1)?.status).toBe('unknown');
     expect(coordinator.reviewFor(f.project, f.sessionId)).toEqual({ reasons: [], noticeId: null });
     expect(() => coordinator.assertAdmission()).not.toThrow();
@@ -294,8 +294,8 @@ describe('T28 bounded cold recovery', () => {
     const git = (...args: string[]) => execFileSync('git', args, { cwd: project, stdio: 'pipe' });
     git('init'); git('config', 'user.email', 'fake@example.invalid'); git('config', 'user.name', 'Fake');
     await fs.writeFile(path.join(project, 'file.txt'), 'clean\n'); git('add', '--', 'file.txt'); git('commit', '-m', 'Private goal');
-    const goals = new InMemoryPersistenceRepository();
-    const first = await registeredCore(root, project, goals);
+    const runStorage = new InMemoryPersistenceRepository();
+    const first = await registeredCore(root, project, runStorage);
     let sessionId = '';
     const goalId = 'completed-goal';
     try {
@@ -318,7 +318,7 @@ describe('T28 bounded cold recovery', () => {
         evidence: [], continuation: { pending: false, attempt: 0, lastScheduledAt: null, lastSettledAt: null, reason: null },
         steering: [], childAssignments: [], tokensUsed: 0, tokenBaseline: 0, elapsedMs: 0, timeline: [], createdAt: 1, updatedAt: 1,
         startedAt: 1, completedAt: 1, blockedReason: null, failure: null });
-      await goals.save(goal, null);
+      await runStorage.save(goal, null);
       await first.core.recovery.flush();
       await first.core.recovery.repository.append({ projectPath: project, sessionId, goalId }, 'completed');
       expect((await first.core.recovery.recover()).records.at(-1)?.status).toBe('unknown');
@@ -326,7 +326,7 @@ describe('T28 bounded cold recovery', () => {
       await fs.writeFile(path.join(project, 'file.txt'), 'unsaved work\n');
       expect(() => first.core.recovery.assertAdmission()).not.toThrow();
     } finally { await first.dispose(); }
-    const second = await registeredCore(root, project, goals);
+    const second = await registeredCore(root, project, runStorage);
     try {
       expect(second.handle.runtime.getState(false).sessionId).toBe(sessionId);
       expect(second.core.recovered.records.at(-1)?.status).toBe('unknown');
@@ -398,10 +398,10 @@ describe('T28 bounded cold recovery', () => {
     const readSession = vi.fn(f.sources.readSession);
     const readTeams = vi.fn(f.sources.readTeams);
     const readTasks = vi.fn(f.sources.readTasks);
-    const loadGoal = vi.fn((project: string, session: string) => f.sources.goals.load(project, session));
+    const loadGoal = vi.fn((project: string, session: string) => f.sources.runStorage.load(project, session));
     const loadQueue = vi.fn((project: string, session: string) => f.sources.queue.load(project, session));
     const sources: RecoverySources = { ...f.sources, readSession, readTeams, readTasks,
-      goals: { load: loadGoal }, queue: { load: loadQueue } };
+      runStorage: { load: loadGoal }, queue: { load: loadQueue } };
     await new RecoveryCoordinator(f.repository, sources).recover();
     expect(readSession).toHaveBeenCalledOnce(); expect(readTeams).toHaveBeenCalledOnce();
     expect(readTasks).toHaveBeenCalledOnce(); expect(loadGoal).toHaveBeenCalledOnce(); expect(loadQueue).toHaveBeenCalledOnce();

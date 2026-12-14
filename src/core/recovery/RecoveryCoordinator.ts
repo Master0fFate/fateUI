@@ -19,7 +19,7 @@ export interface RecoveryReviewControl {
 export interface RecoverySources {
   readonly readSession: (projectPath: string, sessionId: string) => Promise<boolean>;
   readonly readTeams: (projectPath: string, sessionId: string) => Promise<ColdTeamRead>;
-  readonly goals: Pick<PersistenceStorage, 'load'>;
+  readonly runStorage: Pick<PersistenceStorage, 'load'>;
   readonly queue: Pick<SessionQueuePersistence, 'load'>;
   readonly readTasks: (projectPath: string, sessionId: string) => Promise<{ state: 'ok'; list: TaskList } | { state: 'absent' | 'invalid' }>;
   readonly commandStatus: (requestId: string, workspaceId: string, principalId: string) => Promise<CommandStatus>;
@@ -197,7 +197,7 @@ export class RecoveryCoordinator {
       readTeams: memo(this.sources.readTeams),
       readTasks: memo(this.sources.readTasks),
       queue: { load: memo((project, session) => this.sources.queue.load(project, session)) },
-      goals: { load: memo((project, session) => this.sources.goals.load(project, session)) },
+      runStorage: { load: memo((project, session) => this.sources.runStorage.load(project, session)) },
     };
     const sessionReview = memo((project, session) => this.repository.readSessionReview(project, session)
       .then((ack) => new Set(ack?.recordIds ?? []), () => new Set<string>()));
@@ -251,7 +251,7 @@ export class RecoveryCoordinator {
       if (queue.length) return review('Saved outbox has pending messages; review delivery before new work.');
       const task = await sources.readTasks(ref.projectPath, ref.sessionId);
       if (task.state === 'invalid') return unknown('Task storage is invalid or unavailable.');
-      const run = await sources.goals.load(ref.projectPath, ref.sessionId);
+      const run = await sources.runStorage.load(ref.projectPath, ref.sessionId);
       if (ref.goalId && (!run || run.id !== ref.goalId)) return unknown('Run authority is missing or changed.');
       if (ref.taskId && !ref.teamId && (task.state !== 'ok' || !task.list.tasks.some((item) => item.id === ref.taskId))) return review('Checklist task was removed after it was saved.');
       let team: AgentTeam | null = null;

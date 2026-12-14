@@ -70,9 +70,11 @@ export function HunkStrip({ path, ranges, staged, mixed, notes }: {
     setBusy(hunk.header);
     try {
       const receipt = await revertHunk(path, hunk.index, hunk.header, hunk.text, staged);
-      const retract = appendReview(rejectionFeedback(path, hunk), receipt?.id);
-      if (receipt) useUiStore.getState().showToast({
+      if (!receipt) return;
+      let retract: (() => void) | void;
+      useUiStore.getState().showToast({
         kind: 'success', title: 'Hunk reverted', message: path,
+        addReviewToChat: () => { retract = appendReview(rejectionFeedback(path, hunk), receipt.id); },
         undo: async () => { await receipt.restore(); retract?.(); },
       });
     } catch (caught) {

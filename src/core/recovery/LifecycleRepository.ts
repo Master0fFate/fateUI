@@ -61,7 +61,7 @@ function sameFile(a: BigIntStats, b: BigIntStats): boolean {
     && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs && a.birthtimeNs === b.birthtimeNs;
 }
 
-/** Single profile owner only. A projection, not a Team/Goal/Pi event log. Never repair
+/** Single profile owner only. A projection, not a Team, Persistence or Pi event log. Never repair
  * an uncertain file automatically. Complete lines survive a partial tail; corrupt
  * interior is a separate operator error. No conversation, draft text or key fields. */
 export class LifecycleRepository {

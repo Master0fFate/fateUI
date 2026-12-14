@@ -1,9 +1,11 @@
-import { CheckCircle2, CircleAlert, Info, TriangleAlert, X } from 'lucide-react';
-import { useEffect } from 'react';
+import { CheckCircle2, CircleAlert, Info, MessageSquarePlus, TriangleAlert, Undo2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AppTooltip } from './AppTooltip';
 import { useUiStore } from '../stores/uiStore';
 import { getDesktopApiOptional } from '../platform/api';
 
 export function AppToast() {
+  const [addedReview, setAddedReview] = useState<number>();
   const toast = useUiStore((state) => state.toast);
   const dismissToast = useUiStore((state) => state.dismissToast);
 
@@ -27,14 +29,6 @@ export function AppToast() {
       <Icon size={17} aria-hidden="true" />
       <div>
         <strong>{toast.title}</strong><span>{toast.message}</span>
-        {toast.undo && <button className="update-notice-action" type="button" onClick={() => {
-          if (useUiStore.getState().toast?.id !== toast.id) return;
-          dismissToast();
-          void toast.undo?.().catch((error: unknown) => {
-            useUiStore.getState().showToast({ kind: 'error', title: 'Undo unavailable',
-              message: error instanceof Error ? error.message : 'The original change could not be restored.' });
-          });
-        }}>Undo</button>}
         {toast.updateKey && <button className="update-notice-action" type="button" onClick={() => {
           dismissToast();
           const showSettings = () => useUiStore.getState().setSettingsOpen(true);
@@ -45,7 +39,24 @@ export function AppToast() {
           }, showSettings);
         }}>Install update…</button>}
       </div>
-      <button type="button" aria-label="Dismiss notification" onClick={dismissToast}><X size={13} /></button>
+      <div className="app-toast-actions">
+        {toast.undo && <AppTooltip content="Undo"><button type="button" aria-label="Undo" onClick={() => {
+          if (useUiStore.getState().toast?.id !== toast.id) return;
+          dismissToast();
+          void toast.undo?.().catch((error: unknown) => {
+            useUiStore.getState().showToast({ kind: 'error', title: 'Undo unavailable',
+              message: error instanceof Error ? error.message : 'The original change could not be restored.' });
+          });
+        }}><Undo2 size={15} aria-hidden="true" /></button></AppTooltip>}
+        {toast.addReviewToChat && addedReview !== toast.id && (
+          <AppTooltip content="Add rejected hunk to chat"><button type="button" aria-label="Add rejected hunk to chat" onClick={() => {
+            if (useUiStore.getState().toast?.id !== toast.id) return;
+            setAddedReview(toast.id);
+            toast.addReviewToChat?.();
+          }}><MessageSquarePlus size={15} aria-hidden="true" /></button></AppTooltip>
+        )}
+        <button type="button" aria-label="Dismiss notification" onClick={dismissToast}><X size={13} aria-hidden="true" /></button>
+      </div>
     </div>
   );
 }

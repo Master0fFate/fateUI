@@ -10,17 +10,17 @@ it('benchmarks per-revision Persistence writes against an existing 200 KiB task'
   for (let trial = 0; trial < repeats; trial++) {
     const { open } = await fixture();
     const store = await open();
-    const goals = store.createGoals();
-    const state = goal();
+    const runStorage = store.createRunStorage();
+    const state = runSnapshot();
     const brief = 'x'.repeat(100 * 1024);
-    const saved = await goals.saveBrief(state.projectPath, state.sessionId, state.id, brief);
+    const saved = await runStorage.saveBrief(state.projectPath, state.sessionId, state.id, brief);
     state.originalBriefRef = saved.ref;
     state.originalBriefHash = saved.hash;
     state.evidence = Array.from({ length: 25 }, (_, i) => ({
       id: 'check-' + i, title: 'Build ' + i, kind: 'test', summary: String(i).padEnd(4096, '.'),
       criterionIds: [], source: 'root-tool', timestamp: 10, current: true, exitCode: 0,
     }));
-    await goals.save(state, null);
+    await runStorage.save(state, null);
     const before = await io();
     const start = performance.now();
     for (let tick = 1; tick <= turns; tick++) {
@@ -28,7 +28,7 @@ it('benchmarks per-revision Persistence writes against an existing 200 KiB task'
       state.tokensUsed += 8;
       state.updatedAt += 1000;
       state.timeline.push({ id: 'step-' + tick, type: 'continuation.settled', summary: tick.toString().padStart(8, '0'), timestamp: state.updatedAt, revision: state.revision });
-      await goals.save(state, expected);
+      await runStorage.save(state, expected);
     }
     const elapsedMs = Math.round(performance.now() - start);
     const after = await io();
@@ -37,7 +37,7 @@ it('benchmarks per-revision Persistence writes against an existing 200 KiB task'
     database.close();
     await store.close();
     const reopened = await open();
-    expect(await reopened.createGoals().load(state.projectPath, state.sessionId)).toEqual(state);
+    expect(await reopened.createRunStorage().load(state.projectPath, state.sessionId)).toEqual(state);
     await reopened.close();
     reports.push({ trial, turns, wchar: after.chars - before.chars, writeBytes: after.disk - before.disk, elapsedMs, revisions });
   }

@@ -17,7 +17,7 @@ export interface MultiProjectRuntimeHooks<R> {
   createRuntime: (project: ProjectState) => Promise<R>;
   /** Tear down a runtime and release its resources. */
   disposeRuntime: (runtime: R) => Promise<void>;
-  /** True while the runtime has active work (streaming, subagents, goalmax). Never evicted while busy. */
+  /** True while the runtime has active work (streaming, subagents, Persistence). Never evicted while busy. */
   isBusy: (runtime: R) => boolean;
   /** Called when focus moves to a different runtime (or null). Main rewires event forwarding here. */
   onFocused?: (runtime: R | null, projectPath: string | null) => void;

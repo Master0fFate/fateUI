@@ -11,6 +11,7 @@ export interface AppToastMessage {
   message: string;
   updateKey?: string;
   undo?: (() => Promise<void>) | undefined;
+  addReviewToChat?: () => void;
 }
 
 let nextToastId = 0;

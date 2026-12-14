@@ -35,7 +35,7 @@ function message(text = 'Investigate the regression'): QueuedMessage { return { 
 function tasks(revision = 1): TaskList {
   return { schemaVersion: 1, projectPath: '/project', sessionId: 'session', revision, goalId: null, tasks: [], currentTaskId: null, updatedAt: 10 };
 }
-function goal(revision = 1): PersistenceState {
+function runSnapshot(revision = 1): PersistenceState {
   return {
     schemaVersion: 2, id: 'goal', sessionId: 'session', projectPath: '/project', revision,
     objective: 'Ship the feature', originalBriefRef: null, originalBriefHash: null, status: 'active', phase: 'implementation', executionState: 'idle',
@@ -47,49 +47,49 @@ function goal(revision = 1): PersistenceState {
     tokensUsed: 0, tokenBaseline: 0, elapsedMs: 0, timeline: [], createdAt: 10, updatedAt: 10, startedAt: 10, completedAt: null, blockedReason: null, failure: null,
   };
 }
-function snapshot(): DurableSessionImport { return { projectPath: '/project', sessionId: 'session', queues: [{ instanceSlot: 1, messages: [message()] }], tasks: tasks(7), goal: goal(3), briefs: {}, archives: [{ state: { ...goal(2), id: 'older-goal' }, briefs: {} }] }; }
+function snapshot(): DurableSessionImport { return { projectPath: '/project', sessionId: 'session', queues: [{ instanceSlot: 1, messages: [message()] }], tasks: tasks(7), goal: runSnapshot(3), briefs: {}, archives: [{ state: { ...runSnapshot(2), id: 'older-goal' }, briefs: {} }] }; }
 
 describe('native durable state repositories', () => {
-  it('rejects late completion before storage, rolls back the delta and publishes only a committed goal', async () => {
+  it('rejects late completion before storage, rolls back the delta and publishes only a committed run', async () => {
     const { open } = await fixture();
     const store = await open();
-    const goals = store.createGoals();
-    await goals.save(goal(), null);
+    const runStorage = store.createRunStorage();
+    await runStorage.save(runSnapshot(), null);
     const order: string[] = [];
     const guard = {
       prepare: async () => { order.push('prepare'); },
       validate: () => { order.push('validate'); throw new Error('new user message'); },
       published: () => { order.push('published'); },
     };
-    await expect(goals.save(goal(2), 1, guard)).rejects.toThrow('new user message');
+    await expect(runStorage.save(runSnapshot(2), 1, guard)).rejects.toThrow('new user message');
     expect(order).toEqual(['prepare', 'validate']);
-    expect(await goals.load('/project', 'session')).toEqual(goal());
-    await expect(goals.save(goal(2), 1, {
+    expect(await runStorage.load('/project', 'session')).toEqual(runSnapshot());
+    await expect(runStorage.save(runSnapshot(2), 1, {
       ...guard, prepare: async () => { throw new Error('changed checkout'); },
     })).rejects.toThrow('changed checkout');
-    await goals.save(goal(2), 1, { ...guard, validate: () => { order.push('validated'); } });
+    await runStorage.save(runSnapshot(2), 1, { ...guard, validate: () => { order.push('validated'); } });
     expect(order).toEqual(['prepare', 'validate', 'prepare', 'validated', 'published']);
     await store.close();
-    expect(await (await open()).createGoals().load('/project', 'session')).toEqual(goal(2));
+    expect(await (await open()).createRunStorage().load('/project', 'session')).toEqual(runSnapshot(2));
   });
 
   it('keeps the original file inventory out of progress deltas and persists changes and removals exactly', async () => {
     const { open } = await fixture();
     const store = await open();
-    const goals = store.createGoals();
-    const state = goal();
+    const runStorage = store.createRunStorage();
+    const state = runSnapshot();
     state.persistence = true;
     state.progress.artifactBaseline = {
       scope: 'inventory', facts: Array.from({ length: 1024 }, (_, i) => String(i).padStart(86, 'a')),
     };
-    await goals.save(state, null);
+    await runStorage.save(state, null);
     for (let i = 1; i <= 8; i++) {
       const previous = state.revision++;
       state.progress.meaningfulTurnCount++;
       state.progress.latestEvidenceAt = ++state.updatedAt;
       if (i === 2) state.progress.unclassifiedFileWrite = true;
       if (i === 3) delete state.progress.unclassifiedFileWrite;
-      await goals.save(state, previous);
+      await runStorage.save(state, previous);
     }
     const db = new DatabaseSync(store.filename, { readOnly: true });
     try {
@@ -102,7 +102,7 @@ describe('native durable state repositories', () => {
     } finally { db.close(); }
     await store.close();
     const next = await open();
-    const reopened = next.createGoals();
+    const reopened = next.createRunStorage();
     expect(await reopened.load('/project', 'session')).toEqual(state);
     state.progress.artifactBaseline = { scope: 'changed', facts: [], pdfFacts: ['b'.repeat(86)] };
     const beforeChange = state.revision++;
@@ -112,14 +112,14 @@ describe('native durable state repositories', () => {
     const previous = state.revision++;
     await reopened.save(state, previous);
     await next.close();
-    expect(await (await open()).createGoals().load('/project', 'session')).toEqual(state);
+    expect(await (await open()).createRunStorage().load('/project', 'session')).toEqual(state);
   });
 
-  it('keeps bounded deltas for rolling evidence, clears optional fields and reopens the exact goal', async () => {
+  it('keeps bounded deltas for rolling evidence, clears optional fields and reopens the exact run', async () => {
     const { open } = await fixture();
     const store = await open();
-    const goals = store.createGoals();
-    const state = goal();
+    const runStorage = store.createRunStorage();
+    const state = runSnapshot();
     state.persistence = true;
     state.taskPlanCaptured = true;
     const evidence = (index: number): PersistenceState['evidence'][number] => ({
@@ -127,7 +127,7 @@ describe('native durable state repositories', () => {
       criterionIds: [], source: 'root-tool', timestamp: 10, current: true, exitCode: 0,
     });
     state.evidence = Array.from({ length: 50 }, (_, index) => evidence(index));
-    await goals.save(state, null);
+    await runStorage.save(state, null);
     for (let tick = 1; tick <= 35; tick++) {
       const previous = state.revision++;
       state.updatedAt++;
@@ -136,7 +136,7 @@ describe('native durable state repositories', () => {
       state.evidence[5]!.current = false;
       state.timeline.push({ id: String(tick), type: 'continuation.settled', summary: 'Tested', timestamp: state.updatedAt, revision: state.revision });
       delete state.taskPlanCaptured;
-      await goals.save(state, previous);
+      await runStorage.save(state, previous);
     }
     const db = new DatabaseSync(store.filename, { readOnly: true });
     try {
@@ -150,7 +150,7 @@ describe('native durable state repositories', () => {
       }
     } finally { db.close(); }
     await store.close();
-    const reopened = (await open()).createGoals();
+    const reopened = (await open()).createRunStorage();
     expect(await reopened.load('/project', 'session')).toEqual(state);
     await reopened.archiveAndClear(state);
     expect(await reopened.load('/project', 'session')).toBeNull();
@@ -175,14 +175,14 @@ describe('native durable state repositories', () => {
     } finally { close.mockRestore(); }
   });
 
-  it('commits through actual SQLite WAL/FULL and reopens exact queue, tasks, and uncertain goal state without native execution records', async () => {
+  it('commits through actual SQLite WAL/FULL and reopens exact queue, tasks, and uncertain run state without native execution records', async () => {
     const { open } = await fixture();
     const first = await open();
     expect(first.diagnostics).toMatchObject({ journalMode: 'wal', synchronous: 2 });
     const draft = { ...message(), requestedModel: { provider: 'fixture', id: 'model' }, requestedThinkingLevel: 'high' as const, images: [{ data: 'YQ==', mimeType: 'image/png' as const, name: 'synthetic.png' }] };
     await first.createQueue(2).save('/project', 'session', [draft]);
     await first.createTasks().save(tasks(), null);
-    await first.createGoals().save(goal(), null);
+    await first.createRunStorage().save(runSnapshot(), null);
     const copy = await first.createQueue(2).load('/project', 'session');
     copy[0]!.text = 'MUTATED OUTSIDE';
     expect(await first.createQueue(2).load('/project', 'session')).toEqual([draft]);
@@ -191,7 +191,7 @@ describe('native durable state repositories', () => {
     expect(await second.createQueue(2).load('/project', 'session')).toEqual([draft]);
     expect(await second.createQueue(1).load('/project', 'session')).toEqual([]);
     expect(await second.createTasks().load('/project', 'session')).toEqual(tasks());
-    expect(await second.createGoals().load('/project', 'session')).toEqual(goal());
+    expect(await second.createRunStorage().load('/project', 'session')).toEqual(runSnapshot());
     const db = new DatabaseSync(second.filename, { readOnly: true });
     try {
       for (const table of ['tasks', 'conversations', 'entries', 'submissions']) expect(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n).toBe(0);
@@ -287,13 +287,13 @@ describe('native durable state repositories', () => {
     await store.createTasks().save(tasks(), null);
     const oversized = { ...tasks(2), tasks: Array.from({ length: 200 }, (_, index) => ({ id: `task-${index}`, title: 'Task', detail: '界'.repeat(2000), status: 'todo' as const, required: true, source: 'user' as const, goalId: null, goalCriterionId: null, order: index, verified: false, verifiedAt: null, createdAt: 10, updatedAt: 10 })) };
     expect(() => store.createTasks().save(oversized, 1)).toThrow(/size limit/u);
-    await store.createGoals().save(goal(), null);
-    const oversizedGoal = { ...goal(2), evidence: Array.from({ length: 200 }, (_, index) => ({ id: `e-${index}`, kind: 'test' as const, title: 'Check', summary: '界'.repeat(8000), output: '界'.repeat(8000), criterionIds: [], source: 'runtime' as const, timestamp: 10, current: true })) };
-    expect(() => store.createGoals().save(oversizedGoal, 1)).toThrow(/size limit/u);
-    await expect(store.createGoals().saveBrief('/project', 'session', 'goal', 'x'.repeat(200001))).rejects.toThrow(/size limit/u);
+    await store.createRunStorage().save(runSnapshot(), null);
+    const oversizedGoal = { ...runSnapshot(2), evidence: Array.from({ length: 200 }, (_, index) => ({ id: `e-${index}`, kind: 'test' as const, title: 'Check', summary: '界'.repeat(8000), output: '界'.repeat(8000), criterionIds: [], source: 'runtime' as const, timestamp: 10, current: true })) };
+    expect(() => store.createRunStorage().save(oversizedGoal, 1)).toThrow(/size limit/u);
+    await expect(store.createRunStorage().saveBrief('/project', 'session', 'goal', 'x'.repeat(200001))).rejects.toThrow(/size limit/u);
     expect((await queue.load('/project', 'session'))[0]?.text).toBe('keep');
     expect(await store.createTasks().load('/project', 'session')).toEqual(tasks());
-    expect(await store.createGoals().load('/project', 'session')).toEqual(goal());
+    expect(await store.createRunStorage().load('/project', 'session')).toEqual(runSnapshot());
   });
 
   it('rejects an aggregate attachment queue beyond 64 MiB before admission', async () => {
@@ -307,55 +307,55 @@ describe('native durable state repositories', () => {
 
   it('rejects missing source briefs and handles repeated deletion of absent state', async () => {
     const store = await (await fixture()).open();
-    const goals = store.createGoals();
-    await expect(goals.save({ ...goal(), originalBriefRef: 'brief-abcd-abcd.txt', originalBriefHash: 'a'.repeat(64) }, null)).rejects.toThrow(/missing/u);
-    expect(await goals.load('/project', 'session')).toBeNull();
-    await goals.deleteSession('/project', 'session');
-    await goals.deleteSession('/project', 'session');
+    const runStorage = store.createRunStorage();
+    await expect(runStorage.save({ ...runSnapshot(), originalBriefRef: 'brief-abcd-abcd.txt', originalBriefHash: 'a'.repeat(64) }, null)).rejects.toThrow(/missing/u);
+    expect(await runStorage.load('/project', 'session')).toBeNull();
+    await runStorage.deleteSession('/project', 'session');
+    await runStorage.deleteSession('/project', 'session');
     await store.createTasks().deleteSession('/project', 'session');
     await store.createQueue().deleteSession('/project', 'session');
-    expect(await goals.load('/project', 'session')).toBeNull();
+    expect(await runStorage.load('/project', 'session')).toBeNull();
   });
 
-  it('atomically archives current goal and briefs, keeps prior history, and removes it only on explicit session deletion', async () => {
+  it('atomically archives current run and briefs, keeps prior history, and removes it only on explicit session deletion', async () => {
     const { open } = await fixture();
     let store = await open();
-    const brief = await store.createGoals().saveBrief('/project', 'session', 'goal', 'Synthetic source brief');
-    const state = { ...goal(), originalBriefRef: brief.ref, originalBriefHash: brief.hash };
-    await store.createGoals().save(state, null);
-    await expect(store.createGoals().readBrief(state)).resolves.toBe('Synthetic source brief');
-    await expect(store.createGoals().readBrief({ ...state, originalBriefHash: '0'.repeat(64) })).rejects.toThrow();
-    await expect(store.createGoals().archiveAndClear({ ...state, revision: 2 })).rejects.toThrow(/changed before/u);
-    await store.createGoals().archiveAndClear(state);
-    await expect(store.createGoals().readBrief(state)).rejects.toThrow();
-    expect(await store.createGoals().load('/project', 'session')).toBeNull();
+    const brief = await store.createRunStorage().saveBrief('/project', 'session', 'goal', 'Synthetic source brief');
+    const state = { ...runSnapshot(), originalBriefRef: brief.ref, originalBriefHash: brief.hash };
+    await store.createRunStorage().save(state, null);
+    await expect(store.createRunStorage().readBrief(state)).resolves.toBe('Synthetic source brief');
+    await expect(store.createRunStorage().readBrief({ ...state, originalBriefHash: '0'.repeat(64) })).rejects.toThrow();
+    await expect(store.createRunStorage().archiveAndClear({ ...state, revision: 2 })).rejects.toThrow(/changed before/u);
+    await store.createRunStorage().archiveAndClear(state);
+    await expect(store.createRunStorage().readBrief(state)).rejects.toThrow();
+    expect(await store.createRunStorage().load('/project', 'session')).toBeNull();
     await store.close(); store = await open();
     const db = new DatabaseSync(store.filename, { readOnly: true });
     try {
       const row = db.prepare('SELECT content FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = ?)').get('fate.state.goal-archive');
       expect(JSON.parse(String(row?.content))).toMatchObject({ state, briefs: { [brief.ref]: 'Synthetic source brief' } });
     } finally { db.close(); }
-    await store.createGoals().deleteSession('/project', 'session');
-    expect(await store.createGoals().load('/project', 'session')).toBeNull();
+    await store.createRunStorage().deleteSession('/project', 'session');
+    expect(await store.createRunStorage().load('/project', 'session')).toBeNull();
   });
 
-  it('does not clear a current goal when the atomic archival commit fails', async () => {
+  it('does not clear a current run when the atomic archival commit fails', async () => {
     const { open } = await fixture(); const store = await open();
-    await store.createGoals().save(goal(), null);
+    await store.createRunStorage().save(runSnapshot(), null);
     const db = new DatabaseSync(store.filename);
     db.exec("CREATE TRIGGER reject_archive BEFORE INSERT ON documents WHEN NEW.kind = 'fate.state.goal-archive' BEGIN SELECT RAISE(ABORT, 'archive disk failure'); END"); db.close();
-    await expect(store.createGoals().archiveAndClear(goal())).rejects.toThrow(/archive disk failure/u);
+    await expect(store.createRunStorage().archiveAndClear(runSnapshot())).rejects.toThrow(/archive disk failure/u);
     await store.close();
     const reopened = await open();
-    expect(await reopened.createGoals().load('/project', 'session')).toEqual(goal());
+    expect(await reopened.createRunStorage().load('/project', 'session')).toEqual(runSnapshot());
   });
 
-  it('does not corrupt the archive index if a goal identity and revision are reused', async () => {
-    const store = await (await fixture()).open(); const goals = store.createGoals();
-    await goals.save(goal(), null); await goals.archiveAndClear(goal());
-    await goals.save(goal(), null);
-    await expect(goals.archiveAndClear(goal())).rejects.toThrow(/already retained/u);
-    expect(await goals.load('/project', 'session')).toEqual(goal());
+  it('does not corrupt the archive index if a run identity and revision are reused', async () => {
+    const store = await (await fixture()).open(); const runStorage = store.createRunStorage();
+    await runStorage.save(runSnapshot(), null); await runStorage.archiveAndClear(runSnapshot());
+    await runStorage.save(runSnapshot(), null);
+    await expect(runStorage.archiveAndClear(runSnapshot())).rejects.toThrow(/already retained/u);
+    expect(await runStorage.load('/project', 'session')).toEqual(runSnapshot());
   });
 
   it('requires a real matching profile owner and fences cached reads after ownership changes', async () => {
@@ -491,7 +491,7 @@ describe('explicit native durable import', () => {
     await expect(store.finishImport({ requestId: plan.requestId, sourceDigest: 'b'.repeat(64), expectedSessions: 2 })).rejects.toThrow(/incomplete/u);
     await store.finishImport({ requestId: plan.requestId, sourceDigest: plan.sourceDigest, expectedSessions: 2 });
     expect(await store.createTasks().load('/project', 'session')).toEqual(source.tasks);
-    expect(await store.createGoals().load('/project', 'session')).toEqual(source.goal);
+    expect(await store.createRunStorage().load('/project', 'session')).toEqual(source.goal);
     expect(await store.createQueue().load('/project', 'session')).toEqual(source.queues[0]!.messages);
     await store.close();
     // Preserved legacy files must not trigger an accidental reimport after activation.

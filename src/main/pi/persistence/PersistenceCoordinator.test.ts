@@ -73,7 +73,7 @@ async function addCompletionEvidence(coordinator: PersistenceCoordinator, outcom
 }
 
 describe('Persistence coordinator', () => {
-  it('can recover the entire saved request after compaction without copying the goal into every Pi tool result', async () => {
+  it('can recover the entire saved request after compaction without copying the run into every Pi tool result', async () => {
     const { coordinator, repository } = fixture();
     const objective = 'A'.repeat(8191) + '🪐' + 'B'.repeat(8_191) + '\nLast requirement: keep the original files.';
     const created = await startTestRun(coordinator, { objective, verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
@@ -198,11 +198,11 @@ describe('Persistence coordinator', () => {
 
   it('persists before starting and schedules exactly one evidence-backed continuation after settle', async () => {
     const { coordinator, host, runtime, repository } = fixture();
-    const goal = await startTestRun(coordinator, { objective: 'Implement and test the control plane', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    const run = await startTestRun(coordinator, { objective: 'Implement and test the control plane', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     await captureTestPlan(coordinator);
-    expect(await repository.load('/project', 'session-1')).toMatchObject({ id: goal.id, revision: 2 });
-    expect(host.persistSessionEvent).toHaveBeenCalledWith('session-1', expect.objectContaining({ id: goal.id, executionState: 'running-root' }));
-    expect(persistenceCapsule(goal)).toContain('PERSISTENCE OBJECTIVE · ACTIVE');
+    expect(await repository.load('/project', 'session-1')).toMatchObject({ id: run.id, revision: 2 });
+    expect(host.persistSessionEvent).toHaveBeenCalledWith('session-1', expect.objectContaining({ id: run.id, executionState: 'running-root' }));
+    expect(persistenceCapsule(run)).toContain('PERSISTENCE OBJECTIVE · ACTIVE');
 
     runtime.idle = false; runtime.streaming = true;
     coordinator.observeSessionEvent('session-1', { type: 'agent_start' } as never);
@@ -233,7 +233,7 @@ describe('Persistence coordinator', () => {
     expect((await coordinator.statusForModel('session-1')).details).toMatchObject({ status: 'active', taskPlanCaptured: false });
   });
 
-  it('continues after a working turn that never consults the goal plane', async () => {
+  it('continues after a working turn that never uses the Persistence tools', async () => {
     const { coordinator, host, runtime } = fixture();
     await startTestRun(coordinator, { objective: 'Implement and verify the release', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     await captureTestPlan(coordinator);
@@ -703,7 +703,7 @@ describe('Persistence coordinator', () => {
     expect(tasks.get('/project', 'session-1')?.tasks.filter((task) => task.source === 'goalmax').every((task) => task.status === 'done' && task.verified)).toBe(true);
   });
 
-  it('rejects completion when steering changes the goal during the atomic gate', async () => {
+  it('rejects completion when steering changes the run during the atomic gate', async () => {
     const { coordinator, host, runtime } = fixture();
     await startTestRun(coordinator, { objective: 'Finish without losing late steering', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     await addCompletionEvidence(coordinator);
@@ -790,18 +790,18 @@ describe('Persistence coordinator', () => {
     expect(completed.criteria.filter((criterion) => criterion.required).every((criterion) => criterion.evidenceIds.includes(testEvidence.id))).toBe(true);
   });
 
-  it('targets the selected runtime instead of the first bound background goal', async () => {
+  it('targets the selected runtime instead of the first bound background run', async () => {
     const { coordinator, host, runtime } = fixture();
-    await startTestRun(coordinator, { objective: 'Background goal', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    await startTestRun(coordinator, { objective: 'Background run', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     const selected = { ...runtime, sessionId: 'session-2' };
     vi.mocked(host.runtime).mockImplementation((sessionId) => !sessionId || sessionId === selected.sessionId
       ? { ...selected }
       : sessionId === runtime.sessionId ? { ...runtime } : null);
 
-    const goal = await startTestRun(coordinator, { objective: 'Selected goal', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null }, 'session-2');
+    const run = await startTestRun(coordinator, { objective: 'Selected run', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null }, 'session-2');
 
-    expect(goal.sessionId).toBe('session-2');
-    expect(host.persistSessionEvent).toHaveBeenLastCalledWith('session-2', expect.objectContaining({ id: goal.id }));
+    expect(run.sessionId).toBe('session-2');
+    expect(host.persistSessionEvent).toHaveBeenLastCalledWith('session-2', expect.objectContaining({ id: run.id }));
   });
 
   it('waits for active children before starting independent verification', async () => {
@@ -955,7 +955,7 @@ describe('Persistence coordinator', () => {
     expect((await coordinator.statusForModel('session-1')).details.blockedReason).toContain('quota exhausted');
   });
 
-  it('blocks instead of leaving the goal in process when root settlement fails', async () => {
+  it('blocks instead of leaving the run in process when root settlement fails', async () => {
     const { coordinator, host, progress } = fixture();
     await startTestRun(coordinator, { objective: 'Settle the final root turn safely', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     progress.capture.mockRejectedValueOnce(new Error('workspace snapshot unavailable'));
@@ -979,7 +979,7 @@ describe('Persistence coordinator', () => {
     coordinator.observeSessionEvent('session-1', { type: 'agent_start' } as never);
     await vi.waitFor(async () => expect((await repository.load('/project', 'session-1'))?.executionState).toBe('running-root'));
     progress.capture.mockRejectedValueOnce(new Error('workspace snapshot unavailable'));
-    const save = vi.spyOn(repository, 'save').mockRejectedValue(new Error('goal storage is read-only'));
+    const save = vi.spyOn(repository, 'save').mockRejectedValue(new Error('run storage is read-only'));
 
     coordinator.observeSessionEvent('session-1', { type: 'agent_settled' } as never);
 
@@ -990,7 +990,7 @@ describe('Persistence coordinator', () => {
       executionState: 'idle',
       failure: { code: 'PERSISTENCE_SETTLEMENT_FAILED', retryable: true },
     });
-    expect(visible.blockedReason).toContain('goal storage is read-only');
+    expect(visible.blockedReason).toContain('run storage is read-only');
     expect(coordinator.hasRunnableRun('session-1')).toBe(false);
     expect(host.emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'persistence.snapshot', status: 'blocked' }));
     expect(host.continueRun).not.toHaveBeenCalled();
@@ -1124,8 +1124,8 @@ describe('Persistence coordinator', () => {
 
   it('links child tool evidence to inferred criterion ownership', async () => {
     const { coordinator } = fixture();
-    const goal = await startTestRun(coordinator, { objective: 'Implement authentication refresh\n- Implement the authentication refresh handler', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
-    const now = Math.max(Date.now(), goal.createdAt + 1);
+    const run = await startTestRun(coordinator, { objective: 'Implement authentication refresh\n- Implement the authentication refresh handler', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    const now = Math.max(Date.now(), run.createdAt + 1);
     coordinator.syncChildren('session-1', [{
       nodeId: 'child-auth', label: 'Auth implementer', objective: 'Implement the authentication refresh handler', status: 'completed',
       permissionLevel: 'edit', requestedModel: null, effectiveModel: null, requestedThinking: null, effectiveThinking: null,
@@ -1144,9 +1144,9 @@ describe('Persistence coordinator', () => {
 
   it('does not persist or rerender identical child evidence twice', async () => {
     const { coordinator, host, runtime } = fixture();
-    const goal = await startTestRun(coordinator, { objective: 'Inspect and preserve the runtime boundary', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    const run = await startTestRun(coordinator, { objective: 'Inspect and preserve the runtime boundary', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     runtime.idle = false; runtime.streaming = true;
-    const now = Math.max(Date.now(), goal.createdAt + 1);
+    const now = Math.max(Date.now(), run.createdAt + 1);
     const child = {
       nodeId: 'child-stable', label: 'Runtime reviewer', objective: 'Inspect the runtime boundary', status: 'completed' as const,
       permissionLevel: 'read-only' as const, requestedModel: null, effectiveModel: null, requestedThinking: null, effectiveThinking: null,
@@ -1171,14 +1171,14 @@ describe('Persistence coordinator', () => {
     await coordinator.dispose();
   });
 
-  it('ignores a completed child that started before the current goal', async () => {
+  it('ignores a completed child that started before the current run', async () => {
     const { coordinator } = fixture();
-    const goal = await startTestRun(coordinator, { objective: 'Do not ingest stale child work', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    const run = await startTestRun(coordinator, { objective: 'Do not ingest stale child work', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     coordinator.syncChildren('session-1', [{
-      nodeId: 'stale-child', label: 'Old worker', objective: 'Previous goal', status: 'completed', permissionLevel: 'read-only',
+      nodeId: 'stale-child', label: 'Old worker', objective: 'Previous run', status: 'completed', permissionLevel: 'read-only',
       requestedModel: null, effectiveModel: null, requestedThinking: null, effectiveThinking: null,
-      startedAt: goal.createdAt - 1_000, endedAt: goal.createdAt + 1_000, result: 'Old result', error: null,
-      observations: [{ key: 'old-read', kind: 'runtime', title: 'Old observation', summary: 'Old result', timestamp: goal.createdAt + 500, meaningful: true, exitCode: 0 }],
+      startedAt: run.createdAt - 1_000, endedAt: run.createdAt + 1_000, result: 'Old result', error: null,
+      observations: [{ key: 'old-read', kind: 'runtime', title: 'Old observation', summary: 'Old result', timestamp: run.createdAt + 500, meaningful: true, exitCode: 0 }],
     }]);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect((await coordinator.statusForModel('session-1')).details.childAssignments).toEqual([]);
@@ -1348,9 +1348,9 @@ describe('Persistence coordinator', () => {
     const before = (await coordinator.statusForModel('session-1')).details;
     await finishTurn(coordinator);
     const after = await coordinator.statusForModel('session-1');
-    // The goal must NOT complete: required criteria lack current non-verifier evidence.
+    // The run must NOT complete: required criteria lack current non-verifier evidence.
     expect(after.details.status).not.toBe('completed');
-    // BUG 1 regression: the goal returns to active with an untouched criteria
+    // BUG 1 regression: the run returns to active with an untouched criteria
     // list; a gate failure never creates follow-up criteria.
     expect(after.details.status).toBe('active');
     expect(after.details.criteria.some((criterion) => /non-verifier evidence/iu.test(criterion.title))).toBe(false);
@@ -1407,7 +1407,7 @@ describe('Persistence coordinator', () => {
     await vi.waitFor(async () => expect((await coordinator.statusForModel('session-1')).details.childAssignments.some((assignment) => assignment.nodeId === 'child-late' && assignment.status === 'running')).toBe(true));
   });
 
-  it('rebinds a completed goal and repairs stale Persistence tasks to done and verified', async () => {
+  it('rebinds a completed run and repairs stale Persistence tasks to done and verified', async () => {
     const taskRepository = new InMemoryTaskRepository();
     const tasks = new TaskService({ emit: vi.fn() }, taskRepository);
     const repository = new InMemoryPersistenceRepository();
@@ -1432,11 +1432,11 @@ describe('Persistence coordinator', () => {
     });
     const completed = (await coordinator.statusForModel('session-1')).details;
     expect(completed.status).toBe('completed');
-    // Simulate a stale projection: detach the goal tasks as if a prior sync failed.
+    // Simulate a stale projection: detach the run tasks as if a prior sync failed.
     await tasks.detachRun('/project', 'session-1', completed.id);
     expect(tasks.get('/project', 'session-1')?.tasks.filter((task) => task.source === 'goalmax')).toHaveLength(0);
 
-    // A fresh coordinator rebinds the completed goal from durable storage and
+    // A fresh coordinator rebinds the completed run from durable storage and
     // repairs the canonical task projection.
     const restored = new PersistenceCoordinator(host, repository, progress as never, tasks);
     await restored.bind('/project', 'session-1');
@@ -1446,7 +1446,7 @@ describe('Persistence coordinator', () => {
     expect(isTaskListGateSatisfied(repaired)).toBe(true);
   });
 
-  it('reactivates a verifying goal to active when a rejected completion has no criterion evidence', async () => {
+  it('reactivates a verifying run to active when a rejected completion has no criterion evidence', async () => {
     const { coordinator, runtime } = fixture();
     await startTestRun(coordinator, { objective: 'Reactivate after a verifying rejection', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     await captureTestPlan(coordinator);
@@ -1492,7 +1492,7 @@ describe('Persistence coordinator', () => {
     expect(failed.evidence.findLast((item) => item.kind === 'verification')?.summary).toContain('Attach current non-verifier evidence to required criterion');
     expect(host.verifyRun).not.toHaveBeenCalled();
 
-    // The agent fixes the original criteria with current evidence and re-candidates: the goal completes.
+    // The agent fixes the original criteria with current evidence and re-candidates: the run completes.
     coordinator.observeSessionEvent('session-1', { type: 'tool_execution_start', toolCallId: 'recover-test', toolName: 'bash', args: { command: 'pnpm test' } } as never);
     await coordinator.captureToolWorkspace('session-1', 'recover-test', 'bash', 'before');
     await coordinator.captureToolWorkspace('session-1', 'recover-test', 'bash', 'after');

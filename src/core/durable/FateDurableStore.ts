@@ -10,11 +10,11 @@ import { persistenceStateSchema, type PersistenceState, PERSISTENCE_BRIEF_LIMIT 
 import type { OwnerLock } from '../ownership/OwnerLock';
 import { DurableStorageCloseUncertainError, openOwnedDurableStorage, type OwnedDurableStorage } from './OwnedDurableStorage';
 import {
-  StateManifest, QueueState, TaskState, GoalState, GoalArchive,
-  queueDocumentSchema, taskDocumentSchema, goalDocumentSchema, manifestSchema, archiveDocumentSchema,
+  StateManifest, QueueState, TaskState, RunStateDocument, RunArchive,
+  queueDocumentSchema, taskDocumentSchema, persistenceDocumentSchema, manifestSchema, archiveDocumentSchema,
   importPlanSchema, identity, queueKey, durableSessionKey, archiveKey, assertIdentity, assertBytes,
-  detached, jsonValue, hash, validateGoalBrief, validateBriefs, normalizedImport, durableImportDigest, updateGoalDocument,
-  QUEUE_MAX_BYTES, TASK_MAX_BYTES, GOAL_MAX_BYTES, GOAL_DOCUMENT_MAX_BYTES, MAX_ARCHIVES,
+  detached, jsonValue, hash, validateRunBrief, validateBriefs, normalizedImport, durableImportDigest, updateRunDocument,
+  QUEUE_MAX_BYTES, TASK_MAX_BYTES, RUN_MAX_BYTES, RUN_DOCUMENT_MAX_BYTES, MAX_ARCHIVES,
   type DurableSessionImport, type DurableImportPlan,
 } from './StateDocuments';
 
@@ -202,28 +202,28 @@ export class FateDurableStore {
     };
   }
 
-  createGoals(): PersistenceStorage {
+  createRunStorage(): PersistenceStorage {
     return {
       load: (projectPath, sessionId) => this.run(async () => {
         const expected = identity(projectPath, sessionId);
-        const document = await this.session.snapshot(GoalState, durableSessionKey(projectPath, sessionId), BACKGROUND_CONTEXT);
+        const document = await this.session.snapshot(RunStateDocument, durableSessionKey(projectPath, sessionId), BACKGROUND_CONTEXT);
         if (!document) return null;
-        const parsed = this.validateGoalDocument(document, expected);
+        const parsed = this.validateRunDocument(document, expected);
         return detached(parsed.state);
       }),
       save: (state, expectedRevision, guard) => {
         const next = detached(persistenceStateSchema.parse(state));
-        assertBytes(next, GOAL_MAX_BYTES, 'Persistence snapshot');
+        assertBytes(next, RUN_MAX_BYTES, 'Persistence snapshot');
         const expected = identity(next.projectPath, next.sessionId);
         return this.run(async () => {
           await this.session.commit(async (tx) => {
-            const document = await tx.doc(GoalState, durableSessionKey(next.projectPath, next.sessionId), expected);
-            const previous = this.validateGoalDocument(document, expected);
+            const document = await tx.doc(RunStateDocument, durableSessionKey(next.projectPath, next.sessionId), expected);
+            const previous = this.validateRunDocument(document, expected);
             if ((previous.state?.revision ?? null) !== expectedRevision) throw new Error('Persistence snapshot changed before this mutation could commit.');
             if (next.revision !== (expectedRevision ?? 0) + 1) throw new Error('Persistence snapshots must advance by exactly one revision.');
-            validateGoalBrief(next, previous.briefs);
-            updateGoalDocument(document, previous.state, next);
-            assertBytes(document, GOAL_DOCUMENT_MAX_BYTES, 'Saved run document');
+            validateRunBrief(next, previous.briefs);
+            updateRunDocument(document, previous.state, next);
+            assertBytes(document, RUN_DOCUMENT_MAX_BYTES, 'Saved run document');
             // Validate at transaction admission. A rejected completion must
             // roll back the draft, including the newly appended event.
             if (guard) {
@@ -234,12 +234,12 @@ export class FateDurableStore {
           guard?.published?.();
         });
       },
-      readBrief: (goal) => this.run(async () => {
-        const { projectPath, sessionId, originalBriefRef } = goal;
-        const document = await this.session.snapshot(GoalState, durableSessionKey(projectPath, sessionId), BACKGROUND_CONTEXT);
-        const current = this.validateGoalDocument(document, identity(projectPath, sessionId));
-        if (!originalBriefRef || current.state?.id !== goal.id || current.state.originalBriefRef !== originalBriefRef
-          || current.state.originalBriefHash !== goal.originalBriefHash) throw new Error('The original brief changed. Refresh run status.');
+      readBrief: (runRecord) => this.run(async () => {
+        const { projectPath, sessionId, originalBriefRef } = runRecord;
+        const document = await this.session.snapshot(RunStateDocument, durableSessionKey(projectPath, sessionId), BACKGROUND_CONTEXT);
+        const current = this.validateRunDocument(document, identity(projectPath, sessionId));
+        if (!originalBriefRef || current.state?.id !== runRecord.id || current.state.originalBriefRef !== originalBriefRef
+          || current.state.originalBriefHash !== runRecord.originalBriefHash) throw new Error('The original brief changed. Refresh run status.');
         return current.briefs[originalBriefRef]!;
       }),
       saveBrief: (projectPath, sessionId, goalId, brief) => {
@@ -250,10 +250,10 @@ export class FateDurableStore {
         const expected = identity(projectPath, sessionId);
         return this.run(async () => {
           await this.session.commit(async (tx) => {
-            const document = await tx.doc(GoalState, durableSessionKey(projectPath, sessionId), expected);
-            this.validateGoalDocument(document, expected);
+            const document = await tx.doc(RunStateDocument, durableSessionKey(projectPath, sessionId), expected);
+            this.validateRunDocument(document, expected);
             document.briefs[ref] = brief;
-            assertBytes(document, GOAL_DOCUMENT_MAX_BYTES, 'Saved run document');
+            assertBytes(document, RUN_DOCUMENT_MAX_BYTES, 'Saved run document');
           }, BACKGROUND_CONTEXT);
           return { ref, hash: digest };
         });
@@ -262,13 +262,13 @@ export class FateDurableStore {
         const next = detached(persistenceStateSchema.parse(state));
         const expected = identity(next.projectPath, next.sessionId);
         return this.run(() => this.session.commit(async (tx) => {
-          const document = await tx.doc(GoalState, durableSessionKey(next.projectPath, next.sessionId), expected);
-          const previous = this.validateGoalDocument(document, expected);
+          const document = await tx.doc(RunStateDocument, durableSessionKey(next.projectPath, next.sessionId), expected);
+          const previous = this.validateRunDocument(document, expected);
           if (!previous.state || previous.state.id !== next.id || previous.state.revision !== next.revision) throw new Error('Persistence snapshot changed before it could be cleared.');
           if (previous.archives.length >= MAX_ARCHIVES) throw new Error('Persistence archive limit reached; previous committed state is preserved.');
           const key = archiveKey(next.projectPath, next.sessionId, next.id, next.revision);
           if (previous.archives.includes(key)) throw new Error('Native durable run archive identity is already retained; current state is preserved.');
-          const archive = await tx.doc(GoalArchive, key, { ...expected, schemaVersion: 1, state: jsonValue(previous.state), briefs: detached(previous.briefs) });
+          const archive = await tx.doc(RunArchive, key, { ...expected, schemaVersion: 1, state: jsonValue(previous.state), briefs: detached(previous.briefs) });
           const parsed = archiveDocumentSchema.parse(archive);
           if (JSON.stringify(parsed.state) !== JSON.stringify(previous.state)) throw new Error('Native durable run archive identity already exists with different content.');
           document.archives = [...previous.archives, key];
@@ -280,10 +280,10 @@ export class FateDurableStore {
       deleteSession: (projectPath, sessionId) => this.run(() => this.session.commit(async (tx) => {
         const expected = identity(projectPath, sessionId);
         const key = durableSessionKey(projectPath, sessionId);
-        const document = await tx.doc(GoalState, key, expected);
-        const parsed = this.validateGoalDocument(document, expected);
-        for (const archive of parsed.archives) await tx.retireDoc(GoalArchive, archive);
-        await tx.retireDoc(GoalState, key);
+        const document = await tx.doc(RunStateDocument, key, expected);
+        const parsed = this.validateRunDocument(document, expected);
+        for (const archive of parsed.archives) await tx.retireDoc(RunArchive, archive);
+        await tx.retireDoc(RunStateDocument, key);
       }, BACKGROUND_CONTEXT)),
     };
   }
@@ -308,12 +308,12 @@ export class FateDurableStore {
       // without its ledger means corruption or an identity collision, never a
       // reason to silently overwrite previously retained native data.
       if (await this.session.snapshot(TaskState, key, BACKGROUND_CONTEXT)
-        || await this.session.snapshot(GoalState, key, BACKGROUND_CONTEXT)) throw new Error('Native durable import found unaccounted existing session state.');
+        || await this.session.snapshot(RunStateDocument, key, BACKGROUND_CONTEXT)) throw new Error('Native durable import found unaccounted existing session state.');
       for (const queue of parsed.queues) {
         if (await this.session.snapshot(QueueState, queueKey(parsed.projectPath, parsed.sessionId, queue.instanceSlot), BACKGROUND_CONTEXT)) throw new Error('Native durable import found an existing queue identity.');
       }
       for (const archive of parsed.archives) {
-        if (await this.session.snapshot(GoalArchive, archiveKey(parsed.projectPath, parsed.sessionId, archive.state.id, archive.state.revision), BACKGROUND_CONTEXT)) throw new Error('Native durable import found an existing archive identity.');
+        if (await this.session.snapshot(RunArchive, archiveKey(parsed.projectPath, parsed.sessionId, archive.state.id, archive.state.revision), BACKGROUND_CONTEXT)) throw new Error('Native durable import found an existing archive identity.');
       }
       return this.session.commit(async (tx) => {
         const manifest = await tx.doc(StateManifest);
@@ -331,16 +331,16 @@ export class FateDurableStore {
         }
         const tasks = await tx.doc(TaskState, key, expected);
         tasks.state = detached(parsed.tasks);
-        const goal = await tx.doc(GoalState, key, expected);
-        goal.state = jsonValue(parsed.goal);
-        goal.briefs = detached(parsed.briefs);
-        goal.events = jsonValue(parsed.goalEvents ?? []);
+        const runRecord = await tx.doc(RunStateDocument, key, expected);
+        runRecord.state = jsonValue(parsed.goal);
+        runRecord.briefs = detached(parsed.briefs);
+        runRecord.events = jsonValue(parsed.goalEvents ?? []);
         for (const archive of parsed.archives) {
           const archiveId = archiveKey(parsed.projectPath, parsed.sessionId, archive.state.id, archive.state.revision);
-          await tx.doc(GoalArchive, archiveId, { ...expected, schemaVersion: 1, state: jsonValue(archive.state), briefs: detached(archive.briefs) });
-          goal.archives.push(archiveId);
+          await tx.doc(RunArchive, archiveId, { ...expected, schemaVersion: 1, state: jsonValue(archive.state), briefs: detached(archive.briefs) });
+          runRecord.archives.push(archiveId);
         }
-        assertBytes(goal, GOAL_DOCUMENT_MAX_BYTES, 'Imported run document');
+        assertBytes(runRecord, RUN_DOCUMENT_MAX_BYTES, 'Imported run document');
         manifest.completed[key] = digest;
         return 'imported';
       }, BACKGROUND_CONTEXT);
@@ -362,13 +362,13 @@ export class FateDurableStore {
     }, true);
   }
 
-  private validateGoalDocument(document: unknown, expected: ReturnType<typeof identity>) {
-    const parsed = goalDocumentSchema.parse(document);
+  private validateRunDocument(document: unknown, expected: ReturnType<typeof identity>) {
+    const parsed = persistenceDocumentSchema.parse(document);
     assertIdentity(parsed, expected);
-    if (parsed.state) { assertIdentity(parsed.state, expected); assertBytes(parsed.state, GOAL_MAX_BYTES, 'Saved Persistence snapshot'); }
-    validateGoalBrief(parsed.state, parsed.briefs);
+    if (parsed.state) { assertIdentity(parsed.state, expected); assertBytes(parsed.state, RUN_MAX_BYTES, 'Saved Persistence snapshot'); }
+    validateRunBrief(parsed.state, parsed.briefs);
     if (new Set(parsed.archives).size !== parsed.archives.length) throw new Error('Native durable run archive index is invalid.');
-    assertBytes(parsed, GOAL_DOCUMENT_MAX_BYTES, 'Saved run document');
+    assertBytes(parsed, RUN_DOCUMENT_MAX_BYTES, 'Saved run document');
     return parsed;
   }
 
@@ -404,10 +404,10 @@ async function verifyImportedPayloads(session: Session, storage: Storage, plan: 
     if (!expected || planByKey.get(key) !== digest) throw new Error('Native durable verification found an unplanned completion.');
     const scope = identity(expected.projectPath, expected.sessionId);
     const tasks = taskDocumentSchema.parse(await session.snapshot(TaskState, key, BACKGROUND_CONTEXT));
-    const goal = goalDocumentSchema.parse(await session.snapshot(GoalState, key, BACKGROUND_CONTEXT));
-    assertIdentity(tasks, scope); assertIdentity(goal, scope);
+    const runRecord = persistenceDocumentSchema.parse(await session.snapshot(RunStateDocument, key, BACKGROUND_CONTEXT));
+    assertIdentity(tasks, scope); assertIdentity(runRecord, scope);
     expectedDocuments.add(`${TaskState.definition.kind}\0${key}`);
-    expectedDocuments.add(`${GoalState.definition.kind}\0${key}`);
+    expectedDocuments.add(`${RunStateDocument.definition.kind}\0${key}`);
     const queues: DurableSessionImport['queues'] = [];
     for (const expectedQueue of expected.queues) {
       const address = queueKey(expected.projectPath, expected.sessionId, expectedQueue.instanceSlot);
@@ -418,17 +418,17 @@ async function verifyImportedPayloads(session: Session, storage: Storage, plan: 
       expectedDocuments.add(`${QueueState.definition.kind}\0${address}`);
     }
     const expectedArchives = expected.archives.map((archive) => archiveKey(expected.projectPath, expected.sessionId, archive.state.id, archive.state.revision));
-    if (JSON.stringify(goal.archives) !== JSON.stringify(expectedArchives)) throw new Error('Native durable archive inventory changed after import.');
+    if (JSON.stringify(runRecord.archives) !== JSON.stringify(expectedArchives)) throw new Error('Native durable archive inventory changed after import.');
     const archives: DurableSessionImport['archives'] = [];
-    for (const address of goal.archives) {
-      const archive = archiveDocumentSchema.parse(await session.snapshot(GoalArchive, address, BACKGROUND_CONTEXT));
+    for (const address of runRecord.archives) {
+      const archive = archiveDocumentSchema.parse(await session.snapshot(RunArchive, address, BACKGROUND_CONTEXT));
       assertIdentity(archive, scope);
       archives.push({ state: archive.state, briefs: archive.briefs });
-      expectedDocuments.add(`${GoalArchive.definition.kind}\0${address}`);
+      expectedDocuments.add(`${RunArchive.definition.kind}\0${address}`);
     }
-    if (expected.goalEvents === undefined && goal.events.length > 0) throw new Error('Native durable audit payload changed after import.');
-    const actual: DurableSessionImport = { ...scope, queues, tasks: tasks.state, goal: goal.state, briefs: goal.briefs, archives,
-      ...(expected.goalEvents === undefined ? {} : { goalEvents: goal.events }) };
+    if (expected.goalEvents === undefined && runRecord.events.length > 0) throw new Error('Native durable audit payload changed after import.');
+    const actual: DurableSessionImport = { ...scope, queues, tasks: tasks.state, goal: runRecord.state, briefs: runRecord.briefs, archives,
+      ...(expected.goalEvents === undefined ? {} : { goalEvents: runRecord.events }) };
     if (durableImportDigest(actual) !== digest) throw new Error('Native durable imported payload digest mismatch; staging is preserved.');
   }
   if (!checkInventory) return;

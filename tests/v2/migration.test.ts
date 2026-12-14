@@ -141,7 +141,7 @@ describe('explicit native state migration', () => {
       try {
         expect((await store.createQueue(1).load(f.project, f.sessionId))[0]?.text).toBe('Do not replay this draft');
         expect(await store.createQueue(0).load(f.project, f.sessionId)).toEqual([]);
-        const state = await store.createGoals().load(f.project, f.sessionId);
+        const state = await store.createRunStorage().load(f.project, f.sessionId);
         expect(state).toMatchObject({ status: 'paused', executionState: 'idle', continuation: { pending: false }, permission: { permissionLevel: 'read-only', projectTrusted: false } });
         expect(state?.blockedReason).toContain('UNKNOWN');
         expect((await store.createTasks().load(f.project, f.sessionId))?.tasks[0]).toMatchObject({ status: 'blocked', verified: false });

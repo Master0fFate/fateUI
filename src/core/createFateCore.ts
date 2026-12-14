@@ -76,7 +76,7 @@ export interface FateCoreOptions {
     readonly learning?: LearningRepository;
     readonly permissions?: SessionPermissionPersistence;
     readonly attestations?: MutationAttestationLedger;
-    readonly createGoals?: () => PersistenceStorage;
+    readonly createRunStorage?: () => PersistenceStorage;
     readonly createQueue?: () => SessionQueuePersistence;
     readonly createTasks?: () => TaskPersistence;
   };
@@ -112,7 +112,7 @@ function assertDefaultSdkPaths(paths: FatePaths): void {
 export async function createFateCore(options: FateCoreOptions): Promise<FateCore> {
   const paths = new FatePaths(options.paths);
   let statePersistence = resolveStatePersistenceBackend(options.statePersistence);
-  if (statePersistence === 'native-durable' && (options.persistence?.createQueue || options.persistence?.createGoals || options.persistence?.createTasks)) {
+  if (statePersistence === 'native-durable' && (options.persistence?.createQueue || options.persistence?.createRunStorage || options.persistence?.createTasks)) {
     throw new Error('Native state must have one authoritative store; separate queue, task, or Persistence overrides are not permitted.');
   }
   if (Boolean(options.workspaceRegistration) !== Boolean(options.workspaceMembership)) throw new Error('Workspace registration and membership must be supplied together.');
@@ -201,7 +201,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
         statePersistence = 'native-durable';
       }
     }
-    if (statePersistence === 'native-durable' && (options.persistence?.createQueue || options.persistence?.createGoals || options.persistence?.createTasks)) {
+    if (statePersistence === 'native-durable' && (options.persistence?.createQueue || options.persistence?.createRunStorage || options.persistence?.createTasks)) {
       throw new Error('Native state must have one authoritative store; separate queue, task, or Persistence overrides are not permitted.');
     }
     if (statePersistence === 'native-durable') {
@@ -239,7 +239,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
     // Reverse-order cleanup settles runtime/recovery before SQLite, then releases ownership.
     // A close of the store that fails is an unconfirmed close, whatever its error type.
     if (durable) owned.push(() => durable.close().catch((error: unknown) => { storageCloseUncertain(); throw error; }));
-    const createGoals = options.persistence?.createGoals ?? (durable ? () => durable.createGoals()
+    const createRunStorage = options.persistence?.createRunStorage ?? (durable ? () => durable.createRunStorage()
       : () => new PersistenceRepository(logs, path.join(paths.dataRoot, 'goalmaxxing', 'v1')));
     const createQueue = options.persistence?.createQueue ?? (durable ? () => durable.createQueue(slot)
       : () => new SessionQueueRepository(path.join(paths.dataRoot, 'session-queues', 'v1'), slot));
@@ -298,7 +298,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
       ...(paths.profileKind === 'desktop' && options.permissionHost?.mode !== 'network' ? { getDefaultSessionPermission: () => settings.get().defaultSessionPermission } : {}),
       getAgentWorkspacePolicy: () => settings.get().agentWorkspace,
       getPersistenceDefaults: () => settings.get().persistenceDefaults,
-      createPersistenceStorage: createGoals,
+      createPersistenceStorage: createRunStorage,
       beforePersistentTurn: async () => {
         await recoveryGate?.waitForPendingAdmissions();
         recoveryGate?.assertAdmission();
@@ -344,7 +344,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
     const recovery = new RecoveryCoordinator(new LifecycleRepository(path.join(paths.dataRoot, 'lifecycle', 'v1')), {
       readSession: async (projectPath, sessionId) => Boolean(await sessions.resolve(projectPath, sessionId)),
       readTeams: (projectPath, sessionId) => sessions.readColdTeams(projectPath, sessionId),
-      goals: createGoals(),
+      runStorage: createRunStorage(),
       queue: createQueue(),
       readTasks: (projectPath, sessionId) => taskStore.loadHealth(projectPath, sessionId),
       commandStatus: (requestId, workspaceId, principalId) => coldCommands.status(requestId, workspaceId, principalId),

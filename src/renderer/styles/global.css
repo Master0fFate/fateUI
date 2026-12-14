@@ -725,7 +725,9 @@ body.is-resizing-composer { cursor: ns-resize; user-select: none; }
 .app-toast--success > svg { color: var(--theme-success); }
 .app-toast--warning > svg { color: var(--theme-warning); }
 .app-toast--error > svg { color: var(--theme-danger); }
-.app-toast > div { display: flex; min-width: 0; max-height: calc(100vh - 88px); flex-direction: column; gap: 3px; overflow-y: auto; overscroll-behavior: contain; }
+.app-toast > div:not(.app-toast-actions) { display: flex; min-width: 0; max-height: calc(100vh - 88px); flex-direction: column; gap: 3px; overflow-y: auto; overscroll-behavior: contain; }
+.app-toast-actions { display: flex; align-items: center; gap: 2px; margin: -3px -2px 0 0; }
+.app-toast .app-toast-actions button { margin: 0; }
 .app-toast strong { font-size: 11px; font-weight: 620; }
 .app-toast span { color: var(--theme-muted); font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
 .app-toast button { display: grid; width: 24px; height: 24px; margin: -3px -2px 0 0; place-items: center; padding: 0; border-radius: 6px; color: var(--theme-muted); background: transparent; cursor: pointer; }

@@ -1,6 +1,6 @@
 # Persistence write benchmark
 
-Saving a new event used to checkpoint the entire goal document. With Pi Durable deltas, the same 120 commits requested **90.85% fewer bytes** at the process boundary. Each acknowledged update still committed synchronously. All six profiles reopened with the expected objective, counters, evidence and timeline.
+Saving a new event used to checkpoint the entire run document. With Pi Durable deltas, the same 120 commits requested **90.85% fewer bytes** at the process boundary. Each acknowledged update still committed synchronously. All six profiles reopened with the expected objective, counters, evidence and timeline.
 
 | Linux median of three trials | Full checkpoints | Bounded deltas | Reduction |
 | --- | ---: | ---: | ---: |
@@ -18,7 +18,7 @@ The counters come from `/proc/self/io` in the test worker. `wchar` includes syst
 
 ## Bound
 
-The initial state and clears use full checkpoints. A new base replaces up to 31 small deltas, or appears earlier if the next operations reach 64 KiB. At the end of the fixture, the live document had one base and 24 deltas. Atomic SQLite transactions and revision guards remain in force. Legacy JSON profiles continue to write a snapshot when a goal changes.
+The initial state and clears use full checkpoints. A new base replaces up to 31 small deltas, or appears earlier if the next operations reach 64 KiB. At the end of the fixture, the live document had one base and 24 deltas. Atomic SQLite transactions and revision guards remain in force. Legacy JSON profiles continue to write a snapshot when a run changes.
 
 ## Reproduce
 

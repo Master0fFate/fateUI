@@ -252,7 +252,7 @@ describe('isolated v2 test infrastructure', () => {
       fixtureRoot = fixture.root;
       expect(fixture.before.a.sentinel).not.toBe(fixture.before.b.sentinel);
       expect(fixture.sessions.a).not.toBe(fixture.sessions.b);
-      expect(fixture.goals.a).not.toBe(fixture.goals.b);
+      expect(fixture.runStorage.a).not.toBe(fixture.runStorage.b);
       expect(execFileSync('git', ['-C', fixture.a, 'config', '--local', 'user.email'], { encoding: 'utf8' }).trim()).toBe('v2-fixture@example.invalid');
       await fixture.write(fixture.a, 'sentinel.txt', 'A changed only\n');
       expect(await fixture.snapshot(fixture.b)).toEqual(fixture.before.b);

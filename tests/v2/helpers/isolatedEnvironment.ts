@@ -24,7 +24,7 @@ export interface GitFixture {
   a: string;
   b: string;
   sessions: { a: string; b: string };
-  goals: { a: string; b: string };
+  runStorage: { a: string; b: string };
   before: { a: RepositorySnapshot; b: RepositorySnapshot };
   writes: { repository: string; relative: string; content: string }[];
   snapshot(repository: string): Promise<RepositorySnapshot>;
@@ -58,7 +58,7 @@ export async function createGitFixture(): Promise<GitFixture> {
     const writes: GitFixture['writes'] = [];
     return {
       root, a, b, sessions: { a: 'fixture-session-a', b: 'fixture-session-b' },
-      goals: { a: 'fixture-goal-a', b: 'fixture-goal-b' },
+      runStorage: { a: 'fixture-goal-a', b: 'fixture-goal-b' },
       before: { a: await snapshot(a), b: await snapshot(b) }, writes, snapshot, cleanup,
       async write(repository, relative, content) {
         if (repository !== a && repository !== b) throw new Error('Unknown fixture repository');

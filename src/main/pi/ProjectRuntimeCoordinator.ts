@@ -25,7 +25,7 @@ export interface ProjectRuntimeCoordinatorHooks<R> {
   createRuntime: (projectPath: string, projectName: string) => Promise<R>;
   /** Tear down a runtime and release its resources. */
   disposeRuntime: (runtime: R) => Promise<void>;
-  /** True while the runtime has active work (streaming, subagents, goalmax). Idle eviction never disposes a busy runtime. */
+  /** True while the runtime has active work (streaming, subagents, Persistence). Idle eviction never disposes a busy runtime. */
   isBusy: (runtime: R) => boolean;
   /** Optional notification when a context is evicted (e.g. to drop renderer-side cached state). */
   onEvicted?: (projectPath: string) => void;

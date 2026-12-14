@@ -128,20 +128,20 @@ export async function readMigrationSource(paths: FatePaths): Promise<MigrationSo
         const ref = item.state.originalBriefRef;
         if (path.basename(ref) !== ref || !item.briefs[ref] || migrationHash(item.briefs[ref]!) !== item.state.originalBriefHash) throw new Error('Run source brief reference or digest is invalid.');
       }
-      const goals = new Set([snapshot.goal?.id, ...snapshot.archives.map((item) => item.state.id)].filter(Boolean));
-      if (snapshot.tasks?.goalId && !goals.has(snapshot.tasks.goalId)) throw new Error('Task list references an absent run.');
-      const retainedGoals = [...(snapshot.goal ? [snapshot.goal] : []), ...snapshot.archives.map((item) => item.state)];
+      const runIds = new Set([snapshot.goal?.id, ...snapshot.archives.map((item) => item.state.id)].filter(Boolean));
+      if (snapshot.tasks?.goalId && !runIds.has(snapshot.tasks.goalId)) throw new Error('Task list references an absent run.');
+      const retainedRuns = [...(snapshot.goal ? [snapshot.goal] : []), ...snapshot.archives.map((item) => item.state)];
       for (const task of snapshot.tasks?.tasks ?? []) {
         if (task.source !== 'goalmax') continue;
-        const matches = retainedGoals.filter((goal) => goal.id === task.goalId);
-        if (!matches.length || task.goalCriterionId && !matches.some((goal) => goal.criteria.some((criterion) => criterion.id === task.goalCriterionId))) {
+        const matches = retainedRuns.filter((run) => run.id === task.goalId);
+        if (!matches.length || task.goalCriterionId && !matches.some((run) => run.criteria.some((criterion) => criterion.id === task.goalCriterionId))) {
           throw new Error('Task item references an absent run or criterion.');
         }
       }
-      for (const goal of retainedGoals) if (goal.childAssignments.some((child) => child.criterionIds.some((id) => !goal.criteria.some((criterion) => criterion.id === id)))) {
+      for (const run of retainedRuns) if (run.childAssignments.some((child) => child.criterionIds.some((id) => !run.criteria.some((criterion) => criterion.id === id)))) {
         throw new Error('Run child assignment references an absent criterion.');
       }
-      if (snapshot.goalEvents?.some((event) => !goals.has(event.goalId))) throw new Error('Run journal references an absent retained run.');
+      if (snapshot.goalEvents?.some((event) => !runIds.has(event.goalId))) throw new Error('Run journal references an absent retained run.');
       snapshot.queues.sort((a, b) => a.instanceSlot - b.instanceSlot);
       snapshot.archives.sort((a, b) => a.state.id.localeCompare(b.state.id) || a.state.revision - b.state.revision);
     } catch (error) { errors.push(`references: ${error instanceof Error ? error.message : 'Invalid reference.'}`); }

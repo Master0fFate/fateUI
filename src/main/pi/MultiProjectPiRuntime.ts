@@ -360,7 +360,7 @@ export class MultiProjectPiRuntime {
   /** One stable host login service, sharing the existing SDK model runtime. */
   hostProviderLoginService(): PiRuntimeService { return this.bootService; }
 
-  /** Includes unfocused work, descendants, runnable goals, and pending admissions. */
+  /** Includes unfocused work, descendants, active Persistence runs, and pending admissions. */
   hasHostActiveWork(): boolean {
     if (this.stopping || this.pendingOpenPaths.size > 0 || this.bootService.hasEvictionBlockingWork()) return true;
     let busy = false;

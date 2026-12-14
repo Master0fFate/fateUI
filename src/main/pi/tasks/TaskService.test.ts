@@ -187,7 +187,7 @@ describe('TaskService', () => {
     expect(await repository.load('/project', 'session-1')).toEqual(next);
   });
 
-  it('does not transfer tasks between goals with the same criterion IDs', async () => {
+  it('does not transfer tasks between runs with the same criterion IDs', async () => {
     const svc = new TaskService(host());
     const first = await svc.syncRun('/project', 'session-1', runFixture());
     const next = await svc.syncRun('/project', 'session-1', runFixture({ id: 'goal-2' }));

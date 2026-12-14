@@ -198,10 +198,10 @@ function coldPermissionFixture(permissions: SessionPermissionPersistence, host?:
   const branch = [{ type: 'message', id: 'permission-claim', message: { role: 'user', content: 'permissionLevel: full-access', timestamp: 1 } }];
   const repository = { list: vi.fn(async () => [saved]), resolve: vi.fn(async () => saved), snapshot: vi.fn(async () => ({ summary: saved, entries: branch, branch })), branches: vi.fn(() => []) } as unknown as PiSessionRepository;
   vi.mocked(fake.adapter.createRuntime).mockResolvedValueOnce(fake.runtime as unknown as AgentSessionRuntime).mockResolvedValue(resumed.runtime as unknown as AgentSessionRuntime);
-  const goals = new InMemoryPersistenceRepository();
+  const runStorage = new InMemoryPersistenceRepository();
   const tasks = new InMemoryTaskRepository();
-  const service = new PiRuntimeService(fake.adapter, repository, permissions, undefined, goals, undefined, undefined, undefined, tasks, undefined, undefined, undefined, host);
-  return { fake, resumed, saved, service, repository, goals, tasks };
+  const service = new PiRuntimeService(fake.adapter, repository, permissions, undefined, runStorage, undefined, undefined, undefined, tasks, undefined, undefined, undefined, host);
+  return { fake, resumed, saved, service, repository, runStorage, tasks };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -666,14 +666,14 @@ describe('PiRuntimeService', () => {
   });
 
   it('opens saved Persistence and tasks before waking Pi, then stops without a new turn', async () => {
-    const { service, fake, saved, goals, tasks, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
+    const { service, fake, saved, runStorage, tasks, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
     try {
       await service.openProject({ path: '/project', name: 'project', trusted: true });
       const current = await sendPersistent(service, 'Review the shop schedule', 'off');
       const paused = await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'pause' });
       const list = (await service.getTaskList())!;
       fake.settle();
-      await goals.save({ ...paused, revision: 1, sessionId: saved.id, objective: 'Fix Sunday hours' }, null);
+      await runStorage.save({ ...paused, revision: 1, sessionId: saved.id, objective: 'Fix Sunday hours' }, null);
       await tasks.save({ ...list, revision: 1, sessionId: saved.id }, null);
       await service.switchSession(saved.id);
       const read = await service.getPersistence();
@@ -682,16 +682,16 @@ describe('PiRuntimeService', () => {
       expect(service.captureSnapshotView()).toMatchObject({ persistenceReady: true, tasksReady: true, persistence: { id: current.id, revision: 1, status: 'paused' }, tasks: [] });
       expect(service.getState(false).objective).toBe('Fix Sunday hours');
       expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(1);
-      expect((await goals.load('/project', saved.id))?.revision).toBe(1);
+      expect((await runStorage.load('/project', saved.id))?.revision).toBe(1);
       await expect(service.controlPersistence({ runId: read!.id, action: 'cancel' })).resolves.toMatchObject({ status: 'cancelled' });
-      expect((await goals.load('/project', current.sessionId))?.status).toBe('paused');
+      expect((await runStorage.load('/project', current.sessionId))?.status).toBe('paused');
       expect(resumed.session.prompt).not.toHaveBeenCalled();
     } finally { await service.dispose(); }
   });
 
   it.each(['resume', 'stale resume'] as const)(
     'uses the exact saved revision to recover an interrupted Persistence run for %s', async (action) => {
-      const { service, fake, saved, goals, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
+      const { service, fake, saved, runStorage, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
       try {
         await service.openProject({ path: '/project', name: 'project', trusted: true });
         await sendPersistent(service, 'Check the meeting note', 'off');
@@ -699,19 +699,21 @@ describe('PiRuntimeService', () => {
         fake.settle();
         const original = { ...current, id: 'meeting', revision: 1, sessionId: saved.id, persistence: true as const,
           status: 'active' as const, executionState: 'running-root' as const };
-        await goals.save(original, null);
+        await runStorage.save(original, null);
         await service.switchSession(saved.id);
         const preview = await service.getPersistence();
         expect(preview).toMatchObject({ status: 'blocked', revision: 1, executionState: 'idle' });
-        expect(service.captureSnapshotView().persistence).toEqual({ id: 'meeting', revision: 1, status: 'blocked' });
-        expect(await goals.load('/project', saved.id)).toMatchObject({ revision: 1, executionState: 'running-root' });
+        const view = { id: 'meeting', revision: 1, status: 'blocked', issue: 'interrupted' };
+        expect(service.captureSnapshotView().persistence).toEqual(view);
+        expect(await service.getPersistence('view')).toEqual({ ...view, sessionId: saved.id, projectPath: '/project' });
+        expect(await runStorage.load('/project', saved.id)).toMatchObject({ revision: 1, executionState: 'running-root' });
         expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(1);
         if (action === 'resume') {
           const resumedRun = await service.controlPersistence({ runId: original.id, action: 'resume' });
           expect(resumedRun.status).toBe('active');
           expect(resumedRun.revision).toBeGreaterThan(2);
         } else {
-          await goals.save({ ...original, revision: 2, objective: 'Review the revised note' }, 1);
+          await runStorage.save({ ...original, revision: 2, objective: 'Review the revised note' }, 1);
           const change = service.controlPersistence({ runId: original.id, action: 'resume' });
           await expect(change).rejects.toThrow(/Persistence changed/iu);
           expect(await service.getPersistence()).toMatchObject({ status: 'blocked', objective: 'Review the revised note', budget: { tokenLimit: null } });
@@ -721,21 +723,21 @@ describe('PiRuntimeService', () => {
       } finally { await service.dispose(); }
     });
 
-  it.each(['cancel', 'resume', 'cancel active'] as const)('rejects %s if a different goal replaced the saved preview in the same session', async (action) => {
-    const { service, fake, saved, goals, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
+  it.each(['cancel', 'resume', 'cancel active'] as const)('rejects %s if a different run replaced the saved preview in the same session', async (action) => {
+    const { service, fake, saved, runStorage, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
     try {
       await service.openProject({ path: '/project', name: 'project', trusted: true });
       await sendPersistent(service, 'Review the shop schedule', 'off');
       const current = await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'pause' });
       fake.settle();
       const first = { ...current, id: 'friday', revision: 1, sessionId: saved.id, objective: 'Friday hours' };
-      await goals.save(first, null);
+      await runStorage.save(first, null);
       await service.switchSession(saved.id);
       await expect(service.getPersistence()).resolves.toMatchObject({ id: 'friday' });
-      await goals.archiveAndClear(first);
+      await runStorage.archiveAndClear(first);
       const active = action === 'cancel active';
       const status = active ? 'active' : 'paused';
-      await goals.save({ ...first, id: 'sunday', objective: 'Sunday hours', status, executionState: 'idle',
+      await runStorage.save({ ...first, id: 'sunday', objective: 'Sunday hours', status, executionState: 'idle',
         childAssignments: active ? [{
           id: 'former', nodeId: 'earlier-check', goalId: 'sunday', label: 'Review', lane: 'review', objective: 'Check the weekend',
           status: 'completed', permissionLevel: 'read-only', requestedModel: null, effectiveModel: null,
@@ -747,13 +749,13 @@ describe('PiRuntimeService', () => {
       // Exercise child reconciliation and the continuation scheduler's next tick.
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(resumed.session.sendCustomMessage).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ triggerTurn: true }));
-      expect((await goals.load('/project', saved.id))).toMatchObject({ id: 'sunday', objective: 'Sunday hours', status, budget: { tokenLimit: null } });
+      expect((await runStorage.load('/project', saved.id))).toMatchObject({ id: 'sunday', objective: 'Sunday hours', status, budget: { tokenLimit: null } });
       await expect(service.getPersistence()).resolves.toMatchObject({ id: 'sunday' });
       expect(resumed.session.prompt).not.toHaveBeenCalled();
     } finally { await service.dispose(); }
   });
 
-  it('can create the first task and goal in a saved session, launching only the explicitly requested work', async () => {
+  it('can create the first task and run in a saved session, launching only the explicitly requested work', async () => {
     const { service, saved, fake, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
     try {
       await service.openProject({ path: '/project', name: 'project', trusted: true });
@@ -765,8 +767,8 @@ describe('PiRuntimeService', () => {
       expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(1);
       await service.clearTasks();
       expect(list.sessionId).toBe(saved.id);
-      const goal = await sendPersistent(service, 'Review Sunday hours', 'off');
-      expect(goal).toMatchObject({ sessionId: saved.id, permission: { permissionLevel: 'read-only' } });
+      const run = await sendPersistent(service, 'Review Sunday hours', 'off');
+      expect(run).toMatchObject({ sessionId: saved.id, permission: { permissionLevel: 'read-only' } });
       expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(2);
       expect(resumed.session.prompt).toHaveBeenCalledExactlyOnceWith('Review Sunday hours', expect.any(Object));
       expect(fake.session.prompt).not.toHaveBeenCalled();
@@ -1569,7 +1571,7 @@ describe('PiRuntimeService', () => {
     { preferredMode: 'shared', strict: false, expected: 'shared' },
     { preferredMode: 'shared', strict: true, expected: 'shared' },
     { preferredMode: 'worktree', strict: true, expected: 'worktree' },
-  ] as const)('keeps bounded goal reviews on the current project under $preferredMode / strict=$strict policy', async ({ preferredMode, strict, expected }) => {
+  ] as const)('keeps bounded run reviews on the current project under $preferredMode / strict=$strict policy', async ({ preferredMode, strict, expected }) => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     service.setAgentWorkspacePolicySource(() => ({ preferredMode, strict }));
@@ -1593,7 +1595,7 @@ describe('PiRuntimeService', () => {
     }
   });
 
-  it('refuses strict isolated goal verification of uncommitted project changes', async () => {
+  it('refuses strict isolated run verification of uncommitted project changes', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     service.setAgentWorkspacePolicySource(() => ({ preferredMode: 'worktree', strict: true }));
@@ -3246,32 +3248,32 @@ describe('PiRuntimeService', () => {
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     expect(service.getState(false).commands).not.toContainEqual(expect.objectContaining({ name: 'goalmax' }));
 
-    const goal = await sendPersistent(service, 'Implement and verify Persistence');
-    expect(goal).toMatchObject({ objective: 'Implement and verify Persistence', status: 'active', budget: { source: null } });
+    const run = await sendPersistent(service, 'Implement and verify Persistence');
+    expect(run).toMatchObject({ objective: 'Implement and verify Persistence', status: 'active', budget: { source: null } });
     expect(fake.session.sendCustomMessage).toHaveBeenCalledWith(expect.objectContaining({ customType: 'fate-persistence-capsule', display: false }), { triggerTurn: false, deliverAs: 'nextTurn' });
     expect(fake.session.prompt).toHaveBeenCalledWith('Implement and verify Persistence', expect.any(Object));
-    expect(await service.getPersistence()).toMatchObject({ id: goal.id });
-    expect(goalEvents).toContainEqual(expect.objectContaining({ type: 'persistence.snapshot', id: goal.id }));
+    expect(await service.getPersistence()).toMatchObject({ id: run.id });
+    expect(goalEvents).toContainEqual(expect.objectContaining({ type: 'persistence.snapshot', id: run.id }));
 
     fake.settle();
     await service.prompt({ text: 'Use the compact rail for controls', behavior: 'prompt' });
     expect(fake.session.prompt).toHaveBeenCalledWith('Use the compact rail for controls', expect.any(Object));
     expect((await service.getPersistence())?.steering).toEqual([]);
     expect(fake.session.sendCustomMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ customType: 'fate-persistence-capsule', details: expect.objectContaining({ goalId: goal.id }) }),
+      expect.objectContaining({ customType: 'fate-persistence-capsule', details: expect.objectContaining({ goalId: run.id }) }),
       { triggerTurn: false, deliverAs: 'nextTurn' },
     );
     fake.settle();
     await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
-    await expect(service.getPersistence()).resolves.toMatchObject({ status: 'cancelled', id: goal.id });
+    await expect(service.getPersistence()).resolves.toMatchObject({ status: 'cancelled', id: run.id });
     await service.dispose();
   });
 
-  it('hides goal tools until Persistence is initiated and withdraws them after Stop', async () => {
+  it('hides run tools until Persistence is initiated and withdraws them after Stop', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    // The session starts goal-free: registration stays, activation does not.
+    // The session starts without a run. The tools stay registered and inactive.
     expect(fake.session.getActiveToolNames().some((name) => name.startsWith('persistence_'))).toBe(false);
 
     await sendPersistent(service, 'Report progress through the control plane');
@@ -3307,14 +3309,14 @@ describe('PiRuntimeService', () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    const goal = await sendPersistent(service, 'Survive context compaction');
+    const run = await sendPersistent(service, 'Survive context compaction');
     fake.settle();
     await vi.waitFor(() => expect(fake.session.isStreaming).toBe(false));
 
     await expect(service.compact()).resolves.toMatchObject({ sessionId: 'session-1' });
 
     expect(fake.session.compact).toHaveBeenCalledOnce();
-    await expect(service.getPersistence()).resolves.toMatchObject({ id: goal.id, objective: 'Survive context compaction', status: 'active' });
+    await expect(service.getPersistence()).resolves.toMatchObject({ id: run.id, objective: 'Survive context compaction', status: 'active' });
     await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
     await service.dispose();
   });
@@ -3590,7 +3592,7 @@ describe('PiRuntimeService', () => {
       persistenceRuntimeSnapshot: (sessionId: string) => { activeChildren: number; children: Array<{ nodeId: string; objective: string; status: string; result: string | null; error: string | null }> } | null;
     };
     vi.spyOn(internals.agentTeams, 'getTeams').mockReturnValue([{
-      id: 'team-goal',
+      id: 'team-run',
       usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
       nodes: [
         {
@@ -3641,7 +3643,7 @@ describe('PiRuntimeService', () => {
     vi.spyOn(runStorage, 'save').mockImplementation(async (state, expectedRevision) => {
       if (state.status === 'paused') {
         await pauseBarrier;
-        throw new Error('goal pause persistence failed');
+        throw new Error('run pause persistence failed');
       }
       await durableSave(state, expectedRevision);
     });
@@ -3658,7 +3660,7 @@ describe('PiRuntimeService', () => {
 
     await expect(stopping).rejects.toMatchObject({
       errors: expect.arrayContaining([
-        expect.objectContaining({ message: 'goal pause persistence failed' }),
+        expect.objectContaining({ message: 'run pause persistence failed' }),
         expect.objectContaining({ message: 'workflow cancellation failed' }),
       ]),
     });
@@ -5566,11 +5568,11 @@ describe('PiRuntimeService', () => {
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     await sendPersistent(service, 'Implement and verify the result');
-    fake.settle(); // goal start run settles; goal stays active, session idle
+    fake.settle(); // The first turn settles while Persistence remains active.
 
-    const acceptance = await service.prompt({ text: 'also run C as part of this goal', behavior: 'prompt' });
+    const acceptance = await service.prompt({ text: 'also include C', behavior: 'prompt' });
     expect(acceptance.accepted).toBe(true);
-    expect(fake.session.prompt).toHaveBeenCalledWith('also run C as part of this goal', expect.anything());
+    expect(fake.session.prompt).toHaveBeenCalledWith('also include C', expect.anything());
     expect((await service.getPersistence())?.steering).toEqual([]);
     expect(service.getState(false).queue?.items ?? []).toEqual([]);
     expect(fake.session.sendCustomMessage).not.toHaveBeenCalledWith(
@@ -5668,7 +5670,7 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
-  it('Gate B: ordinary prompts run normally when no goal is active', async () => {
+  it('Gate B: ordinary prompts work when Persistence is off', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
@@ -5685,12 +5687,12 @@ describe('PiRuntimeService', () => {
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     await sendPersistent(service, 'Implement and verify the result');
     fake.settle();
-    await service.prompt({ text: 'also include C in this goal', behavior: 'prompt' });
-    expect(fake.session.prompt).toHaveBeenCalledWith('also include C in this goal', expect.anything());
+    await service.prompt({ text: 'also include C in this run', behavior: 'prompt' });
+    expect(fake.session.prompt).toHaveBeenCalledWith('also include C in this run', expect.anything());
     expect((await service.getPersistence())?.steering).toEqual([]);
     await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
     expect(service.getState(false).queue?.held ?? []).toEqual([]);
-    expect(service.getState(false).queue?.items?.map((item) => item.text) ?? []).not.toContain('also include C in this goal');
+    expect(service.getState(false).queue?.items?.map((item) => item.text) ?? []).not.toContain('also include C in this run');
     await service.dispose();
   });
 

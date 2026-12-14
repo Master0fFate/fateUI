@@ -1502,7 +1502,7 @@ export class PiRuntimeService {
   private disabledModelsSource: () => readonly string[] = () => [];
   private persistenceDefaultsSource?: () => PersistenceDefaults | undefined;
   private agentWorkspacePolicySource: () => AgentWorkspacePolicy = () => defaultAgentWorkspacePolicy;
-  private readonly goalReviewGit: AgentWorkspaceGitService;
+  private readonly verificationGit: AgentWorkspaceGitService;
   private onSessionSettled: ((sessionId: string) => void) | null = null;
   private learningService: LearningService | null = null;
   private readonly questionnaires = new QuestionnaireCoordinator((sessionId) => {
@@ -1717,7 +1717,7 @@ export class PiRuntimeService {
   ) {
     this.recoveredExecution = new RecoveredExecutionPolicy(requireFreshExecutionIntent);
     const checkoutOwnership = paths ? hostCheckoutOwnership() : undefined;
-    this.goalReviewGit = paths && paths.profileKind === 'server'
+    this.verificationGit = paths && paths.profileKind === 'server'
       ? new AgentWorkspaceGitService(path.join(paths.dataRoot, 'agent-team-worktrees'), paths.attachmentRoot, checkoutOwnership)
       : new AgentWorkspaceGitService(undefined, undefined, checkoutOwnership);
     this.permissionHost = Object.freeze({ ...permissionHost });
@@ -7344,7 +7344,7 @@ export class PiRuntimeService {
       if (slot.permissionLevel === 'read-only') {
         throw new PersistenceVerificationRequiresInput('A read-only session cannot create a worktree for verification. Choose Shared checkout or change the session permission.');
       }
-      const snapshot = await this.goalReviewGit.status(this.project.path).catch(() => null);
+      const snapshot = await this.verificationGit.status(this.project.path).catch(() => null);
       if (!snapshot || snapshot.dirty) {
         throw new PersistenceVerificationRequiresInput('Strict worktree verification requires a clean, committed project. Check Git or choose Shared checkout in AI settings.');
       }
