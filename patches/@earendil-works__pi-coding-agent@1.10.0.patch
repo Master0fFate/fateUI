@@ -89,7 +89,16 @@ diff --git a/dist/core/resource-loader.js b/dist/core/resource-loader.js
 diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
 --- a/dist/core/agent-session.d.ts
 +++ b/dist/core/agent-session.d.ts
-@@ -662,9 +662,16 @@
+@@ -555,6 +555,8 @@
+      * across requests and only change when the loadout does.
+      */
+     private _installHiddenDeclarationsProjection;
++    private _visibleToolMessages;
++    private _estimateVisibleContext;
+     private _installAgentForcedPromptProjection;
+     /**
+      * Restore the active tool loadout declared by the session transcript, if it declares one.
+@@ -662,9 +664,16 @@
       * @param options.triggerTurn If true and not streaming, triggers a new LLM turn
       * @param options.deliverAs Delivery mode: "steer", "followUp", or "nextTurn"
       */
@@ -120,6 +129,15 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
      // Compaction state
      _compactionAbortController = undefined;
      _autoCompactionAbortController = undefined;
+@@ -490,7 +493,7 @@
+     _exceedsCompactionThreshold(model, projection) {
+         if (model.contextWindow <= 0)
+             return false;
+-        return shouldCompact(estimateProjectedContextTokens(projection, this.sessionManager.getBranch()).tokens, model.contextWindow, this.settingsManager.getCompactionSettings(this.model));
++        return shouldCompact(this._estimateVisibleContext(projection, this.sessionManager.getBranch()).tokens, model.contextWindow, this.settingsManager.getCompactionSettings(this.model));
+     }
+     async _compactBeforeNextAssistantResponse(context) {
+         const projection = this.sessionManager.buildSessionProjection();
 @@ -757,6 +760,7 @@
          this._isAgentRunActive = false;
          this._isEmittingAgentSettled = true;
@@ -165,7 +183,55 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
                  event.message.role === "user" ||
                  event.message.role === "assistant" ||
                  event.message.role === "toolResult") {
-@@ -1533,11 +1544,20 @@
+@@ -1451,22 +1462,32 @@
+         const previousTransformContext = this.agent.transformContext;
+         this.agent.transformContext = async (messages, signal) => {
+             const transformed = previousTransformContext ? await previousTransformContext(messages, signal) : messages;
+-            const hidden = this._hiddenDeclarations;
+-            if (hidden.size === 0)
+-                return transformed;
+-            return transformed.map((message) => {
+-                if (message.role !== "system" || (!message.toolsAdded && !message.toolsRemoved))
+-                    return message;
+-                const { toolsAdded, toolsRemoved, ...rest } = message;
+-                const added = toolsAdded?.filter((tool) => !hidden.has(tool.name)) ?? [];
+-                const removed = toolsRemoved?.filter((tool) => !hidden.has(tool.name)) ?? [];
+-                return {
+-                    ...rest,
+-                    ...(added.length > 0 ? { toolsAdded: added } : {}),
+-                    ...(removed.length > 0 ? { toolsRemoved: removed } : {}),
+-                };
+-            });
++            return this._visibleToolMessages(transformed);
+         };
++    }
++    _visibleToolMessages(messages) {
++        const hidden = this._hiddenDeclarations;
++        if (hidden.size === 0)
++            return messages;
++        return messages.map((message) => {
++            if (message.role !== "system" || (!message.toolsAdded && !message.toolsRemoved))
++                return message;
++            const { toolsAdded, toolsRemoved, ...rest } = message;
++            const added = toolsAdded?.filter((tool) => !hidden.has(tool.name)) ?? [];
++            const removed = toolsRemoved?.filter((tool) => !hidden.has(tool.name)) ?? [];
++            return {
++                ...rest,
++                ...(added.length > 0 ? { toolsAdded: added } : {}),
++                ...(removed.length > 0 ? { toolsRemoved: removed } : {}),
++            };
++        });
++    }
++    // Threshold checks must count the same declarations a request can send.
++    // Keep session history and message indices intact for usage invalidation.
++    _estimateVisibleContext(projection, branch) {
++        if (this._hiddenDeclarations.size === 0)
++            return estimateProjectedContextTokens(projection, branch);
++        return estimateProjectedContextTokens({ ...projection, messages: this._visibleToolMessages(projection.messages) }, branch);
+     }
+     _installAgentForcedPromptProjection() {
+         const previousTransformContext = this.agent.transformContext;
+@@ -1533,11 +1554,20 @@
          let messages;
          try {
              messages = await this._prepareRun(trigger);
@@ -186,7 +252,7 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
              this._resolveIdleWaitIfIdle();
              throw error;
          }
-@@ -1587,12 +1607,14 @@
+@@ -1587,12 +1617,14 @@
      async _prepareRun(trigger) {
          // Check if we need to compact before sending (catches aborted responses).
          // The starting message is sent below, so do not call agent.continue() here.
@@ -202,7 +268,7 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
          // Handlers may edit event.systemPromptOptions.selectedTools or call setActiveTools(),
          // which updates the live loadout instead. An explicit edit wins; otherwise the live
          // loadout is authoritative, so a setActiveTools() call is not undone here.
-@@ -1617,7 +1639,8 @@
+@@ -1617,7 +1649,8 @@
          }
          // Inject any pending "nextTurn" messages as context alongside the starting message
          messages.push(...this._pendingNextTurnMessages);
@@ -212,7 +278,7 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
          for (const msg of result.messages) {
              messages.push({
                  role: "custom",
-@@ -2003,7 +2026,12 @@
+@@ -2003,7 +2036,12 @@
       * @param options.triggerTurn If true and not streaming, triggers a new LLM turn
       * @param options.deliverAs Delivery mode: "steer", "followUp", or "nextTurn"
       */
@@ -225,7 +291,7 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
          const appMessage = {
              role: "custom",
              customType: message.customType,
-@@ -2016,6 +2044,18 @@
+@@ -2016,6 +2054,18 @@
          if (options?.deliverAs === "nextTurn") {
              this._pendingNextTurnMessages.push(appMessage);
          }
@@ -244,7 +310,7 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
          else if (this.isStreaming && options?.triggerTurn !== false) {
              if (options?.deliverAs === "followUp") {
                  this.agent.followUp(appMessage);
-@@ -2023,13 +2063,15 @@
+@@ -2023,13 +2073,15 @@
              else {
                  this.agent.steer(appMessage);
              }
@@ -261,7 +327,7 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
          }
          else if (this.isStreaming) {
              // Appending now would put the message between an assistant tool call and its
-@@ -2040,6 +2082,20 @@
+@@ -2040,6 +2092,20 @@
          }
          else {
              this._appendCustomMessage(appMessage);
@@ -282,7 +348,7 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
          }
      }
      _appendCustomMessage(appMessage) {
-@@ -2139,6 +2195,7 @@
+@@ -2139,6 +2205,7 @@
          this.abortBranchSummary();
          if (this._isBeforeSettle)
              this._abortDuringBeforeSettle = true;
@@ -290,6 +356,28 @@ diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
          this.agent.abort();
          await this.waitForIdle();
      }
+@@ -2636,10 +2703,10 @@
+         const hasContextEdits = projection.entries.some((entry) => entry.sourceEntry.type === "context_edit");
+         const directContextTokens = assistantMessage.usage ? calculateContextTokens(assistantMessage.usage) : 0;
+         if (hasContextEdits) {
+-            contextTokens = estimateProjectedContextTokens(projection, branch).tokens;
++            contextTokens = this._estimateVisibleContext(projection, branch).tokens;
+         }
+         else if (assistantMessage.stopReason === "error" || directContextTokens === 0) {
+-            const messages = this.agent.state.messages;
++            const messages = this._visibleToolMessages(this.agent.state.messages);
+             const estimate = estimateContextTokens(messages);
+             // Without provider usage, estimate.tokens is the pure message-size estimate.
+             // Only usage-backed estimates need the stale pre-compaction check.
+@@ -3680,7 +3747,7 @@
+             if (!hasPostCompactionUsage)
+                 return { tokens: null, contextWindow, percent: null };
+         }
+-        const estimate = estimateProjectedContextTokens(projection, branch);
++        const estimate = this._estimateVisibleContext(projection, branch);
+         const percent = (estimate.tokens / contextWindow) * 100;
+         return {
+             tokens: estimate.tokens,
 diff --git a/dist/core/model-config.js b/dist/core/model-config.js
 --- a/dist/core/model-config.js
 +++ b/dist/core/model-config.js

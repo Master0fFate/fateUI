@@ -20,11 +20,18 @@ export function fitCompactionDefaults(settings: SettingsManager, model: { provid
   const configured = settings.getSettings().compaction;
   const key = `${model.provider}/${model.id}`;
   const override = configured?.modelOverrides?.[key];
-  const reserve = Math.min(Math.floor(model.contextWindow / 2), Math.max(4096, Math.floor(model.contextWindow / 4)));
+  // Pi AI keeps 4096 tokens for estimation errors before allowing a reply.
+  // Leave an extra eighth for estimation drift and new tool results. On the
+  // smallest windows cap the reserve at 60% to avoid summarizing every read.
+  // Leave 2K of the history allowance for the prompt, schemas and summary.
+  const quarter = Math.floor(model.contextWindow / 4);
+  const margin = 4096 + Math.floor(model.contextWindow / 8);
+  const reserve = Math.min(Math.floor(model.contextWindow * 0.6), Math.max(quarter, margin));
+  const recent = Math.min(quarter, Math.max(256, quarter - 2048));
   const defaults = {
     ...(override?.reserveTokens === undefined && configured?.reserveTokens === undefined ? { reserveTokens: reserve } : {}),
     ...(override?.keepRecentTokens === undefined && configured?.keepRecentTokens === undefined
-      ? { keepRecentTokens: Math.floor(model.contextWindow / 4) } : {}),
+      ? { keepRecentTokens: recent } : {}),
   };
   if (Object.keys(defaults).length) settings.applyOverrides({ compaction: { modelOverrides: { [key]: defaults } } });
 }
@@ -40,8 +47,12 @@ export function createBudgetedToolSearch(settings: SettingsManager, orchestratio
     const project = (names: readonly string[]) => {
       // A workflow's node schema alone costs about 2,400 estimated tokens.
       const tight = budget < 10_240 || (budget < 16_384 && revealed.has('agent_workflow'));
+      // In 8K Persistence keep direct file tools. Load the shell on demand
+      // only where it was already authorized, leaving normal prompts alone.
+      const deferShell = budget < 10_240 && names.includes('persistence_status');
       return new Set(names.filter((name) => budget && !revealed.has(name) && (orchestration.has(name)
-        || (budget <= 16_384 && OPTIONAL.has(name)) || (tight && SMALL_WINDOW.has(name)))));
+        || (budget <= 16_384 && OPTIONAL.has(name)) || (tight && SMALL_WINDOW.has(name))
+        || (deferShell && name === 'bash'))));
     };
 
     pi.on('before_agent_start', (event, ctx) => {
@@ -60,7 +71,7 @@ export function createBudgetedToolSearch(settings: SettingsManager, orchestratio
       if (budget < 16_384) {
         options.appendSystemPrompt = options.appendSystemPrompt.replace(INTELLIGENT_UI_PROMPT, () => COMPACT_UI_PROMPT);
       }
-      options.promptGuidelines.push(SEARCH_HINT);
+      options.promptGuidelines.push(hidden.has('bash') ? SEARCH_HINT + ' For shell commands try bash.' : SEARCH_HINT);
     });
 
     return createToolSearchExtension()({

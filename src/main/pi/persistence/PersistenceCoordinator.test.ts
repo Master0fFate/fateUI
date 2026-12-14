@@ -749,8 +749,12 @@ describe('Persistence coordinator', () => {
     expect(host.verifyRun).toHaveBeenCalledOnce();
   });
 
-  it('completes cleanly when verifier evidence evicts an older linked record at the ledger limit', async () => {
-    const { coordinator, runtime } = fixture();
+  it.each([
+    { unique: false, review: false },
+    { unique: true, review: false },
+    { unique: true, review: true },
+  ])('keeps the last proof per task at 256 records (sole proof: $unique, review: $review)', async ({ unique, review }) => {
+    const { coordinator, runtime, host } = fixture();
     await startTestRun(coordinator, { objective: 'Complete with a saturated evidence ledger', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
     await captureTestPlan(coordinator);
 
@@ -771,23 +775,34 @@ describe('Persistence coordinator', () => {
     const testEvidence = state.evidence.findLast((item) => item.kind === 'test')!;
     expect(state.evidence).toHaveLength(256);
 
-    await coordinator.requestCompletion('session-1', {
-      summary: 'The saturated ledger still has current completion evidence.',
-      criterionEvidence: state.criteria.filter((criterion) => criterion.required).map((criterion) => ({
-        criterionId: criterion.id,
-        evidenceIds: [oldestEvidenceId, testEvidence.id],
-      })),
-    });
+    expect(state.evidence[0]).toMatchObject({ id: oldestEvidenceId, current: true });
+    const summary = 'The full ledger still has current completion evidence.';
+    const links = state.criteria.filter((criterion) => criterion.required).map((criterion) => ({
+      criterionId: criterion.id,
+      evidenceIds: unique && criterion.id === state.criteria[0]!.id ? [oldestEvidenceId] : [oldestEvidenceId, testEvidence.id],
+    }));
+    if (review) {
+      await coordinator.report('session-1', {
+        outcome: 'completion-candidate', summary,
+        criterionUpdates: links.map(link => ({ ...link, status: 'satisfied' })),
+      });
+    } else {
+      const completion = await coordinator.requestCompletion('session-1', { summary, criterionEvidence: links });
+      expect(completion.details.status, completion.text).toBe('completed');
+    }
     runtime.idle = true; runtime.streaming = false;
     coordinator.observeSessionEvent('session-1', { type: 'agent_settled' } as never);
 
     await vi.waitFor(async () => expect((await coordinator.statusForModel('session-1')).details.status).toBe('completed'));
     const completed = (await coordinator.statusForModel('session-1')).details;
     expect(completed).toMatchObject({ status: 'completed', blockedReason: null, failure: null });
+    expect(host.verifyRun).toHaveBeenCalledTimes(review ? 1 : 0);
     expect(completed.evidence).toHaveLength(256);
-    expect(completed.evidence.some((item) => item.id === oldestEvidenceId)).toBe(false);
-    expect(completed.criteria.every((criterion) => !criterion.evidenceIds.includes(oldestEvidenceId))).toBe(true);
-    expect(completed.criteria.filter((criterion) => criterion.required).every((criterion) => criterion.evidenceIds.includes(testEvidence.id))).toBe(true);
+    expect(completed.evidence.at(-1)?.kind).toBe('verification');
+    expect(completed.evidence.some((item) => item.id === oldestEvidenceId)).toBe(unique);
+    if (unique) expect(completed.criteria[0]!.evidenceIds).toContain(oldestEvidenceId);
+    else expect(completed.criteria.every((criterion) => !criterion.evidenceIds.includes(oldestEvidenceId))).toBe(true);
+    expect(completed.criteria.slice(unique ? 1 : 0).filter((criterion) => criterion.required).every((criterion) => criterion.evidenceIds.includes(testEvidence.id))).toBe(true);
   });
 
   it('targets the selected runtime instead of the first bound background run', async () => {

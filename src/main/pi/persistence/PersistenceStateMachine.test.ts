@@ -48,6 +48,19 @@ describe('Persistence Gate A (strict non-verifier evidence)', () => {
     expect(isPersistenceCriterionEvidence({ id: 'x', current: false, source: 'root-tool' } as never)).toBe(false);
   });
 
+  it.each([
+    { kind: 'verification' as const, source: 'runtime' as const },
+    { kind: 'test' as const, source: 'root-tool' as const, exitCode: 1 },
+    { kind: 'runtime' as const, source: 'verifier' as const },
+  ])('rejects a failed check or self-verification even at the final transition ($kind)', (record) => {
+    const now = 1_700_000_000_001;
+    const run: PersistenceState = {
+      ...baseRun(),
+      evidence: [{ id: 'e1', title: 'Review', summary: 'Checked', criterionIds: ['c1'], timestamp: now, current: true, ...record }],
+    };
+    expect(() => transitionPersistence(run, 'completed', now)).toThrow(/non-verifier evidence/);
+  });
+
   it('refuses to complete when a required criterion has only verifier evidence', () => {
     const now = 1_700_000_000_001;
     const goal: PersistenceState = {

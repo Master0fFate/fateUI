@@ -49,7 +49,7 @@ Pi 1.10 creates UUIDv7 session IDs. Fate accepts lowercase UUIDv4 and UUIDv7 for
 
 Fate carries three patches against 1.10.0.
 
-1. `pi-coding-agent` adds `includeHomeAgentSkills` to exclude HOME and ancestor skills before discovery on servers. Desktop discovery keeps upstream defaults. It also guards message admission, separates live steering from after-run delivery, and lets Home read a scoped snapshot of `models.json` with provider defaults from registered extensions.
+1. `pi-coding-agent` adds `includeHomeAgentSkills` to exclude HOME and ancestor skills before discovery on servers. Desktop discovery keeps upstream defaults. It also guards message admission, separates live steering from after-run delivery, and lets Home read a scoped snapshot of `models.json` with provider defaults from registered extensions. The context estimate now filters the same hidden tool declarations as the outgoing request. This keeps message order and reported usage intact. On upgrades, run the [small-window tests](../tests/e2e/provider-hyp3rc0d3.spec.ts#L144) and compare [history requests](../persistence-update/benchmarks/model-context.md#after-twelve-file-reads) before retiring this patch.
 2. `pi-agent-core` removes specific steering messages by identity, preserving the rest of the queue.
 3. `pi-ai` omits OpenRouter reasoning when the off mapping is absent or null and preserves explicit off mappings. Upstream still sends `effort: "none"` for an undefined mapping.
 

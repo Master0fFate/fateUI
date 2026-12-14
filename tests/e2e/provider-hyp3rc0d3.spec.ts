@@ -142,13 +142,63 @@ test('production OpenAI OAuth opens the browser safely and keeps its installatio
 });
 
 test('production Persistence leaves reply space on a 12K model and only discovers permitted tools', async () => {
+  const turns = await smallModelProbe(12_288, 'read-only', ['browser_snapshot', 'spawn_agent', 'pdf_read', 'bash']
+    .map((query) => ({ name: 'tool_search', args: { query, limit: 1 } })));
+  const first = turns[0]!;
+  expect(first.room).toBeGreaterThan(2000);
+  expect(first.names).toEqual(expect.arrayContaining(['tool_search', 'read', 'persistence_complete', 'persistence_status']));
+  for (const name of ['browser_snapshot', 'spawn_agent', 'pdf_read', 'agent_workflow']) expect(first.names).not.toContain(name);
+  for (const [index, name] of ['browser_snapshot', 'spawn_agent', 'pdf_read'].entries()) {
+    expect(turns[index + 1]!.names).toContain(name);
+    expect(turns[index + 1]!.last).toContain(name);
+  }
+  for (const turn of turns) {
+    expect(turn.room).toBeGreaterThan(700);
+    for (const name of ['write', 'edit', 'bash', 'computer', 'pdf_fill']) expect(turn.names).not.toContain(name);
+  }
+  expect(turns.at(-1)!.last).toContain('No matching tools');
+});
+
+test('8K Persistence keeps reply space through twelve reads without provider usage counts', async () => {
+  const reads = Array.from({ length: 12 }, (_, index) => ({ name: 'read', args: { path: 'schedule-' + (index + 1) + '.md' } }));
+  const turns = await smallModelProbe(8192, 'read-only', [...reads, { name: 'persistence_status', args: {} }]);
+  for (const turn of turns) {
+    expect(turn.room).toBeGreaterThan(100);
+    expect(turn.names).not.toContain('bash');
+  }
+  const last = turns.at(-1)!;
+  expect(last.summaries).toBeGreaterThan(0);
+  expect(last.summaries).toBeLessThanOrEqual(6);
+  expect(last.last).toContain('PERSISTENCE OBJECTIVE');
+  expect(last.last).toContain('current=yes');
+  expect(last.last).not.toContain('Get fresh IDs');
+  for (const [index] of reads.entries()) expect(turns[index + 1]!.last).toContain('Location ' + (index + 1) + '\n');
+});
+
+test('8K Persistence discovers the authorized shell and keeps file tools direct', async () => {
+  const turns = await smallModelProbe(8192, 'full-access', [{ name: 'tool_search', args: { query: 'bash', limit: 1 } }]);
+  expect(turns[0]!.names).toEqual(expect.arrayContaining(['read', 'edit', 'write', 'tool_search']));
+  expect(turns[0]!.names).not.toContain('bash');
+  expect(turns[1]!.names).toContain('bash');
+  expect(turns[1]!.last).toContain('bash');
+  for (const turn of turns) expect(turn.room).toBeGreaterThan(100);
+});
+
+async function smallModelProbe(contextWindow: number, permission: 'read-only' | 'full-access',
+  calls: Array<{ name: string; args: Record<string, unknown> }>) {
   const fixture = await projectFixture('fate-context-budget-');
   let application: ElectronApplication | undefined;
   try {
+    for (const { name, args } of calls) {
+      if (name !== 'read') continue;
+      const location = String(args.path).match(/\d+/u)![0];
+      const schedule = 'Location ' + location + '\nTamarack closes at 19:15 on Friday. Linden closes at 18:40.\n';
+      await writeFile(path.join(fixture.project, String(args.path)), schedule + 'These hours apply year round.\n'.repeat(26));
+    }
     const baseUrl = 'http://127.0.0.1:1/v1';
     await writeFile(path.join(fixture.data, 'models.json'), JSON.stringify({ providers: { local: {
       baseUrl, api: 'openai-completions', apiKey: 'synthetic-offline-only',
-      models: [{ id: 'compact', name: 'Small model', reasoning: false, contextWindow: 12_288, maxTokens: 4000 }],
+      models: [{ id: 'compact', name: 'Small model', reasoning: false, contextWindow, maxTokens: 4000 }],
     } } }));
     await writeFile(path.join(fixture.data, 'settings.json'), JSON.stringify({ themeId: 'graphite', appearance: 'dark', thinkingLevel: 'medium', terminalShell: null,
       skinId: 'default', defaultModel: 'local/compact', webSearchEnabled: false, reduceMotion: false, confirmRiskyCommands: true }));
@@ -158,67 +208,57 @@ test('production Persistence leaves reply space on a 12K model and only discover
     await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.status)), READY).toBe('ready');
 
     // Inspect Pi's final wire payload, including its provider-side output cap.
-    // Only search for tools. No browser, subprocess or child agent is started.
-    const requests = await application.evaluateHandle((_, endpoint) => {
-      const seen: Array<{ room: number; names: string[]; last?: string }> = [];
-      const queries = ['browser_snapshot', 'spawn_agent', 'pdf_read', 'bash'];
+    // No real provider, shell or worker is invoked. Omit usage to exercise Pi's estimator.
+    const requests = await application.evaluateHandle((_, { endpoint, actions }) => {
+      const seen: Array<{ room: number; names: string[]; last?: string; summaries: number }> = [];
+      let summaries = 0;
       const offline = globalThis.fetch;
       globalThis.fetch = async (input, init) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         if (!url.startsWith(endpoint + '/') || typeof init?.body !== 'string') return offline(input, init);
         const body = JSON.parse(init.body);
         const main = Boolean(body.tools?.length);
+        if (!main && seen.length) summaries++;
         if (main) seen.push({
+          summaries,
           room: body.max_tokens ?? body.max_completion_tokens,
           names: body.tools.map((tool: { function: { name: string } }) => tool.function.name),
           last: body.messages.at(-1).content,
         });
-        const query = main ? queries[seen.length - 1] : undefined;
-        if (main && !query) {
+        const action = main ? actions[seen.length - 1] : undefined;
+        if (main && !action) {
           return new Promise<Response>((_, reject) => {
             const abort = () => reject(new DOMException('Stopped by test', 'AbortError'));
             if (init.signal?.aborted) abort();
             else init.signal?.addEventListener('abort', abort, { once: true });
           });
         }
-        const delta = query ? { role: 'assistant', tool_calls: [{ index: 0, id: 'lookup_' + seen.length, type: 'function',
-          function: { name: 'tool_search', arguments: JSON.stringify({ query, limit: 1 }) } }] } : { role: 'assistant', content: 'Check the opening hours' };
+        const delta = action ? { role: 'assistant', tool_calls: [{ index: 0, id: 'lookup_' + seen.length, type: 'function',
+          function: { name: action.name, arguments: JSON.stringify(action.args) } }] } : { role: 'assistant', content: 'Check the opening hours' };
         const chunk = { id: 'chatcmpl-' + seen.length, created: 1780772403, object: 'chat.completion.chunk', model: body.model,
-          choices: [{ index: 0, delta, finish_reason: query ? 'tool_calls' : 'stop' }] };
+          choices: [{ index: 0, delta, finish_reason: action ? 'tool_calls' : 'stop' }] };
         return new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
       };
       return seen;
-    }, baseUrl);
-    await page.evaluate(async () => {
+    }, { endpoint: baseUrl, actions: calls });
+    await page.evaluate(async (level) => {
       await window.piDesktop.setModel('local', 'compact');
-      await window.piDesktop.setPermissionLevel('read-only');
+      await window.piDesktop.setPermissionLevel(level);
       await window.piDesktop.prompt({ text: 'Compare the Friday opening hours in hours.md.', behavior: 'prompt', persistence: true });
-    });
-    await expect.poll(() => requests.evaluate((items) => items.length), READY).toBe(5);
+    }, permission);
+    await expect.poll(() => requests.evaluate((items) => items.length), READY).toBe(calls.length + 1);
     const turns = await requests.jsonValue();
-    const first = turns[0]!;
-    expect(first.room).toBeGreaterThan(2000);
-    expect(first.names).toEqual(expect.arrayContaining(['tool_search', 'read', 'persistence_complete', 'persistence_status']));
-    for (const name of ['browser_snapshot', 'spawn_agent', 'pdf_read', 'agent_workflow']) expect(first.names).not.toContain(name);
-    for (const [index, name] of ['browser_snapshot', 'spawn_agent', 'pdf_read'].entries()) {
-      expect(turns[index + 1]!.names).toContain(name);
-      expect(turns[index + 1]!.last).toContain(name);
-    }
-    for (const turn of turns) {
-      expect(turn.room).toBeGreaterThan(700);
-      for (const name of ['write', 'edit', 'bash', 'computer', 'pdf_fill']) expect(turn.names).not.toContain(name);
-    }
-    expect(turns.at(-1)!.last).toContain('No matching tools');
     await page.evaluate(async () => {
       const run = await window.piDesktop.getPersistence();
       await window.piDesktop.controlPersistence({ runId: run!.id, action: 'cancel' });
     });
     await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({ status: 'cancelled' });
+    return turns;
   } finally {
     try { await closeOrExplain(application); }
     finally { await rm(fixture.root, { recursive: true, force: true, maxRetries: 8, retryDelay: 125 }); }
   }
-});
+}
 
 async function installSyntheticProvider(agent: string, recordsPath: string): Promise<void> {
   await mkdir(path.join(agent, 'extensions'));

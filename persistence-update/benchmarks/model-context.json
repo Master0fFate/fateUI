@@ -5,7 +5,7 @@
   "baselineMainProcess": "9796f5da86df12272ce3b7364e7ef53bac0821b4",
   "candidate": "this revision",
   "probe": "model-context.cjs",
-  "probeSHA256": "916094d0f4b14cba68b9602bac40063fa824f21c7a7786a769ddd156a09ac7ab",
+  "probeSHA256": "ba425aeaa19eed11451169a5862925bb85a8d6bfb4436cb097e3706dff1ebb34",
   "model": {
     "api": "openai-completions",
     "maxTokens": 4000,
@@ -67,9 +67,9 @@
         ]
       },
       "after": {
-        "maxTokens": 1493,
-        "requestBytes": 9556,
-        "toolBytes": 2749,
+        "maxTokens": 1491,
+        "requestBytes": 9563,
+        "toolBytes": 2735,
         "tools": [
           "read",
           "tool_search",
@@ -138,15 +138,14 @@
         ]
       },
       "after": {
-        "maxTokens": 572,
-        "requestBytes": 12693,
-        "toolBytes": 5041,
+        "maxTokens": 876,
+        "requestBytes": 11659,
+        "toolBytes": 4346,
         "tools": [
           "read",
           "edit",
           "write",
           "tool_search",
-          "bash",
           "persistence_status",
           "persistence_complete"
         ]
@@ -206,9 +205,9 @@
         ]
       },
       "after": {
-        "maxTokens": 3461,
-        "requestBytes": 17173,
-        "toolBytes": 8725,
+        "maxTokens": 3454,
+        "requestBytes": 17196,
+        "toolBytes": 8711,
         "tools": [
           "read",
           "grep",
@@ -282,9 +281,9 @@
         ]
       },
       "after": {
-        "maxTokens": 2554,
-        "requestBytes": 20261,
-        "toolBytes": 11017,
+        "maxTokens": 2547,
+        "requestBytes": 20284,
+        "toolBytes": 11003,
         "tools": [
           "read",
           "edit",
@@ -356,8 +355,8 @@
       },
       "after": {
         "maxTokens": 4000,
-        "requestBytes": 20585,
-        "toolBytes": 8725,
+        "requestBytes": 20608,
+        "toolBytes": 8711,
         "tools": [
           "read",
           "grep",
@@ -432,8 +431,8 @@
       },
       "after": {
         "maxTokens": 4000,
-        "requestBytes": 23673,
-        "toolBytes": 11017,
+        "requestBytes": 23696,
+        "toolBytes": 11003,
         "tools": [
           "read",
           "edit",
@@ -505,8 +504,8 @@
       },
       "after": {
         "maxTokens": 4000,
-        "requestBytes": 30532,
-        "toolBytes": 15941,
+        "requestBytes": 30555,
+        "toolBytes": 15927,
         "tools": [
           "read",
           "pdf_read",
@@ -592,8 +591,8 @@
       },
       "after": {
         "maxTokens": 4000,
-        "requestBytes": 39344,
-        "toolBytes": 22984,
+        "requestBytes": 39367,
+        "toolBytes": 22970,
         "tools": [
           "read",
           "edit",
@@ -679,8 +678,8 @@
       },
       "after": {
         "maxTokens": 4000,
-        "requestBytes": 57725,
-        "toolBytes": 39172,
+        "requestBytes": 57748,
+        "toolBytes": 39158,
         "tools": [
           "read",
           "pdf_read",
@@ -788,8 +787,8 @@
       },
       "after": {
         "maxTokens": 4000,
-        "requestBytes": 66537,
-        "toolBytes": 46215,
+        "requestBytes": 66560,
+        "toolBytes": 46201,
         "tools": [
           "read",
           "edit",
@@ -871,8 +870,8 @@
         ]
       },
       "after": {
-        "maxTokens": 2732,
-        "requestBytes": 5061,
+        "maxTokens": 2722,
+        "requestBytes": 5094,
         "toolBytes": 1333,
         "tools": [
           "read",
@@ -915,8 +914,8 @@
         ]
       },
       "after": {
-        "maxTokens": 1811,
-        "requestBytes": 8197,
+        "maxTokens": 1802,
+        "requestBytes": 8230,
         "toolBytes": 3625,
         "tools": [
           "read",
@@ -957,7 +956,7 @@
       },
       "after": {
         "maxTokens": 4000,
-        "requestBytes": 8291,
+        "requestBytes": 8324,
         "toolBytes": 4079,
         "tools": [
           "read",
@@ -1005,7 +1004,7 @@
       },
       "after": {
         "maxTokens": 4000,
-        "requestBytes": 11377,
+        "requestBytes": 11410,
         "toolBytes": 6371,
         "tools": [
           "read",
@@ -1050,7 +1049,7 @@
       },
       "after": {
         "maxTokens": 4000,
-        "requestBytes": 11703,
+        "requestBytes": 11736,
         "toolBytes": 4079,
         "tools": [
           "read",
@@ -1098,7 +1097,7 @@
       },
       "after": {
         "maxTokens": 4000,
-        "requestBytes": 14789,
+        "requestBytes": 14822,
         "toolBytes": 6371,
         "tools": [
           "read",
@@ -1143,7 +1142,7 @@
       },
       "after": {
         "maxTokens": 4000,
-        "requestBytes": 21650,
+        "requestBytes": 21683,
         "toolBytes": 11295,
         "tools": [
           "read",
@@ -1202,7 +1201,7 @@
       },
       "after": {
         "maxTokens": 4000,
-        "requestBytes": 30460,
+        "requestBytes": 30493,
         "toolBytes": 18338,
         "tools": [
           "read",
@@ -1261,7 +1260,7 @@
       },
       "after": {
         "maxTokens": 4000,
-        "requestBytes": 21446,
+        "requestBytes": 21479,
         "toolBytes": 11295,
         "tools": [
           "read",
@@ -1320,7 +1319,7 @@
       },
       "after": {
         "maxTokens": 4000,
-        "requestBytes": 30256,
+        "requestBytes": 30289,
         "toolBytes": 18338,
         "tools": [
           "read",

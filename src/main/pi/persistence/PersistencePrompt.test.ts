@@ -88,6 +88,46 @@ describe('Persistence prompts', () => {
     expect(capsule).toMatch(/Completion is decided atomically by the control plane from current evidence\.$/u);
   });
 
+  it('returns current IDs once without asking the model to repeat a status read', () => {
+    const run = largeRun();
+    const active: PersistenceState = { ...run, status: 'active', executionState: 'running-root',
+      criteria: [
+        { ...run.criteria[0]!, title: 'Read the schedule', status: 'active' },
+        { ...run.criteria[1]!, title: 'Verify the delivered result', status: 'pending' },
+      ],
+      objective: 'Check the opening hours.',
+      steering: [{ id: 'change-1', text: 'Only Friday.', behavior: 'steer', timestamp: run.createdAt, revision: 1 }],
+      evidence: [{ ...run.evidence[0]!, title: 'Read the schedule', kind: 'runtime' }],
+    };
+    const status = persistenceCapsule(active, 'status');
+    expect(status).toContain('Check the opening hours.');
+    expect(status).toContain('Only Friday.');
+    expect(status).toContain('criterion-0: Read the schedule');
+    expect(status).toContain('evidence-0 · runtime · current=yes · exit=0');
+    expect(status).toContain('Fate handles final verification');
+    expect(status).not.toContain('criterion-1');
+    expect(status).not.toContain('persistence_status');
+    expect(status).toContain('call persistence_complete');
+    expect(status).toContain('criterionEvidence');
+    expect(Buffer.byteLength(status)).toBeLessThan(Buffer.byteLength(persistenceCapsule(active)));
+    const continuation = persistenceCapsule(active);
+    expect(continuation).toContain('criterion-1');
+    expect(continuation).toContain('IDs above are fresh');
+    expect(continuation).toContain('After new work, refresh them');
+    expect(continuation).not.toContain('Get fresh IDs');
+    const first = persistenceCapsule({ ...active, continuation: { ...active.continuation, attempt: 0 } });
+    expect(first).toContain('Get fresh IDs');
+    expect(first).not.toContain('IDs above are fresh');
+    for (const invalid of [{ current: false }, { exitCode: 1 }, { kind: 'verification' as const }]) {
+      const stale = { ...active, evidence: [{ ...active.evidence[0]!, ...invalid }] };
+      expect(persistenceCapsule(stale)).not.toContain('IDs above are fresh');
+      const denied = persistenceCapsule(stale, 'status');
+      expect(denied).not.toContain('call persistence_complete');
+      expect(denied).toContain('missing work');
+    }
+    expect(persistenceCapsule({ ...active, status: 'cancelled' }, 'status')).toContain('End the turn');
+  });
+
   it('offers optional planning during intake and reminds the agent to keep a saved plan useful', () => {
     const intake = { ...largeRun(), phase: 'intake' as const, status: 'active' as const, executionState: 'running-root' as const };
     const initialCapsule = persistenceCapsule(intake);

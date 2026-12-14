@@ -1,0 +1,2355 @@
+{
+  "dateUTC": "2026-12-14",
+  "platform": "linux-x64",
+  "pi": "1.10.0",
+  "baselineMainProcess": "d9aec4b105fe2d386a5f8328a8c10f5b1c993a5e",
+  "candidate": "this revision",
+  "probe": "model-context.cjs",
+  "probeSHA256": "ba425aeaa19eed11451169a5862925bb85a8d6bfb4436cb097e3706dff1ebb34",
+  "model": {
+    "api": "openai-completions",
+    "maxTokens": 4000,
+    "reasoning": false
+  },
+  "notes": "Each run has twelve file reads and one status call. Main requests include the held final answer. Missing omits SSE usage. Reported simulates ceil(JSON bytes / 3.7) input tokens and 24 generated tokens. A compaction may require multiple summary requests. Production Pi, synthetic provider.",
+  "cases": [
+    {
+      "permission": "read-only",
+      "usage": "missing",
+      "contextWindow": 8192,
+      "before": {
+        "minimumReply": 1,
+        "finalReply": 1,
+        "summaryRequests": 5,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 1523,
+            "bytes": 9454
+          },
+          {
+            "kind": "main",
+            "limit": 1269,
+            "bytes": 10554
+          },
+          {
+            "kind": "main",
+            "limit": 1015,
+            "bytes": 11654
+          },
+          {
+            "kind": "main",
+            "limit": 761,
+            "bytes": 12753
+          },
+          {
+            "kind": "main",
+            "limit": 507,
+            "bytes": 13853
+          },
+          {
+            "kind": "main",
+            "limit": 253,
+            "bytes": 14953
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 16051
+          },
+          {
+            "kind": "summary",
+            "limit": 3715,
+            "bytes": 1568
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 17306
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 18408
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 19510
+          },
+          {
+            "kind": "summary",
+            "limit": 2887,
+            "bytes": 4523
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 17369
+          },
+          {
+            "kind": "summary",
+            "limit": 3256,
+            "bytes": 3234
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 17198
+          },
+          {
+            "kind": "summary",
+            "limit": 3304,
+            "bytes": 3059
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 17217
+          },
+          {
+            "kind": "summary",
+            "limit": 2505,
+            "bytes": 5975
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 16674
+          }
+        ]
+      },
+      "after": {
+        "minimumReply": 505,
+        "finalReply": 946,
+        "summaryRequests": 3,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 1521,
+            "bytes": 9461
+          },
+          {
+            "kind": "main",
+            "limit": 1267,
+            "bytes": 10561
+          },
+          {
+            "kind": "main",
+            "limit": 1013,
+            "bytes": 11661
+          },
+          {
+            "kind": "main",
+            "limit": 759,
+            "bytes": 12760
+          },
+          {
+            "kind": "main",
+            "limit": 505,
+            "bytes": 13860
+          },
+          {
+            "kind": "summary",
+            "limit": 3715,
+            "bytes": 1568
+          },
+          {
+            "kind": "summary",
+            "limit": 2091,
+            "bytes": 7424
+          },
+          {
+            "kind": "main",
+            "limit": 1801,
+            "bytes": 8616
+          },
+          {
+            "kind": "main",
+            "limit": 1547,
+            "bytes": 9716
+          },
+          {
+            "kind": "main",
+            "limit": 1293,
+            "bytes": 10818
+          },
+          {
+            "kind": "main",
+            "limit": 1039,
+            "bytes": 11920
+          },
+          {
+            "kind": "main",
+            "limit": 785,
+            "bytes": 13021
+          },
+          {
+            "kind": "main",
+            "limit": 530,
+            "bytes": 14125
+          },
+          {
+            "kind": "summary",
+            "limit": 1917,
+            "bytes": 8116
+          },
+          {
+            "kind": "main",
+            "limit": 1828,
+            "bytes": 8521
+          },
+          {
+            "kind": "main",
+            "limit": 1573,
+            "bytes": 9625
+          },
+          {
+            "kind": "main",
+            "limit": 946,
+            "bytes": 12083
+          }
+        ]
+      }
+    },
+    {
+      "permission": "read-only",
+      "usage": "reported",
+      "contextWindow": 8192,
+      "before": {
+        "minimumReply": 1,
+        "finalReply": 1,
+        "summaryRequests": 5,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 1523,
+            "bytes": 9454
+          },
+          {
+            "kind": "main",
+            "limit": 1270,
+            "bytes": 10554
+          },
+          {
+            "kind": "main",
+            "limit": 973,
+            "bytes": 11653
+          },
+          {
+            "kind": "main",
+            "limit": 676,
+            "bytes": 12753
+          },
+          {
+            "kind": "main",
+            "limit": 379,
+            "bytes": 13853
+          },
+          {
+            "kind": "main",
+            "limit": 81,
+            "bytes": 14952
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 16051
+          },
+          {
+            "kind": "summary",
+            "limit": 3715,
+            "bytes": 1568
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 17306
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 18408
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 19510
+          },
+          {
+            "kind": "summary",
+            "limit": 2887,
+            "bytes": 4523
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 17369
+          },
+          {
+            "kind": "summary",
+            "limit": 3256,
+            "bytes": 3234
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 17198
+          },
+          {
+            "kind": "summary",
+            "limit": 3304,
+            "bytes": 3059
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 17217
+          },
+          {
+            "kind": "summary",
+            "limit": 2505,
+            "bytes": 5975
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 16674
+          }
+        ]
+      },
+      "after": {
+        "minimumReply": 849,
+        "finalReply": 849,
+        "summaryRequests": 4,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 1521,
+            "bytes": 9461
+          },
+          {
+            "kind": "main",
+            "limit": 1268,
+            "bytes": 10561
+          },
+          {
+            "kind": "main",
+            "limit": 971,
+            "bytes": 11660
+          },
+          {
+            "kind": "summary",
+            "limit": 3715,
+            "bytes": 1568
+          },
+          {
+            "kind": "summary",
+            "limit": 2621,
+            "bytes": 5490
+          },
+          {
+            "kind": "main",
+            "limit": 1809,
+            "bytes": 8586
+          },
+          {
+            "kind": "main",
+            "limit": 1505,
+            "bytes": 9686
+          },
+          {
+            "kind": "main",
+            "limit": 1208,
+            "bytes": 10786
+          },
+          {
+            "kind": "main",
+            "limit": 910,
+            "bytes": 11885
+          },
+          {
+            "kind": "summary",
+            "limit": 2456,
+            "bytes": 6150
+          },
+          {
+            "kind": "main",
+            "limit": 1846,
+            "bytes": 8458
+          },
+          {
+            "kind": "main",
+            "limit": 1540,
+            "bytes": 9560
+          },
+          {
+            "kind": "main",
+            "limit": 1242,
+            "bytes": 10662
+          },
+          {
+            "kind": "main",
+            "limit": 944,
+            "bytes": 11765
+          },
+          {
+            "kind": "summary",
+            "limit": 2492,
+            "bytes": 6022
+          },
+          {
+            "kind": "main",
+            "limit": 1828,
+            "bytes": 8521
+          },
+          {
+            "kind": "main",
+            "limit": 1523,
+            "bytes": 9625
+          },
+          {
+            "kind": "main",
+            "limit": 849,
+            "bytes": 12083
+          }
+        ]
+      }
+    },
+    {
+      "permission": "full-access",
+      "usage": "missing",
+      "contextWindow": 8192,
+      "before": {
+        "minimumReply": 1,
+        "finalReply": 1,
+        "summaryRequests": 5,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 601,
+            "bytes": 12591
+          },
+          {
+            "kind": "main",
+            "limit": 347,
+            "bytes": 13691
+          },
+          {
+            "kind": "main",
+            "limit": 93,
+            "bytes": 14790
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 15889
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 16989
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 18089
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 19189
+          },
+          {
+            "kind": "summary",
+            "limit": 3715,
+            "bytes": 1568
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 20444
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 21546
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 22648
+          },
+          {
+            "kind": "summary",
+            "limit": 2886,
+            "bytes": 4525
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 20505
+          },
+          {
+            "kind": "summary",
+            "limit": 3256,
+            "bytes": 3234
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 20334
+          },
+          {
+            "kind": "summary",
+            "limit": 3304,
+            "bytes": 3059
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 20353
+          },
+          {
+            "kind": "summary",
+            "limit": 2505,
+            "bytes": 5975
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 19812
+          }
+        ]
+      },
+      "after": {
+        "minimumReply": 330,
+        "finalReply": 330,
+        "summaryRequests": 4,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 905,
+            "bytes": 11557
+          },
+          {
+            "kind": "main",
+            "limit": 651,
+            "bytes": 12657
+          },
+          {
+            "kind": "main",
+            "limit": 397,
+            "bytes": 13757
+          },
+          {
+            "kind": "summary",
+            "limit": 3715,
+            "bytes": 1568
+          },
+          {
+            "kind": "summary",
+            "limit": 2621,
+            "bytes": 5492
+          },
+          {
+            "kind": "main",
+            "limit": 1194,
+            "bytes": 10681
+          },
+          {
+            "kind": "main",
+            "limit": 940,
+            "bytes": 11780
+          },
+          {
+            "kind": "main",
+            "limit": 686,
+            "bytes": 12880
+          },
+          {
+            "kind": "main",
+            "limit": 432,
+            "bytes": 13980
+          },
+          {
+            "kind": "summary",
+            "limit": 2456,
+            "bytes": 6150
+          },
+          {
+            "kind": "main",
+            "limit": 1231,
+            "bytes": 10553
+          },
+          {
+            "kind": "main",
+            "limit": 977,
+            "bytes": 11654
+          },
+          {
+            "kind": "main",
+            "limit": 723,
+            "bytes": 12756
+          },
+          {
+            "kind": "main",
+            "limit": 468,
+            "bytes": 13860
+          },
+          {
+            "kind": "summary",
+            "limit": 2492,
+            "bytes": 6022
+          },
+          {
+            "kind": "main",
+            "limit": 1213,
+            "bytes": 10616
+          },
+          {
+            "kind": "main",
+            "limit": 958,
+            "bytes": 11719
+          },
+          {
+            "kind": "main",
+            "limit": 330,
+            "bytes": 14180
+          }
+        ]
+      }
+    },
+    {
+      "permission": "full-access",
+      "usage": "reported",
+      "contextWindow": 8192,
+      "before": {
+        "minimumReply": 1,
+        "finalReply": 1,
+        "summaryRequests": 5,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 601,
+            "bytes": 12591
+          },
+          {
+            "kind": "main",
+            "limit": 423,
+            "bytes": 13691
+          },
+          {
+            "kind": "main",
+            "limit": 125,
+            "bytes": 14791
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 15889
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 16989
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 18089
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 19189
+          },
+          {
+            "kind": "summary",
+            "limit": 3715,
+            "bytes": 1568
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 20444
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 21546
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 22648
+          },
+          {
+            "kind": "summary",
+            "limit": 2886,
+            "bytes": 4525
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 20505
+          },
+          {
+            "kind": "summary",
+            "limit": 3256,
+            "bytes": 3234
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 20334
+          },
+          {
+            "kind": "summary",
+            "limit": 3304,
+            "bytes": 3059
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 20353
+          },
+          {
+            "kind": "summary",
+            "limit": 2505,
+            "bytes": 5975
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 19812
+          }
+        ]
+      },
+      "after": {
+        "minimumReply": 608,
+        "finalReply": 832,
+        "summaryRequests": 8,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 905,
+            "bytes": 11557
+          },
+          {
+            "kind": "summary",
+            "limit": 3715,
+            "bytes": 1568
+          },
+          {
+            "kind": "main",
+            "limit": 608,
+            "bytes": 12812
+          },
+          {
+            "kind": "summary",
+            "limit": 2886,
+            "bytes": 4525
+          },
+          {
+            "kind": "main",
+            "limit": 1198,
+            "bytes": 10666
+          },
+          {
+            "kind": "main",
+            "limit": 943,
+            "bytes": 11765
+          },
+          {
+            "kind": "summary",
+            "limit": 2991,
+            "bytes": 4201
+          },
+          {
+            "kind": "main",
+            "limit": 1243,
+            "bytes": 10506
+          },
+          {
+            "kind": "main",
+            "limit": 986,
+            "bytes": 11605
+          },
+          {
+            "kind": "summary",
+            "limit": 3035,
+            "bytes": 4041
+          },
+          {
+            "kind": "main",
+            "limit": 1235,
+            "bytes": 10538
+          },
+          {
+            "kind": "main",
+            "limit": 977,
+            "bytes": 11639
+          },
+          {
+            "kind": "summary",
+            "limit": 3027,
+            "bytes": 4071
+          },
+          {
+            "kind": "main",
+            "limit": 1227,
+            "bytes": 10568
+          },
+          {
+            "kind": "main",
+            "limit": 969,
+            "bytes": 11669
+          },
+          {
+            "kind": "summary",
+            "limit": 3019,
+            "bytes": 4101
+          },
+          {
+            "kind": "main",
+            "limit": 1218,
+            "bytes": 10600
+          },
+          {
+            "kind": "main",
+            "limit": 961,
+            "bytes": 11703
+          },
+          {
+            "kind": "summary",
+            "limit": 3010,
+            "bytes": 4135
+          },
+          {
+            "kind": "main",
+            "limit": 1209,
+            "bytes": 10632
+          },
+          {
+            "kind": "summary",
+            "limit": 3267,
+            "bytes": 3198
+          },
+          {
+            "kind": "main",
+            "limit": 832,
+            "bytes": 12004
+          }
+        ]
+      }
+    },
+    {
+      "permission": "read-only",
+      "usage": "missing",
+      "contextWindow": 12288,
+      "before": {
+        "minimumReply": 397,
+        "finalReply": 733,
+        "summaryRequests": 2,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 3491,
+            "bytes": 17071
+          },
+          {
+            "kind": "main",
+            "limit": 3237,
+            "bytes": 18171
+          },
+          {
+            "kind": "main",
+            "limit": 2983,
+            "bytes": 19271
+          },
+          {
+            "kind": "main",
+            "limit": 2729,
+            "bytes": 20371
+          },
+          {
+            "kind": "main",
+            "limit": 2475,
+            "bytes": 21471
+          },
+          {
+            "kind": "main",
+            "limit": 2221,
+            "bytes": 22571
+          },
+          {
+            "kind": "main",
+            "limit": 1967,
+            "bytes": 23671
+          },
+          {
+            "kind": "main",
+            "limit": 1713,
+            "bytes": 24771
+          },
+          {
+            "kind": "main",
+            "limit": 1459,
+            "bytes": 25871
+          },
+          {
+            "kind": "main",
+            "limit": 1205,
+            "bytes": 26973
+          },
+          {
+            "kind": "main",
+            "limit": 950,
+            "bytes": 28076
+          },
+          {
+            "kind": "main",
+            "limit": 695,
+            "bytes": 29180
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 1568
+          },
+          {
+            "kind": "main",
+            "limit": 397,
+            "bytes": 30439
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 6457
+          },
+          {
+            "kind": "main",
+            "limit": 733,
+            "bytes": 28821
+          }
+        ]
+      },
+      "after": {
+        "minimumReply": 688,
+        "finalReply": 2356,
+        "summaryRequests": 2,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 3484,
+            "bytes": 17094
+          },
+          {
+            "kind": "main",
+            "limit": 3230,
+            "bytes": 18194
+          },
+          {
+            "kind": "main",
+            "limit": 2976,
+            "bytes": 19294
+          },
+          {
+            "kind": "main",
+            "limit": 2722,
+            "bytes": 20394
+          },
+          {
+            "kind": "main",
+            "limit": 2468,
+            "bytes": 21494
+          },
+          {
+            "kind": "main",
+            "limit": 2214,
+            "bytes": 22594
+          },
+          {
+            "kind": "main",
+            "limit": 1960,
+            "bytes": 23694
+          },
+          {
+            "kind": "main",
+            "limit": 1706,
+            "bytes": 24794
+          },
+          {
+            "kind": "main",
+            "limit": 1452,
+            "bytes": 25894
+          },
+          {
+            "kind": "main",
+            "limit": 1198,
+            "bytes": 26996
+          },
+          {
+            "kind": "main",
+            "limit": 943,
+            "bytes": 28099
+          },
+          {
+            "kind": "main",
+            "limit": 688,
+            "bytes": 29203
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 1568
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 11292
+          },
+          {
+            "kind": "main",
+            "limit": 2983,
+            "bytes": 19623
+          },
+          {
+            "kind": "main",
+            "limit": 2356,
+            "bytes": 22082
+          }
+        ]
+      }
+    },
+    {
+      "permission": "read-only",
+      "usage": "reported",
+      "contextWindow": 12288,
+      "before": {
+        "minimumReply": 35,
+        "finalReply": 733,
+        "summaryRequests": 2,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 3491,
+            "bytes": 17071
+          },
+          {
+            "kind": "main",
+            "limit": 3308,
+            "bytes": 18171
+          },
+          {
+            "kind": "main",
+            "limit": 3010,
+            "bytes": 19271
+          },
+          {
+            "kind": "main",
+            "limit": 2713,
+            "bytes": 20371
+          },
+          {
+            "kind": "main",
+            "limit": 2416,
+            "bytes": 21471
+          },
+          {
+            "kind": "main",
+            "limit": 2119,
+            "bytes": 22571
+          },
+          {
+            "kind": "main",
+            "limit": 1821,
+            "bytes": 23671
+          },
+          {
+            "kind": "main",
+            "limit": 1524,
+            "bytes": 24771
+          },
+          {
+            "kind": "main",
+            "limit": 1227,
+            "bytes": 25871
+          },
+          {
+            "kind": "main",
+            "limit": 929,
+            "bytes": 26972
+          },
+          {
+            "kind": "main",
+            "limit": 632,
+            "bytes": 28076
+          },
+          {
+            "kind": "main",
+            "limit": 333,
+            "bytes": 29180
+          },
+          {
+            "kind": "main",
+            "limit": 35,
+            "bytes": 30283
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 1568
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 6457
+          },
+          {
+            "kind": "main",
+            "limit": 733,
+            "bytes": 28821
+          }
+        ]
+      },
+      "after": {
+        "minimumReply": 1518,
+        "finalReply": 2909,
+        "summaryRequests": 3,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 3484,
+            "bytes": 17094
+          },
+          {
+            "kind": "main",
+            "limit": 3302,
+            "bytes": 18194
+          },
+          {
+            "kind": "main",
+            "limit": 3004,
+            "bytes": 19294
+          },
+          {
+            "kind": "main",
+            "limit": 2707,
+            "bytes": 20394
+          },
+          {
+            "kind": "main",
+            "limit": 2410,
+            "bytes": 21494
+          },
+          {
+            "kind": "main",
+            "limit": 2112,
+            "bytes": 22594
+          },
+          {
+            "kind": "main",
+            "limit": 1815,
+            "bytes": 23694
+          },
+          {
+            "kind": "main",
+            "limit": 1518,
+            "bytes": 24794
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 1568
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 7424
+          },
+          {
+            "kind": "main",
+            "limit": 3002,
+            "bytes": 19549
+          },
+          {
+            "kind": "main",
+            "limit": 2638,
+            "bytes": 20651
+          },
+          {
+            "kind": "main",
+            "limit": 2340,
+            "bytes": 21755
+          },
+          {
+            "kind": "main",
+            "limit": 2042,
+            "bytes": 22859
+          },
+          {
+            "kind": "main",
+            "limit": 1743,
+            "bytes": 23963
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 8116
+          },
+          {
+            "kind": "main",
+            "limit": 2909,
+            "bytes": 19717
+          }
+        ]
+      }
+    },
+    {
+      "permission": "full-access",
+      "usage": "missing",
+      "contextWindow": 12288,
+      "before": {
+        "minimumReply": 1,
+        "finalReply": 1,
+        "summaryRequests": 2,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 2583,
+            "bytes": 20159
+          },
+          {
+            "kind": "main",
+            "limit": 2329,
+            "bytes": 21259
+          },
+          {
+            "kind": "main",
+            "limit": 2075,
+            "bytes": 22359
+          },
+          {
+            "kind": "main",
+            "limit": 1821,
+            "bytes": 23459
+          },
+          {
+            "kind": "main",
+            "limit": 1567,
+            "bytes": 24559
+          },
+          {
+            "kind": "main",
+            "limit": 1313,
+            "bytes": 25659
+          },
+          {
+            "kind": "main",
+            "limit": 1059,
+            "bytes": 26759
+          },
+          {
+            "kind": "main",
+            "limit": 805,
+            "bytes": 27858
+          },
+          {
+            "kind": "main",
+            "limit": 551,
+            "bytes": 28958
+          },
+          {
+            "kind": "main",
+            "limit": 297,
+            "bytes": 30060
+          },
+          {
+            "kind": "main",
+            "limit": 42,
+            "bytes": 31163
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 32266
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 1568
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 33525
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 6459
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 31907
+          }
+        ]
+      },
+      "after": {
+        "minimumReply": 798,
+        "finalReply": 2001,
+        "summaryRequests": 3,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 2576,
+            "bytes": 20182
+          },
+          {
+            "kind": "main",
+            "limit": 2322,
+            "bytes": 21282
+          },
+          {
+            "kind": "main",
+            "limit": 2068,
+            "bytes": 22382
+          },
+          {
+            "kind": "main",
+            "limit": 1814,
+            "bytes": 23482
+          },
+          {
+            "kind": "main",
+            "limit": 1560,
+            "bytes": 24582
+          },
+          {
+            "kind": "main",
+            "limit": 1306,
+            "bytes": 25682
+          },
+          {
+            "kind": "main",
+            "limit": 1052,
+            "bytes": 26782
+          },
+          {
+            "kind": "main",
+            "limit": 798,
+            "bytes": 27881
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 1568
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 7426
+          },
+          {
+            "kind": "main",
+            "limit": 2095,
+            "bytes": 22635
+          },
+          {
+            "kind": "main",
+            "limit": 1841,
+            "bytes": 23737
+          },
+          {
+            "kind": "main",
+            "limit": 1586,
+            "bytes": 24841
+          },
+          {
+            "kind": "main",
+            "limit": 1331,
+            "bytes": 25945
+          },
+          {
+            "kind": "main",
+            "limit": 1076,
+            "bytes": 27049
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 8116
+          },
+          {
+            "kind": "main",
+            "limit": 2001,
+            "bytes": 22805
+          }
+        ]
+      }
+    },
+    {
+      "permission": "full-access",
+      "usage": "reported",
+      "contextWindow": 12288,
+      "before": {
+        "minimumReply": 1,
+        "finalReply": 1,
+        "summaryRequests": 2,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 2583,
+            "bytes": 20159
+          },
+          {
+            "kind": "main",
+            "limit": 2473,
+            "bytes": 21259
+          },
+          {
+            "kind": "main",
+            "limit": 2176,
+            "bytes": 22359
+          },
+          {
+            "kind": "main",
+            "limit": 1879,
+            "bytes": 23459
+          },
+          {
+            "kind": "main",
+            "limit": 1581,
+            "bytes": 24559
+          },
+          {
+            "kind": "main",
+            "limit": 1284,
+            "bytes": 25659
+          },
+          {
+            "kind": "main",
+            "limit": 987,
+            "bytes": 26758
+          },
+          {
+            "kind": "main",
+            "limit": 690,
+            "bytes": 27858
+          },
+          {
+            "kind": "main",
+            "limit": 392,
+            "bytes": 28958
+          },
+          {
+            "kind": "main",
+            "limit": 95,
+            "bytes": 30059
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 31162
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 32266
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 1568
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 33525
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 6459
+          },
+          {
+            "kind": "main",
+            "limit": 1,
+            "bytes": 31907
+          }
+        ]
+      },
+      "after": {
+        "minimumReply": 1519,
+        "finalReply": 2001,
+        "summaryRequests": 5,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 2576,
+            "bytes": 20182
+          },
+          {
+            "kind": "main",
+            "limit": 2467,
+            "bytes": 21282
+          },
+          {
+            "kind": "main",
+            "limit": 2170,
+            "bytes": 22382
+          },
+          {
+            "kind": "main",
+            "limit": 1872,
+            "bytes": 23482
+          },
+          {
+            "kind": "main",
+            "limit": 1575,
+            "bytes": 24582
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 1568
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 4525
+          },
+          {
+            "kind": "main",
+            "limit": 2107,
+            "bytes": 22590
+          },
+          {
+            "kind": "main",
+            "limit": 1816,
+            "bytes": 23690
+          },
+          {
+            "kind": "main",
+            "limit": 1519,
+            "bytes": 24792
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 5168
+          },
+          {
+            "kind": "main",
+            "limit": 2148,
+            "bytes": 22449
+          },
+          {
+            "kind": "main",
+            "limit": 1854,
+            "bytes": 23551
+          },
+          {
+            "kind": "main",
+            "limit": 1556,
+            "bytes": 24655
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 5023
+          },
+          {
+            "kind": "main",
+            "limit": 2134,
+            "bytes": 22502
+          },
+          {
+            "kind": "main",
+            "limit": 1840,
+            "bytes": 23606
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 5070
+          },
+          {
+            "kind": "main",
+            "limit": 2001,
+            "bytes": 22805
+          }
+        ]
+      }
+    },
+    {
+      "permission": "read-only",
+      "usage": "missing",
+      "contextWindow": 16384,
+      "before": {
+        "minimumReply": 2579,
+        "finalReply": 2579,
+        "summaryRequests": 0,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 20483
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 21583
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 22683
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 23783
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 24883
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 25983
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 27083
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 28183
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 29283
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 30385
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 31489
+          },
+          {
+            "kind": "main",
+            "limit": 3841,
+            "bytes": 32593
+          },
+          {
+            "kind": "main",
+            "limit": 3586,
+            "bytes": 33697
+          },
+          {
+            "kind": "main",
+            "limit": 2579,
+            "bytes": 37494
+          }
+        ]
+      },
+      "after": {
+        "minimumReply": 2952,
+        "finalReply": 2952,
+        "summaryRequests": 0,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 20506
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 21606
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 22706
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 23806
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 24906
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 26006
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 27106
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 28206
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 29306
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 30408
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 31512
+          },
+          {
+            "kind": "main",
+            "limit": 3834,
+            "bytes": 32616
+          },
+          {
+            "kind": "main",
+            "limit": 3579,
+            "bytes": 33720
+          },
+          {
+            "kind": "main",
+            "limit": 2952,
+            "bytes": 36179
+          }
+        ]
+      }
+    },
+    {
+      "permission": "read-only",
+      "usage": "reported",
+      "contextWindow": 16384,
+      "before": {
+        "minimumReply": 2155,
+        "finalReply": 2155,
+        "summaryRequests": 0,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 20483
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 21583
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 22683
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 23783
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 24883
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 25983
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 27083
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 28183
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 29283
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 30385
+          },
+          {
+            "kind": "main",
+            "limit": 3805,
+            "bytes": 31489
+          },
+          {
+            "kind": "main",
+            "limit": 3507,
+            "bytes": 32593
+          },
+          {
+            "kind": "main",
+            "limit": 3209,
+            "bytes": 33697
+          },
+          {
+            "kind": "main",
+            "limit": 2155,
+            "bytes": 37494
+          }
+        ]
+      },
+      "after": {
+        "minimumReply": 2529,
+        "finalReply": 2529,
+        "summaryRequests": 0,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 20506
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 21606
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 22706
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 23806
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 24906
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 26006
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 27106
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 28206
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 29306
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 30408
+          },
+          {
+            "kind": "main",
+            "limit": 3799,
+            "bytes": 31512
+          },
+          {
+            "kind": "main",
+            "limit": 3501,
+            "bytes": 32616
+          },
+          {
+            "kind": "main",
+            "limit": 3202,
+            "bytes": 33720
+          },
+          {
+            "kind": "main",
+            "limit": 2529,
+            "bytes": 36179
+          }
+        ]
+      }
+    },
+    {
+      "permission": "full-access",
+      "usage": "missing",
+      "contextWindow": 16384,
+      "before": {
+        "minimumReply": 1671,
+        "finalReply": 1671,
+        "summaryRequests": 0,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 23571
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 24671
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 25771
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 26871
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 27971
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 29071
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 30171
+          },
+          {
+            "kind": "main",
+            "limit": 3951,
+            "bytes": 31271
+          },
+          {
+            "kind": "main",
+            "limit": 3697,
+            "bytes": 32371
+          },
+          {
+            "kind": "main",
+            "limit": 3443,
+            "bytes": 33473
+          },
+          {
+            "kind": "main",
+            "limit": 3188,
+            "bytes": 34577
+          },
+          {
+            "kind": "main",
+            "limit": 2933,
+            "bytes": 35681
+          },
+          {
+            "kind": "main",
+            "limit": 2678,
+            "bytes": 36785
+          },
+          {
+            "kind": "main",
+            "limit": 1671,
+            "bytes": 40584
+          }
+        ]
+      },
+      "after": {
+        "minimumReply": 2044,
+        "finalReply": 2044,
+        "summaryRequests": 0,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 23594
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 24694
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 25794
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 26894
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 27994
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 29094
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 30194
+          },
+          {
+            "kind": "main",
+            "limit": 3945,
+            "bytes": 31294
+          },
+          {
+            "kind": "main",
+            "limit": 3691,
+            "bytes": 32394
+          },
+          {
+            "kind": "main",
+            "limit": 3437,
+            "bytes": 33496
+          },
+          {
+            "kind": "main",
+            "limit": 3182,
+            "bytes": 34600
+          },
+          {
+            "kind": "main",
+            "limit": 2927,
+            "bytes": 35704
+          },
+          {
+            "kind": "main",
+            "limit": 2672,
+            "bytes": 36808
+          },
+          {
+            "kind": "main",
+            "limit": 2044,
+            "bytes": 39269
+          }
+        ]
+      }
+    },
+    {
+      "permission": "full-access",
+      "usage": "reported",
+      "contextWindow": 16384,
+      "before": {
+        "minimumReply": 1321,
+        "finalReply": 1321,
+        "summaryRequests": 0,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 23571
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 24671
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 25771
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 26871
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 27971
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 29071
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 30171
+          },
+          {
+            "kind": "main",
+            "limit": 3863,
+            "bytes": 31271
+          },
+          {
+            "kind": "main",
+            "limit": 3566,
+            "bytes": 32371
+          },
+          {
+            "kind": "main",
+            "limit": 3269,
+            "bytes": 33473
+          },
+          {
+            "kind": "main",
+            "limit": 2971,
+            "bytes": 34577
+          },
+          {
+            "kind": "main",
+            "limit": 2672,
+            "bytes": 35681
+          },
+          {
+            "kind": "main",
+            "limit": 2374,
+            "bytes": 36785
+          },
+          {
+            "kind": "main",
+            "limit": 1321,
+            "bytes": 40584
+          }
+        ]
+      },
+      "after": {
+        "minimumReply": 2368,
+        "finalReply": 4000,
+        "summaryRequests": 2,
+        "steps": [
+          {
+            "kind": "title",
+            "limit": 512,
+            "bytes": 498
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 23594
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 24694
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 25794
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 26894
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 27994
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 29094
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 30194
+          },
+          {
+            "kind": "main",
+            "limit": 3857,
+            "bytes": 31294
+          },
+          {
+            "kind": "main",
+            "limit": 3560,
+            "bytes": 32394
+          },
+          {
+            "kind": "main",
+            "limit": 3262,
+            "bytes": 33496
+          },
+          {
+            "kind": "main",
+            "limit": 2965,
+            "bytes": 34600
+          },
+          {
+            "kind": "main",
+            "limit": 2666,
+            "bytes": 35704
+          },
+          {
+            "kind": "main",
+            "limit": 2368,
+            "bytes": 36808
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 1568
+          },
+          {
+            "kind": "summary",
+            "limit": 4000,
+            "bytes": 9360
+          },
+          {
+            "kind": "main",
+            "limit": 4000,
+            "bytes": 30752
+          }
+        ]
+      }
+    }
+  ]
+}

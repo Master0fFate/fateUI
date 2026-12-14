@@ -14,6 +14,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 - The desktop now receives just the live status fields for Persistence. An [180-schedule replay](persistence-update/benchmarks/sustained.md#live-status-transport) sent 105,431 bytes of serialized status updates, down from 39,070,477.
 - **Run → Activity** shows accumulated active time. The clock stops when idle and never writes a tick to disk. Completed root turns use the same timestamps [before and after a restart](persistence-update/qa/upgrade.md#does-the-clock-agree-after-reopening).
 - Progress updates leave unrelated tasks and their manual ordering intact. Adding a task and clearing a list together now follow click order. Opening saved history can no longer overwrite a newer list.
+- At the 256-record limit, final verification now keeps the last supporting result for each required task. A failed check or the verification report itself cannot stand in for the work. [Recovery tests](persistence-update/qa/upgrade.md#what-happens-when-the-evidence-log-fills-up)
 - Fresh desktop profiles use Pi Durable. Existing stores retain their format. Bounded run updates reduced process writes by 90.85% across 120 commits in the [local benchmark](persistence-update/benchmarks/persistence.md). [See the QA record](persistence-update/qa/persistence/README.md).
 
 ### Personal skills and teams
@@ -76,7 +77,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 ### Pi and web hosts
 
-- Models with small context windows load optional tools on demand. This leaves room to reply and keeps the same access limits. Explicit Pi history settings take precedence. [20 measurements](persistence-update/benchmarks/model-context.md) · [Provider test](tests/e2e/provider-hyp3rc0d3.spec.ts#L144)
+- Small models load optional tools on demand. Pi counts the tools sent to the provider when deciding when to summarize. All twelve file-reading trials kept room for a reply, including six without token counts. Permissions and explicit history settings still apply. [20 first requests and 12 longer runs](persistence-update/benchmarks/model-context.md) · [Provider test](tests/e2e/provider-hyp3rc0d3.spec.ts#L144)
 - Opening a task or agent from Monitor now moves keyboard focus when the selected row first appears.
 - Open projects from local models while Pi, models.dev and managed providers refresh. The picker updates in place. Home keeps its draft, selection and filter. [Live checks and offline restart](persistence-update/benchmarks/model-catalogs.md)
 - Discover matching OpenAI and Codex chat IDs between Pi updates. Provider login, custom endpoints and supported reasoning levels stay with Pi.

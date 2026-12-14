@@ -45,9 +45,11 @@ export function canTransitionPersistence(from: PersistenceStatus, to: Persistenc
   return from === to || transitions[from].has(to);
 }
 
-/** Evidence that independently supports a criterion: current and not produced by the verifier itself. */
+/** The status prompt, completion check and final transition must agree.
+ * Even an accepted review cannot be its own proof of work. */
 export function isPersistenceCriterionEvidence(evidence: PersistenceEvidence): boolean {
-  return evidence.current && evidence.source !== 'verifier';
+  return evidence.current && evidence.source !== 'verifier' && evidence.kind !== 'verification'
+    && (evidence.exitCode === undefined || evidence.exitCode === 0);
 }
 
 /** Ledger order disambiguates edits in the same millisecond. Observed time

@@ -39,6 +39,7 @@ import {
   PERSISTENCE_TASK_PLAN_TIMELINE_PREFIX,
   PERSISTENCE_VERIFICATION_TITLE,
   hasPersistenceTaskPlan,
+  isPersistenceCriterionEvidence,
   isPersistenceTerminal,
   normalizePersistenceBrief,
   reconcilePersistenceReferences,
@@ -650,7 +651,7 @@ export class PersistenceCoordinator {
       const next = end === brief.length ? 'End of brief' : 'Next briefOffset ' + end;
       return { text: `Saved user request · ${next}\n${brief.slice(briefOffset, end)}`, details: structuredClone(run) };
     }
-    return { text: persistenceCapsule(run), details: structuredClone(run) };
+    return { text: persistenceCapsule(run, 'status'), details: structuredClone(run) };
   }
 
   async requestCompletion(sessionId: string, input: PersistenceCompletionInput): Promise<{ text: string; details: PersistenceState }> {
@@ -734,7 +735,7 @@ export class PersistenceCoordinator {
       if (latestRuntime && latestRuntime.queuedUserMessages > 0) latestPreflight.findings.push('Process the queued user messages before completing the run.');
       if (latestPreflight.findings.length > 0) throw new Error(`Completion conditions changed:\n${latestPreflight.findings.map((finding) => `- ${finding}`).join('\n')}`);
       const requiredCriterionIds = run.criteria.filter((criterion) => criterion.required && criterion.status !== 'waived').map((criterion) => criterion.id);
-      const supportingIds = run.evidence.filter(evidenceSupportsCriterion).map((evidence) => evidence.id);
+      const supportingIds = run.evidence.filter(isPersistenceCriterionEvidence).map((evidence) => evidence.id);
       const completionEvidence: PersistenceEvidence = {
         id: `evidence-${randomUUID()}`,
         kind: 'verification',
@@ -748,7 +749,6 @@ export class PersistenceCoordinator {
         timestamp: now,
         current: true,
       };
-      const evidence = appendEvidence(run.evidence, completionEvidence);
       const criteria = run.criteria.map((criterion) => isControlPlaneVerificationCriterion(criterion)
         ? {
             ...criterion,
@@ -760,7 +760,7 @@ export class PersistenceCoordinator {
       const verifying = run.status === 'verifying' ? run : transitionPersistence(run, 'verifying', now);
       const completed = transitionPersistence({
         ...verifying,
-        evidence,
+        evidence: appendCompletionEvidence(run.evidence, completionEvidence, criteria),
         criteria,
         elapsedMs: elapsed(run, now),
         tokensUsed: runtime ? Math.max(0, runtime.tokensUsed - run.tokenBaseline) : run.tokensUsed,
@@ -939,7 +939,7 @@ export class PersistenceCoordinator {
     }
     const rejections: PersistenceUpdateRejection[] = [];
     await record((current, now) => {
-      const evidenceById = new Map(current.evidence.filter(evidenceSupportsCriterion).map((evidence) => [evidence.id, evidence]));
+      const evidenceById = new Map(current.evidence.filter(isPersistenceCriterionEvidence).map((evidence) => [evidence.id, evidence]));
       const eligible = criterionEvidenceFilter(current);
       const criterionIds = new Set(current.criteria.map((criterion) => criterion.id));
       const assignmentNodeIds = new Set(current.childAssignments.map((assignment) => assignment.nodeId));
@@ -969,7 +969,7 @@ export class PersistenceCoordinator {
             if (!item) return { evidenceId: id, reason: 'unknown' as const, detail: 'No evidence record with this id exists in the current ledger.' };
             if (!eligible(criterion.id, id)) return { evidenceId: id, reason: 'stale' as const, detail: 'This evidence predates the edited criterion. Check it again.' };
             if (!item.current) return { evidenceId: id, reason: 'stale' as const, detail: 'The evidence is no longer current; a later workspace change or superseding run invalidated it.' };
-            if (item.kind === 'verification') return { evidenceId: id, reason: 'verification' as const, detail: 'Verification evidence cannot satisfy a user-work criterion.' };
+            if (item.kind === 'verification' || item.source === 'verifier') return { evidenceId: id, reason: 'verification' as const, detail: 'Verification evidence cannot satisfy a user-work criterion.' };
             if (item.exitCode !== undefined && item.exitCode !== 0) return { evidenceId: id, reason: 'exit-code' as const, detail: `The evidence exited with code ${item.exitCode}.` };
             return { evidenceId: id, reason: 'gate' as const, detail: 'The evidence did not satisfy the current-evidence gate.' };
           });
@@ -1241,7 +1241,7 @@ export class PersistenceCoordinator {
         assignment = { ...assignment, evidenceIds: [...new Set(linkedEvidenceIds)].slice(-64) };
         return assignment;
       });
-      const evidenceById = new Map(evidence.filter(evidenceSupportsCriterion).map((item) => [item.id, item]));
+      const evidenceById = new Map(evidence.filter(isPersistenceCriterionEvidence).map((item) => [item.id, item]));
       const criteria = current.criteria.map((criterion) => {
         const owners = nextAssignments.filter((assignment) => assignment.criterionIds.includes(criterion.id));
         const linkedEvidenceIds = owners.flatMap((assignment) => assignment.evidenceIds).filter((id) => evidenceById.has(id));
@@ -1617,7 +1617,6 @@ export class PersistenceCoordinator {
         current: true,
         ...(verification?.nodeId ? { path: verification.nodeId } : {}),
       };
-      const evidence = appendEvidence(current.evidence, verifierEvidence);
       const runtime = this.host.runtime(sessionId);
       const accounting = {
         elapsedMs: elapsed(current, now),
@@ -1625,7 +1624,7 @@ export class PersistenceCoordinator {
         progress: { ...current.progress, latestEvidenceAt: now },
       };
       if (reportPass) {
-        const supportingIds = current.evidence.filter(evidenceSupportsCriterion).map((evidence) => evidence.id);
+        const supportingIds = current.evidence.filter(isPersistenceCriterionEvidence).map((evidence) => evidence.id);
         const criteria = current.criteria.map((criterion) => criterion.required && criterion.status !== 'waived'
           ? {
               ...criterion,
@@ -1638,10 +1637,12 @@ export class PersistenceCoordinator {
               updatedAt: now,
             }
           : criterion);
+        const evidence = appendCompletionEvidence(current.evidence, verifierEvidence, criteria);
         const completed = transitionPersistence({ ...current, status: 'verifying', ...accounting, evidence, criteria }, 'completed', now);
         const verified = appendPersistenceTimeline({ ...completed, revision: current.revision + 1, phase: 'handoff', executionState: 'idle' }, 'verification.passed', 'All required criteria passed the completion gate.', now);
         return appendPersistenceTimeline(verified, 'goal.completed', 'Persistence completed after independent verification.', now);
       }
+      const evidence = appendEvidence(current.evidence, verifierEvidence);
       if (inputRequired) {
         const blocked = transitionPersistence({ ...current, ...accounting, evidence }, 'blocked', now);
         return appendPersistenceTimeline({ ...blocked, revision: current.revision + 1, executionState: 'idle',
@@ -2152,6 +2153,26 @@ function appendEvidence(evidence: PersistenceEvidence[], item: PersistenceEviden
   return [...evidence.filter((candidate) => candidate.id !== item.id), item].slice(-PERSISTENCE_MAX_EVIDENCE);
 }
 
+/** Appending the final receipt must not remove the last proof for a task
+ * that just passed verification. Regular observations still expire in order. */
+function appendCompletionEvidence(
+  evidence: PersistenceEvidence[],
+  receipt: PersistenceEvidence,
+  criteria: PersistenceState['criteria'],
+): PersistenceEvidence[] {
+  if (evidence.length < PERSISTENCE_MAX_EVIDENCE) return appendEvidence(evidence, receipt);
+  const keep = new Set<string>();
+  for (const criterion of criteria) {
+    if (!criterion.required || criterion.status !== 'satisfied') continue;
+    const linked = new Set(criterion.evidenceIds);
+    const proof = evidence.findLast((entry) => linked.has(entry.id) && isPersistenceCriterionEvidence(entry));
+    if (proof) keep.add(proof.id);
+  }
+  // At most 32 criteria can reserve one record each in a 256-entry ledger.
+  const oldest = evidence.findIndex((entry) => !keep.has(entry.id));
+  return [...evidence.slice(0, oldest), ...evidence.slice(oldest + 1), receipt];
+}
+
 function isVerificationEvidence(evidence: PersistenceEvidence): boolean {
   return evidence.kind === 'test' || evidence.kind === 'build' || evidence.kind === 'lint';
 }
@@ -2428,10 +2449,6 @@ function inferLane(objective: string): PersistenceChildAssignment['lane'] {
   return 'general';
 }
 
-function evidenceSupportsCriterion(evidence: PersistenceEvidence): boolean {
-  return evidence.current && evidence.kind !== 'verification' && (evidence.exitCode === undefined || evidence.exitCode === 0);
-}
-
 function workspaceRelativePath(root: string, target: string | undefined): string | null {
   if (!target) return null;
   const relative = path.relative(root, path.resolve(root, target));
@@ -2497,7 +2514,7 @@ function deterministicVerification(run: PersistenceState, changes: ReturnType<ty
   const required = run.criteria.filter((criterion) => criterion.required && criterion.status !== 'waived' && !isControlPlaneVerificationCriterion(criterion));
   if (required.length === 0) findings.push('Define at least one required completion criterion.');
   // Required work needs both a completion report and current supporting evidence.
-  const supportingIds = new Set(currentEvidence.filter(evidenceSupportsCriterion).map((evidence) => evidence.id));
+  const supportingIds = new Set(currentEvidence.filter(isPersistenceCriterionEvidence).map((evidence) => evidence.id));
   for (const criterion of required) {
     if (criterion.status !== 'satisfied') findings.push(`Finish required criterion before completion: ${criterion.title}.`);
     if (!criterion.evidenceIds.some((id) => supportingIds.has(id))) findings.push(`Attach current non-verifier evidence to required criterion: ${criterion.title}.`);

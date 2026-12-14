@@ -1,7 +1,7 @@
 import type { PersistenceState } from '../../../shared/contracts/persistence';
 import { formatRunDuration } from '../../../shared/persistenceTime';
 import { AGENT_TEAM_MAX_MESSAGE_BYTES } from '../../../shared/contracts/multiAgent';
-import { PERSISTENCE_VERIFICATION_TITLE, hasPersistenceTaskPlan } from './PersistenceStateMachine';
+import { PERSISTENCE_VERIFICATION_TITLE, hasPersistenceTaskPlan, isPersistenceCriterionEvidence } from './PersistenceStateMachine';
 
 export const PERSISTENCE_CAPSULE_MAX_BYTES = 30 * 1_024;
 export const PERSISTENCE_VERIFIER_PROMPT_MAX_BYTES = AGENT_TEAM_MAX_MESSAGE_BYTES - 1_024;
@@ -29,8 +29,23 @@ function boundedItems<T>(items: readonly T[], maxBytes: number, format: (item: T
   }).join('\n');
 }
 
-export function persistenceCapsule(run: PersistenceState): string {
+function statusAction(run: PersistenceState): string {
+  if (run.status !== 'active') return 'End the turn. Do not start more work or retry completion.';
+  if (!run.evidence.some(isPersistenceCriterionEvidence)) {
+    return 'No current successful evidence. Perform the missing work and checks, or report a concrete blocker.';
+  }
+  return [
+    'These are the current IDs. Check your conclusion against the source. Do any missing work first.',
+    'If the work and checks are finished, call persistence_complete now. Include summary and criterionEvidence with criterionId and evidenceIds for each required task. Use only current supporting evidence.',
+    'Wait for the result. Do not repeat a previous answer or poll for the same IDs.',
+  ].join(' ');
+}
+
+export function persistenceCapsule(run: PersistenceState, purpose: 'turn' | 'status' = 'turn'): string {
   const criteria = boundedItems(run.criteria, 7 * 1_024, (criterion) => {
+    if (purpose === 'status' && criterion.title === PERSISTENCE_VERIFICATION_TITLE) {
+      return '- [automatic] Fate handles final verification.';
+    }
     const evidenceIds = criterion.evidenceIds.length === 0
       ? ''
       : criterion.evidenceIds.length <= 6
@@ -55,7 +70,7 @@ export function persistenceCapsule(run: PersistenceState): string {
   const tokenLimit = run.budget.tokenLimit === null ? 'none' : run.budget.tokenLimit.toLocaleString('en-US');
   const timeLimit = run.budget.timeLimitMs === null ? 'none' : formatRunDuration(run.budget.timeLimitMs);
   const agentPolicy = run.agentStrategy === 'off' ? 'root only' : run.agentStrategy === 'read-only' ? 'optional read-only delegation' : 'optional delegation';
-  const capsule = [
+  const prompt = [
     `PERSISTENCE OBJECTIVE · ${run.status.toUpperCase()}`,
     clipUtf8(run.objective, 5 * 1_024),
     ...(run.originalBriefRef || Buffer.byteLength(run.objective) > 5 * 1_024
@@ -68,13 +83,23 @@ export function persistenceCapsule(run: PersistenceState): string {
     `REQUIRED CRITERIA\n${criteria}`,
     '',
     `AUTHORITATIVE USER STEERING\n${steering}`,
-    'User messages use the normal session transport: steering arrives during work, follow-ups arrive after the current turn. Act on delivered messages as you receive them.',
-    'If steering changes remaining scope, use persistence_report.pendingTaskChanges to add new pending tasks or remove untouched pending criteria. Never rewrite the active, satisfied, failed, or evidence-linked work.',
+    ...(purpose === 'status' ? [] : [
+      'User messages use the normal session transport: steering arrives during work, follow-ups arrive after the current turn. Act on delivered messages as you receive them.',
+      'If steering changes remaining scope, use persistence_report.pendingTaskChanges to add new pending tasks or remove untouched pending criteria. Never rewrite the active, satisfied, failed, or evidence-linked work.',
+    ]),
     '',
     `EVIDENCE LEDGER · newest first\n${evidence}`,
     '',
     `BLOCKERS\n${blockers}`,
     '',
+  ];
+  // A status result is already a fresh read. Repeating the turn instructions
+  // here asks the model to look up the same IDs again and spends context.
+  if (purpose === 'status') return clipUtf8([...prompt, statusAction(run)].join('\n'), PERSISTENCE_CAPSULE_MAX_BYTES);
+  const hasCurrentIds = run.status === 'active' && run.continuation.attempt > 0
+    && run.evidence.slice(-10).some(isPersistenceCriterionEvidence);
+  const capsule = [
+    ...prompt,
     'NEXT-TURN CONTRACT',
     'Preserve the full requested outcome across turns and compaction. Compare each requirement against current evidence. Resolve gaps while an authorized next step exists.',
     ...(run.progress.noProgressTurnCount ? ['No new evidence last turn. Change approach, inspect the cause, or report a concrete blocker. Avoid repeating plans, commands, or polling.'] : []),
@@ -84,7 +109,9 @@ export function persistenceCapsule(run: PersistenceState): string {
       : 'For complex work, optionally save a concrete taskPlan via persistence_report. The existing criteria can be used without a plan.',
     'Use persistence_report only for interim progress or a blocker. Skip it for a finished task.',
     'Run checks separately after changes. If the selected permission or available tools cannot verify the result, report the blocker and end the turn. Do not claim an unavailable check ran or retry it in a loop.',
-    'Before answering, check that your conclusion follows from the source, including calculations, comparisons and units. Get fresh IDs with persistence_status after the work, then call persistence_complete with current evidence in criterionEvidence. Send one call and wait for its result. If completed, stop tool use and answer the user. Otherwise resolve the findings or report the blocker.',
+    hasCurrentIds
+      ? 'Continue the same request. Do not repeat an earlier answer. Check your conclusion against the source. The IDs above are fresh for this turn. After new work, refresh them with persistence_status. If the work and checks are finished, call persistence_complete with current evidence in criterionEvidence now. Wait for its result. If completed, stop tool use. Otherwise resolve the findings or report the blocker.'
+      : 'Before answering, check that your conclusion follows from the source, including calculations, comparisons and units. Get fresh IDs with persistence_status after the work, then call persistence_complete with current evidence in criterionEvidence. Send one call and wait for its result. If completed, stop tool use and answer the user. Otherwise resolve the findings or report the blocker.',
     'Never create a budget, elevate permissions, or claim completion in prose. Completion is decided atomically by the control plane from current evidence.',
   ].join('\n');
   return clipUtf8(capsule, PERSISTENCE_CAPSULE_MAX_BYTES);

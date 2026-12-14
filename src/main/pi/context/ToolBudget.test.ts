@@ -13,7 +13,7 @@ describe('small model context budgets', () => {
     fitCompactionDefaults(settings, local);
     fitCompactionDefaults(settings, local);
     expect(apply).toHaveBeenCalledTimes(1);
-    expect(settings.getCompactionSettings(local)).toMatchObject({ enabled: true, reserveTokens: 4096, keepRecentTokens: 3072 });
+    expect(settings.getCompactionSettings(local)).toMatchObject({ enabled: true, reserveTokens: 5632, keepRecentTokens: 1024 });
     expect(settings.getCompactionSettings({ ...local, id: 'other' })).toEqual(initial);
     expect(settings.getGlobalSettings()).toEqual({});
     expect(settings.getProjectSettings()).toEqual({});
@@ -27,11 +27,24 @@ describe('small model context budgets', () => {
     fitCompactionDefaults(settings, local);
     fitCompactionDefaults(settings, { ...local, id: 'new' });
     expect(settings.getCompactionSettings(local)).toMatchObject({ reserveTokens: 2048, keepRecentTokens: 0 });
-    expect(settings.getCompactionSettings({ ...local, id: 'new' })).toMatchObject({ reserveTokens: 2048, keepRecentTokens: 3072 });
+    expect(settings.getCompactionSettings({ ...local, id: 'new' })).toMatchObject({ reserveTokens: 2048, keepRecentTokens: 1024 });
     expect(settings.getCompactionSettings({ ...local, id: 'other' }).reserveTokens).toBe(1024);
     const disabled = SettingsManager.inMemory({ compaction: { enabled: false } });
     fitCompactionDefaults(disabled, local);
     expect(disabled.getSettings().compaction).toEqual({ enabled: false });
+  });
+
+  it.each([
+    [2048, 1228, 256],
+    [8192, 4915, 256],
+    [16_384, 6144, 2048],
+    [32_768, 8192, 6144],
+  ])('fits reserve and recent history within a %i token window', (contextWindow, reserveTokens, keepRecentTokens) => {
+    const settings = SettingsManager.inMemory();
+    const model = { ...local, contextWindow };
+    fitCompactionDefaults(settings, model);
+    expect(settings.getCompactionSettings(model)).toMatchObject({ reserveTokens, keepRecentTokens });
+    expect(reserveTokens + keepRecentTokens).toBeLessThan(contextWindow);
   });
 
   it('leaves unknown and large windows alone', () => {
@@ -52,7 +65,7 @@ function testSession() {
   const settings = SettingsManager.inMemory();
   const orchestration = new Set(['spawn_agent', 'agent_workflow']);
   const browser = ['browser_snapshot', 'browser_navigate', 'browser_click'];
-  const registered = ['read', 'grep', 'tool_search', 'persistence_report', 'persistence_complete', 'pdf_fill',
+  const registered = ['read', 'edit', 'write', 'bash', 'grep', 'tool_search', 'persistence_status', 'persistence_report', 'persistence_complete', 'pdf_fill',
     'computer', 'custom_tool', ...browser, ...orchestration];
   let active = registered.filter(name => !orchestration.has(name) && name !== 'computer');
   let search!: ToolDefinition;
@@ -108,6 +121,25 @@ describe('budgeted Pi tool search', () => {
     expect(large.promptGuidelines).toEqual([]);
     expect(large.appendSystemPrompt).toContain(INTELLIGENT_UI_PROMPT);
     expect(session.visible()).toContain('browser_snapshot');
+  });
+
+  it('keeps file edits direct and defers only an authorized shell on small Persistence runs', async () => {
+    const session = testSession();
+    expect(session.begin(8192).promptGuidelines.join(' ')).toContain('try bash');
+    expect(session.visible()).toEqual(expect.arrayContaining(['read', 'edit', 'write', 'persistence_status']));
+    expect(session.visible()).not.toContain('bash');
+    expect(await session.lookup('bash')).toEqual(['bash']);
+    expect(session.visible()).toContain('bash');
+    session.begin(12_288);
+    expect(session.visible()).toContain('bash');
+    session.revoke('persistence_status');
+    session.begin(8192);
+    expect(session.visible()).toContain('bash');
+    const revoked = testSession();
+    revoked.revoke('bash');
+    expect(revoked.begin(8192).promptGuidelines.join(' ')).not.toContain('try bash');
+    expect(await revoked.lookup('bash')).not.toContain('bash');
+    expect(revoked.visible()).not.toContain('bash');
   });
 
   it('makes room for a workflow and never restores a revoked grant', async () => {

@@ -95,10 +95,18 @@ An hour-long run across 360 test schedules stopped at 1:08:30. Reconstructing th
 
 An 18-schedule replay with 39 provider requests showed 43,506 ms at rest and exactly 43,506 ms after restarting. Reopening sent no further prompts. The [sustained test](../benchmarks/sustained.spec.ts.inc) now compares the two readings to the millisecond. Time for interrupted or overlapping work can still be approximate when the transcript has only partial intervals.
 
+## What happens when the evidence log fills up?
+
+The log holds 256 records. In a run with two required tasks, the last verification receipt could evict the only evidence for one task just as the run finished. That left a verified run active. Finalization now keeps one current, successful result for every required task it satisfies. Older duplicates still expire. The log stays bounded.
+
+The [four regression cases](../../src/main/pi/persistence/PersistenceCoordinator.test.ts#L756) exercise both direct completion and independent review, with and without newer supporting evidence. [Transition tests](../../src/main/pi/persistence/PersistenceStateMachine.test.ts#L52) reject failed checks and the verifier’s own report as proof of user work.
+
 ## Can a small local model finish the job?
 
 A real Qwen3-4B-Instruct-2507 run using a 12,288-token window read a schedule, calculated the 35-minute difference and called the completion tool. It also said that the store closing at 18:40 was open later than the one closing at 19:15. The first check looked for both times and the difference. It missed that contradiction.
 
 The follow-up test checks which store the model names. The model now receives an instruction to compare its conclusion with its sources before submitting evidence and to wait for the completion result. The first reply in the repeat run correctly identified Tamarack, 19:15 and the 35-minute difference. This checks the visible answer separately from the run state. Evidence can confirm that the assistant read a file. Its interpretation can still be wrong.
 
-The [20 request comparisons](../benchmarks/model-context.md) measure available reply length separately from answer quality. The [desktop test](../../tests/e2e/provider-hyp3rc0d3.spec.ts#L144) checks that a read-only session can look up allowed tools without gaining a shell.
+On an intermediate build the same model repeated its correct answer and checked status again without closing the run. The status response had asked it to fetch the IDs it had just received. The shorter response now identifies the next action and a continued turn can reuse the current IDs until further work changes them. The host still verifies the evidence before accepting completion.
+
+The [first requests and twelve-read comparisons](../benchmarks/model-context.md) measure available reply length separately from answer quality. The [desktop test](../../tests/e2e/provider-hyp3rc0d3.spec.ts#L144) checks that a read-only session can look up allowed tools without gaining a shell.

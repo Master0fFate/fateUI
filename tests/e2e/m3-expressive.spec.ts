@@ -185,19 +185,21 @@ function silentWave() {
 
 async function floatingMusic(page: Page, name: string) {
   await expect(page.locator('.music-dock')).toHaveAttribute('data-open', 'true');
-  for (const selector of ['.music-dock', '.music-dock-stage']) {
-    await expect(page.locator(selector)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await expect(page.locator(selector)).toHaveCSS('background-image', 'none');
-    await expect(page.locator(selector)).toHaveCSS('border-top-width', '0px');
-    await expect(page.locator(selector)).toHaveCSS('box-shadow', 'none');
-    await expect(page.locator(selector)).toHaveCSS('backdrop-filter', 'none');
-    await expect(page.locator(selector)).toHaveCSS('overflow', 'visible');
-  }
+  // Check each pair in one frame, so a transition cannot satisfy different
+  // assertions at different times. Require exactly one of each element.
+  await expect.poll(() => page.evaluate(() => ['.music-dock', '.music-dock-stage'].map((selector) => {
+    const elements = document.querySelectorAll(selector);
+    if (elements.length !== 1) return elements.length;
+    const style = getComputedStyle(elements[0]!);
+    return [style.backgroundColor, style.backgroundImage, style.borderTopWidth, style.boxShadow, style.backdropFilter, style.overflow];
+  }))).toEqual(Array(2).fill(['rgba(0, 0, 0, 0)', 'none', '0px', 'none', 'none', 'visible']));
   await page.getByRole('button', { name: 'Show playlist' }).click();
-  for (const selector of ['.music-player-panel', '.music-queue-panel']) {
-    await expect(page.locator(selector)).toHaveCSS('border-radius', '24px');
-    await expect(page.locator(selector)).not.toHaveCSS('box-shadow', 'none');
-  }
+  await expect.poll(() => page.evaluate(() => ['.music-player-panel', '.music-queue-panel'].map((selector) => {
+    const elements = document.querySelectorAll(selector);
+    if (elements.length !== 1) return elements.length;
+    const style = getComputedStyle(elements[0]!);
+    return { radius: style.borderRadius, shadow: style.boxShadow !== 'none' };
+  }))).toEqual(Array(2).fill({ radius: '24px', shadow: true }));
   await expect(page.locator('.music-queue-list > li')).toHaveCount(2);
   await page.locator('.music-queue-list > li').nth(1).getByRole('button').click();
   await expect(page.locator('.music-track-copy strong')).toHaveText('Second quiet study');
@@ -255,6 +257,11 @@ async function dockGeometry(page: Page) {
     };
   })).toEqual({ equalSides: true, equalBottom: true, floatingOverlay: true, noFooter: true, toggleInside: true, controlsFit: true, sourceBorder: '1px' });
 }
+
+// The journey captures full-resolution evidence at every layout and compares
+// real pixels. Keep the failure trace and DOM snapshots without a second
+// continuous screenshot stream during the hundreds of intermediate actions.
+test.use({ trace: { mode: 'retain-on-failure', screenshots: false, snapshots: true } });
 
 test('M3 Expressive independent preview, save, compact layout and restart', async () => {
   test.setTimeout(120_000);
