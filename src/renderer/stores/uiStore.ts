@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { defaultSpeechSettings, type SpeechDownloadProgress, type SpeechSettings, type SpeechStatus } from '../../shared/contracts/ipc';
+import { defaultSpeechSettings, type SpeechDownloadProgress, type SpeechSettings } from '../../shared/contracts/ipc';
 import type { FlightDeckTarget } from '../features/shell/flightDeck';
 
 export type AppToastKind = 'info' | 'success' | 'warning' | 'error';
@@ -10,6 +10,7 @@ export interface AppToastMessage {
   title: string;
   message: string;
   updateKey?: string;
+  undo?: (() => Promise<void>) | undefined;
 }
 
 let nextToastId = 0;
@@ -20,7 +21,7 @@ export type ComposerFollowUpSource = {
   source: 'desktop';
   connectionGeneration: number | null;
   projectPath: string;
-} & ({ kind?: 'answer'; sessionId: string } | { kind: 'review'; sessionId: string | null });
+} & ({ kind?: 'answer'; sessionId: string } | { kind: 'review'; sessionId: string | null; undoId?: string | undefined; retract?: boolean });
 
 interface ComposerInsertionTarget {
   generation: number | undefined;
@@ -47,7 +48,7 @@ export const BROWSER_PANE_MAX = 2400;
 
 export type SidebarTab = 'sessions' | 'resources';
 export type SettingsSection = 'general' | 'skins' | 'ai' | 'mcp' | 'hooks' | 'code' | 'usage' | 'hosts' | 'learning' | 'voice' | 'workspace' | 'system';
-export type InspectorTab = 'changes' | 'files' | 'sessions' | 'resources' | 'context' | 'goal' | 'activity' | 'monitor';
+export type InspectorTab = 'changes' | 'files' | 'sessions' | 'resources' | 'context' | 'activity' | 'monitor';
 export type InspectorDestination = 'work' | 'run' | 'system';
 export type InspectorLastViews = Record<InspectorDestination, InspectorTab>;
 export type SelectedAgent =
@@ -63,7 +64,7 @@ export const INSPECTOR_DEFAULT_VIEWS: Record<InspectorDestination, InspectorTab>
 
 export function inspectorDestinationForTab(tab: InspectorTab): InspectorDestination {
   if (tab === 'changes' || tab === 'files') return 'work';
-  if (tab === 'goal' || tab === 'sessions' || tab === 'activity' || tab === 'monitor') return 'run';
+  if (tab === 'sessions' || tab === 'activity' || tab === 'monitor') return 'run';
   return 'system';
 }
 
@@ -96,14 +97,12 @@ interface UiState {
   disabledModels: string[];
   speech: SpeechSettings;
   speechDownload: SpeechDownloadProgress | null;
-  speechStatus: SpeechStatus | null;
   toast: AppToastMessage | null;
   composerDraftRequest: { id: number; text: string; selectAll: boolean; mode: 'replace' | 'insert'; notice?: string; target?: ComposerInsertionTarget } | null;
   composerFollowUpRequest: { id: number; text: string; source: ComposerFollowUpSource } | null;
   inspectorTab: InspectorTab;
   inspectorLastViews: InspectorLastViews;
   selectedAgent: SelectedAgent | null;
-  goalEditorOpen: boolean;
   flightDeckJump: FlightDeckJump | null;
   setLeftWidth: (width: number) => void;
   setRightWidth: (width: number) => void;
@@ -131,7 +130,6 @@ interface UiState {
   setDisabledModels: (disabledModels: string[]) => void;
   setSpeech: (speech: SpeechSettings) => void;
   setSpeechDownload: (speechDownload: SpeechDownloadProgress | null) => void;
-  setSpeechStatus: (speechStatus: SpeechStatus | null) => void;
   showToast: (toast: Omit<AppToastMessage, 'id'>) => void;
   dismissToast: () => void;
   requestComposerDraft: (text: string, selectAll?: boolean, notice?: string) => void;
@@ -142,8 +140,6 @@ interface UiState {
   setInspectorTab: (tab: InspectorTab | 'tools') => void;
   openInspectorTab: (tab: InspectorTab | 'tools') => void;
   openInspectorDestination: (destination: InspectorDestination) => void;
-  openGoalMax: () => void;
-  setGoalEditorOpen: (open: boolean) => void;
   openSubagent: (runId: string) => void;
   openScheduledAgent: (batchId: string, nodeId: string) => void;
   openAgentTeamNode: (teamId: string, nodeId: string) => void;
@@ -166,7 +162,7 @@ function selectInspectorTab(state: Pick<UiState, 'inspectorLastViews' | 'wideLay
   };
 }
 
-const INSPECTOR_TABS: readonly InspectorTab[] = ['changes', 'files', 'sessions', 'resources', 'context', 'goal', 'activity', 'monitor'];
+const INSPECTOR_TABS: readonly InspectorTab[] = ['changes', 'files', 'sessions', 'resources', 'context', 'activity', 'monitor'];
 
 /** Legacy tabs merged into the single Activity tab (v1 storage had 'recorder' and 'attestations'). */
 function normalizeInspectorTab(tab: unknown): InspectorTab {
@@ -225,14 +221,12 @@ export const useUiStore = create<UiState>()(
       disabledModels: [],
       speech: defaultSpeechSettings,
       speechDownload: null,
-      speechStatus: null,
       toast: null,
       composerDraftRequest: null,
       composerFollowUpRequest: null,
       inspectorTab: 'changes',
       inspectorLastViews: { ...INSPECTOR_DEFAULT_VIEWS },
       selectedAgent: null,
-      goalEditorOpen: false,
       flightDeckJump: null,
       setLeftWidth: (leftWidth) => set({ leftWidth: clamp(leftWidth, LEFT_MIN, LEFT_MAX) }),
       setRightWidth: (rightWidth) => set({ rightWidth: clamp(rightWidth, RIGHT_MIN, RIGHT_MAX) }),
@@ -266,7 +260,6 @@ export const useUiStore = create<UiState>()(
       setDisabledModels: (disabledModels) => set({ disabledModels }),
       setSpeech: (speech) => set({ speech }),
       setSpeechDownload: (speechDownload) => set({ speechDownload }),
-      setSpeechStatus: (speechStatus) => set({ speechStatus }),
       showToast: (toast) => set({ toast: { ...toast, id: ++nextToastId } }),
       dismissToast: () => set({ toast: null }),
       requestComposerDraft: (text, selectAll = false, notice) => set({ composerDraftRequest: { id: ++nextComposerDraftRequestId, text, selectAll, mode: 'replace', ...(notice ? { notice } : {}) } }),
@@ -280,8 +273,6 @@ export const useUiStore = create<UiState>()(
         ...selectInspectorTab(state, state.inspectorLastViews[destination] ?? INSPECTOR_DEFAULT_VIEWS[destination]),
         inspectorCollapsed: false,
       })),
-      openGoalMax: () => set((state) => ({ ...selectInspectorTab(state, 'goal'), inspectorCollapsed: false })),
-      setGoalEditorOpen: (goalEditorOpen) => set({ goalEditorOpen }),
       openSubagent: (runId) => set((state) => ({ ...selectInspectorTab(state, 'sessions'), selectedAgent: { kind: 'subagent', runId }, inspectorCollapsed: false })),
       openScheduledAgent: (batchId, nodeId) => set((state) => ({ ...selectInspectorTab(state, 'sessions'), selectedAgent: { kind: 'scheduled-agent', batchId, nodeId }, inspectorCollapsed: false })),
       openAgentTeamNode: (teamId, nodeId) => set((state) => ({ ...selectInspectorTab(state, 'sessions'), selectedAgent: { kind: 'team-node', teamId, nodeId }, inspectorCollapsed: false })),

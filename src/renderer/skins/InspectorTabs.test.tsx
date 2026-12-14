@@ -14,12 +14,12 @@ import type { SkinComponents } from './types';
 
 const groups = [
   ['Changes', 'Files'],
-  ['Agents', 'Goal', 'Monitor', 'Activity'],
+  ['Agents', 'Monitor', 'Activity'],
   ['Context', 'Resources'],
-  ['Agents / Tasks', 'Goal', 'Monitor'],
+  ['Agents / Tasks', 'Monitor'],
 ];
 const runLabels = groups[1]!;
-const compactNames: Record<string, string> = { Changes: 'Diff', Files: 'Files', Agents: 'Agt', Goal: 'Goal', Monitor: 'Mon', Activity: 'Act', Context: 'Ctx', Resources: 'Res', 'Agents / Tasks': 'Tasks' };
+const compactNames: Record<string, string> = { Changes: 'Diff', Files: 'Files', Agents: 'Agt', Monitor: 'Mon', Activity: 'Act', Context: 'Ctx', Resources: 'Res', 'Agents / Tasks': 'Tasks' };
 const accessibleName = (label: string) => label === 'Agents' ? 'Subagent sessions, 2 active' : label;
 
 // Presentation-only fixture: no Inspector feature, stores, bridge, or runtime.

@@ -55,9 +55,12 @@ export function toolHeading(name: string, input: string) {
   if (action) return { title: action[0], summary: action[1](fields(input)) };
   const original = input === '{}' ? '' : snippet(input);
   switch (name) {
-    case 'goalmax_status': return { title: 'Check progress', summary: '' };
-    case 'goalmax_report': return { title: 'Update progress', summary: snippet(fields(input).summary) };
-    case 'goalmax_complete': return { title: 'Check completion', summary: snippet(fields(input).summary) };
+    case 'goalmax_status': // Pre-3.0 transcript
+    case 'persistence_status': return { title: 'Check progress', summary: '' };
+    case 'goalmax_report': // Pre-3.0 transcript
+    case 'persistence_report': return { title: 'Update progress', summary: snippet(fields(input).summary) };
+    case 'goalmax_complete': // Pre-3.0 transcript
+    case 'persistence_complete': return { title: 'Check completion', summary: snippet(fields(input).summary) };
     case 'read': return { title: 'Read', summary: readLocation(fields(input)) || original };
     case 'write': return { title: 'Write', summary: snippet(fields(input).path) };
     case 'edit': return { title: 'Edit', summary: snippet(fields(input).path) };

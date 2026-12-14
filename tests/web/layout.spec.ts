@@ -97,83 +97,50 @@ test('a task can be created, reordered, and kept when clearing the list is cance
   expect(host.proxy.commands.some((request) => request.method === 'task.clear')).toBe(false);
 });
 
-test('a controller can prepare a goal with limits while the observer only sees status', async ({ host }, info) => {
+test('a single browser prompt starts Persistence with no setup and a stale host read cannot repeat Stop', async ({ host }, info) => {
   const { page } = await host.login();
-  await inspector(page, 'Run', 'Goal');
-  const goal = page.getByRole('region', { name: 'Host goal details' });
-  await expect(goal.getByText('No active goal')).toBeVisible();
-  const objective = goal.getByRole('textbox', { name: 'Goal objective' });
-  await expect(objective).toHaveCount(0);
+  const slider = page.getByRole('slider', { name: 'Reasoning level' });
+  const editor = page.getByLabel('Message to selected host session');
+  await expect(slider).toHaveAttribute('aria-disabled', 'true');
   await host.claim(page);
-  await objective.fill('Review Friday hours');
-  await goal.getByRole('button', { name: 'Goal settings' }).click();
-  await goal.getByLabel('Token limit').fill('2500');
-  await goal.getByLabel('Time · minutes').fill('2.5');
-  await goal.getByRole('combobox', { name: 'Goal agent strategy' }).click();
-  await page.getByRole('option', { name: 'Off', exact: true }).click();
-  await page.screenshot({ path: info.outputPath('host-start-goal.png') });
-  expect(host.proxy.commands.some((request) => request.method === 'goal.create')).toBe(false);
+  await expect(slider).not.toHaveAttribute('aria-disabled', 'true');
+  await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
+  await editor.fill('Review Friday hours');
+  await page.screenshot({ path: info.outputPath('host-persistence.png') });
+  expect(host.proxy.commands.some(request => request.method === 'runtime.prompt')).toBe(false);
   await host.rpc({ type: 'barrier', operation: 'hold', name: 'emit' });
   try {
-    // Deliver the host's changed snapshot before its HTTP receipt. The
-    // pending ID belongs to the live request until the response is settled.
-    const receipt = host.proxy.holdNextResponse('goal.create');
-    await goal.getByRole('button', { name: 'Start goal' }).click();
-    expect((await receipt).response?.ok).toBe(true);
+    // A changed snapshot can arrive before the HTTP receipt settles.
+    const receipt = host.proxy.holdNextResponse('runtime.prompt');
+    await editor.press('Enter');
     try {
-      await expect(goal.locator('.goalmax-objective')).toContainText('Review Friday hours');
+      expect((await receipt).response?.ok).toBe(true);
+      await expect(page.getByRole('button', { name: 'Stop Persistence' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Review original command' })).toHaveCount(0);
     } finally { host.proxy.releaseResponse(); }
-    await expect.poll(() => host.proxy.commands.filter((request) => request.method === 'goal.create').length).toBe(1);
+    await expect(editor).toHaveValue('');
+    const prompts = host.proxy.commands.filter(request => request.method === 'runtime.prompt');
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]!.request.input).toMatchObject({ text: 'Review Friday hours', persistence: true });
     const saved = await host.inspect();
-    expect(saved.goal).toMatchObject({ objective: 'Review Friday hours', agentStrategy: 'off', verificationLevel: 'normal',
-      budget: { tokenLimit: 2500, timeLimitMs: 150_000 } });
-    await host.rpc({ type: 'goal', operation: 'pause' });
+    expect(saved.persistence).toMatchObject({ objective: 'Review Friday hours', persistence: true, status: 'active' });
+    await expect(slider).toHaveAttribute('aria-disabled', 'true');
+    await host.rpc({ type: 'persistence', operation: 'pause' });
   } finally { await host.rpc({ type: 'barrier', operation: 'release', name: 'emit' }); }
-  await expect(goal.locator('.goalmax-deck-header')).toHaveAttribute('data-status', 'paused');
-  const rail = page.getByRole('region', { name: 'Current goal' });
-  const edit = rail.getByRole('button', { name: 'Edit goal' });
-  await edit.click();
-  const dialog = page.getByRole('dialog', { name: 'Edit goal' });
-  const tokens = dialog.getByRole('textbox', { name: 'Token limit', exact: true });
-  const minutes = dialog.getByRole('textbox', { name: 'Time · minutes', exact: true });
-  await expect(tokens).toHaveAttribute('placeholder', 'Unchanged');
-  await dialog.getByRole('combobox', { name: 'Goal agent strategy' }).click();
-  await page.getByRole('option', { name: 'Auto', exact: true }).click();
-  await dialog.getByRole('combobox', { name: 'Goal agent strategy' }).click();
-  await page.getByRole('option', { name: 'Unchanged', exact: true }).click();
-  await tokens.fill('1250');
-  await tokens.clear();
-  await expect(tokens).toHaveAttribute('placeholder', 'Unchanged');
-  await page.screenshot({ path: info.outputPath('host-edit-goal.png') });
-  await dialog.getByRole('button', { name: 'Remove time limit' }).click();
-  await expect(minutes).toHaveAttribute('placeholder', 'None');
-  await dialog.getByRole('button', { name: 'Keep time limit' }).click();
-  await expect(minutes).toHaveAttribute('placeholder', 'Unchanged');
-  await dialog.getByRole('button', { name: 'Remove time limit' }).click();
-  // Editing can outlast the real host lease. Reclaiming from inside the
-  // modal must preserve the draft and still require a distinct Save action.
-  const claim = dialog.getByRole('button', { name: 'Claim control', exact: true });
-  const save = dialog.getByRole('button', { name: 'Save', exact: true });
-  await expect(claim).toBeEnabled({ timeout: 25_000 });
-  await expect(save).toBeDisabled();
-  expect(host.proxy.commands.filter((request) => request.method === 'control.claim')).toHaveLength(1);
-  await claim.click();
-  await expect(save).toBeEnabled();
-  await expect(minutes).toHaveAttribute('placeholder', 'None');
-  expect(host.proxy.commands.filter((request) => request.method === 'control.claim')).toHaveLength(2);
-  expect(host.proxy.commands.some((request) => request.method === 'goal.update')).toBe(false);
-  // Lose the first read after a committed edit. Focus must follow the
-  // refreshed selection without resending the edit or restoring its draft.
+  const rail = page.getByRole('group', { name: 'Persistence', exact: true });
+  await expect(rail).toContainText('Paused');
+  const stop = rail.getByRole('button', { name: 'Stop Persistence' });
+  await expect(stop).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('host-interrupted.png') });
   host.proxy.dropNextResponse('workspace.snapshot');
-  await save.click();
-  await expect.poll(() => host.proxy.commands.filter((request) => request.method === 'goal.update' && request.response?.ok).length).toBe(1);
-  await expect(dialog).toHaveCount(0);
-  await expect(edit).toBeFocused();
-  expect(host.proxy.commands.some((request) => request.method === 'workspace.snapshot' && request.dropped)).toBe(true);
-  expect(host.proxy.commands.filter((request) => request.method === 'goal.update')).toHaveLength(1);
-  expect((await host.inspect()).goal).toMatchObject({ status: 'paused', agentStrategy: 'off', verificationLevel: 'normal',
-    budget: { tokenLimit: 2500, timeLimitMs: null } });
+  await stop.click();
+  await expect.poll(async () => (await host.inspect()).persistence?.status).toBe('cancelled');
+  await expect(rail).toHaveCount(0);
+  expect(host.proxy.commands.some(request => request.method === 'workspace.snapshot' && request.dropped)).toBe(true);
+  expect(host.proxy.commands.filter(request => request.method === 'persistence.control')).toHaveLength(1);
+  expect(host.proxy.commands.filter(request => request.method === 'runtime.prompt')).toHaveLength(1);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('keyboard users can write the next message after admission without clicking back into the composer', async ({ host }, info) => {

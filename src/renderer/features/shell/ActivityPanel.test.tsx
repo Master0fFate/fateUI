@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RuntimeState, SubagentRun } from '../../../shared/contracts/ipc';
 import type { AgentTeam } from '../../../shared/contracts/multiAgent';
 import type { MutationAttestation } from '../../../shared/contracts/mutationAttestation';
-import { useGoalMaxStore } from '../../stores/goalMaxStore';
+import { usePersistenceStore } from '../../stores/persistenceStore';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { ActivityPanel, mergeActivity, type ActivityRow } from './ActivityPanel';
@@ -689,7 +689,7 @@ describe('Activity inspector panel', () => {
   it('is reachable as the single Activity tab in the Run destination', async () => {
     const user = userEvent.setup();
     useRuntimeStore.getState().hydrateRuntime(state);
-    useGoalMaxStore.setState({ projectPath: '/project', sessionId: 'parent-1', goal: null, loading: false, selectionGeneration: 1 });
+    usePersistenceStore.setState({ projectPath: '/project', sessionId: 'parent-1', run: null, loading: false, selectionGeneration: 1 });
     useUiStore.setState({
       inspectorTab: 'changes', inspectorLastViews: { work: 'changes', run: 'activity', system: 'context' }, inspectorCollapsed: false,
     });

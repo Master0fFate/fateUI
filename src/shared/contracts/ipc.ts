@@ -42,17 +42,12 @@ import {
 
 export * from './browser';
 import type { userResourceInputSchema, userResourceResultSchema } from './userResources';
-import { persistenceDefaultsSchema } from './goalmaxxing';
+import { persistenceDefaultsSchema } from './persistence';
 import type {
-  GoalMaxClearResult,
-  GoalMaxControlInput,
-  GoalMaxCreateInput,
-  GoalMaxEvent,
-  GoalMaxState,
-  GoalMaxSteeringEditInput,
-  GoalMaxSteeringRemoveInput,
-  GoalMaxUpdateInput,
-} from './goalmaxxing';
+  PersistenceControlInput,
+  PersistenceUpdate,
+  PersistenceView,
+} from './persistence';
 import {
   taskListSummarySchema,
   type TaskCreateInput,
@@ -77,7 +72,7 @@ export const ipcChannels = {
   remoteWorkspaces: 'connections:remote-workspaces',
   remoteSnapshot: 'connections:remote-snapshot',
   remoteMonitor: 'connections:remote-monitor',
-  remoteGoal: 'connections:remote-goal',
+  remotePersistence: 'connections:remote-persistence',
   remoteTasks: 'connections:remote-tasks',
   remoteGitStatus: 'connections:remote-git-status',
   remoteGitHistory: 'connections:remote-git-history',
@@ -182,14 +177,9 @@ export const ipcChannels = {
   modelsDevAdd: 'modelsdev:add',
   modelsDevRemove: 'modelsdev:remove',
   runtimeMutateQueue: 'runtime:mutate-queue',
-  runtimeGoalMaxGet: 'runtime:goalmax:get',
-  runtimeGoalMaxCreate: 'runtime:goalmax:create',
-  runtimeGoalMaxControl: 'runtime:goalmax:control',
-  runtimeGoalMaxUpdate: 'runtime:goalmax:update',
-  runtimeGoalMaxClear: 'runtime:goalmax:clear',
-  runtimeGoalMaxSteeringEdit: 'runtime:goalmax:steering-edit',
-  runtimeGoalMaxSteeringRemove: 'runtime:goalmax:steering-remove',
-  runtimeGoalMaxEvents: 'runtime:goalmax:events',
+  runtimePersistenceGet: 'runtime:persistence:get',
+  runtimePersistenceControl: 'runtime:persistence:control',
+  runtimePersistenceEvents: 'runtime:persistence:events',
   runtimeTaskGet: 'runtime:task:get',
   runtimeTaskCreate: 'runtime:task:create',
   runtimeTaskUpdate: 'runtime:task:update',
@@ -620,14 +610,19 @@ export const gitWorktreeInputSchema = z.object({
 }).strict();
 export const gitCommitInputSchema = z.object({ hash: gitHashSchema }).strict();
 export const gitOperationInputSchema = z.object({ operation: gitOperationSchema }).strict();
-export const gitRevertPathInputSchema = z.object({
+// Undo is a local, one-use receipt. Never accept a replacement patch from the renderer.
+export const gitRevertPathInputSchema = z.union([z.object({
   path: z.string().min(1).max(4_096),
   reviewId: gitReviewIdSchema,
   renameFrom: z.string().min(1).max(4_096).optional(),
-}).strict();
+  reversible: z.literal(true).optional(),
+}).strict(), z.object({
+  path: z.string().min(1).max(4_096), undoId: z.string().uuid(),
+}).strict()]);
 export const gitRevertPathResultSchema = z.object({
   path: z.string().min(1).max(4_096),
   status: gitStatusSchema,
+  undoId: z.string().uuid().optional(),
 }).strict();
 export const GIT_HUNK_TEXT_MAX = 64_000;
 export const gitHunkSchema = z.object({
@@ -1098,7 +1093,7 @@ export const runtimeQueueSchema = z.object({
   steering: z.number().int().nonnegative(),
   followUp: z.number().int().nonnegative(),
   items: z.array(queuedMessageSchema).max(100).optional(),
-  /** Messages held by the strict GoalMax/task gate until verification passes. */
+  /** Messages held by the strict Persistence/task gate until verification passes. */
   held: z.array(queuedMessageSchema).max(100).optional(),
   recovered: z.array(queuedMessageSchema).max(100).optional(),
 });
@@ -1868,14 +1863,9 @@ export interface PiDesktopApi extends LearningApi, DesktopConnectionApi, WordRev
   addModelsDevProvider: (input: z.infer<typeof modelsDevAddInputSchema>) => Promise<z.infer<typeof modelsDevMutationResultSchema>>;
   removeModelsDevProvider: (providerId: string) => Promise<z.infer<typeof modelsDevMutationResultSchema>>;
   mutateQueuedMessage: (input: QueueMutationInput) => Promise<QueueMutationResult>;
-  getGoalMax: () => Promise<GoalMaxState | null>;
-  createGoalMax: (input: GoalMaxCreateInput) => Promise<GoalMaxState>;
-  controlGoalMax: (input: GoalMaxControlInput) => Promise<GoalMaxState>;
-  updateGoalMax: (input: GoalMaxUpdateInput) => Promise<GoalMaxState>;
-  clearGoalMax: () => Promise<GoalMaxClearResult>;
-  editGoalMaxSteering: (input: GoalMaxSteeringEditInput) => Promise<GoalMaxState>;
-  removeGoalMaxSteering: (input: GoalMaxSteeringRemoveInput) => Promise<GoalMaxState>;
-  onGoalMaxEvents: (listener: (events: GoalMaxEvent[]) => void) => () => void;
+  getPersistence: () => Promise<PersistenceView | null>;
+  controlPersistence: (input: PersistenceControlInput) => Promise<PersistenceView>;
+  onPersistenceEvents: (listener: (events: PersistenceUpdate[]) => void) => () => void;
   getTaskList: () => Promise<TaskList | null>;
   createTask: (input: TaskCreateInput) => Promise<TaskList>;
   updateTask: (input: TaskUpdateInput) => Promise<TaskList>;

@@ -44,7 +44,7 @@ export interface WebSnapshot { readonly header: SnapshotHeader; readonly items: 
 export interface ScopedNetworkMonitor { readonly scope: WebWorkspace; readonly dashboard: NetworkMonitor }
 export type WebFileList = import('../shared/protocol/methods').WireResultOf<'file.list'>;
 export type WebFilePreview = import('../shared/protocol/methods').WireResultOf<'file.previewText'>;
-export type WebGoalRead = WireResultOf<'goal.get'>;
+export type WebPersistenceRead = WireResultOf<'persistence.get'>;
 export type WebTaskRead = WireResultOf<'task.list'>;
 export type WebGitStatus = WireResultOf<'git.status'>;
 export type WebGitHistory = WireResultOf<'git.history'>;
@@ -127,25 +127,25 @@ function unsupportedEvents(name: keyof FateApi): () => never {
 /** Every shared operation is accounted for. Unsupported calls reject; none return a fake success. */
 export function unsupportedWebFateMethods(): FateApi {
   return {
-    abort: unsupported('abort'), clearGoalMax: unsupported('clearGoalMax'), clearTasks: unsupported('clearTasks'),
+    abort: unsupported('abort'), clearTasks: unsupported('clearTasks'),
     cloneSession: unsupported('cloneSession'), closeProjectRuntime: unsupported('closeProjectRuntime'), compact: unsupported('compact'),
-    controlAgentTeam: unsupported('controlAgentTeam'), controlGoalMax: unsupported('controlGoalMax'), controlSubagent: unsupported('controlSubagent'),
-    createGoalMax: unsupported('createGoalMax'), createTask: unsupported('createTask'), createWorktreeSession: unsupported('createWorktreeSession'),
+    controlAgentTeam: unsupported('controlAgentTeam'), controlPersistence: unsupported('controlPersistence'), controlSubagent: unsupported('controlSubagent'),
+    createTask: unsupported('createTask'), createWorktreeSession: unsupported('createWorktreeSession'),
     deleteProjectSessions: unsupported('deleteProjectSessions'), deleteSession: unsupported('deleteSession'), deleteSessionBranch: unsupported('deleteSessionBranch'),
-    deleteTask: unsupported('deleteTask'), editGoalMaxSteering: unsupported('editGoalMaxSteering'), forkSession: unsupported('forkSession'),
+    deleteTask: unsupported('deleteTask'), forkSession: unsupported('forkSession'),
     getGitCombinedDiff: unsupported('getGitCombinedDiff'), getGitCommitDetails: unsupported('getGitCommitDetails'),
     getGitDiff: unsupported('getGitDiff'), getGitHistory: unsupported('getGitHistory'), getGitStatus: unsupported('getGitStatus'),
-    getGoalMax: unsupported('getGoalMax'), getMonitorDashboard: unsupported('getMonitorDashboard'),
+    getPersistence: unsupported('getPersistence'), getMonitorDashboard: unsupported('getMonitorDashboard'),
     getRuntimeState: unsupported('getRuntimeState'), getTaskList: unsupported('getTaskList'), listFiles: unsupported('listFiles'),
     listGitWorktrees: unsupported('listGitWorktrees'), listProjectSessions: unsupported('listProjectSessions'), listSessions: unsupported('listSessions'),
     mutateQueuedMessage: unsupported('mutateQueuedMessage'), navigateSessionBranch: unsupported('navigateSessionBranch'),
-    newSession: unsupported('newSession'), onEvents: unsupportedEvents('onEvents'), onGoalMaxEvents: unsupportedEvents('onGoalMaxEvents'),
+    newSession: unsupported('newSession'), onEvents: unsupportedEvents('onEvents'), onPersistenceEvents: unsupportedEvents('onPersistenceEvents'),
     onTaskEvents: unsupportedEvents('onTaskEvents'), optimizePrompt: unsupported('optimizePrompt'), prompt: unsupported('prompt'),
-    queryAttestations: unsupported('queryAttestations'), readFile: unsupported('readFile'), removeGoalMaxSteering: unsupported('removeGoalMaxSteering'),
+    queryAttestations: unsupported('queryAttestations'), readFile: unsupported('readFile'),
     renameSession: unsupported('renameSession'), reorderTasks: unsupported('reorderTasks'), revertGitPath: unsupported('revertGitPath'),
     runGitOperation: unsupported('runGitOperation'), searchFiles: unsupported('searchFiles'), sendSessionMessage: unsupported('sendSessionMessage'),
     setModel: unsupported('setModel'), setPermissionLevel: unsupported('setPermissionLevel'), setThinkingLevel: unsupported('setThinkingLevel'),
-    switchGitWorktree: unsupported('switchGitWorktree'), switchSession: unsupported('switchSession'), updateGoalMax: unsupported('updateGoalMax'),
+    switchGitWorktree: unsupported('switchGitWorktree'), switchSession: unsupported('switchSession'),
     updateTask: unsupported('updateTask'),
   };
 }
@@ -417,7 +417,7 @@ export class WebFateApi {
         this.closeTerminals();
       }
     } else if (!this.selectedSnapshot || event.streamId !== this.selectedSnapshot.eventStream?.streamId) return;
-    // Pi/GoalMax/task transitions invalidate projections, NOT an unchanged host lease.
+    // Pi/Persistence/task transitions invalidate projections, NOT an unchanged host lease.
     // Metadata only requests a new authoritative view. It is NEVER a PiEvent.
     this.viewRevision++;
     this.notify();
@@ -582,7 +582,7 @@ export class WebFateApi {
   }
   /** Read only host-reviewed projections. The selected snapshot supplies the session and revision;
    * callers cannot choose another session or pass a path. A late response never becomes current. */
-  private async scopedRichRead<M extends 'goal.get' | 'task.list' | 'git.status' | 'git.history' | HostReadMethod>(
+  private async scopedRichRead<M extends 'persistence.get' | 'task.list' | 'git.status' | 'git.history' | HostReadMethod>(
     workspace: WebWorkspace, method: M, input: InputOf<M> = {} as InputOf<M>): Promise<WireResultOf<M>> {
     const capability = methodCatalog[method].capability;
     if (!this.supports(capability)) throw new Error(`${method} is not supported on this host.`);
@@ -609,7 +609,7 @@ export class WebFateApi {
     }
     return response.result as WireResultOf<M>;
   }
-  readGoal(workspace: WebWorkspace): Promise<WebGoalRead> { return this.scopedRichRead(workspace, 'goal.get'); }
+  readPersistence(workspace: WebWorkspace): Promise<WebPersistenceRead> { return this.scopedRichRead(workspace, 'persistence.get'); }
   readTasks(workspace: WebWorkspace): Promise<WebTaskRead> { return this.scopedRichRead(workspace, 'task.list'); }
   readGitStatus(workspace: WebWorkspace): Promise<WebGitStatus> { return this.scopedRichRead(workspace, 'git.status'); }
   readGitHistory(workspace: WebWorkspace): Promise<WebGitHistory> { return this.scopedRichRead(workspace, 'git.history'); }
@@ -678,12 +678,7 @@ export class WebFateApi {
   setModel(workspace: WebWorkspace, provider: string, id: string) { return this.scopedMutation(workspace, 'runtime.setModel', { provider, id }); }
   setThinking(workspace: WebWorkspace, level: InputOf<'runtime.setThinking'>['level']) { return this.scopedMutation(workspace, 'runtime.setThinking', { level }); }
   mutateQueue(workspace: WebWorkspace, input: InputOf<'runtime.queue'>) { return this.scopedMutation(workspace, 'runtime.queue', input); }
-  createGoal(workspace: WebWorkspace, input: WebInput<'goal.create'>) { return this.scopedMutation(workspace, 'goal.create', input); }
-  controlGoal(workspace: WebWorkspace, input: InputOf<'goal.control'>) { return this.scopedMutation(workspace, 'goal.control', input); }
-  updateGoal(workspace: WebWorkspace, input: InputOf<'goal.update'>) { return this.scopedMutation(workspace, 'goal.update', input); }
-  clearGoal(workspace: WebWorkspace) { return this.scopedMutation(workspace, 'goal.clear', {}); }
-  editGoalSteering(workspace: WebWorkspace, input: InputOf<'goal.editSteering'>) { return this.scopedMutation(workspace, 'goal.editSteering', input); }
-  removeGoalSteering(workspace: WebWorkspace, input: InputOf<'goal.removeSteering'>) { return this.scopedMutation(workspace, 'goal.removeSteering', input); }
+  controlPersistenceRun(workspace: WebWorkspace, input: InputOf<'persistence.control'>) { return this.scopedMutation(workspace, 'persistence.control', input); }
   createTask(workspace: WebWorkspace, input: WebInput<'task.create'>) { return this.scopedMutation(workspace, 'task.create', input); }
   updateTask(workspace: WebWorkspace, input: InputOf<'task.update'>) { return this.scopedMutation(workspace, 'task.update', input); }
   reorderTasks(workspace: WebWorkspace, input: InputOf<'task.reorder'>) { return this.scopedMutation(workspace, 'task.reorder', input); }
@@ -830,7 +825,7 @@ export class WebFateApi {
     if (!response.ok || response.method !== 'control.release') throw new Error('Unexpected release response.');
   }
   /** Never replay a prompt with a fresh ID. The receipt confirms admission, not completion. */
-  async sendPrompt(workspace: WebWorkspace, text: string, options: { attachments?: string[]; projectFiles?: string[] } = {}): Promise<WireResultOf<'runtime.prompt'>> {
+  async sendPrompt(workspace: WebWorkspace, text: string, options: { attachments?: string[]; projectFiles?: string[]; persistence?: true } = {}): Promise<WireResultOf<'runtime.prompt'>> {
     const scope = this.checkedWorkspace(workspace);
     const header = this.selectedSnapshot;
     const generation = this.control;

@@ -34,9 +34,9 @@ function fixture() {
   let finish!: () => void;
   const gate = new Promise<void>((resolve) => { finish = resolve; });
   let hold = false;
-  const goal = vi.fn(async () => {
+  const run = vi.fn(async () => {
     if (hold) await gate;
-    return { schemaVersion: 2, sessionId, projectPath: root, id: 'goal-1', revision: 1, objective: 'Ship',
+    return { schemaVersion: 2, sessionId, projectPath: root, id: 'run-1', revision: 1, objective: 'Ship',
       originalBriefRef: '/private/brief', originalBriefHash: 'a'.repeat(64), status: 'active', phase: 'planning', executionState: 'idle',
       verificationLevel: 'normal', agentStrategy: 'off', criteria: [{ id: 'criterion-1', title: 'Check', description: 'Proof',
         required: true, status: 'pending', evidenceIds: [], ownerNodeIds: [], updatedAt: now }],
@@ -59,7 +59,7 @@ function fixture() {
     queue: { items: [{ id: requestId, text: 'Explicit scoped queue text', behavior: 'followUp', createdAt: now,
       images: [{ data: 'PRIVATE_MEDIA', mimeType: 'image/png', name: 'private.png' }] }] },
     agentTeams: [], subagents: [], providerLogin: { message: 'PRIVATE_PROVIDER_ERROR' } });
-  const runtime = { getState: state, getGoalMax: goal, getTaskList: tasks };
+  const runtime = { getState: state, getPersistence: run, getTaskList: tasks };
   const status = vi.fn(async () => ({ repository: true, branch: 'main', upstream: 'private-upstream', pushTarget: 'private-remote',
     ahead: 0, behind: 0, changes: [], additions: 0, deletions: 0, truncated: false }));
   const history = vi.fn(async () => ({ head: null, commits: [], truncated: false }));
@@ -75,7 +75,7 @@ function fixture() {
   const service = createNetworkDispatcher({ core, tickets, journal: {} as CommandJournal, serverEpoch: epoch,
     registeredRoots: [root], hostId: principalId, appVersion: '1.0.0', now: () => now });
   return { dispatch: (value: object) => service.dispatcher.dispatchJson(JSON.stringify(value), identity),
-    goal, tasks, status, history, revoke: () => { member = false; },
+    run, tasks, status, history, revoke: () => { member = false; },
     switchSelection: () => { revision++; }, hold: () => { hold = true; }, release: () => finish(),
     foreign: () => { selected = '70000000-0000-4000-8000-000000000007'; } };
 }
@@ -141,7 +141,7 @@ describe('T39 host catalog reads', () => {
   });
 
   it('admits only exact session-bound named envelopes and never path inputs', () => {
-    for (const method of ['goal.get', 'task.list', 'git.status', 'git.history']) {
+    for (const method of ['persistence.get', 'task.list', 'git.status', 'git.history']) {
       expect(requestEnvelopeSchema.safeParse(request(method)).success).toBe(true);
       expect(requestEnvelopeSchema.safeParse(request(method, { path: root })).success).toBe(false);
       expect(requestEnvelopeSchema.safeParse(request(method, { input: { root } })).success).toBe(false);
@@ -156,9 +156,8 @@ describe('T39 host catalog reads', () => {
       ['session.list', {}], ['runtime.models', {}], ['runtime.queueRead', {}], ['team.read', {}], ['agent.read', {}],
       ['git.diff', { path: 'src/file.ts' }], ['git.combinedDiff', {}], ['git.commitDetails', { hash: 'a'.repeat(40) }],
       ['session.create', {}], ['runtime.setModel', { provider: 'fake', id: 'model' }], ['runtime.setThinking', { level: 'medium' }],
-      ['runtime.queue', { id: requestId, action: 'cancel' }], ['goal.create', { objective: 'Scoped objective' }],
-      ['goal.control', { action: 'verify' }], ['goal.update', { expectedRevision: 1, objective: 'Changed' }], ['goal.clear', {}],
-      ['goal.editSteering', { steeringId: 'steer-1', text: 'Revise' }], ['goal.removeSteering', { steeringId: 'steer-1' }],
+      ['runtime.queue', { id: requestId, action: 'cancel' }],
+      ['persistence.control', { action: 'cancel', runId: 'run-1' }],
       ['task.create', { title: 'New task' }], ['task.update', { id: 'task-1', status: 'done' }],
       ['task.reorder', { orderedIds: ['task-1'] }], ['task.delete', { id: 'task-1' }], ['task.clear', {}],
       ['agent.control', { action: 'cancel', target: 'child' }], ['team.control', { action: 'createTeam' }],
@@ -197,24 +196,25 @@ describe('T39 host catalog reads', () => {
       result: { path: 'image.png', state: 'binary', mediaOmitted: true } });
   });
 
-  it('projects clipped steering as a UTF-8 bounded string with an explicit omission flag', async () => {
+  it('projects only the active run identity, revision and status to a browser', async () => {
     const f = fixture();
-    const response = await f.dispatch(request('goal.get'));
-    expect(response).toMatchObject({ ok: true, method: 'goal.get', result: { goal: {
-      steering: [{ text: '😀'.repeat(512), textClipped: true }], steeringTruncated: true,
+    const response = await f.dispatch(request('persistence.get'));
+    expect(response).toMatchObject({ ok: true, method: 'persistence.get', result: { persistence: {
+      id: 'run-1', revision: 1, status: 'active',
     } } });
+    expect(JSON.stringify(response)).not.toMatch(/steering|originalBrief|objective|evidence|criteria/u);
     expect(responseEnvelopeSchema.safeParse(response).success).toBe(true);
   });
-  it('reads real scoped GoalMax/tasks/Git through host handles, without host paths or private Git remote fields', async () => {
+  it('reads real scoped Persistence/tasks/Git through host handles, without host paths or private Git remote fields', async () => {
     const f = fixture();
-    for (const method of ['goal.get', 'task.list', 'git.status', 'git.history']) {
+    for (const method of ['persistence.get', 'task.list', 'git.status', 'git.history']) {
       const result = await f.dispatch(request(method));
       expect(result).toMatchObject({ ok: true, method });
       expect(responseEnvelopeSchema.safeParse(result).success).toBe(true);
       expect(JSON.stringify(result)).not.toContain(root);
       expect(JSON.stringify(result)).not.toContain('private-');
     }
-    expect(f.goal).toHaveBeenCalledOnce();
+    expect(f.run).toHaveBeenCalledOnce();
     expect(f.tasks).toHaveBeenCalledOnce();
     expect(f.status).toHaveBeenCalledOnce();
     expect(f.history).toHaveBeenCalledOnce();
@@ -224,16 +224,16 @@ describe('T39 host catalog reads', () => {
   it('rejects stale selection and revoked membership before handler; drops a pending result on revocation', async () => {
     const f = fixture();
     f.switchSelection();
-    expect(await f.dispatch(request('goal.get'))).toMatchObject({ ok: false, error: { code: 'STALE_SESSION' } });
-    expect(f.goal).not.toHaveBeenCalled();
+    expect(await f.dispatch(request('persistence.get'))).toMatchObject({ ok: false, error: { code: 'STALE_SESSION' } });
+    expect(f.run).not.toHaveBeenCalled();
     const g = fixture();
     g.revoke();
     expect(await g.dispatch(request('git.status'))).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
     expect(g.status).not.toHaveBeenCalled();
     const h = fixture();
     h.hold();
-    const pending = h.dispatch(request('goal.get'));
-    await vi.waitFor(() => expect(h.goal).toHaveBeenCalledOnce());
+    const pending = h.dispatch(request('persistence.get'));
+    await vi.waitFor(() => expect(h.run).toHaveBeenCalledOnce());
     h.revoke(); h.release();
     expect(await pending).toMatchObject({ ok: false });
     const s = fixture();

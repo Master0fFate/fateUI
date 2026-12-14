@@ -3,8 +3,8 @@ import { z } from 'zod';
 /**
  * Canonical session-scoped task list.
  *
- * Tasks are a general app-owned primitive. They are NOT GoalMax-exclusive.
- * Ordinary user prompts create and update them; GoalMax binds to the same
+ * Tasks are a general app-owned primitive. They are NOT Persistence-exclusive.
+ * Ordinary user prompts create and update them; Persistence binds to the same
  * list and synchronizes its required criteria into it (source = 'goalmax')
  * so the renderer and the runtime share one source of truth.
  */
@@ -29,9 +29,9 @@ export const taskSchema = z.object({
   status: taskStatusSchema,
   required: z.boolean(),
   source: taskSourceSchema,
-  /** GoalMax goal id when this task mirrors a goal criterion. */
+  /** Persistence run ID when this task mirrors a run criterion. */
   goalId: idSchema.nullable(),
-  /** GoalMax criterion id this task mirrors (null for ordinary tasks). */
+  /** Persistence criterion id this task mirrors (null for ordinary tasks). */
   goalCriterionId: idSchema.nullable(),
   /** Stable ordering index; dense within a list. */
   order: z.number().int().nonnegative().safe(),
@@ -49,7 +49,7 @@ export const taskListSchema = z.object({
   projectPath: z.string().min(1).max(32_768),
   sessionId: z.string().min(1).max(500),
   revision: z.number().int().nonnegative().safe(),
-  /** Bound GoalMax goal id, if any. Null for ordinary task lists. */
+  /** Bound Persistence run ID, if any. Null for ordinary task lists. */
   goalId: idSchema.nullable(),
   tasks: z.array(taskSchema).max(TASK_MAX_ITEMS),
   /** First non-done task in order, or null when every task is done/blocked. */
@@ -64,10 +64,10 @@ export const taskListSchema = z.object({
     }
     ids.add(task.id);
     if (task.source === 'goalmax') {
-      if (!task.goalId) context.addIssue({ code: z.ZodIssueCode.custom, message: 'GoalMax-sourced tasks must reference a goal id.', path: ['tasks'] });
-      if (list.goalId && task.goalId !== list.goalId) context.addIssue({ code: z.ZodIssueCode.custom, message: 'GoalMax-sourced tasks must match the bound goal id.', path: ['tasks'] });
+      if (!task.goalId) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Persistence-sourced tasks must reference a run ID.', path: ['tasks'] });
+      if (list.goalId && task.goalId !== list.goalId) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Persistence-sourced tasks must match the bound run ID.', path: ['tasks'] });
     } else if (task.goalId || task.goalCriterionId) {
-      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Ordinary tasks cannot reference a goal.', path: ['tasks'] });
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Ordinary tasks cannot reference a run.', path: ['tasks'] });
     }
   }
   if (list.currentTaskId && !ids.has(list.currentTaskId)) {

@@ -99,7 +99,7 @@ test('Angelcore styles populated surfaces and never wraps the composer toolbar w
     await page.getByLabel('Message Pi').fill('Keep this draft while inspecting the UI');
     await page.getByRole('button', { name: 'Expand task list' }).click();
     await squareSurface(page, '.queued-message');
-    await squareSurface(page, '.goalmax-task-strip');
+    await squareSurface(page, '.task-strip');
     await page.screenshot({ path: await evidenceOutputPath('angelcore-queue-tasks.png'), animations: 'disabled' });
     for (const width of [1680, 1280, 980]) {
       await app.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0]?.setSize(value, 900), width);
@@ -144,20 +144,16 @@ test('Angelcore styles populated surfaces and never wraps the composer toolbar w
     await page.evaluate(async () => {
       await window.piDesktop.prompt({ text: '__FATE_AGENT_FIXTURE__', behavior: 'prompt' });
       await window.piDesktop.prompt({ text: '__FATE_V2_AGENT_FIXTURE__', behavior: 'prompt' });
-      await window.piDesktop.createGoalMax({ objective: 'Verify the complete skin', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+      await window.piDesktop.prompt({ text: 'Verify the complete skin', behavior: 'prompt', persistence: true });
     });
     await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).streaming)).toBe(false);
     await page.getByRole('button', { name: /^Run/ }).click();
-    await page.getByRole('tab', { name: 'Goal', exact: true }).click();
-    await squareSurface(page, '.goalmax-flight-deck');
-    await page.getByRole('tab', { name: /Criteria/ }).click();
-    await expect(page.locator('.goalmax-criterion-row')).toHaveCount(2);
-    await page.screenshot({ path: await evidenceOutputPath('angelcore-goal.png'), animations: 'disabled' });
-    await page.getByRole('button', { name: 'Edit goal', exact: true }).click();
-    await squareSurface(page, '.goalmax-editor-dialog');
-    await expect.poll(() => page.locator('.goalmax-editor-dialog').evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
-    await page.screenshot({ path: await evidenceOutputPath('angelcore-goal-editor.png'), animations: 'disabled' });
-    await page.getByRole('button', { name: 'Close goal editor', exact: true }).click();
+    await page.getByRole('button', { name: 'Model and reasoning settings' }).click();
+    const effort = page.getByRole('slider', { name: 'Reasoning level' });
+    await expect(effort).toHaveAttribute('aria-valuetext', 'Persistence');
+    await expect(effort).toHaveAttribute('aria-disabled', 'true');
+    await page.screenshot({ path: await evidenceOutputPath('angelcore-persistence.png'), animations: 'disabled' });
+    await page.keyboard.press('Escape');
     await page.getByRole('tab', { name: /^Subagent sessions/ }).click();
     await squareSurface(page, '.subagent-sessions');
     await expect(page.locator('.subagent-session-row').first()).toBeVisible();
@@ -197,7 +193,6 @@ test('Angelcore styles populated surfaces and never wraps the composer toolbar w
     await page.screenshot({ path: await evidenceOutputPath('angelcore-compact-memory.png'), animations: 'disabled' });
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1440, 900));
     for (const view of [
-      { destination: 'Run', tab: 'Goal', selector: '.goalmax-flight-deck', shot: 'goal' },
       { destination: 'Run', tab: 'Subagent sessions', selector: '.subagent-sessions', shot: 'agents' },
       { destination: 'System', tab: 'Context', selector: '.context-dashboard', shot: 'context' },
       { destination: 'System', tab: 'Resources', selector: '.resources-panel', shot: 'resources' },
@@ -207,10 +202,9 @@ test('Angelcore styles populated surfaces and never wraps the composer toolbar w
       await squareSurface(page, view.selector);
       await page.screenshot({ path: await evidenceOutputPath(`angelcore-${view.shot}-compact.png`), animations: 'disabled' });
     }
-    await page.evaluate(() => window.piDesktop.clearTasks());
-    await page.getByRole('button', { name: 'Expand goal criteria' }).click();
-    await squareSurface(page, '.goalmax-task-strip');
-    await page.screenshot({ path: await evidenceOutputPath('angelcore-goal-tasks-compact.png'), animations: 'disabled' });
+    await expect(page.getByRole('list', { name: 'Task status' })).toContainText('Check every visible Angelcore surface');
+    await squareSurface(page, '.task-strip');
+    await page.screenshot({ path: await evidenceOutputPath('angelcore-tasks-compact.png'), animations: 'disabled' });
     await page.getByRole('button', { name: 'Open music player' }).click();
     await page.getByRole('button', { name: 'Show playlist' }).click();
     await squareSurface(page, '.music-player-panel');
@@ -349,7 +343,7 @@ test('v2 pack fonts, embedded image, density styles and user font overrides surv
       await window.piDesktop.selectProject();
       await window.piDesktop.createTask({ title: 'Hover task detail', detail: 'Native title tooltip detail' });
     });
-    await restored.locator('.goalmax-task-strip-copy strong').hover();
+    await restored.locator('.task-strip-copy strong').hover();
     await expect(restored.locator('.skin-native-tooltip')).toContainText('Native title tooltip detail');
     await expect(restored.locator('.skin-native-tooltip')).toHaveCSS('border-radius', '4px');
     await restored.screenshot({ path: await evidenceOutputPath('angelcore-native-tooltip.png'), animations: 'disabled' });

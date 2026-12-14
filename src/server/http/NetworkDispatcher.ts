@@ -1,10 +1,11 @@
+import { visibleTask } from '../../shared/persistenceTasks';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { Dispatcher, type DispatchResolvers, type HandlerMap, type WorkspaceBinding } from '../../core/dispatch/Dispatcher';
 import { createScopedRuntimeHandlers } from '../../core/handlers/runtimeHandlers';
 import { createScopedSessionHandlers } from '../../core/handlers/sessionHandlers';
-import { createScopedGoalHandlers } from '../../core/handlers/goalHandlers';
+import { createScopedPersistenceHandlers } from '../../core/handlers/persistenceHandlers';
 import { createScopedTaskHandlers } from '../../core/handlers/taskHandlers';
 import { createScopedGitHandlers } from '../../core/handlers/gitHandlers';
 import { createScopedAgentHandlers } from '../../core/handlers/agentHandlers';
@@ -15,7 +16,7 @@ import { modelReadSchema, sessionReadSchema, queueReadSchema, teamReadSchema, ag
   gitDiffReadSchema, gitCombinedReadSchema, gitCommitReadSchema, monitorDetailSchema, type HostMethodName } from '../../shared/protocol/hostOperations';
 import { attachmentScopeSchema, networkPromptInputSchema, TEXT_ATTACHMENT_BYTES, isStrictUnicode, projectFileReferenceSchema } from '../../shared/protocol/attachments';
 import { clipUtf8 } from '../../core/views/WorkspaceSnapshotService';
-import { goalReadSchema, taskReadSchema, gitStatusReadSchema, gitHistoryReadSchema, type PublicHostReadiness } from '../../shared/protocol/methods';
+import { persistenceReadSchema, taskReadSchema, gitStatusReadSchema, gitHistoryReadSchema, type PublicHostReadiness } from '../../shared/protocol/methods';
 import { WorkspaceControl, type ControlLease, type ControlTransition } from '../../core/security/WorkspaceControl';
 import { ApprovalChallenges, type ApprovalTarget } from '../../core/security/ApprovalChallenges';
 import { hostPermissionMaximum, permissionRank } from '../../core/security/PermissionPolicy';
@@ -247,12 +248,12 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
     hasCapability: (identity, capability, workspace) => live(identity) && (capability === 'host.info' || capability === 'workspace.list'
       || capability === 'file.read' && workspace !== null && current(identity, workspace.workspaceId)?.files === (workspace.handle as WorkspaceHandle).files
       || (capability === 'workspace.snapshot' || capability === 'workspace.monitor'
-        || capability === 'goal.read' || capability === 'task.read' || capability === 'git.read') && workspace !== null
+        || capability === 'persistence.read' || capability === 'task.read' || capability === 'git.read') && workspace !== null
         && current(identity, workspace.workspaceId) === workspace.handle
       || capability === 'workspace.control' && workspace !== null && current(identity, workspace.workspaceId) === workspace.handle
       || capability === 'permission.approve' && workspace !== null && current(identity, workspace.workspaceId) === workspace.handle
       || (capability === 'runtime.prompt' || capability === 'runtime.abort' || capability === 'session.select'
-        || capability === 'session.read' || capability === 'session.history' || capability === 'runtime.configure' || capability === 'goal.control'
+        || capability === 'session.read' || capability === 'session.history' || capability === 'runtime.configure' || capability === 'persistence.control'
         || capability === 'task.control' || capability === 'queue.read' || capability === 'queue.control'
         || capability === 'agent.read' || capability === 'agent.control' || capability === 'text.context' && options.textAttachments !== undefined)
         && workspace !== null && current(identity, workspace.workspaceId) === workspace.handle),
@@ -342,12 +343,12 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
   };
   // Desktop's dispatcher has no network views; the active server must
   // implement all three before it can advertise these capabilities.
-  const handlers: HandlerMap & Required<Pick<HandlerMap, 'workspace.snapshot' | 'workspace.snapshotPage' | 'workspace.monitor' | 'goal.get' | 'task.list' | 'git.status' | 'git.history' | HostMethodName>> = {
+  const handlers: HandlerMap & Required<Pick<HandlerMap, 'workspace.snapshot' | 'workspace.snapshotPage' | 'workspace.monitor' | 'persistence.get' | 'task.list' | 'git.status' | 'git.history' | HostMethodName>> = {
     'host.info': async (_input, context) => ({ hostId: options.hostId, hostName: options.hostName ?? 'Fate host',
       takeoverAllowed: options.mayTakeOver !== undefined, protocol: 1, serverEpoch: context.serverEpoch,
       serverTime: context.serverTime, appVersion: options.appVersion,
       capabilities: ['host.info', 'workspace.list', 'file.read', 'workspace.snapshot', 'workspace.monitor',
-        'goal.read', 'task.read', 'git.read', 'session.read', 'runtime.configure', 'goal.control', 'task.control',
+        'persistence.read', 'task.read', 'git.read', 'session.read', 'runtime.configure', 'persistence.control', 'task.control',
         'queue.read', 'queue.control', 'agent.read', 'agent.control', ...(options.textAttachments ? ['text.context' as const] : []),
         'workspace.control', 'permission.approve', 'runtime.prompt', 'runtime.abort', 'session.select', 'session.history',
         ...(options.terminalEnabled ? ['terminal.manual' as const] : [])],
@@ -534,8 +535,7 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
       if (!item) throw new ProtocolFault('RESYNC_REQUIRED');
       let title = item.source === 'teams' ? 'Agent' : item.source === 'tasks' ? 'Task' : 'Activity';
       let detail = 'Provider-generated titles, errors and activity text remain private.';
-      let target: { kind: 'task'; taskId: string } | { kind: 'team-node'; teamId: string; nodeId: string }
-        | { kind: 'goal-criterion'; goalId: string; criterionId: string } | undefined;
+      let target: { kind: 'task'; taskId: string } | { kind: 'team-node'; teamId: string; nodeId: string } | undefined;
       let redacted = true;
       if (item.ref.kind === 'task') {
         const list = await handle.runtime.getTaskList();
@@ -546,15 +546,7 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
           if (!task) throw new ProtocolFault('FORBIDDEN');
           title = task.title; detail = task.detail; redacted = false;
           target = { kind: 'task', taskId: task.id };
-        } else {
-          const goal = await handle.runtime.getGoalMax();
-          assertNavigation();
-          if (!goal || goal.sessionId !== context.session.sessionId || goal.projectPath !== handle.root) throw new ProtocolFault('STALE_SESSION');
-          const criterion = goal.criteria.find((entry) => entry.id === item.ref.id);
-          if (!criterion) throw new ProtocolFault('FORBIDDEN');
-          title = criterion.title; detail = criterion.description; redacted = false;
-          target = { kind: 'goal-criterion', goalId: goal.id, criterionId: criterion.id };
-        }
+        } else throw new ProtocolFault('RESYNC_REQUIRED');
       } else if (item.ref.kind === 'team-node' && item.ref.teamId) {
         const team = rootTeam(handle, context.session.sessionId, item.ref.teamId);
         const node = team.nodes.find((entry) => entry.id === item.ref.id);
@@ -610,12 +602,7 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
       createScopedRuntimeHandlers(handle, authorize).setThinking(command, input)),
     'runtime.queue': (input, context) => applyOperation(context, ({ handle, command, authorize }) =>
       createScopedRuntimeHandlers(handle, authorize).mutateQueue(command, input)),
-    'goal.create': (input, context) => applyOperation(context, ({ handle, command, authorize }) => createScopedGoalHandlers(handle, authorize).create(command, input)),
-    'goal.control': (input, context) => applyOperation(context, ({ handle, command, authorize }) => createScopedGoalHandlers(handle, authorize).control(command, input)),
-    'goal.update': (input, context) => applyOperation(context, ({ handle, command, authorize }) => createScopedGoalHandlers(handle, authorize).update(command, input)),
-    'goal.clear': (input, context) => applyOperation(context, ({ handle, command, authorize }) => createScopedGoalHandlers(handle, authorize).clear(command, input)),
-    'goal.editSteering': (input, context) => applyOperation(context, ({ handle, command, authorize }) => createScopedGoalHandlers(handle, authorize).editSteering(command, input)),
-    'goal.removeSteering': (input, context) => applyOperation(context, ({ handle, command, authorize }) => createScopedGoalHandlers(handle, authorize).removeSteering(command, input)),
+    'persistence.control': (input, context) => applyOperation(context, ({ handle, command, authorize }) => createScopedPersistenceHandlers(handle, authorize).control(command, input)),
     'task.create': (input, context) => applyOperation(context, ({ handle, command, authorize }) => createScopedTaskHandlers(handle, authorize).create(command, input)),
     'task.update': (input, context) => applyOperation(context, ({ handle, command, authorize }) => createScopedTaskHandlers(handle, authorize).update(command, input)),
     'task.reorder': (input, context) => applyOperation(context, ({ handle, command, authorize }) => createScopedTaskHandlers(handle, authorize).reorder(command, input)),
@@ -636,23 +623,15 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
       return createScopedAgentHandlers(handle, authorize, context.session.sessionId).controlTeam(command,
         { ...input, action: 'workspace', operationId: context.requestId });
     }),
-    'goal.get': async (input, context) => {
+    'persistence.get': async (input, context) => {
       readScope(context);
       const handle = context.workspace.handle as WorkspaceHandle;
-      const goal = await createScopedGoalHandlers(handle, () => ({ currentGeneration: current(context.identity, handle.id) === handle ? handle.generation : -1,
+      const run = await createScopedPersistenceHandlers(handle, () => ({ currentGeneration: current(context.identity, handle.id) === handle ? handle.generation : -1,
         controlGeneration: null, permission: permission(context.identity, context.workspace, 'read') })).get(input);
       readScope(context);
-      if (goal && (goal.sessionId !== context.session.sessionId || goal.projectPath !== handle.root)) throw new ProtocolFault('STALE_SESSION');
-      const steering = goal?.steering.slice(0, 32).map(({ id, text, behavior, timestamp, revision }) => {
-        const bounded = clipUtf8(text, 2048);
-        return { id, text: bounded.text, behavior, timestamp, revision, textClipped: bounded.clipped };
-      }) ?? [];
-      return goalReadSchema.parse({ sessionId: context.session.sessionId, selectionRevision: context.workspace.selectionRevision,
-        goal: goal ? { id: goal.id, revision: goal.revision, objective: goal.objective, status: goal.status, phase: goal.phase,
-          executionState: goal.executionState, criteria: goal.criteria, evidence: goal.evidence.map(({ id, kind, criterionIds, source, current, timestamp }) =>
-            ({ id, kind, criterionIds, source, current, timestamp })), steering,
-          steeringTruncated: goal.steering.length > steering.length || steering.some((row) => row.textClipped),
-          continuationPending: goal.continuation.pending, updatedAt: goal.updatedAt } : null });
+      if (run && (run.sessionId !== context.session.sessionId || run.projectPath !== handle.root)) throw new ProtocolFault('STALE_SESSION');
+      return persistenceReadSchema.parse({ sessionId: context.session.sessionId, selectionRevision: context.workspace.selectionRevision,
+        persistence: run ? { id: run.id, revision: run.revision, status: run.status } : null });
     },
     'task.list': async (input, context) => {
       readScope(context);
@@ -661,9 +640,11 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
         controlGeneration: null, permission: permission(context.identity, context.workspace, 'read') })).get(input);
       readScope(context);
       if (list && (list.sessionId !== context.session.sessionId || list.projectPath !== handle.root)) throw new ProtocolFault('STALE_SESSION');
+      const tasks = list?.tasks.filter(visibleTask) ?? [];
       return taskReadSchema.parse({ sessionId: context.session.sessionId, selectionRevision: context.workspace.selectionRevision,
         list: list ? { schemaVersion: list.schemaVersion, revision: list.revision, goalId: list.goalId,
-          currentTaskId: list.currentTaskId, updatedAt: list.updatedAt, tasks: list.tasks } : null });
+          currentTaskId: tasks.some(task => task.id === list.currentTaskId) ? list.currentTaskId : null,
+          updatedAt: list.updatedAt, tasks } : null });
     },
     'git.status': async (input, context) => {
       readScope(context);
@@ -748,7 +729,7 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
           // Non-consuming preparation + combined validation precede any attachment destruction.
           if (text.length > 200_000 || utf8Bytes(text) > 1024 * 1024 || !isStrictUnicode(text)) throw new ProtocolFault('INVALID_REQUEST');
           runtimeEntered = parsed.expectedBranch === undefined;
-          const result = await handle.runtime.prompt({ text, behavior: 'prompt' }, false, false, undefined,
+          const result = await handle.runtime.prompt({ text, behavior: 'prompt', ...(parsed.persistence ? { persistence: true } : {}) }, false, false, undefined,
             () => { handle.admission.assertCurrent(command, authorize); readScope(context); assertAttachmentCurrent(); runtimeEntered = true; },
             undefined, parsed.expectedBranch === undefined ? undefined : () => assertExecutionBranch(handle, parsed.expectedBranch));
           return result;

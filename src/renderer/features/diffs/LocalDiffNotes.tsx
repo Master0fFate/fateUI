@@ -1,7 +1,7 @@
 import { PreviewSizeButton } from '../files/PreviewSizeButton';
 import { Columns2, MessageSquarePlus, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { useUiStore } from '../../stores/uiStore';
 import { AppTooltip, restoreTriggerFocus } from '../../components/AppTooltip';
 import type { GitDiff, GitStatus } from '../../../shared/contracts/ipc';
 import { getDesktopApiOptional, getWebApiOptional } from '../../platform/api';
@@ -50,27 +50,23 @@ async function saveLocalNote(project: string, path: string, previous: LocalDiffN
 }
 
 function DeleteNote({ note, onRemoved }: { note: LocalDiffNote; onRemoved: () => void }) {
-  const [confirm, setConfirm] = useState<LocalDiffNote | null>(null);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const remove = async () => {
-    if (!confirm || saving) return;
+    if (saving) return;
     setSaving(true);
     try {
-      await saveLocalNote(confirm.project, confirm.path, confirm, null);
-      setConfirm(null);
+      await saveLocalNote(note.project, note.path, note, null);
       onRemoved();
-    } catch { setError('Could not delete the local note.'); }
-    finally { setSaving(false); }
+      useUiStore.getState().showToast({ kind: 'success', title: 'Note deleted', message: note.path,
+        undo: () => saveLocalNote(note.project, note.path, null, note) });
+    } catch {
+      useUiStore.getState().showToast({ kind: 'error', title: 'Could not delete note', message: note.path });
+    } finally { setSaving(false); }
   };
-  return <>
-    <AppTooltip content="Delete note">
-      <button type="button" className="diff-review-button delete-note" aria-label="Delete note"
-        onClick={() => { setError(null); setConfirm(note); }}><Trash2 size={13} aria-hidden="true" /></button>
-    </AppTooltip>
-    {confirm && <ConfirmDialog title="Delete local note?" message={`${confirm.path} · ${describeDiffRange(confirm)}`}
-      confirmLabel="Confirm delete" onCancel={() => setConfirm(null)} onConfirm={() => void remove()} busy={saving} error={error} />}
-  </>;
+  return <AppTooltip content="Delete note">
+    <button type="button" className="diff-review-button delete-note" aria-label="Delete note" disabled={saving}
+      onClick={() => void remove()}><Trash2 size={13} aria-hidden="true" /></button>
+  </AppTooltip>;
 }
 
 export function UnselectedDiffNotes({ notes, git, onSelect }: { notes: LocalDiffNote[]; git: GitStatus | null; onSelect: (path: string) => void }) {

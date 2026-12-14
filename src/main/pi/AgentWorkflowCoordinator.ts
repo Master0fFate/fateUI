@@ -107,7 +107,7 @@ function routingFailureMessage(error: unknown): string {
 function retryableRoutingFailure(error: unknown, signal: AbortSignal): boolean {
   if (signal.aborted || error instanceof NativeExecutionUnknownError || (error instanceof Error && error.name === 'AbortError') || isContextWindowError(error)) return false;
   const message = routingFailureMessage(error);
-  if (/permission|authority|workspace|policy|writer lease|capacity|node limit|message limit|goal agent strategy|caller|unknown (?:pi )?agent profile|disabled|not currently authenticated|context window|context transfer|tool.+not granted/iu.test(message)) return false;
+  if (/permission|authority|workspace|policy|writer lease|capacity|node limit|message limit|delegation is off|caller|unknown (?:pi )?agent profile|disabled|not currently authenticated|context window|context transfer|tool.+not granted/iu.test(message)) return false;
   return /model|provider|network|api|rate.?limit|overload|timeout|temporar|unavailable|failed|error/iu.test(message);
 }
 
@@ -228,7 +228,7 @@ export class AgentWorkflowCoordinator {
         const matchOwner = owner ? (workflow: SubagentWorkflow) => ownedBy(workflow, owner) : undefined;
         const deliver = (workflows: Parameters<SubagentWorkflowEngine['format']>[0]) => this.deliver(caller, workflows);
         if (input.action === 'start') {
-          if (parent.agentStrategy === 'off') throw new Error('Goal agent strategy is off; complete this turn with the root agent.');
+          if (parent.agentStrategy === 'off') throw new Error('Delegation is off. Complete this turn with the root agent.');
           signal?.throwIfAborted();
           this.host.assertExecutionAdmission?.(root);
           assertRepresentableWorkflowDurations((params as { nodes?: unknown }).nodes);
@@ -259,7 +259,7 @@ export class AgentWorkflowCoordinator {
           const worktrees = active ? [] : await this.teams.pendingIntegrations(root, owner?.ownerNodeId);
           const status = attention || worktrees.length ? 'needs_attention' : teams.some((team) => team.blockedByCaller.length > 0) ? 'yield' : active ? 'wait' : 'ready';
           const instructions = worktrees.length
-            ? 'Use agent_workspace review on each pending worktree. Checkpoint only intended edits after inspection, review again and integrate using the exact reviewed heads into your checkout. Recheck finalize. If blocked by conflicts, unknown changes or permissions, preserve the work and report what remains. Never force cleanup.'
+            ? 'Handle each pending worktree with agent_workspace. Inspect it, checkpoint only intended edits, review the clean result, then integrate the same target. Fate rechecks the reviewed heads automatically. Recheck finalize. If blocked by conflicts, unknown changes or permissions, preserve the work and report what remains. Never force cleanup.'
             : status === 'needs_attention'
             ? 'Review unresolved work. For interrupted agents, explicitly use followup_task or close_agent/release_agent after review (release permanently deletes their history); for paused workflows, explicitly resume or cancel as appropriate. Do not replay automatically.'
             : status === 'yield'
@@ -286,7 +286,7 @@ export class AgentWorkflowCoordinator {
           return deliver([this.workflows.getWorkflowSummary(root, input.workflowId)]);
         }
         if (input.action === 'resume') {
-          if (parent.agentStrategy === 'off') throw new Error('Goal agent strategy is off; recovered workflows cannot resume.');
+          if (parent.agentStrategy === 'off') throw new Error('Delegation is off. Recovered workflows cannot resume.');
           signal?.throwIfAborted();
           this.host.assertExecutionAdmission?.(root);
           const workflow = this.workflows.getWorkflow(root, input.workflowId)!;

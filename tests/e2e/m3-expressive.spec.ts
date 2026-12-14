@@ -374,7 +374,7 @@ test('M3 Expressive independent preview, save, compact layout and restart', asyn
     await page.getByRole('button', { name: 'Close music player' }).click();
     await page.evaluate(() => window.piDesktop.createTask({ title: 'Review the workspace layout', detail: 'An ordinary task rendered through the real workbench.' }));
     await page.getByRole('button', { name: 'Expand task list' }).click();
-    await expect(page.locator('.goalmax-task-strip')).toBeVisible();
+    await expect(page.locator('.task-strip')).toBeVisible();
     await page.getByRole('button', { name: 'Model and reasoning settings' }).click();
     await expect(page.getByRole('dialog', { name: 'Model settings' })).toHaveCSS('border-radius', '16px');
     await page.screenshot({ path: await evidenceOutputPath('m3-expressive', 'tasks-model-picker.png'), animations: 'disabled' });

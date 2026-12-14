@@ -69,8 +69,12 @@ export function HunkStrip({ path, ranges, staged, mixed, notes }: {
     if (busy) return;
     setBusy(hunk.header);
     try {
-      await revertHunk(path, hunk.index, hunk.header, hunk.text, staged);
-      appendReview(rejectionFeedback(path, hunk));
+      const receipt = await revertHunk(path, hunk.index, hunk.header, hunk.text, staged);
+      const retract = appendReview(rejectionFeedback(path, hunk), receipt?.id);
+      if (receipt) useUiStore.getState().showToast({
+        kind: 'success', title: 'Hunk reverted', message: path,
+        undo: async () => { await receipt.restore(); retract?.(); },
+      });
     } catch (caught) {
       useUiStore.getState().showToast({ kind: 'error', title: 'Revert failed', message: messageOf(caught) });
     } finally {

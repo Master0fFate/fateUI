@@ -32,9 +32,9 @@ const snapshot = (session = sessionId): WebSnapshot => ({
     controls: { status: 'ready', streaming: false, activeSessionRunning: false, runningSessionCount: 0,
       permissionLevel: 'edit', thinkingLevel: 'off', model: null, pendingModel: null, pendingThinkingLevel: null,
       sessionOperation: false, queue: { steering: 0, followUp: 0, pending: 0, held: 0, recovered: 0 } },
-    goal: null, taskRevision: null, tasks: [], agents: [],
+    persistence: null, taskRevision: null, tasks: [], agents: [],
     omissions: { history: false, media: true, clippedItems: 0, agentRows: false, taskRows: false,
-      goalText: false, taskText: false, agentText: false, queueContents: true }, warnings: [],
+      taskText: false, agentText: false, queueContents: true }, warnings: [],
   }, items: [],
 });
 function file(name: string, bytes: Uint8Array, type = 'text/plain'): File {

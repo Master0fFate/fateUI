@@ -71,7 +71,7 @@ describe('measured transport memory bounds', () => {
     let current = 0, now = 1_000;
     const live = runtime(0);
     live.messages = Array.from({ length: 350 }, (_, index) => ({ id: `message-${index}`, role: 'assistant', text: '界🙂'.repeat(1_000), timestamp: index, timelinePosition: index }));
-    const snapshots = new WorkspaceSnapshotService(() => undefined, () => ({ state: { ...live, ...runtime(current), messages: live.messages }, goal: null, tasks: [] }), () => now);
+    const snapshots = new WorkspaceSnapshotService(() => undefined, () => ({ state: { ...live, ...runtime(current), messages: live.messages }, persistence: null, tasks: [] }), () => now);
     let peakBytes = 0, peakPages = 0;
     const start = performance.now();
     for (let index = 0; index < 24; index++) {

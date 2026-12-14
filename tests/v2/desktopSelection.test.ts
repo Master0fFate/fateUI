@@ -19,7 +19,7 @@ function fixture(read: () => Promise<DesktopConnectionState>) {
     onConnectionState: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     selectConnectionProfile: unavailable, connectConnection: unavailable, disconnectConnection: unavailable,
     remoteListWorkspaces: unavailable, remoteReadSnapshot: unavailable, remoteReadMonitor: unavailable,
-    remoteReadGoal: unavailable, remoteReadTasks: unavailable, remoteReadGitStatus: unavailable,
+    remoteReadPersistence: unavailable, remoteReadTasks: unavailable, remoteReadGitStatus: unavailable,
     remoteReadHistory: unavailable, remoteReadGitHistory: unavailable, remoteReadSessions: unavailable, remoteReadModels: unavailable,
     remoteReadQueue: unavailable, remoteReadTeams: unavailable, remoteReadAgents: unavailable,
     remoteReadGitDiff: unavailable, remoteReadGitCombinedDiff: unavailable, remoteReadGitCommitDetails: unavailable,

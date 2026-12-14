@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { loadDesktopGoal, loadDesktopTasks } from '../stores/desktopSessionRecords';
+import { loadDesktopPersistence, loadDesktopTasks } from '../stores/desktopSessionRecords';
 import { getFateApi, getFateApiOptional, getDesktopApi, getDesktopApiOptional, getWebApiOptional, hasCapability } from '../platform/api';
 import type { NetworkWorkspaceApi } from '../stores/runtimeStore';
 import { useRuntimeStore as useWebWorkspaceStore } from '../stores/runtimeStore';
@@ -14,7 +14,7 @@ import { resolveSkinAppearance } from '../../shared/skinAppearance';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import { useUiStore } from '../stores/uiStore';
-import { useGoalMaxStore } from '../stores/goalMaxStore';
+import { usePersistenceStore } from '../stores/persistenceStore';
 import { useTaskStore } from '../stores/taskStore';
 import { useBrowserStore } from '../stores/browserStore';
 import { DEFAULT_THEME_ID } from '../../shared/themes';
@@ -196,7 +196,6 @@ function NetworkInitializer({ web, selectFirst }: { web: NetworkWorkspaceApi; se
     state.recoverPendingReview(web);
     void state.loadNetworkViews(web, 'session');
     void state.loadNetworkViews(web, 'queue');
-    void useGoalMaxStore.getState().loadNetwork(web);
     void useTaskStore.getState().loadNetwork(web);
   }, [web, snapshot, phase]);
   return null;
@@ -219,8 +218,8 @@ function DesktopInitializer() {
   const setRuntime = useRuntimeStore((state) => state.setRuntime);
   const hydrateRuntime = useRuntimeStore((state) => state.hydrateRuntime);
   const applyEvents = useRuntimeStore((state) => state.applyEvents);
-  const applyGoalEvents = useGoalMaxStore((state) => state.applyEvents);
-  const selectGoalSession = useGoalMaxStore((state) => state.selectSession);
+  const applyPersistenceEvents = usePersistenceStore((state) => state.applyEvents);
+  const selectPersistenceSession = usePersistenceStore((state) => state.selectSession);
   const selectTaskSession = useTaskStore((state) => state.selectSession);
   const applyTaskEvents = useTaskStore((state) => state.applyEvents);
   const projectPath = useRuntimeStore((state) => state.runtime.project?.path ?? null);
@@ -232,7 +231,6 @@ function DesktopInitializer() {
   const settingsOpen = useUiStore((state) => state.settingsOpen);
   const learningOpen = useLearningStore((state) => state.open);
   const browserOpen = useUiStore((state) => state.browserOpen);
-  const goalEditorOpen = useUiStore((state) => state.goalEditorOpen);
   const [portalDialogOpen, setPortalDialogOpen] = useState(false);
   const [paletteActivated, setPaletteActivated] = useState(false);
   const [settingsActivated, setSettingsActivated] = useState(false);
@@ -270,12 +268,12 @@ function DesktopInitializer() {
     const desktop = getDesktopApiOptional();
     if (!hasCapability('nativeBrowser') || !browserOpen || !projectPath || !projectTrusted || typeof desktop?.setBrowserOverlayBlocked !== 'function') return undefined;
     let active = true;
-    void desktop.setBrowserOverlayBlocked(paletteOpen || settingsOpen || goalEditorOpen || portalDialogOpen).then((state) => {
+    void desktop.setBrowserOverlayBlocked(paletteOpen || settingsOpen || portalDialogOpen).then((state) => {
       const project = useRuntimeStore.getState().runtime.project;
       if (active && project?.path === projectPath && project.trusted) useBrowserStore.getState().hydrate(state, projectPath);
     }).catch(() => undefined);
     return () => { active = false; };
-  }, [browserOpen, goalEditorOpen, paletteOpen, portalDialogOpen, projectPath, projectTrusted, settingsOpen]);
+  }, [browserOpen, paletteOpen, portalDialogOpen, projectPath, projectTrusted, settingsOpen]);
 
   useEffect(() => {
     const jump = useUiStore.getState().flightDeckJump;
@@ -325,7 +323,6 @@ function DesktopInitializer() {
       useUiStore.getState().setAdvancedPromptImprovement(settings.advancedPromptImprovement);
       useUiStore.getState().setDisabledModels(settings.disabledModels ?? []);
       useUiStore.getState().setSpeech(settings.speech ?? defaultSpeechSettings);
-      if (hasCapability('microphone')) void getDesktopApi().getSpeechStatus().then((status) => { if (active) useUiStore.getState().setSpeechStatus(status); }).catch(() => undefined);
     }).catch((error: unknown) => {
       // Settings can fail (strict-schema rejection, IPC error, …). Do not
       // swallow it silently: keep a usable built-in visual fallback.
@@ -344,17 +341,17 @@ function DesktopInitializer() {
   }, [projectPath, projectTrusted]);
 
   useLayoutEffect(() => {
-    selectGoalSession(projectPath, sessionId);
+    selectPersistenceSession(projectPath, sessionId);
     // The optimistic sidebar selection is visible before main has switched.
     // Clear the previous rail now, but read only after confirmation or rollback.
     if (selectingSession) return;
-    return loadDesktopGoal();
-  }, [projectPath, selectGoalSession, selectingSession, sessionId]);
+    return loadDesktopPersistence();
+  }, [projectPath, selectPersistenceSession, selectingSession, sessionId]);
 
   useEffect(() => {
-    if (!getFateApiOptional() || typeof getFateApi().onGoalMaxEvents !== 'function') return undefined;
-    return getFateApi().onGoalMaxEvents((events) => applyGoalEvents(events));
-  }, [applyGoalEvents]);
+    if (!getFateApiOptional() || typeof getFateApi().onPersistenceEvents !== 'function') return undefined;
+    return getFateApi().onPersistenceEvents((events) => applyPersistenceEvents(events));
+  }, [applyPersistenceEvents]);
 
   useLayoutEffect(() => {
     selectTaskSession(projectPath, sessionId);

@@ -33,9 +33,9 @@ describe('mounted host-file control routing', () => {
         status: 'ready', streaming: false, activeSessionRunning: false, runningSessionCount: 0,
         permissionLevel: 'read-only', thinkingLevel: 'medium', model: null, pendingModel: null,
         pendingThinkingLevel: null, sessionOperation: false, queue: { steering: 0, followUp: 0, pending: 0, held: 0, recovered: 0 },
-      }, goal: null, taskRevision: null, tasks: [], agents: [], omissions: {
+      }, persistence: null, taskRevision: null, tasks: [], agents: [], omissions: {
         history: false, media: false, clippedItems: 0, agentRows: false, taskRows: false,
-        goalText: false, taskText: false, agentText: false, queueContents: false,
+        taskText: false, agentText: false, queueContents: false,
       }, warnings: [],
     }, items: [] };
     const view: WorkspaceViewApi = { isConnected: true, reconnectError: null,

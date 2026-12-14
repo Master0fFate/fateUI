@@ -1,5 +1,5 @@
 import { parseFrontmatter } from '@earendil-works/pi-coding-agent';
-import type { PersistenceDefaults } from '../../shared/contracts/goalmaxxing';
+import type { PersistenceDefaults } from '../../shared/contracts/persistence';
 import { teamPersistenceSchema } from '../../shared/contracts/userResources';
 import { MAX_PRELOADED_SKILL_BYTES, readSkill } from './SkillFiles';
 

@@ -4,7 +4,7 @@ import type { TaskList } from '../../../shared/contracts/tasks';
 import { buildMonitorDashboard, type MonitorInputs } from './MonitorDashboard';
 
 const inputs = (patch: Partial<MonitorInputs> = {}): MonitorInputs => ({
-  projectPath: '/trusted', sessionId: 'root', sessionAvailable: true, teams: [], tasks: null, goal: null, now: 1000, ...patch,
+  projectPath: '/trusted', sessionId: 'root', sessionAvailable: true, teams: [], tasks: null, now: 1000, ...patch,
 });
 
 describe('monitor dashboard projection', () => {

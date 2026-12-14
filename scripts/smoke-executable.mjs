@@ -15,7 +15,7 @@ const smokeArguments = process.platform === 'darwin' && process.arch === 'x64' &
   ? ['--disable-gpu', ...applicationArguments]
   : applicationArguments;
 
-const { TRANSCRIBE_LIBRARY: _hostSpeechLibrary, ...smokeEnv } = process.env;
+const { TRANSCRIBE_LIBRARY: _hostSpeechLibrary, NODE_OPTIONS: _buildNodeOptions, ...smokeEnv } = process.env;
 const child = spawn(executable, smokeArguments, {
   cwd: path.resolve(import.meta.dirname, '..'),
   env: { ...smokeEnv, FATE_NEW_INSTANCE: '1', PI_DESKTOP_SMOKE: '1', PI_OFFLINE: '1' },
@@ -40,10 +40,13 @@ child.stderr.on('data', (chunk) => {
 });
 
 const timeoutMs = Number(process.env.INSTALLED_SMOKE_TIMEOUT_MS ?? '45000');
-const timeout = setTimeout(() => child.kill('SIGKILL'), Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 45_000);
+const timeout = setTimeout(() => {
+  console.error('Installed smoke timed out after', timeoutMs, 'ms. Last marker:', [...seenMarkers].at(-1) ?? 'none');
+  child.kill('SIGKILL');
+}, Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 45_000);
 const result = await new Promise((resolve, reject) => {
   child.once('error', reject);
-  child.once('exit', (code, signal) => resolve({ code, signal }));
+  child.once('close', (code, signal) => resolve({ code, signal }));
 });
 clearTimeout(timeout);
 

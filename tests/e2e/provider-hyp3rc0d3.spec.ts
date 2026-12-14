@@ -14,7 +14,7 @@ const UUID = /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 
 type BrowserAttempt = { hostname: string; hostId: string | null; callbackPort: number };
 type GuardedGlobal = typeof globalThis & { fateE2eBrowserAttempts: BrowserAttempt[] };
-type RequestRecord = { model: string; reasoning: string | undefined; hyp3rc0d3: boolean; child: boolean; reply: string; tool: string | undefined;
+type RequestRecord = { teamPolicy?: boolean; model: string; reasoning: string | undefined; hyp3rc0d3: boolean; child: boolean; reply: string; tool: string | undefined;
   tag?: string; args?: Record<string, unknown>; tools?: string[]; results?: { tool: string; error: boolean; text: string; details?: unknown }[] };
 type SyntheticGlobal = typeof globalThis & { fateE2eSynthetic?: { held: Map<string, () => void>; released: Set<string>; releasedAll: boolean } };
 
@@ -196,17 +196,17 @@ export default function (pi) {
             reply = 'VERDICT: pass\\nFINDINGS:\\n- note — hours — Friday closes at 18:30.\\nUNCERTAINTY: none';
           } else if (!title && !child && context.messages.some((item) => item.role === 'user' && text(item).includes('Check Friday closing in hours.md.'))) {
             const checked = toolResults.find((item) => item.toolName === 'read');
-            const status = toolResults.find((item) => item.toolName === 'goalmax_status');
-            const done = toolResults.find((item) => item.toolName === 'goalmax_report');
+            const status = toolResults.find((item) => item.toolName === 'persistence_status');
+            const done = toolResults.find((item) => item.toolName === 'persistence_report');
             if (!checked) {
               tag = 'independent:read'; tool = 'read'; args = { path: 'hours.md' };
             } else if (!status) {
-              tag = 'independent:status'; tool = 'goalmax_status'; args = {};
+              tag = 'independent:status'; tool = 'persistence_status'; args = {};
             } else if (!done) {
               const criterion = text(status).match(/(criterion-[a-f0-9-]+): Deliver the requested outcome/)?.[1];
               const evidence = text(status).match(/(evidence-[a-f0-9-]+) · runtime · current=yes/)?.[1];
               if (!criterion || !evidence || !text(checked).includes('18:30')) throw new Error('Missing posted hours or current evidence');
-              tag = 'independent:request'; tool = 'goalmax_report';
+              tag = 'independent:request'; tool = 'persistence_report';
               args = { outcome: 'completion-candidate', summary: 'Check the Friday closing time in hours.md.',
                 criterionUpdates: [...new Set(text(status).match(/criterion-[a-f0-9-]+/g))].map(criterionId => ({ criterionId, status: 'satisfied', evidenceIds: [evidence] })) };
             } else {
@@ -245,8 +245,8 @@ export default function (pi) {
             }
           } else if (!child && !title && context.messages.some((item) => item.role === 'user' && text(item).includes('Read hours.md before answering.'))) {
             const checked = toolResults.find((item) => item.toolName === 'read');
-            const status = toolResults.find((item) => item.toolName === 'goalmax_status');
-            const done = toolResults.find((item) => item.toolName === 'goalmax_complete');
+            const status = toolResults.find((item) => item.toolName === 'persistence_status');
+            const done = toolResults.find((item) => item.toolName === 'persistence_complete');
             if (!context.messages.some((item) => item.role === 'assistant')) {
               // Deliberately end the first turn before working. Only Fate's
               // persisted continuation may wake this provider again.
@@ -254,13 +254,13 @@ export default function (pi) {
             } else if (!checked) {
               tag = 'shop:read'; tool = 'read'; args = { path: 'hours.md' };
             } else if (!status) {
-              tag = 'shop:status'; tool = 'goalmax_status'; args = {};
+              tag = 'shop:status'; tool = 'persistence_status'; args = {};
             } else if (!done) {
               tag = 'shop:verify';
               const criterion = text(status).match(/(criterion-[a-f0-9-]+): Deliver the requested outcome/)?.[1];
               const evidence = text(status).match(/(evidence-[a-f0-9-]+) · runtime · current=yes/)?.[1];
               if (!criterion || !evidence || !text(checked).includes('18:30')) throw new Error('Missing posted hours or current evidence');
-              tool = 'goalmax_complete';
+              tool = 'persistence_complete';
               args = { summary: 'Confirmed Friday closing time in hours.md', criterionEvidence: [{ criterionId: criterion, evidenceIds: [evidence] }] };
             } else {
               tag = 'shop:done';
@@ -341,6 +341,7 @@ export default function (pi) {
           await options?.onPayload?.({ model: model.id, synthetic: true }, model);
           await options?.onResponse?.({ status: 200, headers: {} }, model);
           if (!title) appendFileSync(${JSON.stringify(recordsPath)}, JSON.stringify({ model: model.id, reasoning: options?.reasoning,
+            teamPolicy: tag === 'team:root' ? context.messages.some((item) => JSON.stringify(item.content).includes('agents optional read-only delegation · verification strict')) : undefined,
             hyp3rc0d3: system.includes('Hyp3rc0d3 mode is on for this session.'), child, reply, tool, tag, args, tools,
             results: turnResults.map((item) => ({ tool: item.toolName, error: Boolean(item.isError), text: text(item), details: item.details })) }) + '\\n');
           if (hold && !control.releasedAll && !control.released.has(hold)) await new Promise((resolve, reject) => {
@@ -556,14 +557,11 @@ for (const permission of ['read-only', 'edit'] as const) test('production indepe
     if (permission === 'edit') {
       await expect.poll(() => application!.evaluate(() => (globalThis as SyntheticGlobal).fateE2eSynthetic?.held.has('independent-verify')), READY).toBe(true);
       expect(git('worktree', 'list', '--porcelain').match(/^worktree /gmu)).toHaveLength(2);
-      expect(git('branch', '--list', 'fate/agent/*')).toContain('goal-verifier');
+      expect(git('branch', '--list', 'fate/agent/*')).toContain('persistence-verifier');
       await releaseStreams(application, ['independent-verify']);
     }
-    await expect.poll(async () => page.evaluate(async () => {
-      const current = await window.piDesktop.getGoalMax();
-      return current && { status: current.status, blocked: current.blockedReason, last: current.evidence.at(-1)?.summary };
-    }), READY).toMatchObject(permission === 'edit' ? { status: 'completed', last: expect.stringContaining('VERDICT: pass') }
-      : { status: 'blocked', blocked: expect.stringContaining('read-only session cannot create a worktree') });
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getPersistence())?.status), READY)
+      .toBe(permission === 'edit' ? 'completed' : 'blocked');
     const children = () => page.evaluate(async () => (await window.piDesktop.getRuntimeState())
       .agentTeams?.flatMap(team => team.nodes).filter(node => node.depth > 0).map(node => [node.status, node.workspace?.state]) ?? []);
     await expect.poll(children, READY).toHaveLength(0);
@@ -595,7 +593,7 @@ async function startPersistentSkill(page: Page, request: string, capture: string
   try {
     await send.click();
     expect(await events.jsonValue()).toEqual({ pressed: 1, clicked: 1, submitted: 1 });
-    await expect(page.locator('.goalmax-rail')).toBeVisible(READY);
+    await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence()), READY).not.toBeNull();
   } catch (error) {
     await page.screenshot({ path: capture, timeout: 4_000 }).catch(() => undefined);
     throw error;
@@ -642,19 +640,17 @@ test('production Persistence resumes a custom skill under Hypercode, verifies th
     await expect(slider).toBeHidden();
     const request = '/skill:shop-hours When does the shop close on Friday?';
     await startPersistentSkill(page, request, info.outputPath('skill-send.png'));
-    await expect.poll(async () => {
-      const state = await page.evaluate(() => window.piDesktop.getGoalMax());
-      return state && { status: state.status, reason: state.blockedReason, evidence: state.evidence.map((entry) => entry.title) };
-    }, READY).toMatchObject({ status: 'completed' });
+    await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence()), READY).toMatchObject({ status: 'completed' });
     await expect(page.getByText('Friday closes at 18:30.', { exact: true })).toBeVisible(READY);
-    const finished = await page.evaluate(() => window.piDesktop.getGoalMax());
-    expect(finished).toMatchObject({ persistence: true, continuation: { attempt: 1 }, permission: { permissionLevel: 'read-only' } });
+    const finished = await page.evaluate(() => window.piDesktop.getPersistence());
+    expect(Object.keys(finished!).sort()).toEqual(['id', 'projectPath', 'revision', 'sessionId', 'status']);
+    expect((await page.evaluate(() => window.piDesktop.getRuntimeState())).permissionLevel).toBe('read-only');
     const calls = await requestRecords(records);
     expect(calls.map((item) => item.tag)).toEqual(['shop:first', 'shop:read', 'shop:status', 'shop:verify', 'shop:done']);
     expect(calls.every((item) => item.hyp3rc0d3 && item.model === 'plain' && !item.child)).toBe(true);
     const transcript = await readFile(saved.sessionFile!, 'utf8');
     const lines = transcript.trim().split('\n').map((line) => JSON.parse(line));
-    const receipts = lines.filter((entry) => entry.message?.toolName?.startsWith('goalmax_')).map((entry) => entry.message.details);
+    const receipts = lines.filter((entry) => entry.message?.toolName?.startsWith('persistence_')).map((entry) => entry.message.details);
     expect(receipts).toHaveLength(2);
     expect(receipts.every((details) => JSON.stringify(details).length < 200)).toBe(true);
     await closeOrExplain(application);
@@ -662,7 +658,7 @@ test('production Persistence resumes a custom skill under Hypercode, verifies th
     const again = await launchProduction(fixture, 'native-durable');
     application = again.application;
     await again.page.evaluate((id) => window.piDesktop.switchSession(id), saved.sessionId!);
-    expect(await again.page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject({ id: finished!.id, status: 'completed' });
+    expect(await again.page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({ id: finished!.id, status: 'completed' });
     expect(await requestRecords(records)).toEqual(calls);
   } catch (error) {
     console.error('Persistence requests', (await requestRecords(records)).map(({ tag, tool, reply, results }) => ({ tag, tool, reply: reply.slice(0, 100), last: results?.at(-1)?.text.slice(0, 800) })).slice(-8));
@@ -929,14 +925,15 @@ test('production team skill orders two reviewers and carries tighter Persistence
     await page.keyboard.press('Escape');
     await expect(slider).toBeHidden();
     await startPersistentSkill(page, '/skill:release-review Check the upcoming release.', info.outputPath('team-send.png'));
-    const policy = { persistence: true, agentStrategy: 'read-only', verificationLevel: 'strict' };
-    await expect.poll(() => page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject(policy);
+    const run = await page.evaluate(() => window.piDesktop.getPersistence());
+    expect(run).toMatchObject({ sessionId: id, status: 'active' });
     await expect.poll(async () => (await requestRecords(records)).filter((item) => item.child).map((item) => [item.tag, item.reply]), READY)
       .toEqual([['team:check', 'release-notes-checked'], ['team:signoff', 'signoff-confirmed']]);
     await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).subagentWorkflows?.[0]?.status), READY).toBe('completed');
-    await page.getByRole('region', { name: 'Current goal' }).getByRole('button', { name: 'Pause goal' }).click();
+    expect((await requestRecords(records)).find(item => item.tag === 'team:root')?.teamPolicy).toBe(true);
+    await page.evaluate(runId => window.piDesktop.controlPersistence({ runId, action: 'pause' }), run!.id);
     await releaseStreams(application);
-    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getGoalMax())?.status)).toBe('paused');
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getPersistence())?.status)).toBe('paused');
     await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).streaming), READY).toBe(false);
     const calls = await requestRecords(records);
     await closeOrExplain(application);
@@ -944,7 +941,7 @@ test('production team skill orders two reviewers and carries tighter Persistence
     const again = await launchProduction(fixture, 'native-durable');
     application = again.application;
     await again.page.evaluate((sessionId) => window.piDesktop.switchSession(sessionId), id!);
-    expect(await again.page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject({ ...policy, status: 'paused' });
+    expect(await again.page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({ id: run!.id, status: 'paused' });
     expect(await requestRecords(records)).toEqual(calls);
   } catch (error) {
     console.error('Team requests', (await requestRecords(records)).map(({ tag, tool, reply, results }) =>
@@ -1313,8 +1310,8 @@ for (const backend of ['native-durable', 'legacy-json'] as const) {
       const saved = await page.evaluate(() => window.piDesktop.setPermissionLevel('edit'));
       await page.evaluate((text) => window.piDesktop.prompt({ text, behavior: 'prompt', persistence: true }), text);
       await expect.poll(() => application!.evaluate(() => (globalThis as SyntheticGlobal).fateE2eSynthetic?.held.has('after-meeting')), READY).toBe(true);
-      const checkpoint = await page.evaluate(() => window.piDesktop.getGoalMax());
-      expect(checkpoint).toMatchObject({ persistence: true, status: 'active' });
+      const checkpoint = await page.evaluate(() => window.piDesktop.getPersistence());
+      expect(checkpoint).toMatchObject({ status: 'active' });
       const calls = await requestRecords(records);
       expect(calls.map((item) => item.tag)).toEqual(['meeting:write', 'meeting:ack']);
       expect(await readFile(note, 'utf8')).toBe('Tuesday at 10:00.');
@@ -1341,18 +1338,17 @@ for (const backend of ['native-durable', 'legacy-json'] as const) {
       const second = await launchProduction(fixture, backend);
       application = second.application;
       await second.page.evaluate((id) => window.piDesktop.switchSession(id), saved.sessionId!);
-      expect(await second.page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject({
-        persistence: true, id: checkpoint!.id, status: 'blocked', executionState: 'idle',
-        blockedReason: expect.stringContaining('interrupted'),
+      expect(await second.page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({
+        id: checkpoint!.id, status: 'blocked',
       });
       const recoveredTasks = await second.page.evaluate(() => window.piDesktop.getTaskList());
       expect(recoveredTasks?.tasks).toContainEqual(reminder);
-      const rail = second.page.getByRole('region', { name: 'Current goal' });
-      const resume = rail.getByRole('button', { name: 'Resume goal' });
+      const rail = second.page.getByRole('group', { name: 'Persistence', exact: true });
+      const resume = rail.getByRole('button', { name: 'Resume Persistence' });
       await expect(resume).toBeEnabled(READY);
-      await expect(rail).toContainText('Needs input');
+      await expect(rail).toContainText('Waiting for input');
       await expect(second.page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
-      await expect(second.page.getByRole('button', { name: 'Cancel goal', exact: true })).toHaveCount(0);
+      await expect(rail.getByRole('button', { name: 'Stop Persistence', exact: true })).toBeEnabled();
       const transcript = second.page.getByLabel('Conversation timeline');
       await expect(transcript).toContainText(text);
       const receipt = transcript.getByRole('article', { name: 'write tool succeeded' });
@@ -1370,7 +1366,7 @@ for (const backend of ['native-durable', 'legacy-json'] as const) {
       await expect.poll(async () => (await requestRecords(records)).map((item) => item.tag), READY)
         .toEqual(['meeting:write', 'meeting:ack', 'meeting:ack']);
       expect(await readFile(note, 'utf8')).toBe(edited);
-      await second.page.evaluate(() => window.piDesktop.controlGoalMax({ action: 'pause' }));
+      await second.page.evaluate(runId => window.piDesktop.controlPersistence({ action: 'pause', runId }), checkpoint!.id);
     } finally { await closeSynthetic(application, fixture.root); }
   });
 }

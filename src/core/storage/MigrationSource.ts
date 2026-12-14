@@ -6,8 +6,8 @@ import { durableImportDigest, durableSessionKey, type DurableSessionImport } fro
 import { QUEUE_MAX_BYTES, assertBytes } from '../durable/StateDocuments';
 import { queuedMessageSchema } from '../../shared/contracts/ipc';
 import { taskListSchema } from '../../shared/contracts/tasks';
-import { GOALMAX_MAX_SNAPSHOT_BYTES, goalMaxStateSchema, type GoalMaxState } from '../../shared/contracts/goalmaxxing';
-import { migrateGoalMaxSnapshot } from '../../main/pi/goalmaxxing/GoalMaxMigrations';
+import { PERSISTENCE_MAX_SNAPSHOT_BYTES, persistenceStateSchema, type PersistenceState } from '../../shared/contracts/persistence';
+import { migratePersistenceSnapshot } from '../../main/pi/persistence/PersistenceMigrations';
 import { agentTeamSchema, TEAM_CHECKPOINT_PRUNED } from '../../shared/contracts/multiAgent';
 import { readSessionSnapshot } from '../../main/pi/SessionSnapshotReader';
 import { assertMigrationPath, fingerprintMigrationFile, listMigrationFiles, migrationHash, readMigrationJson, type MigrationFile } from './MigrationFiles';
@@ -28,10 +28,10 @@ export interface MigrationSource {
   readonly sourceDigest: string;
 }
 
-function recoverGoal(original: GoalMaxState): GoalMaxState {
+function recoverRun(original: PersistenceState): PersistenceState {
   // An archived completion remains in the source/backup. The new execution view
   // must not certify old effects or carry an old authority snapshot into a run.
-  return goalMaxStateSchema.parse({ ...original, status: 'paused', executionState: 'idle',
+  return persistenceStateSchema.parse({ ...original, status: 'paused', executionState: 'idle',
     permission: { ...original.permission, permissionLevel: 'read-only', projectTrusted: false },
     continuation: { ...original.continuation, pending: false }, completedAt: null,
     childAssignments: original.childAssignments.map((child) => ({ ...child, status: child.status === 'running' || child.status === 'pending' ? 'blocked' : child.status })),
@@ -77,12 +77,12 @@ export async function readMigrationSource(paths: FatePaths): Promise<MigrationSo
           const snapshot = acquire(value.projectPath, value.sessionId); if (snapshot.tasks) throw new Error('Duplicate task snapshot.');
           snapshot.tasks = taskListSchema.parse({ ...value, tasks: value.tasks.map((item) => ({ ...item, status: item.status === 'in-progress' ? 'blocked' : item.status, verified: false, verifiedAt: null })) });
         } else if (parts.length === 5 && parts[4] === 'current.json' || parts.length === 6 && parts[4] === 'archive' && /^[a-f0-9]{24}-[1-9][0-9]*\.json$/u.test(parts[5]!)) {
-          const value = migrateGoalMaxSnapshot(await readMigrationJson(target, GOALMAX_MAX_SNAPSHOT_BYTES));
-          if (parts[2] !== migrationHash(canonical(value.projectPath)).slice(0, 32) || parts[3] !== migrationHash(value.sessionId).slice(0, 32)) throw new Error('Goal directory does not match its identity.');
-          if (parts.length === 6 && parts[5] !== `${migrationHash(value.id).slice(0, 24)}-${value.revision}.json`) throw new Error('Archived goal filename does not match its identity.');
+          const value = migratePersistenceSnapshot(await readMigrationJson(target, PERSISTENCE_MAX_SNAPSHOT_BYTES));
+          if (parts[2] !== migrationHash(canonical(value.projectPath)).slice(0, 32) || parts[3] !== migrationHash(value.sessionId).slice(0, 32)) throw new Error('Run directory does not match its identity.');
+          if (parts.length === 6 && parts[5] !== `${migrationHash(value.id).slice(0, 24)}-${value.revision}.json`) throw new Error('Archived run filename does not match its identity.');
           const snapshot = acquire(value.projectPath, value.sessionId); directories.set(parts.slice(0, 4).join('/'), snapshot);
-          if (parts.length === 5) { if (snapshot.goal) throw new Error('Duplicate current goal.'); snapshot.goal = recoverGoal(value); }
-          else snapshot.archives.push({ state: recoverGoal(value), briefs: {} });
+          if (parts.length === 5) { if (snapshot.goal) throw new Error('Duplicate current run.'); snapshot.goal = recoverRun(value); }
+          else snapshot.archives.push({ state: recoverRun(value), briefs: {} });
         } else pendingFiles.push(target);
       }
     } catch (error) { errors.push(`${namespace}: ${error instanceof Error ? error.message : 'Unreadable source.'}`); }
@@ -92,20 +92,20 @@ export async function readMigrationSource(paths: FatePaths): Promise<MigrationSo
   for (const target of pendingFiles) {
     try {
       const parts = path.relative(paths.dataRoot, target).split(path.sep); const snapshot = directories.get(parts.slice(0, 4).join('/'));
-      if (!snapshot) throw new Error('Goal metadata has no validated current or archived owner.');
+      if (!snapshot) throw new Error('Run metadata has no validated current or archived owner.');
       const name = parts.at(-1)!;
       if ((parts.length === 5 || parts.length === 6 && parts[4] === 'archive') && /^brief-[a-f0-9]{16}-[a-f0-9]{16}\.txt$/u.test(name)) {
-        const stat = await fs.stat(target); if (stat.size > 800_000) throw new Error('Goal brief exceeds its bound.');
+        const stat = await fs.stat(target); if (stat.size > 800_000) throw new Error('Run brief exceeds its bound.');
         const text = new TextDecoder('utf-8', { fatal: true }).decode(await fs.readFile(target));
         if (parts.length === 5) snapshot.briefs[name] = text;
         else { const briefs = archiveBriefs.get(snapshot) ?? {}; briefs[name] = text; archiveBriefs.set(snapshot, briefs); }
       } else if (parts.length === 5 && name === 'events.jsonl') {
-        if ((await fs.stat(target)).size > 2 * 1024 * 1024) throw new Error('Goal event journal exceeds its bound.');
+        if ((await fs.stat(target)).size > 2 * 1024 * 1024) throw new Error('Run event journal exceeds its bound.');
         const events: NonNullable<DurableSessionImport['goalEvents']> = [];
-        await fingerprintMigrationFile(target, name, (value) => { if (events.length >= 10_000) throw new Error('Goal event count exceeds its bound.'); events.push(eventSchema.parse(value)); });
+        await fingerprintMigrationFile(target, name, (value) => { if (events.length >= 10_000) throw new Error('Run event count exceeds its bound.'); events.push(eventSchema.parse(value)); });
         snapshot.goalEvents = events;
-      } else throw new Error('Unsupported goal file; it was not silently discarded.');
-    } catch (error) { errors.push(`goalmaxxing: ${error instanceof Error ? error.message : 'Unreadable metadata.'}`); }
+      } else throw new Error('Unsupported run file; it was not silently discarded.');
+    } catch (error) { errors.push(`Persistence: ${error instanceof Error ? error.message : 'Unreadable metadata.'}`); }
   }
   for (const snapshot of snapshots.values()) {
     try {
@@ -122,26 +122,26 @@ export async function readMigrationSource(paths: FatePaths): Promise<MigrationSo
         snapshot.queues = [...snapshot.queues.filter((queue) => queue.instanceSlot !== 0 && queue.instanceSlot !== 1), { instanceSlot: 1, messages }];
       }
       for (const archive of snapshot.archives) Object.assign(archive.briefs, archiveBriefs.get(snapshot));
-      if (archiveBriefs.has(snapshot) && !snapshot.archives.length) throw new Error('Archived briefs have no retained goal snapshot.');
+      if (archiveBriefs.has(snapshot) && !snapshot.archives.length) throw new Error('Archived briefs have no retained run snapshot.');
       for (const item of [{ state: snapshot.goal, briefs: snapshot.briefs }, ...snapshot.archives]) {
         if (!item.state?.originalBriefRef) continue;
         const ref = item.state.originalBriefRef;
-        if (path.basename(ref) !== ref || !item.briefs[ref] || migrationHash(item.briefs[ref]!) !== item.state.originalBriefHash) throw new Error('Goal source brief reference or digest is invalid.');
+        if (path.basename(ref) !== ref || !item.briefs[ref] || migrationHash(item.briefs[ref]!) !== item.state.originalBriefHash) throw new Error('Run source brief reference or digest is invalid.');
       }
       const goals = new Set([snapshot.goal?.id, ...snapshot.archives.map((item) => item.state.id)].filter(Boolean));
-      if (snapshot.tasks?.goalId && !goals.has(snapshot.tasks.goalId)) throw new Error('Task list references an absent goal.');
+      if (snapshot.tasks?.goalId && !goals.has(snapshot.tasks.goalId)) throw new Error('Task list references an absent run.');
       const retainedGoals = [...(snapshot.goal ? [snapshot.goal] : []), ...snapshot.archives.map((item) => item.state)];
       for (const task of snapshot.tasks?.tasks ?? []) {
         if (task.source !== 'goalmax') continue;
         const matches = retainedGoals.filter((goal) => goal.id === task.goalId);
         if (!matches.length || task.goalCriterionId && !matches.some((goal) => goal.criteria.some((criterion) => criterion.id === task.goalCriterionId))) {
-          throw new Error('Task item references an absent goal or criterion.');
+          throw new Error('Task item references an absent run or criterion.');
         }
       }
       for (const goal of retainedGoals) if (goal.childAssignments.some((child) => child.criterionIds.some((id) => !goal.criteria.some((criterion) => criterion.id === id)))) {
-        throw new Error('Goal child assignment references an absent criterion.');
+        throw new Error('Run child assignment references an absent criterion.');
       }
-      if (snapshot.goalEvents?.some((event) => !goals.has(event.goalId))) throw new Error('Goal journal references an absent retained goal.');
+      if (snapshot.goalEvents?.some((event) => !goals.has(event.goalId))) throw new Error('Run journal references an absent retained run.');
       snapshot.queues.sort((a, b) => a.instanceSlot - b.instanceSlot);
       snapshot.archives.sort((a, b) => a.state.id.localeCompare(b.state.id) || a.state.revision - b.state.revision);
     } catch (error) { errors.push(`references: ${error instanceof Error ? error.message : 'Invalid reference.'}`); }

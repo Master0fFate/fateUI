@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDesktopFatePaths } from '../../core/FatePaths';
-import { InMemoryGoalMaxRepository } from './goalmaxxing/GoalMaxRepository';
+import { InMemoryPersistenceRepository } from './persistence/PersistenceRepository';
 import { MultiProjectPiRuntime } from './MultiProjectPiRuntime';
 import { createPiSdkAdapter } from './PiRuntimeService';
 import { InMemorySessionPermissionStore } from './SessionPermissionStore';
@@ -29,7 +29,7 @@ describe('isolated startup catalog', () => {
     const create = () => new MultiProjectPiRuntime({
       paths, adapter: createPiSdkAdapter(paths),
       sessionPermissions: new InMemorySessionPermissionStore(),
-      createGoalPersistence: () => new InMemoryGoalMaxRepository(), browserIntegration: null,
+      createPersistenceStorage: () => new InMemoryPersistenceRepository(), browserIntegration: null,
       defaults: async () => ({ thinkingLevel: 'medium', defaultModel: null }),
     });
     const other = { type: 'api_key', key: 'unrelated-key' };

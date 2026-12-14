@@ -40,15 +40,11 @@ for (const skin of ['default', 'dreamcore', 'm3-expressive'] as const) {
       await expect(run).toHaveAttribute('aria-current', 'page');
       const views = inspector.getByRole('tablist', { name: 'Run views', exact: true });
       await expect(views).toBeVisible();
-      const goal = views.getByRole('tab', { name: 'Goal', exact: true });
       const agents = views.getByRole('tab', { name: /^Subagent sessions(?:,|$)/u });
       const monitor = views.getByRole('tab', { name: 'Monitor', exact: true });
-      await expect(views.locator('.inspector-secondary-label')).toHaveText(['Agents', 'Goal', 'Monitor', 'Activity']);
+      await expect(views.locator('.inspector-secondary-label')).toHaveText(['Agents', 'Monitor', 'Activity']);
       await expect(agents).toHaveAttribute('data-state', 'active');
       await expect(inspector.getByRole('region', { name: 'Agent sessions', exact: true })).toBeVisible();
-      await goal.click();
-      await expect(goal).toHaveAttribute('data-state', 'active');
-      expect(errors).toEqual([]);
       await monitor.click();
       await expect(monitor).toHaveAttribute('data-state', 'active');
       await expect(inspector.getByRole('region', { name: 'Monitoring dashboard', exact: true })).toBeVisible();

@@ -10,7 +10,7 @@ import { OwnerLock, findOwnerRecord } from '../../src/core/ownership/OwnerLock';
 import { hostCheckoutLockRoot } from '../../src/core/ownership/CheckoutOwnership';
 import { openFateDurableStore } from '../../src/core/durable/FateDurableStore';
 import { fingerprintMigrationFile, overlapsPlanStorage } from '../../src/core/storage/MigrationFiles';
-import type { GoalMaxState } from '../../src/shared/contracts/goalmaxxing';
+import type { PersistenceState } from '../../src/shared/contracts/persistence';
 import { createTeamRuntime, projectTeam } from '../../src/main/pi/multi-agent/AgentTeamStore';
 import { createFateCore } from '../../src/core/createFateCore';
 import { SessionQueueRepository } from '../../src/main/pi/SessionQueueRepository';
@@ -46,7 +46,7 @@ async function fixture(sessionId = randomUUID()) {
 }
 async function addGoal(f: Awaited<ReturnType<typeof fixture>>) {
   const brief = 'The complete original source brief'; const briefHash = hash(brief); const briefRef = `brief-${hash('goal').slice(0, 16)}-${briefHash.slice(0, 16)}.txt`;
-  const goal: GoalMaxState = { schemaVersion: 2, id: 'goal', sessionId: f.sessionId, projectPath: f.project, revision: 1,
+  const goal: PersistenceState = { schemaVersion: 2, id: 'goal', sessionId: f.sessionId, projectPath: f.project, revision: 1,
     objective: 'Complete the work', originalBriefRef: briefRef, originalBriefHash: briefHash, status: 'active', phase: 'implementation',
     executionState: 'running-root', verificationLevel: 'normal', agentStrategy: 'auto',
     criteria: [{ id: 'criterion', title: 'Check work', description: '', required: true, status: 'active', evidenceIds: [], ownerNodeIds: [], updatedAt: 0 }],
@@ -286,15 +286,15 @@ describe('explicit native state migration', () => {
     expect((await f.service.dryRun()).errors.join(' ')).toContain('incomplete final record');
     expect(await fs.readFile(f.transcript)).toEqual(original);
   });
-  it('refuses dangling GoalMax task item and criterion references', async () => {
+  it('refuses dangling Persistence task item and criterion references', async () => {
     const f = await fixture(); await addGoal(f);
     const target = path.join(f.paths.dataRoot, 'tasks', 'v1', hash(f.project).slice(0, 32), hash(f.sessionId).slice(0, 32), 'current.json');
     const task = JSON.parse(await fs.readFile(target, 'utf8'));
     task.tasks[0].source = 'goalmax'; task.tasks[0].goalId = 'missing-goal'; task.tasks[0].goalCriterionId = 'criterion';
     await fs.writeFile(target, JSON.stringify(task));
-    expect((await f.service.dryRun()).errors.join(' ')).toContain('absent goal or criterion');
+    expect((await f.service.dryRun()).errors.join(' ')).toContain('absent run or criterion');
     task.tasks[0].goalId = 'goal'; task.tasks[0].goalCriterionId = 'missing-criterion'; await fs.writeFile(target, JSON.stringify(task));
-    expect((await f.service.dryRun()).errors.join(' ')).toContain('absent goal or criterion');
+    expect((await f.service.dryRun()).errors.join(' ')).toContain('absent run or criterion');
   });
   it('checks retained worktrees without resurrecting removed workspaces from old Team history', async () => {
     const f = await fixture();

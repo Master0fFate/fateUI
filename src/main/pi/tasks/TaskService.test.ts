@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { GoalMaxState } from '../../../shared/contracts/goalmaxxing';
+import type { PersistenceState } from '../../../shared/contracts/persistence';
 import type { TaskEvent } from '../../../shared/contracts/tasks';
 import { isTaskListGateSatisfied } from '../../../shared/contracts/tasks';
 import { TaskService } from './TaskService';
@@ -10,7 +10,7 @@ function host() {
   return { emit: vi.fn((event: TaskEvent) => { events.push(event); }), events };
 }
 
-function goalFixture(overrides: Partial<GoalMaxState> = {}): GoalMaxState {
+function runFixture(overrides: Partial<PersistenceState> = {}): PersistenceState {
   const now = Date.now();
   return {
     schemaVersion: 2,
@@ -80,8 +80,8 @@ describe('TaskService', () => {
     const write = vi.spyOn(repository, 'save');
     const sink = host();
     const svc = new TaskService(sink, repository);
-    const goal = goalFixture();
-    const sync = () => svc.syncGoal('/project', 'session-1', goal);
+    const goal = runFixture();
+    const sync = () => svc.syncRun('/project', 'session-1', goal);
     const first = await sync();
     for (let i = 1; i <= 20; i++) {
       goal.revision++;
@@ -120,7 +120,7 @@ describe('TaskService', () => {
       return persist(...args);
     });
     const svc = new TaskService(host(), repository);
-    const first = svc.syncGoal('/project', 'session-1', goalFixture());
+    const first = svc.syncRun('/project', 'session-1', runFixture());
     await started;
     return { first, repository, svc, write, allowSave };
   }
@@ -163,7 +163,7 @@ describe('TaskService', () => {
   it('rejects a staged history snapshot superseded by a commit or deletion', async () => {
     const repository = new InMemoryTaskRepository();
     const svc = new TaskService(host(), repository);
-    await svc.syncGoal('/project', 'session-1', goalFixture());
+    await svc.syncRun('/project', 'session-1', runFixture());
     const publish = await svc.prepareBinding('/project', 'session-1');
     const next = await svc.create('/project', 'session-1', { title: 'Newer' });
     expect(publish()).toEqual(next);
@@ -180,7 +180,7 @@ describe('TaskService', () => {
     const writer = new TaskService(host(), repository);
     const first = await writer.create('/project', 'session-1', { title: 'Keep after restart' });
     const reopened = new TaskService(host(), repository);
-    const next = await reopened.syncGoal('/project', 'session-1', goalFixture());
+    const next = await reopened.syncRun('/project', 'session-1', runFixture());
     expect(next.revision).toBe(first.revision + 1);
     expect(next.tasks[0]).toEqual(first.tasks[0]);
     expect(next.tasks).toHaveLength(3);
@@ -189,8 +189,8 @@ describe('TaskService', () => {
 
   it('does not transfer tasks between goals with the same criterion IDs', async () => {
     const svc = new TaskService(host());
-    const first = await svc.syncGoal('/project', 'session-1', goalFixture());
-    const next = await svc.syncGoal('/project', 'session-1', goalFixture({ id: 'goal-2' }));
+    const first = await svc.syncRun('/project', 'session-1', runFixture());
+    const next = await svc.syncRun('/project', 'session-1', runFixture({ id: 'goal-2' }));
     expect(next.tasks).toHaveLength(2);
     for (const task of next.tasks) {
       expect(task.goalId).toBe('goal-2');
@@ -198,10 +198,10 @@ describe('TaskService', () => {
     }
   });
 
-  it('mirrors GoalMax criteria into the canonical list and derives verification from evidence', async () => {
+  it('mirrors Persistence criteria into the canonical list and derives verification from evidence', async () => {
     const svc = new TaskService(host());
-    const goal = goalFixture();
-    let synced = await svc.syncGoal('/project', 'session-1', goal);
+    const goal = runFixture();
+    let synced = await svc.syncRun('/project', 'session-1', goal);
     // Two required criteria -> two goalmax tasks; list bound to the goal.
     expect(synced.goalId).toBe('goal-1');
     expect(synced.tasks.every((task) => task.source === 'goalmax' && task.goalCriterionId)).toBe(true);
@@ -210,25 +210,25 @@ describe('TaskService', () => {
 
     // Criterion satisfied with NON-VERIFIER evidence but NOT yet verified: gate still closed.
     const now = Date.now();
-    const withEvidence: GoalMaxState = {
+    const withEvidence: PersistenceState = {
       ...goal,
       criteria: goal.criteria.map((criterion) => ({ ...criterion, status: 'satisfied', evidenceIds: criterion.id === 'c1' ? ['e1'] : [] })),
       evidence: [{ id: 'e1', kind: 'test', title: 't', summary: 's', criterionIds: ['c1'], source: 'root-tool', timestamp: now, current: true, command: 'pnpm test', exitCode: 0 }],
     };
-    synced = await svc.syncGoal('/project', 'session-1', withEvidence);
+    synced = await svc.syncRun('/project', 'session-1', withEvidence);
     expect(synced.tasks.find((task) => task.goalCriterionId === 'c1')?.status).toBe('done');
     expect(synced.tasks.find((task) => task.goalCriterionId === 'c1')?.verified).toBe(false);
     expect(isTaskListGateSatisfied(synced)).toBe(false);
 
     // Verification evidence cannot turn the task green before the completed
     // state has passed validation and committed durably.
-    const verificationPending: GoalMaxState = {
+    const verificationPending: PersistenceState = {
       ...withEvidence,
       status: 'verifying',
       phase: 'verification',
       evidence: [...withEvidence.evidence, { id: 'v1', kind: 'verification', title: 'passed', summary: 'ok', criterionIds: ['c1', 'c2'], source: 'verifier', timestamp: now, current: true }],
     };
-    synced = await svc.syncGoal('/project', 'session-1', verificationPending);
+    synced = await svc.syncRun('/project', 'session-1', verificationPending);
     expect(synced.tasks.find((task) => task.goalCriterionId === 'c1')?.verified).toBe(false);
     expect(isTaskListGateSatisfied(synced)).toBe(false);
   });
@@ -236,41 +236,41 @@ describe('TaskService', () => {
   it('treats stale verification as unverified (workspace change invalidates verifier evidence)', async () => {
     const svc = new TaskService(host());
     const now = Date.now();
-    const verified: GoalMaxState = {
-      ...goalFixture(),
+    const verified: PersistenceState = {
+      ...runFixture(),
       status: 'completed',
       phase: 'handoff',
       completedAt: now,
-      criteria: goalFixture().criteria.map((criterion) => ({ ...criterion, status: 'satisfied', evidenceIds: criterion.id === 'c1' ? ['e1'] : ['e2'] })),
+      criteria: runFixture().criteria.map((criterion) => ({ ...criterion, status: 'satisfied', evidenceIds: criterion.id === 'c1' ? ['e1'] : ['e2'] })),
       evidence: [
         { id: 'e1', kind: 'test', title: 't', summary: 's', criterionIds: ['c1'], source: 'root-tool', timestamp: now, current: true, command: 'pnpm test', exitCode: 0 },
         { id: 'e2', kind: 'test', title: 't2', summary: 's2', criterionIds: ['c2'], source: 'root-tool', timestamp: now, current: true, command: 'pnpm test', exitCode: 0 },
         { id: 'v1', kind: 'verification', title: 'passed', summary: 'ok', criterionIds: ['c1', 'c2'], source: 'verifier', timestamp: now, current: true },
       ],
     };
-    let synced = await svc.syncGoal('/project', 'session-1', verified);
+    let synced = await svc.syncRun('/project', 'session-1', verified);
     expect(isTaskListGateSatisfied(synced)).toBe(true);
 
     // Workspace change invalidates the verifier evidence (current: false).
-    const stale: GoalMaxState = {
+    const stale: PersistenceState = {
       ...verified,
       status: 'active',
       phase: 'implementation',
       completedAt: null,
       evidence: verified.evidence.map((evidence) => evidence.kind === 'verification' ? { ...evidence, current: false } : evidence),
     };
-    synced = await svc.syncGoal('/project', 'session-1', stale);
+    synced = await svc.syncRun('/project', 'session-1', stale);
     expect(synced.tasks.every((task) => !task.verified)).toBe(true);
     expect(isTaskListGateSatisfied(synced)).toBe(false);
   });
 
-  it('refuses to delete or mutate GoalMax-managed tasks through ordinary CRUD', async () => {
+  it('refuses to delete or mutate Persistence-managed tasks through ordinary CRUD', async () => {
     const svc = new TaskService(host());
-    await svc.syncGoal('/project', 'session-1', goalFixture());
-    const goalTask = (await svc.get('/project', 'session-1'))!.tasks[0]!;
-    await expect(svc.delete('/project', 'session-1', { id: goalTask.id })).rejects.toThrow(/managed by the active goal/);
-    await expect(svc.update('/project', 'session-1', { id: goalTask.id, status: 'done', required: false })).rejects.toThrow(/managed by the active goal/);
-    expect(svc.get('/project', 'session-1')!.tasks[0]).toEqual(goalTask);
+    await svc.syncRun('/project', 'session-1', runFixture());
+    const managedTask = (await svc.get('/project', 'session-1'))!.tasks[0]!;
+    await expect(svc.delete('/project', 'session-1', { id: managedTask.id })).rejects.toThrow(/Persistence manages this task/);
+    await expect(svc.update('/project', 'session-1', { id: managedTask.id, status: 'done', required: false })).rejects.toThrow(/Persistence manages this task/);
+    expect(svc.get('/project', 'session-1')!.tasks[0]).toEqual(managedTask);
   });
 
   it('rejects unknown task updates without committing a revision', async () => {
@@ -282,9 +282,9 @@ describe('TaskService', () => {
 
   it('detaches goal tasks on clear, restoring an ordinary goal-free list', async () => {
     const svc = new TaskService(host());
-    await svc.syncGoal('/project', 'session-1', goalFixture());
+    await svc.syncRun('/project', 'session-1', runFixture());
     await svc.create('/project', 'session-1', { title: 'User task' });
-    await svc.detachGoal('/project', 'session-1', 'goal-1');
+    await svc.detachRun('/project', 'session-1', 'goal-1');
     const cleared = await svc.get('/project', 'session-1');
     expect(cleared!.goalId).toBeNull();
     expect(cleared!.tasks.every((task) => task.source !== 'goalmax')).toBe(true);

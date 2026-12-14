@@ -14,8 +14,8 @@ function snapshot(): BoundedSnapshot {
     eventCursor: 0, pageIds: ['50000000-0000-4000-8000-000000000005'], controls: { status: 'ready', streaming: false,
       activeSessionRunning: false, runningSessionCount: 0, permissionLevel: 'read-only', thinkingLevel: 'medium', model: null,
       pendingModel: null, pendingThinkingLevel: null, sessionOperation: false, queue: { steering: 0, followUp: 0, pending: 0, held: 0, recovered: 0 } },
-    goal: null, taskRevision: null, tasks: [], agents: [], omissions: { history: false, media: false, clippedItems: 0,
-      agentRows: false, taskRows: false, goalText: false, taskText: false, agentText: false, queueContents: false }, warnings: [] }, items: [] };
+    persistence: null, taskRevision: null, tasks: [], agents: [], omissions: { history: false, media: false, clippedItems: 0,
+      agentRows: false, taskRows: false, taskText: false, agentText: false, queueContents: false }, warnings: [] }, items: [] };
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;

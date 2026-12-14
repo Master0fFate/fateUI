@@ -56,6 +56,7 @@ export const expectedExecutionBranchSchema = z.string().min(1).max(1_000).refine
   .refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value));
 export const networkPromptInputSchema = z.object({
   expectedBranch: expectedExecutionBranchSchema.optional(),
+  persistence: z.literal(true).optional(),
   text: z.string().trim().min(1).max(200_000).refine(isStrictUnicode),
   attachments: z.array(textAttachmentIdSchema).max(TEXT_ATTACHMENT_COUNT).refine(unique).optional(),
   projectFiles: z.array(projectFileReferenceSchema).max(TEXT_ATTACHMENT_COUNT).refine(unique).optional(),

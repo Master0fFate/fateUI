@@ -160,6 +160,56 @@ describe('GitService', { timeout: 30_000 }, () => {
     ]);
   });
 
+  it.each([false, true])('undoes a one-click single path revert with no effect on other paths, staged=%s', async (staged) => {
+    const root = await repository();
+    const file = path.join(root, '[a].txt');
+    const original = 'Monday\nTuesday\n';
+    const edited = 'Monday\nFriday\n';
+    await run('git', ['config', 'core.autocrlf', 'false'], { cwd: root });
+    await fs.writeFile(file, original);
+    await fs.writeFile(path.join(root, 'a.txt'), original);
+    await run('git', ['add', '.'], { cwd: root });
+    await run('git', ['commit', '-m', 'Hours'], { cwd: root });
+    await fs.writeFile(file, edited);
+    await fs.writeFile(path.join(root, 'a.txt'), 'Another draft\n');
+    await run('git', ['add', '--', ...(staged ? ['.'] : ['a.txt'])], { cwd: root });
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const git = new GitService(files);
+    const before = (await run('git', ['status', '--porcelain=v1'], { cwd: root })).stdout;
+    const saved = await git.diff('[a].txt');
+    const reverted = await git.revertReviewedPath('[a].txt', saved.reviewId!);
+    expect(await fs.readFile(file, 'utf8')).toBe(original);
+    await expect(git.undoRevert('a.txt', reverted.undoId)).rejects.toThrow(/expired/u);
+    await git.undoRevert('[a].txt', reverted.undoId);
+    expect(await fs.readFile(file, 'utf8')).toBe(edited);
+    expect((await run('git', ['status', '--porcelain=v1'], { cwd: root })).stdout).toBe(before);
+    expect((await run('git', ['show', ':[a].txt'], { cwd: root })).stdout).toBe(staged ? edited : original);
+    expect((await run('git', ['show', ':a.txt'], { cwd: root })).stdout).toBe('Another draft\n');
+    await expect(git.undoRevert('[a].txt', reverted.undoId)).rejects.toThrow(/expired/u);
+  });
+
+  it('rejects stale Undo and never overwrites work done after reverting', async () => {
+    const root = await repository();
+    const file = path.join(root, 'hours');
+    await fs.writeFile(file, 'Monday\n');
+    await run('git', ['add', '.'], { cwd: root });
+    await run('git', ['commit', '-m', 'Hours'], { cwd: root });
+    const files = new FilesystemService();
+    await files.setRoot(root);
+    const git = new GitService(files);
+    await fs.writeFile(file, 'Friday\n');
+    const preview = await git.diff('hours');
+    await fs.writeFile(file, 'Sunday\n');
+    await expect(git.revertReviewedPath('hours', preview.reviewId!)).rejects.toThrow(/changed/u);
+    const latest = await git.diff('hours');
+    const hunk = (await git.hunks('hours')).hunks[0]!;
+    const result = await git.revertReviewedHunk('hours', 0, hunk.header, hunk.text, { staged: false, reviewId: latest.reviewId! });
+    await fs.writeFile(file, 'A later edit\n');
+    await expect(git.undoRevert('hours', result.undoId)).rejects.toThrow(/changed/u);
+    expect(await fs.readFile(file, 'utf8')).toBe('A later edit\n');
+  });
+
   it('rejects a stale hunk when a later edit has the same header and only reverts reviewed content', async () => {
     const root = await repository();
     const file = path.join(root, 'hours.txt');
@@ -198,12 +248,16 @@ describe('GitService', { timeout: 30_000 }, () => {
     const git = new GitService(files);
     const preview = await git.diff('report.txt');
     const hunk = (await git.hunks('report.txt')).hunks[0]!;
-    await git.revertHunk('report.txt', 0, hunk.header, hunk.text, { reviewId: preview.reviewId!, staged });
+    const undo = await git.revertReviewedHunk('report.txt', 0, hunk.header, hunk.text, { reviewId: preview.reviewId!, staged });
     expect(await fs.readFile(file, 'utf8')).toBe('Tuesday\n');
     expect((await run('git', ['show', ':report.txt'], { cwd: root })).stdout).toBe('Tuesday\n');
     expect.soft((await fs.stat(file)).mode & 0o100).toBe(0o100);
     expect((await run('git', ['ls-files', '--stage', '--', 'report.txt'], { cwd: root })).stdout)
       .toMatch(staged ? /^100755 /u : /^100644 /u);
+    await git.undoRevert('report.txt', undo.undoId);
+    expect(await fs.readFile(file, 'utf8')).toBe('Friday\n');
+    expect((await run('git', ['show', ':report.txt'], { cwd: root })).stdout).toBe(staged ? 'Friday\n' : 'Tuesday\n');
+    expect((await fs.stat(file)).mode & 0o100).toBe(0o100);
   });
 
   it('rejects a repository subdirectory before Git can treat it as the work tree', async () => {

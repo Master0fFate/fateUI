@@ -5,7 +5,7 @@ import { commandStatusSchema } from './commandOutcomes';
 import { snapshotPageSchema, SNAPSHOT_PAGE_BYTES } from './snapshots';
 import { networkMonitorSchema } from './diagnostics';
 import { monitorReadInputSchema } from '../contracts/monitorDashboard';
-import { goalMaxStatusSchema, goalMaxPhaseSchema, goalMaxExecutionStateSchema, goalMaxCriterionSchema, goalMaxEvidenceKindSchema, goalMaxSteeringSchema } from '../contracts/goalmaxxing';
+import { persistenceStatusSchema } from '../contracts/persistence';
 import { taskSchema } from '../contracts/tasks';
 import { gitChangeSchema, gitCommitSummarySchema } from '../contracts/ipc';
 import { hostMethodCatalog } from './hostOperations';
@@ -14,7 +14,7 @@ import { networkPromptInputSchema, projectFileReferenceSchema } from './attachme
 export const MAX_COMMAND_BYTES = 1024 * 1024;
 export const MAX_RESULT_BYTES = 2 * 1024 * 1024;
 export const revisionSchema = z.number().int().nonnegative().safe();
-export const capabilitySchema = z.enum(['host.info', 'workspace.list', 'file.read', 'workspace.snapshot', 'workspace.monitor', 'goal.read', 'task.read', 'git.read', 'workspace.control', 'permission.approve', 'runtime.prompt', 'runtime.abort', 'session.select', 'terminal.manual', 'session.read', 'session.history', 'runtime.configure', 'goal.control', 'task.control', 'queue.read', 'queue.control', 'agent.read', 'agent.control', 'text.context']);
+export const capabilitySchema = z.enum(['host.info', 'workspace.list', 'file.read', 'workspace.snapshot', 'workspace.monitor', 'persistence.read', 'task.read', 'git.read', 'workspace.control', 'permission.approve', 'runtime.prompt', 'runtime.abort', 'session.select', 'terminal.manual', 'session.read', 'session.history', 'runtime.configure', 'persistence.control', 'task.control', 'queue.read', 'queue.control', 'agent.read', 'agent.control', 'text.context']);
 export type Capability = z.infer<typeof capabilitySchema>;
 
 // Resource IDs are issued and resolved by the host. No raw/relative paths enter this initial surface.
@@ -49,15 +49,8 @@ const fileListSchema = z.object({
 }).strict().refine(({ entries }) => new Set(entries.map((item) => item.resourceId)).size === entries.length);
 /** Host-scoped views deliberately omit host paths, goal evidence text/commands, and Git remotes.
  * Limits fail closed instead of silently turning a complete result into a partial one. */
-export const goalReadSchema = z.object({ sessionId: piSessionIdSchema, selectionRevision: revisionSchema, goal: z.object({
-  id: z.string().min(1).max(160), revision: revisionSchema, objective: z.string().max(12_000),
-  status: goalMaxStatusSchema, phase: goalMaxPhaseSchema, executionState: goalMaxExecutionStateSchema,
-  criteria: z.array(goalMaxCriterionSchema).max(32),
-  evidence: z.array(z.object({ id: z.string().min(1).max(160), kind: goalMaxEvidenceKindSchema,
-    criterionIds: z.array(z.string().min(1).max(160)).max(32), source: z.enum(['runtime', 'root-tool', 'child-tool', 'verifier', 'user', 'workspace']),
-    current: z.boolean(), timestamp: millisecondsSchema }).strict()).max(256),
-  steering: z.array(goalMaxSteeringSchema.extend({ textClipped: z.boolean() }).strict()).max(32).optional(),
-  steeringTruncated: z.boolean().optional(), continuationPending: z.boolean(), updatedAt: millisecondsSchema,
+export const persistenceReadSchema = z.object({ sessionId: piSessionIdSchema, selectionRevision: revisionSchema, persistence: z.object({
+  id: z.string().min(1).max(160), revision: revisionSchema, status: persistenceStatusSchema,
 }).strict().nullable() }).strict();
 export const taskReadSchema = z.object({ sessionId: piSessionIdSchema, selectionRevision: revisionSchema,
   list: z.object({ schemaVersion: z.literal(1), revision: revisionSchema, goalId: z.string().min(1).max(160).nullable(),
@@ -145,10 +138,10 @@ export const methodCatalog = Object.freeze({
     scope: 'workspace-read', authorization: 'workspace-member', capability: 'workspace.snapshot', permission: 'read', mutation: 'read', retry: 'read-again',
     handlerDestination: 'trustedHost.scopedSnapshot.page', maxDomainBytes: SNAPSHOT_PAGE_BYTES, maxWireBytes: SNAPSHOT_PAGE_BYTES,
   }),
-  'goal.get': Object.freeze({
-    name: 'goal.get', inputSchema: emptyInputSchema, domainResultSchema: goalReadSchema, wireResultSchema: goalReadSchema,
-    scope: 'workspace-read', authorization: 'workspace-member', capability: 'goal.read', permission: 'read', mutation: 'read', retry: 'read-again',
-    handlerDestination: 'trustedHost.scopedGoal.get', maxDomainBytes: 128 * 1024, maxWireBytes: 128 * 1024,
+  'persistence.get': Object.freeze({
+    name: 'persistence.get', inputSchema: emptyInputSchema, domainResultSchema: persistenceReadSchema, wireResultSchema: persistenceReadSchema,
+    scope: 'workspace-read', authorization: 'workspace-member', capability: 'persistence.read', permission: 'read', mutation: 'read', retry: 'read-again',
+    handlerDestination: 'trustedHost.scopedPersistence.get', maxDomainBytes: 128 * 1024, maxWireBytes: 128 * 1024,
   }),
   'task.list': Object.freeze({
     name: 'task.list', inputSchema: emptyInputSchema, domainResultSchema: taskReadSchema, wireResultSchema: taskReadSchema,

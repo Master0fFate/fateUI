@@ -41,7 +41,7 @@
 .network-workspace .composer-location > span { min-width: 0; }
 .host-model-controls { display: flex; min-width: 0; max-width: min(310px, 45cqi); align-items: center; gap: 8px; }
 .host-model-controls .custom-select-trigger { width: auto; }
-.host-model-controls .custom-select-trigger:last-child { flex: none; text-transform: capitalize; }
+.host-model-controls .effort-slider { flex: 0 0 clamp(104px, 15cqi, 144px); }
 .host-queue { width: min(100%, 820px); max-height: 20vh; margin-inline: auto; overflow: auto; font-size: 12px; overflow-wrap: anywhere; }
 .host-queue ol { margin: 0; padding: 0; list-style: none; }
 .host-queue strong, .host-queue small { color: var(--theme-muted); font-size: 11px; font-weight: 500; }
@@ -104,33 +104,28 @@
   display: flex; align-items: center; min-height: 30px; gap: 6px;
 }
 .host-tasks header small { flex: 1; color: var(--theme-muted); font: 11px var(--font-code); }
-.host-tasks .goalmax-task-strip, .network-workspace .goalmax-task-strip {
+.host-tasks .task-strip, .network-workspace .task-strip {
   margin: 0; border: 0; border-radius: 0; background: transparent;
 }
-.network-workspace .goalmax-task-strip { margin-inline: 8px; border-bottom: 1px solid var(--theme-border); }
-.network-workspace .goalmax-rail {
-  margin: 0 8px; padding-inline: 0; border: 0; border-radius: 0; background: transparent;
-  border-bottom: 1px solid var(--theme-border);
-}
-.network-workspace .goalmax-rail-actions button { min-width: 24px; min-height: 24px; }
-.network-workspace .goalmax-rail-objective strong, .network-workspace .goalmax-task-strip-copy strong { font-size: 12px; }
-.network-workspace .goalmax-rail-objective small, .network-workspace .goalmax-task-strip-copy small { font-size: 11px; }
-.host-tasks .goalmax-task-strip-toggle { padding-inline: 0; }
-.host-tasks .goalmax-task-strip-summary { padding-inline: 2px; font-size: 11px; }
-.host-tasks .goalmax-task-strip-criteria {
+.network-workspace .task-strip { margin-inline: 8px; border-bottom: 1px solid var(--theme-border); }
+.network-workspace .task-strip-copy strong { font-size: 12px; }
+.network-workspace .task-strip-copy small { font-size: 11px; }
+.host-tasks .task-strip-toggle { padding-inline: 0; }
+.host-tasks .task-strip-summary { padding-inline: 2px; font-size: 11px; }
+.host-tasks .task-strip-criteria {
   display: block; max-height: none; padding: 0; overflow: visible;
 }
-.host-tasks .goalmax-task-strip-criterion {
+.host-tasks .task-strip-criterion {
   grid-template-columns: 24px minmax(0, 1fr) auto; align-items: start; gap: 2px 6px; padding: 8px 0;
 }
-.host-tasks .goalmax-task-strip-criterion-mark { grid-row: 1 / 3; width: 24px; height: 24px; }
-.host-tasks .goalmax-task-strip-criterion-body { grid-area: 1 / 2; }
-.host-tasks .goalmax-task-strip-criterion-status { grid-area: 2 / 2; color: var(--theme-muted); font-size: 10px; text-transform: none; }
-.host-tasks .goalmax-task-strip-criterion :is(.goalmax-task-strip-criterion-title, .goalmax-task-strip-criterion-description) {
+.host-tasks .task-strip-criterion-mark { grid-row: 1 / 3; width: 24px; height: 24px; }
+.host-tasks .task-strip-criterion-body { grid-area: 1 / 2; }
+.host-tasks .task-strip-criterion-status { grid-area: 2 / 2; color: var(--theme-muted); font-size: 10px; text-transform: none; }
+.host-tasks .task-strip-criterion :is(.task-strip-criterion-title, .task-strip-criterion-description) {
   font-size: 12px; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.host-tasks .goalmax-task-strip-criterion .goalmax-task-strip-criterion-description { font-size: 11px; }
-.host-tasks .goalmax-task-strip-criterion > .tooltip-trigger--icon { grid-area: 1 / 3 / 3; }
+.host-tasks .task-strip-criterion .task-strip-criterion-description { font-size: 11px; }
+.host-tasks .task-strip-criterion > .tooltip-trigger--icon { grid-area: 1 / 3 / 3; }
 .host-tasks .host-task-edit:is([aria-expanded="true"], [data-draft="true"]) { color: var(--theme-accent); background: transparent; }
 .host-tasks .host-task-edit[data-draft="true"][aria-expanded="false"] { box-shadow: none; }
 .host-task-editor {

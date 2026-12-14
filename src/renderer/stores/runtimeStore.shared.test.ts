@@ -17,9 +17,9 @@ export function sharedSnapshot(scope = workspace): BoundedSnapshot {
     controls: { status: 'ready', streaming: true, activeSessionRunning: true, runningSessionCount: 1,
       permissionLevel: 'read-only', thinkingLevel: 'medium', model: null, pendingModel: null, pendingThinkingLevel: null,
       sessionOperation: false, queue: { steering: 1, followUp: 0, pending: 0, held: 0, recovered: 0 } },
-    goal: null, taskRevision: null, tasks: [], agents: [{ id: 'bounded-agent', title: 'Agent', status: 'running' }],
+    persistence: null, taskRevision: null, tasks: [], agents: [{ id: 'bounded-agent', title: 'Agent', status: 'running' }],
     omissions: { history: true, media: true, clippedItems: 0, agentRows: true, taskRows: false,
-      goalText: true, taskText: false, agentText: true, queueContents: true }, warnings: [] }),
+      taskText: false, agentText: true, queueContents: true }, warnings: [] }),
     items: [{ id: 'wire-message', kind: 'message', role: 'assistant', text: 'Bounded host text', timestamp: 2, clipped: false, mediaOmitted: true }] };
 }
 function port(readSnapshot: WorkspaceViewApi['readSnapshot'] = async (scope) => sharedSnapshot(scope)): WorkspaceViewApi {

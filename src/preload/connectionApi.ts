@@ -28,7 +28,7 @@ export const connectionApi = {
     z.array(publicWorkspaceSchema).max(8), { generation }),
   remoteReadSnapshot: (generation, workspace) => invoke(ipcChannels.remoteSnapshot, remoteWorkspaceInputSchema, remoteSnapshotSchema, { generation, workspace }),
   remoteReadMonitor: (scope, input = {}) => invoke(ipcChannels.remoteMonitor, remoteMonitorInputSchema, remoteMonitorSchema, { scope, input }),
-  remoteReadGoal: (scope) => invoke(ipcChannels.remoteGoal, remoteReadInputSchema, methodCatalog['goal.get'].wireResultSchema, { scope }),
+  remoteReadPersistence: (scope) => invoke(ipcChannels.remotePersistence, remoteReadInputSchema, methodCatalog['persistence.get'].wireResultSchema, { scope }),
   remoteReadTasks: (scope) => invoke(ipcChannels.remoteTasks, remoteReadInputSchema, methodCatalog['task.list'].wireResultSchema, { scope }),
   remoteReadGitStatus: (scope) => invoke(ipcChannels.remoteGitStatus, remoteReadInputSchema, methodCatalog['git.status'].wireResultSchema, { scope }),
   remoteReadGitHistory: (scope) => invoke(ipcChannels.remoteGitHistory, remoteReadInputSchema, methodCatalog['git.history'].wireResultSchema, { scope }),

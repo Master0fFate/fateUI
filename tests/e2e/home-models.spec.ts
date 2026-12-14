@@ -236,7 +236,7 @@ test('default workspace distinguishes speakers and current choices without color
   expect(await calls.jsonValue()).toEqual(['spring', 'spring']);
 });
 
-test('returning to a saved session restores the paused goal, its tasks, and the draft without a provider turn', async ({ home }) => {
+test('returning to a saved session restores an interrupted run and the draft without a provider turn', async ({ home }) => {
   await configure(home);
   const calls = await installReply(home);
   const { page } = home;
@@ -247,20 +247,24 @@ test('returning to a saved session restores the paused goal, its tasks, and the 
   const replyRow = page.locator('.chat-message--assistant');
   await expect(replyRow).toHaveText(reply, { timeout: 30_000 });
   const composer = page.getByRole('textbox', { name: 'Message Pi', exact: true });
-  await composer.fill('Still drafting this');
-  await button(home, 'Run').click();
-  await page.getByRole('tab', { name: 'Goal', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Goal objective' }).fill('Review shop hours');
+  await button(home, 'Model and reasoning settings').click();
+  const slider = page.getByRole('slider', { name: 'Reasoning level' });
+  await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
+  await page.keyboard.press('Escape');
+  const rail = page.getByRole('group', { name: 'Persistence', exact: true });
   const release = await holdReply(home);
-  await button(home, 'Start goal').click();
-  const rail = page.getByRole('region', { name: 'Current goal' });
-  await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).streaming)).toBe(true);
-  await rail.getByRole('button', { name: 'Pause goal' }).click();
-  await expect(rail).toContainText('Pausing');
-  await release();
+  try {
+    await composer.fill('Review shop hours');
+    await composer.press('Enter');
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).streaming)).toBe(true);
+    const run = await page.evaluate(() => window.piDesktop.getPersistence());
+    await page.evaluate(runId => window.piDesktop.controlPersistence({ action: 'pause', runId }), run!.id);
+  } finally { await release(); }
   await expect(rail).toContainText('Paused');
   await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).activeSessionRunning)).toBe(false);
-  const original = await page.evaluate(() => window.piDesktop.getGoalMax());
+  await composer.fill('Still drafting this');
+  const original = await page.evaluate(() => window.piDesktop.getPersistence());
   await page.keyboard.press('ControlOrMeta+n');
   await editor(home).fill('Where do we list Saturday?');
   await button(home, 'Send message').click();
@@ -270,107 +274,58 @@ test('returning to a saved session restores the paused goal, its tasks, and the 
   const before = await calls.jsonValue();
   await page.locator('.session-open:not([aria-current])').click();
   await expect(composer).toHaveValue('Still drafting this');
-  await expect(rail).toContainText('Review shop hours');
   await expect(rail).toContainText('Paused');
-  await expect(page.getByRole('region', { name: 'Task list strip' })).toContainText('0/2');
-  await rail.getByRole('button', { name: 'Edit goal' }).click();
-  await page.getByRole('dialog', { name: 'Edit goal' }).getByLabel('Token limit').fill('1400');
-  await button(home, 'Save').click();
-  await expect(rail.getByRole('button', { name: 'Resume goal' })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject({
-    id: original!.id, sessionId: original!.sessionId, status: 'paused', budget: { tokenLimit: 1400 },
+  await expect(page.getByRole('region', { name: 'Task list strip' })).toHaveCount(0);
+  await expect(rail.getByRole('button', { name: 'Resume Persistence' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({
+    id: original!.id, sessionId: original!.sessionId, status: 'paused',
   });
   expect(await calls.jsonValue()).toEqual(before);
 });
 
-test('starting a bounded goal from Run preserves a separate draft and the chosen limits', async ({ home }, info) => {
+test('Persistence stays on the effort slider and recovery fits at 200 percent zoom', async ({ home }, info) => {
   await configure(home);
-  const calls = await installReply(home);
   const { page } = home;
+  const calls = await installReply(home);
   await button(home, 'Choose folder').click();
-  await expect(button(home, 'Shop Site')).toBeVisible();
   await editor(home).fill(initialRequest);
+  await button(home, 'Model: Orchard Spring').click();
+  const slider = page.getByRole('slider', { name: 'Reasoning level' });
+  await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
+  await captureWindow(home, info.outputPath('persistence-effort.png'));
+  await page.keyboard.press('Escape');
+  await expect(editor(home)).toHaveValue(initialRequest);
   await button(home, 'Send message').click();
-  await expect(page.locator('.chat-message--assistant')).toHaveText(reply, { timeout: 30_000 });
-  const sessionEditor = page.getByRole('textbox', { name: 'Message Pi', exact: true });
-  await sessionEditor.fill('Another question');
-  await button(home, 'Run').click();
-  await page.getByRole('tab', { name: 'Goal', exact: true }).click();
-  const objective = page.getByRole('textbox', { name: 'Goal objective' });
-  await objective.fill('Review Friday hours');
-  await page.getByRole('tab', { name: 'Monitor', exact: true }).click();
-  await page.getByRole('tab', { name: 'Goal', exact: true }).click();
-  await expect(objective).toHaveValue('Review Friday hours');
-  await button(home, 'Goal settings').click();
-  await page.getByLabel('Token limit').fill('-150');
-  await page.getByLabel('Time · minutes').fill('1.5');
-  const start = button(home, 'Start goal');
-  await start.click();
-  await expect(page.getByLabel('Token limit')).toBeFocused();
-  expect(await page.evaluate(() => window.piDesktop.getGoalMax())).toBeNull();
-  expect(await calls.jsonValue()).toHaveLength(1);
-  await page.getByLabel('Token limit').fill('1500');
-  await page.getByLabel('Token limit').press('Enter');
-  await expect(objective).toHaveValue('Review Friday hours');
-  expect(await page.evaluate(() => window.piDesktop.getGoalMax())).toBeNull();
-  await page.getByRole('combobox', { name: 'Goal agent strategy' }).click();
-  await page.getByRole('option', { name: 'Off', exact: true }).click();
-  await expect(sessionEditor).toHaveValue('Another question');
-  await page.screenshot({ path: info.outputPath('start-goal.png') });
-  // Keep the first goal turn in flight. Otherwise four instant fixture
-  // replies can trip the no-progress guard before the next paint.
-  const release = await holdReply(home);
-  const rail = page.getByRole('region', { name: 'Current goal' });
-  try {
-    await start.click();
-    await expect(rail).toContainText('Review Friday hours');
-    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).streaming)).toBe(true);
-    await rail.getByRole('button', { name: 'Pause goal' }).click();
-    await expect(rail).toContainText('Pausing');
-  } finally { await release(); }
-  await expect(rail).toContainText('Paused');
-  await expect(rail.getByRole('button', { name: 'Resume goal' })).toBeVisible();
-  await expect(sessionEditor).toHaveValue('Another question');
-  const saved = await page.evaluate(() => window.piDesktop.getGoalMax());
-  expect(saved).toMatchObject({ status: 'paused', objective: 'Review Friday hours', agentStrategy: 'off', verificationLevel: 'normal',
-    budget: { tokenLimit: 1500, timeLimitMs: 90_000 } });
-  const facts = page.locator('.goalmax-overview-facts');
-  await expect(facts).toContainText('/ 1.5k');
-  await expect(facts).toContainText('/ 1m 30s');
-  await page.screenshot({ path: info.outputPath('paused-goal.png') });
-  await rail.getByRole('button', { name: 'Edit goal' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Edit goal' });
-  await expect(dialog.getByLabel('Time · minutes')).toHaveValue('1.5');
-  await page.screenshot({ path: info.outputPath('edit-goal.png') });
-  const zoom = (factor: number) => home.app.evaluate(({ BrowserWindow }, scale) => {
+  const rail = page.getByRole('group', { name: 'Persistence', exact: true });
+  await expect(rail).toContainText('Waiting for input', { timeout: 25_000 });
+  await expect(page.locator('.chat-message--user')).toHaveText([initialRequest]);
+  await button(home, 'Model and reasoning settings').click();
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
+  await expect(slider).toHaveAttribute('aria-disabled', 'true');
+  await captureWindow(home, info.outputPath('persistence-interrupted.png'));
+  await page.keyboard.press('Escape');
+  await home.app.evaluate(({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows()[0]!;
-    window.setContentSize(scale === 1 ? 1280 : 640, 760);
-    window.webContents.setZoomFactor(scale);
-  }, factor);
-  await zoom(2);
+    window.setContentSize(640, 760);
+    window.webContents.setZoomFactor(2);
+  });
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(320);
-  await expect(dialog.getByRole('textbox', { name: 'Objective', exact: true })).toBeFocused();
-  const capture = (name: string) => captureWindow(home, info.outputPath(name));
-  await capture('goal-zoom.png');
-  const save = dialog.getByRole('button', { name: 'Save', exact: true });
-  await expect(save).toBeInViewport({ ratio: 0.99 });
-  await dialog.locator('summary').click();
-  await dialog.getByRole('button', { name: 'Add criterion' }).click();
-  await expect(dialog.getByRole('textbox', { name: 'Criterion 3' })).toBeFocused();
-  await expect(save).toBeInViewport({ ratio: 0.99 });
-  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeInViewport({ ratio: 0.99 });
-  await capture('goal-zoom-actions.png');
-  expect(await dialog.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(rail.getByRole('button', { name: 'Edit goal' })).toBeFocused();
-  await zoom(1);
-  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1280);
-  await rail.getByRole('button', { name: 'Clear goal' }).click();
-  const clear = page.getByRole('button', { name: 'Cancel & clear' });
-  await clear.click();
+  const resume = rail.getByRole('button', { name: 'Resume Persistence' });
+  const stop = rail.getByRole('button', { name: 'Stop Persistence' });
+  await expect(resume).toBeInViewport({ ratio: 0.99 });
+  await expect(stop).toBeInViewport({ ratio: 0.99 });
+  await expect.poll(() => rail.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await captureWindow(home, info.outputPath('persistence-zoom.png'));
+  await resume.focus();
+  await page.keyboard.press('Tab');
+  await expect(stop).toBeFocused();
+  await stop.press('Enter');
   await expect(rail).toHaveCount(0);
-  await expect(objective).toHaveValue('');
-  await expect(sessionEditor).toHaveValue('Another question');
+  await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({ status: 'cancelled' });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await calls.jsonValue()).toHaveLength(4);
 });
 
 test('searching for the active session on Home opens it without sending or losing either draft', async ({ home }) => {
@@ -720,42 +675,16 @@ test('preferences and palette respect the same available reasoning levels as the
   expect(await calls.jsonValue()).toEqual(['spring']);
 });
 
-test('Persistence team defaults reach a fresh project without changing the saved draft', async ({ home }, info) => {
+test('Persistence has no extra setup or per-run form in AI settings', async ({ home }) => {
   await configure(home);
   const { page } = home;
   await editor(home).fill(initialRequest);
   await button(home, 'Settings').click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'AI settings' }).click();
-  const delegation = settings.getByRole('combobox', { name: 'Persistence delegation' });
-  await delegation.click();
-  await page.getByRole('option', { name: 'Off', exact: true }).click();
-  const verification = settings.getByRole('combobox', { name: 'Persistence verification' });
-  await verification.click();
-  await page.getByRole('option', { name: 'Strict', exact: true }).click();
-  await expect(verification).toContainText('Strict');
-  await delegation.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-  await captureWindow(home, info.outputPath('team-defaults.png'));
-  await button(home, 'Save changes').click();
-  await expect(settings.getByRole('status')).toContainText('Settings saved');
+  await expect(settings.getByRole('combobox', { name: /^Persistence/ })).toHaveCount(0);
   await button(home, 'Close settings').click();
   await expect(editor(home)).toHaveValue(initialRequest);
-  await installReply(home);
-  const release = await holdReply(home);
-  try {
-    await button(home, 'Model: Orchard Spring').click();
-    await page.getByRole('slider', { name: 'Reasoning level' }).press('End');
-    await page.keyboard.press('Escape');
-    await button(home, 'Choose folder').click();
-    await button(home, 'Send message').click();
-    const rail = page.locator('.goalmax-rail');
-    await expect(rail).toContainText(initialRequest, { timeout: 20_000 });
-    await expect.poll(() => page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject({
-      persistence: true, agentStrategy: 'off', verificationLevel: 'strict', objective: initialRequest,
-    });
-    await rail.getByRole('button', { name: 'Pause goal' }).click();
-  } finally { await release(); }
-  await expect(page.locator('.goalmax-rail')).toContainText('Paused');
 });
 
 for (const persistent of [true, false]) {
@@ -775,14 +704,11 @@ for (const persistent of [true, false]) {
     await editor(home).fill('Check missing.txt. Do not retry endlessly.');
     await button(home, 'Send message').click();
     if (persistent) {
-      await expect(page.locator('.goalmax-rail')).toContainText('Needs input', { timeout: 25_000 });
-      expect(await page.evaluate(() => window.piDesktop.getGoalMax())).toMatchObject({
-        status: 'blocked', blockedReason: expect.stringContaining('failed three times'),
-        progress: { repeatedFailureCount: 3 },
-      });
+      await expect(page.locator('.interrupted-run')).toContainText('Waiting for input', { timeout: 25_000 });
+      expect(await page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({ status: 'blocked' });
     } else {
       await expect(page.locator('.chat-message--assistant').last()).toContainText('No such file.', { timeout: 25_000 });
-      await expect(page.locator('.goalmax-rail')).toHaveCount(0);
+      await expect(page.locator('.interrupted-run')).toHaveCount(0);
     }
     await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).activeSessionRunning)).toBe(false);
     expect(await calls.jsonValue()).toHaveLength(persistent ? 3 : 6);
@@ -813,20 +739,18 @@ test('Persistence starts from Home, stops stalled work and accepts a fresh max-e
   await button(home, 'Choose folder').click();
   await editor(home).fill(initialRequest);
   await button(home, 'Send message').click();
-  const rail = page.locator('.goalmax-rail');
-  await expect(rail).toContainText(initialRequest, { timeout: 20_000 });
-  await expect(rail).toContainText('Needs input', { timeout: 20_000 });
+  const rail = page.locator('.interrupted-run');
+  await expect(rail).toContainText('Waiting for input', { timeout: 20_000 });
   expect(await calls.jsonValue()).toEqual(['small', 'small', 'small', 'small']);
   await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState())).toMatchObject({
     activeSessionRunning: false, thinkingLevel: 'off', model: { id: 'small' },
   });
-  const first = await page.evaluate(() => window.piDesktop.getGoalMax());
-  expect(first).toMatchObject({ persistence: true, objective: initialRequest, status: 'blocked', progress: { noProgressTurnCount: 4 } });
+  const first = await page.evaluate(() => window.piDesktop.getPersistence());
+  expect(first).toMatchObject({ status: 'blocked' });
   await expect(page.locator('.chat-message--user')).toHaveText([initialRequest]);
-  await page.evaluate(() => window.piDesktop.controlGoalMax({ action: 'cancel' }));
-  await expect(rail).toContainText('Cancelled');
-  // Pause prevents future continuations without interrupting an in-flight
-  // tool. Hold one provider response until the user has selected Pause.
+  await rail.getByRole('button', { name: 'Stop Persistence' }).click();
+  await expect(rail).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({ status: 'cancelled' });
   const release = await holdReply(home);
   await page.evaluate(() => window.piDesktop.setModel('orchard', 'spring'));
   await button(home, 'Model and reasoning settings').click();
@@ -837,7 +761,7 @@ test('Persistence starts from Home, stops stalled work and accepts a fresh max-e
   const task = 'Verify the posted hours again.';
   await composer.fill(task);
   await composer.press('Enter');
-  await expect(rail).toContainText(task);
+  await expect(button(home, 'Stop Persistence')).toBeVisible();
   await expect(page.locator('.chat-message--user')).toHaveText([initialRequest, task]);
   await button(home, 'Run').click();
   await page.getByRole('tab', { name: 'Activity', exact: true }).click();
@@ -850,16 +774,15 @@ test('Persistence starts from Home, stops stalled work and accepts a fresh max-e
   await page.getByRole('button', { name: 'Activity sources' }).click();
   await expect(page.getByText('Live events stay in memory.', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Activity sources' }).click();
-  await rail.getByRole('button', { name: 'Pause goal' }).click();
-  await expect(rail).toContainText('Pausing');
-  await release();
-  await expect(rail).toContainText('Paused');
+  try { await button(home, 'Stop Persistence').click(); }
+  finally { await release(); }
+  await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({ status: 'cancelled' });
   await expect(clock).not.toHaveAttribute('data-running', 'true');
   await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState())).toMatchObject({
     activeSessionRunning: false, thinkingLevel: 'max', model: { id: 'spring' },
   });
-  const second = await page.evaluate(() => window.piDesktop.getGoalMax());
-  expect(second).toMatchObject({ persistence: true, objective: task, status: 'paused' });
+  const second = await page.evaluate(() => window.piDesktop.getPersistence());
+  expect(second).toMatchObject({ status: 'cancelled' });
   expect(second?.id).not.toBe(first?.id);
   expect(await calls.jsonValue()).toEqual(['small', 'small', 'small', 'small', 'spring']);
   await expect(page.locator('.chat-message--user')).toHaveText([initialRequest, task]);

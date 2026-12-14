@@ -1,5 +1,5 @@
 import { getFateApiOptional } from '../platform/api';
-import { useGoalMaxStore } from './goalMaxStore';
+import { usePersistenceStore } from './persistenceStore';
 import { useTaskStore } from './taskStore';
 
 type ReadFlags = { loading: boolean; readFailed: boolean };
@@ -31,9 +31,9 @@ function load<T>(store: SessionRecord<T>, read: (() => Promise<T | null>) | null
   return () => { active = false; };
 }
 
-export function loadDesktopGoal() {
+export function loadDesktopPersistence() {
   const api = getFateApiOptional();
-  return load(useGoalMaxStore, typeof api?.getGoalMax === 'function' ? () => api.getGoalMax() : null);
+  return load(usePersistenceStore, typeof api?.getPersistence === 'function' ? () => api.getPersistence() : null);
 }
 
 export function loadDesktopTasks() {

@@ -18,12 +18,12 @@ vi.mock('../stores/workspaceStore', () => ({
 vi.mock('../stores/runtimeStore', () => ({
   useRuntimeStore: Object.assign((selector: (state: unknown) => unknown) => selector(fixture.runtime), { getState: () => fixture.runtime }),
 }));
-vi.mock('../stores/goalMaxStore', () => ({ useGoalMaxStore: (selector: (state: unknown) => unknown) => selector({ goal: null }) }));
+vi.mock('../stores/persistenceStore', () => ({ usePersistenceStore: (selector: (state: unknown) => unknown) => selector({ goal: null }) }));
 vi.mock('../../client/HttpCommandTransport', () => ({ UnconfirmedCommand: class extends Error {} }));
 vi.mock('./chat/RichMessageContent', () => ({ AssistantMarkdown: () => null, MessageImages: () => null }));
 vi.mock('../components/ConfirmDialog', () => ({ ConfirmDialog: () => null }));
-vi.mock('./goalmaxxing/GoalMaxTaskStrip', () => ({ TaskControlsPanel: () => null }));
-vi.mock('./goalmaxxing/GoalMaxAgentMarker', () => ({ GoalMaxAgentMarker: () => null, GoalMaxAssignmentScope: () => null }));
+vi.mock('./tasks/TaskStrip', () => ({ TaskControlsPanel: () => null }));
+vi.mock('./persistence/PersistenceAgentMarker', () => ({ PersistenceAgentMarker: () => null, PersistenceAssignmentScope: () => null }));
 vi.mock('./shell/AgentWorkspaceControls', () => ({ AgentWorkspaceDetails: () => null }));
 vi.mock('../stores/uiStore', () => ({ useUiStore: (selector: (state: unknown) => unknown) => selector(fixture.ui) }));
 vi.mock('../platform/api', () => ({ getDesktopConnectionState: () => null, getWebApiOptional: () => undefined, getFateApiOptional: () => undefined, getFateApi: vi.fn() }));

@@ -12,7 +12,6 @@ import { MonitorWatchesPanel } from './MonitorWatchesPanel';
 import { unavailableExplanation } from '../../platform/capabilityPolicy';
 import { useUiStore } from '../../stores/uiStore';
 import { selectTaskView, useTaskStore } from '../../stores/taskStore';
-import { selectGoalView, useGoalMaxStore } from '../../stores/goalMaxStore';
 import './monitorDashboard.css';
 
 const SOURCES = ['teams', 'tasks', 'activity'] as const;
@@ -165,11 +164,6 @@ export function MonitorDashboardPanel({ webScope }: { webScope?: WebWorkspace & 
         await useTaskStore.getState().loadNetwork(web);
         if (!current()) return;
         if (!selectTaskView(useTaskStore.getState(), 'network')?.tasks.some((task) => task.id === target.taskId)) throw new Error('Target not retained.');
-      } else if (target.kind === 'goal-criterion') {
-        await useGoalMaxStore.getState().loadNetwork(web);
-        if (!current()) return;
-        const goal = selectGoalView(useGoalMaxStore.getState(), 'network');
-        if (goal?.id !== target.goalId || !goal.criteria.some((criterion) => criterion.id === target.criterionId)) throw new Error('Target not retained.');
       } else {
         await useRuntimeStore.getState().loadNetworkViews(web, 'agents');
         if (!current()) return;
@@ -180,7 +174,7 @@ export function MonitorDashboardPanel({ webScope }: { webScope?: WebWorkspace & 
       setDetail({ status: 'ready', value: fresh });
       useRuntimeStore.setState({ networkNavigation: { scopeKey: captured.key, target } });
       if (target.kind === 'team-node') useUiStore.getState().openAgentTeamNode(target.teamId, target.nodeId);
-      else useUiStore.getState().setInspectorTab(target.kind === 'goal-criterion' ? 'goal' : 'sessions');
+      else useUiStore.getState().setInspectorTab('sessions');
     } catch { if (current()) setNavigationError('Source target cannot be confirmed. Refresh this scoped page; no other row was selected.'); }
     finally { if (request === detailRequest.current) setNavigating(false); }
   };
@@ -258,7 +252,7 @@ export function MonitorDashboardPanel({ webScope }: { webScope?: WebWorkspace & 
           {detail.status === 'ready' ? <><h3>{detail.value.title}</h3><p className="monitor-dashboard-detail-meta">{detail.value.state} · {detail.value.kind} · {new Date(detail.value.updatedAt).toLocaleString()}</p>
             <p className="monitor-dashboard-detail-text">{detail.value.detail}</p>{detail.value.redacted && <p className="monitor-dashboard-detail-meta">Provider/private detail is withheld by host policy.</p>}
             {detail.value.target ? <button type="button" className="activity-refresh" disabled={navigating || !web?.isConnected} onClick={() => void navigate()}>Open corresponding work<ArrowUpRight size={10} aria-hidden="true" /></button>
-              : <p className="monitor-dashboard-detail-meta">This detail has no linked task, team node, or goal criterion.</p>}
+              : <p className="monitor-dashboard-detail-meta">This detail has no linked task or team node.</p>}
             {navigationError && <p role="alert" className="monitor-dashboard-error">{navigationError}</p>}</> : <p className="monitor-dashboard-detail-meta" role={detail.status === 'error' ? 'alert' : 'status'}>{detail.status === 'error' ? 'Detail unavailable or stale. Refresh this scoped page; unknown is not empty.' : 'Reading scoped detail…'}</p>}
         </section>}
         {webScope && shown ? <p className="monitor-dashboard-note activity-disclosure">Detail links use opaque host-issued row bindings. The host checks scope, selection and lifetime before each read.</p> : null}

@@ -254,13 +254,13 @@ export class AgentTeamCoordinator {
       }
       caller = this.requireNode(runtime, callerNodeId);
       const rootPolicy = this.host.resolveRoot(runtime.state.rootSessionId)?.agentStrategy;
-      if (rootPolicy === 'off' && options.bypassGoalPolicy !== true) throw new Error('Goal agent strategy is off; complete this turn with the root agent.');
+      if (rootPolicy === 'off' && options.bypassRunPolicy !== true) throw new Error('Delegation is off. Complete this turn with the root agent.');
       if (!this.teamAdmitsExecution(runtime)) throw new Error(`Agent team ${runtime.state.name} (${runtime.state.id}) is ${this.executionStatus(runtime)} and cannot accept new work.`);
       if (caller.allowDelegation === false || this.explicitlyInterrupted.has(caller) || caller.status === 'closed' || caller.status === 'released' || caller.status === 'failed') throw new Error(`Caller ${caller.path} is not reusable.`);
       if (caller.depth >= runtime.state.limits.maxDepth) throw new Error(`Agent team ${runtime.state.id} maximum descendant depth is ${runtime.state.limits.maxDepth}.`);
       if (Buffer.byteLength(request.task, 'utf8') > runtime.state.limits.maxMessageBytes) throw new Error(`Agent team messages are limited to ${runtime.state.limits.maxMessageBytes} UTF-8 bytes.`);
       revision = delegationRevision(this.host.delegationFence?.(runtime.state.rootSessionId));
-      prepared = await this.prepareRequest(runtime, caller, request, modelRuntime, options.bypassGoalPolicy === true);
+      prepared = await this.prepareRequest(runtime, caller, request, modelRuntime, options.bypassRunPolicy === true);
       if (delegationRevision(this.host.delegationFence?.(runtime.state.rootSessionId)) !== revision) throw new Error('Parent authority changed during spawn preparation. Retry the spawn.');
       if (signal?.aborted) throw Object.assign(new Error('Spawn cancelled.'), { name: 'AbortError' });
       const currentCaller = this.requireNode(runtime, callerNodeId);
@@ -327,8 +327,8 @@ export class AgentTeamCoordinator {
       if (signal?.aborted) throw Object.assign(new Error('Spawn cancelled.'), { name: 'AbortError' });
       const liveRoot = this.host.resolveRoot(runtime.state.rootSessionId);
       const livePermission = caller.depth > 0 ? this.childPermission(runtime, caller) : liveRoot?.permissionLevel ?? 'read-only';
-      const goalBlocked = !options.bypassGoalPolicy && (liveRoot?.agentStrategy === 'off' || (liveRoot?.agentStrategy === 'read-only' && prepared.permission !== 'read-only'));
-      if (!liveRoot || goalBlocked || this.explicitlyInterrupted.has(caller) || !this.nodeAllowsExecution(runtime, caller) || permissionRank[prepared.permission] > permissionRank[livePermission]) throw new Error('Parent authority narrowed while the child workspace was being prepared. Retry the spawn.');
+      const runBlocked = !options.bypassRunPolicy && (liveRoot?.agentStrategy === 'off' || (liveRoot?.agentStrategy === 'read-only' && prepared.permission !== 'read-only'));
+      if (!liveRoot || runBlocked || this.explicitlyInterrupted.has(caller) || !this.nodeAllowsExecution(runtime, caller) || permissionRank[prepared.permission] > permissionRank[livePermission]) throw new Error('Parent authority narrowed while the child workspace was being prepared. Retry the spawn.');
       const context = request.contextTurns ? sanitizedRecentTurns(this.sessionForNode(runtime, caller.id)!, request.contextTurns) : '';
       const prompt = context ? `${context}\n\n<delegated-task>\n${request.task}\n</delegated-task>` : request.task;
       assertContextTransfer('Agent Team V2 initial task', prepared.modelValue, prompt, nodeRuntime.session!);
@@ -1143,7 +1143,7 @@ export class AgentTeamCoordinator {
         if (session) session.setActiveToolsByName(session.getActiveToolNames().filter((tool) => !((childToolNames as readonly string[]).includes(tool)) || node.enabledTools.includes(tool as ChildToolName)));
         didChange = true;
       }
-      if (didChange) this.changed(runtime, `Goal policy capped existing descendants at ${cap}.`);
+      if (didChange) this.changed(runtime, `Persistence capped existing descendants at ${cap}.`);
     }
   }
 
@@ -2185,7 +2185,7 @@ export class AgentTeamCoordinator {
     return node.allowDelegation !== false && (this.host.rootToolAvailable?.(root.session, name) ?? true);
   }
 
-  private async prepareRequest(runtime: AgentTeamRuntime, caller: AgentTeamNode, request: SpawnAgentRequest, modelRuntime: ModelRuntime, bypassGoalPolicy = false): Promise<PreparedAgentRequest> {
+  private async prepareRequest(runtime: AgentTeamRuntime, caller: AgentTeamNode, request: SpawnAgentRequest, modelRuntime: ModelRuntime, bypassRunPolicy = false): Promise<PreparedAgentRequest> {
     const root = this.host.resolveRoot(runtime.state.rootSessionId);
     if (!root?.session.model) throw new Error('The root Pi session is unavailable.');
     // A direct child uses no profile. Avoid scanning every Markdown file in
@@ -2194,7 +2194,7 @@ export class AgentTeamCoordinator {
     const profile = resolveSubagentProfile(profiles, request.agent);
     if (!profile) throw new Error(`Unknown Pi agent profile ${request.agent}. Use subagent_catalog for exact selectors.`);
     const callerPermission = caller.depth > 0 ? this.childPermission(runtime, caller)
-      : effectivePermission(caller.permissionLevel, !bypassGoalPolicy && root.agentStrategy === 'read-only' ? 'read-only' : root.permissionLevel);
+      : effectivePermission(caller.permissionLevel, !bypassRunPolicy && root.agentStrategy === 'read-only' ? 'read-only' : root.permissionLevel);
     const ceiling = effectivePermission(profile.permission ?? callerPermission, callerPermission);
     const permission = effectivePermission(request.permission ?? ceiling, ceiling);
     const available = request.model || profile.modelReference ? [...await modelRuntime.getAvailable()] as ParentModel[] : [];
@@ -2299,7 +2299,7 @@ export class AgentTeamCoordinator {
       ...(assertExecutionAdmission ? { assertExecutionAdmission } : {}),
       projectPath: workspacePath,
       settingsProjectPath: root.projectPath,
-      goalRootSessionId: runtime.state.rootSessionId,
+      runRootSessionId: runtime.state.rootSessionId,
       approvedSkills,
       parentSkillNames: parentSkillScope(caller),
       modelRuntime,
@@ -2379,7 +2379,7 @@ export class AgentTeamCoordinator {
       ...(assertExecutionAdmission ? { assertExecutionAdmission } : {}),
       projectPath: workspacePath,
       settingsProjectPath: root.projectPath,
-      goalRootSessionId: runtime.state.rootSessionId,
+      runRootSessionId: runtime.state.rootSessionId,
       approvedSkills: root.session.resourceLoader.getSkills().skills,
       modelRuntime,
       model,

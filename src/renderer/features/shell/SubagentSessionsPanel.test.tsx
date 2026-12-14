@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RuntimeState, SubagentRun } from '../../../shared/contracts/ipc';
 import type { AgentTeam } from '../../../shared/contracts/multiAgent';
-import { useGoalMaxStore } from '../../stores/goalMaxStore';
+import { usePersistenceStore } from '../../stores/persistenceStore';
 import { currentNetworkScope, useRuntimeStore } from '../../stores/runtimeStore';
 import { installFateApi, resetFateApi } from '../../platform/api';
 import { alpha, networkFixture } from '../../app/networkFixture.testSupport';
@@ -105,7 +105,7 @@ describe('subagent session inspector', () => {
   beforeEach(() => {
     localStorage.clear();
     useRuntimeStore.getState().hydrateRuntime(state);
-    useGoalMaxStore.setState({ projectPath: '/project', sessionId: 'parent-1', goal: null, loading: false, selectionGeneration: 1 });
+    usePersistenceStore.setState({ projectPath: '/project', sessionId: 'parent-1', run: null, loading: false, selectionGeneration: 1 });
     useUiStore.setState({
       inspectorTab: 'changes', inspectorLastViews: { work: 'changes', run: 'sessions', system: 'context' },
       selectedAgent: null, inspectorCollapsed: false, flightDeckJump: null, toast: null,
@@ -174,42 +174,19 @@ describe('subagent session inspector', () => {
 
     expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('aria-label'))).toEqual(['Changes', 'Files']);
     await user.click(screen.getByRole('button', { name: 'Run' }));
-    expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('aria-label'))).toEqual(['Subagent sessions', 'Goal', 'Monitor', 'Activity']);
+    expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('aria-label'))).toEqual(['Subagent sessions', 'Monitor', 'Activity']);
     expect(screen.queryByRole('tab', { name: 'Changes' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Resources' })).not.toBeInTheDocument();
   });
 
-  it('marks goal-owned agents and exposes their assignment scope without duplicating the Flight Deck', async () => {
-    const user = userEvent.setup();
-    useGoalMaxStore.setState({
-      goal: {
-        criteria: [{ id: 'criterion-auth', title: 'Verify the authentication boundary' }],
-        childAssignments: [{
-          id: 'assignment-auth', goalId: 'goal-1', nodeId: run.id, label: 'Architecture Scout', lane: 'research',
-          objective: run.task, criterionIds: ['criterion-auth'], evidenceIds: ['evidence-auth'], status: 'completed',
-        }],
-      } as never,
-    });
-    render(<SubagentSessionsPanel />);
-
-    expect(screen.getByLabelText('Goal-linked research agent · 1 criterion · 1 evidence')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Open Architecture Scout (@architecture-scout-1) child session: Completed' }));
-
-    const scope = screen.getByRole('region', { name: 'Goal assignment' });
-    expect(within(scope).getByText('research lane')).toBeVisible();
-    expect(within(scope).getByText('1 criterion · 1 evidence')).toBeVisible();
-  });
-
-  it('does not rerender the Agents tree for unrelated goal usage updates', () => {
-    const stableCriteria = [{ id: 'criterion-auth', title: 'Verify the authentication boundary' }];
-    const stableAssignments = [{ nodeId: run.id, criterionIds: ['criterion-auth'], evidenceIds: [], lane: 'research' }];
-    useGoalMaxStore.setState({ goal: { id: 'goal-1', criteria: stableCriteria, childAssignments: stableAssignments, tokensUsed: 1 } as never });
+  it('does not rerender the Agents tree for unrelated Persistence updates', () => {
+    const state = { id: 'run-1', sessionId: 'parent-1', projectPath: '/project', revision: 1, status: 'active' as const };
+    usePersistenceStore.setState({ run: state });
     const onRender = vi.fn();
     render(<Profiler id="agents" onRender={onRender}><SubagentSessionsPanel /></Profiler>);
     const initialRenders = onRender.mock.calls.length;
 
-    act(() => useGoalMaxStore.setState({ goal: { id: 'goal-1', criteria: stableCriteria, childAssignments: stableAssignments, tokensUsed: 2 } as never }));
-
+    act(() => usePersistenceStore.setState({ run: { ...state, revision: 2 } }));
     expect(onRender).toHaveBeenCalledTimes(initialRenders);
   });
 

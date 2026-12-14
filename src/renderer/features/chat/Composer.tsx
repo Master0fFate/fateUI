@@ -19,14 +19,16 @@ import { AppTooltip } from '../../components/AppTooltip';
 import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { SelectControl } from '../../components/SelectControl';
-import { currentNetworkScope, useRuntimeStore } from '../../stores/runtimeStore';
+import { canMutateNetwork, currentNetworkScope, useRuntimeStore } from '../../stores/runtimeStore';
 import { selectGitStatusView, useWorkspaceStore } from '../../stores/workspaceStore';
 import { useUiStore } from '../../stores/uiStore';
-import { captureGoalUpdate, useGoalMaxStore } from '../../stores/goalMaxStore';
+import { captureRunUpdate, usePersistenceStore } from '../../stores/persistenceStore';
 import { useBrowserStore } from '../../stores/browserStore';
-import type { GoalMaxState } from '../../../shared/contracts/goalmaxxing';
-import { GoalMaxRail } from '../goalmaxxing/GoalMaxRail';
-import { GoalMaxTaskStrip } from '../goalmaxxing/GoalMaxTaskStrip';
+import { isPersisting, canContinuePersistence, type PersistenceView } from '../../../shared/contracts/persistence';
+import { HostReadStatus } from '../../components/HostReadStatus';
+import { loadDesktopPersistence } from '../../stores/desktopSessionRecords';
+import { InterruptedRun } from './InterruptedRun';
+import { TaskStrip } from '../tasks/TaskStrip';
 import { availableEfforts, type Effort } from '../../../shared/effort';
 import { BranchChip } from './BranchChip';
 import { useComputerUseSwitch } from '../computerUseSwitch';
@@ -39,7 +41,7 @@ import { sessionMentionContext, findSessionMentions, type SessionMention } from 
 import { fileTagContext, fileTagText, findFileTags } from './fileTags';
 import { findSlashCommands, slashCommandContext, slashCommandDescription, slashCommandLabel, type SlashCommand } from './slashCommands';
 import { trimSpeechPcm } from '../../../shared/speechGate';
-import { validateSpeechModelLanguage } from '../../../shared/speech';
+import { supportsLiveSpeech, validateSpeechModelLanguage } from '../../../shared/speech';
 import { VoiceDraftRange } from './voiceDraft';
 import { VoiceStreamFeedQueue, startVoiceStream, type VoiceStreamController } from './voiceStream';
 import { ProviderConnectDialog } from '../../components/ProviderConnectDialog';
@@ -183,9 +185,8 @@ const MAX_TOTAL_ATTACHMENT_PIXELS = 24_000_000;
 const supportedImageTypes = new Set<Attachment['mimeType']>(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp']);
 const thinkingLevels = thinkingLevelSchema.options;
 
-function canCancelRunningGoal(goal: GoalMaxState | null, runtime: Pick<RuntimeState, 'sessionId' | 'project'>): boolean {
-  return goal !== null && goal.sessionId === runtime.sessionId && goal.projectPath === runtime.project?.path
-    && (goal.status === 'active' || goal.status === 'verifying' || goal.status === 'normalising');
+function sessionRun(run: PersistenceView | null, runtime: Pick<RuntimeState, 'sessionId' | 'project'>) {
+  return run && run.sessionId === runtime.sessionId && run.projectPath === runtime.project?.path ? run : null;
 }
 
 function sameChat(a: RuntimeState, b: RuntimeState): boolean {
@@ -284,6 +285,7 @@ type WebDraft = {
   attachments: WebTextAttachment[]; projectFiles: string[];
   submission?: WebSubmission | undefined;
   editingQueue?: boolean;
+  persistence?: boolean;
 };
 const webDrafts = new Map<string, WebDraft>();
 const webDraftListeners = new Set<(key: string, draft: WebDraft) => void>();
@@ -383,6 +385,7 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   const epoch = web.serverEpoch;
   const pendingScopeChanged = Boolean(pendingValue && (pendingValue.sessionId !== sessionId
     || pendingValue.workspaceGeneration !== workspace?.workspaceGeneration || pendingValue.serverEpoch !== epoch));
+  const [persistentDraft, setPersistentDraft] = useState(() => webDrafts.get(scopeKey)?.persistence === true);
   const [draft, setDraft] = useState(() => webDrafts.get(scopeKey)?.text ?? '');
   const [attachments, setAttachments] = useState(() => webDrafts.get(scopeKey)?.attachments ?? []);
   const [projectFiles, setProjectFiles] = useState(() => webDrafts.get(scopeKey)?.projectFiles ?? []);
@@ -422,7 +425,7 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   useEffect(() => {
     const synchronize = (key: string, next: WebDraft) => {
       if (key !== scopeKey) return;
-      setDraft(next.text); setUncertainId(next.uncertainId);
+      setDraft(next.text); setUncertainId(next.uncertainId); setPersistentDraft(next.persistence === true);
       setAttachments(next.attachments); setProjectFiles(next.projectFiles);
       setEditingQueue(Boolean(next.editingQueue));
     };
@@ -431,9 +434,10 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   }, [scopeKey]);
   const [, setClock] = useState(0);
   useEffect(() => {
+    if (!attachments.length) return;
     const timer = window.setInterval(() => setClock((tick) => tick + 1), 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [attachments.length]);
   const save = (text: string, requestId: string | null) => {
     setDraft(text); setUncertainId(requestId);
     const current = webDrafts.get(scopeKey);
@@ -505,7 +509,7 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
     const owned = submission?.scopeKey === scopeKey;
     const clearText = owned && current.submission === submission
       && current.textRevision === submission.textRevision && current.text === submission.text;
-    cacheWebDraft(scopeKey, { ...current, text: clearText ? '' : current.text,
+    cacheWebDraft(scopeKey, { ...current, text: clearText ? '' : current.text, persistence: Boolean(!clearText && current.persistence),
       textRevision: current.textRevision + (clearText && current.text !== '' ? 1 : 0),
       uncertainId: current.uncertainId === requestId ? null : current.uncertainId,
       attachments: owned ? current.attachments.filter((item) => !submission.attachmentIds.includes(item.attachmentId)) : current.attachments,
@@ -582,13 +586,21 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
     focusRestored.current = Boolean(form.current?.contains(document.activeElement));
     setBusy(true); setMessage(null); setAdmitted(false);
     const current = webDrafts.get(scopeKey);
-    cacheWebDraft(scopeKey, { text: submission.text, textRevision: submission.textRevision, uncertainId,
+    const startPersistence = Boolean(current?.persistence);
+    if (startPersistence && !canStartPersistence) {
+      setBusy(false); setMessage('Wait for this turn to finish before starting Persistence.'); return;
+    }
+    cacheWebDraft(scopeKey, { persistence: startPersistence, text: submission.text, textRevision: submission.textRevision, uncertainId,
       attachments: current?.attachments ?? attachments, projectFiles: current?.projectFiles ?? projectFiles, submission });
     try {
       web.assertPendingReviewStorageAvailable();
       if (attachments.some((item) => item.expiresAt <= web.estimatedHostTime)) throw new Error('Attached text expired. Remove it and attach again before sending.');
-      const receipt = submission.attachmentIds.length || submission.projectFiles.length
-        ? await web.sendPrompt(workspace, text, { attachments: submission.attachmentIds, projectFiles: submission.projectFiles })
+      const hasFiles = submission.attachmentIds.length || submission.projectFiles.length;
+      const receipt = hasFiles || startPersistence
+        ? await web.sendPrompt(workspace, text, {
+          ...(hasFiles ? { attachments: submission.attachmentIds, projectFiles: submission.projectFiles } : {}),
+          ...(startPersistence ? { persistence: true } : {}),
+        })
         : await web.sendPrompt(workspace, text);
       if (receipt.outcome === 'accepted') {
         clearPromptRecord(receipt.requestId);
@@ -680,6 +692,26 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   const hostLabel = web.hostName || new URL(web.origin).host;
   const controls = ready ? snapshot.header.controls : null;
   const model = controls?.model;
+  const run = ready ? snapshot.header.persistence : null;
+  const running = isPersisting(run?.status);
+  const hasRun = running || canContinuePersistence(run?.status);
+  const canStartPersistence = Boolean(controls && !hasRun && !controls.activeSessionRunning && !controls.streaming
+    && !controls.sessionOperation && web.supports('persistence.control'));
+  const supported = controls?.nextThinkingLevels ?? thinkingLevels;
+  const efforts = availableEfforts(true, supported).filter((level) => level !== 'persistence'
+    || canStartPersistence || hasRun || persistentDraft);
+  const selected = controls?.pendingThinkingLevel ?? controls?.thinkingLevel ?? 'off';
+  const effort = hasRun || persistentDraft ? 'persistence' : efforts.includes(selected) ? selected : efforts[0]!;
+  const changeEffort = (level: Effort) => {
+    if (!sameSelection() || busy || hasRun || !canMutateNetwork(web, 'runtime.configure') || (level === 'persistence' && !canStartPersistence)) return;
+    const current = webDrafts.get(scopeKey);
+    cacheWebDraft(scopeKey, { ...current, text: current?.text ?? draft, textRevision: current?.textRevision ?? 0,
+      attachments: current?.attachments ?? attachments, projectFiles: current?.projectFiles ?? projectFiles,
+      uncertainId, persistence: level === 'persistence' });
+    if (level !== 'persistence' && level !== selected) {
+      void useRuntimeStore.getState().runNetworkMutation(web, 'runtime.configure', (scope) => web.setThinking(scope, level));
+    }
+  };
   const scopedViews = Boolean(confirmedScope && networkViews.scopeKey === confirmedScope);
   const modelLabel = model && (scopedViews && networkViews.models.status === 'ready'
     ? networkViews.models.value.models.find(({ id, provider }) => id === model.id && provider === model.provider)?.name || model.id : model.id);
@@ -722,6 +754,13 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   }, [busy, ready]);
   return <>
     {connectionControlsMounted && <NetworkQueue draftOccupied={draftOccupied} onEdit={(id, text) => void editQueued(id, text)} />}
+    {run && canContinuePersistence(run.status) && <InterruptedRun key={run.id} status={run.status}
+      disabled={busy || controls?.activeSessionRunning || !canMutateNetwork(web, 'persistence.control')}
+      onAction={async (action) => {
+        if (!sameSelection()) return;
+        await useRuntimeStore.getState().runNetworkMutation(web, 'persistence.control',
+          (scope) => web.controlPersistenceRun(scope, { runId: run.id, action }));
+      }} />}
     <div className="composer-wrap composer-wrap--network"><ComposerPresentation source="network" formRef={form}
     formProps={{ 'aria-label': 'Browser prompt composer', onKeyDown: (event) => {
       if (event.key !== 'Escape' || !contextOpen || !(contextFieldset.current?.contains(event.target as Node) || event.target === contextToggle.current)) return;
@@ -781,7 +820,11 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
           {branchLabel && <span title={`Branch: ${branchLabel}`}><ChevronRight className="composer-crumb" size={12} aria-hidden="true" /><MiddleEllipsis value={branchLabel} /></span>}
         </div>
       </div>
-      {networkModelControls ?? (modelLabel && <div className="composer-model-fact" title={`Current host session model: ${modelLabel}${effortLabel ? ` · Reasoning: ${effortLabel}` : ''}`}>
+      {networkModelControls ? <div className="host-model-controls">
+        {networkModelControls}
+        <EffortSlider levels={efforts} value={effort} label="Reasoning level" format={thinkingLabel}
+          paused={hasRun && !running} disabled={!controls || !model || hasRun || busy || !canMutateNetwork(web, 'runtime.configure')} onChange={changeEffort} />
+      </div> : (modelLabel && <div className="composer-model-fact" title={`Current host session model: ${modelLabel}${effortLabel ? ` · Reasoning: ${effortLabel}` : ''}`}>
         <MiddleEllipsis value={modelLabel} />{effortLabel && <span className="model-pill-effort">{effortLabel}</span>}
       </div>)}
     </div>
@@ -826,7 +869,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const [permissionBusy, setPermissionBusy] = useState(false);
   const computerUse = useComputerUseSwitch();
   const [queueBusyId, setQueueBusyId] = useState<string | null>(null);
-  const [goalUpdateBusyId, setGoalUpdateBusyId] = useState<string | null>(null);
   const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
   const [selectedAgentIndex, setSelectedAgentIndex] = useState(0);
   const [liveAgentTarget, setLiveAgentTarget] = useState<SessionMention | null>(null);
@@ -881,7 +923,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const submittingRef = useRef(false);
   const optimizingPromptRef = useRef(false);
   const queueBusyRef = useRef(false);
-  const goalUpdateBusyRef = useRef(false);
   const modelBusyRef = useRef(false);
   const thinkingQueue = useRef<{ running: boolean; next: typeof thinkingLevels[number] | null }>({ running: false, next: null });
   const permissionBusyRef = useRef(false);
@@ -927,7 +968,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       return annotation ? [annotation] : [];
     });
   }, [browserAnnotationIds, browserAnnotations]);
-  const activeGoal = useGoalMaxStore((state) => state.goal);
+  const runUnavailable = usePersistenceStore((state) => state.readFailed);
+  const activeRunState = usePersistenceStore((state) => sessionRun(state.run, runtime));
   const sessionStarted = useRuntimeStore((state) => state.messageOrder.length > 0);
   const heldQueueItems = queue.held ?? [];
   const recoveredQueueItems = queue.recovered ?? [];
@@ -935,7 +977,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const [unsentEdits, setUnsentEdits] = useState(cachedActiveDraft?.unsentEdits);
   const queuedItems = [...(unsentEdits ?? []), ...recoveredQueueItems, ...heldQueueItems, ...(queue.items ?? [])];
   const heldQueueIds = new Set(heldQueueItems.map((item) => item.id));
-  const goalUpdates = activeGoal ? [...activeGoal.steering].reverse() : [];
   const compactMode = useUiStore((state) => state.compactMode);
   const disabledModels = useUiStore((state) => state.disabledModels);
   const minComposerInputHeight = compactMode ? COMPACT_MIN_COMPOSER_INPUT_HEIGHT : MIN_COMPOSER_INPUT_HEIGHT;
@@ -945,14 +986,13 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const setReasoningMenu = useUiStore((state) => state.setReasoningMenu);
   const composerDraftRequest = useUiStore((state) => state.composerDraftRequest);
   const clearComposerDraftRequest = useUiStore((state) => state.clearComposerDraftRequest);
+  const reviewUndo = useRef<{ id: string; before: string; after: string } | null>(null);
   const composerFollowUpRequest = useUiStore((state) => state.composerFollowUpRequest);
   const clearComposerFollowUpRequest = useUiStore((state) => state.clearComposerFollowUpRequest);
   const showToast = useUiStore((state) => state.showToast);
   const speech = useUiStore((state) => state.speech);
   const speechDownload = useUiStore((state) => state.speechDownload);
-  const speechStatus = useUiStore((state) => state.speechStatus);
-  const isLiveModel = speech.enabled && speech.liveTranscription
-    && Boolean(speechStatus?.models.find((model) => model.id === speech.modelId)?.streaming);
+  const isLiveModel = speech.enabled && speech.liveTranscription && supportsLiveSpeech(speech.modelId);
   const connected = runtime.status === 'ready';
   const canType = connected || runtime.status === 'auth-required';
   useEffect(() => {
@@ -986,13 +1026,11 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   // available during that interval, including immediately after a handoff.
   const activeSessionRunning = runtime.streaming || runtime.activeSessionRunning === true;
   const childWorkActive = runtime.childWorkActive;
-  // A paused or blocked goal still owns its brief. There is no running
-  // objective to stop. The rail keeps Resume and confirmed Clear available.
-  const hasOpenGoal = Boolean(activeGoal && activeGoal.status !== 'completed' && activeGoal.status !== 'cancelled');
-  const goalCancelable = canCancelRunningGoal(activeGoal, runtime);
+  const canStopRun = isPersisting(activeRunState?.status);
+  const hasOpenRun = canStopRun || canContinuePersistence(activeRunState?.status);
   const hasPendingPrompt = Boolean(draft.trim() || images.length > 0 || browserAnnotationIds.length > 0 || sessionReferences.length > 0);
   const liveAgentMessageTarget = liveAgentTarget !== null;
-  const sendButtonStops = !liveAgentMessageTarget && !hasPendingPrompt && (activeSessionRunning || goalCancelable || childWorkActive);
+  const sendButtonStops = !liveAgentMessageTarget && !hasPendingPrompt && (activeSessionRunning || canStopRun || childWorkActive);
   const canFork = Boolean(runtime.sessionCapabilities?.fork && forkPoint && !activeSessionRunning && !runtime.sessionOperation);
   const branchLocked = sessionStarted || Boolean(forkPoint) || !canType || !runtime.project?.trusted || activeSessionRunning || Boolean(runtime.sessionOperation);
   const forkTooltip = forking
@@ -1010,9 +1048,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     ? runtime.pendingModel?.contextWindow
     : undefined;
   const nextModelName = nextModel?.name ?? 'No model';
-  const persistentRun = activeGoal?.persistence === true && activeGoal.sessionId === runtime.sessionId
-    && (activeGoal.status === 'active' || activeGoal.status === 'verifying');
-  const canStartPersistence = !hasOpenGoal && !activeSessionRunning && !childWorkActive && !liveAgentMessageTarget;
+  const persistentRun = hasOpenRun;
+  const canStartPersistence = !runUnavailable && !hasOpenRun && !activeSessionRunning && !childWorkActive && !liveAgentMessageTarget;
   const efforts = availableEfforts(reasoningCapable, availableThinking)
     .filter((level) => level !== 'persistence' || persistentRun || persistentDraft || canStartPersistence);
   const effort: Effort = persistentRun || persistentDraft ? 'persistence' : reasoningCapable ? nextThinkingLevel : 'off';
@@ -1413,7 +1450,12 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       return;
     }
     const currentDraft = draftRef.current;
-    const nextDraft = `${currentDraft}${currentDraft ? '\n\n' : ''}${composerFollowUpRequest.text}`;
+    const retract = review && source.retract;
+    const previous = reviewUndo.current;
+    if (retract && (!previous || previous.id !== source.undoId || previous.after !== currentDraft)) return;
+    const nextDraft = retract ? previous!.before : currentDraft + (currentDraft ? '\n\n' : '') + composerFollowUpRequest.text;
+    reviewUndo.current = review && source.undoId && !retract
+      ? { id: source.undoId, before: currentDraft, after: nextDraft } : null;
     pendingDraftSelection.current = {
       key: targetKey, text: nextDraft, start: nextDraft.length, end: nextDraft.length,
       scrollTop: textarea.current?.scrollTop ?? 0, focus: true,
@@ -1634,7 +1676,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     try {
       if (optimizingPromptRef.current) await flushPromptOptimizationForSend();
       if (voiceAttempt.current) return;
-      if (/^\/goalmax(?:\s|$)/iu.test(text)) throw new Error('Choose Persistence on the reasoning slider.');
       const promptImages = submittedImages.map(({ name, mimeType, data }) => ({ name, mimeType, data }));
       const browserAnnotationRefs = submittedBrowserAnnotationIds.map((id) => ({ id }));
       const promptSessionReferences = submittedSessionReferences.map(({ id, title, projectPath }) => ({ id, title, projectPath }));
@@ -1647,7 +1688,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         throw new Error('Select the sender in the local desktop before changing messaging authorization.');
       }
       const startPersistence = Boolean(originDraftKey && sessionDrafts.current.get(originDraftKey)?.persistence
-        && !hasOpenGoal && !messaging && !/^\/(?!skill:)/iu.test(text));
+        && !hasOpenRun && !messaging && !/^\/(?!skill:)/iu.test(text));
       const acceptance = await getFateApi().prompt({
         text,
         behavior,
@@ -1692,20 +1733,20 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
 
   const stopActiveRun = async () => {
     const runtimeNow = useRuntimeStore.getState().runtime;
-    const goalNow = useGoalMaxStore.getState().goal;
+    const runNow = sessionRun(usePersistenceStore.getState().run, runtimeNow);
     if (runtimeNow.sessionId !== runtime.sessionId || runtimeNow.project?.path !== runtime.project?.path
-      || goalNow?.id !== activeGoal?.id) return;
-    const cancellableGoal = canCancelRunningGoal(goalNow, runtimeNow);
+      || runNow?.id !== activeRunState?.id) return;
+    const cancellableRun = runNow && isPersisting(runNow.status);
     if (
       runtimeNow.status !== 'ready'
-      || (!runtimeNow.streaming && !runtimeNow.activeSessionRunning && !cancellableGoal && !hasStoppableChildWork(runtimeNow))
+      || (!runtimeNow.streaming && !runtimeNow.activeSessionRunning && !cancellableRun && !hasStoppableChildWork(runtimeNow))
       || !getFateApiOptional()
     ) return;
     try {
-      if (cancellableGoal && typeof getFateApiOptional()?.controlGoalMax === 'function') {
-        const setActiveGoal = captureGoalUpdate();
-        const goal = await getFateApi().controlGoalMax({ action: 'cancel', reason: 'Cancelled from the composer stop button.' });
-        if (mounted.current) setActiveGoal(goal);
+      if (cancellableRun && typeof getFateApiOptional()?.controlPersistence === 'function') {
+        const setActiveRun = captureRunUpdate();
+        const next = await getFateApi().controlPersistence({ runId: runNow.id, action: 'cancel', reason: 'Cancelled from the composer stop button.' });
+        if (mounted.current) setActiveRun(next);
       } else {
         await getFateApi().abort();
       }
@@ -2470,45 +2511,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     }
   };
 
-  const mutateGoalUpdate = async (id: string, action: 'edit' | 'cancel') => {
-    if (!getFateApiOptional() || goalUpdateBusyRef.current) return;
-    const goalNow = useGoalMaxStore.getState().goal;
-    const item = goalNow?.steering.find((entry) => entry.id === id);
-    if (!item) return;
-    const originDraftKey = activeDraftKey.current;
-    if (action === 'edit' && (draftRef.current.trim() || imagesRef.current.length > 0 || browserAnnotationIdsRef.current.length > 0 || sessionReferencesRef.current.length > 0)) {
-      setComposerError('Finish or clear the current draft and attachments before editing a goal update.');
-      textarea.current?.focus({ preventScroll: true });
-      return;
-    }
-    if (typeof getFateApiOptional()?.removeGoalMaxSteering !== 'function') {
-      setComposerError('Restart Fate UI to edit goal updates.');
-      return;
-    }
-    goalUpdateBusyRef.current = true;
-    setGoalUpdateBusyId(id);
-    setComposerError(null);
-    try {
-      const setActiveGoal = captureGoalUpdate();
-      const goal = await getFateApi().removeGoalMaxSteering({ steeringId: id });
-      if (mounted.current) setActiveGoal(goal);
-      if (action === 'edit' && originDraftKey !== null) {
-        updateDraftForKey(originDraftKey, item.text);
-        requestAnimationFrame(() => {
-          if (!mounted.current || activeDraftKey.current !== originDraftKey) return;
-          textarea.current?.focus({ preventScroll: true });
-          const end = item.text.length;
-          textarea.current?.setSelectionRange(end, end);
-        });
-      }
-    } catch (error) {
-      if (mounted.current) setComposerError(error instanceof Error ? error.message : 'The goal update could not be changed.');
-    } finally {
-      goalUpdateBusyRef.current = false;
-      if (mounted.current) setGoalUpdateBusyId(null);
-    }
-  };
-
   const cancelOptimizePrompt = async () => {
     if (!optimizingPromptRef.current || !getFateApiOptional() || typeof getFateApiOptional()?.abort !== 'function') return;
     promptOptimizationCancelled.current = true;
@@ -2621,20 +2623,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const changeEffort = async (level: Effort) => {
     const key = activeDraftKey.current;
     if (!key || modelBusyRef.current || useRuntimeStore.getState().pendingSessionSwitch) return;
-    if (level === 'persistence' && !canStartPersistence) {
-      setComposerError(hasOpenGoal ? 'Resume or clear the current goal first.' : 'Wait for this turn to finish before starting Persistence.');
-      return;
-    }
-    if (persistentRun && level !== 'persistence') {
-      const setGoal = captureGoalUpdate();
-      try {
-        setGoal(await getFateApi().controlGoalMax({ action: 'pause', reason: 'Reasoning level changed.' }));
-      } catch (error) {
-        setComposerError(error instanceof Error ? error.message : 'Could not pause Persistence.');
-        return;
-      }
-      if (key !== activeDraftKey.current) return;
-    }
+    if (persistentRun || (level === 'persistence' && !canStartPersistence)) return;
     const current = sessionDrafts.current.get(key) ?? emptySessionDraft();
     cacheSessionDraft(key, { ...current, persistence: level === 'persistence' });
     setComposerError(null);
@@ -2872,34 +2861,24 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         </div>
       )}
       <div className="composer-rails">
-      <LearningDraftsRail />
-      {goalUpdates.length > 0 && (
-        <details className="goalmax-saved-instructions">
-          <summary className="composer-rail-header"><span className="composer-rail-mark"><Symbol text="[s]"><CornerUpLeft size={13} aria-hidden="true" /></Symbol></span><span className="composer-rail-copy">Saved goal instructions · {goalUpdates.length}</span><ChevronDown size={12} aria-hidden="true" /></summary>
-          <section className="queued-messages goalmax-steering-messages" aria-label="Saved goal instructions">
-          {goalUpdates.map((item) => {
-            const preview = item.text.split('\n', 1)[0]?.trim() || item.text;
-            const busy = goalUpdateBusyId === item.id;
-            return (
-              <div className="queued-message" key={item.id} data-behavior="steer" data-goal-update="true">
-                <span className="composer-rail-mark"><Symbol text="[>]"><CornerUpLeft size={13} aria-hidden="true" /></Symbol></span>
-                <AppTooltip content={item.text}><span className="queued-message-preview icon-label">{preview}</span></AppTooltip>
-                <div className="queued-message-actions">
-                  <AppTooltip content="Edit goal update" wrapTrigger>
-                    <button className="queued-message-edit" type="button" aria-label={`Edit goal update: ${preview}`} disabled={Boolean(goalUpdateBusyId)} onClick={() => void mutateGoalUpdate(item.id, 'edit')}><ActionContent text="edit"><Pencil size={13} aria-hidden="true" /></ActionContent></button>
-                  </AppTooltip>
-                  <AppTooltip content="Cancel goal update" wrapTrigger>
-                    <button className="queued-message-cancel" type="button" aria-label={`Cancel goal update: ${preview}`} disabled={Boolean(goalUpdateBusyId)} onClick={() => void mutateGoalUpdate(item.id, 'cancel')}>
-                      <ActionContent text={busy ? '~' : 'x'}>{busy ? <LoaderCircle className="tool-spinner" size={13} /> : <Trash2 size={13} aria-hidden="true" />}</ActionContent>
-                    </button>
-                  </AppTooltip>
-                </div>
-              </div>
-            );
-          })}
-          </section>
-        </details>
+      {runUnavailable && <HostReadStatus label="Persistence" status="error" retry={loadDesktopPersistence} />}
+      {activeRunState && canContinuePersistence(activeRunState.status) && !liveAgentMessageTarget && (
+        <InterruptedRun key={activeRunState.id} status={activeRunState.status} disabled={!connected || activeSessionRunning || childWorkActive}
+          onAction={async (action) => {
+            const current = useRuntimeStore.getState().runtime;
+            if (sessionRun(usePersistenceStore.getState().run, current)?.id !== activeRunState.id) return;
+            const accept = captureRunUpdate();
+            try {
+              const next = await getFateApi().controlPersistence({ runId: activeRunState.id, action });
+              if (mounted.current && accept(next)) setComposerError(null);
+            } catch (error) {
+              if (mounted.current && sameChat(current, useRuntimeStore.getState().runtime)) {
+                setComposerError(error instanceof Error ? error.message : 'Could not reconnect to Persistence.');
+              }
+            }
+          }} />
       )}
+      <LearningDraftsRail />
       {queuedItems.length > 0 && (
         <section className="queued-messages" aria-label="Queued messages" aria-live="polite">
           {queuedItems.map((item) => {
@@ -2944,8 +2923,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
           })}
         </section>
       )}
-      <GoalMaxRail />
-      <GoalMaxTaskStrip />
+      <TaskStrip />
       </div>
       <ComposerPresentation source="desktop" formRef={composer}
         formProps={{
@@ -3009,8 +2987,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
           rows: 1, disabled: !canType,
         }}
         action={{
-          label: liveAgentMessageTarget ? 'Send message to saved session' : sendButtonStops ? goalCancelable ? 'Cancel goal' : 'Stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Queue follow-up message' : 'Send message',
-          disabled: (voiceState !== 'idle' && !sendButtonStops) || (!connected && runtime.status !== 'auth-required') || liveAgentBusy || (!runtime.streaming && submitting) || (!liveAgentMessageTarget && !runtime.streaming && !activeSessionRunning && !goalCancelable && !childWorkActive && !hasPendingPrompt),
+          label: liveAgentMessageTarget ? 'Send message to saved session' : sendButtonStops ? canStopRun ? 'Stop Persistence' : 'Stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Queue follow-up message' : 'Send message',
+          disabled: (voiceState !== 'idle' && !sendButtonStops) || (!connected && runtime.status !== 'auth-required') || liveAgentBusy || (!runtime.streaming && submitting) || (!liveAgentMessageTarget && !runtime.streaming && !activeSessionRunning && !canStopRun && !childWorkActive && !hasPendingPrompt),
           attributes: { className: 'send-button', 'data-mode': sendButtonStops ? 'stop' : 'send',
             'aria-describedby': sendButtonStops ? 'streaming-send-instructions' : voiceState !== 'idle' ? 'voice-send-instructions' : undefined, 'aria-busy': submitting || liveAgentBusy },
           content: <ActionContent text={submitting && !runtime.streaming ? 'sending' : liveAgentMessageTarget ? 'send' : sendButtonStops ? 'stop' : activeSessionRunning ? 'queue' : 'send'} {...(submitting && !runtime.streaming ? { shortText: '…' } : sendButtonStops ? { shortText: '■' } : {})}>{submitting && !runtime.streaming ? <LoaderCircle className="tool-spinner" size={16} /> : sendButtonStops ? <Square size={16} strokeWidth={2.5} aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}</ActionContent>,
@@ -3136,8 +3114,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             {!improveInTools && improveAction}
             {!voiceInTools && voiceAction}
             {voiceState !== 'idle' && <span id="voice-send-instructions" role="status" className="visually-hidden">{voiceSendReason}</span>}
-            {sendButtonStops && <span id="streaming-send-instructions" className="visually-hidden">Click to {goalCancelable ? 'cancel the persistent goal and stop its work' : 'stop Pi'}.</span>}
-            <AppTooltip content={voiceState !== 'idle' && !sendButtonStops ? voiceSendReason : liveAgentMessageTarget ? `Send to ~${liveAgentTarget.handle}` : sendButtonStops ? goalCancelable ? 'Click to cancel goal' : 'Click to stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Click queues the follow-up message' : sendMessageWithModifier ? 'Send · Ctrl/⌘ Enter' : 'Send · Enter'}>
+            {sendButtonStops && <span id="streaming-send-instructions" className="visually-hidden">Click to {canStopRun ? 'stop Persistence' : 'stop Pi'}.</span>}
+            <AppTooltip content={voiceState !== 'idle' && !sendButtonStops ? voiceSendReason : liveAgentMessageTarget ? `Send to ~${liveAgentTarget.handle}` : sendButtonStops ? canStopRun ? 'Stop Persistence' : 'Click to stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Click queues the follow-up message' : sendMessageWithModifier ? 'Send · Ctrl/⌘ Enter' : 'Send · Enter'}>
               <span className="send-tooltip-trigger">{sendAction}</span>
             </AppTooltip>
           </div>
@@ -3271,7 +3249,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                         {reasoningMenu ? (
                           <SelectControl
                             label="Reasoning level"
-                            disabled={!connected || !nextModel || modelBusy}
+                            disabled={!connected || !nextModel || modelBusy || persistentRun}
                             value={effort}
                             options={efforts.map((level) => ({ value: level, label: thinkingLabel(level) }))}
                             contentClassName="context-picker model-select-content"
@@ -3279,7 +3257,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                           />
                         ) : (
                           <EffortSlider key={reasoningTarget} levels={efforts} value={effort} label="Reasoning level"
-                            disabled={!connected || !nextModel || modelBusy} format={thinkingLabel} onChange={(level) => void changeEffort(level)} />
+                            paused={persistentRun && !canStopRun} disabled={!connected || !nextModel || modelBusy || persistentRun} format={thinkingLabel} onChange={(level) => void changeEffort(level)} />
                         )}
                       </div>
                     </Popover.Content>

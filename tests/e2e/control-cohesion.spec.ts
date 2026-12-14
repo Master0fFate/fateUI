@@ -7,11 +7,11 @@ import { evidenceOutputPath } from './evidenceOutputPath';
 
 async function railMetrics(page: Page) {
   return page.evaluate(() => {
-    const selectors = ['[aria-label="Queued messages"] .queued-message', '.goalmax-rail', '.goalmax-task-strip', '.goalmax-saved-instructions'];
+    const selectors = ['[aria-label="Queued messages"] .queued-message', '.task-strip'];
     return selectors.map((selector) => {
       const element = document.querySelector<HTMLElement>(selector)!;
-      const label = element.querySelector<HTMLElement>('.queued-message-preview, .goalmax-rail-objective strong, .goalmax-task-strip-copy strong, .composer-rail-copy')!;
-      const mark = element.querySelector<HTMLElement>('.composer-rail-mark .terminal-symbol, .goalmax-task-strip-mark .terminal-symbol');
+      const label = element.querySelector<HTMLElement>('.queued-message-preview, .task-strip-copy strong, .composer-rail-copy')!;
+      const mark = element.querySelector<HTMLElement>('.composer-rail-mark .terminal-symbol, .task-strip-mark .terminal-symbol');
       return { selector, height: element.getBoundingClientRect().height, font: getComputedStyle(label).fontSize, markFont: mark ? getComputedStyle(mark).fontSize : null, overflow: element.scrollWidth - element.clientWidth };
     });
   });
@@ -37,7 +37,7 @@ for (const skin of ['default', 'dreamcore'] as const) {
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1280, 800));
       await page.getByRole('button', { name: /Open project/ }).first().click();
       await page.getByLabel('Message Pi').waitFor();
-      await page.evaluate(() => window.piDesktop.createGoalMax({ objective: 'Keep every composer control aligned', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null }));
+      await page.evaluate(() => window.piDesktop.prompt({ text: 'Keep every composer control aligned', behavior: 'prompt', persistence: true }));
       await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).streaming)).toBe(false);
       await page.evaluate(() => window.piDesktop.prompt({ text: '__FATE_COMPOSER_RAILS__', behavior: 'prompt' }));
       await expect(page.getByRole('region', { name: 'Queued messages', exact: true }).locator('.queued-message')).toHaveCount(2);
@@ -53,13 +53,13 @@ for (const skin of ['default', 'dreamcore'] as const) {
         }
         for (const width of [1280, 900]) {
           await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0]!.setSize(width, width === 900 ? 700 : 800), width);
-          await expect.poll(async () => (await railMetrics(page)).map(({ height }) => height)).toEqual([compact ? 28 : 32, compact ? 28 : 32, compact ? 28 : 32, compact ? 28 : 32]);
+          await expect.poll(async () => (await railMetrics(page)).map(({ height }) => height)).toEqual([compact ? 28 : 32, compact ? 28 : 32]);
           const metrics = await railMetrics(page);
           expect(new Set(metrics.map(({ font }) => font))).toEqual(new Set(['11px']));
           expect(metrics.every(({ overflow }) => overflow <= 1)).toBe(true);
           if (skin === 'default') {
-            const surfaces = page.locator('.composer-rails :is(.queued-message, .goalmax-rail, .goalmax-task-strip, .goalmax-saved-instructions), .composer .send-button[data-mode="stop"]').filter({ visible: true });
-            await expect(surfaces).toHaveCount(6);
+            const surfaces = page.locator('.composer-rails :is(.queued-message, .task-strip), .composer .send-button[data-mode="stop"]').filter({ visible: true });
+            await expect(surfaces).toHaveCount(4);
             expect.soft(await surfaces.evaluateAll((elements) => [...new Set(elements.map((element) => getComputedStyle(element).backgroundColor))]))
               .toEqual(['rgba(0, 0, 0, 0)']);
             expect.soft(await page.getByLabel('Search sessions').evaluate((input) => {
@@ -70,7 +70,7 @@ for (const skin of ['default', 'dreamcore'] as const) {
             })).toBe(true);
           } else {
             expect(metrics.every(({ markFont }) => markFont === '11px')).toBe(true);
-            await expect(page.locator('.goalmax-task-strip')).toHaveCSS('border-radius', '0px');
+            await expect(page.locator('.task-strip')).toHaveCSS('border-radius', '0px');
           }
           await page.screenshot({ path: await evidenceOutputPath(`controls-${skin}-${compact ? 'compact' : 'normal'}-${width}.png`), animations: 'disabled' });
         }
@@ -118,7 +118,15 @@ for (const skin of ['default', 'dreamcore'] as const) {
           await expect(search).toBeFocused();
           await expect.soft.poll(() => thread.evaluate((e) => e.clientHeight), { timeout: 1_000 }).toBeGreaterThan(60);
           await capture('zoom-search');
-          await expect(page.locator('.composer-rails .composer-rail-header')).toBeInViewport({ ratio: 0.9 });
+          // At 320×380 the queue and task list share one scrollable row.
+          const firstQueued = page.locator('.composer-rails .queued-message').first();
+          await expect(firstQueued).toBeInViewport({ ratio: 0.9 });
+          const taskToggle = page.locator('.composer-rails .task-strip-toggle');
+          await page.locator('.queued-message-cancel').last().focus();
+          await page.keyboard.press('Tab');
+          await expect(taskToggle).toBeFocused();
+          await expect(taskToggle).toBeInViewport({ ratio: 0.9 });
+          await search.focus();
           await expect(page.locator('.composer .send-button')).toBeInViewport({ ratio: 0.99 });
           await search.press('Escape');
           await expect(editor).toBeFocused();
@@ -171,12 +179,9 @@ for (const skin of ['default', 'dreamcore'] as const) {
         }
         await page.getByRole('button', { name: 'Expand task list' }).click();
         await expect(page.getByRole('list', { name: 'Task status' })).toContainText('The detail remains readable');
-        await page.getByText('Saved goal instructions · 1').click();
-        await expect(page.getByRole('region', { name: 'Saved goal instructions' })).toContainText('Keep the recovery path documented.');
         await expect(page.locator('.composer-rails')).toHaveJSProperty('scrollWidth', await page.locator('.composer-rails').evaluate((element) => element.clientWidth));
         await page.screenshot({ path: await evidenceOutputPath(`controls-${skin}-${compact ? 'compact' : 'normal'}-expanded.png`), animations: 'disabled' });
         await page.getByRole('button', { name: 'Collapse task list' }).click();
-        await page.getByText('Saved goal instructions · 1').click();
       }
 
       const folderTrigger = page.getByRole('button', { name: 'Actions for project-with-a-long-folder-name', exact: true });

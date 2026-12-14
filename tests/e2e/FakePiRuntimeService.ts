@@ -1,4 +1,4 @@
-import type { GoalMaxClearResult, GoalMaxControlInput, GoalMaxCreateInput, GoalMaxEvent, GoalMaxState, GoalMaxUpdateInput } from '../../src/shared/contracts/goalmaxxing';
+import type { PersistenceControlInput, PersistenceCreateInput, PersistenceEvent, PersistenceState } from '../../src/shared/contracts/persistence';
 import type { PermissionLevel, PiEvent, ProjectState, PromptAcceptance, PromptInput, PromptOptimizationResult, QueuedMessage, QueueMutationInput, QueueMutationResult, RuntimeState, SessionSummary, SubagentControlInput, SubagentRun, ThinkingLevel } from '../../src/shared/contracts/ipc';
 import type { AgentTeam, AgentTeamControlInput } from '../../src/shared/contracts/multiAgent';
 import type { TaskCreateInput, TaskDeleteInput, TaskEvent, TaskList, TaskReorderInput, TaskUpdateInput } from '../../src/shared/contracts/tasks';
@@ -110,11 +110,11 @@ export class FakePiRuntimeService {
   private createdSessionSequence = 0;
   private permissionKey(sessionId: string): string { return `${this.project?.path ?? ''}\0${sessionId}`; }
   private sink: (events: PiEvent[]) => void = () => undefined;
-  private goalSink: (event: GoalMaxEvent) => void = () => undefined;
+  private persistenceSink: (event: PersistenceEvent) => void = () => undefined;
   private taskSink: (event: TaskEvent) => void = () => undefined;
   private taskList: TaskList | null = null;
   private taskSequence = 0;
-  private readonly goals = new Map<string, GoalMaxState>();
+  private readonly runs = new Map<string, PersistenceState>();
   private readonly sessions: SessionSummary[] = [
     { id: 'e2e-session-1', title: 'First session', firstMessage: '', path: 'test://session-1', createdAt: '2025-01-01T00:00:00.000Z', modifiedAt: '2025-01-02T00:00:00.000Z', messageCount: 0, active: true },
     { id: 'e2e-session-2', title: 'Second session', firstMessage: 'Second', path: 'test://session-2', createdAt: '2025-01-01T00:00:00.000Z', modifiedAt: '2025-01-03T00:00:00.000Z', messageCount: 1, active: false },
@@ -134,7 +134,7 @@ export class FakePiRuntimeService {
   ];
 
   setEventSink(sink: (events: PiEvent[]) => void): void { this.sink = sink; }
-  setGoalEventSink(sink: (event: GoalMaxEvent) => void): void { this.goalSink = sink; }
+  setPersistenceEventSink(sink: (event: PersistenceEvent) => void): void { this.persistenceSink = sink; }
   setTaskEventSink(sink: (event: TaskEvent) => void): void { this.taskSink = sink; }
   getHydrationState(): RuntimeState { return this.getState(); }
   async getMonitorDashboard(input: MonitorReadInput = {}): Promise<MonitorDashboard> {
@@ -142,7 +142,7 @@ export class FakePiRuntimeService {
     return buildMonitorDashboard({ projectPath: this.project.path, sessionId: this.activeSession,
       sessionAvailable: true,
       teams: this.activeSession === 'e2e-session-1' ? this.agentTeams : [],
-      tasks: this.taskList, goal: null }, input);
+      tasks: this.taskList }, input);
   }
   getState(): RuntimeState {
     const historical = this.activeSession === 'e2e-session-2';
@@ -215,10 +215,9 @@ export class FakePiRuntimeService {
   async prompt(input: PromptInput): Promise<PromptAcceptance> {
     const runId = 'e2e-run';
     if (input.persistence) {
-      await this.createGoalMax({
+      this.startPersistence({
         objective: input.text, verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null,
-      }, true);
-      return { accepted: true, runId };
+      });
     }
     if (this.learning && this.project && !this.streaming) {
       const origin = this.learningOrigin();
@@ -292,12 +291,7 @@ export class FakePiRuntimeService {
       return { accepted: true, runId };
     }
     if (input.text === '__FATE_COMPOSER_RAILS__') {
-      const goal = this.goals.get(this.activeSession);
-      if (!goal) throw new Error('Create the UI fixture goal before seeding composer rails.');
       const now = Date.now();
-      const next = { ...goal, revision: goal.revision + 1, steering: [{ id: 'e2e-saved-instruction', text: 'Keep the recovery path documented.', behavior: 'steer' as const, timestamp: now, revision: goal.revision + 1 }], updatedAt: now };
-      this.goals.set(this.activeSession, next);
-      this.emitGoal(next);
       this.queuedMessages = ['followUp', 'steer'].map((behavior, index) => ({
         id: `00000000-0000-4000-8000-${String(++this.queueSequence).padStart(12, '0')}`,
         behavior: behavior as 'followUp' | 'steer', text: index === 0 ? 'Review the implementation after this turn.' : 'Keep this steering instruction visible.', createdAt: now,
@@ -539,79 +533,45 @@ export class FakePiRuntimeService {
     this.taskSink({ type: 'tasklist.snapshot', projectPath: list.projectPath, sessionId: list.sessionId, list: structuredClone(list), timestamp: Date.now() });
     return structuredClone(list);
   }
-  async getGoalMax(): Promise<GoalMaxState | null> { return this.goals.get(this.activeSession) ?? null; }
-  async createGoalMax(input: GoalMaxCreateInput, persistence = false): Promise<GoalMaxState> {
-    if (this.goals.has(this.activeSession)) throw new Error('This session already has an active goal.');
+  async getPersistence(): Promise<PersistenceState | null> { return this.runs.get(this.activeSession) ?? null; }
+  private startPersistence(input: PersistenceCreateInput): void {
+    const previous = this.runs.get(this.activeSession);
+    if (previous && !['completed', 'cancelled', 'failed'].includes(previous.status)) throw new Error('Persistence is already running.');
     const now = Date.now();
-    const goal: GoalMaxState = {
-      ...(persistence ? { persistence: true } : {}),
-      schemaVersion: 2, id: `goal-${this.activeSession}`, sessionId: this.activeSession, projectPath: this.project?.path ?? '', revision: 1,
+    const run: PersistenceState = {
+      persistence: true,
+      schemaVersion: 2, id: randomUUID(), sessionId: this.activeSession, projectPath: this.project?.path ?? '', revision: 1,
       objective: input.objective.trim(), originalBriefRef: null, originalBriefHash: null, status: 'active', phase: 'implementation', executionState: 'running-root',
       verificationLevel: input.verificationLevel, agentStrategy: input.agentStrategy,
       criteria: [
-        { id: 'e2e-goal-criterion', title: 'Deliver the objective', description: input.objective.trim(), required: true, status: 'active', evidenceIds: [], ownerNodeIds: [], updatedAt: now },
-        { id: 'e2e-goal-verify', title: 'Verify the delivered result', description: 'Run the completion gate.', required: true, status: 'pending', evidenceIds: [], ownerNodeIds: [], updatedAt: now },
+        { id: 'e2e-run-criterion', title: 'Deliver the objective', description: input.objective.trim(), required: true, status: 'active', evidenceIds: [], ownerNodeIds: [], updatedAt: now },
+        { id: 'e2e-run-verify', title: 'Verify the delivered result', description: 'Run the completion gate.', required: true, status: 'pending', evidenceIds: [], ownerNodeIds: [], updatedAt: now },
       ],
       budget: { tokenLimit: input.tokenLimit, timeLimitMs: input.timeLimitMs, source: input.tokenLimit !== null || input.timeLimitMs !== null ? 'user-explicit' : null },
       permission: { permissionLevel: this.permissionLevel, projectTrusted: true, revision: 1, resolvedAt: now },
       progress: { meaningfulTurnCount: 0, noProgressTurnCount: 0, repeatedFailureCount: 0, planningOnlyTurnCount: 0, changedFileCount: 0, baselineWorkspaceFingerprint: 'e2e', latestWorkspaceFingerprint: 'e2e', latestEvidenceAt: null, latestMeaningfulProgressAt: null, lastFailureFingerprint: null },
-      evidence: [], continuation: { pending: false, attempt: 0, lastScheduledAt: now, lastSettledAt: null, reason: 'Goal started' }, steering: [], childAssignments: [],
-      tokensUsed: 0, tokenBaseline: 0, elapsedMs: 0, timeline: [{ id: 'e2e-goal-created', type: 'goal.created', summary: 'Goal created.', timestamp: now, revision: 1 }],
+      evidence: [], continuation: { pending: false, attempt: 0, lastScheduledAt: now, lastSettledAt: null, reason: 'Persistence started' }, steering: [], childAssignments: [],
+      tokensUsed: 0, tokenBaseline: 0, elapsedMs: 0, timeline: [{ id: 'e2e-run-created', type: 'goal.created', summary: 'Run created.', timestamp: now, revision: 1 }],
       createdAt: now, updatedAt: now, startedAt: now, completedAt: null, blockedReason: null, failure: null,
     };
-    this.goals.set(this.activeSession, goal);
-    this.emitGoal(goal);
-    await this.prompt({ text: goal.objective, behavior: 'prompt' });
-    return goal;
+    this.runs.set(this.activeSession, run);
+    this.emitRun(run);
   }
-  async controlGoalMax(input: GoalMaxControlInput): Promise<GoalMaxState> {
-    const goal = this.goals.get(this.activeSession);
-    if (!goal) throw new Error('This session has no GoalMax objective.');
+  async controlPersistence(input: PersistenceControlInput): Promise<PersistenceState> {
+    const run = this.runs.get(this.activeSession);
+    if (!run || input.runId !== run.id) throw new Error('This run is no longer active.');
     const now = Date.now();
-    let status = goal.status;
-    let phase = goal.phase;
-    if (input.action === 'pause') status = 'paused';
-    else if (input.action === 'resume') status = 'active';
-    else if (input.action === 'cancel') { status = 'cancelled'; await this.abort(); }
-    else if (input.action === 'verify') { status = 'completed'; phase = 'handoff'; }
-    const eventType: GoalMaxState['timeline'][number]['type'] = input.action === 'checkpoint' ? 'checkpoint.created' : input.action === 'verify' ? 'verification.passed' : input.action === 'pause' ? 'goal.paused' : input.action === 'resume' ? 'goal.resumed' : 'goal.cancelled';
-    const verificationEvidence = status === 'completed' ? {
-      id: `e2e-goal-verification-${goal.revision + 1}`, kind: 'verification' as const, title: 'Independent completion gate passed', summary: 'E2E verification passed.',
-      criterionIds: goal.criteria.map((criterion) => criterion.id), source: 'verifier' as const, timestamp: now, current: true,
-    } : null;
-    const next: GoalMaxState = {
-      ...goal, revision: goal.revision + 1, status, phase,
-      executionState: 'idle',
-      criteria: verificationEvidence ? goal.criteria.map((criterion) => ({ ...criterion, status: 'satisfied' as const, evidenceIds: [...criterion.evidenceIds, verificationEvidence.id], updatedAt: now })) : goal.criteria,
-      evidence: verificationEvidence ? [...goal.evidence, verificationEvidence] : goal.evidence,
-      completedAt: status === 'completed' ? now : goal.completedAt,
+    const status = input.action === 'pause' ? 'paused' : input.action === 'resume' ? 'active' : 'cancelled';
+    if (status === 'cancelled') await this.abort();
+    const eventType: PersistenceState['timeline'][number]['type'] = input.action === 'pause' ? 'goal.paused' : input.action === 'resume' ? 'goal.resumed' : 'goal.cancelled';
+    const next: PersistenceState = {
+      ...run, revision: run.revision + 1, status,
+      executionState: status === 'active' ? 'running-root' : 'idle',
       blockedReason: input.action === 'pause' || input.action === 'cancel' ? input.reason ?? null : null,
       updatedAt: now,
-      timeline: [...goal.timeline, { id: `e2e-goal-event-${goal.revision + 1}`, type: eventType, summary: `Goal ${input.action}.`, timestamp: now, revision: goal.revision + 1 }].slice(-256),
+      timeline: [...run.timeline, { id: `e2e-run-event-${run.revision + 1}`, type: eventType, summary: `Run ${input.action}.`, timestamp: now, revision: run.revision + 1 }].slice(-256),
     };
-    this.goals.set(this.activeSession, next); this.emitGoal(next); return next;
-  }
-  async updateGoalMax(input: GoalMaxUpdateInput): Promise<GoalMaxState> {
-    const goal = this.goals.get(this.activeSession);
-    if (!goal || goal.revision !== input.expectedRevision) throw new Error('The goal changed while it was being edited.');
-    const now = Date.now();
-    const tokenLimit = input.tokenLimit === undefined ? goal.budget.tokenLimit : input.tokenLimit;
-    const timeLimitMs = input.timeLimitMs === undefined ? goal.budget.timeLimitMs : input.timeLimitMs;
-    const next: GoalMaxState = {
-      ...goal, revision: goal.revision + 1, objective: input.objective ?? goal.objective,
-      criteria: input.criteria?.map((criterion, index) => ({ id: criterion.id ?? `e2e-goal-criterion-${index}`, title: criterion.title, description: criterion.description, required: criterion.required, status: 'pending' as const, evidenceIds: [], ownerNodeIds: [], updatedAt: now })) ?? goal.criteria,
-      verificationLevel: input.verificationLevel ?? goal.verificationLevel, agentStrategy: input.agentStrategy ?? goal.agentStrategy,
-      budget: { tokenLimit, timeLimitMs, source: tokenLimit !== null || timeLimitMs !== null ? 'user-explicit' : null }, updatedAt: now,
-    };
-    this.goals.set(this.activeSession, next); this.emitGoal(next); return next;
-  }
-  async clearGoalMax(): Promise<GoalMaxClearResult> {
-    const goal = this.goals.get(this.activeSession);
-    if (!goal) return { cleared: false, archivedGoalId: null };
-    if (goal.status !== 'completed' && goal.status !== 'cancelled') await this.controlGoalMax({ action: 'cancel', reason: 'Cleared by the user.' });
-    this.goals.delete(this.activeSession);
-    this.goalSink({ type: 'goalmax.cleared', projectPath: goal.projectPath, sessionId: goal.sessionId, goalId: goal.id, timestamp: Date.now() });
-    return { cleared: true, archivedGoalId: goal.id };
+    this.runs.set(this.activeSession, next); this.emitRun(next); return next;
   }
   async newSession(): Promise<RuntimeState> {
     const number = ++this.createdSessionSequence;
@@ -629,7 +589,7 @@ export class FakePiRuntimeService {
     const index = this.sessions.findIndex((session) => session.id === sessionId);
     if (index >= 0 && sessionId !== this.activeSession) this.sessions.splice(index, 1);
     this.sessionPermissions.delete(this.permissionKey(sessionId));
-    this.goals.delete(sessionId);
+    this.runs.delete(sessionId);
     this.emitState();
     return this.getState();
   }
@@ -713,8 +673,9 @@ export class FakePiRuntimeService {
     setTimeout(pump, 0);
   }
 
-  private emitGoal(goal: GoalMaxState): void {
-    this.goalSink({ type: 'goalmax.snapshot', projectPath: goal.projectPath, sessionId: goal.sessionId, goal, timestamp: Date.now() });
+  private emitRun(run: PersistenceState): void {
+    this.persistenceSink({ type: 'persistence.snapshot', projectPath: run.projectPath, sessionId: run.sessionId,
+      id: run.id, revision: run.revision, status: run.status, timestamp: Date.now() });
   }
 
   private emitState(messagesIncluded = false): void {

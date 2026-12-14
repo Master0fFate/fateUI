@@ -38,12 +38,7 @@ export const remoteOperationSchema = z.discriminatedUnion('method', [
   z.object({ method: z.literal('runtime.setModel'), input: hostMethodCatalog['runtime.setModel'].inputSchema }).strict(),
   z.object({ method: z.literal('runtime.setThinking'), input: hostMethodCatalog['runtime.setThinking'].inputSchema }).strict(),
   z.object({ method: z.literal('runtime.queue'), input: hostMethodCatalog['runtime.queue'].inputSchema }).strict(),
-  z.object({ method: z.literal('goal.create'), input: hostMethodCatalog['goal.create'].inputSchema }).strict(),
-  z.object({ method: z.literal('goal.control'), input: hostMethodCatalog['goal.control'].inputSchema }).strict(),
-  z.object({ method: z.literal('goal.update'), input: hostMethodCatalog['goal.update'].inputSchema }).strict(),
-  z.object({ method: z.literal('goal.clear'), input: hostMethodCatalog['goal.clear'].inputSchema }).strict(),
-  z.object({ method: z.literal('goal.editSteering'), input: hostMethodCatalog['goal.editSteering'].inputSchema }).strict(),
-  z.object({ method: z.literal('goal.removeSteering'), input: hostMethodCatalog['goal.removeSteering'].inputSchema }).strict(),
+  z.object({ method: z.literal('persistence.control'), input: hostMethodCatalog['persistence.control'].inputSchema }).strict(),
   z.object({ method: z.literal('task.create'), input: hostMethodCatalog['task.create'].inputSchema }).strict(),
   z.object({ method: z.literal('task.update'), input: hostMethodCatalog['task.update'].inputSchema }).strict(),
   z.object({ method: z.literal('task.reorder'), input: hostMethodCatalog['task.reorder'].inputSchema }).strict(),
@@ -119,7 +114,7 @@ export interface DesktopConnectionApi {
   remoteListWorkspaces(generation: number): Promise<readonly WireResultOf<'workspace.list'>['workspaces'][number][]>;
   remoteReadSnapshot(generation: number, workspace: z.infer<typeof publicWorkspaceSchema>): Promise<RemoteSnapshot>;
   remoteReadMonitor(scope: RemoteScope, input?: MonitorReadInput): Promise<RemoteMonitor>;
-  remoteReadGoal(scope: RemoteScope): Promise<WireResultOf<'goal.get'>>;
+  remoteReadPersistence(scope: RemoteScope): Promise<WireResultOf<'persistence.get'>>;
   remoteReadTasks(scope: RemoteScope): Promise<WireResultOf<'task.list'>>;
   remoteReadGitStatus(scope: RemoteScope): Promise<WireResultOf<'git.status'>>;
   remoteReadGitHistory(scope: RemoteScope): Promise<WireResultOf<'git.history'>>;
@@ -160,7 +155,7 @@ export function selectConnectionMethods(api: DesktopConnectionApi): DesktopConne
     selectConnectionProfile: api.selectConnectionProfile, connectConnection: api.connectConnection,
     disconnectConnection: api.disconnectConnection, onConnectionState: api.onConnectionState,
     remoteListWorkspaces: api.remoteListWorkspaces, remoteReadSnapshot: api.remoteReadSnapshot,
-    remoteReadMonitor: api.remoteReadMonitor, remoteReadGoal: api.remoteReadGoal, remoteReadTasks: api.remoteReadTasks,
+    remoteReadMonitor: api.remoteReadMonitor, remoteReadPersistence: api.remoteReadPersistence, remoteReadTasks: api.remoteReadTasks,
     remoteReadGitStatus: api.remoteReadGitStatus, remoteReadGitHistory: api.remoteReadGitHistory,
     remoteReadHistory: api.remoteReadHistory,
     remoteReadSessions: api.remoteReadSessions, remoteReadModels: api.remoteReadModels, remoteReadQueue: api.remoteReadQueue,

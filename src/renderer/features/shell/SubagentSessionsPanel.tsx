@@ -1,6 +1,6 @@
 import { getWebApiOptional } from '../../platform/api';
 import { HostReadStatus } from '../../components/HostReadStatus';
-import { TaskControlsPanel, type TaskControls } from '../goalmaxxing/GoalMaxTaskStrip';
+import { TaskControlsPanel, type TaskControls } from '../tasks/TaskStrip';
 import {
   Bot,
   Brain,
@@ -13,7 +13,6 @@ import {
   MessagesSquare,
   OctagonX,
   Pause,
-  Target,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode, type Ref } from 'react';
@@ -36,8 +35,6 @@ import { usePaneResize } from '../../components/usePaneResize';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { currentNetworkScope, useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
-import { useGoalMaxStore } from '../../stores/goalMaxStore';
-import { GoalMaxAgentMarker, GoalMaxAssignmentScope, type GoalMaxAgentLink } from '../goalmaxxing/GoalMaxAgentMarker';
 import { AgentWorkspaceDetails } from './AgentWorkspaceControls';
 import type { FlightDeckTarget } from './flightDeck';
 
@@ -293,7 +290,7 @@ function SubagentPreviewHeader({ name, detail, status }: { name: string; detail:
   );
 }
 
-function AgentTeamChatPreview({ team, node, goalLink, height }: AgentTeamSelection & { goalLink?: GoalMaxAgentLink | undefined; height: number }) {
+function AgentTeamChatPreview({ team, node, height }: AgentTeamSelection & { height: number }) {
   const activities = useMemo(() => agentTeamActivities(team, node), [node, team]);
   const transcriptScroll = useBottomAnchoredTranscript(`${team.id}:${node.id}`, activities.length);
   const task = node.currentTaskId ? team.tasks.find((candidate) => candidate.id === node.currentTaskId) : undefined;
@@ -303,7 +300,6 @@ function AgentTeamChatPreview({ team, node, goalLink, height }: AgentTeamSelecti
   return (
     <section className="subagent-chat-preview" aria-label={`${node.displayName} chat preview`} style={{ flexBasis: height }}>
       <SubagentPreviewHeader name={node.displayName} detail={`${permissionLabels[node.permissionLevel]} · @${node.handle} · ${statusLabel(status)}`} status={status} />
-      {goalLink ? <GoalMaxAssignmentScope link={goalLink} /> : null}
       {error ? <div className="subagent-error" role="alert"><CircleAlert size={13} /><span>{error}</span></div> : null}
       {activities.length === 0 ? (
         <div className="subagent-transcript-empty" role="status">
@@ -329,7 +325,7 @@ function AgentTeamChatPreview({ team, node, goalLink, height }: AgentTeamSelecti
   );
 }
 
-function SubagentChatPreview({ runId, teamSelection, scheduled, goalLink, height }: { runId: string | null; teamSelection: AgentTeamSelection | null; scheduled: ScheduledAgent | null; goalLink?: GoalMaxAgentLink | undefined; height: number }) {
+function SubagentChatPreview({ runId, teamSelection, scheduled, height }: { runId: string | null; teamSelection: AgentTeamSelection | null; scheduled: ScheduledAgent | null; height: number }) {
   const run = useRuntimeStore((state) => runId ? state.subagentsById[runId] : undefined);
   const jump = useUiStore((state) => state.flightDeckJump);
   const clearFlightDeckJump = useUiStore((state) => state.clearFlightDeckJump);
@@ -346,7 +342,7 @@ function SubagentChatPreview({ runId, teamSelection, scheduled, goalLink, height
     if (document.activeElement === preview) clearFlightDeckJump(jump.nonce);
   }, [clearFlightDeckJump, focused, jump]);
 
-  if (teamSelection) return <AgentTeamChatPreview {...teamSelection} goalLink={goalLink} height={height} />;
+  if (teamSelection) return <AgentTeamChatPreview {...teamSelection} height={height} />;
   if (scheduled) return <ScheduledAgentPreview {...scheduled} height={height} />;
   if (!run) return null;
 
@@ -357,7 +353,6 @@ function SubagentChatPreview({ runId, teamSelection, scheduled, goalLink, height
   return (
     <section ref={previewRef} className="subagent-chat-preview" aria-label={`${displayName} chat preview`} tabIndex={-1} data-flight-focus={focused || undefined} style={{ flexBasis: height }}>
       <SubagentPreviewHeader name={displayName} detail={detail} status={run.status} />
-      {goalLink ? <GoalMaxAssignmentScope link={goalLink} /> : null}
       {run.transcriptTruncated || run.omittedActivity > 0 ? (
         <div className="subagent-boundary">Older child activity was bounded{run.omittedActivity ? ` · ${run.omittedActivity} items omitted` : ''}.</div>
       ) : null}
@@ -395,12 +390,11 @@ function SubagentChatPreview({ runId, teamSelection, scheduled, goalLink, height
 type AgentSessionRowView = Pick<SubagentRun, 'id' | 'handle' | 'displayName' | 'status' | 'model' | 'thinkingLevel'>;
 type ScheduledAgent = { batch: SubagentWorkflow; node: SubagentWorkflowNode };
 
-function AgentRow({ name, status, model, effort, goalLink, label, selected, focused, onOpen, description, rowRef, workspace }: {
+function AgentRow({ name, status, model, effort, label, selected, focused, onOpen, description, rowRef, workspace }: {
   name: string;
   status: AgentDisplayStatus;
   model?: string | undefined;
   effort?: string | undefined;
-  goalLink?: GoalMaxAgentLink | undefined;
   label: string;
   selected: boolean;
   focused?: boolean;
@@ -415,7 +409,7 @@ function AgentRow({ name, status, model, effort, goalLink, label, selected, focu
     <article ref={rowRef} className={`subagent-session-row subagent-session-row--${status}`} data-flight-focus={focused || undefined} data-selected={selected || undefined} tabIndex={rowRef ? -1 : undefined}>
       <button className="subagent-session-open" type="button" aria-current={selected || undefined} aria-label={label} aria-description={description || undefined} title={title} onClick={onOpen}>
         <span className="subagent-status-mark" aria-hidden="true"><StatusIcon status={status} /></span>
-        <span className="subagent-session-name"><code>{name}</code>{goalLink ? <GoalMaxAgentMarker link={goalLink} /> : null}</span>
+        <span className="subagent-session-name"><code>{name}</code></span>
         {meta ? <small className="subagent-session-meta">{meta}</small> : null}
       </button>
       {workspace}
@@ -423,7 +417,7 @@ function AgentRow({ name, status, model, effort, goalLink, label, selected, focu
   );
 }
 
-function AgentSessionRowById({ runId, goalLink }: { runId: string; goalLink?: GoalMaxAgentLink | undefined }) {
+function AgentSessionRowById({ runId }: { runId: string }) {
   const selected = useUiStore((state) => state.selectedAgent?.kind === 'subagent' && state.selectedAgent.runId === runId);
   const run = useRuntimeStore(useShallow((state): AgentSessionRowView | null => {
     const current = state.subagentsById[runId];
@@ -436,7 +430,7 @@ function AgentSessionRowById({ runId, goalLink }: { runId: string; goalLink?: Go
   const displayName = childAgentDisplayName(run);
   const mention = handle ? `@${handle}` : null;
   const identity = mention && displayName !== mention ? `${displayName} (${mention})` : displayName;
-  return <AgentRow name={mention ?? displayName} status={run.status} model={run.model.name} effort={thinkingLabel(run.thinkingLevel)} goalLink={goalLink}
+  return <AgentRow name={mention ?? displayName} status={run.status} model={run.model.name} effort={thinkingLabel(run.thinkingLevel)}
     selected={selected} label={`Open ${identity} child session: ${statusLabel(run.status)}`}
     onOpen={() => useUiStore.getState().openSubagent(run.id)} />;
 }
@@ -453,7 +447,7 @@ function scheduledAgentStatus(node: SubagentWorkflowNode, batch: SubagentWorkflo
   }
 }
 
-function ScheduledAgentRow({ batch, node, goalLink }: ScheduledAgent & { goalLink?: GoalMaxAgentLink | undefined }) {
+function ScheduledAgentRow({ batch, node }: ScheduledAgent) {
   const selected = useUiStore((state) => state.selectedAgent?.kind === 'scheduled-agent' && state.selectedAgent.batchId === batch.id && state.selectedAgent.nodeId === node.id);
   const requested = node.requestedModel;
   const model = useRuntimeStore((state) => requested && state.runtime.models.find((candidate) => (
@@ -463,7 +457,7 @@ function ScheduledAgentRow({ batch, node, goalLink }: ScheduledAgent & { goalLin
   const handle = node.handle ?? node.id;
   return <AgentRow name={`@${handle}`} status={status} model={model ?? node.requestedModel?.id}
     effort={node.requestedThinkingLevel ? thinkingLabel(node.requestedThinkingLevel) : undefined}
-    selected={selected} goalLink={goalLink} label={`Open @${handle}: ${statusLabel(status)}`}
+    selected={selected} label={`Open @${handle}: ${statusLabel(status)}`}
     onOpen={() => useUiStore.getState().openScheduledAgent(batch.id, node.id)} />;
 }
 
@@ -532,7 +526,7 @@ function visibleTeamTree(team: AgentTeam) {
   return { team, root, children, visibleIds };
 }
 
-function AgentTeamNodeRow({ team, entry: { node, children }, goalLinks }: { team: AgentTeam; entry: VisibleTeamNode; goalLinks: ReadonlyMap<string, GoalMaxAgentLink> }) {
+function AgentTeamNodeRow({ team, entry: { node, children } }: { team: AgentTeam; entry: VisibleTeamNode }) {
   const jump = useUiStore((state) => state.flightDeckJump);
   const selected = useUiStore((state) => state.selectedAgent?.kind === 'team-node' && state.selectedAgent.teamId === team.id && state.selectedAgent.nodeId === node.id);
   const openNode = useUiStore((state) => state.openAgentTeamNode);
@@ -554,11 +548,11 @@ function AgentTeamNodeRow({ team, entry: { node, children }, goalLinks }: { team
   return (
     <li className="agent-tree-node" data-depth={node.depth}>
       <AgentRow rowRef={rowRef} focused={focused} selected={selected} name={`@${node.handle}`} status={status}
-        model={node.model.name} effort={thinkingLabel(node.thinkingLevel)} goalLink={goalLinks.get(node.id)}
+        model={node.model.name} effort={thinkingLabel(node.thinkingLevel)}
         label={`${node.displayName} Agent Team node ${accessibleStatus} (@${node.handle})`}
         description={node.unreadMessages ? `${node.unreadMessages} unread` : undefined}
         onOpen={() => openNode(team.id, node.id)} workspace={<AgentWorkspaceDetails team={team} node={node} iconOnly />} />
-      {children.length ? <ul className="agent-tree-children" aria-label={`Subagents of @${node.handle}`}>{children.map((child) => <AgentTeamNodeRow key={child.node.id} team={team} entry={child} goalLinks={goalLinks} />)}</ul> : null}
+      {children.length ? <ul className="agent-tree-children" aria-label={`Subagents of @${node.handle}`}>{children.map((child) => <AgentTeamNodeRow key={child.node.id} team={team} entry={child} />)}</ul> : null}
     </li>
   );
 }
@@ -668,24 +662,11 @@ function DesktopSubagentSessionsPanel() {
     .filter((batch) => state.toolsById[batch.parentToolCallId]?.status === 'error').map((batch) => batch.id)));
   const selectedAgent = useUiStore((state) => state.selectedAgent);
   const { panelRef, height: previewHeight, minimum, maximum, resize: resizePreview } = usePaneResize(140, 180, 260);
-  const goalProjection = useGoalMaxStore(useShallow((state) => ({
-    hasGoal: Boolean(state.goal),
-    criteria: state.goal?.criteria,
-    childAssignments: state.goal?.childAssignments,
-  })));
   const jump = useUiStore((state) => state.flightDeckJump);
   const clearFlightDeckJump = useUiStore((state) => state.clearFlightDeckJump);
   const showToast = useUiStore((state) => state.showToast);
   const agentTeams = useMemo(() => (runtime.agentTeams ?? []).map(visibleTeamTree), [runtime.agentTeams]);
   const teamNodeIds = useMemo(() => new Set(agentTeams.flatMap(({ team }) => team.nodes.map((node) => node.id))), [agentTeams]);
-  const goalLinks = useMemo(() => {
-    if (!goalProjection.hasGoal) return new Map<string, GoalMaxAgentLink>();
-    const criteriaById = new Map((goalProjection.criteria ?? []).map((criterion) => [criterion.id, criterion.title]));
-    return new Map((goalProjection.childAssignments ?? []).map((assignment) => [assignment.nodeId, {
-      assignment,
-      criterionTitles: assignment.criterionIds.flatMap((id) => criteriaById.get(id) ?? []),
-    }]));
-  }, [goalProjection.childAssignments, goalProjection.criteria, goalProjection.hasGoal]);
   useEffect(() => {
     if (!jump || jump.projectPath !== runtime.project?.path || jump.sessionId !== runtime.sessionId) return;
     let retained = true;
@@ -734,14 +715,14 @@ function DesktopSubagentSessionsPanel() {
   const runsById = useRuntimeStore.getState().subagentsById;
   const rows = [
     ...agentTeams.flatMap(({ team, children }) => children.map((entry) => ({
-      timestamp: entry.node.createdAt, element: <AgentTeamNodeRow key={`${team.id}:${entry.node.id}`} team={team} entry={entry} goalLinks={goalLinks} />,
+      timestamp: entry.node.createdAt, element: <AgentTeamNodeRow key={`${team.id}:${entry.node.id}`} team={team} entry={entry} />,
     }))),
     ...order.flatMap((id) => {
       const run = runsById[id];
-      return run ? [{ timestamp: run.startedAt ?? run.createdAt, element: <li className="agent-tree-node" key={`run:${id}`}><AgentSessionRowById runId={id} goalLink={goalLinks.get(id)} /></li> }] : [];
+      return run ? [{ timestamp: run.startedAt ?? run.createdAt, element: <li className="agent-tree-node" key={`run:${id}`}><AgentSessionRowById runId={id} /></li> }] : [];
     }),
     ...scheduledAgents.map(({ batch, node }) => ({
-      timestamp: node.startedAt ?? batch.createdAt, element: <li className="agent-tree-node" key={`${batch.id}:${node.id}`}><ScheduledAgentRow batch={batch} node={node} goalLink={node.runId ? goalLinks.get(node.runId) : undefined} /></li>,
+      timestamp: node.startedAt ?? batch.createdAt, element: <li className="agent-tree-node" key={`${batch.id}:${node.id}`}><ScheduledAgentRow batch={batch} node={node} /></li>,
     })),
   ].sort((a, b) => b.timestamp - a.timestamp);
   const totalAgents = order.length + scheduledAgents.length + agentTeams.reduce((total, entry) => total + entry.visibleIds.size, 0);
@@ -788,7 +769,6 @@ function DesktopSubagentSessionsPanel() {
               <span className="agent-tree-root-copy">
                 <span className="agent-tree-root-title">
                   <strong>Main agent</strong>
-                  {goalProjection.hasGoal ? <span className="goalmax-root-marker" title="Main agent is linked to the current goal" aria-label="Main agent linked to goal"><Target size={11} /></span> : null}
                 </span>
                 <small className="agent-tree-root-context" title={rootContext}>{rootContext}</small>
                 {runtime.model ? (
@@ -811,7 +791,6 @@ function DesktopSubagentSessionsPanel() {
           runId={selectedRunId}
           teamSelection={selectedTeamNode}
           scheduled={selectedScheduled}
-          goalLink={selectedRunId ? goalLinks.get(selectedRunId) : selectedTeamNode ? goalLinks.get(selectedTeamNode.node.id) : undefined}
           height={previewHeight}
         />
       </> : null}

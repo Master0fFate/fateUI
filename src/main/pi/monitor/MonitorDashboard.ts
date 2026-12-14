@@ -1,5 +1,5 @@
+import { visibleTask } from '../../../shared/persistenceTasks';
 import { createHash } from 'node:crypto';
-import type { GoalMaxState } from '../../../shared/contracts/goalmaxxing';
 import type { AgentTeam } from '../../../shared/contracts/multiAgent';
 import type { TaskList } from '../../../shared/contracts/tasks';
 import { monitorDashboardSchema, monitorReadInputSchema, type MonitorDashboard, type MonitorItem, type MonitorReadInput } from '../../../shared/contracts/monitorDashboard';
@@ -9,7 +9,6 @@ export interface MonitorInputs {
   sessionId: string | null;
   teams: readonly AgentTeam[] | null;
   tasks: TaskList | null;
-  goal: GoalMaxState | null;
   sessionAvailable: boolean;
   /** False means the task repository has not completed its bind/read. */
   tasksAvailable?: boolean;
@@ -37,20 +36,12 @@ export function buildMonitorDashboard(raw: MonitorInputs, query: MonitorReadInpu
     updatedAt: node.updatedAt,
     ref: { kind: 'team-node', id: node.id, teamId: team.id },
   })));
-  const tasks: MonitorItem[] = (raw.tasks?.tasks ?? []).map((task): MonitorItem => ({
+  const tasks: MonitorItem[] = (raw.tasks?.tasks ?? []).filter(visibleTask).map((task): MonitorItem => ({
     id: `task:${task.id}`, source: 'tasks',
     state: task.status === 'blocked' ? 'attention' : task.status === 'in-progress' ? 'active' : 'normal',
     title: short(task.title, 200), detail: short(task.detail || task.status), updatedAt: task.updatedAt,
     ref: { kind: 'task', id: task.id },
   }));
-  if (!raw.tasks && raw.goal) {
-    for (const criterion of raw.goal.criteria) tasks.push({
-      id: `task:${criterion.id}`, source: 'tasks',
-      state: criterion.status === 'failed' ? 'attention' : criterion.status === 'active' ? 'active' : 'normal',
-      title: short(criterion.title, 200), detail: short(criterion.description), updatedAt: criterion.updatedAt,
-      ref: { kind: 'task', id: criterion.id },
-    });
-  }
   const activity: MonitorItem[] = (raw.rootActivity ?? []).map((event): MonitorItem => ({
     id: `event:${event.id}`, source: 'activity', state: event.state,
     title: short(event.title, 200), detail: short(event.detail), updatedAt: event.timestamp,

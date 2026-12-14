@@ -2,13 +2,13 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { Profiler } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GoalMaxState } from '../../../shared/contracts/goalmaxxing';
+import type { PersistenceView } from '../../../shared/contracts/persistence';
 import type { BrowserAnnotation, PiDesktopApi, RuntimeState, SubagentRun } from '../../../shared/contracts/ipc';
 import type { AgentTeam } from '../../../shared/contracts/multiAgent';
 import { serializeSessionReference, SESSION_REFERENCE_TRANSFER_TYPE } from '../../../shared/sessionReferences';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
-import { useGoalMaxStore } from '../../stores/goalMaxStore';
+import { usePersistenceStore } from '../../stores/persistenceStore';
 import { useBrowserStore } from '../../stores/browserStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { attachBrowserAnnotationToSession, clampComposerInputHeight, clearComposerSessionDrafts, Composer, uniqueAttachmentName } from './Composer';
@@ -66,21 +66,15 @@ const childTeam = (overrides: Partial<AgentTeam> = {}, nodeStatus: AgentTeam['no
   ...overrides,
 });
 
-const activeGoalFixture = (status: GoalMaxState['status'] = 'active'): GoalMaxState => ({
-  schemaVersion: 2, id: 'goal-1', sessionId: 's1', projectPath: '/project', revision: 1, objective: 'Implement GoalMax', originalBriefRef: null, originalBriefHash: null,
-  status, phase: 'implementation', executionState: 'running-root', verificationLevel: 'normal', agentStrategy: 'auto',
-  criteria: [{ id: 'criterion-1', title: 'Implement', description: '', required: true, status: 'active', evidenceIds: [], ownerNodeIds: [], updatedAt: 1 }],
-  budget: { tokenLimit: null, timeLimitMs: null, source: null }, permission: { permissionLevel: 'edit', projectTrusted: true, revision: 1, resolvedAt: 1 },
-  progress: { meaningfulTurnCount: 0, noProgressTurnCount: 0, repeatedFailureCount: 0, planningOnlyTurnCount: 0, changedFileCount: 0, baselineWorkspaceFingerprint: 'a', latestWorkspaceFingerprint: 'a', latestEvidenceAt: null, latestMeaningfulProgressAt: null, lastFailureFingerprint: null },
-  evidence: [], continuation: { pending: false, attempt: 0, lastScheduledAt: null, lastSettledAt: null, reason: null }, steering: [], childAssignments: [], tokensUsed: 0, tokenBaseline: 0, elapsedMs: 0, timeline: [],
-  createdAt: 1, updatedAt: 1, startedAt: 1, completedAt: null, blockedReason: null, failure: null,
+const activeRunStateFixture = (status: PersistenceView['status'] = 'active'): PersistenceView => ({
+  id: 'run-1', sessionId: 's1', projectPath: '/project', revision: 1, status,
 });
 
 const reset = () => {
   useRuntimeStore.getState().setRuntime({ ...ready(), sessionId: null });
   useRuntimeStore.getState().setRuntime(ready());
-  useUiStore.setState({ sendMessageWithModifier: false, advancedPromptImprovement: false, composerDraftRequest: null, toast: null, goalEditorOpen: false, selectedAgent: null });
-  useGoalMaxStore.setState({ projectPath: '/project', sessionId: 's1', goal: null, loading: false, selectionGeneration: 1 });
+  useUiStore.setState({ sendMessageWithModifier: false, advancedPromptImprovement: false, composerDraftRequest: null, toast: null, selectedAgent: null });
+  usePersistenceStore.setState({ projectPath: '/project', sessionId: 's1', run: null, loading: false, selectionGeneration: 1 });
   useBrowserStore.getState().reset();
 };
 
@@ -547,9 +541,9 @@ describe('conversation components', () => {
       ['read', JSON.stringify({ path: 'src/main.ts', offset: 8, limit: 15 }), 'Read', 'src/main.ts · L8–22'],
       ['bash', JSON.stringify({ command: 'pnpm test --filter editor' }), 'Bash', 'pnpm test --filter editor'],
       ['write', JSON.stringify({ path: 'notes.txt', content: 'unpublished draft' }), 'Write', 'notes.txt'],
-      ['goalmax_status', '{}', 'Check progress', ''],
-      ['goalmax_report', JSON.stringify({ outcome: 'progress', summary: 'Checked routing' }), 'Update progress', 'Checked routing'],
-      ['goalmax_complete', JSON.stringify({ summary: 'Build passed', criterionEvidence: [] }), 'Check completion', 'Build passed'],
+      ['persistence_status', '{}', 'Check progress', ''],
+      ['persistence_report', JSON.stringify({ outcome: 'progress', summary: 'Checked routing' }), 'Update progress', 'Checked routing'],
+      ['persistence_complete', JSON.stringify({ summary: 'Build passed', criterionEvidence: [] }), 'Check completion', 'Build passed'],
       ['spawn_agent', JSON.stringify({ name: 'Reviewer', task: 'Long assignment' }), 'Spawn agent', 'Reviewer'],
       ['agent_workspace', JSON.stringify({ operation: 'integrate', target: '@docs' }), 'Workspace', 'integrate · @docs'],
       ['agent_workflow', JSON.stringify({ action: 'start', nodes: [{ id: 'qa' }] }), 'Workflow', 'start'],
@@ -568,7 +562,7 @@ describe('conversation components', () => {
       const heading = container.querySelector('.tool-heading')!;
       expect(heading.querySelector('strong')?.textContent).toEqual(title);
       expect(heading.querySelector('small')?.textContent ?? '').toEqual(summary);
-      expect(heading).not.toHaveTextContent(/unpublished draft|goalmax_|No input/u);
+      expect(heading).not.toHaveTextContent(/unpublished draft|persistence_|No input/u);
       await user.click(screen.getByRole('button'));
       expect(container.querySelector('pre')?.textContent).toBe(input);
       if (title.toLowerCase() !== name) expect(container.querySelector('.tool-details')).toHaveTextContent(name);
@@ -1494,34 +1488,18 @@ describe('conversation components', () => {
     await waitFor(() => expect(prompt).toHaveBeenLastCalledWith({ text: 'A separate task', behavior: 'prompt' }));
   });
 
-  it('keeps a legacy slash draft editable and local', async () => {
+  it('resumes an interrupted run without editing the prompt or asking for verification', async () => {
+    const run = activeRunStateFixture('paused');
+    const controlPersistence = vi.fn(async () => ({ ...run, status: 'active' as const, revision: 2 }));
     const prompt = vi.fn();
-    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { prompt } as unknown as PiDesktopApi });
+    usePersistenceStore.setState({ run });
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlPersistence, prompt } as unknown as PiDesktopApi });
     render(<Composer onOpenProject={vi.fn()} />);
-    await userEvent.setup().type(screen.getByLabelText('Message Pi'), '/goalmax fix it{Enter}');
-    expect(await screen.findByText('Choose Persistence on the reasoning slider.')).toBeInTheDocument();
-    expect(screen.getByLabelText('Message Pi')).toHaveValue('/goalmax fix it');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Resume Persistence' }));
+    await waitFor(() => expect(controlPersistence).toHaveBeenCalledExactlyOnceWith({ runId: run.id, action: 'resume' }));
     expect(prompt).not.toHaveBeenCalled();
-  });
-
-  it('pauses, resumes and clears a run through its inline controls', async () => {
-    const active = activeGoalFixture();
-    const paused = { ...active, revision: 2, status: 'paused' as const, executionState: 'idle' as const };
-    const controlGoalMax = vi.fn(async ({ action }: { action: string }) => action === 'pause' ? paused : { ...active, revision: 3 });
-    const clearGoalMax = vi.fn(async () => ({ cleared: true, archivedGoalId: active.id }));
-    const prompt = vi.fn();
-    useGoalMaxStore.setState({ goal: active });
-    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlGoalMax, clearGoalMax, prompt } as unknown as PiDesktopApi });
-    render(<Composer onOpenProject={vi.fn()} />);
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Pause goal' }));
-    await waitFor(() => expect(controlGoalMax).toHaveBeenCalledWith({ action: 'pause' }));
-    await user.click(screen.getByRole('button', { name: 'Resume goal' }));
-    await waitFor(() => expect(controlGoalMax).toHaveBeenCalledWith({ action: 'resume' }));
-    act(() => useGoalMaxStore.setState({ goal: { ...active, status: 'completed', revision: 4 } }));
-    await user.click(screen.getByRole('button', { name: 'Clear goal' }));
-    await waitFor(() => expect(clearGoalMax).toHaveBeenCalledOnce());
-    expect(prompt).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /edit (goal|persistence)|verify now/iu })).toBeNull();
+    expect(screen.queryByText(/Persistence · Paused/u)).toBeNull();
   });
 
   it('queues Enter as a follow-up by default during an active Pi run', async () => {
@@ -1594,65 +1572,65 @@ describe('conversation components', () => {
   });
 
   it.each(['paused', 'blocked', 'budget-limited', 'usage-limited', 'failed'] as const)(
-    'offers Resume instead of a destructive composer stop while the %s goal is idle', (status) => {
-      const controlGoalMax = vi.fn();
-      Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlGoalMax } as unknown as PiDesktopApi });
-      useGoalMaxStore.setState({ goal: { ...activeGoalFixture(status), persistence: true, executionState: 'idle' } });
+    'offers Resume instead of sending a message while the %s run is idle', (status) => {
+      const controlPersistence = vi.fn();
+      Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlPersistence } as unknown as PiDesktopApi });
+      usePersistenceStore.setState({ run: activeRunStateFixture(status) });
       useRuntimeStore.setState({ runtime: ready({ streaming: false }), queue: { steering: 0, followUp: 0, items: [] } });
       render(<Composer onOpenProject={vi.fn()} />);
-      expect(screen.getByRole('button', { name: 'Resume goal' })).toBeVisible();
-      expect(screen.queryByRole('button', { name: 'Cancel goal' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Resume Persistence' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Stop Persistence' })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
-      expect(controlGoalMax).not.toHaveBeenCalled();
+      expect(controlPersistence).not.toHaveBeenCalled();
     });
 
-  it('can still interrupt an in-flight turn after a pause without cancelling the saved goal', () => {
-    const controlGoalMax = vi.fn();
+  it('can still interrupt an in-flight turn after a pause without cancelling the saved run', () => {
+    const controlPersistence = vi.fn();
     const abort = vi.fn(async () => ({ aborted: true }));
-    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlGoalMax, abort } as unknown as PiDesktopApi });
-    useGoalMaxStore.setState({ goal: { ...activeGoalFixture('paused'), persistence: true } });
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlPersistence, abort } as unknown as PiDesktopApi });
+    usePersistenceStore.setState({ run: activeRunStateFixture('paused') });
     useRuntimeStore.setState({ runtime: ready({ streaming: true }), queue: { steering: 0, followUp: 0, items: [] } });
     render(<Composer onOpenProject={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Stop Pi' }));
     expect(abort).toHaveBeenCalledOnce();
-    expect(controlGoalMax).not.toHaveBeenCalled();
+    expect(controlPersistence).not.toHaveBeenCalled();
   });
 
-  it('cancels an active goal with one click', () => {
+  it('cancels an active run with one click', () => {
     vi.useFakeTimers();
     try {
       const prompt = vi.fn(async () => ({ accepted: true, runId: 'run-1' }));
       const abort = vi.fn(async () => ({ aborted: true }));
-      const cancelled = activeGoalFixture('cancelled');
-      const controlGoalMax = vi.fn(async () => cancelled);
-      Object.defineProperty(window, 'piDesktop', { configurable: true, value: { prompt, abort, controlGoalMax } as unknown as PiDesktopApi });
-      useGoalMaxStore.setState({ goal: activeGoalFixture() });
+      const cancelled = activeRunStateFixture('cancelled');
+      const controlPersistence = vi.fn(async () => cancelled);
+      Object.defineProperty(window, 'piDesktop', { configurable: true, value: { prompt, abort, controlPersistence } as unknown as PiDesktopApi });
+      usePersistenceStore.setState({ run: activeRunStateFixture() });
       useRuntimeStore.setState({ runtime: ready({ streaming: true }), queue: { steering: 0, followUp: 0, items: [] } });
       render(<Composer onOpenProject={vi.fn()} />);
-      const send = screen.getByRole('button', { name: 'Cancel goal' });
+      const send = screen.getByRole('button', { name: 'Stop Persistence' });
       fireEvent.click(send);
-      expect(controlGoalMax).toHaveBeenCalledOnce();
-      expect(controlGoalMax).toHaveBeenCalledWith({ action: 'cancel', reason: 'Cancelled from the composer stop button.' });
+      expect(controlPersistence).toHaveBeenCalledOnce();
+      expect(controlPersistence).toHaveBeenCalledWith({ runId: 'run-1', action: 'cancel', reason: 'Cancelled from the composer stop button.' });
       expect(abort).not.toHaveBeenCalled();
       expect(prompt).not.toHaveBeenCalled();
     } finally { vi.useRealTimers(); }
   });
 
-  it('keeps the stop control available while an active goal is idle and the draft is empty', () => {
+  it('keeps the stop control available while an active run is idle and the draft is empty', () => {
     vi.useFakeTimers();
     try {
       const prompt = vi.fn(async () => ({ accepted: true, runId: 'run-1' }));
-      const controlGoalMax = vi.fn(async () => activeGoalFixture('cancelled'));
-      Object.defineProperty(window, 'piDesktop', { configurable: true, value: { prompt, controlGoalMax } as unknown as PiDesktopApi });
-      useGoalMaxStore.setState({ goal: activeGoalFixture() });
+      const controlPersistence = vi.fn(async () => activeRunStateFixture('cancelled'));
+      Object.defineProperty(window, 'piDesktop', { configurable: true, value: { prompt, controlPersistence } as unknown as PiDesktopApi });
+      usePersistenceStore.setState({ run: activeRunStateFixture() });
       useRuntimeStore.setState({ runtime: ready({ streaming: false }), queue: { steering: 0, followUp: 0, items: [] } });
       render(<Composer onOpenProject={vi.fn()} />);
-      const send = screen.getByRole('button', { name: 'Cancel goal' });
+      const send = screen.getByRole('button', { name: 'Stop Persistence' });
       expect(send).toBeEnabled();
 
       fireEvent.click(send);
 
-      expect(controlGoalMax).toHaveBeenCalledOnce();
+      expect(controlPersistence).toHaveBeenCalledOnce();
       expect(prompt).not.toHaveBeenCalled();
     } finally { vi.useRealTimers(); }
   });
@@ -1754,8 +1732,8 @@ describe('conversation components', () => {
     expect(mutateQueuedMessage).toHaveBeenCalledWith({ id: queued.id, action: 'edit' });
   });
 
-  it.each([false, true])('previews a queued follow-up and converts it to steering in place (GoalMax: %s)', async (withGoal) => {
-    if (withGoal) useGoalMaxStore.setState({ goal: activeGoalFixture() });
+  it.each([false, true])('previews a queued follow-up and converts it to steering in place (Persistence: %s)', async (withRun) => {
+    if (withRun) usePersistenceStore.setState({ run: activeRunStateFixture() });
     const queued = { id: '00000000-0000-4000-8000-000000000001', behavior: 'followUp' as const, text: 'Use the smaller API', createdAt: 1 };
     const steeredState = ready({ streaming: true, queue: { steering: 1, followUp: 0, items: [{ ...queued, behavior: 'steer' }] } });
     const mutateQueuedMessage = vi.fn(async () => ({ state: steeredState }));
@@ -1781,63 +1759,8 @@ describe('conversation components', () => {
     expect(steerMode.querySelector('svg')?.innerHTML).not.toBe(previousMark);
   });
 
-  it('keeps legacy goal instructions collapsed instead of presenting them as pending messages', async () => {
-    const user = userEvent.setup();
-    const goal = activeGoalFixture();
-    useGoalMaxStore.setState({ goal: {
-      ...goal,
-      steering: [{ id: 'steering-1', text: 'Also document the recovery path.', behavior: 'followUp', timestamp: 2, revision: 2 }],
-    } });
-    render(<Composer onOpenProject={vi.fn()} />);
-
-    expect(screen.queryByRole('region', { name: 'Queued messages' })).toBeNull();
-    expect(screen.getByText('Saved goal instructions · 1').closest('details')).not.toHaveAttribute('open');
-    await user.click(screen.getByText('Saved goal instructions · 1'));
-    expect(screen.getByRole('region', { name: 'Saved goal instructions' })).toHaveTextContent('Also document the recovery path.');
-    expect(screen.getByRole('region', { name: 'Saved goal instructions' })).not.toHaveTextContent('Saved instruction');
-    expect(screen.getByRole('button', { name: 'Edit goal update: Also document the recovery path.' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel goal update: Also document the recovery path.' })).toBeInTheDocument();
-  });
-
-  it('withdraws a goal update from the composer and restores its text for editing', async () => {
-    const goal = activeGoalFixture();
-    const steered = { ...goal, steering: [{ id: 'steering-1', text: 'Also document the recovery path.', behavior: 'steer' as const, timestamp: 2, revision: 3 }] };
-    const cleared = { ...goal, revision: 4, steering: [] };
-    const removeGoalMaxSteering = vi.fn(async () => cleared);
-    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { removeGoalMaxSteering } as unknown as PiDesktopApi });
-    useGoalMaxStore.setState({ goal: steered });
-    const user = userEvent.setup();
-    render(<Composer onOpenProject={vi.fn()} />);
-
-    await user.click(screen.getByText('Saved goal instructions · 1'));
-    await user.click(screen.getByRole('button', { name: 'Edit goal update: Also document the recovery path.' }));
-
-    expect(removeGoalMaxSteering).toHaveBeenCalledWith({ steeringId: 'steering-1' });
-    expect(useGoalMaxStore.getState().goal).toEqual(cleared);
-    expect(screen.getByLabelText('Message Pi')).toHaveValue('Also document the recovery path.');
-    await waitFor(() => expect(screen.getByLabelText('Message Pi')).toHaveFocus());
-  });
-
-  it('cancels a goal update outright', async () => {
-    const goal = activeGoalFixture();
-    const steered = { ...goal, steering: [{ id: 'steering-1', text: 'Scrap this note.', behavior: 'steer' as const, timestamp: 2, revision: 3 }] };
-    const cleared = { ...goal, revision: 4, steering: [] };
-    const removeGoalMaxSteering = vi.fn(async () => cleared);
-    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { removeGoalMaxSteering } as unknown as PiDesktopApi });
-    useGoalMaxStore.setState({ goal: steered });
-    const user = userEvent.setup();
-    render(<Composer onOpenProject={vi.fn()} />);
-
-    await user.click(screen.getByText('Saved goal instructions · 1'));
-    await user.click(screen.getByRole('button', { name: 'Cancel goal update: Scrap this note.' }));
-
-    expect(removeGoalMaxSteering).toHaveBeenCalledWith({ steeringId: 'steering-1' });
-    expect(useGoalMaxStore.getState().goal).toEqual(cleared);
-    expect(screen.getByLabelText('Message Pi')).toHaveValue('');
-  });
-
-  it.each([false, true])('moves a queued message back into the composer for editing (GoalMax: %s)', async (withGoal) => {
-    if (withGoal) useGoalMaxStore.setState({ goal: activeGoalFixture() });
+  it.each([false, true])('moves a queued message back into the composer for editing (Persistence: %s)', async (withRun) => {
+    if (withRun) usePersistenceStore.setState({ run: activeRunStateFixture() });
     const queued = { id: '00000000-0000-4000-8000-000000000002', behavior: 'followUp' as const, text: 'Fix teh heading', createdAt: 1 };
     const emptyState = ready({ streaming: true, queue: { steering: 0, followUp: 0, items: [] } });
     const mutateQueuedMessage = vi.fn(async () => ({ state: emptyState, restored: { text: queued.text } }));

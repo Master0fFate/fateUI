@@ -16,7 +16,7 @@ const browserFeatureSupport: FeatureSupport = Object.freeze({
   monitor: false, nativeBrowser: false, microphone: false, hotkeys: false, updater: false,
   ambientAudio: false, manualTerminal: false, localFileOpen: false, clipboardText: false,
 });
-type EventChannel = 'onEvents' | 'onGoalMaxEvents' | 'onTaskEvents';
+type EventChannel = 'onEvents' | 'onPersistenceEvents' | 'onTaskEvents';
 type NativeEventChannel = 'onWindowState' | 'onBrowserLinkOpen' | 'onBrowserEvents'
   | 'onUpdateState' | 'onSpeechDownload' | 'onSpeechStreamUpdate'
   | 'onVoiceHotkey' | 'onMusicDurations' | 'onTerminalEvent' | 'onComputerUseState'
@@ -138,7 +138,7 @@ function managed(api: RendererFateApi): { api: RendererFateApi; release: () => v
       ...(api.connections ? { connections: api.connections } : {}),
       ...(api.remote ? { remote: api.remote } : {}),
       ...(typeof api.onEvents === 'function' ? { onEvents: wrap('onEvents') } : {}),
-      ...(typeof api.onGoalMaxEvents === 'function' ? { onGoalMaxEvents: wrap('onGoalMaxEvents') } : {}),
+      ...(typeof api.onPersistenceEvents === 'function' ? { onPersistenceEvents: wrap('onPersistenceEvents') } : {}),
       ...(typeof api.onTaskEvents === 'function' ? { onTaskEvents: wrap('onTaskEvents') } : {}),
     },
     release: () => {

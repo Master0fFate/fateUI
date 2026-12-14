@@ -9,7 +9,7 @@ import { OwnerLock, canonicalFuturePath } from '../../src/core/ownership/OwnerLo
 import { openFateDurableStore, verifyCompletedDurableImport, durableSessionKey, durableImportDigest, type FateDurableStore, type DurableSessionImport } from '../../src/core/durable/FateDurableStore';
 import { DurableStorageCloseUncertainError } from '../../src/core/durable/OwnedDurableStorage';
 import type { TaskList } from '../../src/shared/contracts/tasks';
-import type { GoalMaxState } from '../../src/shared/contracts/goalmaxxing';
+import type { PersistenceState } from '../../src/shared/contracts/persistence';
 import type { QueuedMessage } from '../../src/shared/contracts/ipc';
 
 const cleanup: Array<() => Promise<void>> = [];
@@ -35,7 +35,7 @@ function message(text = 'Investigate the regression'): QueuedMessage { return { 
 function tasks(revision = 1): TaskList {
   return { schemaVersion: 1, projectPath: '/project', sessionId: 'session', revision, goalId: null, tasks: [], currentTaskId: null, updatedAt: 10 };
 }
-function goal(revision = 1): GoalMaxState {
+function goal(revision = 1): PersistenceState {
   return {
     schemaVersion: 2, id: 'goal', sessionId: 'session', projectPath: '/project', revision,
     objective: 'Ship the feature', originalBriefRef: null, originalBriefHash: null, status: 'active', phase: 'implementation', executionState: 'idle',
@@ -122,7 +122,7 @@ describe('native durable state repositories', () => {
     const state = goal();
     state.persistence = true;
     state.taskPlanCaptured = true;
-    const evidence = (index: number): GoalMaxState['evidence'][number] => ({
+    const evidence = (index: number): PersistenceState['evidence'][number] => ({
       id: 'check-' + index, kind: 'test', title: 'Checks', summary: String(index).padEnd(4096, '.'),
       criterionIds: [], source: 'root-tool', timestamp: 10, current: true, exitCode: 0,
     });

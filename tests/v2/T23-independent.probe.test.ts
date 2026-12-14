@@ -24,7 +24,7 @@ describe('T23 independent snapshot boundary probe', () => {
         source.publish({ kind: 'pi', origin: { workspaceId: 'w1', workspaceGeneration: 2, sessionId: 's1' },
           event: { type: 'assistant.text', messageId: 'm', delta: 'during', timestamp: 1, cursor: 1 } });
       }
-      return { state: alreadyCopied, goal: null, tasks: [] };
+      return { state: alreadyCopied, persistence: null, tasks: [] };
     });
     const { snapshot, subscription } = hub.subscribeAndSnapshot(scope, snapshots);
     const snapshotRows = snapshot.items.filter((item) => item.text === 'during');
@@ -37,7 +37,7 @@ describe('T23 independent snapshot boundary probe', () => {
     const hub = new WorkspaceEventHub(source, 'epoch');
     const live = empty();
     let emitted = false;
-    const snapshots = new WorkspaceSnapshotService(() => undefined, () => ({ state: live, goal: null, tasks: [] }), () => {
+    const snapshots = new WorkspaceSnapshotService(() => undefined, () => ({ state: live, persistence: null, tasks: [] }), () => {
       if (!emitted) {
         emitted = true;
         live.messages.push({ id: 'm', role: 'assistant', text: 'during', timestamp: 1, timelinePosition: 1 });
@@ -61,7 +61,7 @@ describe('T23 independent snapshot boundary probe', () => {
       attempts++;
       source.publish({ kind: 'pi', origin: { workspaceId: 'w1', workspaceGeneration: 2, sessionId: 's1' },
         event: { type: 'assistant.text', messageId: 'm', delta: 'during', timestamp: attempts, cursor: attempts } });
-      return { state: empty(), goal: null, tasks: [] };
+      return { state: empty(), persistence: null, tasks: [] };
     });
     expect(() => hub.subscribeAndSnapshot(scope, snapshots)).toThrow('RESYNC_REQUIRED');
     expect(attempts).toBe(3);
@@ -81,7 +81,7 @@ describe('T23 independent snapshot boundary probe', () => {
         return this.last;
       }
     }
-    const snapshots = new TrackedSnapshots(() => undefined, () => ({ state: live, goal: null, tasks: [] }), () => {
+    const snapshots = new TrackedSnapshots(() => undefined, () => ({ state: live, persistence: null, tasks: [] }), () => {
       if (!emitted) {
         emitted = true;
         for (let cursor = 1; cursor <= 2; cursor++) {

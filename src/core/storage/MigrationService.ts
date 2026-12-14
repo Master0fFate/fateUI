@@ -40,8 +40,8 @@ export interface MigrationOptions {
 }
 export interface MigrationResult { readonly id: string; readonly status: 'activated'; readonly backup: string; readonly importedSessions: number; readonly sourceDigest: string }
 const notices = [
-  'Only queue, task and goal state is converted. Original session JSONL, Teams, worktrees and history remain unchanged.',
-  'No credentials, project trust or permission grants are copied. Imported goals require fresh host authorization and review.',
+  'Only queue, task and Persistence state is converted. Original session JSONL, Teams, worktrees and history remain unchanged.',
+  'No credentials, project trust or permission grants are copied. Imported runs require fresh host authorization and review.',
   'Pending drafts are recovered for review; no Harness, scheduler, provider or tool is started by migration.',
   'Legacy queue slot 0 maps to primary slot 1, before existing slot 1 drafts. ID collisions or merged queue overflow block migration.',
   'Ownership locks exclude cooperating Fate v2 writers only. Stop Pi Terminal, older Fate and external writers separately.',

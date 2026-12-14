@@ -6,13 +6,12 @@ import { SNAPSHOT_PAGE_BYTES, SNAPSHOT_TOTAL_BYTES, SNAPSHOT_TTL_MS, snapshotPag
 
 export interface SnapshotView {
   state: RuntimeState;
-  goal: { id: string; revision: number; status: string; phase: string; objective?: string; executionState?: string;
-    continuation?: { pending: boolean }; criteria?: readonly { id: string; title: string; status: string; required: boolean }[] } | null;
+  persistence: { id: string; revision: number; status: string } | null;
   tasks: readonly { id: string; title: string; status: string; detail?: string; required?: boolean; verified?: boolean }[];
   taskRevision?: number | null;
   /** True when the canonical task list has not loaded, rather than an empty list. */
   tasksReady?: boolean;
-  goalReady?: boolean;
+  persistenceReady?: boolean;
 }
 interface Transaction { scope: SnapshotScope; sessionId: string | null; expiresAt: number; pages: readonly string[]; ids: readonly string[] }
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8');
@@ -43,7 +42,7 @@ export class WorkspaceSnapshotService {
     const source = this.view(); // No await between the event boundary and the entire copied projection.
     if (!source.state.project?.trusted || source.state.project.path !== scope.projectPath
       || !source.state.sessionId || source.state.sessionId !== scope.sessionId
-      || source.tasksReady === false || source.goalReady === false) {
+      || source.tasksReady === false || source.persistenceReady === false) {
       throw new Error('SNAPSHOT_NOT_READY');
     }
     const state = source.state;
@@ -98,13 +97,10 @@ export class WorkspaceSnapshotService {
     if (state.queue?.recovered?.length) warnings.push('A recovered queue item needs review before any new execution.');
     if (state.queue?.recovered?.length || state.queue?.items?.length || state.queue?.held?.length) warnings.push('Queue text and attachments are omitted from this display snapshot.');
     if (state.queue?.items?.length || state.queue?.steering || state.queue?.followUp) warnings.push('Pending queue items are not a completed run.');
-    if (state.queue?.held?.length) warnings.push('Queued work is held behind a goal or compaction gate.');
+    if (state.queue?.held?.length) warnings.push('Messages are queued.');
     // The local provider error can contain private paths. Only send a safe action.
     if (state.status === 'auth-required') warnings.push('Connect a model provider on the host.');
     else if (state.error) warnings.push('Check the runtime error on the host.');
-    if (source.goal && ['blocked', 'paused', 'failed', 'budget-limited', 'usage-limited'].includes(source.goal.status)) {
-      warnings.push('The goal needs review before continuation.');
-    }
     const pageIds = [randomUUID()];
     const header: SnapshotHeader = {
       version: 1, snapshotId, capturedAt, expiresAt: capturedAt + SNAPSHOT_TTL_MS,
@@ -113,17 +109,14 @@ export class WorkspaceSnapshotService {
       ...(selectionRevision === undefined ? {} : { selectionRevision }), pageIds,
       controls: { status: state.status, streaming: state.streaming, activeSessionRunning: state.activeSessionRunning ?? false,
         runningSessionCount: state.runningSessionCount ?? 0, permissionLevel: state.permissionLevel ?? 'read-only', thinkingLevel: state.thinkingLevel,
+        ...(state.nextThinkingLevels ? { nextThinkingLevels: state.nextThinkingLevels } : {}),
         model: state.model ? { provider: state.model.provider, id: state.model.id } : null,
         pendingModel: state.pendingModel ? { provider: state.pendingModel.provider, id: state.pendingModel.id } : null,
         pendingThinkingLevel: state.pendingThinkingLevel ?? null, sessionOperation: state.sessionOperation ?? false,
         queue: { steering: state.queue?.steering ?? 0, followUp: state.queue?.followUp ?? 0, pending: state.queue?.items?.length ?? 0,
           held: state.queue?.held?.length ?? 0, recovered: state.queue?.recovered?.length ?? 0 } },
-      goal: source.goal ? { id: text(source.goal.id, 500), revision: source.goal.revision, status: text(source.goal.status, 60), phase: text(source.goal.phase, 60),
-        ...(source.goal.objective ? { objective: text(source.goal.objective, 500) } : {}),
-        ...(source.goal.executionState ? { executionState: text(source.goal.executionState, 60) } : {}),
-        ...(source.goal.continuation ? { continuationPending: source.goal.continuation.pending } : {}),
-        ...(source.goal.criteria ? { criteria: source.goal.criteria.slice(0, 32).map((criterion) => ({
-          id: text(criterion.id, 500), title: text(criterion.title, 240), status: text(criterion.status, 60), required: criterion.required })) } : {}) } : null,
+      persistence: source.persistence ? { id: text(source.persistence.id, 500), revision: source.persistence.revision,
+        status: text(source.persistence.status, 60) } : null,
       taskRevision: source.taskRevision ?? null,
       tasks: source.tasks.slice(0, 200).map((task) => ({ id: text(task.id, 500), title: text(task.title, 240), status: text(task.status, 60),
         ...(task.detail ? { detail: text(task.detail, 300) } : {}), ...(task.required === undefined ? {} : { required: task.required }),
@@ -131,7 +124,6 @@ export class WorkspaceSnapshotService {
       agents: agents.slice(0, 500).map((agent) => ({ id: text(agent.id, 500), title: text(agent.title), status: text(agent.status, 60) })),
       omissions: { history: discardedOldItems > 0 || state.messages.length >= 5_000 || state.messages.some((message) => Boolean(message.historyOmitted)),
         media, clippedItems, agentRows, taskRows,
-        goalText: Boolean(source.goal?.objective && source.goal.objective.length > 500),
         taskText: source.tasks.some((task) => Boolean(task.detail && task.detail.length > 300)),
         agentText: agents.some((agent) => agent.title.length > 200),
         queueContents: Boolean(state.queue?.items?.length || state.queue?.held?.length || state.queue?.recovered?.length) }, warnings,

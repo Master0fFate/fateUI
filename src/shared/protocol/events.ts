@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { piEventSchema } from '../contracts/ipc';
-import { goalMaxEventSchema } from '../contracts/goalmaxxing';
+import { persistenceEventSchema } from '../contracts/persistence';
 import { taskEventSchema } from '../contracts/tasks';
 
 export const EVENT_FRAME_BYTES = 1024 * 1024;
@@ -16,7 +16,7 @@ const sequence = z.number().int().nonnegative().safe();
 const origin = z.object({ workspaceId: workspace, workspaceGeneration: generation, sessionId: z.string().max(500).nullable() }).strict();
 export const scopedEventSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('pi'), origin, event: piEventSchema }).strict(),
-  z.object({ kind: z.literal('goal'), origin, event: goalMaxEventSchema }).strict(),
+  z.object({ kind: z.literal('persistence'), origin, event: persistenceEventSchema }).strict(),
   z.object({ kind: z.literal('task'), origin, event: taskEventSchema }).strict(),
   // Host control metadata is not a fabricated Pi/domain event and carries no controller identity.
   z.object({ kind: z.literal('control'), origin, event: z.object({ type: z.literal('control.changed'),

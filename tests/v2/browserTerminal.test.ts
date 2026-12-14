@@ -274,8 +274,8 @@ async function webFixture(options: { advertised?: boolean; permission?: 'read-on
     eventStream: cursor, pageIds: [pageId], controls: { status: 'ready', streaming: false, activeSessionRunning: false,
       runningSessionCount: 0, permissionLevel: options.permission ?? 'edit', thinkingLevel: 'medium', model: null, pendingModel: null,
       pendingThinkingLevel: null, sessionOperation: false, queue: { steering: 0, followUp: 0, pending: 0, held: 0, recovered: 0 } },
-    goal: null, taskRevision: null, tasks: [], agents: [], omissions: { history: true, media: true, clippedItems: 0,
-      agentRows: false, taskRows: false, goalText: false, taskText: false, agentText: false, queueContents: true }, warnings: [] };
+    persistence: null, taskRevision: null, tasks: [], agents: [], omissions: { history: true, media: true, clippedItems: 0,
+      agentRows: false, taskRows: false, taskText: false, agentText: false, queueContents: true }, warnings: [] };
   const send: typeof fetch = vi.fn(async (input, init) => {
     if (String(input).endsWith('/api/info')) return new Response(JSON.stringify({ protocol: 1, serverEpoch: epoch,
       serverTime: Date.now(), kind: 'browser', capabilities: ['host.info'], workspaceCount: 1 }));

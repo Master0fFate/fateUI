@@ -82,7 +82,7 @@ const git = (directory: string, ...args: string[]) => execFileSync('git', ['-C',
 async function inspect(action: Extract<WebFixtureAction, { type: 'inspect' }>): Promise<WebFixtureInspection> {
   const key = action.workspace ?? 'a';
   const selected = runtimeFor(key);
-  return { runtime: selected.getState(false), goal: await selected.getGoalMax(), tasks: await selected.getTaskList(),
+  return { runtime: selected.getState(false), persistence: await selected.getPersistence(), tasks: await selected.getTaskList(),
     monitor: await selected.getMonitorDashboard({ section: action.section ?? 'overview', offset: action.offset ?? 0, limit: 25 }),
     invocations: [...adapter.invocations], head: git(projects[key], 'rev-parse', 'HEAD'),
     sentinel: await fs.readFile(path.join(projects[key], 'sentinel.txt'), 'utf8'),
@@ -132,10 +132,12 @@ async function dispatch(action: WebFixtureAction): Promise<unknown> {
       return list;
     }
     case 'taskStatus': return runtime.updateTask({ id: action.id, status: action.status });
-    case 'goal': return action.operation === 'create'
-      ? runtime.createGoalMax({ objective: action.objective ?? 'Verify the actual browser sentinel',
-        verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: 128, timeLimitMs: 60_000 })
-      : runtime.controlGoalMax({ action: 'pause', reason: 'Explicit private fixture operator pause; no continuation is authorized.' });
+    case 'persistence': {
+      if (action.operation === 'start') return runtime.prompt({ text: action.text, behavior: 'prompt', persistence: true });
+      const run = await runtime.getPersistence();
+      if (!run) throw new Error('No active run to interrupt.');
+      return runtime.controlPersistence({ action: 'pause', runId: run.id, reason: 'Test an interrupted session.' });
+    }
     case 'checkpoint': await server.core.recovery.flush(); return server.core.recovery.repository.read();
     case 'terminalStatus': return nativePty?.observations() ?? [];
     case 'terminalProof': {

@@ -4,7 +4,7 @@ import { registerLearningIpc } from '../learning/registerLearningIpc';
 import { createRuntimeHandlers, createScopedRuntimeHandlers } from '../../core/handlers/runtimeHandlers';
 import { effectivePermission, permissionRank } from '../../core/security/PermissionPolicy';
 import { createSessionHandlers, createScopedSessionHandlers } from '../../core/handlers/sessionHandlers';
-import { createGoalHandlers, createScopedGoalHandlers } from '../../core/handlers/goalHandlers';
+import { createPersistenceHandlers, createScopedPersistenceHandlers } from '../../core/handlers/persistenceHandlers';
 import { createTaskHandlers, createScopedTaskHandlers } from '../../core/handlers/taskHandlers';
 import { createAgentHandlers, createScopedAgentHandlers } from '../../core/handlers/agentHandlers';
 import { createFileHandlers, createScopedFileHandlers } from '../../core/handlers/fileHandlers';
@@ -137,9 +137,9 @@ import {
   type RuntimeState,
 } from '../../shared/contracts/ipc';
 import {
-  goalMaxEventBatchSchema,
-  type GoalMaxEvent,
-} from '../../shared/contracts/goalmaxxing';
+  persistenceUpdatesSchema, persistenceUpdate,
+  type PersistenceUpdate,
+} from '../../shared/contracts/persistence';
 import {
   taskEventBatchSchema,
   type TaskEvent,
@@ -567,7 +567,7 @@ async function applyPendingRecovery(
 export function registerIpc({ runtime, core, monitorCore, connections, connectionEditor, projects, files, git, settings, learning, monitorWatches, terminal, logs, music, computerUse, speech, hotkey, updates, recovery, browser, attestations, checkpoints, newWindow, rendererPolicy }: IpcServices) {
   const sessionHandlers = createSessionHandlers(runtime);
   const runtimeHandlers = createRuntimeHandlers(runtime, (projectPath) => projects.prepareSessionListPath(projectPath));
-  const goalHandlers = createGoalHandlers(runtime);
+  const persistenceHandlers = createPersistenceHandlers(runtime);
   const taskHandlers = createTaskHandlers(runtime);
   const agentHandlers = createAgentHandlers(runtime);
   const mcpConfig = new McpConfigService();
@@ -597,35 +597,37 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     }
     for (const window of BrowserWindow.getAllWindows()) window.webContents.send(ipcChannels.runtimeEvents, batch);
   });
-  let pendingGoalEvents: GoalMaxEvent[] = [];
-  let goalEventTimer: ReturnType<typeof setTimeout> | null = null;
-  const flushGoalEvents = () => {
-    if (goalEventTimer) clearTimeout(goalEventTimer);
-    goalEventTimer = null;
-    if (connections && !connections.isLocal) { pendingGoalEvents = []; return; }
-    if (pendingGoalEvents.length === 0) return;
+  let pendingPersistenceEvents: PersistenceUpdate[] = [];
+  let persistenceEventTimer: ReturnType<typeof setTimeout> | null = null;
+  const flushPersistenceEvents = () => {
+    if (persistenceEventTimer) clearTimeout(persistenceEventTimer);
+    persistenceEventTimer = null;
+    if (connections && !connections.isLocal) { pendingPersistenceEvents = []; return; }
+    if (pendingPersistenceEvents.length === 0) return;
     let batch: unknown;
     try {
-      batch = goalMaxEventBatchSchema.parse(pendingGoalEvents.splice(0, 50));
+      batch = persistenceUpdatesSchema.parse(pendingPersistenceEvents.splice(0, 50));
     } catch (error) {
-      logs.write('error', 'ipc', `A goal event batch failed transport validation and was dropped: ${error instanceof Error ? error.message : String(error)}`);
+      logs.write('error', 'ipc', `A Persistence event batch failed transport validation and was dropped: ${error instanceof Error ? error.message : String(error)}`);
       batch = null;
     }
     if (batch !== null) {
-      for (const window of BrowserWindow.getAllWindows()) window.webContents.send(ipcChannels.runtimeGoalMaxEvents, batch);
+      for (const window of BrowserWindow.getAllWindows()) window.webContents.send(ipcChannels.runtimePersistenceEvents, batch);
     }
-    if (pendingGoalEvents.length > 0) {
-      goalEventTimer = setTimeout(flushGoalEvents, 0);
-      goalEventTimer.unref?.();
+    if (pendingPersistenceEvents.length > 0) {
+      persistenceEventTimer = setTimeout(flushPersistenceEvents, 0);
+      persistenceEventTimer.unref?.();
     }
   };
-  runtime.setGoalEventSink((event) => {
+  runtime.setPersistenceEventSink((event) => {
     if (connections && !connections.isLocal) return;
-    pendingGoalEvents.push(event);
-    if (pendingGoalEvents.length >= 50) flushGoalEvents();
-    else if (!goalEventTimer) {
-      goalEventTimer = setTimeout(flushGoalEvents, 16);
-      goalEventTimer.unref?.();
+    const update = persistenceUpdate(event);
+    if (!update) return;
+    pendingPersistenceEvents.push(update);
+    if (pendingPersistenceEvents.length >= 50) flushPersistenceEvents();
+    else if (!persistenceEventTimer) {
+      persistenceEventTimer = setTimeout(flushPersistenceEvents, 16);
+      persistenceEventTimer.unref?.();
     }
   });
   let pendingTaskEvents: TaskEvent[] = [];
@@ -687,7 +689,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   if (connections) {
     registerConnectionIpc(handle, connections, (event) => invocationGuards.get(event) ?? (() => false), connectionEditor);
     connections.subscribe((state) => {
-      pendingGoalEvents = []; pendingTaskEvents = [];
+      pendingPersistenceEvents = []; pendingTaskEvents = [];
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed() && isTrustedRendererUrl(window.webContents.getURL(), rendererPolicy)) {
           window.webContents.send(ipcChannels.connectionChanged, state);
@@ -1483,18 +1485,11 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   )));
   handle(ipcChannels.runtimeMutateQueue, async (event, input) => runRuntimeMutation('editing queued messages', () => scoped(event,
     () => runtimeHandlers.mutateQueue(input), ({ handle: workspace, authorize, command }) => createScopedRuntimeHandlers(workspace, authorize).mutateQueue(command, input))));
-  handle(ipcChannels.runtimeGoalMaxGet, (event, input) => scoped(event, () => goalHandlers.get(input),
-    ({ handle: workspace, authorize }) => createScopedGoalHandlers(workspace, authorize).get(input)));
-  const goalMutation = (event: Electron.IpcMainInvokeEvent, input: unknown, action: string,
-    method: 'create' | 'control' | 'update' | 'clear' | 'editSteering' | 'removeSteering') => runRuntimeMutation(action, () => scoped<unknown>(event,
-    () => goalHandlers[method](input),
-    ({ handle: workspace, authorize, command }) => createScopedGoalHandlers(workspace, authorize)[method](command, input)));
-  handle(ipcChannels.runtimeGoalMaxCreate, (event, input) => goalMutation(event, input, 'creating a goal', 'create'));
-  handle(ipcChannels.runtimeGoalMaxControl, (event, input) => goalMutation(event, input, 'controlling a goal', 'control'));
-  handle(ipcChannels.runtimeGoalMaxUpdate, (event, input) => goalMutation(event, input, 'editing a goal', 'update'));
-  handle(ipcChannels.runtimeGoalMaxClear, (event, input) => goalMutation(event, input, 'clearing a goal', 'clear'));
-  handle(ipcChannels.runtimeGoalMaxSteeringEdit, (event, input) => goalMutation(event, input, 'editing a goal update', 'editSteering'));
-  handle(ipcChannels.runtimeGoalMaxSteeringRemove, (event, input) => goalMutation(event, input, 'removing a goal update', 'removeSteering'));
+  handle(ipcChannels.runtimePersistenceGet, (event, input) => scoped(event, () => persistenceHandlers.get(input),
+    ({ handle: workspace, authorize }) => createScopedPersistenceHandlers(workspace, authorize).get(input)));
+  handle(ipcChannels.runtimePersistenceControl, (event, input) => runRuntimeMutation('controlling Persistence', () => scoped(event,
+    () => persistenceHandlers.control(input),
+    ({ handle: workspace, authorize, command }) => createScopedPersistenceHandlers(workspace, authorize).control(command, input))));
   handle(ipcChannels.runtimeTaskGet, (event, input) => scoped(event, () => taskHandlers.get(input),
     ({ handle: workspace, authorize }) => createScopedTaskHandlers(workspace, authorize).get(input)));
   const taskMutation = (event: Electron.IpcMainInvokeEvent, input: unknown, action: string,

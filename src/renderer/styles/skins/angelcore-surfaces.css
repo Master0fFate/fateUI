@@ -56,35 +56,17 @@
 :root[data-skin][data-skin-styled] :is(.composer-saved-session-menu > summary, .composer-saved-session-menu button) { min-height: var(--surface-row-height); padding: 5px 8px; font-family: var(--font-interface); }
 .composer-saved-session-menu > div { max-height: 180px; overflow-y: auto; }
 .composer-saved-session-menu button { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; white-space: nowrap; background: transparent; color: inherit; cursor: pointer; }
-
-/* Queue, ordinary tasks and GoalMax use the same row grammar. */
-:root[data-skin][data-skin-styled] :is(.queued-message, .goalmax-task-strip, .goalmax-rail) { border-radius: var(--surface-surface-radius); background: var(--surface-background); border-color: var(--surface-border); box-shadow: none; }
+:root[data-skin][data-skin-styled] :is(.queued-message, .task-strip) { border-radius: var(--surface-surface-radius); background: var(--surface-background); border-color: var(--surface-border); box-shadow: none; }
 :root[data-skin][data-skin-styled] .queued-message { grid-template-columns: auto minmax(0, 1fr) auto; min-height: var(--surface-row-height); padding: 5px 8px; }
 :root[data-skin][data-skin-styled] .queued-message-actions { flex-wrap: nowrap; white-space: nowrap; }
 :root[data-skin][data-skin-styled] .queued-message :is(.queued-message-edit, .queued-message-cancel, .queued-message-behavior) { width: auto; min-width: 24px; padding-inline: 2px; font-size: 10px; }
-:root[data-skin][data-skin-styled] .goalmax-task-strip-toggle { min-height: var(--surface-row-height); }
-:root[data-skin][data-skin-styled] :is(.goalmax-task-strip-mark, .goalmax-task-strip-criterion-mark, .subagent-status-mark, .queued-message > .terminal-symbol) { width: 3ch; min-width: 3ch; font: 11px var(--font-interface); line-height: 1.2; }
-:root[data-skin][data-skin-styled] .goalmax-task-strip-criterion { grid-template-columns: auto minmax(0, 1fr) auto; }
-:root[data-skin][data-skin-styled] .goalmax-rail-actions button { width: auto; min-width: 24px; padding: 0 2px; font-size: 10px; }
-:root[data-skin][data-skin-styled] :is(.goalmax-task-strip-criterion, .goalmax-criterion-row, .goalmax-evidence-row) { border-radius: var(--surface-control-radius); border-color: var(--surface-border); background: transparent; min-height: var(--surface-row-height); }
-:root[data-skin][data-skin-styled] .goalmax-task-strip-summary { padding-inline: var(--surface-padding); }
-:root[data-skin][data-skin-styled] :is(.goalmax-task-strip-criterion-title, .goalmax-task-strip-copy strong) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:root[data-skin][data-skin-styled] .goalmax-task-strip-criterion-cancel { flex: none; width: 28px; height: 26px; }
-:root[data-skin][data-skin-styled] .goalmax-flight-deck { background: var(--surface-background); font-family: var(--font-interface); font-size: var(--surface-font-size); }
-:root[data-skin][data-skin-styled] :is(.goalmax-deck-header, .goalmax-objective, .goalmax-policy, .goalmax-progress-ledger, .goalmax-overview-facts, .goalmax-blocker, .goalmax-agents-link) { background: transparent; border-radius: var(--surface-surface-radius); box-shadow: none; border-color: var(--surface-border); }
-:root[data-skin][data-skin-styled] .goalmax-overview-facts { display: block; }
-:root[data-skin][data-skin-styled] .goalmax-overview-facts > div { display: flex; flex-direction: row; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--surface-border); padding: 6px 0; }
-:root[data-skin][data-skin-styled] .goalmax-overview-facts dd { font-size: var(--surface-font-size); font-weight: 500; }
-:root[data-skin][data-skin-styled] .goalmax-deck-header > span { min-width: 0; }
-:root[data-skin][data-skin-styled] .goalmax-deck-header > div { display: flex; flex-wrap: nowrap; gap: 3px; }
-:root[data-skin][data-skin-styled] .goalmax-deck-header button { padding: 0 3px; font-size: 10px; }
-:root[data-skin][data-skin-styled] .goalmax-deck-tabs > [role="tablist"] { gap: 0; overflow-x: auto; }
-:root[data-skin][data-skin-styled] .goalmax-deck-tabs [role="tab"] { min-width: 0; flex: 1; padding-inline: 4px; font-size: 10px; }
-:root[data-skin][data-skin-styled] :is(.goalmax-editor-dialog, .goalmax-confirm-dialog) { padding: var(--surface-padding); }
-:root[data-skin][data-skin-styled] .goalmax-editor-dialog > header { min-width: 0; gap: 10px; }
-:root[data-skin][data-skin-styled] .goalmax-editor-dialog > header > div { min-width: 0; flex: 1; }
-:root[data-skin][data-skin-styled] .goalmax-editor-dialog > header > button { width: auto; min-width: 28px; flex: none; padding-inline: 3px; }
-:root[data-skin][data-skin-styled] .goalmax-field :is(input, textarea):focus-visible { outline: none; border-color: var(--theme-accent); }
+:root[data-skin][data-skin-styled] .task-strip-toggle { min-height: var(--surface-row-height); }
+:root[data-skin][data-skin-styled] :is(.task-strip-mark, .task-strip-criterion-mark, .subagent-status-mark, .queued-message > .terminal-symbol) { width: 3ch; min-width: 3ch; font: 11px var(--font-interface); line-height: 1.2; }
+:root[data-skin][data-skin-styled] .task-strip-criterion { grid-template-columns: auto minmax(0, 1fr) auto; }
+:root[data-skin][data-skin-styled] :is(.task-strip-criterion) { border-radius: var(--surface-control-radius); border-color: var(--surface-border); background: transparent; min-height: var(--surface-row-height); }
+:root[data-skin][data-skin-styled] .task-strip-summary { padding-inline: var(--surface-padding); }
+:root[data-skin][data-skin-styled] :is(.task-strip-criterion-title, .task-strip-copy strong) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-skin][data-skin-styled] .task-strip-criterion-cancel { flex: none; width: 28px; height: 26px; }
 
 /* Agents and Context keep their information, but lose ornamental cards. */
 :root[data-skin][data-skin-styled] :is(.subagent-chat-preview, .subagent-message, .subagent-tool, .subagent-final-result, .agent-workspace-dialog) { background: var(--surface-background); border-radius: var(--surface-surface-radius); box-shadow: none; border-color: var(--surface-border); }
@@ -97,9 +79,6 @@
 :root[data-skin][data-skin-styled] .context-summary-strip > div { display: flex; flex-direction: row; align-items: baseline; justify-content: space-between; gap: 8px; min-height: var(--surface-row-height); padding-block: 6px; border: 0; border-bottom: 1px solid var(--surface-border); }
 :root[data-skin][data-skin-styled] .context-summary-strip > div > span { flex: 1; min-width: 0; white-space: nowrap; }
 :root[data-skin][data-skin-styled] .context-summary-strip > div > small { flex: 0 1 12ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:root[data-skin][data-skin-styled] .goalmax-criterion-row { grid-template-columns: 3ch minmax(0, 1fr) auto; }
-:root[data-skin][data-skin-styled] .goalmax-criterion-row > span { width: 3ch; font-size: 11px; }
-:root[data-skin][data-skin-styled] .goalmax-root-marker { border-radius: 0; background: transparent; }
 :root[data-skin][data-skin-styled] .context-summary-strip strong { font-size: var(--surface-font-size); }
 :root[data-skin][data-skin-styled] :is(.context-capacity-track, .usage-composition-bar) { border-radius: 0; }
 
@@ -136,7 +115,7 @@
 :root[data-skin][data-skin-styled] :is(.learning-editor, .automation-row, .automation-editor, .app-toast, .settings-toast, .inline-confirm, .provider-connect-card) { border-radius: var(--surface-surface-radius); box-shadow: none; border-color: var(--surface-border); }
 :root[data-skin][data-skin-styled] :is(.settings-theme-row, .settings-input-row) { font-family: var(--font-interface); }
 :root[data-skin][data-skin-styled] :is(.terminal-prompt-heading, .terminal-message-heading, .terminal-context, .terminal-action, .terminal-symbol) { font-family: var(--font-interface); }
-:root[data-skin][data-skin-styled] :is(.skin-pack-actions, .goalmax-dialog-actions, .music-queue-actions) { flex-wrap: nowrap; min-width: 0; }
+:root[data-skin][data-skin-styled] :is(.skin-pack-actions, .music-queue-actions) { flex-wrap: nowrap; min-width: 0; }
 :root[data-skin][data-skin-styled] .skin-pack-actions > button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :root[data-skin][data-skin-styled] .queued-message-actions .terminal-action { font-size: 10px; }
 :root[data-skin][data-skin-styled] .skin-native-tooltip { white-space: pre-line; }
@@ -148,8 +127,8 @@
 :root[data-skin="dreamcore"][data-skin-styled] :is(.settings-card, .settings-model-picker) { margin-top: 0; padding: 12px 0; border-top: 1px solid var(--dreamcore-hairline); }
 :root[data-skin="dreamcore"][data-skin-styled] .settings-card-head { padding-bottom: 0; border-bottom: 0; }
 :root[data-skin="dreamcore"][data-skin-styled] .usage-days { padding: 0; }
-:root[data-skin="dreamcore"][data-skin-styled] .composer-rails :is(.queued-message, .goalmax-rail, .goalmax-task-strip, .goalmax-saved-instructions) { border: 0; border-top: 1px solid var(--dreamcore-hairline); border-radius: 0; background: transparent; }
-:root[data-skin="dreamcore"][data-skin-styled] .composer-rails :is(.goalmax-task-strip-toggle, .composer-rail-header) { min-height: calc(max(28px, var(--composer-rail-height)) - 1px); }
+:root[data-skin="dreamcore"][data-skin-styled] .composer-rails :is(.queued-message, .task-strip, .learning-drafts) { border: 0; border-top: 1px solid var(--dreamcore-hairline); border-radius: 0; background: transparent; }
+:root[data-skin="dreamcore"][data-skin-styled] .composer-rails :is(.task-strip-toggle, .composer-rail-header) { min-height: calc(max(28px, var(--composer-rail-height)) - 1px); }
 :root[data-skin="dreamcore"][data-skin-styled] :is(.settings-group, .settings-notice, .settings-diagnostics, .settings-logs, .settings-shortcuts) { border-inline: 0; border-radius: 0; background: transparent; }
 :root[data-skin="dreamcore"][data-skin-styled] :is(.settings-providers-add, .settings-inline-action, .activity-refresh, .activity-rewind, .activity-chip, .hunk-action, .music-dock-toggle, .provider-dialog-signout, .provider-dialog-back, .agent-workspace-actions button, .settings-model-heading > span) { border-color: transparent; border-radius: 0; box-shadow: none; background: transparent; }
 :root[data-skin="dreamcore"][data-skin-styled] :is(.settings-providers-add, .settings-inline-action, .activity-refresh, .activity-rewind, .activity-chip, .hunk-action, .music-dock-toggle, .provider-dialog-signout, .provider-dialog-back, .agent-workspace-actions button):hover:not(:disabled) { background: var(--theme-raised); color: var(--theme-text); }

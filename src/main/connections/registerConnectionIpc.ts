@@ -58,8 +58,8 @@ export function registerConnectionIpc(handle: Register, router: DesktopConnectio
     (input, guard) => router.read(input.generation, guard, (client) => client.readSnapshot(input.workspace)));
   named(ipcChannels.remoteMonitor, remoteMonitorInputSchema, remoteMonitorSchema,
     (input, guard) => router.read(input.scope.generation, guard, (client) => client.monitor(input.scope, input.input)));
-  named(ipcChannels.remoteGoal, remoteReadInputSchema, methodCatalog['goal.get'].wireResultSchema,
-    (input, guard) => router.read(input.scope.generation, guard, (client) => client.read(input.scope, 'goal.get', {})));
+  named(ipcChannels.remotePersistence, remoteReadInputSchema, methodCatalog['persistence.get'].wireResultSchema,
+    (input, guard) => router.read(input.scope.generation, guard, (client) => client.read(input.scope, 'persistence.get', {})));
   named(ipcChannels.remoteTasks, remoteReadInputSchema, methodCatalog['task.list'].wireResultSchema,
     (input, guard) => router.read(input.scope.generation, guard, (client) => client.read(input.scope, 'task.list', {})));
   named(ipcChannels.remoteGitStatus, remoteReadInputSchema, methodCatalog['git.status'].wireResultSchema,

@@ -68,7 +68,7 @@ export function createTaskTools(
       name: 'list_tasks',
       label: 'List session tasks',
       promptSnippet: 'Inspect the current session task list, details, and statuses',
-      description: 'Read the canonical task list for this root session, including ordinary tasks and read-only GoalMax-managed tasks. Available without GoalMax. No project files are changed.',
+      description: 'Read the canonical task list for this root session, including ordinary tasks and read-only Persistence-managed tasks. Available without Persistence. No project files are changed.',
       parameters: Type.Object({}, { additionalProperties: false }),
       executionMode: 'sequential',
       execute: async (_id, _params, signal, _update, context) => {
@@ -80,7 +80,7 @@ export function createTaskTools(
       name: 'create_task',
       label: 'Create session task',
       promptSnippet: 'Add an ordinary task to the current session task list',
-      description: 'Create a session task with a title, optional detail, and status (default todo). This changes session metadata only, not project files. It cannot create GoalMax criteria or independent verification evidence.',
+      description: 'Create a session task with a title, optional detail, and status (default todo). This changes session metadata only, not project files. It cannot create Persistence criteria or independent verification evidence.',
       parameters: Type.Object({ title, detail: Type.Optional(detail), status: Type.Optional(status) }, { additionalProperties: false }),
       executionMode: 'sequential',
       execute: async (_id, params, signal, _update, context) => {
@@ -93,7 +93,7 @@ export function createTaskTools(
       name: 'update_task',
       label: 'Update session task',
       promptSnippet: 'Update an ordinary task title, details, or status',
-      description: 'Update an existing ordinary session task by ID. At least one field must change. GoalMax-managed tasks, requirement flags, and independent verification cannot be changed with this tool. A done status is a progress report, not verification evidence.',
+      description: 'Update an existing ordinary session task by ID. At least one field must change. Persistence-managed tasks, requirement flags, and independent verification cannot be changed with this tool. A done status is a progress report, not verification evidence.',
       parameters: Type.Object({ id, title: Type.Optional(title), detail: Type.Optional(detail), status: Type.Optional(status) }, { additionalProperties: false }),
       executionMode: 'sequential',
       execute: async (_id, params, signal, _update, context) => {
@@ -106,7 +106,7 @@ export function createTaskTools(
       name: 'delete_task',
       label: 'Delete session task',
       promptSnippet: 'Remove an ordinary task from the current session task list',
-      description: 'Delete an ordinary session task by exact ID. GoalMax-managed tasks cannot be deleted. This changes session metadata only, not project files.',
+      description: 'Delete an ordinary session task by exact ID. Persistence-managed tasks cannot be deleted. This changes session metadata only, not project files.',
       parameters: Type.Object({ id }, { additionalProperties: false }),
       executionMode: 'sequential',
       execute: async (_id, params, signal, _update, context) => {

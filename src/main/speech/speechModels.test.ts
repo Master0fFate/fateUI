@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { supportsLiveSpeech } from '../../shared/speech';
 import { speechSettingsSchema } from '../../shared/contracts/ipc';
 import { resolveModelLanguage, speechModels } from './speechModels';
 
 describe('speech model catalog', () => {
+  it('advertises live recording from the catalog before any hardware probe', () => {
+    for (const model of speechModels) expect(supportsLiveSpeech(model.id)).toBe(model.streaming);
+  });
+
   it('covers all three tiers with unique ids and files', () => {
     const ids = new Set(speechModels.map((model) => model.id));
     const files = new Set(speechModels.map((model) => model.fileName));

@@ -57,8 +57,8 @@ function fixture(messageCount = 1) {
     if (awaitMonitor) await pendingMonitor;
     return dashboard(query.section, query.offset, query.sinceRevision);
   });
-  const runtime = { getState: runtimeState, captureSnapshotView: () => ({ state: runtimeState(), goal: null, tasks: [],
-    goalReady: snapshotReady, tasksReady: snapshotReady }), flushSnapshotEvents: vi.fn(), getMonitorDashboard: monitor };
+  const runtime = { getState: runtimeState, captureSnapshotView: () => ({ state: runtimeState(), persistence: null, tasks: [],
+    persistenceReady: snapshotReady, tasksReady: snapshotReady }), flushSnapshotEvents: vi.fn(), getMonitorDashboard: monitor };
   const handle = { root, id: workspaceId, generation: 3, runtime, files: { getRoot: () => root },
     admission: { snapshot: () => ({ selectedSessionId: selected, selectionRevision }) } } as unknown as WorkspaceHandle;
   const core = { paths: { sessionsRoot: path.join(root, 'sessions') }, workspaces: { resolve: (_context: unknown, id: string, expected: number) => {

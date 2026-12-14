@@ -18,7 +18,7 @@ describe('composer image preview browser overlay', () => {
   beforeEach(() => {
     clearComposerSessionDrafts();
     useRuntimeStore.getState().setRuntime(runtime);
-    useUiStore.setState({ selectedAgent: null, composerDraftRequest: null, goalEditorOpen: false, sendMessageWithModifier: false, toast: null });
+    useUiStore.setState({ selectedAgent: null, composerDraftRequest: null, sendMessageWithModifier: false, toast: null });
   });
 
   afterEach(() => {

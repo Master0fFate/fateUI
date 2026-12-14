@@ -18,7 +18,7 @@ import type { PiSdkAdapter } from '../main/pi/PiRuntimeService';
 import { PiSessionRepository } from '../main/pi/PiSessionRepository';
 import { SessionPermissionStore, type SessionPermissionPersistence } from '../main/pi/SessionPermissionStore';
 import { SessionQueueRepository, type SessionQueuePersistence } from '../main/pi/SessionQueueRepository';
-import { GoalMaxRepository, type GoalMaxPersistence } from '../main/pi/goalmaxxing/GoalMaxRepository';
+import { PersistenceRepository, type PersistenceStorage } from '../main/pi/persistence/PersistenceRepository';
 import { ModelsDevService } from '../main/pi/modelsdev/ModelsDevService';
 import { ModelsDevStore } from '../main/pi/modelsdev/ModelsDevStore';
 import { MutationAttestationLedger } from '../main/pi/provenance/MutationAttestationLedger';
@@ -76,7 +76,7 @@ export interface FateCoreOptions {
     readonly learning?: LearningRepository;
     readonly permissions?: SessionPermissionPersistence;
     readonly attestations?: MutationAttestationLedger;
-    readonly createGoals?: () => GoalMaxPersistence;
+    readonly createGoals?: () => PersistenceStorage;
     readonly createQueue?: () => SessionQueuePersistence;
     readonly createTasks?: () => TaskPersistence;
   };
@@ -113,7 +113,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
   const paths = new FatePaths(options.paths);
   let statePersistence = resolveStatePersistenceBackend(options.statePersistence);
   if (statePersistence === 'native-durable' && (options.persistence?.createQueue || options.persistence?.createGoals || options.persistence?.createTasks)) {
-    throw new Error('Native state must have one authoritative store; separate queue, task, or goal overrides are not permitted.');
+    throw new Error('Native state must have one authoritative store; separate queue, task, or Persistence overrides are not permitted.');
   }
   if (Boolean(options.workspaceRegistration) !== Boolean(options.workspaceMembership)) throw new Error('Workspace registration and membership must be supplied together.');
   const slot = options.instanceSlot ?? 1;
@@ -202,7 +202,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
       }
     }
     if (statePersistence === 'native-durable' && (options.persistence?.createQueue || options.persistence?.createGoals || options.persistence?.createTasks)) {
-      throw new Error('Native state must have one authoritative store; separate queue, task, or goal overrides are not permitted.');
+      throw new Error('Native state must have one authoritative store; separate queue, task, or Persistence overrides are not permitted.');
     }
     if (statePersistence === 'native-durable') {
       // Inspect committed workflow policy before constructing any SDK runtime.
@@ -215,7 +215,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
         throw new NativeExecutionUnknownError('Native workflow history requires stopped-owner review before a new request. No runtime or workflow was resumed; retained records are unchanged.');
       }
       explicitWorkOnly = workflows.explicitWorkOnly;
-      if (explicitWorkOnly) logs.write('warn', 'recovery', 'Reviewed native UNKNOWN history remains retained. Saved schedules stay disabled and recovered goals require explicit new intent.');
+      if (explicitWorkOnly) logs.write('warn', 'recovery', 'Reviewed native UNKNOWN history remains retained. Saved schedules stay disabled and recovered runs require explicit new intent.');
     }
     // A previous native activation cannot silently reopen stale legacy snapshots.
     // Rollback quarantines that namespace only under the same stopped-owner lock.
@@ -240,7 +240,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
     // A close of the store that fails is an unconfirmed close, whatever its error type.
     if (durable) owned.push(() => durable.close().catch((error: unknown) => { storageCloseUncertain(); throw error; }));
     const createGoals = options.persistence?.createGoals ?? (durable ? () => durable.createGoals()
-      : () => new GoalMaxRepository(logs, path.join(paths.dataRoot, 'goalmaxxing', 'v1')));
+      : () => new PersistenceRepository(logs, path.join(paths.dataRoot, 'goalmaxxing', 'v1')));
     const createQueue = options.persistence?.createQueue ?? (durable ? () => durable.createQueue(slot)
       : () => new SessionQueueRepository(path.join(paths.dataRoot, 'session-queues', 'v1'), slot));
     // The running desktop and cold recovery must see the same session list.
@@ -298,7 +298,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
       ...(paths.profileKind === 'desktop' && options.permissionHost?.mode !== 'network' ? { getDefaultSessionPermission: () => settings.get().defaultSessionPermission } : {}),
       getAgentWorkspacePolicy: () => settings.get().agentWorkspace,
       getPersistenceDefaults: () => settings.get().persistenceDefaults,
-      createGoalPersistence: createGoals,
+      createPersistenceStorage: createGoals,
       beforePersistentTurn: async () => {
         await recoveryGate?.waitForPendingAdmissions();
         recoveryGate?.assertAdmission();

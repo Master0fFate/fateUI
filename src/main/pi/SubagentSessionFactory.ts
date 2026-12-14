@@ -34,8 +34,8 @@ const LEGACY_SUBAGENT_TOOLS = ['subagent', 'subagent_start', 'subagent_manage', 
 
 export interface ChildSessionInput {
   projectPath: string;
-  goalRootSessionId?: string;
-  observeGoalWorkspace?: () => boolean;
+  runRootSessionId?: string;
+  observePersistenceWorkspace?: () => boolean;
   captureReadOnlyBash?: (id: string, command: string) => Promise<(() => Promise<void>) | undefined>;
   /** Current host/provider authority; synchronous so no gap is introduced at request dispatch. */
   assertExecutionAdmission?: () => void;
@@ -225,7 +225,7 @@ export async function createSdkChildSession(input: ChildSessionInput): Promise<A
   const access: ProjectToolAccess = {
     ...(input.assertExecutionAdmission ? { assertExecutionAdmission: input.assertExecutionAdmission } : {}),
     ...(input.captureToolAdmission ? { captureToolAdmission: input.captureToolAdmission } : {}),
-    ...(input.observeGoalWorkspace ? { observeGoalWorkspace: input.observeGoalWorkspace } : {}),
+    ...(input.observePersistenceWorkspace ? { observePersistenceWorkspace: input.observePersistenceWorkspace } : {}),
     get fullAccess() { return currentPermission() === 'full-access'; },
     get permissionLevel() { return currentPermission(); },
   };

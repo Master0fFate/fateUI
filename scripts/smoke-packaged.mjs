@@ -77,7 +77,7 @@ const timeoutMs = Number(process.env.PACKAGED_SMOKE_TIMEOUT_MS ?? '120000');
 const applicationArguments = process.platform === 'darwin' && process.arch === 'x64' && process.env.PI_DESKTOP_SPEECH_STREAM_SMOKE === '1'
   ? ['--disable-gpu']
   : [];
-const { TRANSCRIBE_LIBRARY: _hostSpeechLibrary, ...smokeEnv } = process.env;
+const { TRANSCRIBE_LIBRARY: _hostSpeechLibrary, NODE_OPTIONS: _buildNodeOptions, ...smokeEnv } = process.env;
 const child = spawn(executable, applicationArguments, {
   cwd: root,
   env: { ...smokeEnv, FATE_NEW_INSTANCE: '1', PI_DESKTOP_SMOKE: '1', PI_OFFLINE: '1' },
@@ -101,7 +101,7 @@ const timeout = setTimeout(() => {
 }, Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 120_000);
 const [exitCode, exitSignal] = await new Promise((resolve, reject) => {
   child.once('error', reject);
-  child.once('exit', (code, signal) => {
+  child.once('close', (code, signal) => {
     resolve([code, signal]);
   });
 });

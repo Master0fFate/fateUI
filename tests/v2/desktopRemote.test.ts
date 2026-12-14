@@ -84,8 +84,8 @@ async function fakeHost(options: { refuse?: boolean; differentHost?: boolean; in
       pageIds: [pageId], controls: { status: 'ready', streaming: true, activeSessionRunning: true, runningSessionCount: 1,
         permissionLevel: permission, thinkingLevel: 'medium', model: null, pendingModel: null, pendingThinkingLevel: null,
         sessionOperation: false, queue: { steering: 0, followUp: 0, pending: 0, held: 0, recovered: 0 } },
-      goal: null, taskRevision: null, tasks: [], agents: [], omissions: { history: true, media: true, clippedItems: 0,
-        agentRows: false, taskRows: false, goalText: false, taskText: false, agentText: false, queueContents: true }, warnings: [] } });
+      persistence: null, taskRevision: null, tasks: [], agents: [], omissions: { history: true, media: true, clippedItems: 0,
+        agentRows: false, taskRows: false, taskText: false, agentText: false, queueContents: true }, warnings: [] } });
   const monitor = (): WireResultOf<'workspace.monitor'> => ({ sessionId, selectionRevision, revision: `${selectionRevision}:monitor`, checkedAt: hostNow(),
     overall: 'unknown', sources: { runs: 'unknown', teams: 'ready', tasks: 'ready', activity: 'ready' },
     sourceCheckedAt: { runs: null, teams: 1, tasks: 1, activity: 1 },
@@ -116,7 +116,7 @@ async function fakeHost(options: { refuse?: boolean; differentHost?: boolean; in
         const info: WireResultOf<'host.info'> = { hostId: options.differentHost ? randomUUID() : hostId, hostName: 'Synthetic approved host',
           takeoverAllowed: true, protocol: 1, serverEpoch: epoch, serverTime: hostNow(), appVersion: '1.1.0',
           capabilities: ['host.info', 'workspace.list', 'workspace.snapshot', 'workspace.monitor', 'workspace.control',
-            'permission.approve', 'runtime.prompt', 'runtime.abort', 'session.select', 'file.read', 'goal.read', 'task.read'], networkDispatchEnabled: true,
+            'permission.approve', 'runtime.prompt', 'runtime.abort', 'session.select', 'file.read', 'persistence.read', 'task.read'], networkDispatchEnabled: true,
           readiness: { ready: true, profileLock: 'held', workspaceRegistry: 'ready', permissionStore: 'healthy', commandJournal: 'healthy',
             authentication: 'ready', requiredServices: 'ready', provider: 'unverified' } };
         if (options.incompatible) return new Response(JSON.stringify({ ...info, protocol: 2 }), { status: 200 });
@@ -127,7 +127,7 @@ async function fakeHost(options: { refuse?: boolean; differentHost?: boolean; in
       case 'workspace.monitor':
         if (options.delayedMonitor) { entered(); return new Promise<Response>((resolve) => { deferredMonitor = { request: command, resolve }; }); }
         return reply(command, monitor());
-      case 'goal.get': return reply(command, { sessionId, selectionRevision, goal: null });
+      case 'persistence.get': return reply(command, { sessionId, selectionRevision, persistence: null });
       case 'task.list': return reply(command, { sessionId, selectionRevision, list: null });
       case 'control.claim': case 'control.renew': case 'control.takeover': {
         const result = { generation: controlGeneration, expiresAt: hostNow() + (options.leaseMs ?? 30_000) };
@@ -570,7 +570,7 @@ describe('T43 main-owned sole desktop remote target under the outbound guard', (
       const scope = await host.scope(), capturedAt = host.router.state.lastConfirmedAt!;
       expect(capturedAt).toBeGreaterThan(Date.now() + 100_000);
       await new Promise((resolve) => setTimeout(resolve, 70));
-      await expect(host.router.read(scope.generation, () => true, (client) => client.read(scope, 'goal.get', {}))).resolves.toMatchObject({ sessionId: scope.sessionId });
+      await expect(host.router.read(scope.generation, () => true, (client) => client.read(scope, 'persistence.get', {}))).resolves.toMatchObject({ sessionId: scope.sessionId });
       expect(host.router.state.lastConfirmedAt).toBe(capturedAt);
     } finally { host.close(); }
   });
@@ -684,8 +684,8 @@ function rendererSnapshot(scope: RemoteScope): RemoteSnapshot {
       workspaceGeneration: scope.workspaceGeneration, sequence: 0 }, pageIds: [randomUUID()],
     controls: { status: 'ready', streaming: false, activeSessionRunning: false, runningSessionCount: 0, permissionLevel: 'edit',
       thinkingLevel: 'medium', model: null, pendingModel: null, pendingThinkingLevel: null, sessionOperation: false,
-      queue: { steering: 0, followUp: 0, pending: 0, held: 0, recovered: 0 } }, goal: null, taskRevision: null, tasks: [], agents: [],
-    omissions: { history: true, media: true, clippedItems: 0, agentRows: false, taskRows: false, goalText: false,
+      queue: { steering: 0, followUp: 0, pending: 0, held: 0, recovered: 0 } }, persistence: null, taskRevision: null, tasks: [], agents: [],
+    omissions: { history: true, media: true, clippedItems: 0, agentRows: false, taskRows: false,
       taskText: false, agentText: false, queueContents: true }, warnings: [] } };
 }
 function rendererFixture() {

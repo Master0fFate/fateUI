@@ -11,7 +11,7 @@ export function useReviewDraft() {
   const connectionGeneration = getDesktopConnectionState()?.generation ?? null;
   const home = useDesktopHomeStore();
   const navigation = home?.getState().navigation;
-  return (text: string) => {
+  return (text: string, undoId?: string) => {
     const ui = useUiStore.getState();
     const { runtime, source, pendingSessionSwitch } = useRuntimeStore.getState();
     if (!projectPath || projectPath !== runtime.project?.path || source !== 'desktop' || pendingSessionSwitch
@@ -24,6 +24,8 @@ export function useReviewDraft() {
       home?.getState().openSession(navigation);
       ui.toggleInspector();
     }
-    ui.requestComposerFollowUp({ kind: 'review', source, connectionGeneration, projectPath, sessionId }, text);
+    const origin = { kind: 'review' as const, source, connectionGeneration, projectPath, sessionId, undoId };
+    ui.requestComposerFollowUp(origin, text);
+    return () => ui.requestComposerFollowUp({ ...origin, retract: true }, text);
   };
 }

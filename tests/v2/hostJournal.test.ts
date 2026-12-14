@@ -20,9 +20,8 @@ const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 const inputs: Record<OperationMethod, object> = {
   'session.create': {}, 'runtime.setModel': { provider: 'fake', id: 'model' }, 'runtime.setThinking': { level: 'medium' },
-  'runtime.queue': { id: resourceId, action: 'cancel' }, 'goal.create': { objective: 'PRIVATE_BRIEF_NOT_JOURNALED' },
-  'goal.control': { action: 'verify' }, 'goal.update': { expectedRevision: 1, objective: 'Updated objective' }, 'goal.clear': {},
-  'goal.editSteering': { steeringId: 'steer', text: 'Revise' }, 'goal.removeSteering': { steeringId: 'steer' },
+  'runtime.queue': { id: resourceId, action: 'cancel' },
+  'persistence.control': { action: 'cancel', runId: resourceId, reason: 'PRIVATE_BRIEF_NOT_JOURNALED' },
   'task.create': { title: 'PRIVATE_TASK_NOT_JOURNALED' }, 'task.update': { id: 'task', status: 'done' },
   'task.reorder': { orderedIds: ['task'] }, 'task.delete': { id: 'task' }, 'task.clear': {},
   'agent.control': { action: 'cancel', target: 'child' }, 'team.control': { action: 'createTeam' },

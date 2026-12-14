@@ -16,7 +16,7 @@ export function sessionTimingFromBranch(entries: readonly Entry[]): Timing {
   let started: number | null = null;
   for (const entry of entries) {
     const at = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : Number.NaN;
-    if (entry.type === 'custom_message' && entry.customType === 'fate-goalmax-continuation' && valid(at)) started = at;
+    if (entry.type === 'custom_message' && (entry.customType === 'fate-persistence-continuation' || entry.customType === 'fate-goalmax-continuation') && valid(at)) started = at;
     if (entry.type !== 'message' || !entry.message || typeof entry.message !== 'object') continue;
     const message = entry.message as { role?: unknown; timestamp?: unknown; durationMs?: unknown; stopReason?: unknown };
     if (message.role === 'user') {

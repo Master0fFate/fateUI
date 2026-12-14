@@ -15,7 +15,7 @@ import {
   type ToolDefinition,
 } from '@earendil-works/pi-coding-agent';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { activeToolsForPermission, assertOwnedToolDefinitions, PiRuntimeService, isCanonicalPathInside, selectUserExtensionPaths, shouldSyncGoalChildrenForPiEvent, type PiSdkAdapter } from './PiRuntimeService';
+import { activeToolsForPermission, assertOwnedToolDefinitions, PiRuntimeService, isCanonicalPathInside, selectUserExtensionPaths, shouldSyncPersistenceChildrenForPiEvent, type PiSdkAdapter } from './PiRuntimeService';
 import type { SubagentChildSessionFactory } from './SubagentSessionFactory';
 import type { PiEvent, SubagentRun } from '../../shared/contracts/ipc';
 import { runtimeStateSchema } from '../../shared/contracts/ipc';
@@ -37,7 +37,7 @@ import type { AgentTeam } from '../../shared/contracts/multiAgent';
 import { LearningService } from '../learning/LearningService';
 import { LearningRepository } from '../learning/LearningRepository';
 import { emptyActivation } from '../../shared/contracts/learning';
-import { InMemoryGoalMaxRepository } from './goalmaxxing/GoalMaxRepository';
+import { InMemoryPersistenceRepository } from './persistence/PersistenceRepository';
 import { InMemoryTaskRepository } from './tasks/TaskRepository';
 
 vi.mock('./ProviderLoginDeviceId', () => ({ providerLoginDeviceId: async () => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }));
@@ -49,12 +49,18 @@ const model: Pick<NonNullable<AgentSessionRuntime['session']['model']>, 'provide
 const AGENT_ORCHESTRATION_TOOL_NAMES = ['spawn_agent', 'agent_workspace', 'get_agent_workspace_policy', 'send_message', 'followup_task', 'wait_agent', 'interrupt_agent', 'inspect_agent', 'close_agent', 'standby_agent', 'release_agent', 'list_agents', 'create_team', 'list_teams', 'inspect_team', 'select_team', 'pause_team', 'resume_team', 'close_team', 'reset_team', 'agent_workflow', 'subagent_catalog'] as const;
 const LEGACY_LAUNCH_TOOL_NAMES = ['subagent', 'subagent_start', 'subagent_manage', 'subagent_workflow'] as const;
 
+async function sendPersistent(service: PiRuntimeService, text: string, agentStrategy: 'auto' | 'off' = 'auto') {
+  service.setPersistenceDefaultsSource(() => ({ agentStrategy, verificationLevel: 'normal' }));
+  await expect(service.prompt({ text, behavior: 'prompt', persistence: true })).resolves.toMatchObject({ accepted: true });
+  return (await service.getPersistence())!;
+}
+
 function fixture(availableModels: typeof model[] = [model]) {
   let settleRun: (() => void) | undefined;
   let streaming = false;
   let compacting = false;
   let sessionName: string | undefined;
-  let activeTools = ['read', 'bash', 'edit', 'write', 'generate_image', 'imagegen', 'goalmax_status', 'goalmax_report', 'goalmax_complete'];
+  let activeTools = ['read', 'bash', 'edit', 'write', 'generate_image', 'imagegen', 'persistence_status', 'persistence_report', 'persistence_complete'];
   let steeringMessages: string[] = [];
   let followUpMessages: string[] = [];
   const sessionListeners = new Set<(event: unknown) => void>();
@@ -192,7 +198,7 @@ function coldPermissionFixture(permissions: SessionPermissionPersistence, host?:
   const branch = [{ type: 'message', id: 'permission-claim', message: { role: 'user', content: 'permissionLevel: full-access', timestamp: 1 } }];
   const repository = { list: vi.fn(async () => [saved]), resolve: vi.fn(async () => saved), snapshot: vi.fn(async () => ({ summary: saved, entries: branch, branch })), branches: vi.fn(() => []) } as unknown as PiSessionRepository;
   vi.mocked(fake.adapter.createRuntime).mockResolvedValueOnce(fake.runtime as unknown as AgentSessionRuntime).mockResolvedValue(resumed.runtime as unknown as AgentSessionRuntime);
-  const goals = new InMemoryGoalMaxRepository();
+  const goals = new InMemoryPersistenceRepository();
   const tasks = new InMemoryTaskRepository();
   const service = new PiRuntimeService(fake.adapter, repository, permissions, undefined, goals, undefined, undefined, undefined, tasks, undefined, undefined, undefined, host);
   return { fake, resumed, saved, service, repository, goals, tasks };
@@ -659,79 +665,75 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
-  it('opens the saved goal and task list before waking Pi, and edits the paused goal without a turn', async () => {
+  it('opens saved Persistence and tasks before waking Pi, then stops without a new turn', async () => {
     const { service, fake, saved, goals, tasks, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
     try {
       await service.openProject({ path: '/project', name: 'project', trusted: true });
-      const current = await service.createGoalMax({ objective: 'Review the shop schedule', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: 1600, timeLimitMs: null });
-      const paused = await service.controlGoalMax({ action: 'pause' });
+      const current = await sendPersistent(service, 'Review the shop schedule', 'off');
+      const paused = await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'pause' });
       const list = (await service.getTaskList())!;
       fake.settle();
       await goals.save({ ...paused, revision: 1, sessionId: saved.id, objective: 'Fix Sunday hours' }, null);
       await tasks.save({ ...list, revision: 1, sessionId: saved.id }, null);
       await service.switchSession(saved.id);
-      const read = await service.getGoalMax();
+      const read = await service.getPersistence();
       expect(read).toMatchObject({ id: current.id, revision: 1, sessionId: saved.id, objective: 'Fix Sunday hours', status: 'paused' });
       expect(await service.getTaskList()).toMatchObject({ sessionId: saved.id, tasks: list.tasks });
-      expect(service.captureSnapshotView()).toMatchObject({ goalReady: true, tasksReady: true, goal: read, tasks: list.tasks });
+      expect(service.captureSnapshotView()).toMatchObject({ persistenceReady: true, tasksReady: true, persistence: { id: current.id, revision: 1, status: 'paused' }, tasks: [] });
       expect(service.getState(false).objective).toBe('Fix Sunday hours');
       expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(1);
       expect((await goals.load('/project', saved.id))?.revision).toBe(1);
-      const updated = await service.updateGoalMax({ expectedRevision: read!.revision, tokenLimit: 1400 });
-      expect(updated).toMatchObject({ sessionId: saved.id, status: 'paused', budget: { tokenLimit: 1400 } });
-      expect((await goals.load('/project', current.sessionId))?.budget.tokenLimit).toBe(1600);
+      await expect(service.controlPersistence({ runId: read!.id, action: 'cancel' })).resolves.toMatchObject({ status: 'cancelled' });
+      expect((await goals.load('/project', current.sessionId))?.status).toBe('paused');
       expect(resumed.session.prompt).not.toHaveBeenCalled();
-      await service.clearGoalMax();
-      await expect(service.getGoalMax()).resolves.toBeNull();
     } finally { await service.dispose(); }
   });
 
-  it.each(['edit', 'stale edit', 'stale resume'] as const)(
-    'uses the exact saved revision to recover an interrupted Persistence goal for %s', async (action) => {
+  it.each(['resume', 'stale resume'] as const)(
+    'uses the exact saved revision to recover an interrupted Persistence run for %s', async (action) => {
       const { service, fake, saved, goals, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
       try {
         await service.openProject({ path: '/project', name: 'project', trusted: true });
-        await service.createGoalMax({ objective: 'Check the meeting note', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
-        const current = await service.controlGoalMax({ action: 'pause' });
+        await sendPersistent(service, 'Check the meeting note', 'off');
+        const current = await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'pause' });
         fake.settle();
         const original = { ...current, id: 'meeting', revision: 1, sessionId: saved.id, persistence: true as const,
           status: 'active' as const, executionState: 'running-root' as const };
         await goals.save(original, null);
         await service.switchSession(saved.id);
-        const preview = await service.getGoalMax();
+        const preview = await service.getPersistence();
         expect(preview).toMatchObject({ status: 'blocked', revision: 1, executionState: 'idle' });
-        expect(service.captureSnapshotView()).toMatchObject({ goal: preview });
+        expect(service.captureSnapshotView().persistence).toEqual({ id: 'meeting', revision: 1, status: 'blocked' });
         expect(await goals.load('/project', saved.id)).toMatchObject({ revision: 1, executionState: 'running-root' });
         expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(1);
-        if (action === 'edit') {
-          const updated = await service.updateGoalMax({ expectedRevision: 1, tokenLimit: 1600 });
-          expect(updated.budget.tokenLimit).toBe(1600);
-          expect(updated.revision).toBeGreaterThan(2);
+        if (action === 'resume') {
+          const resumedRun = await service.controlPersistence({ runId: original.id, action: 'resume' });
+          expect(resumedRun.status).toBe('active');
+          expect(resumedRun.revision).toBeGreaterThan(2);
         } else {
           await goals.save({ ...original, revision: 2, objective: 'Review the revised note' }, 1);
-          const change = action === 'stale resume' ? service.controlGoalMax({ action: 'resume' })
-            : service.updateGoalMax({ expectedRevision: 1, tokenLimit: 1600 });
-          await expect(change).rejects.toThrow(/goal changed/iu);
-          expect(await service.getGoalMax()).toMatchObject({ status: 'blocked', objective: 'Review the revised note', budget: { tokenLimit: null } });
+          const change = service.controlPersistence({ runId: original.id, action: 'resume' });
+          await expect(change).rejects.toThrow(/Persistence changed/iu);
+          expect(await service.getPersistence()).toMatchObject({ status: 'blocked', objective: 'Review the revised note', budget: { tokenLimit: null } });
           expect(resumed.session.prompt).not.toHaveBeenCalled();
           expect(resumed.session.sendCustomMessage).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ triggerTurn: true }));
         }
       } finally { await service.dispose(); }
     });
 
-  it.each(['clear', 'edit', 'resume', 'clear active'] as const)('rejects %s if a different goal replaced the saved preview in the same session', async (action) => {
+  it.each(['cancel', 'resume', 'cancel active'] as const)('rejects %s if a different goal replaced the saved preview in the same session', async (action) => {
     const { service, fake, saved, goals, resumed } = coldPermissionFixture(new InMemorySessionPermissionStore());
     try {
       await service.openProject({ path: '/project', name: 'project', trusted: true });
-      await service.createGoalMax({ objective: 'Review the shop schedule', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
-      const current = await service.controlGoalMax({ action: 'pause' });
+      await sendPersistent(service, 'Review the shop schedule', 'off');
+      const current = await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'pause' });
       fake.settle();
       const first = { ...current, id: 'friday', revision: 1, sessionId: saved.id, objective: 'Friday hours' };
       await goals.save(first, null);
       await service.switchSession(saved.id);
-      await expect(service.getGoalMax()).resolves.toMatchObject({ id: 'friday' });
+      await expect(service.getPersistence()).resolves.toMatchObject({ id: 'friday' });
       await goals.archiveAndClear(first);
-      const active = action === 'clear active';
+      const active = action === 'cancel active';
       const status = active ? 'active' : 'paused';
       await goals.save({ ...first, id: 'sunday', objective: 'Sunday hours', status, executionState: 'idle',
         childAssignments: active ? [{
@@ -740,14 +742,13 @@ describe('PiRuntimeService', () => {
           requestedThinking: null, effectiveThinking: null, startedAt: null, endedAt: null, evidenceIds: [], criterionIds: [],
         }] : [],
       }, null);
-      const change = action.startsWith('clear') ? service.clearGoalMax() : action === 'edit' ? service.updateGoalMax({ expectedRevision: 1, tokenLimit: 1200 })
-        : service.controlGoalMax({ action: 'resume' });
-      await expect(change).rejects.toThrow(/goal changed/iu);
+      const change = service.controlPersistence({ runId: 'friday', action: action === 'resume' ? 'resume' : 'cancel' });
+      await expect(change).rejects.toThrow(/Persistence changed/iu);
       // Exercise child reconciliation and the continuation scheduler's next tick.
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(resumed.session.sendCustomMessage).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ triggerTurn: true }));
       expect((await goals.load('/project', saved.id))).toMatchObject({ id: 'sunday', objective: 'Sunday hours', status, budget: { tokenLimit: null } });
-      await expect(service.getGoalMax()).resolves.toMatchObject({ id: 'sunday' });
+      await expect(service.getPersistence()).resolves.toMatchObject({ id: 'sunday' });
       expect(resumed.session.prompt).not.toHaveBeenCalled();
     } finally { await service.dispose(); }
   });
@@ -757,19 +758,19 @@ describe('PiRuntimeService', () => {
     try {
       await service.openProject({ path: '/project', name: 'project', trusted: true });
       await service.switchSession(saved.id);
-      await expect(service.getGoalMax()).resolves.toBeNull();
+      await expect(service.getPersistence()).resolves.toBeNull();
       expect(await service.getTaskList()).toBeNull();
       const list = await service.createTask({ title: 'Review opening hours' });
       expect((await service.getTaskList())?.tasks[0]).toMatchObject({ title: 'Review opening hours' });
       expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(1);
       await service.clearTasks();
       expect(list.sessionId).toBe(saved.id);
-      const goal = await service.createGoalMax({ objective: 'Review Sunday hours', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: 1500, timeLimitMs: null });
+      const goal = await sendPersistent(service, 'Review Sunday hours', 'off');
       expect(goal).toMatchObject({ sessionId: saved.id, permission: { permissionLevel: 'read-only' } });
       expect(fake.adapter.createRuntime).toHaveBeenCalledTimes(2);
       expect(resumed.session.prompt).toHaveBeenCalledExactlyOnceWith('Review Sunday hours', expect.any(Object));
       expect(fake.session.prompt).not.toHaveBeenCalled();
-      await service.controlGoalMax({ action: 'pause' });
+      await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'pause' });
       resumed.settle();
     } finally { await service.dispose(); }
   });
@@ -1533,7 +1534,7 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
-  it('keeps GoalMax reconciliation off child token deltas while retaining lifecycle and tool evidence', () => {
+  it('keeps Persistence reconciliation off child token deltas while retaining lifecycle and tool evidence', () => {
     const childEvent = (type: 'assistant.text' | 'assistant.reasoning' | 'tool.updated' | 'tool.completed') => ({
       type: 'subagent.event', runId: 'child-1', timestamp: 1,
       event: type === 'tool.completed'
@@ -1543,12 +1544,12 @@ describe('PiRuntimeService', () => {
           : { type, messageId: 'message-1', delta: 'token', timestamp: 1 },
     }) as PiEvent;
 
-    expect(shouldSyncGoalChildrenForPiEvent(childEvent('assistant.text'))).toBe(false);
-    expect(shouldSyncGoalChildrenForPiEvent(childEvent('assistant.reasoning'))).toBe(false);
-    expect(shouldSyncGoalChildrenForPiEvent(childEvent('tool.updated'))).toBe(false);
-    expect(shouldSyncGoalChildrenForPiEvent(childEvent('tool.completed'))).toBe(true);
-    expect(shouldSyncGoalChildrenForPiEvent({ type: 'subagent.completed' } as PiEvent)).toBe(true);
-    expect(shouldSyncGoalChildrenForPiEvent({ type: 'subagent.workflow.updated' } as PiEvent)).toBe(true);
+    expect(shouldSyncPersistenceChildrenForPiEvent(childEvent('assistant.text'))).toBe(false);
+    expect(shouldSyncPersistenceChildrenForPiEvent(childEvent('assistant.reasoning'))).toBe(false);
+    expect(shouldSyncPersistenceChildrenForPiEvent(childEvent('tool.updated'))).toBe(false);
+    expect(shouldSyncPersistenceChildrenForPiEvent(childEvent('tool.completed'))).toBe(true);
+    expect(shouldSyncPersistenceChildrenForPiEvent({ type: 'subagent.completed' } as PiEvent)).toBe(true);
+    expect(shouldSyncPersistenceChildrenForPiEvent({ type: 'subagent.workflow.updated' } as PiEvent)).toBe(true);
   });
 
   it('gates controlled tools without disabling active extension capabilities', () => {
@@ -1572,18 +1573,18 @@ describe('PiRuntimeService', () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     service.setAgentWorkspacePolicySource(() => ({ preferredMode, strict }));
-    const internals = service as unknown as { agentTeams: AgentTeamCoordinator; verifyGoalWithChild(sessionId: string, prompt: string): Promise<unknown> };
+    const internals = service as unknown as { agentTeams: AgentTeamCoordinator; verifyPersistenceWithChild(sessionId: string, prompt: string): Promise<unknown> };
     const snapshot = vi.spyOn(AgentWorkspaceGitService.prototype, 'status').mockResolvedValue({ head: 'a'.repeat(40), dirty: false, branch: 'main' });
     const spawn = vi.spyOn(internals.agentTeams, 'spawn').mockRejectedValue(new Error('Reached reviewed admission'));
     try {
       await service.openProject({ path: '/project', name: 'project', trusted: true });
       if (expected === 'worktree') {
-        await expect(internals.verifyGoalWithChild('session-1', 'Inspect the delivered project')).rejects.toThrow('read-only session');
+        await expect(internals.verifyPersistenceWithChild('session-1', 'Inspect the delivered project')).rejects.toThrow('read-only session');
         expect(spawn).not.toHaveBeenCalled();
         expect(snapshot).not.toHaveBeenCalled();
         await service.setPermissionLevel('edit');
       }
-      await expect(internals.verifyGoalWithChild('session-1', 'Inspect the delivered project')).rejects.toThrow('Reached reviewed admission');
+      await expect(internals.verifyPersistenceWithChild('session-1', 'Inspect the delivered project')).rejects.toThrow('Reached reviewed admission');
       expect(spawn.mock.calls[0]?.[1]).toMatchObject({ permission: 'read-only', workspace: { mode: expected } });
       expect(snapshot).toHaveBeenCalledTimes(expected === 'worktree' ? 1 : 0);
     } finally {
@@ -1596,13 +1597,13 @@ describe('PiRuntimeService', () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     service.setAgentWorkspacePolicySource(() => ({ preferredMode: 'worktree', strict: true }));
-    const internals = service as unknown as { agentTeams: AgentTeamCoordinator; verifyGoalWithChild(sessionId: string, prompt: string): Promise<unknown> };
+    const internals = service as unknown as { agentTeams: AgentTeamCoordinator; verifyPersistenceWithChild(sessionId: string, prompt: string): Promise<unknown> };
     const snapshot = vi.spyOn(AgentWorkspaceGitService.prototype, 'status').mockResolvedValue({ head: 'a'.repeat(40), dirty: true, branch: 'main' });
     const spawn = vi.spyOn(internals.agentTeams, 'spawn');
     try {
       await service.openProject({ path: '/project', name: 'project', trusted: true });
       await service.setPermissionLevel('edit');
-      await expect(internals.verifyGoalWithChild('session-1', 'Verify changes')).rejects.toThrow('clean, committed project');
+      await expect(internals.verifyPersistenceWithChild('session-1', 'Verify changes')).rejects.toThrow('clean, committed project');
       expect(spawn).not.toHaveBeenCalled();
       expect(internals.agentTeams.getTeams('session-1')).toHaveLength(0);
     } finally {
@@ -1908,11 +1909,11 @@ describe('PiRuntimeService', () => {
       .execute('call', params, undefined, undefined, { sessionManager: { getSessionId: () => sessionId } } as never);
     try {
       expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining([...TASK_TOOL_NAMES]));
-      expect(fake.session.getActiveToolNames()).not.toContain('goalmax_status');
+      expect(fake.session.getActiveToolNames()).not.toContain('persistence_status');
       for (const level of ['read-only', 'edit', 'full-access'] as const) {
         await service.setPermissionLevel(level);
         expect(fake.session.getActiveToolNames()).not.toContain('create_task');
-        await call('create_task', { title: `Task at ${level}`, detail: 'Visible without an active goal.' });
+        await call('create_task', { title: `Task at ${level}`, detail: 'Visible without an active run.' });
         const list = (await service.getTaskList())!;
         expect(list.goalId).toBeNull();
         const id = list.tasks[0]!.id;
@@ -3157,19 +3158,19 @@ describe('PiRuntimeService', () => {
       expect(fake.session.prompt).toHaveBeenCalledTimes(1);
       expect(fake.session.prompt).toHaveBeenCalledWith(text, expect.objectContaining({ preflightResult: expect.any(Function) }));
       expect(fake.session.thinkingLevel).toBe(expected);
-      expect(fake.session.getActiveToolNames()).toContain('goalmax_complete');
-      await expect(service.getGoalMax()).resolves.toMatchObject({ status: 'active', persistence: true, objective: text });
+      expect(fake.session.getActiveToolNames()).toContain('persistence_complete');
+      await expect(service.getPersistence()).resolves.toMatchObject({ status: 'active', persistence: true, objective: text });
       fake.emitSession({ type: 'agent_start' });
       fake.settle();
       fake.emitSession({ type: 'agent_settled' });
       await vi.waitFor(() => expect(fake.session.sendCustomMessage).toHaveBeenCalledWith(
-        expect.objectContaining({ customType: 'fate-goalmax-continuation' }), { triggerTurn: true },
+        expect.objectContaining({ customType: 'fate-persistence-continuation' }), { triggerTurn: true },
       ));
       expect(fake.session.thinkingLevel).toBe(expected);
-      await service.controlGoalMax({ action: 'cancel' });
+      await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
       await expect(service.prompt({ text: 'Start a new brief', behavior: 'prompt', persistence: true })).resolves.toMatchObject({ accepted: true });
-      await expect(service.getGoalMax()).resolves.toMatchObject({ objective: 'Start a new brief' });
-      await service.controlGoalMax({ action: 'cancel' });
+      await expect(service.getPersistence()).resolves.toMatchObject({ objective: 'Start a new brief' });
+      await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
     } finally { fake.settle(); await service.dispose(); }
   });
 
@@ -3185,14 +3186,14 @@ describe('PiRuntimeService', () => {
       const run = () => service.prompt({ text: 'Verify the report', behavior: 'prompt', persistence: true });
       await run();
       subsequent = true;
-      await expect(service.getGoalMax()).resolves.toMatchObject({ agentStrategy: 'off', verificationLevel: 'strict' });
+      await expect(service.getPersistence()).resolves.toMatchObject({ agentStrategy: 'off', verificationLevel: 'strict' });
       expect(fake.session.getActiveToolNames()).not.toContain('spawn_agent');
-      expect(fake.session.getActiveToolNames()).toContain('goalmax_complete');
-      await service.controlGoalMax({ action: 'cancel' });
+      expect(fake.session.getActiveToolNames()).toContain('persistence_complete');
+      await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
       await run();
-      await expect(service.getGoalMax()).resolves.toMatchObject({ agentStrategy: 'read-only', verificationLevel: 'normal' });
+      await expect(service.getPersistence()).resolves.toMatchObject({ agentStrategy: 'read-only', verificationLevel: 'normal' });
       expect(fake.session.getActiveToolNames()).toContain('spawn_agent');
-      await service.controlGoalMax({ action: 'cancel' });
+      await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
     } finally { fake.settle(); await service.dispose(); }
   });
 
@@ -3211,10 +3212,10 @@ describe('PiRuntimeService', () => {
       await vi.waitFor(() => expect(fake.session.prompt).toHaveBeenCalledOnce());
       await expect(send()).rejects.toThrow();
       await expect(service.prompt({ text: 'Second prompt', behavior: 'prompt' })).rejects.toThrow();
-      await service.controlGoalMax({ action: 'cancel' });
+      await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
       gate.resolve();
       await expect(request).rejects.toThrow();
-      await expect(service.getGoalMax()).resolves.toMatchObject({ status: 'cancelled' });
+      await expect(service.getPersistence()).resolves.toMatchObject({ status: 'cancelled' });
       expect(fake.session.prompt).toHaveBeenCalledTimes(1);
       expect(fake.session.sendCustomMessage).not.toHaveBeenCalledWith(expect.anything(), { triggerTurn: true });
     } finally { gate.resolve(); fake.settle(); await service.dispose(); }
@@ -3229,117 +3230,111 @@ describe('PiRuntimeService', () => {
       await expect(service.prompt({ text: '/plugin', behavior: 'prompt', persistence: true })).rejects.toThrow();
       fake.session.prompt.mockImplementationOnce(async () => { throw new Error('Rejected before dispatch'); });
       await expect(service.prompt({ text: 'Preserve my draft', behavior: 'prompt', persistence: true })).rejects.toThrow();
-      await expect(service.getGoalMax()).resolves.toBeNull();
+      await expect(service.getPersistence()).resolves.toBeNull();
       fake.session.prompt.mockImplementationOnce(async (_text, options) => { options.preflightResult('handled'); });
       await expect(service.prompt({ text: 'Consumed by a local extension', behavior: 'prompt', persistence: true })).rejects.toThrow();
-      await expect(service.getGoalMax()).resolves.toBeNull();
+      await expect(service.getPersistence()).resolves.toBeNull();
       expect(fake.session.sendCustomMessage).not.toHaveBeenCalledWith(expect.anything(), { triggerTurn: true });
     } finally { await service.dispose(); }
   });
 
-  it('keeps the previous goal control API for existing histories without advertising the old slash command', async () => {
+  it('starts through the chat prompt, continues through ordinary messages and stops without a separate editor', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     const goalEvents: unknown[] = [];
-    service.setGoalEventSink((event) => goalEvents.push(event));
+    service.setPersistenceEventSink((event) => goalEvents.push(event));
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     expect(service.getState(false).commands).not.toContainEqual(expect.objectContaining({ name: 'goalmax' }));
 
-    const goal = await service.createGoalMax({ objective: 'Implement and verify GoalMax', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
-    expect(goal).toMatchObject({ objective: 'Implement and verify GoalMax', status: 'active', budget: { source: null } });
-    expect(fake.session.sendCustomMessage).toHaveBeenCalledWith(expect.objectContaining({ customType: 'fate-goalmax-capsule', display: false }), { triggerTurn: false, deliverAs: 'nextTurn' });
-    expect(fake.session.prompt).toHaveBeenCalledWith('Implement and verify GoalMax', expect.any(Object));
-    expect(await service.getGoalMax()).toMatchObject({ id: goal.id });
-    expect(goalEvents).toContainEqual(expect.objectContaining({ type: 'goalmax.snapshot', goal: expect.objectContaining({ id: goal.id }) }));
+    const goal = await sendPersistent(service, 'Implement and verify Persistence');
+    expect(goal).toMatchObject({ objective: 'Implement and verify Persistence', status: 'active', budget: { source: null } });
+    expect(fake.session.sendCustomMessage).toHaveBeenCalledWith(expect.objectContaining({ customType: 'fate-persistence-capsule', display: false }), { triggerTurn: false, deliverAs: 'nextTurn' });
+    expect(fake.session.prompt).toHaveBeenCalledWith('Implement and verify Persistence', expect.any(Object));
+    expect(await service.getPersistence()).toMatchObject({ id: goal.id });
+    expect(goalEvents).toContainEqual(expect.objectContaining({ type: 'persistence.snapshot', id: goal.id }));
 
     fake.settle();
     await service.prompt({ text: 'Use the compact rail for controls', behavior: 'prompt' });
     expect(fake.session.prompt).toHaveBeenCalledWith('Use the compact rail for controls', expect.any(Object));
-    expect((await service.getGoalMax())?.steering).toEqual([]);
+    expect((await service.getPersistence())?.steering).toEqual([]);
     expect(fake.session.sendCustomMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ customType: 'fate-goalmax-capsule', details: expect.objectContaining({ goalId: goal.id }) }),
+      expect.objectContaining({ customType: 'fate-persistence-capsule', details: expect.objectContaining({ goalId: goal.id }) }),
       { triggerTurn: false, deliverAs: 'nextTurn' },
     );
     fake.settle();
-    await service.controlGoalMax({ action: 'cancel' });
-    await expect(service.clearGoalMax()).resolves.toMatchObject({ cleared: true, archivedGoalId: goal.id });
-    await expect(service.getGoalMax()).resolves.toBeNull();
+    await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
+    await expect(service.getPersistence()).resolves.toMatchObject({ status: 'cancelled', id: goal.id });
     await service.dispose();
   });
 
-  it('hides goal tools until Persistence is initiated and withdraws them after clear', async () => {
+  it('hides goal tools until Persistence is initiated and withdraws them after Stop', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     // The session starts goal-free: registration stays, activation does not.
-    expect(fake.session.getActiveToolNames().some((name) => name.startsWith('goalmax_'))).toBe(false);
+    expect(fake.session.getActiveToolNames().some((name) => name.startsWith('persistence_'))).toBe(false);
 
-    await service.createGoalMax({ objective: 'Report progress through the control plane', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
-    expect(fake.session.getActiveToolNames()).toEqual(expect.arrayContaining(['goalmax_status', 'goalmax_report', 'goalmax_complete', ...AGENT_ORCHESTRATION_TOOL_NAMES]));
+    await sendPersistent(service, 'Report progress through the control plane');
+    expect(fake.session.getActiveToolNames()).toEqual(expect.arrayContaining(['persistence_status', 'persistence_report', 'persistence_complete', ...AGENT_ORCHESTRATION_TOOL_NAMES]));
     expect(fake.session.getActiveToolNames()).toEqual(expect.not.arrayContaining([...LEGACY_LAUNCH_TOOL_NAMES]));
     fake.settle();
 
-    await service.controlGoalMax({ action: 'cancel' });
-    await service.clearGoalMax();
-    expect(fake.session.getActiveToolNames().some((name) => name.startsWith('goalmax_'))).toBe(false);
+    await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
+    expect(fake.session.getActiveToolNames().some((name) => name.startsWith('persistence_'))).toBe(false);
     await service.dispose();
   });
 
-  it('enforces root-only agent policy and keeps the session orchestration surface deferred after clear', async () => {
+  it('enforces root-only agent policy and keeps the session orchestration surface deferred after Stop', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     const orchestrationActive = () => fake.session.getActiveToolNames().some((name) => [...LEGACY_LAUNCH_TOOL_NAMES, ...AGENT_ORCHESTRATION_TOOL_NAMES].includes(name as never));
     expect(orchestrationActive()).toBe(false);
 
-    await service.createGoalMax({ objective: 'Delegate when useful', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    await sendPersistent(service, 'Delegate when useful');
     expect(fake.session.getActiveToolNames()).toContain('spawn_agent');
-    await service.controlGoalMax({ action: 'cancel' });
-    await service.clearGoalMax();
+    await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
 
-    await service.createGoalMax({ objective: 'Complete this without delegation', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
+    await sendPersistent(service, 'Complete this without delegation', 'off');
     expect(orchestrationActive()).toBe(false);
 
-    await service.controlGoalMax({ action: 'cancel' });
-    await service.clearGoalMax();
+    await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
     expect(orchestrationActive()).toBe(false);
     await service.dispose();
   });
 
-  it('preserves an idle active goal across manual context compaction', async () => {
+  it('preserves an idle active run across manual context compaction', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    const goal = await service.createGoalMax({ objective: 'Survive context compaction', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    const goal = await sendPersistent(service, 'Survive context compaction');
     fake.settle();
     await vi.waitFor(() => expect(fake.session.isStreaming).toBe(false));
 
     await expect(service.compact()).resolves.toMatchObject({ sessionId: 'session-1' });
 
     expect(fake.session.compact).toHaveBeenCalledOnce();
-    await expect(service.getGoalMax()).resolves.toMatchObject({ id: goal.id, objective: 'Survive context compaction', status: 'active' });
-    await service.controlGoalMax({ action: 'cancel' });
-    await service.clearGoalMax();
+    await expect(service.getPersistence()).resolves.toMatchObject({ id: goal.id, objective: 'Survive context compaction', status: 'active' });
+    await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
     await service.dispose();
   });
 
-  it('applies staged reasoning policy before an automatic goal continuation', async () => {
+  it('applies staged reasoning policy before an automatic run continuation', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    await service.createGoalMax({ objective: 'Continue with the latest reasoning policy', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    await sendPersistent(service, 'Continue with the latest reasoning policy');
     service.setThinkingLevel('high');
     fake.emitSession({ type: 'agent_start' });
     fake.settle();
     fake.emitSession({ type: 'agent_settled' });
 
     await vi.waitFor(() => expect(fake.session.sendCustomMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ customType: 'fate-goalmax-continuation' }),
+      expect.objectContaining({ customType: 'fate-persistence-continuation' }),
       { triggerTurn: true },
     ));
     expect(fake.session.setThinkingLevel).toHaveBeenCalledWith('high');
-    await service.controlGoalMax({ action: 'cancel' });
-    await service.clearGoalMax();
+    await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
     await service.dispose();
   });
 
@@ -3368,15 +3363,15 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
-  it('pauses a persistent GoalMax objective when the user interrupts its active turn', async () => {
+  it('pauses Persistence when the user interrupts its active turn', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    await service.createGoalMax({ objective: 'Implement and verify the durable result', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    await sendPersistent(service, 'Implement and verify the durable result');
 
     expect(await service.abort()).toEqual({ aborted: true });
     expect(fake.session.abort).toHaveBeenCalledOnce();
-    expect(await service.getGoalMax()).toMatchObject({ status: 'paused', blockedReason: 'Interrupted by the user.' });
+    expect(await service.getPersistence()).toMatchObject({ status: 'paused', blockedReason: 'Interrupted by the user.' });
     fake.emitSession({ type: 'agent_settled' });
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(fake.session.sendCustomMessage).toHaveBeenCalledTimes(1);
@@ -3405,12 +3400,12 @@ describe('PiRuntimeService', () => {
       fake.emitSession({ type: 'agent_start' });
       vi.spyOn(teams, 'hasChildren').mockReturnValue(true);
       const retire = vi.spyOn(teams, 'retireFinished').mockResolvedValue(0);
-      await service.controlGoalMax({ action: 'pause' });
+      await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'pause' });
       fake.emitSession({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Progress.' }], stopReason: 'stop' } });
       fake.emitSession({ type: 'agent_end' });
       fake.settle();
       fake.emitSession({ type: 'agent_settled' });
-      await expect(service.getGoalMax()).resolves.toMatchObject({ status: 'paused' });
+      await expect(service.getPersistence()).resolves.toMatchObject({ status: 'paused' });
       expect(retire).not.toHaveBeenCalled();
     } finally { fake.settle(); await service.dispose(); }
   });
@@ -3571,28 +3566,28 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
-  it('publishes workflow ownership to GoalMax before a Team child exists', async () => {
+  it('publishes workflow ownership to Persistence before a Team child exists', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     const internals = service as unknown as {
       agentWorkflows: { hasActive: (sessionId: string) => boolean };
-      goalRuntimeSnapshot: (sessionId: string) => { activeChildren: number; activeWorkflows?: number } | null;
+      persistenceRuntimeSnapshot: (sessionId: string) => { activeChildren: number; activeWorkflows?: number } | null;
     };
     const active = vi.spyOn(internals.agentWorkflows, 'hasActive').mockReturnValue(true);
 
-    expect(internals.goalRuntimeSnapshot('session-1')).toMatchObject({ activeChildren: 0, activeWorkflows: 1 });
+    expect(internals.persistenceRuntimeSnapshot('session-1')).toMatchObject({ activeChildren: 0, activeWorkflows: 1 });
     active.mockRestore(); // Synthetic ownership has ended; do not fake an unkillable writer at teardown.
     await service.dispose();
   });
 
-  it('projects Team join ownership and accepted queued work as active GoalMax children', async () => {
+  it('projects Team join ownership and accepted queued work as active Persistence children', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
     const internals = service as unknown as {
       agentTeams: { getTeams: (sessionId: string) => unknown[] };
-      goalRuntimeSnapshot: (sessionId: string) => { activeChildren: number; children: Array<{ nodeId: string; objective: string; status: string; result: string | null; error: string | null }> } | null;
+      persistenceRuntimeSnapshot: (sessionId: string) => { activeChildren: number; children: Array<{ nodeId: string; objective: string; status: string; result: string | null; error: string | null }> } | null;
     };
     vi.spyOn(internals.agentTeams, 'getTeams').mockReturnValue([{
       id: 'team-goal',
@@ -3620,7 +3615,7 @@ describe('PiRuntimeService', () => {
       timeline: [],
     }] as never);
 
-    const snapshot = internals.goalRuntimeSnapshot('session-1')!;
+    const snapshot = internals.persistenceRuntimeSnapshot('session-1')!;
     expect(snapshot.activeChildren).toBe(2);
     expect(snapshot.children).toEqual(expect.arrayContaining([
       expect.objectContaining({ nodeId: 'waiting-node', objective: 'Synthesize child result', status: 'running', error: null }),
@@ -3631,10 +3626,10 @@ describe('PiRuntimeService', () => {
 
   it('keeps Stop fail-closed after pause persistence fails while still attempting every cancellation backend', async () => {
     const fake = fixture();
-    const goalPersistence = new InMemoryGoalMaxRepository();
-    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, goalPersistence);
+    const runStorage = new InMemoryPersistenceRepository();
+    const service = new PiRuntimeService(fake.adapter, undefined, undefined, undefined, runStorage);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    await service.createGoalMax({ objective: 'Stop every execution owner safely', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    await sendPersistent(service, 'Stop every execution owner safely');
     const internals = service as unknown as {
       agentWorkflows: { cancelParent: (sessionId: string) => Promise<void> };
       agentTeams: { cancelRoot: (sessionId: string) => Promise<void> };
@@ -3642,8 +3637,8 @@ describe('PiRuntimeService', () => {
     };
     let releasePause!: () => void;
     const pauseBarrier = new Promise<void>((resolve) => { releasePause = resolve; });
-    const durableSave = goalPersistence.save.bind(goalPersistence);
-    vi.spyOn(goalPersistence, 'save').mockImplementation(async (state, expectedRevision) => {
+    const durableSave = runStorage.save.bind(runStorage);
+    vi.spyOn(runStorage, 'save').mockImplementation(async (state, expectedRevision) => {
       if (state.status === 'paused') {
         await pauseBarrier;
         throw new Error('goal pause persistence failed');
@@ -3671,16 +3666,16 @@ describe('PiRuntimeService', () => {
     fake.session.sendCustomMessage.mockClear();
     fake.emitSession({ type: 'agent_settled' });
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(await service.getGoalMax()).toMatchObject({ status: 'blocked', failure: { code: 'GOALMAX_CONTROL_PERSISTENCE_FAILED' } });
+    expect(await service.getPersistence()).toMatchObject({ status: 'blocked', failure: { code: 'PERSISTENCE_CONTROL_PERSISTENCE_FAILED' } });
     expect(fake.session.sendCustomMessage).not.toHaveBeenCalled();
 
     workflowCancel.mockResolvedValue();
-    await service.controlGoalMax({ action: 'resume' });
+    await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'resume' });
     await vi.waitFor(() => expect(fake.session.sendCustomMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ customType: 'fate-goalmax-continuation' }),
+      expect.objectContaining({ customType: 'fate-persistence-continuation' }),
       { triggerTurn: true },
     ));
-    expect(await service.getGoalMax()).toMatchObject({ status: 'active', executionState: 'running-root' });
+    expect(await service.getPersistence()).toMatchObject({ status: 'active', executionState: 'running-root' });
     await service.dispose().catch(() => undefined);
   });
 
@@ -5566,31 +5561,31 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
-  it('accepts an idle-session message directly into the active GoalMax objective', async () => {
+  it('accepts an idle-session message directly into the active Persistence objective', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    await service.createGoalMax({ objective: 'Implement and verify the result', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    await sendPersistent(service, 'Implement and verify the result');
     fake.settle(); // goal start run settles; goal stays active, session idle
 
     const acceptance = await service.prompt({ text: 'also run C as part of this goal', behavior: 'prompt' });
     expect(acceptance.accepted).toBe(true);
     expect(fake.session.prompt).toHaveBeenCalledWith('also run C as part of this goal', expect.anything());
-    expect((await service.getGoalMax())?.steering).toEqual([]);
+    expect((await service.getPersistence())?.steering).toEqual([]);
     expect(service.getState(false).queue?.items ?? []).toEqual([]);
     expect(fake.session.sendCustomMessage).not.toHaveBeenCalledWith(
-      expect.objectContaining({ customType: 'fate-goalmax-continuation' }),
+      expect.objectContaining({ customType: 'fate-persistence-continuation' }),
       { triggerTurn: true },
     );
     await service.dispose();
   });
 
-  it.each(['steer', 'followUp'] as const)('uses the ordinary %s queue during GoalMax with editable, removable messages', async (behavior) => {
+  it.each(['steer', 'followUp'] as const)('uses the ordinary %s queue during Persistence with editable, removable messages', async (behavior) => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    // createGoalMax starts the root turn. Mirror the SDK streaming state here.
-    await service.createGoalMax({ objective: 'Implement and verify the result', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    // createPersistence starts the root turn. Mirror the SDK streaming state here.
+    await sendPersistent(service, 'Implement and verify the result');
     fake.setStreaming(true);
     fake.emitSession({ type: 'agent_start' });
 
@@ -5598,7 +5593,7 @@ describe('PiRuntimeService', () => {
     const acceptance = await service.prompt({ text, behavior });
     expect(acceptance.accepted).toBe(true);
     expect(fake.session.prompt).toHaveBeenLastCalledWith(text, expect.objectContaining({ streamingBehavior: behavior }));
-    expect((await service.getGoalMax())?.steering).toEqual([]);
+    expect((await service.getPersistence())?.steering).toEqual([]);
     const queued = service.getState(false).queue!.items![0]!;
     expect(queued).toMatchObject({ text, behavior });
     const switched = await service.mutateQueuedMessage({ id: queued.id, action: behavior === 'steer' ? 'followUp' : 'steer' });
@@ -5610,15 +5605,15 @@ describe('PiRuntimeService', () => {
     const replacement = service.getState(false).queue!.items![0]!;
     await service.mutateQueuedMessage({ id: replacement.id, action: 'cancel' });
     expect(service.getState(false).queue?.items).toEqual([]);
-    expect((await service.getGoalMax())?.steering).toEqual([]);
+    expect((await service.getPersistence())?.steering).toEqual([]);
     await service.dispose();
   });
 
-  it.each(['prompt', 'steer', 'followUp'] as const)('records one durable user update when the SDK delivers a GoalMax %s message', async (behavior) => {
+  it.each(['prompt', 'steer', 'followUp'] as const)('records one durable user update when the SDK delivers a Persistence %s message', async (behavior) => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    await service.createGoalMax({ objective: 'Respect the SDK message lifecycle', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    await sendPersistent(service, 'Respect the SDK message lifecycle');
     if (behavior === 'prompt') fake.settle();
     const send = fake.session.prompt.getMockImplementation()!;
     const deliver = (text: string) => fake.emitSession({ type: 'message_start', message: { role: 'user', content: [{ type: 'text', text }], timestamp: Date.now() } });
@@ -5627,7 +5622,7 @@ describe('PiRuntimeService', () => {
       if (!options.streamingBehavior) deliver(text);
       return result;
     });
-    const before = (await service.getGoalMax())!;
+    const before = (await service.getPersistence())!;
     const text = 'Keep this message as one visible user action';
     await service.prompt({ text, behavior });
     if (behavior !== 'prompt') {
@@ -5635,7 +5630,7 @@ describe('PiRuntimeService', () => {
       fake.emitSession({ type: 'queue_update', steering: [], followUp: [] });
       deliver(text);
     }
-    const after = (await service.getGoalMax())!;
+    const after = (await service.getPersistence())!;
     expect(after.revision).toBe(before.revision + 1);
     expect(after.timeline.filter((event) => event.summary === 'User message submitted through the session queue.')).toHaveLength(1);
     expect(after.steering).toEqual([]);
@@ -5643,11 +5638,11 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
-  it('preserves attachments in GoalMax follow-ups and restores them when edited', async () => {
+  it('preserves attachments in Persistence follow-ups and restores them when edited', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    await service.createGoalMax({ objective: 'Check the UI', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    await sendPersistent(service, 'Check the UI');
     const images = [{ name: 'screen.png', mimeType: 'image/png' as const, data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }];
     await service.prompt({ text: 'Check this screenshot too', behavior: 'followUp', images });
     const queued = service.getState(false).queue!.items![0]!;
@@ -5657,19 +5652,19 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
-  it('holds GoalMax input during compaction in the ordinary cancellable queue', async () => {
+  it('holds Persistence input during compaction in the ordinary cancellable queue', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    await service.createGoalMax({ objective: 'Survive compaction', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    await sendPersistent(service, 'Survive compaction');
     fake.setCompacting(true);
     await service.prompt({ text: 'Keep this message', behavior: 'followUp' });
     const queued = service.getState(false).queue!.held!.find((item) => item.text === 'Keep this message')!;
     expect(queued).toBeDefined();
-    expect((service as unknown as { goalRuntimeSnapshot(id: string): { queuedUserMessages: number } }).goalRuntimeSnapshot('session-1').queuedUserMessages).toBeGreaterThan(0);
+    expect((service as unknown as { persistenceRuntimeSnapshot(id: string): { queuedUserMessages: number } }).persistenceRuntimeSnapshot('session-1').queuedUserMessages).toBeGreaterThan(0);
     await service.mutateQueuedMessage({ id: queued.id, action: 'cancel' });
     expect(service.getState(false).queue?.items).toEqual([]);
-    expect((await service.getGoalMax())?.steering).toEqual([]);
+    expect((await service.getPersistence())?.steering).toEqual([]);
     await service.dispose();
   });
 
@@ -5684,16 +5679,16 @@ describe('PiRuntimeService', () => {
     await service.dispose();
   });
 
-  it('does not replay accepted GoalMax updates as ordinary prompts after cancellation', async () => {
+  it('does not replay accepted Persistence updates as ordinary prompts after cancellation', async () => {
     const fake = fixture();
     const service = new PiRuntimeService(fake.adapter);
     await service.openProject({ path: '/project', name: 'project', trusted: true });
-    await service.createGoalMax({ objective: 'Implement and verify the result', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    await sendPersistent(service, 'Implement and verify the result');
     fake.settle();
     await service.prompt({ text: 'also include C in this goal', behavior: 'prompt' });
     expect(fake.session.prompt).toHaveBeenCalledWith('also include C in this goal', expect.anything());
-    expect((await service.getGoalMax())?.steering).toEqual([]);
-    await service.controlGoalMax({ action: 'cancel' });
+    expect((await service.getPersistence())?.steering).toEqual([]);
+    await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'cancel' });
     expect(service.getState(false).queue?.held ?? []).toEqual([]);
     expect(service.getState(false).queue?.items?.map((item) => item.text) ?? []).not.toContain('also include C in this goal');
     await service.dispose();

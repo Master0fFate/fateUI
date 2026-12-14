@@ -4,9 +4,9 @@ import { createSession, type Cursor, type Session, type Storage } from '@earendi
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type { SessionQueuePersistence } from '../../main/pi/SessionQueueRepository';
 import type { TaskPersistence } from '../../main/pi/tasks/TaskRepository';
-import type { GoalMaxPersistence } from '../../main/pi/goalmaxxing/GoalMaxRepository';
+import type { PersistenceStorage } from '../../main/pi/persistence/PersistenceRepository';
 import { taskListSchema, type TaskList } from '../../shared/contracts/tasks';
-import { goalMaxStateSchema, type GoalMaxState, GOALMAX_BRIEF_LIMIT } from '../../shared/contracts/goalmaxxing';
+import { persistenceStateSchema, type PersistenceState, PERSISTENCE_BRIEF_LIMIT } from '../../shared/contracts/persistence';
 import type { OwnerLock } from '../ownership/OwnerLock';
 import { DurableStorageCloseUncertainError, openOwnedDurableStorage, type OwnedDurableStorage } from './OwnedDurableStorage';
 import {
@@ -202,7 +202,7 @@ export class FateDurableStore {
     };
   }
 
-  createGoals(): GoalMaxPersistence {
+  createGoals(): PersistenceStorage {
     return {
       load: (projectPath, sessionId) => this.run(async () => {
         const expected = identity(projectPath, sessionId);
@@ -212,18 +212,18 @@ export class FateDurableStore {
         return detached(parsed.state);
       }),
       save: (state, expectedRevision, guard) => {
-        const next = detached(goalMaxStateSchema.parse(state));
-        assertBytes(next, GOAL_MAX_BYTES, 'GoalMax snapshot');
+        const next = detached(persistenceStateSchema.parse(state));
+        assertBytes(next, GOAL_MAX_BYTES, 'Persistence snapshot');
         const expected = identity(next.projectPath, next.sessionId);
         return this.run(async () => {
           await this.session.commit(async (tx) => {
             const document = await tx.doc(GoalState, durableSessionKey(next.projectPath, next.sessionId), expected);
             const previous = this.validateGoalDocument(document, expected);
-            if ((previous.state?.revision ?? null) !== expectedRevision) throw new Error('GoalMax snapshot changed before this mutation could commit.');
-            if (next.revision !== (expectedRevision ?? 0) + 1) throw new Error('GoalMax snapshots must advance by exactly one revision.');
+            if ((previous.state?.revision ?? null) !== expectedRevision) throw new Error('Persistence snapshot changed before this mutation could commit.');
+            if (next.revision !== (expectedRevision ?? 0) + 1) throw new Error('Persistence snapshots must advance by exactly one revision.');
             validateGoalBrief(next, previous.briefs);
             updateGoalDocument(document, previous.state, next);
-            assertBytes(document, GOAL_DOCUMENT_MAX_BYTES, 'Saved goal document');
+            assertBytes(document, GOAL_DOCUMENT_MAX_BYTES, 'Saved run document');
             // Validate at transaction admission. A rejected completion must
             // roll back the draft, including the newly appended event.
             if (guard) {
@@ -239,11 +239,11 @@ export class FateDurableStore {
         const document = await this.session.snapshot(GoalState, durableSessionKey(projectPath, sessionId), BACKGROUND_CONTEXT);
         const current = this.validateGoalDocument(document, identity(projectPath, sessionId));
         if (!originalBriefRef || current.state?.id !== goal.id || current.state.originalBriefRef !== originalBriefRef
-          || current.state.originalBriefHash !== goal.originalBriefHash) throw new Error('The original brief changed. Refresh goal status.');
+          || current.state.originalBriefHash !== goal.originalBriefHash) throw new Error('The original brief changed. Refresh run status.');
         return current.briefs[originalBriefRef]!;
       }),
       saveBrief: (projectPath, sessionId, goalId, brief) => {
-        if (!goalId || goalId.length > 160 || brief.length > GOALMAX_BRIEF_LIMIT) return Promise.reject(new Error('GoalMax source brief exceeds its size limit.'));
+        if (!goalId || goalId.length > 160 || brief.length > PERSISTENCE_BRIEF_LIMIT) return Promise.reject(new Error('Persistence source brief exceeds its size limit.'));
         const digest = hash(brief);
         const ref = `brief-${hash(goalId).slice(0, 16)}-${digest.slice(0, 16)}.txt`;
         validateBriefs({ [ref]: brief });
@@ -253,24 +253,24 @@ export class FateDurableStore {
             const document = await tx.doc(GoalState, durableSessionKey(projectPath, sessionId), expected);
             this.validateGoalDocument(document, expected);
             document.briefs[ref] = brief;
-            assertBytes(document, GOAL_DOCUMENT_MAX_BYTES, 'Saved goal document');
+            assertBytes(document, GOAL_DOCUMENT_MAX_BYTES, 'Saved run document');
           }, BACKGROUND_CONTEXT);
           return { ref, hash: digest };
         });
       },
       archiveAndClear: (state) => {
-        const next = detached(goalMaxStateSchema.parse(state));
+        const next = detached(persistenceStateSchema.parse(state));
         const expected = identity(next.projectPath, next.sessionId);
         return this.run(() => this.session.commit(async (tx) => {
           const document = await tx.doc(GoalState, durableSessionKey(next.projectPath, next.sessionId), expected);
           const previous = this.validateGoalDocument(document, expected);
-          if (!previous.state || previous.state.id !== next.id || previous.state.revision !== next.revision) throw new Error('GoalMax snapshot changed before it could be cleared.');
-          if (previous.archives.length >= MAX_ARCHIVES) throw new Error('GoalMax archive limit reached; previous committed state is preserved.');
+          if (!previous.state || previous.state.id !== next.id || previous.state.revision !== next.revision) throw new Error('Persistence snapshot changed before it could be cleared.');
+          if (previous.archives.length >= MAX_ARCHIVES) throw new Error('Persistence archive limit reached; previous committed state is preserved.');
           const key = archiveKey(next.projectPath, next.sessionId, next.id, next.revision);
-          if (previous.archives.includes(key)) throw new Error('Native durable goal archive identity is already retained; current state is preserved.');
+          if (previous.archives.includes(key)) throw new Error('Native durable run archive identity is already retained; current state is preserved.');
           const archive = await tx.doc(GoalArchive, key, { ...expected, schemaVersion: 1, state: jsonValue(previous.state), briefs: detached(previous.briefs) });
           const parsed = archiveDocumentSchema.parse(archive);
-          if (JSON.stringify(parsed.state) !== JSON.stringify(previous.state)) throw new Error('Native durable goal archive identity already exists with different content.');
+          if (JSON.stringify(parsed.state) !== JSON.stringify(previous.state)) throw new Error('Native durable run archive identity already exists with different content.');
           document.archives = [...previous.archives, key];
           document.state = null;
           document.briefs = {};
@@ -340,7 +340,7 @@ export class FateDurableStore {
           await tx.doc(GoalArchive, archiveId, { ...expected, schemaVersion: 1, state: jsonValue(archive.state), briefs: detached(archive.briefs) });
           goal.archives.push(archiveId);
         }
-        assertBytes(goal, GOAL_DOCUMENT_MAX_BYTES, 'Imported goal document');
+        assertBytes(goal, GOAL_DOCUMENT_MAX_BYTES, 'Imported run document');
         manifest.completed[key] = digest;
         return 'imported';
       }, BACKGROUND_CONTEXT);
@@ -365,10 +365,10 @@ export class FateDurableStore {
   private validateGoalDocument(document: unknown, expected: ReturnType<typeof identity>) {
     const parsed = goalDocumentSchema.parse(document);
     assertIdentity(parsed, expected);
-    if (parsed.state) { assertIdentity(parsed.state, expected); assertBytes(parsed.state, GOAL_MAX_BYTES, 'Saved GoalMax snapshot'); }
+    if (parsed.state) { assertIdentity(parsed.state, expected); assertBytes(parsed.state, GOAL_MAX_BYTES, 'Saved Persistence snapshot'); }
     validateGoalBrief(parsed.state, parsed.briefs);
-    if (new Set(parsed.archives).size !== parsed.archives.length) throw new Error('Native durable goal archive index is invalid.');
-    assertBytes(parsed, GOAL_DOCUMENT_MAX_BYTES, 'Saved goal document');
+    if (new Set(parsed.archives).size !== parsed.archives.length) throw new Error('Native durable run archive index is invalid.');
+    assertBytes(parsed, GOAL_DOCUMENT_MAX_BYTES, 'Saved run document');
     return parsed;
   }
 

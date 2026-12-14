@@ -184,7 +184,7 @@ test('real server process crash changes epoch and recovers interrupted/unknown w
   expect(recovered.invocations.filter((entry) => entry.kind === 'prompt')).toHaveLength(0);
   expect(recovered.sentinel).toBe(before.sentinel);
   expect(recovered.head).toBe(before.head);
-  expect(recovered.goal?.continuation.pending ?? false).toBe(false);
+  expect(recovered.persistence?.continuation.pending ?? false).toBe(false);
   const newestReady = [...host.proxy.frames].reverse().find((frame) => frame.direction === 'server' && frame.value.type === 'ready')!;
   expect(newestReady.value.serverEpoch).toBe(host.ready.serverEpoch);
   expect((await host.inspect('b')).sentinel).toBe(host.repositories.before.b.sentinel);

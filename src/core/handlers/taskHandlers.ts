@@ -8,7 +8,7 @@ import type { AdmissionAuthority, SessionAdmission } from '../workspaces/Workspa
 import type { WorkspaceHandle } from '../workspaces/WorkspaceHandle';
 import { assertScopedRead } from './agentHandlers';
 
-/** Existing TaskService owns GoalMax mirroring and the independent verified flag. */
+/** Existing TaskService owns Persistence mirroring and the independent verified flag. */
 export function createTaskHandlers(runtime: PiRuntimeService) {
   return {
     async get(input: unknown) {

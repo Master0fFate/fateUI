@@ -79,7 +79,7 @@ export type HandlerContextOf<M extends MethodName> = (typeof methodCatalog)[M]['
 type BuiltInMethod = 'command.status' | 'control.claim' | 'control.renew' | 'control.release' | 'control.takeover'
   | 'permission.issue' | 'permission.confirm';
 type NetworkReadMethod = 'workspace.snapshot' | 'workspace.snapshotPage' | 'workspace.monitor'
-  | 'goal.get' | 'task.list' | 'git.status' | 'git.history' | HostMethodName;
+  | 'persistence.get' | 'task.list' | 'git.status' | 'git.history' | HostMethodName;
 /** Desktop dispatchers have no network snapshot/monitor handler; those three
  * explicit, typed handlers fail closed when absent. All original handlers stay required. */
 export type HandlerMap = { readonly [M in Exclude<MethodName, BuiltInMethod | NetworkReadMethod>]:
@@ -458,35 +458,10 @@ export class Dispatcher {
           const handler = this.handlers['runtime.queue']; if (!handler) throw new ProtocolFault('UNSUPPORTED_CAPABILITY');
           return operation('runtime.queue', () => handler(request.input, context));
         }
-        case 'goal.create': {
+        case 'persistence.control': {
           if (context.kind !== 'session-control') throw new ProtocolFault('INTERNAL_ERROR');
-          const handler = this.handlers['goal.create']; if (!handler) throw new ProtocolFault('UNSUPPORTED_CAPABILITY');
-          return operation('goal.create', () => handler(request.input, context));
-        }
-        case 'goal.control': {
-          if (context.kind !== 'session-control') throw new ProtocolFault('INTERNAL_ERROR');
-          const handler = this.handlers['goal.control']; if (!handler) throw new ProtocolFault('UNSUPPORTED_CAPABILITY');
-          return operation('goal.control', () => handler(request.input, context));
-        }
-        case 'goal.update': {
-          if (context.kind !== 'session-control') throw new ProtocolFault('INTERNAL_ERROR');
-          const handler = this.handlers['goal.update']; if (!handler) throw new ProtocolFault('UNSUPPORTED_CAPABILITY');
-          return operation('goal.update', () => handler(request.input, context));
-        }
-        case 'goal.clear': {
-          if (context.kind !== 'session-control') throw new ProtocolFault('INTERNAL_ERROR');
-          const handler = this.handlers['goal.clear']; if (!handler) throw new ProtocolFault('UNSUPPORTED_CAPABILITY');
-          return operation('goal.clear', () => handler(request.input, context));
-        }
-        case 'goal.editSteering': {
-          if (context.kind !== 'session-control') throw new ProtocolFault('INTERNAL_ERROR');
-          const handler = this.handlers['goal.editSteering']; if (!handler) throw new ProtocolFault('UNSUPPORTED_CAPABILITY');
-          return operation('goal.editSteering', () => handler(request.input, context));
-        }
-        case 'goal.removeSteering': {
-          if (context.kind !== 'session-control') throw new ProtocolFault('INTERNAL_ERROR');
-          const handler = this.handlers['goal.removeSteering']; if (!handler) throw new ProtocolFault('UNSUPPORTED_CAPABILITY');
-          return operation('goal.removeSteering', () => handler(request.input, context));
+          const handler = this.handlers['persistence.control']; if (!handler) throw new ProtocolFault('UNSUPPORTED_CAPABILITY');
+          return operation('persistence.control', () => handler(request.input, context));
         }
         case 'task.create': {
           if (context.kind !== 'session-control') throw new ProtocolFault('INTERNAL_ERROR');
@@ -590,10 +565,10 @@ export class Dispatcher {
           }
           return finish(result);
         }
-        case 'goal.get': {
+        case 'persistence.get': {
           if (context.kind !== 'workspace-read') throw new ProtocolFault('INTERNAL_ERROR');
-          const catalog = methodCatalog['goal.get'];
-          const handler = this.handlers['goal.get'];
+          const catalog = methodCatalog['persistence.get'];
+          const handler = this.handlers['persistence.get'];
           if (!handler) throw new ProtocolFault('UNSUPPORTED_CAPABILITY');
           const result = domainResult(catalog.domainResultSchema, await handler(request.input, context), catalog.maxDomainBytes);
           if (result.sessionId !== context.session.sessionId || result.selectionRevision !== context.workspace.selectionRevision) throw new ProtocolFault('STALE_SESSION');

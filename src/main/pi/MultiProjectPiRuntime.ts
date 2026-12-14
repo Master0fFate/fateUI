@@ -1,13 +1,13 @@
 import type { PermissionHostPolicy } from '../../core/security/PermissionPolicy';
 import type { NativeWorkflowSchedulerFactory } from './durable/NativeWorkflowScheduler';
 import type { LearningService } from '../learning/LearningService';
-import type { GoalMaxEvent, PersistenceDefaults } from '../../shared/contracts/goalmaxxing';
+import type { PersistenceEvent, PersistenceDefaults } from '../../shared/contracts/persistence';
 import type { PermissionLevel, PiEvent, ProjectState, RuntimeState, SessionSummary } from '../../shared/contracts/ipc';
 import type { AgentWorkspacePolicy } from '../../shared/contracts/multiAgent';
 import type { TaskEvent } from '../../shared/contracts/tasks';
 import type { ChatWatchStarter } from './monitor/ChatWatchTool';
 import type { PiBrowserRuntimeIntegration } from './BrowserRuntimeBridge';
-import type { GoalMaxPersistence } from './goalmaxxing/GoalMaxRepository';
+import type { PersistenceStorage } from './persistence/PersistenceRepository';
 import { MultiProjectRuntimeManager } from './MultiProjectRuntimeManager';
 import { createDefaultModelRuntime, PiRuntimeService, type ModelRuntimeProvider, type PiSdkAdapter, type SessionDefaults } from './PiRuntimeService';
 import type { FatePaths } from '../../core/FatePaths';
@@ -33,7 +33,7 @@ import type { OwnerLock } from '../../core/ownership/OwnerLock';
 import { PiDesktopError } from './errors';
 
 const noopEventSink = (_events: PiEvent[]) => undefined;
-const noopGoalSink = (_event: GoalMaxEvent) => undefined;
+const noopPersistenceSink = (_event: PersistenceEvent) => undefined;
 const noopTaskSink = (_event: TaskEvent) => undefined;
 const workspaceIdentitySchema = z.object({ version: z.literal(1), workspaceId: z.string().uuid(),
   rootKey: z.string().regex(/^[a-f0-9]{64}$/u), device: z.string().max(100), inode: z.string().max(100) }).strict();
@@ -120,7 +120,7 @@ export interface MultiProjectPiRuntimeDeps {
   /** Immutable host-owned maximum, shared by focused and background runtimes. */
   permissionHost?: PermissionHostPolicy;
   getDefaultSessionPermission?: () => PermissionLevel;
-  createGoalPersistence: () => GoalMaxPersistence;
+  createPersistenceStorage: () => PersistenceStorage;
   beforePersistentTurn?: () => Promise<void>;
   createQueuePersistence?: () => SessionQueuePersistence;
   createSessionRepository?: () => PiSessionRepository;
@@ -147,7 +147,7 @@ export class MultiProjectPiRuntime {
   private readonly bootService: PiRuntimeService;
   private readonly router: PiRuntimeService;
   private rendererSink: (events: PiEvent[]) => void = noopEventSink;
-  private goalSink: (event: GoalMaxEvent) => void = noopGoalSink;
+  private persistenceSink: (event: PersistenceEvent) => void = noopPersistenceSink;
   private taskSink: (event: TaskEvent) => void = noopTaskSink;
   private sharedModelRuntime: Promise<Awaited<ReturnType<PiSdkAdapter['createModelRuntime']>>> | null = null;
   private readonly requestedDefaultsByPath = new Map<string, SessionDefaults>();
@@ -631,8 +631,8 @@ export class MultiProjectPiRuntime {
     this.rewireSinks();
   }
 
-  setGoalEventSink(sink: (event: GoalMaxEvent) => void): void {
-    this.goalSink = sink;
+  setPersistenceEventSink(sink: (event: PersistenceEvent) => void): void {
+    this.persistenceSink = sink;
     this.rewireSinks();
   }
 
@@ -693,7 +693,7 @@ export class MultiProjectPiRuntime {
       this.deps.createSessionRepository?.(),
       this.deps.sessionPermissions,
       this.deps.createSessionTitleGenerator?.(),
-      this.deps.createGoalPersistence(),
+      this.deps.createPersistenceStorage(),
       this.deps.browserIntegration,
       modelRuntimeProvider,
       this.deps.recordAttestation ?? null,
@@ -748,11 +748,11 @@ export class MultiProjectPiRuntime {
         this.observeBackgroundAttention(path, service, events);
       }
     });
-    service.setGoalEventSink((event) => {
+    service.setPersistenceEventSink((event) => {
       this.manager.touch(path);
       const origin = originFor(event.sessionId);
-      if (origin) this.scopedEvents.publish({ kind: 'goal', origin, event });
-      if (this.manager.focusedProjectPath === path) this.goalSink(event);
+      if (origin) this.scopedEvents.publish({ kind: 'persistence', origin, event });
+      if (this.manager.focusedProjectPath === path) this.persistenceSink(event);
     });
     service.setTaskEventSink((event) => {
       this.manager.touch(path);
@@ -785,7 +785,7 @@ export class MultiProjectPiRuntime {
             return state;
           };
           case 'setEventSink': return (sink: (events: PiEvent[]) => void) => self.setEventSink(sink);
-          case 'setGoalEventSink': return (sink: (event: GoalMaxEvent) => void) => self.setGoalEventSink(sink);
+          case 'setPersistenceEventSink': return (sink: (event: PersistenceEvent) => void) => self.setPersistenceEventSink(sink);
           case 'setTaskEventSink': return (sink: (event: TaskEvent) => void) => self.setTaskEventSink(sink);
           case 'setChatWatchStarter': return (starter: ChatWatchStarter | null) => self.setChatWatchStarter(starter);
           case 'dispose': return () => self.dispose();

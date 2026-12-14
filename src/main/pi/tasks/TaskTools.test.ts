@@ -20,7 +20,7 @@ function fixture(repository = new InMemoryTaskRepository()) {
 }
 
 describe('session task tools', () => {
-  it('lists, creates, updates details/status, and deletes canonical ordinary tasks without GoalMax', async () => {
+  it('lists, creates, updates details/status, and deletes canonical ordinary tasks without Persistence', async () => {
     const { tasks, tools, call, emit } = fixture();
     expect(tools.map((tool) => tool.name)).toEqual(TASK_TOOL_NAMES);
     await expect(call('list_tasks')).resolves.toMatchObject({ details: { list: null } });
@@ -84,8 +84,8 @@ describe('session task tools', () => {
         : task),
     }, list.revision);
     const { tasks, call } = fixture(repository);
-    await expect(call('update_task', { id: managedId, status: 'done' })).rejects.toThrow(/managed by the active goal/);
-    await expect(call('delete_task', { id: managedId })).rejects.toThrow(/managed by the active goal/);
+    await expect(call('update_task', { id: managedId, status: 'done' })).rejects.toThrow(/Persistence manages this task/);
+    await expect(call('delete_task', { id: managedId })).rejects.toThrow(/Persistence manages this task/);
     await call('update_task', { id: ordinaryId, status: 'done' });
     expect(tasks.get('/project', 'root-1')!.tasks).toEqual([
       expect.objectContaining({ id: managedId, status: 'todo', verified: false, required: true }),

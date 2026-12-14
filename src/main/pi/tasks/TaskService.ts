@@ -15,7 +15,7 @@ import {
   type TaskReorderInput,
   type TaskUpdateInput,
 } from '../../../shared/contracts/tasks';
-import type { GoalMaxState } from '../../../shared/contracts/goalmaxxing';
+import type { PersistenceState } from '../../../shared/contracts/persistence';
 import { InMemoryTaskRepository, type TaskPersistence } from './TaskRepository';
 
 export interface TaskServiceHost {
@@ -26,7 +26,7 @@ function listKey(projectPath: string, sessionId: string): string {
   return `${projectPath}\0${sessionId}`;
 }
 
-function criterionTaskStatus(criterion: GoalMaxState['criteria'][number]): Task['status'] {
+function criterionTaskStatus(criterion: PersistenceState['criteria'][number]): Task['status'] {
   switch (criterion.status) {
     case 'satisfied': return 'done';
     case 'waived': return 'done';
@@ -63,7 +63,7 @@ function freshList(projectPath: string, sessionId: string, now: number): TaskLis
 /**
  * Canonical, revision-checked, race-safe session task list.
  *
- * Ordinary prompts mutate it through CRUD. GoalMax binds a goal and mirrors its
+ * Ordinary prompts mutate it through CRUD. Persistence binds a run and mirrors its
  * required criteria into the same list (source = 'goalmax'), then reports
  * verification outcomes back so the list is the single source of truth for
  * task identity, status, and the strict completion gate.
@@ -175,7 +175,7 @@ export class TaskService {
     return this.mutate(projectPath, sessionId, (list, now) => {
       const existing = list.tasks.find((task) => task.id === parsed.id);
       if (!existing) throw new Error('That task no longer exists.');
-      if (existing.source === 'goalmax') throw new Error('GoalMax tasks are managed by the active goal. Edit or clear the goal instead.');
+      if (existing.source === 'goalmax') throw new Error('Persistence manages this task.');
       const tasks = list.tasks.map((task) => {
         if (task.id !== parsed.id) return task;
         const status = parsed.status ?? task.status;
@@ -222,7 +222,7 @@ export class TaskService {
     return this.mutate(projectPath, sessionId, (list, now) => {
       const existing = list.tasks.find((task) => task.id === parsed.id);
       if (!existing) throw new Error('That task no longer exists.');
-      if (existing.source === 'goalmax') throw new Error('GoalMax tasks are managed by the active goal. Edit or clear the goal instead.');
+      if (existing.source === 'goalmax') throw new Error('Persistence manages this task.');
       const tasks = list.tasks.filter((task) => task.id !== parsed.id).map((task, index) => ({ ...task, order: index }));
       return { ...list, tasks, currentTaskId: recomputeCurrent(tasks), updatedAt: now };
     }, assertAdmission);
@@ -250,31 +250,31 @@ export class TaskService {
   }
 
   /**
-   * Mirror a GoalMax goal's criteria into the canonical list. Idempotent: it
+   * Mirror a Persistence run's criteria into the canonical list. Idempotent: it
    * reconciles titles/required/status, removes dropped criteria, and preserves
    * ordinary user tasks. Verification outcome is applied separately so a stale
    * workspace invalidation never self-verifies a task.
    */
-  syncGoal(projectPath: string, sessionId: string, goal: GoalMaxState): Promise<TaskList> {
+  syncRun(projectPath: string, sessionId: string, run: PersistenceState): Promise<TaskList> {
     const key = listKey(projectPath, sessionId);
     return this.serialize(key, async () => {
       const current = await this.currentList(projectPath, sessionId);
       const now = Date.now();
-      const goalTasksByCriterion = new Map(
-        current.tasks.filter((task) => task.source === 'goalmax' && task.goalId === goal.id && task.goalCriterionId).map((task) => [task.goalCriterionId!, task]),
+      const managedTasksByCriterion = new Map(
+        current.tasks.filter((task) => task.source === 'goalmax' && task.goalId === run.id && task.goalCriterionId).map((task) => [task.goalCriterionId!, task]),
       );
       const userTasks = current.tasks.filter((task) => task.source !== 'goalmax');
-      const goalTasks: Task[] = [];
-      for (const criterion of goal.criteria) {
-        const existing = goalTasksByCriterion.get(criterion.id);
+      const managedTasks: Task[] = [];
+      for (const criterion of run.criteria) {
+        const existing = managedTasksByCriterion.get(criterion.id);
         const required = criterion.required && criterion.status !== 'waived';
-        const hasCurrentSupportingEvidence = goal.evidence.some((evidence) => evidence.kind !== 'verification' && evidence.current && (evidence.exitCode === undefined || evidence.exitCode === 0) && evidence.criterionIds.includes(criterion.id));
+        const hasCurrentSupportingEvidence = run.evidence.some((evidence) => evidence.kind !== 'verification' && evidence.current && (evidence.exitCode === undefined || evidence.exitCode === 0) && evidence.criterionIds.includes(criterion.id));
         const status = criterion.status === 'satisfied' && !hasCurrentSupportingEvidence ? 'in-progress' : criterionTaskStatus(criterion);
         // Task verification is derived solely from current independent
         // verification evidence. Stale verification (workspace change) or a
         // changed criterion never self-verifies a task.
-        const verified = goal.status === 'completed'
-          && goal.evidence.some((evidence) => evidence.kind === 'verification' && evidence.current && evidence.criterionIds.includes(criterion.id));
+        const verified = run.status === 'completed'
+          && run.evidence.some((evidence) => evidence.kind === 'verification' && evidence.current && evidence.criterionIds.includes(criterion.id));
         const task: Task = {
           id: existing?.id ?? `task-${randomUUID()}`,
           title: criterion.title,
@@ -282,23 +282,23 @@ export class TaskService {
           status,
           required,
           source: 'goalmax',
-          goalId: goal.id,
+          goalId: run.id,
           goalCriterionId: criterion.id,
-          order: existing?.order ?? userTasks.length + goalTasks.length,
+          order: existing?.order ?? userTasks.length + managedTasks.length,
           // Derived above from current verification evidence.
           verified,
           verifiedAt: verified ? existing?.verifiedAt ?? now : null,
           createdAt: existing?.createdAt ?? now,
           updatedAt: existing?.updatedAt ?? now,
         };
-        goalTasks.push(existing && isDeepStrictEqual(existing, task) ? existing : { ...task, updatedAt: now });
+        managedTasks.push(existing && isDeepStrictEqual(existing, task) ? existing : { ...task, updatedAt: now });
       }
 
       // Progress counters and tool receipts don't necessarily change a task.
       // Preserve hand ordering until membership changes, then put user tasks first.
-      const combined = [...userTasks, ...goalTasks];
+      const combined = [...userTasks, ...managedTasks];
       const byId = new Map(combined.map((task) => [task.id, task]));
-      const sameMembers = current.goalId === goal.id && current.tasks.length === combined.length
+      const sameMembers = current.goalId === run.id && current.tasks.length === combined.length
         && current.tasks.every((task) => byId.has(task.id));
       const ordered = sameMembers ? current.tasks.map((task) => byId.get(task.id)!) : combined;
       const tasks = ordered.map((task, order) => task.order === order ? task : { ...task, order, updatedAt: now });
@@ -307,13 +307,13 @@ export class TaskService {
         return structuredClone(current);
       }
       return this.commit({
-        ...current, revision: current.revision + 1, goalId: goal.id, tasks, currentTaskId, updatedAt: now,
+        ...current, revision: current.revision + 1, goalId: run.id, tasks, currentTaskId, updatedAt: now,
       }, current.revision);
     });
   }
 
-  /** Remove GoalMax-sourced tasks and clear the bound goal (used on goal clear). */
-  detachGoal(projectPath: string, sessionId: string, goalId: string): Promise<void> {
+  /** Remove only the finished run's tasks on archive. */
+  detachRun(projectPath: string, sessionId: string, goalId: string): Promise<void> {
     return this.serialize(listKey(projectPath, sessionId), async () => {
       const current = await this.currentList(projectPath, sessionId);
       if (current.goalId !== goalId && !current.tasks.some((task) => task.goalId === goalId)) return;

@@ -399,6 +399,12 @@ jobs:
           test -n "$dmg_app"
           test -x "$dmg_app/Contents/MacOS/fate-ui"
           for attempt in 1 2 3; do
+            # A newly mounted image can stall the first process while macOS scans it.
+            # Preserve GPU and all smoke markers. Give the retry the unpacked build's timeout.
+            if [ "$attempt" -gt 1 ] && [ "$INSTALLED_SMOKE_TIMEOUT_MS" -lt 120000 ]; then
+              export INSTALLED_SMOKE_TIMEOUT_MS=120000
+              export ELECTRON_ENABLE_LOGGING=1
+            fi
             if node scripts/smoke-executable.mjs "$dmg_app/Contents/MacOS/fate-ui"; then break; fi
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             echo "DMG smoke attempt $attempt failed; retrying in 5 seconds."

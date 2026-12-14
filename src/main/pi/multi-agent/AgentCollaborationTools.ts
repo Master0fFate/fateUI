@@ -63,6 +63,9 @@ export function createAgentCollaborationTools(
   modelRuntime: ModelRuntime,
 ): ToolDefinition[] {
   const caller = (sessionId: string, requestedTeamId?: string) => callerNodeId ?? coordinator.rootNodeId(sessionId, requestedTeamId);
+  // Keep only identities returned to this agent. A prompt never needs to
+  // transcribe two Git object IDs, and a different session cannot supply them.
+  const reviewed = new Map<string, { expectedSourceHead: string; expectedTargetHead: string; expectedTargetBranch: string }>();
   const workspacePolicyTool = defineTool({
     name: 'get_agent_workspace_policy', label: 'Get Agent workspace policy', promptSnippet: 'Inspect the current global Agent workspace policy',
     description: 'Read the global agent workspace policy. Writers use the preferred mode. Read-only agents share by default unless strict isolation applies. An isolated parent shares its worktree with children by default.',
@@ -127,10 +130,31 @@ export function createAgentCollaborationTools(
     }),
     defineTool({
       name: 'agent_workspace', label: 'Review or integrate agent workspace', promptSnippet: 'Review/checkpoint/integrate/cleanup an owned child workspace',
-      description: 'Inspect, checkpoint, or integrate a settled descendant’s retained worktree, even if its direct parent is closed. Review compares with your checkout and returns exact identities, cleanliness, and a bounded preview. Integration applies committed work only to your checkout and requires your write authority, not the source agent’s. Supply exact HEADs and target branch (or use a retained summary for your checkout), not a full diff. If the target lacks the descendant’s fork base, select its own commits with cherry-pick. Checkpoint writes to the source checkout and also requires the source agent to have write permission. Cleanup is direct-parent-only, keeps the branch, and is never forced.',
+      description: 'Handle a settled descendant worktree yourself, even if its parent is closed. Review compares it with your checkout. For intended edits, checkpoint with a commit message, review the clean result, then integrate the same target. Omit HEADs and branch to use your last clean review. Fate rechecks both checkouts and their permissions. Default is fast-forward. For diverged branches, review and cherry-pick the intended commits. Keep unrelated work and report any unresolved conflict. Finished, integrated children are retired automatically. Cleanup is direct-parent-only and keeps the branch.',
       parameters: Type.Object({ teamId, target, operation: enumString(['review', 'checkpoint', 'integrate', 'cleanup'], 'Workspace operation.'), message: Type.Optional(Type.String({ minLength: 1, maxLength: 2_000 })), strategy: Type.Optional(enumString(['ff-only', 'cherry-pick'], 'Integration strategy.')), commits: Type.Optional(Type.Array(Type.String({ minLength: 40, maxLength: 64 }), { minItems: 1, maxItems: 128 })), expectedSourceHead: Type.Optional(Type.String({ minLength: 40, maxLength: 64 })), expectedTargetHead: Type.Optional(Type.String({ minLength: 40, maxLength: 64 })), expectedTargetBranch: Type.Optional(Type.String({ minLength: 1, maxLength: 240 })) }, { additionalProperties: false }), executionMode: 'sequential',
       execute: async (_id, params, _signal, _update, ctx) => {
-        const result = await coordinator.workspace(caller(ctx.sessionManager.getSessionId(), params.teamId), params.target, params.operation as 'review' | 'checkpoint' | 'integrate' | 'cleanup', { ...(params.message ? { message: params.message } : {}), ...(params.strategy === 'ff-only' || params.strategy === 'cherry-pick' ? { strategy: params.strategy } : {}), ...(params.commits ? { commits: params.commits } : {}), ...(params.expectedSourceHead ? { expectedSourceHead: params.expectedSourceHead } : {}), ...(params.expectedTargetHead ? { expectedTargetHead: params.expectedTargetHead } : {}), ...(params.expectedTargetBranch !== undefined ? { expectedTargetBranch: params.expectedTargetBranch } : {}), ...(params.operation === 'review' ? { modelVisibleReviewBytes: 48 * 1024 } : {}) });
+        const owner = caller(ctx.sessionManager.getSessionId(), params.teamId);
+        const key = JSON.stringify([owner, params.target]);
+        const operation = params.operation as 'review' | 'checkpoint' | 'integrate' | 'cleanup';
+        const implicit = operation === 'integrate' && params.expectedSourceHead === undefined
+          && params.expectedTargetHead === undefined && params.expectedTargetBranch === undefined;
+        const retained = implicit ? reviewed.get(key) : undefined;
+        reviewed.delete(key);
+        if (implicit && !retained) throw new Error('Call agent_workspace review on this target after both checkouts are clean, then integrate.');
+        const result = await coordinator.workspace(owner, params.target, operation, {
+          ...(params.message ? { message: params.message } : {}),
+          ...(params.strategy === 'ff-only' || params.strategy === 'cherry-pick' ? { strategy: params.strategy } : {}),
+          ...(params.commits ? { commits: params.commits } : {}),
+          ...(params.expectedSourceHead ? { expectedSourceHead: params.expectedSourceHead } : {}),
+          ...(params.expectedTargetHead ? { expectedTargetHead: params.expectedTargetHead } : {}),
+          ...(params.expectedTargetBranch !== undefined ? { expectedTargetBranch: params.expectedTargetBranch } : {}),
+          ...retained,
+          ...(operation === 'review' ? { modelVisibleReviewBytes: 48 * 1024 } : {}),
+        });
+        if (operation === 'review' && 'sourceHead' in result && result.targetBranch && !result.dirty && !result.targetDirty) {
+          if (reviewed.size >= 64) reviewed.delete(reviewed.keys().next().value!);
+          reviewed.set(key, { expectedSourceHead: result.sourceHead, expectedTargetHead: result.targetHead, expectedTargetBranch: result.targetBranch });
+        }
         return text(workspaceResultContent(params.operation, result), result);
       },
     }),

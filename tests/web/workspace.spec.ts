@@ -163,7 +163,7 @@ editTest('real prompt edits one private sentinel; browser review reads the actua
   expect(host.proxy.commands.some((entry) => entry.method === 'git.diff')).toBe(true);
 });
 
-test('actual Goal/task transitions and paged Monitor rows agree with the desktop projection; source failures stay unknown', async ({ host }, info) => {
+test('actual Persistence and task transitions and paged Monitor rows agree with the desktop projection; source failures stay unknown', async ({ host }, info) => {
   let tasks = await host.rpc<TaskList>({ type: 'seedTasks', count: 27 });
   // Monitor orders normal rows by update time, not canonical task order. Make
   // task 02 genuinely the second Monitor row while task 01 stays active/current.
@@ -316,38 +316,31 @@ test('actual Goal/task transitions and paged Monitor rows agree with the desktop
   await expect(monitor.locator('.monitor-dashboard-row-state').first()).toHaveText('attention');
   expect((await host.inspect('a', 'tasks')).monitor.items[0]).toMatchObject({ state: 'attention', ref: { id: tasks.tasks[0]!.id } });
   await host.rpc({ type: 'taskStatus', id: tasks.tasks[0]!.id, status: 'done' });
-  // An operator creates and pauses a goal while the observer follows along.
+  // A read-only observer sees the host's run but cannot interrupt it.
   await host.rpc({ type: 'barrier', operation: 'hold', name: 'emit' });
-  await host.rpc({ type: 'goal', operation: 'create', objective: 'Actual browser GoalMax visibility sentinel' });
+  await host.rpc({ type: 'persistence', operation: 'start', text: 'Review Friday hours' });
   await host.rpc({ type: 'barrier', operation: 'reached', name: 'emit' });
-  await inspector(client.page, 'Run', 'Goal');
-  const goal = client.page.getByRole('region', { name: 'Host goal details' });
-  await expect(goal).toContainText('Actual browser GoalMax visibility sentinel');
-  await expect(goal.locator('.goalmax-deck-header')).toHaveAttribute('data-status', 'active');
-  expect((await host.inspect()).goal?.status).toBe('active');
-  await host.rpc({ type: 'goal', operation: 'pause' });
-  await expect(goal.locator('.goalmax-deck-header')).toHaveAttribute('data-status', 'paused');
-  const rail = client.page.getByRole('region', { name: 'Current goal' });
-  await expect(rail).toBeVisible();
-  await expect(rail.getByRole('button')).toHaveCount(1);
-  await expect(goal.getByRole('button', { name: 'Verify' })).toHaveCount(0);
-  await expect(goal.getByRole('tab', { name: 'Timeline' })).toHaveCount(0);
-  await expect(goal).not.toContainText('Bounded host view');
+  await expect(client.page.getByRole('button', { name: 'Stop Persistence' })).toBeDisabled();
+  expect((await host.inspect()).persistence?.status).toBe('active');
+  await host.rpc({ type: 'persistence', operation: 'pause' });
+  const rail = client.page.getByRole('group', { name: 'Persistence', exact: true });
+  await expect(rail).toContainText('Paused');
+  await expect(rail.getByRole('button', { name: 'Resume Persistence' })).toBeDisabled();
+  await expect(rail.getByRole('button', { name: 'Stop Persistence' })).toBeDisabled();
   await expect(rail).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  await client.page.screenshot({ path: info.outputPath('observer-goal.png') });
+  await client.page.screenshot({ path: info.outputPath('observer-persistence.png') });
   const paused = await host.inspect();
-  expect(paused.goal?.status).toBe('paused');
-  expect(paused.goal?.continuation.pending).toBe(false);
-  // Goal pause stops future scheduling; it does not invent a stop for the
-  // already admitted turn. Preserve the real coordinator's existing contract.
+  expect(paused.persistence?.status).toBe('paused');
+  expect(paused.persistence?.continuation.pending).toBe(false);
+  // Pausing stops future scheduling while an admitted turn can finish.
   expect(paused.runtime.activeSessionRunning).toBe(true);
   expect(paused.invocations.filter((entry) => entry.kind === 'cancel')).toHaveLength(0);
   await host.rpc({ type: 'barrier', operation: 'release', name: 'emit' });
   await expect.poll(async () => (await host.inspect()).runtime.activeSessionRunning).toBe(false);
-  const settledGoal = await host.inspect();
-  expect(settledGoal.goal?.status).toBe('paused');
-  expect(settledGoal.goal?.continuation.pending).toBe(false);
+  const settledRun = await host.inspect();
+  expect(settledRun.persistence?.status).toBe('paused');
+  expect(settledRun.persistence?.continuation.pending).toBe(false);
   await inspector(client.page, 'Run', 'Agents / Tasks');
   await actualTaskRow(client.page, tasks.tasks[0]!.title, 'done');
-  expect(host.proxy.commands.map((entry) => entry.method)).toEqual(expect.arrayContaining(['goal.get', 'task.list', 'workspace.monitor']));
+  expect(host.proxy.commands.map((entry) => entry.method)).toEqual(expect.arrayContaining(['workspace.snapshot', 'task.list', 'workspace.monitor']));
 });

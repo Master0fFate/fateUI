@@ -168,7 +168,7 @@ export class RemoteDesktopFateApi implements NetworkWorkspaceApi {
       return { scope: workspace, dashboard: result.dashboard };
     });
   }
-  readGoal(workspace: WebWorkspace) { return this.read(workspace, (scope) => this.bridge.remoteReadGoal(scope)); }
+  readPersistence(workspace: WebWorkspace) { return this.read(workspace, (scope) => this.bridge.remoteReadPersistence(scope)); }
   readTasks(workspace: WebWorkspace) { return this.read(workspace, (scope) => this.bridge.remoteReadTasks(scope)); }
   readGitStatus(workspace: WebWorkspace) { return this.read(workspace, (scope) => this.bridge.remoteReadGitStatus(scope)); }
   readGitHistory(workspace: WebWorkspace) { return this.read(workspace, (scope) => this.bridge.remoteReadGitHistory(scope)); }
@@ -246,14 +246,7 @@ export class RemoteDesktopFateApi implements NetworkWorkspaceApi {
   setModel(workspace: WebWorkspace, provider: string, id: string) { return this.operation(workspace, { method: 'runtime.setModel', input: { provider, id } }); }
   setThinking(workspace: WebWorkspace, level: InputOf<'runtime.setThinking'>['level']) { return this.operation(workspace, { method: 'runtime.setThinking', input: { level } }); }
   mutateQueue(workspace: WebWorkspace, input: InputOf<'runtime.queue'>) { return this.operation(workspace, { method: 'runtime.queue', input }); }
-  createGoal(workspace: WebWorkspace, input: WebInput<'goal.create'>) {
-    return this.operation(workspace, { method: 'goal.create', input: methodCatalog['goal.create'].inputSchema.parse(input) });
-  }
-  controlGoal(workspace: WebWorkspace, input: InputOf<'goal.control'>) { return this.operation(workspace, { method: 'goal.control', input }); }
-  updateGoal(workspace: WebWorkspace, input: InputOf<'goal.update'>) { return this.operation(workspace, { method: 'goal.update', input }); }
-  clearGoal(workspace: WebWorkspace) { return this.operation(workspace, { method: 'goal.clear', input: {} }); }
-  editGoalSteering(workspace: WebWorkspace, input: InputOf<'goal.editSteering'>) { return this.operation(workspace, { method: 'goal.editSteering', input }); }
-  removeGoalSteering(workspace: WebWorkspace, input: InputOf<'goal.removeSteering'>) { return this.operation(workspace, { method: 'goal.removeSteering', input }); }
+  controlPersistenceRun(workspace: WebWorkspace, input: InputOf<'persistence.control'>) { return this.operation(workspace, { method: 'persistence.control', input }); }
   createTask(workspace: WebWorkspace, input: WebInput<'task.create'>) {
     return this.operation(workspace, { method: 'task.create', input: methodCatalog['task.create'].inputSchema.parse(input) });
   }

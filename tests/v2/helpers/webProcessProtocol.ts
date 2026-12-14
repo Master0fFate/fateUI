@@ -1,6 +1,6 @@
 import type { FakeInvocation } from './fakePi';
 import type { RuntimeState } from '../../../src/shared/contracts/ipc';
-import type { GoalMaxState } from '../../../src/shared/contracts/goalmaxxing';
+import type { PersistenceState } from '../../../src/shared/contracts/persistence';
 import type { TaskList } from '../../../src/shared/contracts/tasks';
 import type { MonitorDashboard } from '../../../src/shared/contracts/monitorDashboard';
 import type { RecoveryResult } from '../../../src/core/recovery/RecoveryCoordinator';
@@ -15,7 +15,8 @@ export type WebFixtureAction =
   | { type: 'seedHistory'; count: number }
   | { type: 'seedTasks'; count: number }
   | { type: 'taskStatus'; id: string; status: 'todo' | 'in-progress' | 'done' | 'blocked' }
-  | { type: 'goal'; operation: 'create' | 'pause'; objective?: string }
+  | { type: 'persistence'; operation: 'start'; text: string }
+  | { type: 'persistence'; operation: 'pause' }
   | { type: 'checkpoint' }
   | { type: 'terminalProof' }
   | { type: 'terminalStatus' }
@@ -28,7 +29,7 @@ export interface WebFixtureReady {
   recovered: RecoveryResult;
 }
 export interface WebFixtureInspection {
-  runtime: RuntimeState; goal: GoalMaxState | null; tasks: TaskList | null; monitor: MonitorDashboard;
+  runtime: RuntimeState; persistence: PersistenceState | null; tasks: TaskList | null; monitor: MonitorDashboard;
   invocations: FakeInvocation[]; head: string; sentinel: string; status: string; diff: string;
   recovered: RecoveryResult;
 }

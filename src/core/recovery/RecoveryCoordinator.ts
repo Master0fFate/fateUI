@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { isAdapterCreatedContext, type RequestContext } from '../dispatch/RequestContext';
-import { checkoutFactsSchema, readGoalReviewCheckout, type CheckoutFacts } from './GoalReviewFacts';
-import type { GoalMaxPersistence } from '../../main/pi/goalmaxxing/GoalMaxRepository';
+import type { PersistenceStorage } from '../../main/pi/persistence/PersistenceRepository';
 import type { SessionQueuePersistence } from '../../main/pi/SessionQueueRepository';
 import type { ColdTeamRead } from '../../main/pi/PiSessionRepository';
 import type { TaskList } from '../../shared/contracts/tasks';
@@ -20,13 +19,12 @@ export interface RecoveryReviewControl {
 export interface RecoverySources {
   readonly readSession: (projectPath: string, sessionId: string) => Promise<boolean>;
   readonly readTeams: (projectPath: string, sessionId: string) => Promise<ColdTeamRead>;
-  readonly goals: Pick<GoalMaxPersistence, 'load'>;
+  readonly goals: Pick<PersistenceStorage, 'load'>;
   readonly queue: Pick<SessionQueuePersistence, 'load'>;
   readonly readTasks: (projectPath: string, sessionId: string) => Promise<{ state: 'ok'; list: TaskList } | { state: 'absent' | 'invalid' }>;
   readonly commandStatus: (requestId: string, workspaceId: string, principalId: string) => Promise<CommandStatus>;
   readonly validateWorktree: (worktree: NonNullable<LifecycleRecord['reference']['worktree']>, owner: string) => Promise<void>;
   readonly teamStorageRoots: readonly string[];
-  readonly readCheckoutFacts?: (projectPath: string) => Promise<CheckoutFacts>;
   /** Host-only resolver: current membership, selected session, trust, idle writer. */
   readonly resolveReview?: (identity: RequestContext, workspaceId: string, generation: number, sessionId: string,
     control?: RecoveryReviewControl) => { projectPath: string; principalId: string };
@@ -52,9 +50,7 @@ export class RecoveryCoordinator {
   private readonly pending = new Set<Promise<void>>();
   private unhealthy: string | null = null;
   private startupAllowed = true;
-  private readonly blockedSessions = new Map<string, Set<string>>();
   private readonly blockers = new Map<string, { id: string; reason: string }[]>();
-  private readonly reviewedPrincipals = new Map<string, string>();
   private readonly reviewsInFlight = new Set<string>();
   private blockedCheckpoint: { key: string; reference: LifecycleRecord['reference']; status: LifecycleRecord['status']; checkpoint: boolean } | null = null;
   private healing: Promise<void> | null = null;
@@ -93,11 +89,7 @@ export class RecoveryCoordinator {
       this.scope(identity, workspaceId, generation, sessionId, control);
       await this.repository.saveSessionReview({ projectPath: scope.projectPath, sessionId, recordIds, principalId: scope.principalId });
       this.blockers.delete(key);
-      this.blockedSessions.delete(key);
     } finally { this.reviewsInFlight.delete(key); }
-  }
-  private checkout(projectPath: string): Promise<CheckoutFacts> {
-    return (this.sources.readCheckoutFacts ?? readGoalReviewCheckout)(projectPath);
   }
   private scope(identity: RequestContext, workspaceId: string, generation: number, sessionId: string,
     control?: RecoveryReviewControl) {
@@ -107,86 +99,6 @@ export class RecoveryCoordinator {
     if (scope.principalId !== identity.principalId) throw new Error('FORBIDDEN: review principal changed.');
     if (control) this.assertAdmission(); // Storage/pending writes fence ACK; preview remains readable.
     return scope;
-  }
-  /** Host-only preview. The caller must show these current facts and the saved
-   * UNKNOWN outcome to the operator before accepting an explicit acknowledgement. */
-  async inspectGoalReview(identity: RequestContext, workspaceId: string, generation: number, sessionId: string, goalId: string) {
-    const scope = this.scope(identity, workspaceId, generation, sessionId);
-    const goal = await this.sources.goals.load(scope.projectPath, sessionId);
-    if (!goal || goal.id !== goalId || goal.status !== 'completed') throw new Error('Goal review identity changed or is not completed.');
-    const checkout = await this.checkout(scope.projectPath);
-    return { goal: structuredClone(goal), goalId, revision: goal.revision, projectPath: scope.projectPath, sessionId, checkout, outcome: 'UNKNOWN' as const,
-      notice: 'Saved evidence and old provider effects are not verified. Acknowledgement permits only a new distinct request.' };
-  }
-  /** Acknowledges uncertainty, not completion. No Pi/Goal/worktree mutation and
-   * no old request replay. Invalid or failed durable writes retain the block. */
-  async acknowledgeGoalReview(identity: RequestContext, workspaceId: string, generation: number, sessionId: string,
-    goalId: string, expectedRevision: number, seenCheckout: CheckoutFacts, control: RecoveryReviewControl): Promise<void> {
-    if (!control) throw new Error('FORBIDDEN: a current host control lease is required.');
-    const scope = this.scope(identity, workspaceId, generation, sessionId, control);
-    const key = JSON.stringify([scope.projectPath, sessionId]);
-    const blocked = this.blockedSessions.get(key);
-    const previousPrincipal = this.reviewedPrincipals.get(key);
-    const firstReview = blocked?.size === 1 && blocked.has(`goal:${goalId}`);
-    // A new local adapter principal after restart cannot inherit an old ACK.
-    // It may explicitly re-review exactly the same saved UNKNOWN goal and
-    // clean checkout, with current control; no other uncertain state may exist.
-    const transfer = previousPrincipal !== undefined && previousPrincipal !== scope.principalId && !blocked?.size;
-    if (!firstReview && !transfer)
-      throw new Error('RECOVERY_REVIEW_REQUIRED: another uncertain execution or command must be reviewed separately.');
-    if (this.reviewsInFlight.has(key)) throw new Error('RECOVERY_REVIEW_REQUIRED: a review is already in progress.');
-    this.reviewsInFlight.add(key);
-    let preparing = false;
-    let prepared = false;
-    try {
-      if (!await this.sources.readSession(scope.projectPath, sessionId)
-        || (await this.sources.queue.load(scope.projectPath, sessionId)).length > 0
-        || (await this.sources.readTasks(scope.projectPath, sessionId)).state === 'invalid')
-        throw new Error('Session, task, or draft authority is unavailable for review.');
-      const goal = await this.sources.goals.load(scope.projectPath, sessionId);
-      if (!goal || goal.id !== goalId || goal.revision !== expectedRevision || goal.status !== 'completed') throw new Error('Goal revision changed before acknowledgement.');
-      const index = await this.repository.read();
-      if (index.health !== 'ok' || !index.records.some((item) => item.reference.projectPath === scope.projectPath
-        && item.reference.sessionId === sessionId && item.reference.goalId === goalId && item.status === 'completed'))
-        throw new Error('Saved uncertain goal completion is unavailable.');
-      const observed = checkoutFactsSchema.parse(seenCheckout);
-      const current = await this.checkout(scope.projectPath);
-      if (JSON.stringify(current) !== JSON.stringify(observed)) throw new Error('Checkout changed since the operator reviewed it.');
-      if (transfer) {
-        const prior = await this.repository.readGoalReview(scope.projectPath, sessionId, goalId, expectedRevision, current);
-        if (!prior || prior.stage !== 'committed' || prior.principalId !== previousPrincipal)
-          throw new Error('RECOVERY_REVIEW_REQUIRED: previous durable review changed.');
-      }
-      this.scope(identity, workspaceId, generation, sessionId, control); // Recheck before staging.
-      preparing = true;
-      await this.repository.saveGoalReview({ projectPath: scope.projectPath, sessionId, goalId, goalRevision: expectedRevision,
-        principalId: scope.principalId, checkout: current, stage: 'prepared' });
-      prepared = true;
-      preparing = false;
-      const [again, liveGoal, staged] = await Promise.all([
-        this.checkout(scope.projectPath), this.sources.goals.load(scope.projectPath, sessionId),
-        this.repository.readGoalReview(scope.projectPath, sessionId, goalId, expectedRevision, current),
-      ]);
-      if (JSON.stringify(again) !== JSON.stringify(current) || !liveGoal || liveGoal.id !== goalId || liveGoal.revision !== expectedRevision
-        || staged?.stage !== 'prepared' || staged.principalId !== scope.principalId)
-        throw new Error('Goal or checkout changed during acknowledgement; prepared review is not authoritative.');
-      this.scope(identity, workspaceId, generation, sessionId, control);
-      await this.repository.saveGoalReview({ projectPath: scope.projectPath, sessionId, goalId, goalRevision: expectedRevision,
-        principalId: scope.principalId, checkout: current, stage: 'committed' });
-      // Publication is the last fallible step. A prepared-only record cannot
-      // authorize after this call fails or the owner restarts.
-      blocked?.delete(`goal:${goalId}`);
-      if (blocked && !blocked.size) this.blockedSessions.delete(key);
-      this.reviewedPrincipals.set(key, scope.principalId);
-    } catch (error) {
-      // A prepared record revokes the old ACK on disk before final checks;
-      // block both principals in memory until an explicit fresh review.
-      if (preparing || prepared) {
-        this.reviewedPrincipals.delete(key);
-        this.blockedSessions.set(key, new Set([...(this.blockedSessions.get(key) ?? []), `goal:${goalId}`]));
-      }
-      throw error;
-    } finally { this.reviewsInFlight.delete(key); }
   }
   /** Only semantic status edges, never text deltas. Async failures are retained in
    * memory and block new admissions even when the disk itself cannot log them. */
@@ -206,10 +118,10 @@ export class RecoveryCoordinator {
             : task.status === 'interrupted' ? 'interrupted' : 'failed');
         if (pi.team.status === 'paused') void this.record({ ...base, teamId: pi.team.id }, 'paused');
       }
-    } else if (event.kind === 'goal' && event.event.type === 'goalmax.status') {
-      const goal = event.event;
-      void this.record({ ...base, goalId: goal.goalId }, goal.status === 'completed' ? 'completed'
-        : goal.status === 'active' || goal.status === 'verifying' || goal.status === 'normalising' ? 'running' : goal.status === 'failed' ? 'failed' : 'paused');
+    } else if (event.kind === 'persistence' && event.event.type === 'persistence.status') {
+      const run = event.event;
+      void this.record({ ...base, goalId: run.id }, run.status === 'completed' ? 'completed'
+        : run.status === 'active' || run.status === 'verifying' || run.status === 'normalising' ? 'running' : run.status === 'failed' ? 'failed' : 'paused');
     } else if (event.kind === 'task' && event.event.type === 'tasklist.snapshot' && event.event.list) {
       for (const task of event.event.list.tasks) void this.record({ ...base, taskId: task.id },
         task.status === 'done' ? 'completed' : task.status === 'in-progress' ? 'running' : 'paused');
@@ -269,9 +181,7 @@ export class RecoveryCoordinator {
       const ref = record.reference;
       latest.set(JSON.stringify([ref.projectPath, ref.sessionId, ref.runId, ref.teamId, ref.nodeId, ref.goalId, ref.taskId, ref.requestId]), record);
     }
-    this.blockedSessions.clear();
     this.blockers.clear();
-    this.reviewedPrincipals.clear();
     const memo = <T>(read: (project: string, session: string) => Promise<T>): ((project: string, session: string) => Promise<T>) => {
       const cache = new Map<string, Promise<T>>();
       return (project, session) => {
@@ -292,12 +202,6 @@ export class RecoveryCoordinator {
     const sessionReview = memo((project, session) => this.repository.readSessionReview(project, session)
       .then((ack) => new Set(ack?.recordIds ?? []), () => new Set<string>()));
     const childHealthCache = new Map<string, Promise<Awaited<ReturnType<typeof inspectAgentTeamChildStorage>>>>();
-    const checkoutCache = new Map<string, Promise<CheckoutFacts>>();
-    const checkoutFor = (root: string): Promise<CheckoutFacts> => {
-      let value = checkoutCache.get(root);
-      if (!value) { value = this.checkout(root); checkoutCache.set(root, value); }
-      return value;
-    };
     const latestRecords = [...latest.values()];
     const reconciled = new Array<RecoveredLifecycle>(latestRecords.length);
     let next = 0;
@@ -313,28 +217,13 @@ export class RecoveryCoordinator {
     for (const [index, record] of latestRecords.entries()) {
       const result = reconciled[index]!;
       records.push(result);
-      if (result.status === 'unknown' && (record.reference.teamId || record.reference.goalId || record.reference.taskId
+      if (result.status === 'unknown' && (record.reference.teamId || record.reference.taskId
         || record.reference.worktree || record.reference.requestId)) {
         const ref = record.reference;
         const key = JSON.stringify([ref.projectPath, ref.sessionId]);
-        const blocked = this.blockedSessions.get(key) ?? new Set<string>();
-        let acknowledged = false;
-        if (ref.goalId && record.status === 'completed' && result.reason === 'Goal evidence needs a fresh explicit workspace verification.'
-          && !ref.requestId && !ref.teamId && !ref.taskId && !ref.worktree) {
-          try {
-            const goal = await sources.goals.load(ref.projectPath, ref.sessionId);
-            const checkout = await checkoutFor(ref.projectPath);
-            const ack = goal?.id === ref.goalId && goal.status === 'completed'
-              ? await this.repository.readGoalReview(ref.projectPath, ref.sessionId, ref.goalId, goal.revision, checkout) : null;
-            acknowledged = Boolean(ack?.stage === 'committed' && JSON.stringify(ack.checkout) === JSON.stringify(checkout));
-            if (acknowledged && ack) this.reviewedPrincipals.set(key, ack.principalId);
-          } catch { acknowledged = false; }
-        }
-        if (!acknowledged && !(await sessionReview(ref.projectPath, ref.sessionId)).has(record.id)) {
-          blocked.add(ref.goalId ? `goal:${ref.goalId}` : 'other');
+        if (!(await sessionReview(ref.projectPath, ref.sessionId)).has(record.id)) {
           this.blockers.set(key, [...(this.blockers.get(key) ?? []), { id: record.id, reason: result.reason }]);
         }
-        if (blocked.size) this.blockedSessions.set(key, blocked);
       }
     }
     // Ordinary Pi run.completed is uncertain, not permission to replay it,
@@ -362,8 +251,8 @@ export class RecoveryCoordinator {
       if (queue.length) return review('Saved outbox has pending messages; review delivery before new work.');
       const task = await sources.readTasks(ref.projectPath, ref.sessionId);
       if (task.state === 'invalid') return unknown('Task storage is invalid or unavailable.');
-      const goal = await sources.goals.load(ref.projectPath, ref.sessionId);
-      if (ref.goalId && (!goal || goal.id !== ref.goalId)) return unknown('Goal authority is missing or changed.');
+      const run = await sources.goals.load(ref.projectPath, ref.sessionId);
+      if (ref.goalId && (!run || run.id !== ref.goalId)) return unknown('Run authority is missing or changed.');
       if (ref.taskId && !ref.teamId && (task.state !== 'ok' || !task.list.tasks.some((item) => item.id === ref.taskId))) return review('Checklist task was removed after it was saved.');
       let team: AgentTeam | null = null;
       if (ref.teamId || ref.worktree) {
@@ -399,19 +288,19 @@ export class RecoveryCoordinator {
         if (command.state !== 'settled' || !command.receipt || (ref.runId && (command.receipt.kind !== 'prompt' || command.receipt.runId !== ref.runId)))
           return unknown('Command outcome is not authoritatively settled; do not replay.');
       }
-      if (record.status === 'running' || record.status === 'interrupted') return { record, status: 'interrupted', reason: 'Process work stopped; explicit review required before another run.' };
+      if (record.status === 'running' || record.status === 'interrupted') return { record, status: 'interrupted', reason: 'The previous process stopped.' };
       const teamTask = ref.teamId && ref.taskId ? team?.tasks.find((item) => item.id === ref.taskId) : null;
       if (ref.teamId && ref.taskId && !teamTask) return unknown('Team task is missing from authoritative selected branch.');
       if (teamTask?.status === 'failed' || teamTask?.status === 'cancelled') return { record, status: 'failed', reason: `Team task ${teamTask.status}; no execution resumed.` };
       if (teamTask && teamTask.status !== 'completed') return teamTask.status === 'interrupted'
         ? { record, status: 'interrupted', reason: 'Team task was interrupted.' } : unknown('Team task is not authoritatively completed.');
-      if (ref.goalId && goal?.status !== 'completed') return unknown('Goal is not authoritatively completed with current evidence.');
-      // Saved GoalMax current flags are not a live checkout fingerprint. No
+      if (ref.goalId && run?.status !== 'completed') return unknown('Run is not authoritatively completed with current evidence.');
+      // Saved Persistence current flags are not a live checkout fingerprint. No
       // read-only validator is available at this boundary; never certify it.
-      if (ref.goalId && record.status === 'completed') return unknown('Goal evidence needs a fresh explicit workspace verification.');
+      if (ref.goalId && record.status === 'completed') return unknown('Past run retained without rechecking the workspace.');
       if (ref.taskId && !ref.teamId && task.state === 'ok' && task.list.tasks.find((item) => item.id === ref.taskId)?.status !== 'done')
         return review('Checklist task was reopened after it was saved.');
-      if (record.status === 'completed' && (teamTask?.status === 'completed' || ref.goalId && goal?.status === 'completed'
+      if (record.status === 'completed' && (teamTask?.status === 'completed' || ref.goalId && run?.status === 'completed'
         || ref.taskId && task.state === 'ok' && task.list.tasks.some((item) => item.id === ref.taskId && item.status === 'done')))
         return { record, status: 'completed', reason: 'Completion confirmed against current authoritative state; no execution resumed.' };
       if (record.status === 'failed') return { record, status: 'failed', reason: 'Saved failure; no execution resumed.' };

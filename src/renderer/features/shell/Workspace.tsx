@@ -1,11 +1,9 @@
 import { getDesktopApi, getDesktopApiOptional, getWebApiOptional, hasCapability } from '../../platform/api';
 import { useRuntimeStore as useWebWorkspaceStore, selectSessionView, canMutateNetwork, currentNetworkScope, type BoundedSnapshot } from '../../stores/runtimeStore';
-import { thinkingLevelSchema } from '../../../shared/contracts/ipc';
-import { thinkingLabel } from '../../lib/thinkingLabel';
-import { GoalMaxRail } from '../goalmaxxing/GoalMaxRail';
 import { NetworkConnectionControls } from '../connections/NetworkConnectionControls';
 import { ExecutionHostButton } from '../connections/ExecutionHostButton';
-import { GoalMaxTaskStrip } from '../goalmaxxing/GoalMaxTaskStrip';
+import { isPersisting } from '../../../shared/contracts/persistence';
+import { TaskStrip } from '../tasks/TaskStrip';
 import { unavailableExplanation } from '../../platform/capabilityPolicy';
 import { Download, FolderOpen, FolderSearch, MessageSquarePlus, Square, GitPullRequest, Globe2, KeyRound, PanelRightClose, PanelRightOpen, Search, SearchCode, ShieldCheck, ShieldOff, TerminalSquare } from 'lucide-react';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState } from 'react';
@@ -44,7 +42,6 @@ const welcomeIntents = {
 
 type WelcomeIntent = keyof typeof welcomeIntents;
 
-const thinkingLevelOptions = thinkingLevelSchema.options.map((level) => ({ value: level, label: thinkingLabel(level) }));
 
 interface WorkspaceProps {
   inspectorCollapsed: boolean;
@@ -102,6 +99,7 @@ function BoundedWorkspace({ inspectorCollapsed, onToggleInspector }: WorkspacePr
   const compactMode = useUiStore((state) => state.compactMode);
   const mutate = useRuntimeStore((state) => state.runNetworkMutation);
   const omissions = snapshot?.header.omissions;
+  const run = snapshot?.header.persistence;
   const sessionOptions = views.sessions.status === 'ready' ? views.sessions.value.sessions.map((session) => ({ value: session.id, label: session.title })) : [];
   const sessionValue = sessionOptions.find((option) => option.value === sessionView.sessionId)?.value ?? '';
   const modelOptions = views.models.status === 'ready' ? views.models.value.models.map((model) => ({
@@ -121,7 +119,7 @@ function BoundedWorkspace({ inspectorCollapsed, onToggleInspector }: WorkspacePr
       setExportError(null);
     } catch { setExportError('Local text export is unavailable. No host files or configuration were requested.'); }
   };
-  const modelControls = <div className="host-model-controls">
+  const modelControls = (
     <SelectControl compact={compactMode} label="Selected model" side="top" value={currentModel?.value ?? ''}
       options={modelOptions} searchable={modelOptions.length > 6} searchLabel="Filter models" searchPlaceholder="Filter models"
       placeholder={sessionView.model?.id ?? (views.models.status === 'ready' ? 'No host model' : `Models ${views.models.status}`)}
@@ -129,12 +127,7 @@ function BoundedWorkspace({ inspectorCollapsed, onToggleInspector }: WorkspacePr
         const model = modelOptions.find((option) => option.value === value)?.model;
         if (model) void mutate(web, 'runtime.configure', (scope) => web.setModel(scope, model.provider, model.id));
       }} />
-    <SelectControl compact={compactMode} label="Thinking level" side="top" value={sessionView.thinkingLevel ?? ''} options={thinkingLevelOptions}
-      placeholder="Thinking" disabled={!canMutateNetwork(web, 'runtime.configure')} onValueChange={(value) => {
-        const level = thinkingLevelSchema.safeParse(value);
-        if (level.success) void mutate(web, 'runtime.configure', (scope) => web.setThinking(scope, level.data));
-      }} />
-  </div>;
+  );
   return <main className="workspace network-workspace" aria-label="Fate web workspace">
     <header className="workspace-header session-controls" aria-label="Host session controls">
       <SelectControl compact={compactMode} className="session-select" label="Selected session" value={sessionValue} options={sessionOptions}
@@ -147,7 +140,9 @@ function BoundedWorkspace({ inspectorCollapsed, onToggleInspector }: WorkspacePr
       <IconButton label="Export retained text (up to 1 MiB)" aria-label="Export bounded session text" terminalLabel="save"
         disabled={!currentNetworkScope() || !web.isConnected || snapshot?.header.serverEpoch !== web.serverEpoch || typeof URL.createObjectURL !== 'function'}
         onClick={exportText}><Download size={16} /></IconButton>
-      {sessionView.activeSessionRunning && <IconButton label="Stop host run" terminalLabel="stop" disabled={!canMutateNetwork(web, 'runtime.abort')}
+      {run && isPersisting(run.status) ? <IconButton label="Stop Persistence" terminalLabel="stop" disabled={!canMutateNetwork(web, 'persistence.control')}
+        onClick={() => void mutate(web, 'persistence.control', (scope) => web.controlPersistenceRun(scope, { action: 'cancel', runId: run.id }))}><Square size={14} /></IconButton>
+        : sessionView.activeSessionRunning && <IconButton label="Stop host run" terminalLabel="stop" disabled={!canMutateNetwork(web, 'runtime.abort')}
         onClick={() => void mutate(web, 'runtime.abort', (scope) => web.abort(scope))}><Square size={14} /></IconButton>}
       <IconButton label={terminalOpen ? 'Close terminal' : 'Open terminal'} terminalLabel="term" aria-pressed={terminalOpen}
         disabled={!selected || !hasCapability('manualTerminal')} title={!hasCapability('manualTerminal') ? unavailableExplanation.manualTerminal : undefined}
@@ -167,13 +162,13 @@ function BoundedWorkspace({ inspectorCollapsed, onToggleInspector }: WorkspacePr
       {omissions?.history && ' Older history omitted.'}{omissions?.media && ' Media omitted.'}
       {omissions?.clippedItems ? ` ${omissions.clippedItems} clipped items.` : ''}
       {omissions?.queueContents && ' Queue contents omitted.'}
-      {omissions?.goalText && ' Goal text omitted.'}{omissions?.taskText && ' Task text omitted.'}
+      {omissions?.taskText && ' Task text omitted.'}
       {omissions?.agentText && ' Agent text omitted.'}{omissions?.taskRows && ' Task rows omitted.'}
       {omissions?.agentRows && ' Agent rows omitted.'}
       {snapshot.header.warnings.map((warning, index) => <span key={index}> {warning}</span>)}
     </div>}
     <div className="browser-thread-layout browser-thread-layout--idle"><div className="browser-thread-conversation">
-      <section className="welcome welcome--conversation"><GoalMaxRail /><GoalMaxTaskStrip /><Suspense fallback={<ConversationTimelineFallback />}><ConversationTimeline /></Suspense>
+      <section className="welcome welcome--conversation"><TaskStrip /><Suspense fallback={<ConversationTimelineFallback />}><ConversationTimeline /></Suspense>
         <Composer onOpenProject={() => undefined} connectionControlsMounted networkModelControls={modelControls} />
       </section>
     </div></div>

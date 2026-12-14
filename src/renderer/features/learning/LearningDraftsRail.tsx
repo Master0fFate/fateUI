@@ -36,7 +36,7 @@ export function LearningDraftsRail() {
   const total = project + shown(pending.global);
   if (!total) return null;
   return (
-    <div className="goalmax-saved-instructions">
+    <div className="learning-drafts">
       <button type="button" className="composer-rail-header" aria-label={`Review ${total} memory drafts`} onClick={() => useLearningStore.getState().show(undefined, project ? 'project' : 'global')}>
         <span className="composer-rail-mark"><Symbol text="[m]"><Brain size={13} aria-hidden="true" /></Symbol></span>
         <span className="composer-rail-copy">Memory drafts · {total}</span>

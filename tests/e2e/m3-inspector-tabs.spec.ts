@@ -35,9 +35,9 @@ test('M3 resized Run tabs keep full labels and icons at the responsive boundary'
     for (let index = 0; index < 4; index += 1) await page.keyboard.press('ArrowLeft');
     await expect(separator).toHaveAttribute('aria-valuenow', '380');
     const tabs = page.getByRole('tablist', { name: 'Run views' });
-    await expect(tabs.getByRole('tab')).toHaveCount(4);
+    await expect(tabs.getByRole('tab')).toHaveCount(3);
     await page.evaluate(async () => {
-      await document.fonts.load('500 11px "Roboto Flex Variable"', 'Agents Goal Monitor Activity');
+      await document.fonts.load('500 11px "Roboto Flex Variable"', 'Agents Monitor Activity');
       await document.fonts.ready;
     });
     for (const width of [1600, 1100, 948]) {
@@ -49,7 +49,7 @@ test('M3 resized Run tabs keep full labels and icons at the responsive boundary'
       })).toBe(true);
       await expect.poll(() => page.evaluate(() => {
         const labels = [...document.querySelectorAll<HTMLElement>('.inspector-secondary-label')];
-        return labels.length === 4 && labels.every(label => getComputedStyle(label).display !== 'none'
+        return labels.length === 3 && labels.every(label => getComputedStyle(label).display !== 'none'
           && label.scrollWidth <= label.clientWidth + 1);
       })).toBe(true);
       if (width === 1100) {
@@ -73,7 +73,7 @@ test('M3 resized Run tabs keep full labels and icons at the responsive boundary'
         const boundary = list.getBoundingClientRect();
         const inspector = list.closest('.inspector')!.getBoundingClientRect();
         const buttons = [...list.querySelectorAll<HTMLElement>('[role="tab"]')];
-        return inspector.width <= 259 && buttons.length === 4 && buttons.every(button => {
+        return inspector.width <= 259 && buttons.length === 3 && buttons.every(button => {
           const label = button.querySelector<HTMLElement>('.inspector-secondary-label');
           const icon = button.querySelector('svg');
           if (!label || !icon || !button.getAttribute('aria-label')) return false;

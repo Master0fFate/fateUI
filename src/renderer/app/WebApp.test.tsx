@@ -27,7 +27,7 @@ vi.mock('react-virtuoso', async () => {
 beforeEach(() => {
   useWebWorkspaceStore.getState().reset();
   useUiStore.setState({ sidebarCollapsed: false, inspectorCollapsed: false, inspectorTab: 'monitor',
-    inspectorLastViews: { work: 'files', run: 'monitor', system: 'context' }, goalEditorOpen: false, selectedAgent: null, toast: null });
+    inspectorLastViews: { work: 'files', run: 'monitor', system: 'context' }, selectedAgent: null, toast: null });
 });
 afterEach(() => { cleanup(); resetFateApi(); useWebWorkspaceStore.getState().reset(); Reflect.deleteProperty(window, 'piDesktop'); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -41,9 +41,6 @@ function canonicalWork(f: ReturnType<typeof networkFixture>) {
   f.host.tasks = { schemaVersion: 1, revision: 2, goalId: null, currentTaskId: 'task-other', updatedAt: 1000,
     tasks: ['task-other', 'task-target'].map((id, order) => ({ id, title: id, detail: '', status: 'todo' as const, required: false,
       source: 'user' as const, goalId: null, goalCriterionId: null, order, verified: false, verifiedAt: null, createdAt: 1000, updatedAt: 1000 })) };
-  f.host.goal = { id: 'goal-target', revision: 2, objective: 'Host objective', status: 'active', phase: 'implementation', executionState: 'idle',
-    criteria: ['criterion-other', 'criterion-target'].map((id) => ({ id, title: id, description: '', required: true, status: 'pending' as const,
-      evidenceIds: [], ownerNodeIds: [], updatedAt: 1000 })), evidence: [], continuationPending: false, updatedAt: 1000 };
   f.host.teams = [{ id: 'team-target', rootNodeId: 'node-root', status: 'active', selected: true, activeTurns: 0, writerNodeId: null,
     nodesTruncated: false, nodes: [{ id: 'node-root', parentNodeId: null, path: '/root', handle: 'root', status: 'ready',
       permissionLevel: 'edit', writer: false, unreadMessages: 0 }, { id: 'node-target', parentNodeId: 'node-root', path: '/root/child', handle: 'child',
@@ -51,7 +48,6 @@ function canonicalWork(f: ReturnType<typeof networkFixture>) {
 }
 const canonicalTargets = [
   { kind: 'task', taskId: 'task-target' },
-  { kind: 'goal-criterion', goalId: 'goal-target', criterionId: 'criterion-target' },
   { kind: 'team-node', teamId: 'team-target', nodeId: 'node-target' },
 ] as const satisfies readonly NonNullable<WireResultOf<'workspace.monitorDetail'>['target']>[];
 
@@ -198,7 +194,7 @@ describe('shared AppShell browser projection', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open corresponding work' }));
     await waitFor(() => expect(f.api.readMonitorDetail).toHaveBeenCalledTimes(2));
     const selector = target.kind === 'task' ? '[data-network-task-id="task-target"]'
-      : target.kind === 'goal-criterion' ? '[data-network-criterion-id="criterion-target"]' : '[data-team-id="team-target"][data-node-id="node-target"]';
+      : '[data-team-id="team-target"][data-node-id="node-target"]';
     await waitFor(() => expect(document.querySelector(selector)).toHaveAttribute('data-network-focus', 'true'));
     expect(document.querySelector(selector)).toHaveFocus();
     expect(useRuntimeStore.getState().networkNavigation?.target).toEqual(target);
@@ -332,7 +328,7 @@ describe('shared AppShell browser projection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create task' }));
     await waitFor(() => expect(useRuntimeStore.getState().networkError).toBeTruthy());
     expect(title).toHaveValue('Check Saturday');
-    act(() => useUiStore.getState().setInspectorTab('goal'));
+    act(() => useUiStore.getState().setInspectorTab('monitor'));
     expect(title).not.toBeInTheDocument();
     act(() => useUiStore.getState().setInspectorTab('sessions'));
     expect(await screen.findByRole('textbox', { name: 'Task title' })).toHaveValue('Check Saturday');
@@ -386,46 +382,31 @@ describe('shared AppShell browser projection', () => {
     expect(f.api.clearPendingPromptReview).not.toHaveBeenCalled();
     expect(f.api.reviewPromptStatus).not.toHaveBeenCalled();
   });
-  it('keeps a denied edit local and ignores a late control claim after another selection', async () => {
+  it('selects Persistence on the host slider and admits it with one prompt and no extra command', async () => {
     const f = networkFixture(undefined, true);
-    canonicalWork(f);
-    f.host.goal!.id = 'goal-lease';
-    installWebFateApi(f.api);
-    render(<App />);
+    f.host.running = false;
+    installWebFateApi(f.api); render(<App />);
     await expectRetainedAlpha();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit goal' }));
-    const editor = within(await screen.findByRole('dialog', { name: 'Edit goal' }));
-    f.host.control = null;
-    fireEvent.change(editor.getByLabelText('Objective'), { target: { value: 'My unsent edit' } });
-    const claim = editor.getByRole('button', { name: 'Claim control' });
-    expect(f.api.claimControl).not.toHaveBeenCalled();
-    f.api.claimControl.mockRejectedValueOnce(new Error('Already controlled'));
-    fireEvent.click(claim);
-    expect(await editor.findByRole('alert')).toHaveTextContent('Could not claim control');
-    expect(editor.getByLabelText('Objective')).toHaveValue('My unsent edit');
-    expect(editor.getByRole('button', { name: 'Save' })).toBeDisabled();
-
-    // Even a return to the same goal can have a different selection revision.
-    f.api.claimControl.mockImplementationOnce(async () => {
-      f.host.control = 8;
-      f.host.selectionRevision++;
-      await useRuntimeStore.getState().refresh(f.api);
-      return { generation: 8, expiresAt: 31000 };
-    });
-    fireEvent.click(claim);
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit goal' })).not.toBeInTheDocument());
-    expect(await screen.findByRole('button', { name: 'Edit goal' })).toBeEnabled();
-    expect(screen.queryByRole('dialog', { name: 'Edit goal' })).not.toBeInTheDocument();
-    expect(f.api.claimControl).toHaveBeenCalledTimes(2);
-    expect(f.api.updateGoal).not.toHaveBeenCalled();
+    const slider = await screen.findByRole('slider', { name: 'Reasoning level' });
+    await waitFor(() => expect(slider).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.keyDown(slider, { key: 'End' });
+    expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
+    expect(f.api.setThinking).not.toHaveBeenCalled();
+    expect(f.api.controlPersistenceRun).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Message to selected host session'), { target: { value: 'Check Saturday' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send prompt' }));
+    await waitFor(() => expect(f.api.sendPrompt).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'Check Saturday', { persistence: true }));
+    expect(f.api.readPersistence).not.toHaveBeenCalled();
+    expect(screen.queryByRole('tab', { name: /goal/iu })).toBeNull();
+    expect(screen.queryByRole('button', { name: /edit (goal|persistence)/iu })).toBeNull();
   });
 
-  it('does not strand an acknowledged goal when a live snapshot beats the command response', async () => {
+  it('does not strand an acknowledged stop when a live snapshot beats the command response', async () => {
     const f = networkFixture(undefined, true); installWebFateApi(f.api); render(<App />);
     await expectRetainedAlpha();
     const store = useRuntimeStore.getState;
     const start = vi.fn(async (scope: typeof alpha) => {
-      f.api.rememberPendingPromptReview(scope, hostSession, originalRequestId, 'goal.create');
+      f.api.rememberPendingPromptReview(scope, hostSession, originalRequestId, 'persistence.control');
       // The WebSocket may invalidate the workspace while the HTTP response
       // is in flight. Snapshot recovery must leave the live request alone.
       await store().refresh(f.api);
@@ -433,30 +414,28 @@ describe('shared AppShell browser projection', () => {
       f.api.clearPendingPromptReview();
       return { requestId: originalRequestId };
     });
-    await act(async () => { await store().runNetworkMutation(f.api, 'goal.control', start); });
+    await act(async () => { await store().runNetworkMutation(f.api, 'persistence.control', start); });
     expect(start).toHaveBeenCalledOnce();
     expect(store().pendingReview).toBeNull();
     expect(store().networkError).toBeNull();
     expect(f.api.reviewPromptStatus).not.toHaveBeenCalled();
     const edit = vi.fn(async () => ({ requestId: 'next' }));
-    await act(async () => { await store().runNetworkMutation(f.api, 'goal.control', edit); });
+    await act(async () => { await store().runNetworkMutation(f.api, 'persistence.control', edit); });
     expect(edit).toHaveBeenCalledOnce();
   });
   it('reviews a generic action only by its original ID and never replays absent or unknown outcomes', async () => {
     const f = networkFixture(); installWebFateApi(f.api); render(<App />);
     const claim = await screen.findByRole('button', { name: 'Claim control' });
     await waitFor(() => expect(claim).toBeEnabled()); fireEvent.click(claim);
-    const thinking = screen.getByRole('combobox', { name: 'Thinking level' });
-    await waitFor(() => expect(thinking).toBeEnabled());
+    const thinking = screen.getByRole('slider', { name: 'Reasoning level' });
+    await waitFor(() => expect(thinking).not.toHaveAttribute('aria-disabled', 'true'));
     f.api.setThinking.mockImplementationOnce(async (scope) => {
       f.api.rememberPendingPromptReview(scope, hostSession, originalRequestId, 'runtime.setThinking');
       throw new UnconfirmedCommand(originalRequestId);
     });
-    const user = userEvent.setup();
-    await user.click(thinking);
-    await user.click(await screen.findByRole('option', { name: 'High' }));
+    fireEvent.keyDown(thinking, { key: 'ArrowRight' });
     const review = await screen.findByRole('button', { name: 'Review original command' });
-    expect(thinking).toBeDisabled();
+    expect(thinking).toHaveAttribute('aria-disabled', 'true');
     f.api.reviewPromptStatus.mockResolvedValueOnce({ state: 'absent', receipt: null, rejectionCode: null });
     fireEvent.click(review);
     await waitFor(() => expect(screen.getByText(/Original command absent/)).toBeInTheDocument());

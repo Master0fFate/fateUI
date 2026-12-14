@@ -92,13 +92,13 @@ test(`[${backend}] production IPC captures the trusted project for files, Git, M
     const snapshot = await first.evaluate(async () => ({
       listing: await window.piDesktop.listFiles(), preview: await window.piDesktop.readFile('sentinel.txt'),
       git: await window.piDesktop.getGitStatus(), monitor: await window.piDesktop.getMonitorDashboard({ section: 'tasks', offset: 2, limit: 5 }),
-      goal: await window.piDesktop.getGoalMax(), tasks: await window.piDesktop.getTaskList(),
+      persistence: await window.piDesktop.getPersistence(), tasks: await window.piDesktop.getTaskList(),
     }));
     expect(snapshot.listing.entries).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'sentinel.txt' })]));
     expect(snapshot.preview).toMatchObject({ state: 'text', content: 'A only' });
     expect(snapshot.git.repository).toBe(true);
     expect(snapshot.monitor).toMatchObject({ projectPath: a, section: 'tasks', offset: 2, limit: 5 });
-    expect(snapshot.goal).toBeNull();
+    expect(snapshot.persistence).toBeNull();
     expect(snapshot.tasks).toBeNull();
     const terminalId = await first.evaluate(async () => (await window.piDesktop.createTerminal(80, 24)).id);
     await first.evaluate((id) => window.piDesktop.closeTerminal(id), terminalId);

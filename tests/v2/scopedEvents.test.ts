@@ -53,7 +53,7 @@ describe('producer-scoped domain events', () => {
     } finally { await f.dispose(); }
   });
 
-  it('forwards background task and goal updates with the producer session', async () => {
+  it('forwards background task and Persistence updates with the producer session', async () => {
     const f = await fixture();
     const seen: Array<{ kind: string; sessionId: string | null; id: string }> = [];
     f.core.runtime.scopedEvents.subscribe((entry) => seen.push({ kind: entry.kind, sessionId: entry.origin.sessionId, id: entry.origin.workspaceId }));
@@ -63,10 +63,10 @@ describe('producer-scoped domain events', () => {
       const sessionId = service.getState(false).sessionId!;
       await f.core.runtime.openProject({ path: f.b, name: 'B', trusted: true });
       await service.createTask({ title: 'Background task', detail: '', required: false, status: 'todo' });
-      await service.createGoalMax({ objective: 'Verify background goal events', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
+      await service.prompt({ text: 'Verify background updates', behavior: 'prompt', persistence: true });
       const origin = f.core.runtime.workspaceOrigin(f.a)!;
       expect(seen).toContainEqual({ kind: 'task', sessionId, id: origin.workspaceId });
-      expect(seen).toContainEqual({ kind: 'goal', sessionId, id: origin.workspaceId });
+      expect(seen).toContainEqual({ kind: 'persistence', sessionId, id: origin.workspaceId });
       expect(f.core.runtime.focusedProjectPath).toBe(f.b);
     } finally { await f.dispose(); }
   });

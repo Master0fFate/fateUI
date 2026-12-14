@@ -23,8 +23,8 @@ const header: SnapshotHeader = { version: 1, snapshotId, capturedAt: Date.now(),
   pageIds: [page0, page1], controls: { status: 'ready', streaming: true, activeSessionRunning: true,
     runningSessionCount: 1, permissionLevel: 'read-only', thinkingLevel: 'medium', model: null, pendingModel: null,
     pendingThinkingLevel: null, sessionOperation: false, queue: { steering: 0, followUp: 0, pending: 0, held: 0, recovered: 0 } },
-  goal: null, taskRevision: null, tasks: [], agents: [], omissions: { history: true, media: true, clippedItems: 1,
-    agentRows: false, taskRows: false, goalText: false, taskText: false, agentText: false, queueContents: true }, warnings: [] };
+  persistence: null, taskRevision: null, tasks: [], agents: [], omissions: { history: true, media: true, clippedItems: 1,
+    agentRows: false, taskRows: false, taskText: false, agentText: false, queueContents: true }, warnings: [] };
 const first: SnapshotPage = { version: 1, snapshotId, pageId: page0, index: 0, header, nextPageId: page1,
   items: [{ kind: 'message', id: 'bounded-1', role: 'assistant', text: 'Safe excerpt', timestamp: 1, clipped: true, mediaOmitted: true }] };
 const second: SnapshotPage = { version: 1, snapshotId, pageId: page1, index: 1, nextPageId: null,
@@ -405,7 +405,7 @@ describe('T39 safe browser adapter', () => {
     await active.connect(); await active.readSnapshot(selected); await active.claimControl(selected);
     expect(active.control).toBe(2);
     f.emit({ version: 1, serverEpoch: epoch, streamId, sequence: 3,
-      origin: { workspaceId, workspaceGeneration: 3, sessionId }, category: 'goal', eventType: 'goal.changed' });
+      origin: { workspaceId, workspaceGeneration: 3, sessionId }, category: 'persistence', eventType: 'persistence.changed' });
     expect(active.control).toBe(2); // Content changed; host lease did not.
     f.emit({ version: 1, serverEpoch: epoch, streamId, sequence: 4,
       origin: { workspaceId, workspaceGeneration: 3, sessionId }, category: 'control', eventType: 'control.changed', controlGeneration: 3 });

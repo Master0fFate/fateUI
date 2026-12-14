@@ -35,7 +35,7 @@ function fixture(readCredential: (file: string) => Promise<string> = async () =>
     makeEvents: () => ({ connection: null, connect: eventConnect, subscribe: vi.fn(), close: vi.fn() }),
   }, { initialSelection: { kind: 'remote', profileId: profile.id } });
   const runtime = { getState: vi.fn(), getHydrationState: vi.fn(), openProject: vi.fn(), prompt: vi.fn(),
-    setEventSink: vi.fn(), setGoalEventSink: vi.fn(), setTaskEventSink: vi.fn() };
+    setEventSink: vi.fn(), setPersistenceEventSink: vi.fn(), setTaskEventSink: vi.fn() };
   const projects = { prepareOpenPath: vi.fn(), prepareSelect: vi.fn(), selectFile: vi.fn(), revealCurrent: vi.fn() };
   const files = { setRoot: vi.fn(), open: vi.fn(), revealLink: vi.fn(), list: vi.fn() };
   const browser = { ensure: vi.fn(), current: vi.fn(), reset: vi.fn() };

@@ -19,7 +19,7 @@ const item = (index: number, text = 'text') => ({ id: `m${index}`, role: 'user' 
 describe('bounded workspace snapshots', () => {
   it('distinguishes missing provider setup from a host failure without leaking local details', () => {
     const live = state();
-    const service = new WorkspaceSnapshotService(() => undefined, () => ({ state: live, goal: null, tasks: [] }));
+    const service = new WorkspaceSnapshotService(() => undefined, () => ({ state: live, persistence: null, tasks: [] }));
     live.status = 'auth-required';
     live.error = { code: 'AUTH_REQUIRED', message: 'private-provider-details', retryable: true };
     const first = service.capture(scope);
@@ -32,17 +32,17 @@ describe('bounded workspace snapshots', () => {
     expect(JSON.stringify(next)).not.toContain('private-runtime-details');
   });
 
-  it('captures atomically after flush; goal/task mutation after capture cannot drift pages', () => {
+  it('captures atomically after flush; persistence/task mutation after capture cannot drift pages', () => {
     const live = state();
-    const goal = { id: 'goal-1', revision: 1, status: 'active', phase: 'research' };
+    const persistence = { id: 'persistence-1', revision: 1, status: 'active', phase: 'research' };
     const task = { id: 'task-1', title: 'Before', status: 'todo' };
     live.messages = Array.from({ length: 3000 }, (_, index) => item(index, 'a'.repeat(600)));
     let flushed = 0;
-    const service = new WorkspaceSnapshotService(() => { flushed++; }, () => ({ state: live, goal, tasks: [task] }));
+    const service = new WorkspaceSnapshotService(() => { flushed++; }, () => ({ state: live, persistence, tasks: [task] }));
     const first = service.capture(scope);
     expect(flushed).toBe(1);
     expect(first.header!.controls.streaming).toBe(true);
-    goal.revision = 2;
+    persistence.revision = 2;
     task.title = 'After';
     live.messages[0]!.text = 'After';
     const pages = [first, ...first.header!.pageIds.slice(1).map((id) => service.page(scope, id))];
@@ -63,7 +63,7 @@ describe('bounded workspace snapshots', () => {
     live.messages = [item(0, 'a'.repeat(2_000_000))];
     live.messages[0]!.images = [{ mimeType: 'image/png', data: 'a'.repeat(1_000_000) }];
     live.queue = { steering: 0, followUp: 1, recovered: [{ id: '99999999-9999-4999-8999-999999999999', behavior: 'followUp', text: 'needs review', createdAt: 1 }] };
-    const service = new WorkspaceSnapshotService(() => undefined, () => ({ state: live, goal: null, tasks: [] }));
+    const service = new WorkspaceSnapshotService(() => undefined, () => ({ state: live, persistence: null, tasks: [] }));
     const page = service.capture(scope);
     expect(page.header!.omissions).toMatchObject({ history: false, media: true, clippedItems: 1 });
     expect(page.header!.controls.activeSessionRunning).toBe(true);
@@ -71,23 +71,23 @@ describe('bounded workspace snapshots', () => {
     expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(SNAPSHOT_PAGE_BYTES);
   });
 
-  it('takes goal and task mutations that occur during the flush boundary, not stale values', () => {
+  it('takes persistence and task mutations that occur during the flush boundary, not stale values', () => {
     const live = state();
-    const goal = { id: 'g', revision: 1, status: 'active', phase: 'planning' };
+    const persistence = { id: 'g', revision: 1, status: 'active', phase: 'planning' };
     const task = { id: 't', title: 'Before flush', status: 'todo' };
-    const service = new WorkspaceSnapshotService(() => { goal.revision = 2; task.title = 'After flush'; },
-      () => ({ state: live, goal, tasks: [task], taskRevision: goal.revision }));
+    const service = new WorkspaceSnapshotService(() => { persistence.revision = 2; task.title = 'After flush'; },
+      () => ({ state: live, persistence, tasks: [task], taskRevision: persistence.revision }));
     const first = service.capture(scope);
-    expect(first.header!.goal?.revision).toBe(2);
+    expect(first.header!.persistence?.revision).toBe(2);
     expect(first.header!.taskRevision).toBe(2);
     expect(first.header!.tasks[0]?.title).toBe('After flush');
-    expect(() => new WorkspaceSnapshotService(() => undefined, () => ({ state: { ...live, sessionId: 'other' }, goal, tasks: [task] })).capture(scope)).toThrow('SNAPSHOT_NOT_READY');
-    expect(() => new WorkspaceSnapshotService(() => undefined, () => ({ state: live, goal: null, tasks: [], tasksReady: false })).capture(scope)).toThrow('SNAPSHOT_NOT_READY');
+    expect(() => new WorkspaceSnapshotService(() => undefined, () => ({ state: { ...live, sessionId: 'other' }, persistence, tasks: [task] })).capture(scope)).toThrow('SNAPSHOT_NOT_READY');
+    expect(() => new WorkspaceSnapshotService(() => undefined, () => ({ state: live, persistence: null, tasks: [], tasksReady: false })).capture(scope)).toThrow('SNAPSHOT_NOT_READY');
   });
 
   it('expires cursors and keeps at most two captures per client', () => {
     let now = 1000;
-    const service = new WorkspaceSnapshotService(() => undefined, () => ({ state: state(), goal: null, tasks: [] }), () => now);
+    const service = new WorkspaceSnapshotService(() => undefined, () => ({ state: state(), persistence: null, tasks: [] }), () => now);
     const first = service.capture(scope);
     service.capture(scope); service.capture(scope);
     expect(() => service.page(scope, first.header!.pageIds[0]!)).toThrow();
@@ -286,7 +286,7 @@ describe('saved history read', () => {
 
 describe('monitor is a separate compact projection', () => {
   it('invalidates the requested page on a source failure or changed page, not transcript polling', () => {
-    const inputs = { projectPath: '/tmp/project', sessionId: 's1', teams: [], tasks: null, goal: null,
+    const inputs = { projectPath: '/tmp/project', sessionId: 's1', teams: [], tasks: null, persistence: null,
       sessionAvailable: true, now: 100 } as const;
     const query = { section: 'tasks' as const, offset: 0, limit: 1 };
     const first = buildMonitorDashboard(inputs, query);

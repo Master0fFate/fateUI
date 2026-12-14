@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PiDesktopApi, RuntimeState, SpeechStatus } from '../../../shared/contracts/ipc';
+import type { PiDesktopApi, RuntimeState } from '../../../shared/contracts/ipc';
 import { AppToast } from '../../components/AppToast';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -36,7 +36,7 @@ describe('Composer voice input', () => {
   beforeEach(() => {
     useRuntimeStore.getState().setRuntime(runtime);
     voiceStream.startVoiceStream.mockReset();
-    useUiStore.setState({ speech: { enabled: true, modelId: 'canary-flash', language: 'auto', inputDeviceId: null, liveTranscription: true, finalAccuracyPass: false, voiceHotkey: null, voiceHotkeyMode: 'toggle' }, speechDownload: null, speechStatus: null, toast: null });
+    useUiStore.setState({ speech: { enabled: true, modelId: 'canary-flash', language: 'auto', inputDeviceId: null, liveTranscription: true, finalAccuracyPass: false, voiceHotkey: null, voiceHotkeyMode: 'toggle' }, speechDownload: null, toast: null });
     const stop = vi.fn();
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop }] })) } });
     Object.defineProperty(Blob.prototype, 'arrayBuffer', { configurable: true, value: async () => new ArrayBuffer(8) });
@@ -237,7 +237,6 @@ describe('Composer voice input', () => {
     } as unknown as PiDesktopApi });
     useUiStore.setState({
       speech: { enabled: true, modelId: 'parakeet-unified', language: 'auto', inputDeviceId: null, liveTranscription: true, finalAccuracyPass: false, voiceHotkey: null, voiceHotkeyMode: 'toggle' },
-      speechStatus: { models: [{ id: 'parakeet-unified', streaming: true }], backend: 'CPU', accelerated: false } as unknown as SpeechStatus,
     });
 
     const user = userEvent.setup();

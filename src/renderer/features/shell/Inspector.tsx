@@ -1,6 +1,6 @@
 import { PreviewSizeButton } from '../files/PreviewSizeButton';
 import * as Tabs from '@radix-ui/react-tabs';
-import { Activity, ArrowDown, ArrowUp, BriefcaseBusiness, Check, Files, GitBranch, GitCommitHorizontal, GitCompareArrows, Info, LayoutDashboard, MessagesSquare, Play, Settings2, Sparkles, Target } from 'lucide-react';
+import { Activity, ArrowDown, ArrowUp, BriefcaseBusiness, Check, Files, GitBranch, GitCommitHorizontal, GitCompareArrows, Info, LayoutDashboard, MessagesSquare, Play, Settings2, Sparkles } from 'lucide-react';
 import { lazy, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AppTooltip } from '../../components/AppTooltip';
@@ -15,12 +15,11 @@ import { ResourcesPanel } from '../resources/ResourcesPanel';
 import { ContextPanel } from './ContextPanel';
 import { ActivityPanel } from './ActivityPanel';
 import { MonitorDashboardPanel } from './MonitorDashboardPanel';
-import { taskFocusScope } from '../goalmaxxing/scopedDraft';
+import { taskFocusScope } from '../tasks/scopedDraft';
 import { currentNetworkScope, useRuntimeStore, type ReadView } from '../../stores/runtimeStore';
 import { selectGitStatusView, useWorkspaceStore } from '../../stores/workspaceStore';
 import { getWebApiOptional } from '../../platform/api';
 import { inspectorDestinationForTab, useUiStore } from '../../stores/uiStore';
-import { GoalMaxInspector } from '../goalmaxxing/GoalMaxInspector';
 import { useSkinComponents } from '../../skins/SkinProvider';
 
 const SubagentSessionsPanel = lazy(() => import('./SubagentSessionsPanel').then((module) => ({ default: module.SubagentSessionsPanel })));
@@ -29,13 +28,12 @@ interface InspectorProps { onCollapse?: () => void }
 const changes = { value: 'changes', label: 'Changes', shortLabel: 'Diff', icon: GitCompareArrows } as const;
 const files = { value: 'files', label: 'Files', shortLabel: 'Files', icon: Files } as const;
 const agents = { value: 'sessions', label: 'Agents', shortLabel: 'Agt', icon: MessagesSquare } as const;
-const goal = { value: 'goal', label: 'Goal', shortLabel: 'Goal', icon: Target } as const;
 const monitor = { value: 'monitor', label: 'Monitor', shortLabel: 'Mon', icon: LayoutDashboard } as const;
 const work = { value: 'work', label: 'Work', shortLabel: 'Work', icon: BriefcaseBusiness } as const;
 const run = { value: 'run', label: 'Run', shortLabel: 'Run', icon: Play } as const;
 const destinations = [
   { ...work, tabs: [changes, files] },
-  { ...run, tabs: [agents, goal, monitor, { value: 'activity', label: 'Activity', shortLabel: 'Act', icon: Activity }] },
+  { ...run, tabs: [agents, monitor, { value: 'activity', label: 'Activity', shortLabel: 'Act', icon: Activity }] },
   { value: 'system', label: 'System', shortLabel: 'Sys', icon: Settings2, tabs: [
     { value: 'context', label: 'Context', shortLabel: 'Ctx', icon: Info },
     { value: 'resources', label: 'Resources', shortLabel: 'Res', icon: Sparkles },
@@ -43,7 +41,7 @@ const destinations = [
 ] as const;
 const webDestinations = [
   { ...work, tabs: [files, changes] },
-  { ...run, tabs: [{ ...agents, label: 'Agents / Tasks', shortLabel: 'Tasks' }, goal, monitor] },
+  { ...run, tabs: [{ ...agents, label: 'Agents / Tasks', shortLabel: 'Tasks' }, monitor] },
 ] as const;
 function RichRead<T>({ label, state, retry, children }: {
   label: string; state: ReadView<T>; retry?: () => void; children: (value: T) => React.ReactNode;
@@ -215,7 +213,6 @@ export function Inspector(_props: InspectorProps = {}) {
       <Tabs.Content value="monitor" className="tab-content">{web && !confirmed ? <p className="inspector-empty" role="status">Monitor is not current. Last confirmed {snapshot ? new Date(snapshot.header.capturedAt).toLocaleString() : 'unknown'}; host work may continue. Reconnect or refresh before review.</p>
         : web && !webScope ? <p className="inspector-empty">Monitor requires a confirmed selected session. Unknown does not mean no active work.</p>
           : <MonitorDashboardPanel key={web ? confirmed?.header.snapshotId : undefined} {...(webScope ? { webScope } : {})} />}</Tabs.Content>
-      <Tabs.Content value="goal" className="tab-content"><GoalMaxInspector /></Tabs.Content>
       {!web && <><Tabs.Content value="activity" className="tab-content"><ActivityPanel /></Tabs.Content>
         <Tabs.Content value="resources" className="tab-content"><ResourcesPanel /></Tabs.Content><Tabs.Content value="context" className="tab-content"><RuntimeContextPanel /></Tabs.Content></>}
     </Tabs.Root>

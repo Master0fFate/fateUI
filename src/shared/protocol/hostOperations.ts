@@ -1,8 +1,7 @@
 import { z } from 'zod';
 import { emptyInputSchema, thinkingLevelSchema, queueMutationInputSchema, subagentControlInputSchema,
   gitCommitSummarySchema, gitCommitFileSchema } from '../contracts/ipc';
-import { goalMaxCreateInputSchema, goalMaxControlInputSchema, goalMaxUpdateInputSchema,
-  goalMaxSteeringEditInputSchema, goalMaxSteeringRemoveInputSchema } from '../contracts/goalmaxxing';
+import { persistenceControlInputSchema } from '../contracts/persistence';
 import { taskCreateInputSchema, taskUpdateInputSchema, taskReorderInputSchema, taskDeleteInputSchema } from '../contracts/tasks';
 import { agentTeamControlInputSchema, agentTeamNodeStatusSchema, workspaceReviewSchema } from '../contracts/multiAgent';
 import { piSessionIdSchema, uuidSchema, mutationRequestIdSchema } from './requestIds';
@@ -15,7 +14,7 @@ export const projectRelativePathSchema = z.string().min(1).max(4096).refine((val
   && !value.startsWith('/') && !value.includes(':') && !/[\u0000-\u001f\u007f]/u.test(value)
   && value.split('/').every((part) => part !== '' && part !== '.' && part !== '..'));
 export const operationMethodSchema = z.enum(['session.create', 'runtime.setModel', 'runtime.setThinking', 'runtime.queue',
-  'goal.create', 'goal.control', 'goal.update', 'goal.clear', 'goal.editSteering', 'goal.removeSteering',
+  'persistence.control',
   'task.create', 'task.update', 'task.reorder', 'task.delete', 'task.clear', 'agent.control', 'team.control', 'agent.workspace']);
 export type OperationMethod = z.infer<typeof operationMethodSchema>;
 export const operationDomainSchema = z.object({ sessionId: piSessionIdSchema, viewRevision: revision }).strict();
@@ -57,8 +56,7 @@ export const monitorDetailSchema = z.object({ ...selection, id: z.string().regex
   kind: z.enum(['run', 'team-node', 'task', 'event']), state: z.enum(['normal', 'active', 'attention']),
   updatedAt: z.number().finite(), title: z.string().max(240), detail: z.string().max(2000), redacted: z.boolean(),
   target: z.union([z.object({ kind: z.literal('task'), taskId: domainId }).strict(),
-    z.object({ kind: z.literal('team-node'), teamId: domainId, nodeId: domainId }).strict(),
-    z.object({ kind: z.literal('goal-criterion'), goalId: domainId, criterionId: domainId }).strict()]).optional() }).strict();
+    z.object({ kind: z.literal('team-node'), teamId: domainId, nodeId: domainId }).strict()]).optional() }).strict();
 const teamOptions = agentTeamControlInputSchema.options;
 const teamControl = z.discriminatedUnion('action', [teamOptions[0], teamOptions[1], teamOptions[2], teamOptions[3],
   teamOptions[4], teamOptions[5], teamOptions[6], teamOptions[7], teamOptions[9], teamOptions[10], teamOptions[11],
@@ -104,12 +102,7 @@ export const hostMethodCatalog = {
   'runtime.setModel': mutation('runtime.setModel', z.object({ provider: z.string().min(1).max(200), id: z.string().min(1).max(500) }).strict(), 'runtime.configure'),
   'runtime.setThinking': mutation('runtime.setThinking', z.object({ level: thinkingLevelSchema }).strict(), 'runtime.configure'),
   'runtime.queue': mutation('runtime.queue', queueMutationInputSchema, 'queue.control'),
-  'goal.create': mutation('goal.create', goalMaxCreateInputSchema, 'goal.control'),
-  'goal.control': mutation('goal.control', goalMaxControlInputSchema, 'goal.control'),
-  'goal.update': mutation('goal.update', goalMaxUpdateInputSchema, 'goal.control'),
-  'goal.clear': mutation('goal.clear', emptyInputSchema, 'goal.control'),
-  'goal.editSteering': mutation('goal.editSteering', goalMaxSteeringEditInputSchema, 'goal.control'),
-  'goal.removeSteering': mutation('goal.removeSteering', goalMaxSteeringRemoveInputSchema, 'goal.control'),
+  'persistence.control': mutation('persistence.control', persistenceControlInputSchema, 'persistence.control'),
   'task.create': mutation('task.create', taskCreateInputSchema, 'task.control'),
   'task.update': mutation('task.update', taskUpdateInputSchema, 'task.control'),
   'task.reorder': mutation('task.reorder', taskReorderInputSchema, 'task.control'),

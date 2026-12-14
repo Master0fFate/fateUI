@@ -163,8 +163,8 @@ interface WorkspaceStore {
   selectCommit: (hash: string | null) => void;
   loadCombinedDiff: () => Promise<void>;
   runGitOperation: (operation: GitOperation) => Promise<GitOperationResult>;
-  revertPath: (path: string) => Promise<void>;
-  revertHunk: (path: string, index: number, header: string, expectedText: string, staged: boolean) => Promise<void>;
+  revertPath: (path: string, reversible?: boolean) => Promise<UndoRevert | undefined>;
+  revertHunk: (path: string, index: number, header: string, expectedText: string, staged: boolean) => Promise<UndoRevert | undefined>;
   selectChange: (path: string, retainPreview?: boolean) => Promise<void>;
   toggleReviewed: (path: string) => void;
   requestReviewPath: (projectPath: string, path: string, nonce: number) => void;
@@ -225,6 +225,20 @@ function derivedGitReset(git: GitStatus): Partial<WorkspaceStore> {
 }
 
 /** A revert only invalidates working-tree reads. Honor a newer selection, even if it is still loading. */
+type UndoRevert = { id: string; restore: () => Promise<void> };
+
+function undoReceipt(project: string, generation: number, path: string, id?: string): UndoRevert | undefined {
+  if (!id) return undefined;
+  return { id, restore: async () => {
+    if (!isCurrentGitGeneration(project, generation)) throw new Error('The active project has changed.');
+    const result = await getFateApi().revertGitPath({ path, undoId: id });
+    if (!isCurrentGitGeneration(project, generation)) return;
+    await finishRevert(path, result.status, null);
+    const state = useWorkspaceStore.getState();
+    if (!state.selectedChange && result.status.changes.some(change => change.path === path)) await state.selectChange(path, true);
+  } };
+}
+
 async function finishRevert(path: string, git: GitStatus, notice: string | null) {
   const { selectedChange, reviewedPaths, combinedDiff, combinedDiffLoading, selectChange, loadCombinedDiff } = useWorkspaceStore.getState();
   gitStatusRequestSequence += 1;
@@ -759,7 +773,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     }
   },
 
-  revertPath: async (path) => {
+  revertPath: async (path, reversible = false) => {
     const expectedProject = get().projectPath;
     if (!expectedProject) throw new Error('Open a project before reverting a change.');
     if (!getFateApiOptional() || typeof getFateApi().revertGitPath !== 'function') {
@@ -771,11 +785,12 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     const renameFrom = change?.indexStatus === 'R' ? change.oldPath : undefined;
     const generation = gitGeneration;
     set({ error: null });
-    const result = await getFateApi().revertGitPath({ path, reviewId: diff.reviewId, renameFrom });
+    const result = await getFateApi().revertGitPath({ path, reviewId: diff.reviewId, renameFrom, ...(reversible ? { reversible: true } : {}) });
     if (!isCurrentGitGeneration(expectedProject, generation)) return;
     const stillChanged = result.status.changes.some((entry) => entry.path === path || (renameFrom && entry.path === renameFrom));
     await finishRevert(path, result.status, null);
     if (stillChanged || !result.status.repository) throw new Error('The path still has changes. Review the current diff.');
+    return undoReceipt(expectedProject, generation, path, result.undoId);
   },
 
   revertHunk: async (path, index, header, expectedText, staged) => {
@@ -789,7 +804,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     if (diffLoading || diff?.path !== path || !diff.reviewId) throw new Error('Review the current file before reverting it.');
     const result = await desktop.revertGitHunk({ path, index, header, expectedText, staged, reviewId: diff.reviewId });
     if (!isCurrentGitGeneration(expectedProject, generation)) return;
-    await finishRevert(path, result.status, `Hunk ${index + 1} of ${path} reverted.`);
+    await finishRevert(path, result.status, null);
+    return undoReceipt(expectedProject, generation, path, result.undoId);
   },
 
   reviewDrafts: new Map(),

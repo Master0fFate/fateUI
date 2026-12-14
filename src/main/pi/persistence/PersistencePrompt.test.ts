@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+import type { PersistenceState } from '../../../shared/contracts/persistence';
+import { AGENT_TEAM_MAX_MESSAGE_BYTES } from '../../../shared/contracts/multiAgent';
+import { PERSISTENCE_CAPSULE_MAX_BYTES, PERSISTENCE_VERIFIER_PROMPT_MAX_BYTES, persistenceCapsule, persistenceVerificationPrompt } from './PersistencePrompt';
+
+function largeRun(): PersistenceState {
+  const now = Date.now();
+  return {
+    schemaVersion: 2,
+    id: 'goal-large-prompt',
+    sessionId: 'session-1',
+    projectPath: '/project',
+    revision: 1,
+    objective: `Verify a Unicode-heavy project ${'🧪'.repeat(6_000)}`,
+    originalBriefRef: null,
+    originalBriefHash: null,
+    status: 'verifying',
+    phase: 'verification',
+    executionState: 'waiting',
+    verificationLevel: 'strict',
+    agentStrategy: 'auto',
+    criteria: Array.from({ length: 32 }, (_value, index) => ({
+      id: `criterion-${index}`,
+      title: `Required result ${index} ${'界'.repeat(180)}`,
+      description: `Inspect criterion ${index} ${'検証'.repeat(1_000)}`,
+      required: true,
+      status: 'satisfied' as const,
+      evidenceIds: [],
+      ownerNodeIds: [],
+      updatedAt: now,
+    })),
+    budget: { tokenLimit: null, timeLimitMs: null, source: null },
+    permission: { permissionLevel: 'full-access', projectTrusted: true, revision: 1, resolvedAt: now },
+    progress: {
+      meaningfulTurnCount: 1, noProgressTurnCount: 0, repeatedFailureCount: 0, planningOnlyTurnCount: 0,
+      changedFileCount: 1, baselineWorkspaceFingerprint: 'a', latestWorkspaceFingerprint: 'b',
+      latestEvidenceAt: now, latestMeaningfulProgressAt: now, lastFailureFingerprint: null,
+    },
+    evidence: Array.from({ length: 40 }, (_value, index) => ({
+      id: `evidence-${index}`,
+      kind: 'test' as const,
+      title: `Verification command ${index} ${'測'.repeat(180)}`,
+      summary: `Current output ${index} ${'出力'.repeat(2_000)}`,
+      criterionIds: [],
+      source: 'root-tool' as const,
+      timestamp: now + index,
+      current: true,
+      command: `pnpm test --filter ${index} ${'界'.repeat(1_000)}`,
+      exitCode: 0,
+    })),
+    continuation: { pending: false, attempt: 1, lastScheduledAt: now, lastSettledAt: now, reason: null },
+    steering: [],
+    childAssignments: [],
+    tokensUsed: 1,
+    tokenBaseline: 0,
+    elapsedMs: 1,
+    timeline: [],
+    createdAt: now,
+    updatedAt: now,
+    startedAt: now,
+    completedAt: null,
+    blockedReason: null,
+    failure: null,
+  };
+}
+
+describe('Persistence prompts', () => {
+  it('keeps the continuation capsule compact without truncating its control contract', () => {
+    const base = largeRun();
+    const goal = {
+      ...base,
+      revision: 40,
+      steering: Array.from({ length: 32 }, (_value, index) => ({
+        id: `steering-${index}`, text: `constraint-${index} ${'🧭'.repeat(4_000)}`, behavior: 'followUp' as const,
+        timestamp: base.createdAt + index, revision: index + 1,
+      })),
+    };
+
+    const capsule = persistenceCapsule(goal);
+
+    expect(Buffer.byteLength(capsule, 'utf8')).toBeLessThanOrEqual(PERSISTENCE_CAPSULE_MAX_BYTES);
+    for (let index = 0; index < 32; index += 1) expect(capsule).toContain(`criterion-${index}`);
+    expect(capsule).toContain('constraint-24');
+    expect(capsule).toContain('constraint-31');
+    expect(capsule).not.toContain('constraint-23');
+    expect(capsule).not.toContain('�');
+    expect(capsule).toContain('call persistence_complete with current evidence');
+    expect(capsule).toMatch(/Completion is decided atomically by the control plane from current evidence\.$/u);
+  });
+
+  it('offers optional planning during intake and reminds the agent to keep a saved plan useful', () => {
+    const intake = { ...largeRun(), phase: 'intake' as const, status: 'active' as const, executionState: 'running-root' as const };
+    const initialCapsule = persistenceCapsule(intake);
+    expect(initialCapsule).toContain('optionally save a concrete taskPlan');
+    expect(initialCapsule).toContain('No plan, status call, delegation, or up-front verification is required before work.');
+
+    const plannedCapsule = persistenceCapsule({
+      ...intake,
+      phase: 'planning',
+      taskPlanCaptured: true,
+      timeline: [],
+    });
+    expect(plannedCapsule).toContain('Keep the saved plan useful');
+  });
+
+  it('fits the Agent Team UTF-8 envelope while retaining every criterion and the newest evidence', () => {
+    const prompt = persistenceVerificationPrompt(largeRun());
+
+    expect(Buffer.byteLength(prompt, 'utf8')).toBeLessThanOrEqual(PERSISTENCE_VERIFIER_PROMPT_MAX_BYTES);
+    expect(PERSISTENCE_VERIFIER_PROMPT_MAX_BYTES).toBeLessThan(AGENT_TEAM_MAX_MESSAGE_BYTES);
+    for (let index = 0; index < 32; index += 1) expect(prompt).toContain(`criterion-${index}`);
+    expect(prompt).toContain('evidence-39');
+    expect(prompt).not.toContain('evidence-0 ·');
+    expect(prompt).not.toContain('�');
+    expect(prompt).toMatch(/A model claim alone is never evidence\.$/u);
+  });
+});

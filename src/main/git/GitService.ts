@@ -167,7 +167,7 @@ function homeLineEndingConfig(root: string, executable: string): string[] {
   }
 }
 
-function execute(root: string, args: string[], maxBuffer = MAX_GIT_OUTPUT, additionalConfig: readonly string[] = []): Promise<Buffer> {
+function execute(root: string, args: string[], maxBuffer = MAX_GIT_OUTPUT, additionalConfig: readonly string[] = [], input?: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const executable = trustedGitExecutable();
     const executableRelative = path.relative(root, executable);
@@ -175,10 +175,15 @@ function execute(root: string, args: string[], maxBuffer = MAX_GIT_OUTPUT, addit
       reject(new Error('Refusing to execute Git from inside the untrusted project directory.'));
       return;
     }
-    execFile(executable, [`--work-tree=${root}`, ...SAFE_GIT_CONFIG, '-c', `core.worktree=${root}`, ...additionalConfig, ...args], { cwd: root, env: gitEnvironment(), encoding: 'buffer', maxBuffer, timeout: MAX_GIT_RUNTIME_MS, windowsHide: true }, (error, stdout) => {
+    const child = execFile(executable, [`--work-tree=${root}`, ...SAFE_GIT_CONFIG, '-c', `core.worktree=${root}`, ...additionalConfig, ...args], { cwd: root, env: gitEnvironment(), encoding: 'buffer', maxBuffer, timeout: MAX_GIT_RUNTIME_MS, windowsHide: true }, (error, stdout) => {
       if (error) reject(error);
       else resolve(Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout));
     });
+    if (input) {
+      // Git can reject a patch and close stdin before all input has drained.
+      child.stdin?.on('error', (error: NodeJS.ErrnoException) => { if (error.code !== 'EPIPE') reject(error); });
+      child.stdin?.end(input);
+    }
   });
 }
 
@@ -1126,7 +1131,17 @@ interface ManagedWorktreeSetup {
   config: string[];
 }
 
+const UNDO_TTL_MS = 60_000;
+const MAX_UNDO_BYTES = 6 * MAX_FILE_PREVIEW_BYTES;
+type RevertReceipt = {
+  id: string; root: string; path: string; reviewId: string; staged: boolean;
+  patch: Buffer; expires: number;
+};
+
 export class GitService {
+  // A single bounded in-memory undo. No temporary files, stash entries or backup commits.
+  private lastRevert: RevertReceipt | undefined;
+  private forgetRevert?: ReturnType<typeof setTimeout>;
   private statusRequest: { root: string; promise: Promise<GitStatus>; next?: Promise<GitStatus> } | null = null;
   private statusGeneration = 0;
   private readonly diffRequests = new Map<string, Promise<GitDiff>>();
@@ -1873,7 +1888,7 @@ export class GitService {
 
   private async unifiedDiff(relativePath: string, root: string): Promise<{ fileHeader: string; hunks: GitHunk[] } | null> {
     const literal = `:(literal)${relativePath}`;
-    const diffOutput = execute(root, ['diff', '--no-color', '--no-ext-diff', '--unified=3', 'HEAD', '--', literal]);
+    const diffOutput = execute(root, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', '--unified=3', 'HEAD', '--', literal]);
     const listed = (await execute(root, ['ls-files', '-z', '--', literal])).toString('utf8').replace(/\0/gu, '').trim();
     if (!listed) {
       diffOutput.catch(() => undefined);
@@ -1923,7 +1938,78 @@ export class GitService {
     return { path: relativePath, tracked: parsed !== null, hunks: parsed?.hunks ?? [] };
   }
 
-  async revertHunk(relativePath: string, index: number, header: string, expectedText: string, review?: { reviewId: string; staged: boolean }): Promise<GitStatus> {
+  private async reviewedPatch(root: string, relativePath: string, expectedReviewId: string, staged: boolean, patch: Buffer) {
+    const head = await readGitReviewHead(root);
+    const file = await this.reviewFile(root, relativePath, head);
+    if (!head || file.reviewId !== expectedReviewId || file.change.oldPath || file.stat && !file.stat.isFile()
+      || this.files.getRoot() !== root || !patch.length || patch.length > MAX_UNDO_BYTES) {
+      throw new Error('The file changed since review. Refresh Git status and try again.');
+    }
+    await this.applyReviewPatch(root, patch, staged, true);
+    const after = await this.reviewFile(root, relativePath, head);
+    const receipt: RevertReceipt = {
+      root, path: relativePath, id: randomUUID(), reviewId: after.reviewId, staged, patch, expires: Date.now() + UNDO_TTL_MS,
+    };
+    clearTimeout(this.forgetRevert);
+    this.lastRevert = receipt;
+    this.forgetRevert = setTimeout(() => { this.lastRevert = undefined; }, UNDO_TTL_MS);
+    this.forgetRevert.unref?.();
+    return { path: relativePath, status: await this.refreshAfterRevert(root), undoId: receipt.id };
+  }
+
+  private async applyReviewPatch(root: string, patch: Buffer, staged: boolean, reverse: boolean) {
+    await execute(root, ['apply', ...(reverse ? ['--reverse'] : []), ...(staged ? ['--index'] : []),
+      '--whitespace=nowarn', '-'], MAX_GIT_OUTPUT, [], patch);
+  }
+
+  private async refreshAfterRevert(root: string) {
+    if (this.files.getRoot() !== root) throw new Error('The active project changed during the revert.');
+    this.files.invalidate(root);
+    this.statusRequest = null;
+    this.historyRequest = null;
+    this.diffRequests.clear();
+    this.statusGeneration += 1;
+    return this.status();
+  }
+
+  async undoRevert(relativePath: string, undoId: string): Promise<GitStatus> {
+    const receipt = this.lastRevert;
+    const root = this.files.getRoot();
+    if (!receipt || receipt.id !== undoId || receipt.root !== root || receipt.path !== relativePath || receipt.expires <= Date.now()) {
+      throw new Error('This undo has expired.');
+    }
+    await this.files.confinePath(relativePath);
+    await validateSelectedRoot(root);
+    const file = await this.reviewFile(root, relativePath, await readGitReviewHead(root));
+    if (receipt !== this.lastRevert || this.files.getRoot() !== root || file.reviewId !== receipt.reviewId) {
+      throw new Error('The file or index changed. Newer work has been kept.');
+    }
+    this.lastRevert = undefined;
+    clearTimeout(this.forgetRevert);
+    await this.applyReviewPatch(root, receipt.patch, receipt.staged, false);
+    return this.refreshAfterRevert(root);
+  }
+
+  async revertReviewedPath(relativePath: string, expectedReviewId: string) {
+    await this.files.confinePath(relativePath);
+    const root = this.files.getRoot();
+    await validateSelectedRoot(root);
+    const head = await readGitReviewHead(root);
+    const { change, reviewId, stat } = await this.reviewFile(root, relativePath, head);
+    const staged = change.workTreeStatus === ' ' && ['A', 'M', 'D'].includes(change.indexStatus);
+    const unstaged = change.indexStatus === ' ' && ['M', 'D'].includes(change.workTreeStatus);
+    if (!head || reviewId !== expectedReviewId || !staged && !unstaged || change.oldPath
+      || stat && (!stat.isFile() || stat.size > BigInt(MAX_FILE_PREVIEW_BYTES))) {
+      throw new Error('The file changed since review. Refresh Git status and try again.');
+    }
+    // Generate the forward patch on the host. Reversing and reapplying the same
+    // patch keeps other paths, including unrelated staged changes, untouched.
+    const patch = await execute(root, ['--no-replace-objects', 'diff', '--binary', '--no-color', '--no-ext-diff',
+      '--no-textconv', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', head, '--', ':(literal)' + relativePath], MAX_UNDO_BYTES);
+    return this.reviewedPatch(root, relativePath, expectedReviewId, staged, patch);
+  }
+
+  async revertReviewedHunk(relativePath: string, index: number, header: string, expectedText: string, review?: { reviewId: string; staged: boolean }) {
     await this.files.confinePath(relativePath);
     const root = this.files.getRoot();
     await validateSelectedRoot(root);
@@ -1931,27 +2017,14 @@ export class GitService {
     const hunk = parsed?.hunks[index];
     if (!parsed || !hunk || hunk.header !== header || hunk.text !== expectedText) throw new Error('The working tree changed since this hunk was listed. Refresh the diff and try again.');
     if (hunk.truncated) throw new Error('This hunk is too large to revert on its own. Revert the whole file instead.');
-    const patchFile = path.join(tmpdir(), `fate-hunk-${randomUUID()}.patch`);
-    await fs.writeFile(patchFile, `${parsed.fileHeader}\n${hunk.text}\n`, { flag: 'wx', mode: 0o600 });
-    try {
-      if (review) {
-        const file = await this.reviewFile(root, relativePath, await readGitReviewHead(root));
-        const staged = file.change.indexStatus !== ' ' && file.change.workTreeStatus === ' ';
-        if (file.reviewId !== review.reviewId || staged !== review.staged || file.change.oldPath) {
-          throw new Error('The file changed since review. Refresh Git status and try again.');
-        }
-      }
-      await execute(root, ['apply', '--reverse', ...(review?.staged ? ['--index'] : []), '--whitespace=nowarn', '--', patchFile]);
-    } finally {
-      await fs.rm(patchFile, { force: true }).catch(() => undefined);
-    }
-    if (this.files.getRoot() !== root) throw new Error('The active project changed before the hunk revert completed.');
-    this.files.invalidate(root);
-    this.statusRequest = null;
-    this.historyRequest = null;
-    this.diffRequests.clear();
-    this.statusGeneration += 1;
-    return this.status();
+    const file = await this.reviewFile(root, relativePath, await readGitReviewHead(root));
+    const staged = file.change.indexStatus !== ' ' && file.change.workTreeStatus === ' ';
+    if (review && (file.reviewId !== review.reviewId || staged !== review.staged)) throw new Error('The file changed since review. Refresh Git status and try again.');
+    return this.reviewedPatch(root, relativePath, file.reviewId, staged, Buffer.from(parsed.fileHeader + '\n' + hunk.text + '\n'));
+  }
+
+  async revertHunk(relativePath: string, index: number, header: string, expectedText: string, review?: { reviewId: string; staged: boolean }): Promise<GitStatus> {
+    return (await this.revertReviewedHunk(relativePath, index, header, expectedText, review)).status;
   }
 
   async diff(relativePath: string): Promise<GitDiff> {

@@ -6,13 +6,9 @@ import {
   Database,
   Gauge,
   ShieldCheck,
-  Target,
 } from 'lucide-react';
-import { memo, useEffect, useState } from 'react';
+import { memo } from 'react';
 import type { RuntimeState, TokenMetrics, TokenUsageSample } from '../../../shared/contracts/ipc';
-import { formatGoalDuration, goalElapsedMs } from '../../../shared/goalTime';
-import { useGoalMaxStore } from '../../stores/goalMaxStore';
-import { useUiStore } from '../../stores/uiStore';
 import { InspectorSectionHeading } from './InspectorPrimitives';
 
 type ContextPanelRuntime = Pick<
@@ -231,15 +227,6 @@ function RuntimeFacts({ runtime }: { runtime: ContextPanelRuntime }) {
 }
 
 export function ContextPanel({ runtime }: { runtime: ContextPanelRuntime }) {
-  const goal = useGoalMaxStore((state) => state.goal);
-  const setGoalEditorOpen = useUiStore((state) => state.setGoalEditorOpen);
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!goal || goal.status === 'completed' || goal.status === 'cancelled') return undefined;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [goal?.id, goal?.status]);
   const context = runtime.contextUsage;
   const telemetry = runtime.tokenTelemetry;
   const session = telemetry?.session;
@@ -305,20 +292,6 @@ export function ContextPanel({ runtime }: { runtime: ContextPanelRuntime }) {
           <small>{speed === null ? 'unavailable' : 'response average'}</small>
         </div>
       </section>
-
-      {goal ? (
-        <section className="context-goal-budget">
-          <InspectorSectionHeading icon={Target} title="Goal budget" detail={goal.budget.source === 'user-explicit' ? 'User-set limits' : goal.budget.source === 'system-hard-limit' ? 'System policy' : 'No explicit limit'} />
-          <dl>
-            <div><dt>Tokens</dt><dd>{formatTokens(goal.tokensUsed)} / {goal.budget.tokenLimit === null ? 'none' : formatTokens(goal.budget.tokenLimit)}</dd></div>
-            <div><dt>Time</dt><dd>{formatGoalDuration(Math.floor(goalElapsedMs(goal, now) / 1000) * 1000)} / {goal.budget.timeLimitMs === null ? 'none' : formatGoalDuration(goal.budget.timeLimitMs)}</dd></div>
-            <div><dt>Source</dt><dd>{goal.budget.source ?? 'none'}</dd></div>
-            <div><dt>Verification</dt><dd>{goal.verificationLevel}</dd></div>
-            <div><dt>Agents</dt><dd>{goal.agentStrategy}</dd></div>
-          </dl>
-          <button type="button" onClick={() => setGoalEditorOpen(true)}>Edit limits</button>
-        </section>
-      ) : null}
 
       <section className="context-traffic">
         <InspectorSectionHeading

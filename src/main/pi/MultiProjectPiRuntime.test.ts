@@ -6,7 +6,7 @@ import { createDesktopFatePaths } from '../../core/FatePaths';
 import type { AgentSessionRuntime, ModelRuntime } from '@earendil-works/pi-coding-agent';
 import type { PiEvent, ProjectState } from '../../shared/contracts/ipc';
 import { InMemorySessionPermissionStore } from './SessionPermissionStore';
-import { InMemoryGoalMaxRepository } from './goalmaxxing/GoalMaxRepository';
+import { InMemoryPersistenceRepository } from './persistence/PersistenceRepository';
 import { MultiProjectPiRuntime, backgroundAttentionUpdate } from './MultiProjectPiRuntime';
 import { createPiSdkAdapter, type PiRuntimeService, type PiSdkAdapter } from './PiRuntimeService';
 import type { PermissionHostPolicy } from '../../core/security/PermissionPolicy';
@@ -85,7 +85,7 @@ function makeMulti(getAgentWorkspacePolicy: () => { preferredMode: 'shared' | 'w
     sessionPermissions,
     permissionHost,
     getAgentWorkspacePolicy,
-    createGoalPersistence: () => new InMemoryGoalMaxRepository(),
+    createPersistenceStorage: () => new InMemoryPersistenceRepository(),
     browserIntegration: null,
     defaults: async () => ({ thinkingLevel: 'medium', defaultModel: null }),
   });
@@ -123,7 +123,7 @@ describe('MultiProjectPiRuntime multi-folder', () => {
     adapter.createRuntime = vi.fn(async () => makeFakeRuntime());
     const multi = new MultiProjectPiRuntime({
       paths, adapter, sessionPermissions: new InMemorySessionPermissionStore(),
-      createGoalPersistence: () => new InMemoryGoalMaxRepository(), browserIntegration: null,
+      createPersistenceStorage: () => new InMemoryPersistenceRepository(), browserIntegration: null,
       defaults: async () => ({ thinkingLevel: 'medium', defaultModel: null }),
     });
     try {

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { builtInCodeFontSchema, builtInInterfaceFontSchema, codeFontSchema, interfaceFontSchema, localFontReferenceSchema } from './skinFonts';
 
 export const scopedSkinSurfaceNames = ['home', 'contextRail', 'contextPicker', 'attachments'] as const;
-export const skinSurfaceNames = ['global', 'shell', 'sidebar', 'conversation', 'composer', 'questionnaire', 'queue', 'tasks', 'goal', 'agents', 'tools', 'activity', 'notifications', 'context', 'resources', 'music', 'settings', 'dialogs', 'modelPicker', 'hyp3rc0d3', 'tooltips', 'files', 'changes', 'browser', 'learning', 'automations', ...scopedSkinSurfaceNames] as const;
+export const skinSurfaceNames = ['global', 'shell', 'sidebar', 'conversation', 'composer', 'questionnaire', 'queue', 'tasks', 'persistence', 'agents', 'tools', 'activity', 'notifications', 'context', 'resources', 'music', 'settings', 'dialogs', 'modelPicker', 'hyp3rc0d3', 'tooltips', 'files', 'changes', 'browser', 'learning', 'automations', ...scopedSkinSurfaceNames] as const;
 export type SkinSurfaceName = typeof skinSurfaceNames[number];
 export const skinSurfaceStyleSchema = z.object({
   controlRadius: z.number().int().min(0).max(12).optional(),
@@ -13,7 +13,13 @@ export const skinSurfaceStyleSchema = z.object({
   surface: z.enum(['canvas', 'panel', 'raised']).optional(),
   border: z.enum(['border', 'borderStrong', 'textSoft']).optional(),
 }).strict();
-const surfaceMap = z.object(Object.fromEntries(skinSurfaceNames.map((name) => [name, skinSurfaceStyleSchema.optional()])) as Record<SkinSurfaceName, z.ZodOptional<typeof skinSurfaceStyleSchema>>).strict();
+// Ignore a retired surface in installed packs without losing the rest of the skin.
+function currentSurfaces(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'goal')) return value;
+  const { goal: _retired, ...current } = value as Record<string, unknown>;
+  return current;
+}
+const surfaceMap = z.preprocess(currentSurfaces, z.object(Object.fromEntries(skinSurfaceNames.map((name) => [name, skinSurfaceStyleSchema.optional()])) as Record<SkinSurfaceName, z.ZodOptional<typeof skinSurfaceStyleSchema>>).strict());
 export const skinStylesSchema = z.object({ normal: surfaceMap.optional(), compact: surfaceMap.optional(), compactSessions: surfaceMap.optional() }).strict();
 export type SkinStyles = z.infer<typeof skinStylesSchema>;
 export type SkinSurfaceStyle = z.infer<typeof skinSurfaceStyleSchema>;

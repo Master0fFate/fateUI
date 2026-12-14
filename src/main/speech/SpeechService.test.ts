@@ -169,6 +169,24 @@ describe('SpeechService model lifecycle', () => {
     await service.dispose();
   });
 
+  it('drains native device enumeration on quit and cannot restart it after shutdown', async () => {
+    const fake = fakeRuntime();
+    const probe = Promise.withResolvers<Awaited<ReturnType<typeof fake.runtime.getAvailableBackendsAsync>>>();
+    vi.mocked(fake.runtime.getAvailableBackendsAsync).mockReturnValueOnce(probe.promise);
+    const service = new SpeechService(new AppLogService(), directory, fetch, definitions, async () => fake.runtime);
+    const status = service.getStatus();
+    await vi.waitFor(() => expect(fake.runtime.getAvailableBackendsAsync).toHaveBeenCalledOnce());
+    const drained = vi.fn();
+    const closing = service.dispose().then(drained);
+    await Promise.resolve();
+    expect(drained).not.toHaveBeenCalled();
+    probe.resolve([]);
+    await Promise.all([status, closing]);
+    expect(drained).toHaveBeenCalledOnce();
+    await expect(service.getStatus()).rejects.toThrow('disposed');
+    expect(fake.runtime.getAvailableBackendsAsync).toHaveBeenCalledOnce();
+  });
+
   it('keeps a hot model loaded and resets the five-minute idle deadline after every use', async () => {
     vi.useFakeTimers();
     await installTestModel();

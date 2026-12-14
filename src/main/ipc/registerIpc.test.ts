@@ -92,7 +92,7 @@ describe('runtime event sink transport hardening', () => {
   it('replaces an invalid runtime event batch with a resync error instead of crashing', () => {
     const runtime = {
       setEventSink: vi.fn(),
-      setGoalEventSink: vi.fn(),
+      setPersistenceEventSink: vi.fn(),
       setTaskEventSink: vi.fn(),
     };
     const logs = { write: vi.fn() };
@@ -144,7 +144,7 @@ describe('Home branch IPC', { timeout: 30_000 }, () => {
     const handlers = new Map<string, (event: Electron.IpcMainInvokeEvent, input: unknown) => Promise<unknown>>();
     vi.mocked(ipcMain.handle).mockImplementation((channel, handler) => { handlers.set(channel, handler as never); });
     const connections = { isLocal: true, localTargetGeneration: 1, subscribe: vi.fn(), routeLegacy: (_channel: string, local: () => unknown) => local() };
-    const runtime = { ...dependencies.runtime, setEventSink: vi.fn(), setGoalEventSink: vi.fn(), setTaskEventSink: vi.fn() };
+    const runtime = { ...dependencies.runtime, setEventSink: vi.fn(), setPersistenceEventSink: vi.fn(), setTaskEventSink: vi.fn() };
     registerIpc({ runtime, connections, projects: { pickHomeFolder: async () => root, ...dependencies.projects }, files: dependencies.files ?? {}, git: {}, settings: dependencies.settings ?? {},
       terminal: { setEventSink: vi.fn() }, logs: { write: vi.fn() }, music: { setDurationSink: vi.fn() },
       speech: { setEventSink: vi.fn(), setStreamSink: vi.fn() }, hotkey: {}, updates: {}, browser: {}, attestations: {},
@@ -259,7 +259,7 @@ describe('project cleanup IPC', () => {
       closeProjectPath,
       deleteSessionsForPath,
       setEventSink: vi.fn(),
-      setGoalEventSink: vi.fn(),
+      setPersistenceEventSink: vi.fn(),
       setTaskEventSink: vi.fn(),
     };
     registerIpc({
@@ -303,7 +303,7 @@ describe('session permission IPC', () => {
       return getState();
     });
     const runtime = { getState, getPermissionGeneration: () => generation, setPermissionLevel,
-      setEventSink: vi.fn(), setGoalEventSink: vi.fn(), setTaskEventSink: vi.fn() };
+      setEventSink: vi.fn(), setPersistenceEventSink: vi.fn(), setTaskEventSink: vi.fn() };
     registerIpc({ runtime, projects: {}, files: {}, git: {}, settings: {}, terminal: { setEventSink: vi.fn() }, logs: { write: vi.fn() },
       music: { setDurationSink: vi.fn() }, speech: { setEventSink: vi.fn(), setStreamSink: vi.fn() },
       hotkey: {}, updates: {}, browser: { current: vi.fn() }, automations: {}, attestations: {},
@@ -359,7 +359,7 @@ describe('monitor dashboard IPC', () => {
       section: 'overview', total: 0, offset: 0, limit: 10, unchanged: false, items: [],
     };
     const getMonitorDashboard = vi.fn(async () => snapshot);
-    registerIpc({ runtime: { getMonitorDashboard, setEventSink: vi.fn(), setGoalEventSink: vi.fn(), setTaskEventSink: vi.fn() },
+    registerIpc({ runtime: { getMonitorDashboard, setEventSink: vi.fn(), setPersistenceEventSink: vi.fn(), setTaskEventSink: vi.fn() },
       projects: {}, files: {}, git: {}, settings: {}, terminal: { setEventSink: vi.fn() }, logs: { write: vi.fn() },
       music: { setDurationSink: vi.fn() }, speech: { setEventSink: vi.fn(), setStreamSink: vi.fn() },
       hotkey: {}, updates: {}, browser: {}, automations: {}, attestations: {},
@@ -388,7 +388,7 @@ describe('core-backed named IPC', () => {
     const abort = vi.fn(async () => ({ aborted: true }));
     const getMonitorDashboard = vi.fn();
     const owner = { abort, getMonitorDashboard, getState: () => ({ project: { path: root, trusted: true }, sessionId }) };
-    const runtime = { ...owner, setEventSink: vi.fn(), setGoalEventSink: vi.fn(), setTaskEventSink: vi.fn() };
+    const runtime = { ...owner, setEventSink: vi.fn(), setPersistenceEventSink: vi.fn(), setTaskEventSink: vi.fn() };
     const core = { runtime: { asRouter: () => runtime, workspaceOrigin: () => ({ workspaceId, workspaceGeneration: 1 }), peekWorkspace: () => owner } };
     registerIpc({ runtime, core, projects: {}, files: {}, git: {}, settings: {}, terminal: { setEventSink: vi.fn() }, logs: { write: vi.fn() },
       music: { setDurationSink: vi.fn() }, speech: { setEventSink: vi.fn(), setStreamSink: vi.fn() },
@@ -418,7 +418,7 @@ describe('core-backed named IPC', () => {
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const abort = vi.fn(async () => ({ aborted: true }));
     const owner = { abort, getState: () => ({ project: { path: root, trusted: true }, sessionId }) };
-    const runtime = { ...owner, setEventSink: vi.fn(), setGoalEventSink: vi.fn(), setTaskEventSink: vi.fn() };
+    const runtime = { ...owner, setEventSink: vi.fn(), setPersistenceEventSink: vi.fn(), setTaskEventSink: vi.fn() };
     const core = { runtime: { asRouter: () => runtime, workspaceSelectionRevision: () => 0 },
       workspaces: { registerHostPath: async () => { entered(); await gate; return {}; } } };
     registerIpc({ runtime, core, projects: {}, files: {}, git: {}, settings: {}, terminal: { setEventSink: vi.fn() }, logs: { write: vi.fn() },
@@ -835,7 +835,7 @@ describe('desktop watch prompt authorization', () => {
     vi.mocked(ipcMain.handle).mockImplementation((channel, handler) => { handlers.set(channel, handler as never); });
     let intent: (() => boolean) | undefined;
     const runtime = {
-      setEventSink: vi.fn(), setGoalEventSink: vi.fn(), setTaskEventSink: vi.fn(),
+      setEventSink: vi.fn(), setPersistenceEventSink: vi.fn(), setTaskEventSink: vi.fn(),
       getState: () => state(previousProject, 'ready', { sessionId: 'session', permissionLevel: 'edit' }),
       prompt: vi.fn(async (...args: unknown[]) => { intent = args[5] as typeof intent; return { accepted: true, runId: 'run' }; }),
     };

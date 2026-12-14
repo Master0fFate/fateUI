@@ -107,11 +107,11 @@ describe('UI store', () => {
     useUiStore.getState().openInspectorDestination('run');
     expect(useUiStore.getState().inspectorTab).toBe('sessions');
 
-    useUiStore.getState().setInspectorTab('goal');
+    useUiStore.getState().setInspectorTab('activity');
     useUiStore.getState().openInspectorDestination('work');
     expect(useUiStore.getState().inspectorTab).toBe('files');
     useUiStore.getState().openInspectorDestination('run');
-    expect(useUiStore.getState()).toMatchObject({ inspectorTab: 'goal', inspectorCollapsed: false });
+    expect(useUiStore.getState()).toMatchObject({ inspectorTab: 'activity', inspectorCollapsed: false });
 
     useUiStore.setState({ inspectorCollapsed: true });
     useUiStore.getState().openInspectorTab('resources');

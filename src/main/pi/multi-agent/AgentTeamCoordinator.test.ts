@@ -567,6 +567,33 @@ describe('AgentTeamCoordinator vertical slice', () => {
     await coordinator.workspace(rootId, child.nodeId, 'cleanup');
   }, 30_000);
 
+  it('lets the parent tool integrate and clean up without copying hashes or asking the user', async () => {
+    const { coordinator, root, child, git, repository } = await workspaceFixture();
+    receiveAll(root, coordinator);
+    const tool = coordinator.createRootTools(runtime()).find(item => item.name === 'agent_workspace')!;
+    const context = { sessionManager: root.sessionManager } as never;
+    const use = (operation: string, options = {}) => tool.execute(operation, { target: child.nodeId, operation, ...options }, undefined, undefined, context);
+    const file = path.join(child.workspace!.path, 'tracked.txt');
+    await fs.writeFile(file, 'from the agent\n');
+    await use('review');
+    await expect(use('integrate')).rejects.toThrow(/review/u);
+    await use('checkpoint', { message: 'finish assignment' });
+    await use('review');
+    git('switch', '-c', 'different-branch');
+    await expect(use('integrate')).rejects.toThrow(/branch changed/u);
+    git('switch', 'main');
+    await expect(use('integrate')).rejects.toThrow(/review/u);
+    await use('review');
+    const other = coordinator.createRootTools(runtime()).find(item => item.name === 'agent_workspace')!;
+    await expect(other.execute('separate', { target: child.nodeId, operation: 'integrate' }, undefined, undefined, context)).rejects.toThrow(/review/u);
+    await use('integrate');
+    expect(await fs.readFile(path.join(repository, 'tracked.txt'), 'utf8')).toBe('from the agent\n');
+    expect(await coordinator.retireFinished(root.sessionId, () => true)).toBe(1);
+    await expect(fs.stat(child.workspace!.path)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(git('branch', '--list', 'fate/agent/*')).toBe('');
+    expect(git('worktree', 'list', '--porcelain').match(/^worktree /gmu)).toHaveLength(1);
+  }, 60_000);
+
   it('requires the exact retained review and parent branch before integration', async () => {
     const { coordinator, rootId, child, git } = await workspaceFixture();
     await fs.writeFile(path.join(child.workspace!.path, 'result.txt'), 'first');
@@ -2099,7 +2126,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
     expect(coordinator.getTeams('root-session')[0]?.nodes.find((node) => node.path === '/root/leaf-verifier')?.status).toBe('ready');
   });
 
-  it('enforces GoalMax delegation strategy while preserving internal read-only review', async () => {
+  it('enforces Persistence delegation strategy while preserving internal read-only review', async () => {
     const root = rootSession();
     let agentStrategy: 'off' | 'read-only' = 'off';
     const coordinator = new AgentTeamCoordinator({
@@ -2110,7 +2137,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
     const rootId = coordinator.rootNodeId('root-session');
 
     await expect(coordinator.spawn(rootId, { task: 'ordinary delegation', permission: 'edit' }, 'blocked-spawn', runtime()))
-      .rejects.toThrow(/strategy is off/u);
+      .rejects.toThrow(/Delegation is off/u);
 
     const review = await coordinator.spawn(
       rootId,
@@ -2118,7 +2145,7 @@ describe('AgentTeamCoordinator vertical slice', () => {
       'review-spawn',
       runtime(),
       undefined,
-      { allowDelegation: false, bypassGoalPolicy: true },
+      { allowDelegation: false, bypassRunPolicy: true },
     );
     await settle();
     expect(coordinator.getTeams('root-session')[0]?.nodes.find((node) => node.id === review.nodeId))

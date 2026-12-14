@@ -19,7 +19,7 @@ const page = (serverEpoch = 'epoch', sequence = 0): SnapshotPage => ({ version: 
   version: 1, snapshotId, capturedAt: 10, expiresAt: 1000, workspaceId: 'w1', workspaceGeneration: 1, serverEpoch,
   sessionId: 's1', eventCursor: 0, eventStream: cursor(serverEpoch, sequence), pageIds: [pageId],
   controls: { status: 'ready', streaming: true, activeSessionRunning: true, runningSessionCount: 1, permissionLevel: 'edit', thinkingLevel: 'medium', model: null, pendingModel: null, pendingThinkingLevel: null, sessionOperation: false, queue: { steering: 0, followUp: 0, pending: 0, held: 0, recovered: 0 } },
-  goal: null, taskRevision: null, tasks: [], agents: [], omissions: { history: false, media: false, clippedItems: 0, agentRows: false, taskRows: false, goalText: false, taskText: false, agentText: false, queueContents: false }, warnings: [],
+  persistence: null, taskRevision: null, tasks: [], agents: [], omissions: { history: false, media: false, clippedItems: 0, agentRows: false, taskRows: false, taskText: false, agentText: false, queueContents: false }, warnings: [],
 } });
 type WithoutClose<T> = T extends OpenResult ? Omit<T, 'close'> : never;
 const deferred = <T>() => { let resolve!: (value: T) => void; let reject!: (reason: Error) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };

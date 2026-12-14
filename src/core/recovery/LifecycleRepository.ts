@@ -1,6 +1,5 @@
 import { isUtf8 } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
-import { checkoutFactsSchema, type CheckoutFacts } from './GoalReviewFacts';
 import { type BigIntStats, constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
@@ -20,14 +19,6 @@ export type LifecycleRecord = z.infer<typeof recordSchema>;
 export type LifecycleReference = LifecycleRecord['reference'];
 export type LifecycleStatus = LifecycleRecord['status'];
 export type LifecycleRead = { records: LifecycleRecord[]; health: 'ok' | 'partial-tail' | 'corrupt-interior' | 'unavailable' };
-// R1 ACKs from unaccepted candidates are not authorization. The v2 filename
-// keeps them intact for inspection, but recovery reads only v2 staged ACKs.
-const reviewAckSchema = z.object({ version: z.literal(2), outcome: z.literal('unknown-reviewed'),
-  stage: z.enum(['prepared', 'committed']),
-  projectPath: id, sessionId: id, goalId: id, goalRevision: z.number().int().positive().safe(),
-  principalId: id, checkout: checkoutFactsSchema, at: z.number().int().nonnegative().safe(),
-}).strict();
-export type GoalReviewAck = z.infer<typeof reviewAckSchema>;
 const sessionReviewSchema = z.object({ version: z.literal(1), projectPath: id, sessionId: id,
   recordIds: z.array(id).min(1).max(512), principalId: id, at: z.number().int().nonnegative().safe(),
 }).strict();
@@ -94,10 +85,6 @@ export class LifecycleRepository {
       if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EINVAL', 'EISDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
     }
   }
-  private reviewFile(projectPath: string, sessionId: string, goalId: string, revision: number, checkout: CheckoutFacts): string {
-    const hash = createHash('sha256').update(JSON.stringify([projectPath, sessionId, goalId, revision, checkout])).digest('hex');
-    return path.join(this.root, `review-v2-${hash}.json`);
-  }
   private sessionReviewFile(projectPath: string, sessionId: string): string {
     return path.join(this.root, `session-review-v1-${createHash('sha256').update(JSON.stringify([projectPath, sessionId])).digest('hex')}.json`);
   }
@@ -128,68 +115,6 @@ export class LifecycleRepository {
         await fs.rename(temporary, target);
         return ack;
       } catch (error) { throw new Error('STORAGE_UNAVAILABLE: session review could not be saved.', { cause: error }); }
-      finally { await fs.rm(temporary, { force: true }).catch(() => undefined); }
-    });
-    this.tail = result.then(() => undefined, () => undefined);
-    return result;
-  }
-  async readGoalReview(projectPath: string, sessionId: string, goalId: string, revision: number, checkout: CheckoutFacts): Promise<GoalReviewAck | null> {
-    await this.tail;
-    return this.readReviewFile(projectPath, sessionId, goalId, revision, checkout);
-  }
-  private async readReviewFile(projectPath: string, sessionId: string, goalId: string, revision: number,
-    checkout: CheckoutFacts): Promise<GoalReviewAck | null> {
-    const target = this.reviewFile(projectPath, sessionId, goalId, revision, checkout);
-    try {
-      const item = await fs.lstat(target);
-      if (!item.isFile() || item.size > MAX_LINE || item.size < 1) throw new Error('Invalid review acknowledgement.');
-      const file = await fs.open(target, 'r');
-      try {
-        const bytes = Buffer.alloc(MAX_LINE + 1);
-        const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
-        if (bytesRead !== item.size || (await file.stat()).size !== item.size) throw new Error('Review acknowledgement changed during read.');
-        const ack = reviewAckSchema.parse(JSON.parse(bytes.toString('utf8', 0, bytesRead)));
-        if (ack.projectPath !== projectPath || ack.sessionId !== sessionId || ack.goalId !== goalId || ack.goalRevision !== revision
-          || JSON.stringify(ack.checkout) !== JSON.stringify(checkoutFactsSchema.parse(checkout))) throw new Error('Review acknowledgement identity mismatch.');
-        return ack;
-      } finally { await file.close(); }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      throw new Error('STORAGE_UNAVAILABLE: saved recovery review is invalid or unavailable.', { cause: error });
-    }
-  }
-  async saveGoalReview(input: Omit<GoalReviewAck, 'version' | 'outcome' | 'at'> & { checkout: CheckoutFacts }): Promise<GoalReviewAck> {
-    const result = this.tail.then(async () => {
-      if ((await this.inspect()).health !== 'ok') throw new Error('STORAGE_UNAVAILABLE: lifecycle index needs operator review.');
-      const ack = reviewAckSchema.parse({ ...input, version: 2, outcome: 'unknown-reviewed', at: Date.now() });
-      const text = `${JSON.stringify(ack)}\n`;
-      if (Buffer.byteLength(text) > MAX_LINE) throw new Error('STORAGE_UNAVAILABLE: recovery review exceeds its size limit.');
-      const target = this.reviewFile(ack.projectPath, ack.sessionId, ack.goalId, ack.goalRevision, ack.checkout);
-      const temporary = `${target}.${randomUUID()}.tmp`;
-      try {
-        if (ack.stage === 'committed') {
-          const prepared = await this.readReviewFile(ack.projectPath, ack.sessionId, ack.goalId, ack.goalRevision, ack.checkout);
-          if (!prepared || prepared.stage !== 'prepared' || prepared.principalId !== ack.principalId)
-            throw new Error('A matching prepared review must precede commit.');
-        }
-        await fs.mkdir(this.root, { recursive: true, mode: 0o700 });
-        const directory = await fs.opendir(this.root);
-        let count = 0, visited = 0;
-        for await (const entry of directory) {
-          if (++visited > this.maxRecords * 2 + 64) throw new Error('Review directory exceeds its scan limit.');
-          if (entry.name.startsWith('review-') && entry.name.endsWith('.json') && ++count > this.maxRecords) throw new Error('Review quota reached.');
-        }
-        if (count >= this.maxRecords && !(await fs.lstat(target).then((item) => item.isFile(), () => false))) throw new Error('Review quota reached.');
-        const handle = await fs.open(temporary, 'wx', 0o600);
-        try { await handle.writeFile(text, 'utf8'); await handle.sync(); } finally { await handle.close(); }
-        // Preparation must survive a restart before the final checks begin.
-        // Commit has no fallible work after publication: power loss may leave
-        // committed or revert it to the already durable prepared state.
-        if (ack.stage === 'committed') await this.syncDirectory();
-        await fs.rename(temporary, target);
-        if (ack.stage === 'prepared') await this.syncDirectory();
-        return ack;
-      } catch (error) { throw new Error('STORAGE_UNAVAILABLE: recovery review could not be saved.', { cause: error }); }
       finally { await fs.rm(temporary, { force: true }).catch(() => undefined); }
     });
     this.tail = result.then(() => undefined, () => undefined);

@@ -294,10 +294,10 @@ export class RemoteCoreClient {
       return { scope: this.scope!, header, items };
     } catch { if (this.header === header) this.header = null; throw unavailable(); }
   }
-  async read<M extends 'workspace.monitor' | 'goal.get' | 'task.list' | 'git.status' | 'git.history' | 'file.list' | 'file.previewText' | 'command.status' | HostReadMethod>(
+  async read<M extends 'workspace.monitor' | 'persistence.get' | 'task.list' | 'git.status' | 'git.history' | 'file.list' | 'file.previewText' | 'command.status' | HostReadMethod>(
     scope: RemoteScope, method: M, input: unknown): Promise<WireResultOf<M>> {
     this.requireCapability(method);
-    const sessionRead = ['workspace.monitor', 'goal.get', 'task.list', 'git.status', 'git.history'].includes(method)
+    const sessionRead = ['workspace.monitor', 'persistence.get', 'task.list', 'git.status', 'git.history'].includes(method)
       || Object.hasOwn(hostMethodCatalog, method);
     const captured = this.checkScope(scope, sessionRead);
     if (method !== 'command.status' && !captured.header) throw unavailable();

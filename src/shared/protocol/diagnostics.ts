@@ -19,7 +19,7 @@ export type Diagnostic = z.infer<typeof diagnosticSchema>;
 export const networkEventSchema = z.object({
   version: z.literal(1), serverEpoch: id, streamId: id, sequence: z.number().int().positive().safe(),
   origin: z.object({ workspaceId: id, workspaceGeneration: z.number().int().nonnegative(), sessionId: piSessionIdSchema.nullable() }).strict(),
-  category: z.enum(['pi', 'goal', 'task', 'control']),
+  category: z.enum(['pi', 'persistence', 'task', 'control']),
   eventType: z.string().min(1).max(64).regex(/^[a-z][a-z.-]*$/u),
   controlGeneration: z.number().int().positive().safe().optional(),
 }).strict().refine((event) => event.category === 'control'

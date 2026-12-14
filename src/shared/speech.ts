@@ -1,3 +1,10 @@
+import type { SpeechModelId } from './contracts/ipc';
+
+/** Match the bundled speech catalog without probing native GPU devices at startup. */
+export function supportsLiveSpeech(id: SpeechModelId): boolean {
+  return id === 'parakeet-unified';
+}
+
 /** Local speech PCM is always 16 kHz mono Float32. */
 export const SPEECH_SAMPLE_RATE = 16_000;
 export const SPEECH_PCM_BYTES_PER_SAMPLE = Float32Array.BYTES_PER_ELEMENT;

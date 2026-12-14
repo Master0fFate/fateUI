@@ -22,13 +22,16 @@ export function createGitHandlers(git: GitService) {
     async switchBranch(input: unknown) { return gitStatusSchema.parse(await git.switchBranch(gitSwitchBranchInputSchema.parse(input))); },
     async runOperation(input: unknown) { return gitOperationResultSchema.parse(await git.runOperation(gitOperationInputSchema.parse(input).operation)); },
     async revertPath(input: unknown) {
-      const { path, reviewId, renameFrom } = gitRevertPathInputSchema.parse(input);
-      return gitRevertPathResultSchema.parse({ path, status: await git.revertPath(path, reviewId, renameFrom) });
+      const request = gitRevertPathInputSchema.parse(input);
+      const { path } = request;
+      if ('undoId' in request) return gitRevertPathResultSchema.parse({ path, status: await git.undoRevert(path, request.undoId) });
+      if (request.reversible) return gitRevertPathResultSchema.parse(await git.revertReviewedPath(path, request.reviewId));
+      return gitRevertPathResultSchema.parse({ path, status: await git.revertPath(path, request.reviewId, request.renameFrom) });
     },
     async hunks(input: unknown) { return gitHunksResultSchema.parse(await git.hunks(filePathInputSchema.parse(input).path)); },
     async revertHunk(input: unknown) {
       const { path, index, header, expectedText, reviewId, staged } = gitRevertHunkInputSchema.parse(input);
-      return gitRevertPathResultSchema.parse({ path, status: await git.revertHunk(path, index, header, expectedText, { reviewId, staged }) });
+      return gitRevertPathResultSchema.parse(await git.revertReviewedHunk(path, index, header, expectedText, { reviewId, staged }));
     },
   };
 }

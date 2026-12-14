@@ -25,7 +25,7 @@ describe('ordered workspace event replay', () => {
     let afterCopy: (() => void) | undefined;
     let emitted = false;
     const snapshots = new WorkspaceSnapshotService(() => { if (live.messages.length === 0) { source.publish(pi('w1', 4, 'before')); live.messages.push({ id: 'm', role: 'assistant', text: 'before', timestamp: 4, timelinePosition: 1 }); } },
-      () => { afterCopy = () => { live.messages[0]!.text += 'during'; source.publish(pi('w1', 7, 'during')); }; return { state: live, goal: null, tasks: [] }; },
+      () => { afterCopy = () => { live.messages[0]!.text += 'during'; source.publish(pi('w1', 7, 'during')); }; return { state: live, persistence: null, tasks: [] }; },
       () => { if (!emitted) { emitted = true; afterCopy?.(); } return 100; });
     source.publish(pi('w1', 1, 'old'));
     const joined = hub.subscribeAndSnapshot(scope, snapshots);
@@ -104,16 +104,16 @@ describe('ordered workspace event replay', () => {
     expect(() => slow.drain()).toThrow('RESYNC_REQUIRED');
     expect(hub.subscriberCount).toBe(0);
     const snapshot = new WorkspaceSnapshotService(() => { source.publish(pi('w1', 3)); source.publish(pi('w1', 4)); },
-      () => ({ state: state(), goal: null, tasks: [] }));
+      () => ({ state: state(), persistence: null, tasks: [] }));
     expect(() => hub.subscribeAndSnapshot(scope, snapshot)).toThrow('RESYNC_REQUIRED');
     expect(hub.subscriberCount).toBe(0);
     const unavailable = new WorkspaceSnapshotService(() => undefined,
-      () => ({ state: state(), goal: null, tasks: [], tasksReady: false }));
+      () => ({ state: state(), persistence: null, tasks: [], tasksReady: false }));
     expect(() => hub.subscribeAndSnapshot(scope, unavailable)).toThrow('SNAPSHOT_NOT_READY');
     expect(hub.subscriberCount).toBe(0);
     expect(hub.retained(scope).count).toBeLessThanOrEqual(2);
     expect(hub.retained(scope).bytes).toBeLessThanOrEqual(900);
-    const during = new WorkspaceSnapshotService(() => undefined, () => ({ state: state(), goal: null, tasks: [] }),
+    const during = new WorkspaceSnapshotService(() => undefined, () => ({ state: state(), persistence: null, tasks: [] }),
       () => { source.publish(pi('w1', 5)); source.publish(pi('w1', 6)); return 100; });
     expect(() => hub.subscribeAndSnapshot(scope, during)).toThrow('RESYNC_REQUIRED');
     expect(hub.subscriberCount).toBe(0);

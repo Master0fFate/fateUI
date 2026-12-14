@@ -9,7 +9,7 @@ export function AppToast() {
 
   useEffect(() => {
     if (!toast) return;
-    const timeout = window.setTimeout(dismissToast, toast.updateKey ? 12_000 : toast.kind === 'error' ? 7_000 : 4_500);
+    const timeout = window.setTimeout(dismissToast, toast.updateKey || toast.undo ? 12_000 : toast.kind === 'error' ? 7_000 : 4_500);
     return () => window.clearTimeout(timeout);
   }, [dismissToast, toast]);
 
@@ -27,6 +27,14 @@ export function AppToast() {
       <Icon size={17} aria-hidden="true" />
       <div>
         <strong>{toast.title}</strong><span>{toast.message}</span>
+        {toast.undo && <button className="update-notice-action" type="button" onClick={() => {
+          if (useUiStore.getState().toast?.id !== toast.id) return;
+          dismissToast();
+          void toast.undo?.().catch((error: unknown) => {
+            useUiStore.getState().showToast({ kind: 'error', title: 'Undo unavailable',
+              message: error instanceof Error ? error.message : 'The original change could not be restored.' });
+          });
+        }}>Undo</button>}
         {toast.updateKey && <button className="update-notice-action" type="button" onClick={() => {
           dismissToast();
           const showSettings = () => useUiStore.getState().setSettingsOpen(true);

@@ -59,7 +59,7 @@ describe('initial protocol preparation', () => {
       'control.claim', 'control.renew', 'control.release', 'control.takeover', 'permission.issue', 'permission.confirm',
       'command.status', 'file.list', 'file.previewText', 'runtime.prompt', 'runtime.abort', 'session.select', 'session.list', 'session.history', 'session.create',
       'runtime.models', 'runtime.queueRead', 'runtime.setModel', 'runtime.setThinking', 'runtime.queue',
-      'goal.get', 'goal.create', 'goal.control', 'goal.update', 'goal.clear', 'goal.editSteering', 'goal.removeSteering',
+      'persistence.get', 'persistence.control',
       'task.list', 'task.create', 'task.update', 'task.reorder', 'task.delete', 'task.clear',
       'agent.read', 'team.read', 'agent.control', 'team.control', 'agent.workspace',
       'git.status', 'git.history', 'git.diff', 'git.combinedDiff', 'git.commitDetails', 'text.upload', 'text.cancel',
@@ -77,7 +77,7 @@ describe('initial protocol preparation', () => {
     }
     expectTypeOf<keyof HandlerMap>().toEqualTypeOf<Exclude<MethodName,
       'command.status' | 'control.claim' | 'control.renew' | 'control.release' | 'control.takeover' | 'permission.issue' | 'permission.confirm'>>();
-    expectTypeOf<InputOf<'runtime.prompt'>>().toEqualTypeOf<{ text: string; attachments?: string[] | undefined; projectFiles?: string[] | undefined; expectedBranch?: string | undefined }>();
+    expectTypeOf<InputOf<'runtime.prompt'>>().toEqualTypeOf<{ text: string; attachments?: string[] | undefined; projectFiles?: string[] | undefined; expectedBranch?: string | undefined; persistence?: true | undefined }>();
     expectTypeOf<DomainResultOf<'runtime.abort'>>().toEqualTypeOf<{ aborted: boolean; sessionId: string; viewRevision: number }>();
     expectTypeOf<DomainResultOf<'runtime.setModel'>>().toEqualTypeOf<{ sessionId: string; viewRevision: number }>();
     expectTypeOf<DomainResultOf<'agent.workspace'>>().toEqualTypeOf<{ sessionId: string; viewRevision: number }>();

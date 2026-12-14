@@ -118,6 +118,7 @@ export class SpeechService {
   }
 
   async getStatus(): Promise<SpeechStatus> {
+    if (this.disposed) throw new Error('Speech service is disposed.');
     await this.cleanupLegacyModels();
     const models = await Promise.all(this.definitions.map(async (definition) => {
       const installed = await this.isInstalled(definition);
@@ -126,6 +127,7 @@ export class SpeechService {
         : await fs.stat(`${this.modelPath(definition)}.partial`).then((stat) => Math.min(stat.size, definition.bytes), () => 0);
       return { ...this.publicModel(definition), installed, downloadedBytes };
     }));
+    if (this.disposed) throw new Error('Speech service is disposed.');
     const backend = await this.getBackendStatus();
     return { models, ...backend };
   }
@@ -598,6 +600,9 @@ export class SpeechService {
       await this.slot.settled;
     }
     this.unload();
+    // Native device enumeration can still be using the Node environment
+    // when someone closes the app just after opening Voice settings.
+    await this.backendProbe;
   }
 
   private async downloadModel(definition: SpeechModelDefinition, signal: AbortSignal): Promise<void> {

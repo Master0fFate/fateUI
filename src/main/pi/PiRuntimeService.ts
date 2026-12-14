@@ -1,3 +1,4 @@
+import { visibleTask } from '../../shared/persistenceTasks';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { INTELLIGENT_UI_PROMPT } from '../../shared/intelligentUiPrompt';
@@ -95,17 +96,12 @@ import type {
 import { subagentSnapshotSchema } from '../../shared/contracts/ipc';
 import { stripReplayedFailedAssistants } from './RestoredAgentMessages';
 import type {
-  GoalMaxClearResult,
-  GoalMaxControlInput,
-  GoalMaxCreateInput,
-  GoalMaxEvent,
-  GoalMaxState,
-  GoalMaxSteeringEditInput,
-  GoalMaxSteeringRemoveInput,
-  GoalMaxUpdateInput,
-} from '../../shared/contracts/goalmaxxing';
+  PersistenceControlInput,
+  PersistenceEvent,
+  PersistenceState,
+} from '../../shared/contracts/persistence';
 import { teamSkillDefaults } from './TeamSkillDefaults';
-import { defaultPersistence, type PersistenceDefaults } from '../../shared/contracts/goalmaxxing';
+import { defaultPersistence, persistenceView, type PersistenceView, type PersistenceDefaults } from '../../shared/contracts/persistence';
 import { PiEventBatcher } from './PiEventBatcher';
 import { PiEventNormalizer, messageImages, messageText, safeText, safeToolInput, subagentRunIds } from './PiEventNormalizer';
 import { createToolProvenance } from './ToolProvenance';
@@ -141,12 +137,12 @@ import { hostCheckoutOwnership } from '../../core/ownership/CheckoutOwnership';
 import { agentTeamSchema, defaultAgentWorkspacePolicy, type AgentTeam, type AgentTeamControlInput, type AgentWorkspacePolicy } from '../../shared/contracts/multiAgent';
 import { InMemorySessionPermissionStore, SessionPermissionStorageError, type SessionPermissionPersistence } from './SessionPermissionStore';
 import { hostPermissionMaximum, permissionRank, resolvePermission, type PermissionHostPolicy } from '../../core/security/PermissionPolicy';
-import { GoalMaxCoordinator, GoalVerificationRequiresInput, type GoalMaxRuntimeChild, type GoalMaxRuntimeChildObservation, type GoalMaxRuntimeSnapshot, type GoalMaxVerificationResult } from './goalmaxxing/GoalMaxCoordinator';
-import { GOALMAX_TOOL_NAME_SET } from './goalmaxxing/GoalMaxTools';
-import { goalMaxCapsule } from './goalmaxxing/GoalMaxPrompt';
+import { PersistenceCoordinator, PersistenceVerificationRequiresInput, type PersistenceRuntimeChild, type PersistenceRuntimeChildObservation, type PersistenceRuntimeSnapshot, type PersistenceVerificationResult } from './persistence/PersistenceCoordinator';
+import { PERSISTENCE_TOOL_NAME_SET } from './persistence/PersistenceTools';
+import { persistenceCapsule } from './persistence/PersistencePrompt';
 import { sessionTimingFromBranch, updateSessionTiming } from './SessionTiming';
-import { InMemoryGoalMaxRepository, type GoalMaxPersistence } from './goalmaxxing/GoalMaxRepository';
-import { classifyGoalMaxTool, GoalMaxProgressEngine, isReadOnlyWorkspaceCommand, stableWorkspaceCapture } from './goalmaxxing/GoalMaxProgressEngine';
+import { InMemoryPersistenceRepository, type PersistenceStorage } from './persistence/PersistenceRepository';
+import { classifyPersistenceTool, PersistenceProgressEngine, isReadOnlyWorkspaceCommand, stableWorkspaceCapture } from './persistence/PersistenceProgressEngine';
 import { TaskService } from './tasks/TaskService';
 import { createTaskTools, TASK_TOOL_NAMES } from './tasks/TaskTools';
 import { buildMonitorDashboard } from './monitor/MonitorDashboard';
@@ -243,14 +239,14 @@ const PROMPT_OPTIMIZER_SYSTEM_PROMPT = `You are a prompt-rewriting specialist. T
 
 Rewrite decisively. Light edits are failures. The rewrite must be visibly stronger than the draft. Use only the parts below that the draft supports:
 
-- A first line stating the goal in one explicit, verifiable sentence.
+- A first line stating the request in one explicit, verifiable sentence.
 - Context the draft supplies, restated intact where it belongs.
 - Ordered, concrete instructions; every instruction is a checkable action.
 - Constraints, kept exactly when stated and phrased positively otherwise.
 - Output format and a short definition of done, only when the draft implies them.
 - Bracketed placeholders like [specify: X] wherever the draft is ambiguous, instead of guessed details.
 
-Be dense. Scale length to the draft: a one-line draft becomes a few tight lines, never a long document. Stay under about 3x the draft length or 200 words, whichever is larger. No empty sections, no restating the goal, no generic advice.
+Be dense. Scale length to the draft: a one-line draft becomes a few tight lines, never a long document. Stay under about 3x the draft length or 200 words, whichever is larger. No empty sections, no repetition, no generic advice.
 
 Replace vague quality words ("good", "clean", "nice", "better") with measurable requirements. Expand shorthand, pronouns, and implicit intent into explicit instructions using only what the draft establishes. Remove filler and redundancy while keeping every fact, number, name, quotation, code block, path, URL, constraint, and literal string that must remain exact. Never invent facts, requirements, tools, credentials, examples, or capabilities the draft does not mention.
 
@@ -261,7 +257,7 @@ Return only the rewritten prompt: no preamble, explanation, summary, question, c
 <draft>
 `;
 const PROMPT_OPTIMIZER_DRAFT_CLOSE = '\n</draft>';
-const PROMPT_OPTIMIZER_FORCED_REWRITE = '\n\nYour previous rewrite returned the draft unchanged. That is a failure. Produce a materially improved rewrite now: one explicit goal sentence, ordered instructions, constraints, output format, and checkable success criteria.';
+const PROMPT_OPTIMIZER_FORCED_REWRITE = '\n\nYour previous rewrite returned the draft unchanged. That is a failure. Produce a materially improved rewrite now: one explicit description of the requested outcome, ordered instructions, constraints, output format, and checkable success criteria.';
 
 // Advanced mode, phase 1: an isolated read-only agent gathers verified project
 // facts (paths, symbols, conventions) that make the rewrite precise instead of
@@ -465,8 +461,8 @@ interface DeferredChildMessage {
 interface ColdSessionState {
   snapshot: SessionSnapshot;
   timing: ReturnType<typeof sessionTimingFromBranch>;
-  goal: GoalMaxState | null | undefined;
-  wakingForGoal?: boolean;
+  run: PersistenceState | null | undefined;
+  wakingForRun?: boolean;
   model: { provider: string; id: string } | null;
   thinkingLevel: ThinkingLevel;
   permissionLevel: PermissionLevel;
@@ -576,7 +572,7 @@ const DEFERRED_TOOLS = new Set<string>([
   'generate_image', 'git_branch', 'git_push', 'pr_create', 'pr_status', 'message_session', 'fate_mcp', 'remember',
 ]);
 
-function goalChildStatus(status: SubagentStatus): GoalMaxRuntimeChild['status'] {
+function runChildStatus(status: SubagentStatus): PersistenceRuntimeChild['status'] {
   if (status === 'queued') return 'pending';
   if (status === 'running') return 'running';
   if (status === 'completed') return 'completed';
@@ -585,14 +581,14 @@ function goalChildStatus(status: SubagentStatus): GoalMaxRuntimeChild['status'] 
   return 'failed';
 }
 
-export function shouldSyncGoalChildrenForPiEvent(event: PiEvent): boolean {
+export function shouldSyncPersistenceChildrenForPiEvent(event: PiEvent): boolean {
   if (event.type === 'subagent.started' || event.type === 'subagent.updated' || event.type === 'subagent.completed' || event.type === 'subagent.workflow.updated') return true;
   return event.type === 'subagent.event' && event.event.type === 'tool.completed';
 }
 
-function goalObservationFromRuntimeTool(tool: RuntimeTool): GoalMaxRuntimeChildObservation | null {
+function runObservationFromRuntimeTool(tool: RuntimeTool): PersistenceRuntimeChildObservation | null {
   if (tool.status === 'running') return null;
-  const observation = classifyGoalMaxTool(tool.name, tool.input, tool.output, tool.status === 'error');
+  const observation = classifyPersistenceTool(tool.name, tool.input, tool.output, tool.status === 'error');
   if (!observation) return tool.name === 'computer' ? {
     key: `tool:${tool.id}`,
     kind: 'runtime',
@@ -623,8 +619,8 @@ type RootToolAccess = ProjectToolAccess & {
 };
 const toolAccessBySession = new WeakMap<AgentSession, RootToolAccess>();
 
-function observeGoalMaxWorkspaceTool<T extends { name: string; execute: (id: string, ...args: never[]) => Promise<unknown> }>(tool: T, access: RootToolAccess): T {
-  if (!GoalMaxCoordinator.isWorkspaceTool(tool.name)) return tool;
+function observePersistenceWorkspaceTool<T extends { name: string; execute: (id: string, ...args: never[]) => Promise<unknown> }>(tool: T, access: RootToolAccess): T {
+  if (!PersistenceCoordinator.isWorkspaceTool(tool.name)) return tool;
   const execute = tool.execute;
   return {
     ...tool,
@@ -829,10 +825,10 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
         ],
         { searchTools: true, ...(paths ? { imageAgentDir: paths.piAgentDir } : {}), ...(attestationSink ? { attestations: attestationSink } : {}) },
       );
-      const ownedTools = customTools.map((tool) => observeGoalMaxWorkspaceTool(tool, toolAccess));
+      const ownedTools = customTools.map((tool) => observePersistenceWorkspaceTool(tool, toolAccess));
       const createScoped = await scopedToolFactory(paths?.dataRoot, projectTrusted === true, () => options.webSearch?.() !== false);
       const scoped = await createScoped(effectiveCwd, toolAccess);
-      const allTools = [...confinedTools.map((tool) => observeGoalMaxWorkspaceTool(tool, toolAccess)), ...ownedTools, ...fate.lspTools, ...scoped];
+      const allTools = [...confinedTools.map((tool) => observePersistenceWorkspaceTool(tool, toolAccess)), ...ownedTools, ...fate.lspTools, ...scoped];
       for (const tool of allTools) if (DEFERRED_TOOLS.has(tool.name)) tool.exposure = 'deferred';
       assertStartup?.();
       const created = await createAgentSessionFromServices({
@@ -864,10 +860,10 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
       ownedCustomToolsBySession.set(created.session, [...ownedTools, ...scoped, ...fate.lspTools]);
       // Gate only Fate UI's controlled tools. User-installed extension tools keep
       // the activation state selected by Pi and their owning extensions. Persistence
-      // tools stay registered but inactive until the user starts a goal. The
-      // coordinator re-activates them through the goal snapshot policy.
+      // tools stay registered but inactive until the user starts a run. The
+      // coordinator re-activates them through the run snapshot policy.
       created.session.setActiveToolsByName(activeToolsForPermission(
-        created.session.getActiveToolNames().filter((name) => !GOALMAX_TOOL_NAME_SET.has(name)),
+        created.session.getActiveToolNames().filter((name) => !PERSISTENCE_TOOL_NAME_SET.has(name)),
         'edit',
       ));
       created.session.setActiveToolsByName([...created.session.getActiveToolNames(), ...(codemode ? ['codemode'] : []), 'tool_search', ...webTools.map((tool) => tool.name)]);
@@ -1446,15 +1442,15 @@ export class PiRuntimeService {
   private scopedPiSink: (event: PiEvent, sessionId: string | null) => void = noopScopedPiSink;
   private selectionListener: (sessionId: string | null) => void = () => undefined;
   private readonly selectionObservers = new Set<(sessionId: string | null) => void>();
-  private goalEventSink: (event: GoalMaxEvent) => void = () => undefined;
+  private persistenceEventSink: (event: PersistenceEvent) => void = () => undefined;
   private taskEventSink: (event: TaskEvent) => void = () => undefined;
-  private readonly goalSessionEntryCheckpoints = new Map<string, { goalId: string; status: GoalMaxState['status']; phase: GoalMaxState['phase']; revision: number; persistedAt: number }>();
+  private readonly runSessionEntryCheckpoints = new Map<string, { goalId: string; status: PersistenceState['status']; phase: PersistenceState['phase']; revision: number; persistedAt: number }>();
   private readonly batcher: PiEventBatcher;
   private readonly subagents: SubagentHistory;
   private readonly agentTeams: AgentTeamCoordinator;
   private readonly agentWorkflows: AgentWorkflowCoordinator;
-  private readonly goalMax: GoalMaxCoordinator;
-  private readonly goalReadOnlyChildCalls = new Map<string, string>();
+  private readonly persistenceRun: PersistenceCoordinator;
+  private readonly runReadOnlyChildCalls = new Map<string, string>();
   private readonly recoveredExecution: RecoveredExecutionPolicy;
   private readonly tasks: TaskService;
   private chatWatchStarter: ChatWatchStarter | null = null;
@@ -1644,7 +1640,6 @@ export class PiRuntimeService {
       tasksAvailable: Boolean(sessionAvailable && sessionId && this.tasks.hasLoaded(project.path, sessionId)),
       teams: sessionAvailable && sessionId ? this.agentTeams.getTeams(sessionId) : null,
       tasks: sessionAvailable && sessionId ? this.tasks.get(project.path, sessionId) : null,
-      goal: sessionAvailable && sessionId ? this.selectedGoal(project.path, sessionId) : null,
       runtimeError: live?.stateError?.message ?? null,
       rootActivity: sessionId ? this.monitorEvents.get(sessionId) ?? [] : [],
     }, input);
@@ -1706,7 +1701,7 @@ export class PiRuntimeService {
     private readonly sessionRepository = new PiSessionRepository(),
     private readonly sessionPermissions: SessionPermissionPersistence = new InMemorySessionPermissionStore(),
     private readonly sessionTitleGenerator: SessionTitleGenerator = new PiSessionTitleGenerator(),
-    goalPersistence: GoalMaxPersistence = new InMemoryGoalMaxRepository(),
+    runStorage: PersistenceStorage = new InMemoryPersistenceRepository(),
     private readonly browserIntegration: PiBrowserRuntimeIntegration | null = null,
     private readonly modelRuntimeProvider: ModelRuntimeProvider | null = null,
     private readonly recordAttestation: MutationRecorder | null = null,
@@ -1750,25 +1745,25 @@ export class PiRuntimeService {
               : {}),
           })
         : undefined;
-      const goalSessionId = input.goalRootSessionId;
+      const runSessionId = input.runRootSessionId;
       const nodeId = input.teamIdentity?.nodeId;
-      const childProgress = new GoalMaxProgressEngine();
-      const rootSession = goalSessionId ? this.findLiveSlot(goalSessionId)?.runtime.session : undefined;
+      const childProgress = new PersistenceProgressEngine();
+      const rootSession = runSessionId ? this.findLiveSlot(runSessionId)?.runtime.session : undefined;
       const createScoped = rootSession ? scopedToolsBySession.get(rootSession) : undefined;
       return createSdkChildSession({
         ...input,
         createScopedTools: async (access) => [...fate.lspTools, ...await createScoped?.(input.projectPath, access, input.projectPath !== input.settingsProjectPath) ?? []],
-        ...(goalSessionId && nodeId ? { observeGoalWorkspace: () => this.goalMax.observesChildren(goalSessionId), captureReadOnlyBash: async (id, command) => {
+        ...(runSessionId && nodeId ? { observePersistenceWorkspace: () => this.persistenceRun.observesChildren(runSessionId), captureReadOnlyBash: async (id, command) => {
           const key = `${nodeId}\0${id}`;
-          this.goalReadOnlyChildCalls.delete(key);
-          const goalId = this.goalMax.observedGoalId(goalSessionId);
+          this.runReadOnlyChildCalls.delete(key);
+          const goalId = this.persistenceRun.observedRunId(runSessionId);
           if (!goalId || !isReadOnlyWorkspaceCommand(command)) return undefined;
           const before = await childProgress.capture(input.projectPath);
           return async () => {
             const after = await childProgress.capture(input.projectPath);
-            if (!stableWorkspaceCapture(before, after) || this.goalMax.observedGoalId(goalSessionId) !== goalId) return;
-            this.goalReadOnlyChildCalls.set(key, goalId);
-            if (this.goalReadOnlyChildCalls.size > 2_048) this.goalReadOnlyChildCalls.delete(this.goalReadOnlyChildCalls.keys().next().value!);
+            if (!stableWorkspaceCapture(before, after) || this.persistenceRun.observedRunId(runSessionId) !== goalId) return;
+            this.runReadOnlyChildCalls.set(key, goalId);
+            if (this.runReadOnlyChildCalls.size > 2_048) this.runReadOnlyChildCalls.delete(this.runReadOnlyChildCalls.keys().next().value!);
           };
         } } : {}),
         assertExecutionAdmission: () => {
@@ -1805,7 +1800,7 @@ export class PiRuntimeService {
       resolveRoot: (sessionId) => {
         const slot = this.findLiveSlot(sessionId);
         if (!slot || !this.project?.trusted || slot.permissionError || slot.permissionChange || slot.sessionInvalidated) return null;
-        const agentStrategy = this.goalAgentStrategy(sessionId);
+        const agentStrategy = this.persistenceAgentStrategy(sessionId);
         return { projectPath: this.project.path, session: slot.runtime.session, permissionLevel: slot.permissionLevel, ...(agentStrategy ? { agentStrategy } : {}) };
       },
       getDisabledModels: (sessionId) => this.disabledModelsForSession(sessionId),
@@ -1826,7 +1821,7 @@ export class PiRuntimeService {
       },
       emit: (rootSessionId, team) => {
         const slot = this.findLiveSlot(rootSessionId);
-        this.syncGoalChildren(rootSessionId);
+        this.syncPersistenceChildren(rootSessionId);
         if (this.selectedSlot === slot) this.enqueue({ type: 'agent-team.updated', team, timestamp: team.updatedAt }, slot);
         else if (slot) {
           this.publishScopedPi({ type: 'agent-team.updated', team, timestamp: team.updatedAt }, slot);
@@ -1861,11 +1856,11 @@ export class PiRuntimeService {
       settled: (rootSessionId) => {
         const slot = this.findLiveSlot(rootSessionId);
         if (!slot || slot.disposed) return;
-        this.syncGoalChildren(rootSessionId);
+        this.syncPersistenceChildren(rootSessionId);
         if (slot.completedTeamTurn) this.retireSettledAgents(slot);
         if (this.selectedSlot === slot) {
           this.emitState();
-        } else if (!this.hasOwnedAgentWork(rootSessionId) && !this.goalMax.hasRunnableGoal(rootSessionId) && !this.sessionHasActiveWork(slot.runtime.session)) this.settleInactiveSlot(slot);
+        } else if (!this.hasOwnedAgentWork(rootSessionId) && !this.persistenceRun.hasRunnableRun(rootSessionId) && !this.sessionHasActiveWork(slot.runtime.session)) this.settleInactiveSlot(slot);
       },
     }, this.paths ? path.join(this.paths.dataRoot, 'agent-teams') : undefined, childSessionFactory,
       this.paths && this.paths.profileKind === 'server' ? new AgentWorkspaceGitService(path.join(this.paths.dataRoot, 'agent-team-worktrees'), this.paths.attachmentRoot, checkoutOwnership) : new AgentWorkspaceGitService(undefined, undefined, checkoutOwnership),
@@ -1881,12 +1876,12 @@ export class PiRuntimeService {
       resolveParent: (sessionId) => {
         const slot = this.findLiveSlot(sessionId);
         if (!slot || !this.project) return null;
-        const agentStrategy = this.goalAgentStrategy(sessionId);
+        const agentStrategy = this.persistenceAgentStrategy(sessionId);
         return { projectPath: this.project.path, session: slot.runtime.session, ...(agentStrategy ? { agentStrategy } : {}), ...(isHyp3rc0d3(sessionId) ? { hyp3rc0d3: true } : {}) };
       },
       emit: (parentSessionId, event) => {
         const slot = this.findLiveSlot(parentSessionId);
-        if (shouldSyncGoalChildrenForPiEvent(event)) this.syncGoalChildren(parentSessionId);
+        if (shouldSyncPersistenceChildrenForPiEvent(event)) this.syncPersistenceChildren(parentSessionId);
         if (this.selectedSlot === slot) this.enqueue(event, slot);
         else if (slot) this.publishScopedPi(event, slot);
         if (slot && this.selectedSlot !== slot && event.type === 'subagent.workflow.updated' && event.workflow.status === 'error') slot.runFailed = true;
@@ -1917,23 +1912,23 @@ export class PiRuntimeService {
       settled: (parentSessionId) => {
         const slot = this.findLiveSlot(parentSessionId);
         if (!slot || slot.disposed) return;
-        this.syncGoalChildren(parentSessionId);
+        this.syncPersistenceChildren(parentSessionId);
         if (this.selectedSlot === slot) {
           this.emitState();
-        } else if (!this.hasOwnedAgentWork(parentSessionId) && !this.goalMax.hasRunnableGoal(parentSessionId) && !this.sessionHasActiveWork(slot.runtime.session)) this.settleInactiveSlot(slot);
+        } else if (!this.hasOwnedAgentWork(parentSessionId) && !this.persistenceRun.hasRunnableRun(parentSessionId) && !this.sessionHasActiveWork(slot.runtime.session)) this.settleInactiveSlot(slot);
       },
     }, nativeWorkflowSchedulerFactory);
     this.subagents = new SubagentHistory({
       resolveParent: (sessionId) => {
         const slot = this.findLiveSlot(sessionId);
         if (!slot || !this.project || slot.permissionError || slot.permissionChange) return null;
-        const agentStrategy = this.goalAgentStrategy(sessionId);
+        const agentStrategy = this.persistenceAgentStrategy(sessionId);
         return { projectPath: this.project.path, session: slot.runtime.session, permissionLevel: slot.permissionLevel, ...(agentStrategy ? { agentStrategy } : {}) };
       },
       getDisabledModels: (sessionId) => this.disabledModelsForSession(sessionId),
       emit: (parentSessionId, event) => {
         const slot = this.findLiveSlot(parentSessionId);
-        this.syncGoalChildren(parentSessionId);
+        this.syncPersistenceChildren(parentSessionId);
         if (this.selectedSlot === slot) this.enqueue(event, slot);
         else if (slot) this.publishScopedPi(event, slot);
       },
@@ -1946,36 +1941,34 @@ export class PiRuntimeService {
       },
     }, this.paths?.piAgentDir);
     this.tasks = new TaskService({ emit: (event) => this.handleTaskEvent(event) }, taskPersistence);
-    this.goalMax = new GoalMaxCoordinator({
+    this.persistenceRun = new PersistenceCoordinator({
       beforePersistentTurn: async () => { await this.beforePersistentTurn?.(); },
       allowsAutomaticContinuation: (sessionId) => this.allowsRecoveredContinuation(sessionId),
       explicitIntentAdmitted: (sessionId) => this.recordFreshExecutionIntent(sessionId),
-      runtime: (sessionId) => this.goalRuntimeSnapshot(sessionId),
-      startGoal: (sessionId, objective, capsule) => this.startGoalTurn(sessionId, objective, capsule),
-      continueGoal: (sessionId, capsule, goalId, revision) => this.continueGoalTurn(sessionId, capsule, goalId, revision),
-      steerGoal: (sessionId, capsule, goalId, revision) => this.steerGoalTurn(sessionId, capsule, goalId, revision),
-      abortGoal: (sessionId) => this.abortGoalSession(sessionId),
-      verifyGoal: (sessionId, prompt) => this.verifyGoalWithChild(sessionId, prompt),
+      runtime: (sessionId) => this.persistenceRuntimeSnapshot(sessionId),
+      continueRun: (sessionId, capsule, goalId, revision) => this.continuePersistenceTurn(sessionId, capsule, goalId, revision),
+      abortRun: (sessionId) => this.abortPersistenceSession(sessionId),
+      verifyRun: (sessionId, prompt) => this.verifyPersistenceWithChild(sessionId, prompt),
       persistSessionEvent: (sessionId, state) => {
         const slot = this.findLiveSlot(sessionId);
         if (!slot || slot.disposed) return;
-        const previous = this.goalSessionEntryCheckpoints.get(sessionId);
+        const previous = this.runSessionEntryCheckpoints.get(sessionId);
         const now = Date.now();
         if (previous?.goalId === state.id && state.revision <= previous.revision) return;
-        const goalChanged = !previous || previous.goalId !== state.id;
+        const runChanged = !previous || previous.goalId !== state.id;
         const statusChanged = !previous || previous.status !== state.status;
         const phaseCheckpoint = Boolean(previous && previous.phase !== state.phase && now - previous.persistedAt >= 5_000);
         const periodicCheckpoint = Boolean(previous && now - previous.persistedAt >= 60_000);
         const terminal = state.status === 'completed' || state.status === 'cancelled';
-        if (!goalChanged && !statusChanged && !phaseCheckpoint && !periodicCheckpoint && !terminal) return;
-        slot.runtime.session.sessionManager.appendCustomEntry('fate-goalmax-event', {
-          kind: 'fate-goalmax-event', version: 1, goalId: state.id, revision: state.revision,
+        if (!runChanged && !statusChanged && !phaseCheckpoint && !periodicCheckpoint && !terminal) return;
+        slot.runtime.session.sessionManager.appendCustomEntry('fate-persistence-event', {
+          kind: 'fate-persistence-event', version: 1, goalId: state.id, revision: state.revision,
           status: state.status, phase: state.phase, updatedAt: state.updatedAt,
         });
-        this.goalSessionEntryCheckpoints.set(sessionId, { goalId: state.id, status: state.status, phase: state.phase, revision: state.revision, persistedAt: now });
+        this.runSessionEntryCheckpoints.set(sessionId, { goalId: state.id, status: state.status, phase: state.phase, revision: state.revision, persistedAt: now });
       },
-      emit: (event) => this.handleGoalEvent(event),
-    }, goalPersistence, new GoalMaxProgressEngine(), this.tasks);
+      emit: (event) => this.handlePersistenceEvent(event),
+    }, runStorage, new PersistenceProgressEngine(), this.tasks);
     this.unsubscribePermissionFailure = this.sessionPermissions.onFailure((error) => this.fencePermissionStoreFailure(error));
   }
 
@@ -2020,8 +2013,8 @@ export class PiRuntimeService {
     return () => { this.selectionObservers.delete(listener); };
   }
 
-  setGoalEventSink(sink: (event: GoalMaxEvent) => void): void {
-    this.goalEventSink = sink;
+  setPersistenceEventSink(sink: (event: PersistenceEvent) => void): void {
+    this.persistenceEventSink = sink;
   }
 
   setTaskEventSink(sink: (event: TaskEvent) => void): void {
@@ -2034,11 +2027,11 @@ export class PiRuntimeService {
 
   currentProject(): ProjectState | null { return this.project; }
 
-  private selectedGoal(projectPath: string, sessionId: string): GoalMaxState | null {
+  private selectedRunState(projectPath: string, sessionId: string) {
     if (this.coldSession?.snapshot.summary.id === sessionId && this.project?.path === projectPath) {
-      return this.coldSession.goal ?? null;
+      return this.coldSession.run ?? null;
     }
-    return this.goalMax.get(projectPath, sessionId);
+    return this.persistenceRun.summary(projectPath, sessionId);
   }
 
   getState(includeMessages = true): RuntimeState {
@@ -2075,9 +2068,9 @@ export class PiRuntimeService {
       && (pendingToolCalls?.has(toolCallId) || this.normalizer.isToolRunning(toolCallId))),
     activeAssistantIndex > lastUserIndex ? activeAssistantIndex : -1, historyStart);
     deferOlderImages(messages, tools);
-    const activeGoal = selectedSessionId && this.project ? this.selectedGoal(this.project.path, selectedSessionId) : null;
-    let objective = activeGoal?.objective ?? this.objective;
-    if (includeMessages && !activeGoal) {
+    const activeRunState = selectedSessionId && this.project ? this.selectedRunState(this.project.path, selectedSessionId) : null;
+    let objective = activeRunState?.objective ?? this.objective;
+    if (includeMessages && !activeRunState) {
       objective = '';
       for (let index = allMessages.length - 1; index >= 0; index -= 1) {
         const message = allMessages[index] as { role?: unknown } | undefined;
@@ -2198,11 +2191,12 @@ export class PiRuntimeService {
     const state = this.getState(true);
     const projectPath = state.project?.path;
     const sessionId = state.sessionId;
-    if (!projectPath || !sessionId) return { state, goal: null, tasks: [], tasksReady: false, goalReady: false };
-    const goal = structuredClone(this.selectedGoal(projectPath, sessionId));
+    if (!projectPath || !sessionId) return { state, persistence: null, tasks: [], tasksReady: false, persistenceReady: false };
+    const run = this.selectedRunState(projectPath, sessionId);
     const tasks = this.tasks.get(projectPath, sessionId);
-    return { state, goal, tasks: tasks?.tasks ?? [], taskRevision: tasks?.revision ?? null,
-      goalReady: this.coldSession ? this.coldSession.goal !== undefined : this.goalMax.hasLoaded(projectPath, sessionId),
+    return { state, persistence: run ? { id: run.id, revision: run.revision, status: run.status } : null,
+      tasks: tasks?.tasks.filter(visibleTask) ?? [], taskRevision: tasks?.revision ?? null,
+      persistenceReady: this.coldSession ? this.coldSession.run !== undefined : this.persistenceRun.hasLoaded(projectPath, sessionId),
       tasksReady: this.tasks.hasLoaded(projectPath, sessionId) };
   }
 
@@ -2686,7 +2680,7 @@ export class PiRuntimeService {
     };
     const assertIdle = () => {
       if (slot?.activeRunId !== null && slot?.activeRunId !== commandRunId
-        || this.sessionHasActiveWork(session) || session.isIdle === false || this.hasActiveAgentWork(session.sessionId) || this.goalMax.hasRunnableGoal(session.sessionId)) {
+        || this.sessionHasActiveWork(session) || session.isIdle === false || this.hasActiveAgentWork(session.sessionId) || this.persistenceRun.hasRunnableRun(session.sessionId)) {
         throw this.activeOperationError('reloading resources');
       }
     };
@@ -2701,7 +2695,7 @@ export class PiRuntimeService {
       const applyPolicy = () => {
         assertTarget();
         assertOwnedToolDefinitions(session, ownedCustomToolsBySession.get(session) ?? []);
-        this.applyGoalAgentPolicy(currentSlot, session, this.project ? this.goalMax.get(this.project.path, session.sessionId) : null);
+        this.applyPersistenceAgentPolicy(currentSlot, session, this.project ? this.persistenceRun.summary(this.project.path, session.sessionId) : null);
       };
       currentSlot.reloadError = { code: 'RUN_ACTIVE', message: 'Resources are reloading. Wait for /reload to finish.', retryable: true };
       try {
@@ -2745,8 +2739,8 @@ export class PiRuntimeService {
     const assertPromptResources = () => {
       if (slot.persistenceStarting !== owner) throw this.activeOperationError('starting Persistence');
       if (options.startingPersistence) {
-        const goal = this.goalMax.get(slot.projectPath, session.sessionId);
-        if (!goal?.persistence || goal.status !== 'active' || goal.executionState !== 'running-root') throw this.replacementSuperseded();
+        const run = this.persistenceRun.summary(slot.projectPath, session.sessionId);
+        if (!run?.persistence || run.status !== 'active' || run.executionState !== 'running-root') throw this.replacementSuperseded();
       }
       if (this.replacementActive || reloadRevision !== slot.reloadRevision) {
         throw new PiDesktopError({ code: 'RUN_ACTIVE', message: 'Resources changed or are reloading. Send this prompt again after /reload finishes.', retryable: true });
@@ -2767,7 +2761,7 @@ export class PiRuntimeService {
         assertPromptResources();
         this.assertPermissionAdmission(slot, false, options.home);
         options.assertAdmission?.();
-        const state = this.goalRuntimeSnapshot(sessionId);
+        const state = this.persistenceRuntimeSnapshot(sessionId);
         if (!state?.idle || state.queuedUserMessages || state.activeWorkflows || state.activeChildren || this.hasActiveAgentWork(sessionId)) {
           throw this.activeOperationError('starting Persistence');
         }
@@ -2784,7 +2778,7 @@ export class PiRuntimeService {
           ? await teamSkillDefaults(message.text, session.resourceLoader.getSkills().skills, defaults)
           : defaults;
         assertCurrent();
-        await this.goalMax.create({
+        await this.persistenceRun.create({
           ...preferences, objective: message.text, tokenLimit: null, timeLimitMs: null,
         }, sessionId, {
           assertCurrent,
@@ -2816,7 +2810,7 @@ export class PiRuntimeService {
     if (learning && this.learningService) this.learningService.assertBinding(this.learningOrigin(slot), learning.binding, true);
     if (learning?.pins.length && !slot.learningContext) throw this.unsupported('Memory Learning context attachment');
     if (learning?.pins.length && input.text.trimStart().startsWith('/')) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'Use selected learning on a plain user turn, not an extension command.', retryable: true });
-    let activeGoal = this.project ? this.goalMax.get(this.project.path, session.sessionId) : null;
+    let activeRunState = this.project ? this.persistenceRun.get(this.project.path, session.sessionId) : null;
     const combinedSkills = !skipCommandExpansion && expandMultipleSkillCommands(input.text, session.resourceLoader.getSkills().skills);
     const commandPrompt = skipCommandExpansion ? input.text
       : combinedSkills ? await combinedSkills : promoteInlineResourceCommand(input.text, this.getCommands(slot.runtime));
@@ -2952,7 +2946,7 @@ export class PiRuntimeService {
     if (startsRun) {
       slot.activeRunId = runId;
       slot.objective = input.text.trim().slice(0, 500);
-      const persist = activeGoal?.persistence && this.isGoalActivelyGating(activeGoal);
+      const persist = activeRunState?.persistence && this.isPersistenceDriving(activeRunState);
       if (stagedModel || stagedThinkingLevel || persist) {
         if (stagedModel) {
           slot.pendingModel = null;
@@ -3016,9 +3010,9 @@ export class PiRuntimeService {
     }
 
 
-    if (activeGoal && !options.startingPersistence && !skipCommandExpansion && activeGoal.status !== 'completed' && activeGoal.status !== 'cancelled') {
+    if (activeRunState && !options.startingPersistence && !skipCommandExpansion && activeRunState.status !== 'completed' && activeRunState.status !== 'cancelled') {
       try {
-        activeGoal = await this.goalMax.prepareUserTurn(session.sessionId);
+        activeRunState = await this.persistenceRun.prepareUserTurn(session.sessionId);
         if (!ownsSlot() || !targeted()) throw this.replacementSuperseded();
       } catch (error) {
         if (queuedRecord) slot.queuedMessages = slot.queuedMessages.filter((item) => item.id !== queuedRecord.id);
@@ -3028,15 +3022,15 @@ export class PiRuntimeService {
         throw error;
       }
     }
-    if (activeGoal && activeGoal.status !== 'completed' && activeGoal.status !== 'cancelled') this.applyGoalAgentPolicy(slot, session, activeGoal);
+    if (activeRunState && activeRunState.status !== 'completed' && activeRunState.status !== 'cancelled') this.applyPersistenceAgentPolicy(slot, session, activeRunState);
 
-    if (startsRun && activeGoal && activeGoal.status !== 'completed' && activeGoal.status !== 'cancelled') {
+    if (startsRun && activeRunState && activeRunState.status !== 'completed' && activeRunState.status !== 'cancelled') {
       try {
         await session.sendCustomMessage({
-          customType: 'fate-goalmax-capsule',
-          content: [{ type: 'text', text: goalMaxCapsule(activeGoal) }],
+          customType: 'fate-persistence-capsule',
+          content: [{ type: 'text', text: persistenceCapsule(activeRunState) }],
           display: false,
-          details: { kind: 'goal-user-turn', goalId: activeGoal.id, revision: activeGoal.revision },
+          details: { kind: 'persistence-user-turn', goalId: activeRunState.id, revision: activeRunState.revision },
         }, { triggerTurn: false, deliverAs: 'nextTurn' });
       } catch (error) {
         if (stagedModel) restoreStagedModel(stagedModel);
@@ -3153,7 +3147,7 @@ export class PiRuntimeService {
                 if (controller.signal.aborted || this.chatWatchTurns.get(slot)?.runId !== runId || this.chatWatchStarter !== watchStarter
                   || !ownsSlot() || this.project !== watchProject || this.selectedSlot !== slot || this.replacementActive
                   || !options.chatWatch?.() || slot.sessionGeneration !== watchGeneration || slot.activeRunId !== runId
-                  || this.goalMax.hasRunnableGoal(session.sessionId)) return false;
+                  || this.persistenceRun.hasRunnableRun(session.sessionId)) return false;
                 try { this.assertPermissionAdmission(slot); return true; } catch { return false; }
               };
               this.chatWatchTurns.set(slot, { runId, workspaceRoot: watchProject.path, controller, current, phase: 'starting', registration: 'idle' });
@@ -3253,7 +3247,7 @@ export class PiRuntimeService {
             this.checkpointQueue(slot);
           }
         }
-        if (ownsSlot()) this.goalMax.reconcileRuntime(session.sessionId);
+        if (ownsSlot()) this.persistenceRun.reconcileRuntime(session.sessionId);
         if (ownsSlot() && this.selectedSlot === slot) this.emitState();
       });
     });
@@ -3385,29 +3379,29 @@ export class PiRuntimeService {
     const savedQueue = this.persistQueue(slot);
     // Observe persistence failure immediately while cancellation still takes priority.
     void savedQueue.catch(() => undefined);
-    const activeGoal = this.project ? this.goalMax.get(this.project.path, session.sessionId) : null;
-    const goalPaused = Boolean(activeGoal && (activeGoal.status === 'active' || activeGoal.status === 'verifying'));
+    const activeRunState = this.project ? this.persistenceRun.summary(this.project.path, session.sessionId) : null;
+    const runPaused = Boolean(activeRunState && (activeRunState.status === 'active' || activeRunState.status === 'verifying'));
     // Start the durable pause without awaiting it. Stop must still reach every
     // execution owner when that persistence write is slow or fails.
-    const pauseGoal = goalPaused
-      ? this.goalMax.control({ action: 'pause', reason: 'Interrupted by the user.' })
+    const pauseRun = runPaused
+      ? this.persistenceRun.control({ runId: activeRunState!.id, action: 'pause', reason: 'Interrupted by the user.' }, session.sessionId)
       : Promise.resolve();
-    void pauseGoal.catch(() => undefined);
+    void pauseRun.catch(() => undefined);
     const hasChildren = this.hasActiveAgentWork(session.sessionId);
     const compacting = session.isCompacting === true;
     const synchronousFailures: unknown[] = [];
     if (compacting) {
       try { session.abortCompaction(); } catch (error) { synchronousFailures.push(error); }
     }
-    if (!session.isStreaming && !hasChildren && !goalPaused) {
-      const idleResults = await Promise.allSettled([pauseGoal, savedQueue]);
+    if (!session.isStreaming && !hasChildren && !runPaused) {
+      const idleResults = await Promise.allSettled([pauseRun, savedQueue]);
       this.emitState();
       const failures = [...synchronousFailures, ...idleResults.flatMap((result) => result.status === 'rejected' ? [result.reason] : [])];
       if (failures.length) throw new AggregateError(failures, 'Pi, child-session, Persistence, or queue cancellation failed.');
       return { aborted: compacting || hadQueuedMessages || hadQuestion };
     }
     const results = await Promise.allSettled([
-      pauseGoal,
+      pauseRun,
       session.isStreaming ? session.abort() : Promise.resolve(),
       this.agentWorkflows.cancelParent(session.sessionId),
       this.agentTeams.cancelRoot(session.sessionId),
@@ -4195,99 +4189,68 @@ export class PiRuntimeService {
     this.requireSession();
     const slot = this.selectedSlot!;
     const operation = slot.queueMutationQueue.then(() => this.applyQueueMutation(input, slot)).finally(() => {
-      if (!slot.disposed) this.goalMax.reconcileRuntime(slot.runtime.session.sessionId);
+      if (!slot.disposed) this.persistenceRun.reconcileRuntime(slot.runtime.session.sessionId);
     });
     slot.queueMutationQueue = operation.then(() => undefined, () => undefined);
     return operation;
   }
 
-  async getGoalMax(): Promise<GoalMaxState | null> {
+  async getPersistence(mode: 'view'): Promise<PersistenceView | null>;
+  async getPersistence(): Promise<PersistenceState | null>;
+  async getPersistence(mode?: 'view'): Promise<PersistenceView | null> {
     const session = this.runtime?.session;
     const project = this.project;
     const cold = this.coldSession;
     if (cold && project?.trusted) {
-      if (cold.goal === undefined) cold.goal = await this.goalMax.preview(project.path, cold.snapshot.summary.id);
+      if (cold.run === undefined) cold.run = await this.persistenceRun.preview(project.path, cold.snapshot.summary.id);
       if (this.project !== project || this.coldSession !== cold) throw this.replacementSuperseded();
-      return structuredClone(cold.goal);
+      if (mode === 'view') return cold.run && persistenceView(cold.run);
+      return structuredClone(cold.run);
     }
     if (!session || !project) return null;
-    return this.goalMax.hasLoaded(project.path, session.sessionId)
-      ? this.goalMax.get(project.path, session.sessionId) : this.goalMax.bind(project.path, session.sessionId);
+    const loaded = this.persistenceRun.hasLoaded(project.path, session.sessionId);
+    if (mode === 'view') {
+      const state = loaded ? this.persistenceRun.summary(project.path, session.sessionId)
+        : await this.persistenceRun.bind(project.path, session.sessionId);
+      return state && persistenceView(state);
+    }
+    return loaded ? this.persistenceRun.get(project.path, session.sessionId) : this.persistenceRun.bind(project.path, session.sessionId);
   }
 
-  private async wakeForGoal<T>(action: (recovered: GoalMaxState | null) => Promise<T>): Promise<T> {
+  async controlPersistence(input: PersistenceControlInput): Promise<PersistenceState> {
     const cold = this.coldSession;
-    if (!cold || cold.wakingForGoal) throw this.activeOperationError('changing the goal');
-    if (cold.goal === undefined) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Reload this goal before changing it.', retryable: true });
+    if (!cold) return this.persistenceRun.control(input, this.requireSession().sessionId);
+    if (cold.wakingForRun) throw this.activeOperationError('controlling Persistence');
     const project = this.project;
+    if (!project?.trusted) throw this.replacementSuperseded();
     const generation = this.coldSelectionGeneration;
-    cold.wakingForGoal = true;
+    const sessionId = cold.snapshot.summary.id;
+    const changed = () => new PiDesktopError({
+      code: 'INVALID_REQUEST', message: 'Persistence changed in another session. Try again.', retryable: true,
+    });
+    if (!cold.run || cold.run.id !== input.runId) throw changed();
+    cold.wakingForRun = true;
     try {
+      // Reject stale controls before waking Pi. Binding an unrelated run
+      // can itself reconcile the workspace or write a recovery checkpoint.
+      const latest = await this.persistenceRun.preview(project.path, sessionId);
+      if (project !== this.project || generation !== this.coldSelectionGeneration || this.coldSession !== cold) {
+        throw this.replacementSuperseded();
+      }
+      if (latest?.id !== input.runId || latest.revision !== cold.run.revision) {
+        cold.run = latest;
+        throw changed();
+      }
       await this.materializeColdSession();
       if (project !== this.project || generation !== this.coldSelectionGeneration || this.coldSession
-        || this.selectedSessionId !== cold.snapshot.summary.id) throw this.replacementSuperseded();
-      // Only act on the precise snapshot that was shown. Binding can append
-      // recovery events of its own. Changes by another writer require review.
-      const sessionId = cold.snapshot.summary.id;
-      if (!project || !this.goalMax.matchesBoundPreview(project.path, sessionId, cold.goal)) {
-        throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The saved goal changed. Review it before trying again.', retryable: true });
-      }
-      const result = await action(this.goalMax.get(project.path, sessionId));
-      if (project === this.project && generation === this.coldSelectionGeneration && this.selectedSessionId === cold.snapshot.summary.id) {
-        this.syncGoalChildren(cold.snapshot.summary.id);
+        || this.selectedSessionId !== sessionId) throw this.replacementSuperseded();
+      if (!this.persistenceRun.matchesBoundPreview(project.path, sessionId, cold.run)) throw changed();
+      const result = await this.persistenceRun.control(input, sessionId);
+      if (project === this.project && generation === this.coldSelectionGeneration && this.selectedSessionId === sessionId) {
+        this.syncPersistenceChildren(sessionId);
       }
       return result;
-    } finally { delete cold.wakingForGoal; }
-  }
-
-  async createGoalMax(input: GoalMaxCreateInput): Promise<GoalMaxState> {
-    if (this.coldSession) return this.wakeForGoal(() => this.createGoalMax(input));
-    const session = this.requireIdleSession('starting a goal');
-    if (this.replacementActive || this.selectedSlot?.persistenceStarting || this.hasActiveAgentWork(session.sessionId)) throw this.activeOperationError('starting a goal');
-    return this.goalMax.create(input, session.sessionId);
-  }
-
-  async controlGoalMax(input: GoalMaxControlInput): Promise<GoalMaxState> {
-    if (this.coldSession) return this.wakeForGoal(() => this.controlGoalMax(input));
-    return this.goalMax.control(input, this.requireSession().sessionId);
-  }
-
-  async updateGoalMax(input: GoalMaxUpdateInput): Promise<GoalMaxState> {
-    const cold = this.coldSession;
-    if (cold) return this.wakeForGoal((recovered) => {
-      if (!recovered || cold.goal?.revision !== input.expectedRevision) {
-        throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The saved goal changed. Review it before trying again.', retryable: true });
-      }
-      return this.updateGoalMax({ ...input, expectedRevision: recovered.revision });
-    });
-    this.requireSession();
-    return this.goalMax.update(input);
-  }
-
-  async clearGoalMax(): Promise<GoalMaxClearResult> {
-    if (this.coldSession) return this.wakeForGoal(() => this.clearGoalMax());
-    this.requireSession();
-    return this.goalMax.clear();
-  }
-
-  async editGoalMaxSteering(input: GoalMaxSteeringEditInput): Promise<GoalMaxState> {
-    if (this.coldSession) return this.wakeForGoal(() => this.editGoalMaxSteering(input));
-    this.requireSession();
-    const session = this.runtime?.session;
-    if (!session || !this.project) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'No active session is bound to a goal.', retryable: false });
-    const updated = await this.goalMax.updateSteering(session.sessionId, input.steeringId, input.text);
-    if (!updated) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'No active goal is accepting steering edits.', retryable: false });
-    return updated;
-  }
-
-  async removeGoalMaxSteering(input: GoalMaxSteeringRemoveInput): Promise<GoalMaxState> {
-    if (this.coldSession) return this.wakeForGoal(() => this.removeGoalMaxSteering(input));
-    this.requireSession();
-    const session = this.runtime?.session;
-    if (!session || !this.project) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'No active session is bound to a goal.', retryable: false });
-    const updated = await this.goalMax.removeSteering(session.sessionId, input.steeringId);
-    if (!updated) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'No active goal is accepting steering edits.', retryable: false });
-    return updated;
+    } finally { delete cold.wakingForRun; }
   }
 
   async getTaskList(): Promise<TaskList | null> {
@@ -4479,7 +4442,7 @@ export class PiRuntimeService {
           const stage = homeTranscripts.get(session);
           try { if (saved) await this.sessionPermissions.delete(project.path, session.sessionId); }
           finally {
-            if (choices.persistence) await this.goalMax.deleteSession(project.path, session.sessionId).catch(() => undefined);
+            if (choices.persistence) await this.persistenceRun.deleteSession(project.path, session.sessionId).catch(() => undefined);
             await this.disposeSlot(slot, true).catch(() => undefined);
             if (stage) await fs.rm(stage.stagedPath, { force: true }).catch(() => undefined);
             this.homePrompts.delete(slot);
@@ -4534,7 +4497,7 @@ export class PiRuntimeService {
       }
     };
     return this.runReplacement(async (runtime, slot) => {
-      const hasManagedChildren = this.hasOwnedAgentWork(slot.runtime.session.sessionId) || this.goalMax.hasRunnableGoal(slot.runtime.session.sessionId);
+      const hasManagedChildren = this.hasOwnedAgentWork(slot.runtime.session.sessionId) || this.persistenceRun.hasRunnableRun(slot.runtime.session.sessionId);
       if (!slot.runtime.session.isStreaming && this.sessionHasNonStreamingWork(slot.runtime.session)) throw this.activeOperationError('creating a session');
       if (slot.runtime.session.isStreaming || hasManagedChildren) {
         const created = await this.createAdditionalSlot(true);
@@ -4740,7 +4703,7 @@ export class PiRuntimeService {
   private monitorSessionIdle(sessionId: string): boolean {
     if (!this.project || this.sessionWriterUnavailable(this.sessionClaimKey(this.project.path, sessionId))
       || this.replacementActive || this.monitorBusyPrompts.has(sessionId) || this.hasActiveAgentWork(sessionId)
-      || this.goalMax.hasRunnableGoal(sessionId) || (this.selectedSessionId === sessionId && this.promptOptimizationActive)) return false;
+      || this.persistenceRun.hasRunnableRun(sessionId) || (this.selectedSessionId === sessionId && this.promptOptimizationActive)) return false;
     const slots = [...this.liveSlots].filter((slot) => !slot.disposed && slot.runtime.session.sessionId === sessionId);
     if (slots.length === 0) return true;
     if (slots.length !== 1) return false;
@@ -4843,9 +4806,9 @@ export class PiRuntimeService {
       const snapshot = await this.loadColdSession(projectPath, summary);
       if (selectionGeneration !== this.coldSelectionGeneration || this.project?.path !== projectPath) throw this.replacementSuperseded();
       const settings = coldSessionSettings(snapshot.branch);
-      const [children, goal, publishTasks] = await Promise.all([
+      const [children, run, publishTasks] = await Promise.all([
         persistedChildUsage(snapshot.branch, summary.id, this.paths ? path.join(this.paths.dataRoot, 'agent-teams') : undefined),
-        this.goalMax.preview(projectPath, summary.id).catch(() => undefined),
+        this.persistenceRun.preview(projectPath, summary.id).catch(() => undefined),
         this.tasks.prepareBinding(projectPath, summary.id).catch(() => undefined),
       ]);
       const pendingModel = this.coldPendingModels.get(summary.id) ?? null;
@@ -4859,7 +4822,7 @@ export class PiRuntimeService {
       this.clearColdSession(summary.id);
       hydrateHyp3rc0d3Session(summary.id, snapshot.hyp3rc0d3 ?? false);
       this.coldSession = {
-        snapshot, goal,
+        snapshot, run,
         timing: sessionTimingFromBranch(snapshot.branch),
         ...settings,
         permissionLevel,
@@ -4880,7 +4843,7 @@ export class PiRuntimeService {
       this.acknowledgeSession(summary.id);
       this.syncBrowserRoot();
       if (current && !current.disposed) {
-        const hasManagedChildren = this.hasOwnedAgentWork(current.runtime.session.sessionId) || this.goalMax.hasRunnableGoal(current.runtime.session.sessionId);
+        const hasManagedChildren = this.hasOwnedAgentWork(current.runtime.session.sessionId) || this.persistenceRun.hasRunnableRun(current.runtime.session.sessionId);
         if (this.sessionHasActiveWork(current.runtime.session) || hasManagedChildren) this.setSessionAttention(current, 'running');
         else void this.disposeSlot(current, false).catch(() => undefined);
       }
@@ -5250,12 +5213,12 @@ export class PiRuntimeService {
     if (retainedWorktrees && initialization === this.initialization) this.warnRetainedWorktrees(retainedWorktrees);
     // Metadata cleanup is auxiliary: it must never strand or abort the batch.
     for (const candidate of deletable) {
-      await this.goalMax.deleteSession(projectPath, candidate.id).catch(() => undefined);
+      await this.persistenceRun.deleteSession(projectPath, candidate.id).catch(() => undefined);
       await this.tasks.deleteSession(projectPath, candidate.id).catch(() => undefined);
       await this.queuePersistence.deleteSession(projectPath, candidate.id).catch((error: unknown) => this.emitSystemMessage(`Deleted message queue could not be removed: ${error instanceof Error ? error.message : String(error)}`, 'warning'));
       await this.sessionPermissions.delete(projectPath, candidate.id).catch(() => undefined);
       this.sessionAttention.delete(candidate.id);
-      this.goalSessionEntryCheckpoints.delete(candidate.id);
+      this.runSessionEntryCheckpoints.delete(candidate.id);
       this.coldPendingModels.delete(candidate.id);
       this.coldPendingThinkingLevels.delete(candidate.id);
       forgetHyp3rc0d3Session(candidate.id);
@@ -5309,9 +5272,9 @@ export class PiRuntimeService {
     if (stale()) throw this.replacementSuperseded();
     this.manualSessionNames.add(this.sessionClaimKey(projectPath, sessionId));
     while (this.manualSessionNames.size > MAX_MANUAL_SESSION_NAME_CLAIMS) this.manualSessionNames.delete(this.manualSessionNames.values().next().value!);
-    await this.goalMax.deleteSession(projectPath, sessionId).catch((error: unknown) => {
+    await this.persistenceRun.deleteSession(projectPath, sessionId).catch((error: unknown) => {
       if (!stale()) {
-        this.emitSystemMessage(`Deleted goal metadata could not be removed: ${error instanceof Error ? error.message : String(error)}`, 'warning');
+        this.emitSystemMessage(`Deleted run metadata could not be removed: ${error instanceof Error ? error.message : String(error)}`, 'warning');
       }
     });
     await this.queuePersistence.deleteSession(projectPath, sessionId).catch((error: unknown) => {
@@ -5331,7 +5294,7 @@ export class PiRuntimeService {
     }
     if (stale()) throw this.replacementSuperseded();
     this.sessionAttention.delete(sessionId);
-    this.goalSessionEntryCheckpoints.delete(sessionId);
+    this.runSessionEntryCheckpoints.delete(sessionId);
     this.coldPendingModels.delete(sessionId);
     this.coldPendingThinkingLevels.delete(sessionId);
     this.monitorEvents.delete(sessionId);
@@ -5374,7 +5337,7 @@ export class PiRuntimeService {
   async forkSession(entryId: string): Promise<{ state: RuntimeState; selectedText?: string }> {
     let selectedText: string | undefined;
     const state = await this.runReplacement(async (runtime) => {
-      if (this.sessionHasActiveWork(runtime.session) || this.hasOwnedAgentWork(runtime.session.sessionId) || this.goalMax.hasRunnableGoal(runtime.session.sessionId)) throw this.activeOperationError('forking this session');
+      if (this.sessionHasActiveWork(runtime.session) || this.hasOwnedAgentWork(runtime.session.sessionId) || this.persistenceRun.hasRunnableRun(runtime.session.sessionId)) throw this.activeOperationError('forking this session');
       if (typeof runtime.fork !== 'function') throw this.unsupported('Session branching');
       const points = runtime.session.getUserMessagesForForking?.() ?? [];
       if (!points.some((point) => point.entryId === entryId)) {
@@ -5391,7 +5354,7 @@ export class PiRuntimeService {
     let selectedText: string | undefined;
     const state = await this.runReplacement(async (runtime) => {
       const session = runtime.session;
-      if (this.sessionHasActiveWork(session) || this.hasOwnedAgentWork(session.sessionId) || this.goalMax.hasRunnableGoal(session.sessionId)) throw this.activeOperationError('switching conversation paths');
+      if (this.sessionHasActiveWork(session) || this.hasOwnedAgentWork(session.sessionId) || this.persistenceRun.hasRunnableRun(session.sessionId)) throw this.activeOperationError('switching conversation paths');
       if (typeof session.navigateTree !== 'function') throw this.unsupported('Conversation path navigation');
       const target = this.sessionRepository.branches(session).find((branch) => branch.id === entryId);
       if (!target) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'That conversation path is no longer available.', retryable: true });
@@ -5409,7 +5372,7 @@ export class PiRuntimeService {
     const slot = this.selectedSlot!;
     const projectPath = this.project?.path;
     if (!projectPath) throw new PiDesktopError({ code: 'RUNTIME_NOT_READY', message: 'Open a project before deleting a conversation path.', retryable: true });
-    if (this.hasOwnedAgentWork(session.sessionId) || this.goalMax.hasRunnableGoal(session.sessionId)) {
+    if (this.hasOwnedAgentWork(session.sessionId) || this.persistenceRun.hasRunnableRun(session.sessionId)) {
       throw this.activeOperationError('deleting a conversation path');
     }
     const sessionFile = session.sessionFile;
@@ -5463,7 +5426,7 @@ export class PiRuntimeService {
 
   cloneSession(): Promise<RuntimeState> {
     return this.runReplacement(async (runtime) => {
-      if (this.sessionHasActiveWork(runtime.session) || this.hasOwnedAgentWork(runtime.session.sessionId) || this.goalMax.hasRunnableGoal(runtime.session.sessionId)) throw this.activeOperationError('cloning this session');
+      if (this.sessionHasActiveWork(runtime.session) || this.hasOwnedAgentWork(runtime.session.sessionId) || this.persistenceRun.hasRunnableRun(runtime.session.sessionId)) throw this.activeOperationError('cloning this session');
       if (this.adapter.supportsClone !== true || typeof runtime.fork !== 'function') throw this.unsupported('Session cloning');
       const leafId = runtime.session.sessionManager?.getLeafId?.();
       if (!leafId) throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The current session has no conversation to clone.', retryable: true });
@@ -5473,7 +5436,7 @@ export class PiRuntimeService {
 
   importSession(filePath: string): Promise<RuntimeState> {
     return this.runReplacement(async (runtime) => {
-      if (this.sessionHasActiveWork(runtime.session) || this.hasOwnedAgentWork(runtime.session.sessionId) || this.goalMax.hasRunnableGoal(runtime.session.sessionId)) throw this.activeOperationError('importing a session');
+      if (this.sessionHasActiveWork(runtime.session) || this.hasOwnedAgentWork(runtime.session.sessionId) || this.persistenceRun.hasRunnableRun(runtime.session.sessionId)) throw this.activeOperationError('importing a session');
       if (typeof runtime.importFromJsonl !== 'function') throw this.unsupported('Session import');
       if ((await runtime.importFromJsonl(filePath, this.project!.path))?.cancelled) throw this.replacementCancelled('Session import');
     });
@@ -5566,12 +5529,12 @@ export class PiRuntimeService {
     // profile state. Cancellation/disposal above must not release ownership while
     // those writes continue, even if their disposed-session result is rejected.
     await Promise.allSettled([...this.pendingModelOperations, ...this.pendingTitleGenerations, ...this.pendingPermissionChanges]);
-    try { await this.goalMax.dispose(); } catch (error) { failures.push(error); }
+    try { await this.persistenceRun.dispose(); } catch (error) { failures.push(error); }
     try { await this.tasks.dispose(); } catch (error) { failures.push(error); }
     this.subagents.reset();
     this.agentWorkflows.reset();
     this.agentTeams.reset();
-    this.goalSessionEntryCheckpoints.clear();
+    this.runSessionEntryCheckpoints.clear();
     this.batcher.dispose();
     if (failures.length === 1) throw failures[0];
     if (failures.length > 1) throw new AggregateError(failures, 'Pi runtime shutdown was incomplete.');
@@ -5741,7 +5704,7 @@ export class PiRuntimeService {
     slot.createdAt = new Date().toISOString();
     slot.modifiedAt = slot.createdAt;
     slot.normalizer.resetSession();
-    this.goalMax.unbind(invalidatedSession.sessionId);
+    this.persistenceRun.unbind(invalidatedSession.sessionId);
     this.tasks.unbind(invalidatedSession.sessionId);
     this.subagents.releaseParent(invalidatedSession.sessionId);
     this.agentWorkflows.releaseParent(invalidatedSession.sessionId);
@@ -5818,7 +5781,7 @@ export class PiRuntimeService {
       feature: string,
       operation: () => Promise<{ cancelled?: boolean }>,
     ): Promise<{ cancelled: boolean }> => {
-      if (!ownsSession() || this.selectedSlot !== slot || this.sessionHasActiveWork(session) || this.hasOwnedAgentWork(session.sessionId) || this.goalMax.hasRunnableGoal(session.sessionId)) return { cancelled: true };
+      if (!ownsSession() || this.selectedSlot !== slot || this.sessionHasActiveWork(session) || this.hasOwnedAgentWork(session.sessionId) || this.persistenceRun.hasRunnableRun(session.sessionId)) return { cancelled: true };
       try {
         await this.runReplacement(async (current, currentSlot) => {
           if (current !== runtime || currentSlot !== slot || !ownsSession()) throw this.replacementSuperseded();
@@ -5883,7 +5846,7 @@ export class PiRuntimeService {
     }
     slot.permissionLevel = permission;
     session.setActiveToolsByName(activeToolsForPermission(
-      session.getActiveToolNames().filter((name) => !GOALMAX_TOOL_NAME_SET.has(name)),
+      session.getActiveToolNames().filter((name) => !PERSISTENCE_TOOL_NAME_SET.has(name)),
       slot.permissionLevel,
     ));
     const recoveredMessages = await this.queuePersistence.load(this.project!.path, session.sessionId);
@@ -5915,11 +5878,11 @@ export class PiRuntimeService {
       if (!ownsSession()) return;
       // The requested control (especially Pause or Clear) must run before
       // any automatic continuation of the restored snapshot.
-      const explicitGoalAction = this.coldSession?.snapshot.summary.id === session.sessionId && this.coldSession.wakingForGoal;
-      await this.goalMax.bind(this.project.path, session.sessionId, !explicitGoalAction);
+      const explicitRunAction = this.coldSession?.snapshot.summary.id === session.sessionId && this.coldSession.wakingForRun;
+      await this.persistenceRun.bind(this.project.path, session.sessionId, !explicitRunAction);
     }
     if (!ownsSession()) return;
-    this.syncGoalChildren(session.sessionId);
+    this.syncPersistenceChildren(session.sessionId);
     this.syncBrowserRoot();
     // Catch up an older version or an exit just after synthesis. Only use
     // the final message of this branch. Newer child work is never covered by
@@ -6049,7 +6012,7 @@ export class PiRuntimeService {
     const originalFinishTurn = agent.finishTurn;
     const finishTurn: NonNullable<typeof agent.finishTurn> = async (turn, signal) => {
       const decision = await originalFinishTurn?.(turn, signal);
-      if (ownsSession() && !signal?.aborted && this.goalMax.endRepeatingToolLoop(session.sessionId, turn)) {
+      if (ownsSession() && !signal?.aborted && this.persistenceRun.endRepeatingToolLoop(session.sessionId, turn)) {
         return { action: 'end' as const };
       }
       return decision ?? undefined;
@@ -6071,13 +6034,13 @@ export class PiRuntimeService {
     };
     agent.beforeToolCall = guardedBeforeToolCall;
     const observeWorkspaceTool: NonNullable<RootToolAccess['observeWorkspaceTool']> = async (id, name, stage, result) => {
-      if (ownsSession()) await this.goalMax.captureToolWorkspace(session.sessionId, id, name, stage, result);
+      if (ownsSession()) await this.persistenceRun.captureToolWorkspace(session.sessionId, id, name, stage, result);
     };
     const toolAccess = toolAccessBySession.get(session);
-    const observeGoalWorkspace = () => ownsSession() && this.goalMax.observesChildren(session.sessionId);
+    const observePersistenceWorkspace = () => ownsSession() && this.persistenceRun.observesChildren(session.sessionId);
     if (toolAccess) {
       toolAccess.observeWorkspaceTool = observeWorkspaceTool;
-      toolAccess.observeGoalWorkspace = observeGoalWorkspace;
+      toolAccess.observePersistenceWorkspace = observePersistenceWorkspace;
     }
     const unsubscribe = agent.subscribe(async (event) => {
       if (!ownsSession()) return;
@@ -6157,7 +6120,7 @@ export class PiRuntimeService {
         else agent.beforeToolCall = originalBeforeToolCall;
       }
       if (toolAccess?.observeWorkspaceTool === observeWorkspaceTool) delete toolAccess.observeWorkspaceTool;
-      if (toolAccess?.observeGoalWorkspace === observeGoalWorkspace) delete toolAccess.observeGoalWorkspace;
+      if (toolAccess?.observePersistenceWorkspace === observePersistenceWorkspace) delete toolAccess.observePersistenceWorkspace;
     };
   }
 
@@ -6320,7 +6283,7 @@ export class PiRuntimeService {
       const admitted = this.pendingDirectIntent(slot, event.message);
       if (admitted) { slot.pendingDirectIntentIds.delete(admitted); this.recordFreshExecutionIntent(session.sessionId); }
     }
-    this.goalMax.observeSessionEvent(session.sessionId, event);
+    this.persistenceRun.observeSessionEvent(session.sessionId, event);
     if (event.type === 'message_end') {
       if (event.message.role === 'custom') delete slot.completedTeamTurn;
       this.agentTeams.observeDeliveredMessage(session.sessionId, session, event.message);
@@ -6377,7 +6340,7 @@ export class PiRuntimeService {
         && this.agentTeams.hasChildren(session.sessionId) && !this.hasActiveAgentWork(session.sessionId)) {
         slot.completedTeamTurn = { session, generation, epoch: slot.promptEpoch };
       } else delete slot.completedTeamTurn;
-      if (message.stopReason === 'length' && message.isError !== true && !queuedUserRequest && !this.goalMax.hasRunnableGoal(session.sessionId)) {
+      if (message.stopReason === 'length' && message.isError !== true && !queuedUserRequest && !this.persistenceRun.hasRunnableRun(session.sessionId)) {
         if (slot.lengthContinuationCount < MAX_LENGTH_CONTINUATIONS_PER_USER_TURN) {
           slot.lengthContinuationCount += 1;
           void session.sendCustomMessage({
@@ -6491,7 +6454,7 @@ export class PiRuntimeService {
     const id = session.sessionId;
     // Paused and blocked objectives still own the team's working context.
     const current = () => slot.completedTeamTurn === turn && this.readyForHandoff(slot, session, generation, epoch)
-      && !this.goalMax.observesChildren(id);
+      && !this.persistenceRun.observesChildren(id);
     if (!current() || !this.agentTeams.hasChildren(id) || this.agentWorkflows.getWorkflowViews(id).some(workflow => workflow.status === 'paused')) return;
     void this.agentTeams.retireFinished(id, current, turn.restoredThrough).then(count => {
       if (!current() || this.selectedSlot === slot) return;
@@ -6523,7 +6486,7 @@ export class PiRuntimeService {
   }
 
   private settleInactiveSlot(slot: RuntimeSlot): void {
-    if (slot.disposed || this.selectedSlot === slot || this.sessionHasActiveWork(slot.runtime.session) || this.hasOwnedAgentWork(slot.runtime.session.sessionId) || this.goalMax.hasRunnableGoal(slot.runtime.session.sessionId)) return;
+    if (slot.disposed || this.selectedSlot === slot || this.sessionHasActiveWork(slot.runtime.session) || this.hasOwnedAgentWork(slot.runtime.session.sessionId) || this.persistenceRun.hasRunnableRun(slot.runtime.session.sessionId)) return;
     const initialization = this.initialization;
     const sessionId = slot.runtime.session.sessionId;
     const attentionRevision = this.setSessionAttention(slot, slot.runFailed ? 'error' : 'completed');
@@ -6724,7 +6687,7 @@ export class PiRuntimeService {
     const { session } = slot.runtime;
     if (this.paths?.profileKind === 'server' || this.replacementActive || slot.disposed || slot.activeRunId !== null
       || this.sessionHasActiveWork(session) || session.isIdle === false || this.hasActiveAgentWork(session.sessionId)
-      || this.goalMax.hasRunnableGoal(session.sessionId)) return 'reload';
+      || this.persistenceRun.hasRunnableRun(session.sessionId)) return 'reload';
     const loader = session.resourceLoader;
     const existing = loader.getSkills().skills.find((skill) => skill.name === name);
     // Saving a skill may have changed manual-only discovery or its description.
@@ -7016,7 +6979,7 @@ export class PiRuntimeService {
     for (const slot of [...this.liveSlots]) {
       if (slot !== this.selectedSlot && !this.homePrompts.has(slot)
         && !this.sessionWriterTransitions.has(this.sessionClaimKey(slot.projectPath, slot.runtime.session.sessionId))
-        && !this.sessionHasActiveWork(slot.runtime.session) && !this.hasOwnedAgentWork(slot.runtime.session.sessionId) && !this.goalMax.hasRunnableGoal(slot.runtime.session.sessionId)) {
+        && !this.sessionHasActiveWork(slot.runtime.session) && !this.hasOwnedAgentWork(slot.runtime.session.sessionId) && !this.persistenceRun.hasRunnableRun(slot.runtime.session.sessionId)) {
         await this.disposeSlot(slot, false);
         if (generation !== this.initialization || this.project !== project) throw this.replacementSuperseded();
       }
@@ -7107,7 +7070,7 @@ export class PiRuntimeService {
     slot.attention = null;
     this.batcher.clear();
     if (previous && !previous.disposed) {
-      if (this.sessionHasActiveWork(previous.runtime.session) || this.hasOwnedAgentWork(previous.runtime.session.sessionId) || this.goalMax.hasRunnableGoal(previous.runtime.session.sessionId)) {
+      if (this.sessionHasActiveWork(previous.runtime.session) || this.hasOwnedAgentWork(previous.runtime.session.sessionId) || this.persistenceRun.hasRunnableRun(previous.runtime.session.sessionId)) {
         this.setSessionAttention(previous, 'running');
       } else {
         const initialization = this.initialization;
@@ -7131,37 +7094,37 @@ export class PiRuntimeService {
     this.mergeLiveSessionSummaries();
   }
 
-  private goalAgentStrategy(sessionId: string): GoalMaxState['agentStrategy'] | undefined {
-    if (!this.project || !this.goalMax) return undefined;
-    const goal = this.goalMax.get(this.project.path, sessionId);
-    return goal && goal.status !== 'completed' && goal.status !== 'cancelled' ? goal.agentStrategy : undefined;
+  private persistenceAgentStrategy(sessionId: string): PersistenceState['agentStrategy'] | undefined {
+    if (!this.project || !this.persistenceRun) return undefined;
+    const run = this.persistenceRun.summary(this.project.path, sessionId);
+    return run && run.status !== 'completed' && run.status !== 'cancelled' ? run.agentStrategy : undefined;
   }
 
-  private goalOrchestrationTools(_sessionId: string): readonly string[] {
+  private persistenceOrchestrationTools(_sessionId: string): readonly string[] {
     return AGENT_ORCHESTRATION_TOOLS;
   }
 
-  private applyGoalAgentPolicy(slot: RuntimeSlot, session: AgentSession, goal: GoalMaxState | null): void {
-    const goalOpen = Boolean(goal && goal.status !== 'completed' && goal.status !== 'cancelled');
-    const strategy = goalOpen ? goal!.agentStrategy : undefined;
+  private applyPersistenceAgentPolicy(slot: RuntimeSlot, session: AgentSession, run: Pick<PersistenceState, 'status' | 'agentStrategy'> | null): void {
+    const runOpen = Boolean(run && run.status !== 'completed' && run.status !== 'cancelled');
+    const strategy = runOpen ? run!.agentStrategy : undefined;
     const currentTools = session.getActiveToolNames();
     // Persistence tools ride the same activation gate as orchestration tools: they
-    // are exposed to the model only while an initiated goal is still open.
-    const ordinaryTools = currentTools.filter((name) => !ALL_ORCHESTRATION_TOOLS.has(name) && !GOALMAX_TOOL_NAME_SET.has(name));
+    // are exposed to the model only while an initiated run is still open.
+    const ordinaryTools = currentTools.filter((name) => !ALL_ORCHESTRATION_TOOLS.has(name) && !PERSISTENCE_TOOL_NAME_SET.has(name));
     const orchestrationTools = strategy === 'off' ? []
-      : goalOpen ? this.goalOrchestrationTools(session.sessionId)
+      : runOpen ? this.persistenceOrchestrationTools(session.sessionId)
         : currentTools.filter((name) => ALL_ORCHESTRATION_TOOLS.has(name));
-    const goalTools = goalOpen ? [...GOALMAX_TOOL_NAME_SET] : [];
+    const persistenceTools = runOpen ? [...PERSISTENCE_TOOL_NAME_SET] : [];
     const home = this.homePrompts.get(slot);
     const level = home && !home.forwarded ? home.permissionLevel : slot.permissionLevel;
-    const nextTools = activeToolsForPermission([...ordinaryTools, ...orchestrationTools, ...goalTools], level);
+    const nextTools = activeToolsForPermission([...ordinaryTools, ...orchestrationTools, ...persistenceTools], level);
     if (nextTools.length !== currentTools.length || nextTools.some((name, index) => name !== currentTools[index])) session.setActiveToolsByName(nextTools);
     if (strategy === 'off' || strategy === 'read-only') {
       this.agentTeams.capDelegationPermission(session.sessionId, 'read-only');
     }
   }
 
-  private goalRuntimeSnapshot(sessionId: string): GoalMaxRuntimeSnapshot | null {
+  private persistenceRuntimeSnapshot(sessionId: string): PersistenceRuntimeSnapshot | null {
     const slot = sessionId ? this.findLiveSlot(sessionId) : this.selectedSlot ?? undefined;
     if (!slot || slot.disposed || !this.project || slot.permissionError || slot.permissionChange || slot.sessionInvalidated) return null;
     const session = slot.runtime.session;
@@ -7169,7 +7132,7 @@ export class PiRuntimeService {
       + slot.heldCompactionMessages.length
       + (session.getSteeringMessages?.().length ?? 0)
       + (session.getFollowUpMessages?.().length ?? 0);
-    const children = this.goalChildren(session.sessionId);
+    const children = this.runChildren(session.sessionId);
     return {
       projectPath: this.project.path,
       sessionId: session.sessionId,
@@ -7179,7 +7142,7 @@ export class PiRuntimeService {
       streaming: session.isStreaming,
       canRunBash: slot.permissionLevel === 'full-access' && session.getActiveToolNames().includes('bash'),
       queuedUserMessages: queueCount,
-      tokensUsed: (sessionTokenTelemetry(session)?.session.totalTokens ?? 0) + this.goalChildTokenTotal(session.sessionId),
+      tokensUsed: (sessionTokenTelemetry(session)?.session.totalTokens ?? 0) + this.runChildTokenTotal(session.sessionId),
       activeChildren: children.filter((child) => child.status === 'pending' || child.status === 'running').length,
       activeWorkflows: this.agentWorkflows.hasActive(session.sessionId) ? 1 : 0,
       children,
@@ -7198,16 +7161,16 @@ export class PiRuntimeService {
     return addChildUsage(sessionTokenTelemetry(session), childUsage);
   }
 
-  private goalChildTokenTotal(sessionId: string): number {
+  private runChildTokenTotal(sessionId: string): number {
     return this.childUsageForSession(sessionId).reduce((total, usage) => total + usageTotal(usage), 0);
   }
 
-  private goalChildren(sessionId: string): GoalMaxRuntimeChild[] {
-    const legacy = this.subagents.getRuns(sessionId).map((run): GoalMaxRuntimeChild => ({
+  private runChildren(sessionId: string): PersistenceRuntimeChild[] {
+    const legacy = this.subagents.getRuns(sessionId).map((run): PersistenceRuntimeChild => ({
       nodeId: run.id,
       label: run.displayName ?? run.handle ?? 'Agent',
       objective: run.task,
-      status: goalChildStatus(run.status),
+      status: runChildStatus(run.status),
       permissionLevel: run.permissionLevel,
       requestedModel: { provider: run.model.provider, id: run.model.id, name: run.model.name },
       effectiveModel: { provider: run.model.provider, id: run.model.id, name: run.model.name },
@@ -7217,7 +7180,7 @@ export class PiRuntimeService {
       endedAt: run.endedAt ?? null,
       result: run.result ?? null,
       error: run.error ?? null,
-      observations: run.tools.flatMap((tool) => goalObservationFromRuntimeTool(tool) ?? []).slice(-32),
+      observations: run.tools.flatMap((tool) => runObservationFromRuntimeTool(tool) ?? []).slice(-32),
     }));
     const teams = this.agentTeams.getTeams(sessionId).flatMap((team) => {
       const tasksById = new Map(team.tasks.map((task) => [task.id, task]));
@@ -7228,7 +7191,7 @@ export class PiRuntimeService {
         const events = eventsByNode.get(event.nodeId);
         if (events) events.push(event); else eventsByNode.set(event.nodeId, [event]);
       }
-      return team.nodes.filter((node) => node.depth > 0).map((node): GoalMaxRuntimeChild => {
+      return team.nodes.filter((node) => node.depth > 0).map((node): PersistenceRuntimeChild => {
         const currentTask = node.currentTaskId ? tasksById.get(node.currentTaskId) : undefined;
         const currentTaskLive = currentTask?.status === 'queued' || currentTask?.status === 'running' || currentTask?.status === 'waiting-for-children';
         const queuedTask = team.tasks
@@ -7238,12 +7201,12 @@ export class PiRuntimeService {
         // once that owner settles, surface the oldest accepted queued task instead.
         const task = currentTaskLive ? currentTask : queuedTask ?? currentTask;
         const result = task?.resultEnvelopeId ? envelopesById.get(task.resultEnvelopeId)?.content ?? null : null;
-        const observations = (eventsByNode.get(node.id) ?? []).filter((event) => !task || !event.taskId || event.taskId === task.id).slice(-32).map((event): GoalMaxRuntimeChildObservation => {
+        const observations = (eventsByNode.get(node.id) ?? []).filter((event) => !task || !event.taskId || event.taskId === task.id).slice(-32).map((event): PersistenceRuntimeChildObservation => {
           const failed = /\bfailed\b/iu.test(event.summary);
           const affectedPath = event.provenance?.affectedPaths[0]?.path;
           const kind = event.toolName === 'write' || event.toolName === 'edit' || event.toolName === 'pdf_create' || event.toolName === 'pdf_fill' ? 'file' as const : event.toolName === 'generate_image' ? 'screenshot' as const : 'runtime' as const;
-          const goalId = this.goalMax.observedGoalId(sessionId);
-          const safeBash = Boolean(goalId && event.toolCallId && this.goalReadOnlyChildCalls.get(`${node.id}\0${event.toolCallId}`) === goalId);
+          const goalId = this.persistenceRun.observedRunId(sessionId);
+          const safeBash = Boolean(goalId && event.toolCallId && this.runReadOnlyChildCalls.get(`${node.id}\0${event.toolCallId}`) === goalId);
           return {
             key: `team-tool:${event.id}`,
             kind,
@@ -7278,7 +7241,7 @@ export class PiRuntimeService {
     return [...legacy, ...teams];
   }
 
-  private syncGoalChildren(sessionId: string): void {
+  private syncPersistenceChildren(sessionId: string): void {
     const slot = this.findLiveSlot(sessionId);
     if (slot && !slot.disposed && slot.sessionTurnPhase === 'idle') {
       const timing = updateSessionTiming(slot.timing, this.hasActiveAgentWork(sessionId));
@@ -7289,51 +7252,44 @@ export class PiRuntimeService {
     }
     // Reconciliation can schedule a continuation when a saved child no longer
     // exists. Wait for the preview identity check and the control to succeed.
-    if (this.coldSession?.wakingForGoal && this.coldSession.snapshot.summary.id === sessionId) return;
-    if (!this.goalMax?.observesChildren(sessionId)) return;
-    this.goalMax.syncChildren(sessionId, this.goalChildren(sessionId));
+    if (this.coldSession?.wakingForRun && this.coldSession.snapshot.summary.id === sessionId) return;
+    if (!this.persistenceRun?.observesChildren(sessionId)) return;
+    this.persistenceRun.syncChildren(sessionId, this.runChildren(sessionId));
   }
 
-  private async startGoalTurn(sessionId: string, objective: string, _capsule: string): Promise<boolean> {
-    const slot = this.findLiveSlot(sessionId);
-    if (!slot || slot.disposed || slot.runtime.session.isStreaming) return false;
-    if (this.selectedSlot === slot) return (await this.prompt({ text: objective, behavior: 'prompt' }, true)).accepted;
-    return (await this.promptSlot(slot, { text: objective, behavior: 'prompt' }, true, false, undefined, { pinned: true })).accepted;
-  }
-
-  private async continueGoalTurn(sessionId: string, capsule: string, goalId: string, revision: number): Promise<void> {
+  private async continuePersistenceTurn(sessionId: string, capsule: string, goalId: string, revision: number): Promise<void> {
     if (!this.allowsRecoveredContinuation(sessionId)) throw new Error('Reviewed recovery requires explicit new intent before Persistence continuation.');
-    if (this.hostStopping) throw new Error('The core is shutting down; goal continuation is closed.');
+    if (this.hostStopping) throw new Error('The core is shutting down; run continuation is closed.');
     const slot = this.findLiveSlot(sessionId);
-    const current = this.project ? this.goalMax.get(this.project.path, sessionId) : null;
-    if (!slot || slot.disposed || !current || current.id !== goalId || current.revision !== revision || current.status !== 'active') throw new Error('The scheduled goal continuation is stale.');
+    const current = this.project ? this.persistenceRun.summary(this.project.path, sessionId) : null;
+    if (!slot || slot.disposed || !current || current.id !== goalId || current.revision !== revision || current.status !== 'active') throw new Error('The scheduled run continuation is stale.');
     const session = slot.runtime.session;
     if (this.sessionHasActiveWork(session) || this.agentWorkflows.hasActive(sessionId) || slot.activeRunId !== null || slot.sessionTurnPhase !== 'idle' || slot.queuedMessages.length > 0 || slot.heldCompactionMessages.length > 0 || (session.getSteeringMessages?.().length ?? 0) > 0 || (session.getFollowUpMessages?.().length ?? 0) > 0) {
-      throw new Error('The goal continuation lost its idle runtime lease.');
+      throw new Error('The run continuation lost its idle runtime lease.');
     }
     this.assertPermissionAdmission(slot);
     const generation = slot.sessionGeneration;
-    await this.applyGoalTurnSettings(slot, session);
+    await this.applyPersistenceTurnSettings(slot, session);
     if (slot.disposed || slot.runtime.session !== session || slot.projectGeneration !== this.initialization || slot.sessionGeneration !== generation) throw this.replacementSuperseded();
     this.assertPermissionAdmission(slot);
-    const refreshed = this.project ? this.goalMax.get(this.project.path, sessionId) : null;
+    const refreshed = this.project ? this.persistenceRun.summary(this.project.path, sessionId) : null;
     if (!refreshed || refreshed.id !== goalId || refreshed.revision !== revision || refreshed.status !== 'active' || this.sessionHasActiveWork(session) || this.agentWorkflows.hasActive(sessionId) || slot.activeRunId !== null || slot.sessionTurnPhase !== 'idle' || slot.queuedMessages.length > 0 || slot.heldCompactionMessages.length > 0 || (session.getSteeringMessages?.().length ?? 0) > 0 || (session.getFollowUpMessages?.().length ?? 0) > 0) {
-      throw new Error('The goal continuation lost its idle runtime lease.');
+      throw new Error('The run continuation lost its idle runtime lease.');
     }
     if (!this.allowsRecoveredContinuation(sessionId)) throw new Error('Reviewed recovery requires explicit new intent before Persistence continuation.');
     await session.sendCustomMessage({
-      customType: 'fate-goalmax-continuation',
+      customType: 'fate-persistence-continuation',
       content: [{ type: 'text', text: capsule }],
       display: false,
       details: { goalId, revision },
     }, { triggerTurn: true });
   }
 
-  private async applyGoalTurnSettings(slot: RuntimeSlot, session: AgentSession): Promise<void> {
+  private async applyPersistenceTurnSettings(slot: RuntimeSlot, session: AgentSession): Promise<void> {
     const stagedModel = slot.pendingModel;
     const stagedThinkingLevel = slot.pendingThinkingLevel;
-    const goal = this.project && this.goalMax.get(this.project.path, session.sessionId);
-    const persist = goal?.persistence && this.isGoalActivelyGating(goal);
+    const run = this.project && this.persistenceRun.summary(this.project.path, session.sessionId);
+    const persist = run?.persistence && this.isPersistenceDriving(run);
     if (!stagedModel && !stagedThinkingLevel && !persist) return;
     const generation = slot.sessionGeneration;
     if (stagedModel) await session.setModel(stagedModel.model);
@@ -7354,28 +7310,11 @@ export class PiRuntimeService {
     if (this.selectedSlot === slot) this.emitState();
   }
 
-  private async steerGoalTurn(sessionId: string, capsule: string, goalId: string, revision: number): Promise<void> {
-    const slot = this.findLiveSlot(sessionId);
-    const current = this.project ? this.goalMax.get(this.project.path, sessionId) : null;
-    // Deliver authoritative steering even if a concurrent mutation (child
-    // report, task update) bumped the goal revision after this capsule was
-    // built: dropping the delivery on that race parks the user's update. Only
-    // the goal identity and a non-terminal status gate the delivery.
-    if (!slot || slot.disposed || !current || current.id !== goalId || current.status === 'completed' || current.status === 'cancelled') return;
-    const message = {
-      customType: 'fate-goalmax-update',
-      content: [{ type: 'text' as const, text: capsule }],
-      display: false,
-      details: { goalId, revision },
-    };
-    if (slot.runtime.session.isStreaming) await slot.runtime.session.sendCustomMessage(message, { deliverAs: 'steer' });
-  }
-
   private stopSession(sessionId: string): Promise<unknown> {
-    return this.selectedSlot?.runtime.session.sessionId === sessionId ? this.abort() : this.abortGoalSession(sessionId);
+    return this.selectedSlot?.runtime.session.sessionId === sessionId ? this.abort() : this.abortPersistenceSession(sessionId);
   }
 
-  private async abortGoalSession(sessionId: string): Promise<void> {
+  private async abortPersistenceSession(sessionId: string): Promise<void> {
     const slot = this.findLiveSlot(sessionId);
     if (!slot || slot.disposed) return;
     slot.promptEpoch += 1;
@@ -7387,27 +7326,27 @@ export class PiRuntimeService {
       this.agentTeams.cancelRoot(sessionId),
     ]);
     const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason] : []);
-    if (failures.length) throw new AggregateError(failures, 'Goal execution could not be fully cancelled.');
+    if (failures.length) throw new AggregateError(failures, 'Run execution could not be fully cancelled.');
   }
 
-  private async runGoalReadOnlyLeaf(
+  private async runPersistenceReadOnlyLeaf(
     sessionId: string,
     input: { name: string; role: string; prompt: string; instructions: string; timeoutMs: number; timeoutReport: string; unavailableReport: string },
-  ): Promise<Omit<GoalMaxVerificationResult, 'verdict'>> {
+  ): Promise<Omit<PersistenceVerificationResult, 'verdict'>> {
     const slot = this.findLiveSlot(sessionId);
-    if (!slot || slot.disposed || !this.project || !this.modelRuntime || this.sessionHasActiveWork(slot.runtime.session)) throw new Error('The runtime is not idle for bounded goal review.');
+    if (!slot || slot.disposed || !this.project || !this.modelRuntime || this.sessionHasActiveWork(slot.runtime.session)) throw new Error('The runtime is not idle for independent verification.');
     const policy = this.agentWorkspacePolicySource();
-    // Goal reviews must inspect the delivered project, not an older committed snapshot.
+    // Run reviews must inspect the delivered project, not an older committed snapshot.
     const workspaceMode = policy.strict ? policy.preferredMode : 'shared';
     const { session } = slot.runtime;
     const { sessionGeneration, promptEpoch } = slot;
     if (workspaceMode === 'worktree') {
       if (slot.permissionLevel === 'read-only') {
-        throw new GoalVerificationRequiresInput('A read-only session cannot create a worktree for verification. Choose Shared checkout or change the session permission.');
+        throw new PersistenceVerificationRequiresInput('A read-only session cannot create a worktree for verification. Choose Shared checkout or change the session permission.');
       }
       const snapshot = await this.goalReviewGit.status(this.project.path).catch(() => null);
       if (!snapshot || snapshot.dirty) {
-        throw new GoalVerificationRequiresInput('Strict worktree verification requires a clean, committed project. Check Git or choose Shared checkout in AI settings.');
+        throw new PersistenceVerificationRequiresInput('Strict worktree verification requires a clean, committed project. Check Git or choose Shared checkout in AI settings.');
       }
       if (!this.readyForHandoff(slot, session, sessionGeneration, promptEpoch)) throw new Error('Review interrupted by another operation.');
     }
@@ -7425,7 +7364,7 @@ export class PiRuntimeService {
     }, `${input.name}-${randomUUID()}`, this.modelRuntime, undefined, {
       // The verification gate consumes the report directly. Injecting a
       // second custom message would invalidate the parent's final response.
-      allowDelegation: false, bypassGoalPolicy: true, deliverFinalAnswer: false,
+      allowDelegation: false, bypassRunPolicy: true, deliverFinalAnswer: false,
     });
     const settlement = await this.agentTeams.waitForTaskSettlement(rootNodeId, receipt.path, input.timeoutMs);
     if (!settlement) {
@@ -7450,11 +7389,11 @@ export class PiRuntimeService {
     };
   }
 
-  private async verifyGoalWithChild(sessionId: string, prompt: string): Promise<GoalMaxVerificationResult> {
+  private async verifyPersistenceWithChild(sessionId: string, prompt: string): Promise<PersistenceVerificationResult> {
     if (this.agentWorkflows.hasActive(sessionId)) throw new Error('Independent verification is deferred while an agent workflow owns executable work.');
-    const result = await this.runGoalReadOnlyLeaf(sessionId, {
-      name: 'goal-verifier',
-      role: 'Goal verifier',
+    const result = await this.runPersistenceReadOnlyLeaf(sessionId, {
+      name: 'persistence-verifier',
+      role: 'Persistence verifier',
       prompt,
       instructions: 'Verify directly and return the compact verdict promptly. Delegation is disabled for this bounded verification task.',
       timeoutMs: 6 * 60_000,
@@ -7464,11 +7403,11 @@ export class PiRuntimeService {
     return { verdict: /^VERDICT:\s*pass\b/imu.test(result.report) ? 'pass' : 'fail', ...result };
   }
 
-  private isGoalActivelyGating(goal: GoalMaxState): boolean {
-    // The strict gate engages only while the goal is actively driving work. Paused,
-    // blocked, failed, or terminal goals reconcile held messages so the user is
-    // never permanently stuck behind a suspended goal.
-    return goal.status === 'active' || goal.status === 'normalising' || goal.status === 'verifying';
+  private isPersistenceDriving(run: Pick<PersistenceState, 'status'>): boolean {
+    // The strict gate engages only while the run is actively driving work. Paused,
+    // blocked, failed, or terminal runs reconcile held messages so the user is
+    // never permanently stuck behind a suspended run.
+    return run.status === 'active' || run.status === 'normalising' || run.status === 'verifying';
   }
 
   private async releaseHeldCompactionMessages(slot: RuntimeSlot): Promise<void> {
@@ -7516,12 +7455,12 @@ export class PiRuntimeService {
     }
   }
 
-  private handleGoalEvent(event: GoalMaxEvent): void {
-    this.goalEventSink(event);
+  private handlePersistenceEvent(event: PersistenceEvent): void {
+    this.persistenceEventSink(event);
     const slot = this.findLiveSlot(event.sessionId);
     if (!slot || slot.disposed) return;
-    if (event.type === 'goalmax.snapshot' || event.type === 'goalmax.cleared') {
-      try { this.applyGoalAgentPolicy(slot, slot.runtime.session, event.type === 'goalmax.snapshot' ? event.goal : null); }
+    if (event.type === 'persistence.snapshot' || event.type === 'persistence.cleared') {
+      try { this.applyPersistenceAgentPolicy(slot, slot.runtime.session, event.type === 'persistence.snapshot' ? this.persistenceRun.summary(event.projectPath, event.sessionId) : null); }
       catch (error) {
         slot.runFailed = true;
         slot.stateError = normalizeError(error);
@@ -7530,10 +7469,10 @@ export class PiRuntimeService {
     }
     // Independent verification may finish after Pi has already emitted
     // agent_settled. Revisit only the final turn in this exact generation.
-    if (event.type === 'goalmax.snapshot' && event.goal.status === 'completed' && slot.completedTeamTurn) this.retireSettledAgents(slot);
+    if (event.type === 'persistence.snapshot' && event.status === 'completed' && slot.completedTeamTurn) this.retireSettledAgents(slot);
     if (this.selectedSlot === slot) return;
-    if (event.type === 'goalmax.snapshot') {
-      const status = event.goal.status;
+    if (event.type === 'persistence.snapshot') {
+      const status = event.status;
       if (status === 'active' || status === 'normalising' || status === 'verifying') this.setSessionAttention(slot, 'running');
       else if (status === 'completed' || status === 'cancelled') this.setSessionAttention(slot, 'completed');
       else if (status === 'blocked' || status === 'failed' || status === 'budget-limited' || status === 'usage-limited') this.setSessionAttention(slot, 'error');
@@ -7567,7 +7506,7 @@ export class PiRuntimeService {
           && slot.sessionGeneration === generation && slot.runtime.session === session && session.sessionId === sessionId,
       };
     });
-    const tools = [...agents, workflow, catalog, createMonitorDashboardTool((input, sessionId) => this.getMonitorDashboard(input, sessionId)), this.questionnaires.createTool((sessionId) => this.canAskUser(sessionId)), ...this.createSessionMessagingTools(), ...this.goalMax.createTools(), ...taskTools, ...browser, ...computer, this.createRememberTool()];
+    const tools = [...agents, workflow, catalog, createMonitorDashboardTool((input, sessionId) => this.getMonitorDashboard(input, sessionId)), this.questionnaires.createTool((sessionId) => this.canAskUser(sessionId)), ...this.createSessionMessagingTools(), ...this.persistenceRun.createTools(), ...taskTools, ...browser, ...computer, this.createRememberTool()];
     if (this.permissionHost.mode !== 'network' && this.paths?.profileKind !== 'server') {
       tools.push(createChatWatchTool((sessionId, input, signal) => this.startChatWatch(sessionId, input, signal)));
     }
@@ -7666,7 +7605,7 @@ export class PiRuntimeService {
     return [...this.liveSlots].some((slot) => !slot.disposed && (slot.activeRunId !== null
       || this.sessionHasActiveWork(slot.runtime.session)
       || this.hasOwnedAgentWork(slot.runtime.session.sessionId)
-      || this.goalMax.hasRunnableGoal(slot.runtime.session.sessionId)));
+      || this.persistenceRun.hasRunnableRun(slot.runtime.session.sessionId)));
   }
 
   runningSessionsForPath(projectPath: string): RunningSessionRef[] {
@@ -7678,7 +7617,7 @@ export class PiRuntimeService {
   }
 
   private slotIsRunning(slot: RuntimeSlot): boolean {
-    return !slot.disposed && (slot.activeRunId !== null || this.sessionHasActiveWork(slot.runtime.session) || this.hasActiveAgentWork(slot.runtime.session.sessionId) || this.goalMax.hasRunnableGoal(slot.runtime.session.sessionId));
+    return !slot.disposed && (slot.activeRunId !== null || this.sessionHasActiveWork(slot.runtime.session) || this.hasActiveAgentWork(slot.runtime.session.sessionId) || this.persistenceRun.hasRunnableRun(slot.runtime.session.sessionId));
   }
 
   private runningSessionCount(): number {

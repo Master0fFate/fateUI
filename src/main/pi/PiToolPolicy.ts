@@ -19,8 +19,8 @@ import { rasterImageMimeType } from '../files/FilesystemService';
 import { PiDesktopError } from './errors';
 import { createConfiguredImageGenerator, createGenerateImageTool, createGeneratedImageStore } from './PiImageTool';
 import { createPdfTools, MAX_PDF_BYTES } from './PiPdfTools';
-import { passiveGitStatusArgs, readGitStatus } from './goalmaxxing/GoalMaxProgressEngine';
-import { captureMarkdownRead, withMarkdownReadback } from './goalmaxxing/GoalMaxArtifactRead';
+import { passiveGitStatusArgs, readGitStatus } from './persistence/PersistenceProgressEngine';
+import { captureMarkdownRead, withMarkdownReadback } from './persistence/PersistenceArtifactRead';
 import {
   MAX_PRE_HASH_BYTES,
   type AttestationContext,
@@ -69,7 +69,7 @@ export interface ProjectToolAccess {
   /** A live host fence independent of file permission level; includes read/image tools. */
   readonly assertExecutionAdmission?: () => void;
   readonly captureToolAdmission?: (name: string) => () => void;
-  observeGoalWorkspace?: () => boolean;
+  observePersistenceWorkspace?: () => boolean;
   fullAccess: boolean;
   /** A live ceiling for managed sessions; omitted for existing foreground callers. */
   readonly permissionLevel?: PermissionLevel;
@@ -544,7 +544,7 @@ export async function createProjectConfinedTools(
   const bashOperations = createBoundedBashOperations();
   const bash = createCapturedBashTool(canonicalCwd, {
     async exec(command, cwd, options) {
-      const status = access.observeGoalWorkspace?.() ? passiveGitStatusArgs(command) : null;
+      const status = access.observePersistenceWorkspace?.() ? passiveGitStatusArgs(command) : null;
       if (!status) return bashOperations.exec(command, cwd, options);
       if (options.signal?.aborted) throw new Error('aborted');
       try {

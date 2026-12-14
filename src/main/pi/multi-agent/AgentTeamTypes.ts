@@ -64,7 +64,7 @@ export interface AgentTeamRuntime {
 export interface SpawnAgentOptions {
   allowDelegation?: boolean;
   onInitialTaskOutcome?: (outcome: AgentTaskOutcome) => void;
-  bypassGoalPolicy?: boolean;
+  bypassRunPolicy?: boolean;
   /** Persist the result without notifying the requester when false. Defaults to true. */
   deliverFinalAnswer?: boolean;
   /** Close this reusable node after this much successful idle time. Internal workflow use only. */

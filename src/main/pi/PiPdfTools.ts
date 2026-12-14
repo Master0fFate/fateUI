@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { defineTool, type ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
-import { attestArtifactRead } from './goalmaxxing/GoalMaxArtifactRead';
+import { attestArtifactRead } from './persistence/PersistenceArtifactRead';
 
 export const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const MAX_PDF_TEXT_CHARACTERS = 50_000;

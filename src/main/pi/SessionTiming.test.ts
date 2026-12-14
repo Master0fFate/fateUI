@@ -17,7 +17,7 @@ describe('session work time', () => {
       ({ type: 'message', timestamp: new Date(timestamp).toISOString(), message: { role, timestamp, stopReason } });
     const branch = [
       entry('user', 1_000), entry('assistant', 4_000, 'toolUse'), entry('toolResult', 10_000), entry('assistant', 12_000, 'stop'),
-      { type: 'custom_message', customType: 'fate-goalmax-continuation', timestamp: new Date(15_000).toISOString() },
+      { type: 'custom_message', customType: 'fate-persistence-continuation', timestamp: new Date(15_000).toISOString() },
       entry('assistant', 23_000, 'stop'),
       entry('user', 700_000), entry('assistant', 701_000, 'stop'), entry('user', 800_000),
     ];

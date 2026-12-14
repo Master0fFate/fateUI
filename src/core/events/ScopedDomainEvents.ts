@@ -1,4 +1,4 @@
-import type { GoalMaxEvent } from '../../shared/contracts/goalmaxxing';
+import type { PersistenceEvent } from '../../shared/contracts/persistence';
 import type { PiEvent } from '../../shared/contracts/ipc';
 import type { TaskEvent } from '../../shared/contracts/tasks';
 
@@ -9,7 +9,7 @@ export interface EventOrigin {
 }
 export type ScopedDomainEvent =
   | { readonly kind: 'pi'; readonly origin: EventOrigin; readonly event: PiEvent }
-  | { readonly kind: 'goal'; readonly origin: EventOrigin; readonly event: GoalMaxEvent }
+  | { readonly kind: 'persistence'; readonly origin: EventOrigin; readonly event: PersistenceEvent }
   | { readonly kind: 'task'; readonly origin: EventOrigin; readonly event: TaskEvent };
 
 /** Producer-side delivery; there is no focus lookup or cross-origin delta merge. */

@@ -6,29 +6,29 @@ import type { JsonRepresentation, JsonValue } from '@earendil-works/chord/json';
 import { isDeepStrictEqual } from 'node:util';
 import { queuedMessageSchema } from '../../shared/contracts/ipc';
 import { taskListSchema } from '../../shared/contracts/tasks';
-import { GOALMAX_BRIEF_LIMIT, GOALMAX_MAX_SNAPSHOT_BYTES, goalMaxStateSchema } from '../../shared/contracts/goalmaxxing';
+import { PERSISTENCE_BRIEF_LIMIT, PERSISTENCE_MAX_SNAPSHOT_BYTES, persistenceStateSchema } from '../../shared/contracts/persistence';
 
 export const QUEUE_MAX_BYTES = 64 * 1024 * 1024;
 export const TASK_MAX_BYTES = 1024 * 1024;
-export const GOAL_MAX_BYTES = GOALMAX_MAX_SNAPSHOT_BYTES;
-export const BRIEF_MAX_BYTES = GOALMAX_BRIEF_LIMIT * 4;
+export const GOAL_MAX_BYTES = PERSISTENCE_MAX_SNAPSHOT_BYTES;
+export const BRIEF_MAX_BYTES = PERSISTENCE_BRIEF_LIMIT * 4;
 export const GOAL_DOCUMENT_MAX_BYTES = 32 * 1024 * 1024;
 export const IMPORT_MAX_BYTES = 256 * 1024 * 1024;
 export const MAX_ARCHIVES = 10_000;
 
 export const identitySchema = z.object({ projectPath: z.string().min(1).max(32_768), sessionId: z.string().min(1).max(500) }).strict();
 const digestSchema = z.string().regex(/^[a-f0-9]{64}$/u);
-export const briefsSchema = z.record(z.string().regex(/^brief-[a-f0-9-]+\.txt$/u), z.string().max(GOALMAX_BRIEF_LIMIT));
+export const briefsSchema = z.record(z.string().regex(/^brief-[a-f0-9-]+\.txt$/u), z.string().max(PERSISTENCE_BRIEF_LIMIT));
 export const goalEventSchema = z.object({ goalId: z.string().min(1).max(160), revision: z.number().int().positive().safe(), status: z.string().min(1).max(80), phase: z.string().min(1).max(80).optional(), timestamp: z.number().int().nonnegative().safe() }).strict();
 export const queueDocumentSchema = identitySchema.extend({ schemaVersion: z.literal(1), instanceSlot: z.number().int().nonnegative().safe(), messages: z.array(queuedMessageSchema).max(100) }).strict();
 export const taskDocumentSchema = identitySchema.extend({ schemaVersion: z.literal(1), state: taskListSchema.nullable() }).strict();
-export const goalDocumentSchema = identitySchema.extend({ schemaVersion: z.literal(1), state: goalMaxStateSchema.nullable(), briefs: briefsSchema, archives: z.array(digestSchema).max(MAX_ARCHIVES), events: z.array(goalEventSchema).max(1000) }).strict();
-export const archiveDocumentSchema = identitySchema.extend({ schemaVersion: z.literal(1), state: goalMaxStateSchema, briefs: briefsSchema }).strict();
+export const goalDocumentSchema = identitySchema.extend({ schemaVersion: z.literal(1), state: persistenceStateSchema.nullable(), briefs: briefsSchema, archives: z.array(digestSchema).max(MAX_ARCHIVES), events: z.array(goalEventSchema).max(1000) }).strict();
+export const archiveDocumentSchema = identitySchema.extend({ schemaVersion: z.literal(1), state: persistenceStateSchema, briefs: briefsSchema }).strict();
 
 export const durableSessionImportSchema = identitySchema.extend({
   queues: z.array(z.object({ instanceSlot: z.number().int().nonnegative().safe(), messages: z.array(queuedMessageSchema).max(100) }).strict()).max(1000),
-  tasks: taskListSchema.nullable(), goal: goalMaxStateSchema.nullable(), briefs: briefsSchema,
-  archives: z.array(z.object({ state: goalMaxStateSchema, briefs: briefsSchema }).strict()).max(MAX_ARCHIVES),
+  tasks: taskListSchema.nullable(), goal: persistenceStateSchema.nullable(), briefs: briefsSchema,
+  archives: z.array(z.object({ state: persistenceStateSchema, briefs: briefsSchema }).strict()).max(MAX_ARCHIVES),
   goalEvents: z.array(goalEventSchema).max(1000).optional(),
 }).strict();
 export type DurableSessionImport = z.infer<typeof durableSessionImportSchema>;
@@ -53,19 +53,19 @@ export const GoalState = defineDocFamily<GoalDocument, Identity>({
     || deltasSinceBase >= 31 || Buffer.byteLength(JSON.stringify(ops)) >= 64 * 1024,
 });
 
-type Goal = z.infer<typeof goalMaxStateSchema>;
+type Run = z.infer<typeof persistenceStateSchema>;
 
 /** Assign only changed fields of the validated, fixed-shape goal. Assigning
  * the entire object defeats Pi Durable's change tracking. Large ledgers are
  * append/evict lists with stable ids. Don't re-encode every older tool result
  * when one new observation arrives or a single item goes stale. */
-export function updateGoalDocument(document: GoalDocument, previous: Goal | null, next: Goal): void {
+export function updateGoalDocument(document: GoalDocument, previous: Run | null, next: Run): void {
   if (!document.state || !previous || previous.id !== next.id) {
     document.state = jsonValue(next);
   } else {
     const target: Record<string, JsonValue> = document.state;
     for (const key of Object.keys(previous)) if (!Object.hasOwn(next, key)) delete target[key];
-    for (const key of Object.keys(next) as (keyof Goal)[]) {
+    for (const key of Object.keys(next) as (keyof Run)[]) {
       const before = previous[key];
       const after = next[key];
       if (isDeepStrictEqual(before, after)) continue;
@@ -76,7 +76,7 @@ export function updateGoalDocument(document: GoalDocument, previous: Goal | null
         for (const field of Object.keys(previous.progress)) {
           if (!Object.hasOwn(next.progress, field)) delete progress[field];
         }
-        for (const field of Object.keys(next.progress) as (keyof Goal['progress'])[]) {
+        for (const field of Object.keys(next.progress) as (keyof Run['progress'])[]) {
           const value = next.progress[field];
           if (isDeepStrictEqual(previous.progress[field], value)) continue;
           if (value === undefined) delete progress[field];
@@ -135,14 +135,14 @@ export function jsonValue<T>(value: T): JsonRepresentation<T> { return JSON.pars
 export function validateBriefs(briefs: Record<string, string>): void {
   briefsSchema.parse(briefs);
   for (const [ref, text] of Object.entries(briefs)) {
-    if (Buffer.byteLength(text, 'utf8') > BRIEF_MAX_BYTES || !ref.endsWith(`-${hash(text).slice(0, 16)}.txt`)) throw new Error('Native durable goal brief exceeds its limit or failed its integrity check.');
+    if (Buffer.byteLength(text, 'utf8') > BRIEF_MAX_BYTES || !ref.endsWith(`-${hash(text).slice(0, 16)}.txt`)) throw new Error('Native durable run brief exceeds its limit or failed its integrity check.');
   }
 }
-export function validateGoalBrief(state: z.infer<typeof goalMaxStateSchema> | null, briefs: Record<string, string>): void {
+export function validateGoalBrief(state: z.infer<typeof persistenceStateSchema> | null, briefs: Record<string, string>): void {
   validateBriefs(briefs);
   if (state?.originalBriefRef) {
     const brief = briefs[state.originalBriefRef];
-    if (brief === undefined || hash(brief) !== state.originalBriefHash) throw new Error('Native durable goal source brief is missing or failed its integrity check.');
+    if (brief === undefined || hash(brief) !== state.originalBriefHash) throw new Error('Native durable run source brief is missing or failed its integrity check.');
   }
 }
 function sortedJson(value: unknown): unknown {
@@ -161,15 +161,15 @@ export function normalizedImport(snapshot: DurableSessionImport): DurableSession
     assertBytes({ ...expected, version: 1, messages: queue.messages }, QUEUE_MAX_BYTES, 'Imported message queue');
   }
   if (parsed.tasks) { assertIdentity(parsed.tasks, expected); assertBytes(parsed.tasks, TASK_MAX_BYTES, 'Imported task list'); }
-  if (parsed.goal) { assertIdentity(parsed.goal, expected); assertBytes(parsed.goal, GOAL_MAX_BYTES, 'Imported goal snapshot'); }
+  if (parsed.goal) { assertIdentity(parsed.goal, expected); assertBytes(parsed.goal, GOAL_MAX_BYTES, 'Imported run snapshot'); }
   validateGoalBrief(parsed.goal, parsed.briefs);
   const archives = new Set<string>();
   for (const archive of parsed.archives) {
     assertIdentity(archive.state, expected);
-    assertBytes(archive.state, GOAL_MAX_BYTES, 'Imported goal archive');
+    assertBytes(archive.state, GOAL_MAX_BYTES, 'Imported run archive');
     validateGoalBrief(archive.state, archive.briefs);
     const key = archiveKey(expected.projectPath, expected.sessionId, archive.state.id, archive.state.revision);
-    if (archives.has(key)) throw new Error('Duplicate imported goal archive.');
+    if (archives.has(key)) throw new Error('Duplicate imported run archive.');
     archives.add(key);
   }
   assertBytes(parsed, IMPORT_MAX_BYTES, 'Imported session');

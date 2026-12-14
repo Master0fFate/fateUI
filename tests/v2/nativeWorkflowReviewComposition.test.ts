@@ -10,7 +10,7 @@ import { createFateCore } from '../../src/core/createFateCore';
 import { FatePaths } from '../../src/core/FatePaths';
 import { NativeWorkflowReviewService } from '../../src/core/recovery/NativeWorkflowReview';
 import { MultiProjectPiRuntime, type MultiProjectPiRuntimeDeps } from '../../src/main/pi/MultiProjectPiRuntime';
-import { GoalMaxCoordinator, type GoalMaxCoordinatorHost } from '../../src/main/pi/goalmaxxing/GoalMaxCoordinator';
+import { PersistenceCoordinator, type PersistenceCoordinatorHost } from '../../src/main/pi/persistence/PersistenceCoordinator';
 import { FakePiSdkAdapter } from './helpers/fakePi';
 import { privateTestRoot } from './helpers/isolatedEnvironment';
 
@@ -28,14 +28,14 @@ async function fixture() {
   const core = await createFateCore({ paths, adapter, createRuntime, statePersistence: 'native-durable' });
   await core.runtime.openProject({ path: project, name: 'Fixture', trusted: true });
   const sessionId = core.runtime.getFocused().getState(false).sessionId!;
-  // Seed an actual persisted active goal without generating a provider turn.
-  const host: GoalMaxCoordinatorHost = { runtime: () => ({ projectPath: project, sessionId, projectTrusted: true, permissionLevel: 'edit',
+  // Seed an actual persisted active run without generating a provider turn.
+  const host: PersistenceCoordinatorHost = { runtime: () => ({ projectPath: project, sessionId, projectTrusted: true, permissionLevel: 'edit',
     idle: true, streaming: false, queuedUserMessages: 0, tokensUsed: 0, activeChildren: 0, children: [] }),
-    startGoal: async () => true, continueGoal: async () => undefined, steerGoal: async () => undefined,
-    abortGoal: async () => undefined, verifyGoal: async () => ({ verdict: 'fail', report: 'Not executed' }),
+    continueRun: async () => undefined,
+    abortRun: async () => undefined, verifyRun: async () => ({ verdict: 'fail', report: 'Not executed' }),
     persistSessionEvent: () => {}, emit: () => {} };
-  const seed = new GoalMaxCoordinator(host, dependencies.createGoalPersistence(), { capture: async () => ({ fingerprint: 'fixture', changedFileCount: 0, paths: [], repository: false }) } as never);
-  await seed.create({ objective: 'Retained active goal requires new intent', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
+  const seed = new PersistenceCoordinator(host, dependencies.createPersistenceStorage(), { capture: async () => ({ fingerprint: 'fixture', changedFileCount: 0, paths: [], repository: false }) } as never);
+  await seed.create({ objective: 'Retained active run requires new intent', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null }, sessionId, { assertCurrent: () => {}, start: async () => true });
   const id = 'old-unknown'; const models = createModels();
   const scheduler = await dependencies.nativeWorkflowSchedulerFactory!({ id, parentSessionId: sessionId, cwd: project, models });
   await expect(scheduler.run({ nodes: [{ id: 'effect', dependsOn: [], dependencyFailure: 'skip' }], concurrency: () => 1,
@@ -67,7 +67,7 @@ describe('actual reviewed UNKNOWN startup composition', () => {
         expect(internal.allowsRecoveredContinuation(f.sessionId)).toBe(false);
         compacting = false; await internal.releaseHeldCompactionMessages(slot);
         expect(internal.allowsRecoveredContinuation(f.sessionId)).toBe(false);
-        expect(await service.getGoalMax()).toMatchObject({ status: 'paused' });
+        expect(await service.getPersistence()).toMatchObject({ status: 'paused' });
       } finally { await f.core.dispose(); await f.adapter.dispose(); settledRoots.add(f.root); }
     });
   }
@@ -89,7 +89,7 @@ describe('actual reviewed UNKNOWN startup composition', () => {
       const controls = f.adapter.controls.get(f.sessionId)!; controls.barriers.hold('settle');
       compacting = false; await internal.releaseHeldCompactionMessages(slot); await controls.barriers.reached('settle');
       expect(internal.allowsRecoveredContinuation(f.sessionId)).toBe(true);
-      await service.controlGoalMax({ action: 'pause', reason: 'Settle synthetic test' }); controls.barriers.release('settle');
+      await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'pause', reason: 'Settle synthetic test' }); controls.barriers.release('settle');
     } finally { f.adapter.controls.forEach((control) => control.barriers.releaseAll()); await f.core.dispose(); await f.adapter.dispose(); settledRoots.add(f.root); }
   });
 
@@ -149,21 +149,21 @@ describe('actual reviewed UNKNOWN startup composition', () => {
     } finally { await core.dispose(); settledRoots.add(f.root); }
   });
 
-  it('opens a persisted active goal inertly and only admits automatic continuation after a new explicit prompt', async () => {
+  it('opens a persisted active run inertly and only admits automatic continuation after a new explicit prompt', async () => {
     const f = await fixture();
     try {
       expect(f.core.executionRecoveryMode).toBe('explicit-work-only');
       await f.core.runtime.openProject({ path: f.project, name: 'Fixture', trusted: true });
       const service = f.core.runtime.getFocused();
       expect(service.getState(false).sessionId).toBe(f.sessionId);
-      expect(await service.getGoalMax()).toMatchObject({ status: 'paused', executionState: 'idle', blockedReason: expect.stringContaining('explicit') });
+      expect(await service.getPersistence()).toMatchObject({ status: 'paused', executionState: 'idle', blockedReason: expect.stringContaining('explicit') });
       await new Promise((resolve) => setTimeout(resolve, 30));
       expect(f.adapter.invocations.filter((item) => item.kind === 'prompt')).toHaveLength(0);
       const controls = f.adapter.controls.get(f.sessionId)!; controls.barriers.hold('settle');
       expect(await service.prompt({ text: 'New explicit reviewed work', behavior: 'prompt' })).toMatchObject({ accepted: true });
       await controls.barriers.reached('settle');
-      expect(await service.getGoalMax()).toMatchObject({ status: 'active' });
-      await service.controlGoalMax({ action: 'pause', reason: 'Test quiescence before releasing the synthetic turn' });
+      expect(await service.getPersistence()).toMatchObject({ status: 'active' });
+      await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'pause', reason: 'Test quiescence before releasing the synthetic turn' });
       controls.barriers.release('settle');
       expect(f.adapter.invocations.filter((item) => item.kind === 'prompt')).toHaveLength(1);
       expect(await fs.readFile(path.join(f.paths.dataRoot, 'durable', 'v1', f.filename))).toEqual(f.original);
@@ -207,7 +207,7 @@ describe('actual reviewed UNKNOWN startup composition', () => {
       expect(delivery).not.toHaveBeenCalled();
       internal.flushDeferredChildMessages(slot, session, slot.sessionGeneration);
       await vi.waitFor(() => expect(delivery).toHaveBeenCalledWith(message, { triggerTurn: false, deliverAs: 'followUp' }));
-      await service.controlGoalMax({ action: 'pause', reason: 'Settle fixture without automatic continuation' });
+      await service.controlPersistence({ runId: (await service.getPersistence())!.id, action: 'pause', reason: 'Settle fixture without automatic continuation' });
       controls.barriers.release('settle'); delivery.mockRestore();
       expect(f.adapter.invocations.filter((item) => item.kind === 'prompt')).toHaveLength(1);
     } finally { await f.core.dispose(); await f.adapter.dispose(); settledRoots.add(f.root); }
