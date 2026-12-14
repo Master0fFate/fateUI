@@ -114,6 +114,26 @@ test('saved host removal can be cancelled, retried and refreshed independently',
   const confirm = page.getByRole('alertdialog');
   const cancel = confirm.getByRole('button', { name: 'Cancel' });
   const approve = confirm.getByRole('button', { name: 'Remove', exact: true });
+  // Escape during the first focus event used to close both dialogs. Exercise
+  // it before the ordinary keyboard path and retry flow below.
+  const cancelled = await page.evaluateHandle(() => {
+    const seen = { count: 0 };
+    const firstFocus = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.matches('[role="alertdialog"] button[aria-label="Cancel"]')) return;
+      document.removeEventListener('focusin', firstFocus);
+      seen.count++;
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true }));
+    };
+    document.addEventListener('focusin', firstFocus);
+    return seen;
+  });
+  await remove.click();
+  await expect.poll(() => cancelled.jsonValue()).toEqual({ count: 1 });
+  await cancelled.dispose();
+  await expect(confirm).toHaveCount(0);
+  await expect(remove).toBeFocused();
+  expect((await calls.jsonValue()).removals).toEqual([]);
   await remove.click();
   await expect(confirm).toContainText('6187d213');
   await expect(cancel).toBeFocused();

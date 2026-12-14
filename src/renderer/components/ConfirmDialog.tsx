@@ -19,9 +19,24 @@ interface ConfirmDialogProps {
 
 export function ConfirmDialog({ title, message, confirmLabel, cancelLabel = 'Cancel', onConfirm, onCancel, busy = false, confirmDisabled = false, error, returnFocusTo, fallbackFocusTo }: ConfirmDialogProps) {
   const { ActionContent } = useSkinComponents();
+  const content = useRef<HTMLDivElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const fallbackFocus = useRef<ConfirmDialogProps['fallbackFocusTo']>(null);
+  // The outer Radix dialog can still own document capture when Cancel first
+  // receives focus. Consume Escape from this portal before it reaches that layer.
+  useLayoutEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !(event.target instanceof Node) || !content.current?.contains(event.target)) return;
+      event.stopPropagation();
+      if (event.isComposing || event.defaultPrevented) return;
+      event.preventDefault();
+      if (!busy) onCancel();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [busy, onCancel]);
+
   // A disabled confirm button drops focus during the request. Don't put the
   // next Enter back on the destructive action after a failure.
   useLayoutEffect(() => {
@@ -33,6 +48,7 @@ export function ConfirmDialog({ title, message, confirmLabel, cancelLabel = 'Can
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-overlay confirm-dialog-overlay" />
         <Dialog.Content
+          ref={content}
           className="confirm-dialog"
           role="alertdialog"
           onOpenAutoFocus={(event) => {
@@ -52,17 +68,7 @@ export function ConfirmDialog({ title, message, confirmLabel, cancelLabel = 'Can
             restoreTriggerFocus(fallback);
             fallback?.scrollIntoView?.({ block: 'nearest' });
           }}
-          // A nested dialog can receive focus before Radix has promoted its
-          // document listener. Handle keys from our buttons locally, exactly once.
-          onEscapeKeyDown={(event) => {
-            if (busy || event.isComposing || (event.target instanceof Element && event.target.closest('.confirm-dialog'))) event.preventDefault();
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape' || event.nativeEvent.isComposing || !event.currentTarget.contains(event.target as Node)) return;
-            event.preventDefault();
-            event.stopPropagation();
-            if (!busy) onCancel();
-          }}
+          onEscapeKeyDown={(event) => { if (busy || event.isComposing) event.preventDefault(); }}
           onInteractOutside={(event) => { if (busy) event.preventDefault(); }}
         >
           <Dialog.Title className="confirm-dialog-title">{title}</Dialog.Title>

@@ -16,10 +16,10 @@ function Launcher({ busy = false, error, confirm }: { busy?: boolean; error?: st
 describe('ConfirmDialog', () => {
   it('handles Escape on the first focused frame before the dialog layer has settled', async () => {
     const user = userEvent.setup();
-    const confirm = vi.fn(), cancel = vi.fn(), escaped = vi.fn();
+    const confirm = vi.fn(), cancel = vi.fn(), escaped = vi.fn(), dismissEditor = vi.fn();
     function Editor() {
       const [discard, setDiscard] = useState(false);
-      return <Dialog.Root open onOpenChange={() => setDiscard(true)}>
+      return <Dialog.Root open onOpenChange={() => { dismissEditor(); setDiscard(true); }}>
         <Dialog.Content aria-describedby={undefined}>
           <Dialog.Title>Settings</Dialog.Title>
           <input aria-label="Name" defaultValue="Hours" />
@@ -40,6 +40,7 @@ describe('ConfirmDialog', () => {
     try { await user.keyboard('{Escape}'); }
     finally { document.removeEventListener('focusin', onFocus); }
     expect(escaped).toHaveBeenCalledOnce();
+    expect(dismissEditor).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     await waitFor(() => expect(trigger).toHaveFocus());
     expect(cancel).toHaveBeenCalledOnce();
@@ -55,7 +56,12 @@ describe('ConfirmDialog', () => {
 
     expect(screen.getByRole('alertdialog', { name: 'Delete history?' })).toBeInTheDocument();
     expect(screen.getByTestId('narrow-toolbar').querySelector('[role="alertdialog"]')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveFocus();
+    const composing = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, isComposing: true });
+    cancel.dispatchEvent(composing);
+    expect(composing.defaultPrevented).toBe(false);
+    expect(cancel).toHaveFocus();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(trigger).toHaveFocus();
