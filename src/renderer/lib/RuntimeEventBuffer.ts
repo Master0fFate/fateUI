@@ -58,7 +58,10 @@ export class RuntimeEventBuffer {
           && ((previous.cursor === undefined && event.cursor === undefined)
             || (previous.cursor !== undefined && event.cursor !== undefined && event.cursor > previous.cursor))) {
           // Output is a replacement snapshot. Keep its newest position so cursors stay ordered.
-          this.pending[index!] = null;
+          // Reusing the tail also prevents a single hot tool filling the queue
+          // with empty slots and resetting the display deadline on every flush.
+          if (index === this.pending.length - 1) this.pending.pop();
+          else this.pending[index!] = null;
           this.characters -= previous.output.length;
         }
       }

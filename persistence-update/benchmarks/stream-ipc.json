@@ -1,0 +1,368 @@
+{
+  "base": "55829930bccae9b03731c38a6fa9a73478b21c04",
+  "node": "v24.22.3",
+  "platform": "linux",
+  "arch": "x64",
+  "workloads": {
+    "shell": {
+      "windows": 14,
+      "inputs": 16,
+      "before": [
+        {
+          "batches": 14,
+          "events": 16,
+          "jsonBytes": 885328,
+          "largestBytes": 115560,
+          "elapsedMs": 26.31,
+          "cpuMs": 55.705
+        },
+        {
+          "batches": 14,
+          "events": 16,
+          "jsonBytes": 885328,
+          "largestBytes": 115560,
+          "elapsedMs": 28.389,
+          "cpuMs": 74.088
+        },
+        {
+          "batches": 14,
+          "events": 16,
+          "jsonBytes": 885328,
+          "largestBytes": 115560,
+          "elapsedMs": 37.869,
+          "cpuMs": 87.615
+        },
+        {
+          "batches": 14,
+          "events": 16,
+          "jsonBytes": 885328,
+          "largestBytes": 115560,
+          "elapsedMs": 21.043,
+          "cpuMs": 75.223
+        },
+        {
+          "batches": 14,
+          "events": 16,
+          "jsonBytes": 885328,
+          "largestBytes": 115560,
+          "elapsedMs": 19.609,
+          "cpuMs": 64.957
+        },
+        {
+          "batches": 14,
+          "events": 16,
+          "jsonBytes": 885328,
+          "largestBytes": 115560,
+          "elapsedMs": 18.892,
+          "cpuMs": 58.208
+        },
+        {
+          "batches": 14,
+          "events": 16,
+          "jsonBytes": 885328,
+          "largestBytes": 115560,
+          "elapsedMs": 23.105,
+          "cpuMs": 67.411
+        }
+      ],
+      "after": [
+        {
+          "batches": 14,
+          "events": 16,
+          "jsonBytes": 885328,
+          "largestBytes": 115560,
+          "elapsedMs": 18.582,
+          "cpuMs": 48.5
+        },
+        {
+          "batches": 14,
+          "events": 16,
+          "jsonBytes": 885328,
+          "largestBytes": 115560,
+          "elapsedMs": 22.107,
+          "cpuMs": 53.545
+        },
+        {
+          "batches": 14,
+          "events": 16,
+          "jsonBytes": 885328,
+          "largestBytes": 115560,
+          "elapsedMs": 16.494,
+          "cpuMs": 58.425
+        },
+        {
+          "batches": 14,
+          "events": 16,
+          "jsonBytes": 885328,
+          "largestBytes": 115560,
+          "elapsedMs": 21.842,
+          "cpuMs": 62.21
+        },
+        {
+          "batches": 14,
+          "events": 16,
+          "jsonBytes": 885328,
+          "largestBytes": 115560,
+          "elapsedMs": 14.777,
+          "cpuMs": 50.396
+        },
+        {
+          "batches": 14,
+          "events": 16,
+          "jsonBytes": 885328,
+          "largestBytes": 115560,
+          "elapsedMs": 19.533,
+          "cpuMs": 64.34
+        },
+        {
+          "batches": 14,
+          "events": 16,
+          "jsonBytes": 885328,
+          "largestBytes": 115560,
+          "elapsedMs": 20.431,
+          "cpuMs": 63.906
+        }
+      ]
+    },
+    "steady": {
+      "windows": 200,
+      "inputs": 202,
+      "before": [
+        {
+          "batches": 200,
+          "events": 202,
+          "jsonBytes": 12820349,
+          "largestBytes": 64239,
+          "elapsedMs": 157.541,
+          "cpuMs": 197.097
+        },
+        {
+          "batches": 200,
+          "events": 202,
+          "jsonBytes": 12820349,
+          "largestBytes": 64239,
+          "elapsedMs": 71.533,
+          "cpuMs": 101.063
+        },
+        {
+          "batches": 200,
+          "events": 202,
+          "jsonBytes": 12820349,
+          "largestBytes": 64239,
+          "elapsedMs": 85.519,
+          "cpuMs": 135.215
+        },
+        {
+          "batches": 200,
+          "events": 202,
+          "jsonBytes": 12820349,
+          "largestBytes": 64239,
+          "elapsedMs": 91.403,
+          "cpuMs": 125.79
+        },
+        {
+          "batches": 200,
+          "events": 202,
+          "jsonBytes": 12820349,
+          "largestBytes": 64239,
+          "elapsedMs": 86.266,
+          "cpuMs": 122.183
+        },
+        {
+          "batches": 200,
+          "events": 202,
+          "jsonBytes": 12820349,
+          "largestBytes": 64239,
+          "elapsedMs": 111.668,
+          "cpuMs": 163.192
+        },
+        {
+          "batches": 200,
+          "events": 202,
+          "jsonBytes": 12820349,
+          "largestBytes": 64239,
+          "elapsedMs": 85.603,
+          "cpuMs": 125.058
+        }
+      ],
+      "after": [
+        {
+          "batches": 200,
+          "events": 202,
+          "jsonBytes": 12820349,
+          "largestBytes": 64239,
+          "elapsedMs": 131.41,
+          "cpuMs": 189.456
+        },
+        {
+          "batches": 200,
+          "events": 202,
+          "jsonBytes": 12820349,
+          "largestBytes": 64239,
+          "elapsedMs": 79.399,
+          "cpuMs": 132.807
+        },
+        {
+          "batches": 200,
+          "events": 202,
+          "jsonBytes": 12820349,
+          "largestBytes": 64239,
+          "elapsedMs": 78.149,
+          "cpuMs": 111.629
+        },
+        {
+          "batches": 200,
+          "events": 202,
+          "jsonBytes": 12820349,
+          "largestBytes": 64239,
+          "elapsedMs": 81.665,
+          "cpuMs": 113.452
+        },
+        {
+          "batches": 200,
+          "events": 202,
+          "jsonBytes": 12820349,
+          "largestBytes": 64239,
+          "elapsedMs": 79.03,
+          "cpuMs": 112.646
+        },
+        {
+          "batches": 200,
+          "events": 202,
+          "jsonBytes": 12820349,
+          "largestBytes": 64239,
+          "elapsedMs": 83.595,
+          "cpuMs": 127.516
+        },
+        {
+          "batches": 200,
+          "events": 202,
+          "jsonBytes": 12820349,
+          "largestBytes": 64239,
+          "elapsedMs": 95.169,
+          "cpuMs": 132.208
+        }
+      ]
+    },
+    "burst": {
+      "windows": 20,
+      "inputs": 1202,
+      "before": [
+        {
+          "batches": 400,
+          "events": 1202,
+          "jsonBytes": 76920752,
+          "largestBytes": 192443,
+          "elapsedMs": 563.087,
+          "cpuMs": 592.009
+        },
+        {
+          "batches": 400,
+          "events": 1202,
+          "jsonBytes": 76920752,
+          "largestBytes": 192443,
+          "elapsedMs": 1039.521,
+          "cpuMs": 1071.035
+        },
+        {
+          "batches": 400,
+          "events": 1202,
+          "jsonBytes": 76920752,
+          "largestBytes": 192443,
+          "elapsedMs": 579.735,
+          "cpuMs": 617.637
+        },
+        {
+          "batches": 400,
+          "events": 1202,
+          "jsonBytes": 76920752,
+          "largestBytes": 192443,
+          "elapsedMs": 538.523,
+          "cpuMs": 573.368
+        },
+        {
+          "batches": 400,
+          "events": 1202,
+          "jsonBytes": 76920752,
+          "largestBytes": 192443,
+          "elapsedMs": 560.958,
+          "cpuMs": 597.864
+        },
+        {
+          "batches": 400,
+          "events": 1202,
+          "jsonBytes": 76920752,
+          "largestBytes": 192443,
+          "elapsedMs": 599.056,
+          "cpuMs": 625.762
+        },
+        {
+          "batches": 400,
+          "events": 1202,
+          "jsonBytes": 76920752,
+          "largestBytes": 192443,
+          "elapsedMs": 545.594,
+          "cpuMs": 575.859
+        }
+      ],
+      "after": [
+        {
+          "batches": 20,
+          "events": 41,
+          "jsonBytes": 2500181,
+          "largestBytes": 128342,
+          "elapsedMs": 23.918,
+          "cpuMs": 71.704
+        },
+        {
+          "batches": 20,
+          "events": 41,
+          "jsonBytes": 2500181,
+          "largestBytes": 128342,
+          "elapsedMs": 35.34,
+          "cpuMs": 91.22
+        },
+        {
+          "batches": 20,
+          "events": 41,
+          "jsonBytes": 2500181,
+          "largestBytes": 128342,
+          "elapsedMs": 27.104,
+          "cpuMs": 59.509
+        },
+        {
+          "batches": 20,
+          "events": 41,
+          "jsonBytes": 2500181,
+          "largestBytes": 128342,
+          "elapsedMs": 24.565,
+          "cpuMs": 57.43
+        },
+        {
+          "batches": 20,
+          "events": 41,
+          "jsonBytes": 2500181,
+          "largestBytes": 128342,
+          "elapsedMs": 27.411,
+          "cpuMs": 62.336
+        },
+        {
+          "batches": 20,
+          "events": 41,
+          "jsonBytes": 2500181,
+          "largestBytes": 128342,
+          "elapsedMs": 30.568,
+          "cpuMs": 63.208
+        },
+        {
+          "batches": 20,
+          "events": 41,
+          "jsonBytes": 2500181,
+          "largestBytes": 128342,
+          "elapsedMs": 23.555,
+          "cpuMs": 56.477
+        }
+      ]
+    }
+  }
+}

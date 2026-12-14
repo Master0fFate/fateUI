@@ -193,6 +193,21 @@ describe('stream presentation', () => {
     expect(apply).toHaveBeenCalledExactlyOnceWith([events.at(-1)]);
   });
 
+  it.each([64, 200])('presents a sustained output burst at the original %i ms deadline', (delay) => {
+    vi.useFakeTimers();
+    const apply = vi.fn();
+    const buffer = new RuntimeEventBuffer(apply, () => delay, () => true);
+    const update = (cursor: number): PiEvent => ({ type: 'tool.updated', toolCallId: 'cmd', output: String(cursor), timestamp: cursor, cursor });
+    buffer.enqueue([update(0)]);
+    vi.advanceTimersByTime(delay - 1);
+    const last = MAX_BUFFERED_STREAM_EVENTS * 4;
+    for (let i = 1; i <= last; i++) buffer.enqueue([update(i)]);
+    expect(apply).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(apply).toHaveBeenCalledExactlyOnceWith([update(last)]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('bounds pending characters and count without dropping events', () => {
     vi.useFakeTimers();
     const received: PiEvent[] = [];

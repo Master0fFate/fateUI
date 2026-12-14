@@ -53,6 +53,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 - Find messages in the current chat with **Ctrl+F** or **⌘F**. Expand files and diffs without losing your review notes or draft.
 - A ready teammate with a queued assignment shows a clock until work starts. Its preview and the agent list use the same task status.
 - Reverting a file or rejecting a hunk now asks for confirmation. Worktree removal checks for local changes before deleting files.
+- Fast tools can stream output without postponing the next chat refresh. The [1,200-preview stress test](persistence-update/benchmarks/stream-ipc.md) sent 20 desktop batches instead of 400. Normal shell output kept the same volume.
 - The first reply can load without restyling the entire window. Chat updates also skip unrelated style checks for the sidebar and settings.
 - Repeat search time across 640 generated chats fell from 396 ms to 21 ms in the [session benchmark](persistence-update/benchmarks/performance.html).
 

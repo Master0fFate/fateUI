@@ -17,6 +17,7 @@ export class PiEventBatcher {
   private readonly maxEventBytes: number;
   private pending: PiEvent[] = [];
   private pendingBytes = 0;
+  private preview: Extract<PiEvent, { type: 'tool.updated' }> | undefined;
   private readonly eventBytes = new WeakMap<PiEvent, number>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
@@ -31,8 +32,40 @@ export class PiEventBatcher {
 
   enqueue(event: PiEvent): void {
     if (this.disposed) return;
+    if (event.type === 'tool.updated' && this.canDeferPreview(event)) {
+      // The preceding start/first update already armed the timer. Never move
+      // its deadline or mutate the copy delivered to scoped subscribers.
+      this.preview = event;
+      return;
+    }
+    this.appendPreview();
+    this.append(event);
+  }
+
+  private canDeferPreview(event: Extract<PiEvent, { type: 'tool.updated' }>): boolean {
+    const previous = this.preview ?? this.pending.at(-1);
+    if (!previous || (previous.type !== 'tool.started' && previous.type !== 'tool.updated')
+      || previous.toolCallId !== event.toolCallId || event.timestamp < previous.timestamp
+      || previous.provenance || previous.subagentRunIds || event.provenance || event.subagentRunIds) return false;
+    if (previous.cursor !== undefined || event.cursor !== undefined) {
+      if (previous.cursor === undefined || event.cursor === undefined || event.cursor <= previous.cursor) return false;
+    }
+    // Only defer one plain snapshot. The two strings can expand to at most
+    // six JSON bytes per UTF-16 code unit. Leave room for keys and numbers.
+    // An update that might exceed the ceiling always takes the measured path.
+    return 200 + 6 * (event.toolCallId.length + event.output.length) <= this.maxEventBytes;
+  }
+
+  private appendPreview(): void {
+    const event = this.preview;
+    if (!event) return;
+    this.preview = undefined;
+    this.append(event);
+  }
+
+  private append(event: PiEvent): void {
     if (this.mergeDelta(event)) {
-      if (this.pendingBytes >= this.maxBatchBytes) this.flush();
+      if (this.pendingBytes >= this.maxBatchBytes) this.drain();
       else this.schedule();
       return;
     }
@@ -47,11 +80,11 @@ export class PiEventBatcher {
       };
       eventBytes = this.measure(event);
     }
-    if (this.pending.length > 0 && this.pendingBytes + eventBytes > this.maxBatchBytes) this.flush();
+    if (this.pending.length > 0 && this.pendingBytes + eventBytes > this.maxBatchBytes) this.drain();
     this.pending.push(event);
     this.eventBytes.set(event, eventBytes);
     this.pendingBytes += eventBytes;
-    if (this.pending.length >= this.maxBatchSize || this.pendingBytes >= this.maxBatchBytes) this.flush();
+    if (this.pending.length >= this.maxBatchSize || this.pendingBytes >= this.maxBatchBytes) this.drain();
     else this.schedule();
   }
 
@@ -60,6 +93,11 @@ export class PiEventBatcher {
   }
 
   flush(): void {
+    this.appendPreview();
+    this.drain();
+  }
+
+  private drain(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     while (this.pending.length > 0) {
@@ -84,6 +122,7 @@ export class PiEventBatcher {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     this.pending = [];
+    this.preview = undefined;
     this.pendingBytes = 0;
   }
 
