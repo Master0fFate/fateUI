@@ -1,3 +1,4 @@
+import { persistenceIssues } from '../../src/shared/contracts/persistence';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -48,7 +49,7 @@ function fixture() {
       evidence: [], continuation: { pending: false, attempt: 0, lastScheduledAt: null, lastSettledAt: null, reason: null },
       steering: [{ id: 'steer-1', text: '😀'.repeat(800), behavior: 'steer', timestamp: now, revision: 1 }],
       childAssignments: [], tokensUsed: 0, tokenBaseline: 0, elapsedMs: 0, timeline: [],
-      createdAt: now, updatedAt: now, startedAt: now, completedAt: null, blockedReason: null, failure: null }; 
+      createdAt: now, updatedAt: now, startedAt: now, completedAt: null, blockedReason: null as string | null, failure: null };
   });
   const tasks = vi.fn(async () => ({ sessionId, projectPath: root, schemaVersion: 1, revision: 2, goalId: null,
     tasks: [{ id: 'task-1', title: 'Real task', detail: 'Do it', status: 'todo', required: true, source: 'user',
@@ -203,6 +204,15 @@ describe('T39 host catalog reads', () => {
       id: 'run-1', revision: 1, status: 'active',
     } } });
     expect(JSON.stringify(response)).not.toMatch(/steering|originalBrief|objective|evidence|criteria/u);
+    expect(responseEnvelopeSchema.safeParse(response).success).toBe(true);
+  });
+  it('describes a stalled run on the web without sending the diagnostic', async () => {
+    const f = fixture();
+    const snapshot = await f.run();
+    f.run.mockResolvedValueOnce({ ...snapshot, status: 'blocked', blockedReason: persistenceIssues.stalled });
+    const response = await f.dispatch(request('persistence.get'));
+    expect(response).toMatchObject({ ok: true, result: { persistence: { status: 'blocked', issue: 'stalled' } } });
+    expect(JSON.stringify(response)).not.toContain(persistenceIssues.stalled);
     expect(responseEnvelopeSchema.safeParse(response).success).toBe(true);
   });
   it('reads real scoped Persistence/tasks/Git through host handles, without host paths or private Git remote fields', async () => {

@@ -18,6 +18,13 @@ interface AppTooltipProps {
 // Returning from a dismissed panel should restore the focus ring without
 // immediately covering a neighboring control with the opener's tooltip.
 const restoring = new WeakSet<HTMLElement>();
+/** Let Radix decide whether focus should return, including outside clicks. */
+export function suppressReturnTooltip(target: HTMLElement | null): void {
+  if (!target) return;
+  restoring.add(target);
+  queueMicrotask(() => restoring.delete(target));
+}
+
 export function restoreTriggerFocus(target: HTMLElement | null | undefined): void {
   if (!target?.isConnected) return;
   restoring.add(target);

@@ -5,6 +5,7 @@ interface PersistenceStore {
   projectPath: string | null;
   sessionId: string | null;
   run: PersistenceView | null;
+  removedRunId: string | null;
   loading: boolean;
   readFailed: boolean;
   selectionGeneration: number;
@@ -18,35 +19,39 @@ function matches(state: PersistenceStore, run: PersistenceUpdate) {
 }
 
 export const usePersistenceStore = create<PersistenceStore>((set, get) => ({
-  projectPath: null, sessionId: null, run: null, loading: false, readFailed: false, selectionGeneration: 0,
+  projectPath: null, sessionId: null, run: null, removedRunId: null, loading: false, readFailed: false, selectionGeneration: 0,
   selectSession: (projectPath, sessionId) => {
     const selectionGeneration = get().selectionGeneration + 1;
-    set({ projectPath, sessionId, run: null, loading: Boolean(projectPath && sessionId), readFailed: false, selectionGeneration });
+    set({ projectPath, sessionId, run: null, removedRunId: null, loading: Boolean(projectPath && sessionId), readFailed: false, selectionGeneration });
     return selectionGeneration;
   },
   hydrate: (generation, run) => {
     const state = get();
     if (generation !== state.selectionGeneration || (run && !matches(state, run))) return false;
     // Live events win over a late read, even if a new run has revision 1.
+    if (run && run.id === state.removedRunId) return false;
     if (state.run && (run?.id !== state.run.id || run.revision < state.run.revision)) return true;
     set({ run, loading: false, readFailed: false });
     return true;
   },
   applyEvents: (events) => set((state) => {
     let run = state.run;
+    let removedRunId = state.removedRunId;
     let received = false;
     for (const update of events) {
       if (!matches(state, update)) continue;
       if ('removed' in update) {
         if (run && run.id !== update.id) continue;
+        removedRunId = update.id;
         run = null;
       } else {
+        if (update.id === removedRunId) continue;
         if (run?.id === update.id && run.revision > update.revision) continue;
         run = update;
       }
       received = true;
     }
-    return received ? { run, loading: false, readFailed: false } : state;
+    return received ? { run, removedRunId, loading: false, readFailed: false } : state;
   }),
 }));
 

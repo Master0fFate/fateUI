@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { persistenceView, persistenceUpdate, type PersistenceView } from '../../shared/contracts/persistence';
+import { persistenceIssues, persistenceView, persistenceUpdate, type PersistenceView } from '../../shared/contracts/persistence';
 import { captureRunUpdate, usePersistenceStore } from './persistenceStore';
 
 const store = usePersistenceStore.getState;
@@ -14,6 +14,14 @@ describe('Persistence status', () => {
     expect(persistenceUpdate({ ...run, type: 'persistence.evidence' } as never)).toBeUndefined();
     expect(persistenceUpdate({ ...run, type: 'persistence.usage' } as never)).toBeUndefined();
   });
+  it('explains an interruption without exposing arbitrary provider diagnostics or carrying the error into another turn', () => {
+    const blocked = { ...run, status: 'blocked' as const };
+    expect(persistenceView({ ...blocked, blockedReason: 'private credentials' })).toEqual(blocked);
+    const interrupted = persistenceView({ ...blocked, blockedReason: persistenceIssues.interrupted });
+    expect(interrupted).toEqual({ ...blocked, issue: 'interrupted' });
+    expect(persistenceUpdate({ ...interrupted, type: 'persistence.status', timestamp: 1 })).toEqual(interrupted);
+    expect(persistenceView({ ...interrupted, status: 'active' })).toEqual(run);
+  });
   it('skips stale reads, deleted runs and events from a different project or session', () => {
     const generation = store().selectionGeneration;
     store().applyEvents([run, { ...run, status: 'verifying', revision: 3 }, { ...run, revision: 2 },
@@ -23,6 +31,9 @@ describe('Persistence status', () => {
     expect(store().run).toEqual({ ...run, status: 'verifying', revision: 3 });
     const update = captureRunUpdate();
     store().applyEvents([{ id: run.id, projectPath: run.projectPath, sessionId: run.sessionId, removed: true }]);
+    expect(store().run).toBeNull();
+    expect(store().hydrate(generation, run)).toBe(false);
+    store().applyEvents([{ ...run, revision: 4 }]);
     expect(store().run).toBeNull();
     expect(update({ ...run, status: 'paused', revision: 4 })).toBe(false);
     expect(store().run).toBeNull();

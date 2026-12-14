@@ -15,7 +15,7 @@ import { sessionMessagingCommand, thinkingLevelSchema, type BrowserAnnotation, t
 import { readSessionReference, type SessionReferenceAttachment } from '../../../shared/sessionReferences';
 import { permissionLabels } from '../../lib/permissionLabels';
 import { thinkingLabel } from '../../lib/thinkingLabel';
-import { AppTooltip } from '../../components/AppTooltip';
+import { AppTooltip, suppressReturnTooltip } from '../../components/AppTooltip';
 import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { SelectControl } from '../../components/SelectControl';
@@ -754,7 +754,7 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   }, [busy, ready]);
   return <>
     {connectionControlsMounted && <NetworkQueue draftOccupied={draftOccupied} onEdit={(id, text) => void editQueued(id, text)} />}
-    {run && canContinuePersistence(run.status) && <InterruptedRun key={run.id} status={run.status}
+    {run && canContinuePersistence(run.status) && <InterruptedRun key={run.id} status={run.status} issue={run.issue}
       disabled={busy || controls?.activeSessionRunning || !canMutateNetwork(web, 'persistence.control')}
       onAction={async (action) => {
         if (!sameSelection()) return;
@@ -859,6 +859,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const [optimizingPrompt, setOptimizingPrompt] = useState(false);
   const [forking, setForking] = useState(false);
   const [forkNotice, setForkNotice] = useState<string | null>(null);
+  const modelTrigger = useRef<HTMLButtonElement>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [permissionMenuOpen, setPermissionMenuOpen] = useState(false);
   const focusEditorAfterAttach = useRef(false);
@@ -1054,7 +1055,9 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     .filter((level) => level !== 'persistence' || persistentRun || persistentDraft || canStartPersistence);
   const effort: Effort = persistentRun || persistentDraft ? 'persistence' : reasoningCapable ? nextThinkingLevel : 'off';
   const effortLabel = reasoningCapable || effort === 'persistence' ? thinkingLabel(effort) : null;
-  const modelTooltip = `Current: ${currentModelName}\nNext: ${nextModelName}${effortLabel ? ` · ${effortLabel}` : ''}`;
+  const modelDetail = `${nextModelName}${effortLabel ? ` · ${effortLabel}` : ''}`;
+  const modelTooltip = runtime.pendingModel && currentModelName !== nextModelName
+    ? `${currentModelName} → ${modelDetail}` : modelDetail;
   const modelOptions = useMemo(() => {
     return visibleModels(runtime.models, disabledModels).map((model) => ({ value: modelIdentity(model.provider, model.id), label: model.name, detail: model.provider }));
   }, [runtime.models, disabledModels]);
@@ -2863,7 +2866,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       <div className="composer-rails">
       {runUnavailable && <HostReadStatus label="Persistence" status="error" retry={loadDesktopPersistence} />}
       {activeRunState && canContinuePersistence(activeRunState.status) && !liveAgentMessageTarget && (
-        <InterruptedRun key={activeRunState.id} status={activeRunState.status} disabled={!connected || activeSessionRunning || childWorkActive}
+        <InterruptedRun key={activeRunState.id} status={activeRunState.status} issue={activeRunState.issue} disabled={!connected || activeSessionRunning || childWorkActive}
           onAction={async (action) => {
             const current = useRuntimeStore.getState().runtime;
             if (sessionRun(usePersistenceStore.getState().run, current)?.id !== activeRunState.id) return;
@@ -3199,7 +3202,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                 >
                   <AppTooltip content={modelTooltip}>
                     <Popover.Trigger asChild>
-                      <button className="model-pill" type="button" aria-label="Model and reasoning settings" aria-description={modelTooltip} disabled={!connected || modelBusy}>
+                      <button ref={modelTrigger} className="model-pill" type="button" aria-label="Model and reasoning settings" aria-description={modelTooltip} disabled={!connected || modelBusy}>
                         {modelBusy && <LoaderCircle className="tool-spinner" size={14} aria-hidden="true" />}
                         <MiddleEllipsis value={nextModelName} />
                         {effortLabel && <span className="model-pill-effort">{effortLabel}</span>}
@@ -3207,7 +3210,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                     </Popover.Trigger>
                   </AppTooltip>
                   <Popover.Portal>
-                    <Popover.Content className="context-picker model-popover" role="dialog" aria-label="Model settings" side="top" align="end" sideOffset={4} collisionPadding={12}>
+                    <Popover.Content className="context-picker model-popover" role="dialog" aria-label="Model settings" side="top" align="end" sideOffset={4} collisionPadding={12}
+                      onCloseAutoFocus={() => suppressReturnTooltip(modelTrigger.current)}>
                       {activeSessionRunning && currentModelName !== nextModelName && (
                         <div className="model-transition-copy" aria-label={`Current model: ${currentModelName}. Next model: ${nextModelName}.`}>
                           <span>{currentModelName}</span><ArrowRight size={12} aria-hidden="true" /><span>{nextModelName}</span>

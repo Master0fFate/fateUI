@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { permissionLevelSchema, thinkingLevelSchema } from '../contracts/ipc';
+import { persistenceIssueSchema } from '../contracts/persistence';
 import { eventCursorSchema } from './events';
 
 export const SNAPSHOT_PAGE_BYTES = 1024 * 1024;
@@ -31,7 +32,7 @@ export const snapshotHeaderSchema = z.object({
   eventStream: eventCursorSchema.optional(),
   pageIds: z.array(id).min(1).max(32),
   controls: z.object({ status: z.enum(['disconnected', 'initializing', 'ready', 'auth-required', 'error']), streaming: z.boolean(), activeSessionRunning: z.boolean(), runningSessionCount: z.number().int().nonnegative(), permissionLevel: permissionLevelSchema, thinkingLevel: thinkingLevelSchema, nextThinkingLevels: z.array(thinkingLevelSchema).max(16).optional(), model: z.object({ provider: z.string().max(200), id: z.string().max(500) }).strict().nullable(), pendingModel: z.object({ provider: z.string().max(200), id: z.string().max(500) }).strict().nullable(), pendingThinkingLevel: thinkingLevelSchema.nullable(), sessionOperation: z.boolean(), queue: z.object({ steering: z.number().int().nonnegative(), followUp: z.number().int().nonnegative(), pending: z.number().int().nonnegative(), held: z.number().int().nonnegative(), recovered: z.number().int().nonnegative() }).strict() }).strict(),
-  persistence: z.object({ id: z.string().max(500), revision: z.number().int().nonnegative(), status: z.string().max(60) }).strict().nullable(),
+  persistence: z.object({ id: z.string().max(500), revision: z.number().int().nonnegative(), status: z.string().max(60), issue: persistenceIssueSchema.optional() }).strict().nullable(),
   taskRevision: z.number().int().nonnegative().nullable(), tasks: z.array(summarySchema).max(200),
   agents: z.array(summarySchema).max(500),
   omissions: z.object({ history: z.boolean(), media: z.boolean(), clippedItems: z.number().int().nonnegative(), agentRows: z.boolean(), taskRows: z.boolean(),

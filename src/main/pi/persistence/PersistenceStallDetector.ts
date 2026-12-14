@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { AssistantMessage, ToolResultMessage } from '@earendil-works/pi-ai';
-import type { PersistenceState } from '../../../shared/contracts/persistence';
+import { persistenceIssues, type PersistenceState } from '../../../shared/contracts/persistence';
 
 type Progress = PersistenceState['progress'];
 
@@ -43,11 +43,11 @@ export function restartProgress(progress: Progress): Progress {
 // Evaluate at dispatch, after verification has had a chance to finish and
 // after explicit user input, delegated work and budget checks take priority.
 export function continuationBlocker(progress: Progress): string | null {
-  if ((progress.emptyTurnCount ?? 0) >= 2) return 'The model returned two empty turns. Check the provider or switch models before resuming.';
+  if ((progress.emptyTurnCount ?? 0) >= 2) return persistenceIssues.empty;
   if (progress.noProgressTurnCount >= 2 && progress.repeatedFailureCount >= 3) {
-    return 'The same tool failed repeatedly. Resolve the failure or change the approach before resuming.';
+    return persistenceIssues.retry;
   }
-  if (progress.noProgressTurnCount >= 4) return 'Four turns without new evidence or changes. Review the last attempt before resuming.';
+  if (progress.noProgressTurnCount >= 4) return persistenceIssues.stalled;
   return null;
 }
 

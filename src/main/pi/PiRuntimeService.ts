@@ -101,7 +101,7 @@ import type {
   PersistenceState,
 } from '../../shared/contracts/persistence';
 import { teamSkillDefaults } from './TeamSkillDefaults';
-import { defaultPersistence, persistenceView, type PersistenceView, type PersistenceDefaults } from '../../shared/contracts/persistence';
+import { defaultPersistence, persistenceActivity, persistenceView, type PersistenceView, type PersistenceDefaults } from '../../shared/contracts/persistence';
 import { PiEventBatcher } from './PiEventBatcher';
 import { PiEventNormalizer, messageImages, messageText, safeText, safeToolInput, subagentRunIds } from './PiEventNormalizer';
 import { createToolProvenance } from './ToolProvenance';
@@ -2194,7 +2194,7 @@ export class PiRuntimeService {
     if (!projectPath || !sessionId) return { state, persistence: null, tasks: [], tasksReady: false, persistenceReady: false };
     const run = this.selectedRunState(projectPath, sessionId);
     const tasks = this.tasks.get(projectPath, sessionId);
-    return { state, persistence: run ? { id: run.id, revision: run.revision, status: run.status } : null,
+    return { state, persistence: run ? persistenceActivity(run) : null,
       tasks: tasks?.tasks.filter(visibleTask) ?? [], taskRevision: tasks?.revision ?? null,
       persistenceReady: this.coldSession ? this.coldSession.run !== undefined : this.persistenceRun.hasLoaded(projectPath, sessionId),
       tasksReady: this.tasks.hasLoaded(projectPath, sessionId) };

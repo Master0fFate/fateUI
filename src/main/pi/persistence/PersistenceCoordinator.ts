@@ -11,6 +11,8 @@ import {
   PERSISTENCE_MAX_STEERING,
   PERSISTENCE_STEERING_TEXT_LIMIT,
   persistenceView,
+  persistenceIssues,
+  persistenceActivity,
   persistenceControlInputSchema,
   persistenceCreateInputSchema,
   persistenceStateSchema,
@@ -169,7 +171,7 @@ const WORKSPACE_VERIFICATION_BLOCKER = 'Persistence could not capture a reliable
 const UNBOUND_VERIFICATION = 'No reliable before/after workspace snapshot was available. ';
 const SHELL_VERIFICATION_BLOCKER = 'Changes need a current test, build, lint, or typecheck result, but Bash is unavailable at the selected permission. Verification did not run. Review the changes or resume with a user-authorized permission that can run the check.';
 
-const INTERRUPTED_TURN = 'The last turn was interrupted. Check its effects before resuming.';
+const INTERRUPTED_TURN = persistenceIssues.interrupted;
 const INTERRUPTED_CHILD = 'Delegated work was interrupted. Review the results before resuming.';
 
 function hasUnsettledTurn(run: PersistenceState): boolean {
@@ -372,8 +374,8 @@ export class PersistenceCoordinator {
   summary(projectPath: string, sessionId: string) {
     const state = this.visibleState(projectPath, sessionId);
     if (!state) return null;
-    const { id, revision, status, persistence, objective, agentStrategy, executionState } = state;
-    return { id, revision, status, projectPath: state.projectPath, sessionId: state.sessionId, persistence, objective, agentStrategy, executionState };
+    const { persistence, objective, agentStrategy, executionState } = state;
+    return { ...persistenceActivity(state), projectPath: state.projectPath, sessionId: state.sessionId, persistence, objective, agentStrategy, executionState };
   }
 
   async create(inputValue: PersistenceCreateInput, sessionId: string, launch: {
@@ -1361,10 +1363,10 @@ export class PersistenceCoordinator {
       };
       next = appendPersistenceTimeline(next, 'continuation.settled', meaningful ? 'Root turn settled with observable progress.' : 'Root turn settled without observable progress.', now);
       if ((marker.interruption || marker.repeatedToolFailure) && (next.status === 'active' || next.status === 'verifying')) {
-        const reason = marker.repeatedToolFailure ? 'The same tool calls failed three times. Review the error or change the approach before resuming.'
-          : marker.interruption === 'aborted' ? 'Turn interrupted. Review the last action before resuming.'
+        const reason = marker.repeatedToolFailure ? persistenceIssues.tool
+          : marker.interruption === 'aborted' ? persistenceIssues.aborted
           : marker.interruption === 'usage' ? 'Provider usage limit reached. Resume when capacity is available.'
-          : 'Provider request failed. Check the connection or switch models before resuming.';
+          : persistenceIssues.provider;
         const status = marker.interruption === 'usage' && next.status === 'active' ? 'usage-limited' : 'blocked';
         next = appendPersistenceTimeline({ ...transitionPersistence(next, status, now), blockedReason: reason }, 'goal.blocked', reason, now);
       }

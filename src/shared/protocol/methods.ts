@@ -5,7 +5,7 @@ import { commandStatusSchema } from './commandOutcomes';
 import { snapshotPageSchema, SNAPSHOT_PAGE_BYTES } from './snapshots';
 import { networkMonitorSchema } from './diagnostics';
 import { monitorReadInputSchema } from '../contracts/monitorDashboard';
-import { persistenceStatusSchema } from '../contracts/persistence';
+import { persistenceIssueSchema, persistenceStatusSchema } from '../contracts/persistence';
 import { taskSchema } from '../contracts/tasks';
 import { gitChangeSchema, gitCommitSummarySchema } from '../contracts/ipc';
 import { hostMethodCatalog } from './hostOperations';
@@ -50,7 +50,7 @@ const fileListSchema = z.object({
 /** Host-scoped views deliberately omit host paths, goal evidence text/commands, and Git remotes.
  * Limits fail closed instead of silently turning a complete result into a partial one. */
 export const persistenceReadSchema = z.object({ sessionId: piSessionIdSchema, selectionRevision: revisionSchema, persistence: z.object({
-  id: z.string().min(1).max(160), revision: revisionSchema, status: persistenceStatusSchema,
+  id: z.string().min(1).max(160), revision: revisionSchema, status: persistenceStatusSchema, issue: persistenceIssueSchema.optional(),
 }).strict().nullable() }).strict();
 export const taskReadSchema = z.object({ sessionId: piSessionIdSchema, selectionRevision: revisionSchema,
   list: z.object({ schemaVersion: z.literal(1), revision: revisionSchema, goalId: z.string().min(1).max(160).nullable(),

@@ -1,11 +1,16 @@
 import { Play, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { IconButton } from '../../components/IconButton';
-import { canContinuePersistence } from '../../../shared/contracts/persistence';
+import { canContinuePersistence, type PersistenceIssue } from '../../../shared/contracts/persistence';
+
+const issueText: Record<PersistenceIssue, string> = {
+  interrupted: 'Interrupted', aborted: 'Interrupted', provider: 'Provider error', tool: 'Tool failed',
+  retry: 'Tool failed', stalled: 'No progress', empty: 'Empty reply',
+};
 
 /** Appears only when a run could not continue on its own. */
-export function InterruptedRun({ status, disabled, onAction }: {
-  status: string; disabled: boolean; onAction: (action: 'resume' | 'cancel') => Promise<void>;
+export function InterruptedRun({ status, issue, disabled, onAction }: {
+  status: string; issue?: PersistenceIssue | undefined; disabled: boolean; onAction: (action: 'resume' | 'cancel') => Promise<void>;
 }) {
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -17,7 +22,7 @@ export function InterruptedRun({ status, disabled, onAction }: {
     try { await onAction(action); }
     finally { pending.current = false; setBusy(false); }
   };
-  const label = status === 'blocked' ? 'Waiting for input' : status === 'failed' ? 'Interrupted'
+  const label = status === 'blocked' ? (issue ? issueText[issue] : 'Waiting for input') : status === 'failed' ? 'Interrupted'
     : status === 'budget-limited' || status === 'usage-limited' ? 'Limit reached' : 'Paused';
   return <div className="interrupted-run" role="group" aria-label="Persistence">
     <span role="status">Persistence · {label}</span>

@@ -777,7 +777,10 @@ describe('conversation components', () => {
     const modelContext = screen.getByRole('group', { name: 'Session context' });
     expect(modelButton).not.toHaveAttribute('title');
     await user.hover(modelButton);
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(`Current: ${fullName} Next: ${fullName}`);
+    const detail = await screen.findByRole('tooltip');
+    expect(detail).toHaveTextContent(fullName);
+    expect(detail.textContent?.split(fullName)).toHaveLength(2);
+    expect(detail).not.toHaveTextContent('Next');
     expect(modelButton.querySelector('.middle-ellipsis')).toHaveTextContent(fullName);
     expect(modelContext).toContainElement(modelButton);
     expect(container.querySelector('.composer-surface')).toContainElement(screen.getByRole('meter'));

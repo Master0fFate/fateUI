@@ -1,3 +1,4 @@
+import type { PersistenceIssue } from '../../shared/contracts/persistence';
 import { randomUUID } from 'node:crypto';
 import type { RuntimeState } from '../../shared/contracts/ipc';
 import type { EventCursor } from '../../shared/protocol/events';
@@ -6,7 +7,7 @@ import { SNAPSHOT_PAGE_BYTES, SNAPSHOT_TOTAL_BYTES, SNAPSHOT_TTL_MS, snapshotPag
 
 export interface SnapshotView {
   state: RuntimeState;
-  persistence: { id: string; revision: number; status: string } | null;
+  persistence: { id: string; revision: number; status: string; issue?: PersistenceIssue | undefined } | null;
   tasks: readonly { id: string; title: string; status: string; detail?: string; required?: boolean; verified?: boolean }[];
   taskRevision?: number | null;
   /** True when the canonical task list has not loaded, rather than an empty list. */
@@ -116,7 +117,7 @@ export class WorkspaceSnapshotService {
         queue: { steering: state.queue?.steering ?? 0, followUp: state.queue?.followUp ?? 0, pending: state.queue?.items?.length ?? 0,
           held: state.queue?.held?.length ?? 0, recovered: state.queue?.recovered?.length ?? 0 } },
       persistence: source.persistence ? { id: text(source.persistence.id, 500), revision: source.persistence.revision,
-        status: text(source.persistence.status, 60) } : null,
+        status: text(source.persistence.status, 60), ...(source.persistence.issue && { issue: source.persistence.issue }) } : null,
       taskRevision: source.taskRevision ?? null,
       tasks: source.tasks.slice(0, 200).map((task) => ({ id: text(task.id, 500), title: text(task.title, 240), status: text(task.status, 60),
         ...(task.detail ? { detail: text(task.detail, 300) } : {}), ...(task.required === undefined ? {} : { required: task.required }),

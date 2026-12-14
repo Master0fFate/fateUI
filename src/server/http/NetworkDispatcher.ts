@@ -16,6 +16,7 @@ import { modelReadSchema, sessionReadSchema, queueReadSchema, teamReadSchema, ag
   gitDiffReadSchema, gitCombinedReadSchema, gitCommitReadSchema, monitorDetailSchema, type HostMethodName } from '../../shared/protocol/hostOperations';
 import { attachmentScopeSchema, networkPromptInputSchema, TEXT_ATTACHMENT_BYTES, isStrictUnicode, projectFileReferenceSchema } from '../../shared/protocol/attachments';
 import { clipUtf8 } from '../../core/views/WorkspaceSnapshotService';
+import { persistenceActivity } from '../../shared/contracts/persistence';
 import { persistenceReadSchema, taskReadSchema, gitStatusReadSchema, gitHistoryReadSchema, type PublicHostReadiness } from '../../shared/protocol/methods';
 import { WorkspaceControl, type ControlLease, type ControlTransition } from '../../core/security/WorkspaceControl';
 import { ApprovalChallenges, type ApprovalTarget } from '../../core/security/ApprovalChallenges';
@@ -631,7 +632,7 @@ export function createNetworkDispatcher(options: NetworkDispatcherOptions) {
       readScope(context);
       if (run && (run.sessionId !== context.session.sessionId || run.projectPath !== handle.root)) throw new ProtocolFault('STALE_SESSION');
       return persistenceReadSchema.parse({ sessionId: context.session.sessionId, selectionRevision: context.workspace.selectionRevision,
-        persistence: run ? { id: run.id, revision: run.revision, status: run.status } : null });
+        persistence: run ? persistenceActivity(run) : null });
     },
     'task.list': async (input, context) => {
       readScope(context);

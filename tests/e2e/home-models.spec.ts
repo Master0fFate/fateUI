@@ -299,13 +299,15 @@ test('Persistence stays on the effort slider and recovery fits at 200 percent zo
   await expect(editor(home)).toHaveValue(initialRequest);
   await button(home, 'Send message').click();
   const rail = page.getByRole('group', { name: 'Persistence', exact: true });
-  await expect(rail).toContainText('Waiting for input', { timeout: 25_000 });
+  await expect(rail).toContainText('No progress', { timeout: 25_000 });
   await expect(page.locator('.chat-message--user')).toHaveText([initialRequest]);
   await button(home, 'Model and reasoning settings').click();
   await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
   await expect(slider).toHaveAttribute('aria-disabled', 'true');
   await captureWindow(home, info.outputPath('persistence-interrupted.png'));
   await page.keyboard.press('Escape');
+  await expect(button(home, 'Model and reasoning settings')).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
   await home.app.evaluate(({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows()[0]!;
     window.setContentSize(640, 760);
@@ -317,6 +319,7 @@ test('Persistence stays on the effort slider and recovery fits at 200 percent zo
   await expect(resume).toBeInViewport({ ratio: 0.99 });
   await expect(stop).toBeInViewport({ ratio: 0.99 });
   await expect.poll(() => rail.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
   await captureWindow(home, info.outputPath('persistence-zoom.png'));
   await resume.focus();
   await page.keyboard.press('Tab');
@@ -704,7 +707,7 @@ for (const persistent of [true, false]) {
     await editor(home).fill('Check missing.txt. Do not retry endlessly.');
     await button(home, 'Send message').click();
     if (persistent) {
-      await expect(page.locator('.interrupted-run')).toContainText('Waiting for input', { timeout: 25_000 });
+      await expect(page.locator('.interrupted-run')).toContainText('Tool failed', { timeout: 25_000 });
       expect(await page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({ status: 'blocked' });
     } else {
       await expect(page.locator('.chat-message--assistant').last()).toContainText('No such file.', { timeout: 25_000 });
@@ -740,7 +743,7 @@ test('Persistence starts from Home, stops stalled work and accepts a fresh max-e
   await editor(home).fill(initialRequest);
   await button(home, 'Send message').click();
   const rail = page.locator('.interrupted-run');
-  await expect(rail).toContainText('Waiting for input', { timeout: 20_000 });
+  await expect(rail).toContainText('No progress', { timeout: 20_000 });
   expect(await calls.jsonValue()).toEqual(['small', 'small', 'small', 'small']);
   await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState())).toMatchObject({
     activeSessionRunning: false, thinkingLevel: 'off', model: { id: 'small' },

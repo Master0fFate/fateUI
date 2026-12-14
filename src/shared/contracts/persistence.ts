@@ -280,16 +280,38 @@ export type PersistenceTimelineEvent = z.infer<typeof persistenceTimelineEventSc
 export type PersistenceState = z.infer<typeof persistenceStateSchema>;
 export type PersistenceCreateInput = z.infer<typeof persistenceCreateInputSchema>;
 export type PersistenceControlInput = z.infer<typeof persistenceControlInputSchema>;
+// Only known, fixed causes can reach the UI. A provider or tool diagnostic may
+// contain secrets, paths or instructions and must stay in the private record.
+export const persistenceIssues = {
+  interrupted: 'The last turn was interrupted. Check its effects before resuming.',
+  aborted: 'Turn interrupted. Review the last action before resuming.',
+  provider: 'Provider request failed. Check the connection or switch models before resuming.',
+  tool: 'The same tool calls failed three times. Review the error or change the approach before resuming.',
+  retry: 'The same tool failed repeatedly. Resolve the failure or change the approach before resuming.',
+  stalled: 'Four turns without new evidence or changes. Review the last attempt before resuming.',
+  empty: 'The model returned two empty turns. Check the provider or switch models before resuming.',
+} as const;
+export const persistenceIssueSchema = z.enum(Object.keys(persistenceIssues) as [PersistenceIssue, ...PersistenceIssue[]]);
+export type PersistenceIssue = keyof typeof persistenceIssues;
+const issueByDiagnostic = new Map<string, PersistenceIssue>(
+  (Object.keys(persistenceIssues) as PersistenceIssue[]).map((key) => [persistenceIssues[key], key]),
+);
+
 /** Only run state belongs on the slider. Evidence, instructions and file
  * inventories stay on the host, including when the renderer reconnects. */
 export const persistenceViewSchema = z.object({
   id: boundedIdSchema, revision: z.number().int().positive().safe(),
   sessionId: runScope.shape.sessionId, projectPath: runScope.shape.projectPath,
-  status: persistenceStatusSchema,
+  status: persistenceStatusSchema, issue: persistenceIssueSchema.optional(),
 }).strict();
 export type PersistenceView = z.infer<typeof persistenceViewSchema>;
-export function persistenceView({ id, revision, sessionId, projectPath, status }: PersistenceView): PersistenceView {
-  return { id, revision, sessionId, projectPath, status };
+export function persistenceActivity(run: Pick<PersistenceView, 'id' | 'revision' | 'status' | 'issue'> & { blockedReason?: string | null | undefined }) {
+  const { id, revision, status } = run;
+  const issue = status === 'blocked' ? run.issue ?? issueByDiagnostic.get(run.blockedReason ?? '') : undefined;
+  return { id, revision, status, ...(issue && { issue }) };
+}
+export function persistenceView(run: PersistenceView & { blockedReason?: string | null | undefined }): PersistenceView {
+  return { ...persistenceActivity(run), sessionId: run.sessionId, projectPath: run.projectPath };
 }
 export const persistenceUpdateSchema = z.union([
   persistenceViewSchema, persistenceViewSchema.pick({ id: true, sessionId: true, projectPath: true }).extend({ removed: z.literal(true) }),

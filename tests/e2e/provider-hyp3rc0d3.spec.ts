@@ -1346,7 +1346,7 @@ for (const backend of ['native-durable', 'legacy-json'] as const) {
       const rail = second.page.getByRole('group', { name: 'Persistence', exact: true });
       const resume = rail.getByRole('button', { name: 'Resume Persistence' });
       await expect(resume).toBeEnabled(READY);
-      await expect(rail).toContainText('Waiting for input');
+      await expect(rail).toContainText('Interrupted');
       await expect(second.page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
       await expect(rail.getByRole('button', { name: 'Stop Persistence', exact: true })).toBeEnabled();
       const transcript = second.page.getByLabel('Conversation timeline');
