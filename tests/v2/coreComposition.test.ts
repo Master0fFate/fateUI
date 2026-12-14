@@ -74,6 +74,44 @@ describe('real Node-only Fate core composition', () => {
     } finally { await core.dispose(); await adapter.dispose(); }
   });
 
+  it.each(['desktop', 'server'] as const)('defers network replay only for local desktop delivery (%s)', async (profileKind) => {
+    const { paths: fixturePaths, adapter } = await fixture();
+    const paths = new FatePaths({ ...fixturePaths, profileKind });
+    const core = await createFateCore({ paths, adapter, deferNetworkReplay: true });
+    const observed = vi.fn();
+    const stop = core.runtime.scopedEvents.subscribe(observed);
+    const send = (cursor: number) => core.runtime.scopedEvents.publish({
+      kind: 'pi', origin: { workspaceId: 'project', workspaceGeneration: 1, sessionId: 'session' },
+      event: { type: 'assistant.text', messageId: 'm', delta: 'x', timestamp: cursor, cursor },
+    });
+    try {
+      send(1);
+      const hub = core.events;
+      expect(hub.inspectBuffers().retainedCount).toBe(profileKind === 'desktop' ? 0 : 1);
+      send(2);
+      expect(observed).toHaveBeenCalledTimes(2);
+      expect(core.events).toBe(hub);
+      expect(hub.inspectBuffers().retainedCount).toBe(profileKind === 'desktop' ? 1 : 2);
+      await core.dispose();
+      send(3);
+      expect(hub.inspectBuffers().retainedCount).toBe(0);
+    } finally { stop(); await core.dispose(); await adapter.dispose(); }
+  });
+
+  it('never attaches an unused replay listener during desktop shutdown', async () => {
+    const { paths: fixturePaths, adapter } = await fixture();
+    const paths = new FatePaths({ ...fixturePaths, profileKind: 'desktop' });
+    const core = await createFateCore({ paths, adapter, deferNetworkReplay: true });
+    const subscribe = vi.spyOn(core.runtime.scopedEvents, 'subscribe');
+    try {
+      const shutdown = core.dispose();
+      expect(() => core.events).toThrow('RESYNC_REQUIRED');
+      await shutdown;
+      expect(() => core.events).toThrow('RESYNC_REQUIRED');
+      expect(subscribe).not.toHaveBeenCalled();
+    } finally { await core.dispose(); await adapter.dispose(); }
+  });
+
   it('observes selection before any registry handle exists, with a monotonic host revision', async () => {
     const { paths, project, adapter } = await fixture();
     const core = await createFateCore({ paths, adapter });

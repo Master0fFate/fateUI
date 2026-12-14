@@ -52,6 +52,8 @@ export interface FateCoreOptions {
   readonly statePersistence?: StatePersistenceBackend;
   /** Desktop rollout is limited to a brand new, owner-locked profile. */
   readonly durableOnFirstLaunch?: boolean;
+  /** Local IPC can skip network replay until the host first requests the hub. */
+  readonly deferNetworkReplay?: boolean;
   readonly logs?: AppLogService;
   /** Only APIs which already support a clock (themes and model metadata) use this clock. */
   readonly clock?: ClockPort;
@@ -321,8 +323,12 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
     const runtime = options.createRuntime ? options.createRuntime(dependencies) : new MultiProjectPiRuntime(dependencies);
     runtimeOwner = runtime;
     owned.push(() => runtime.dispose());
-    const events = new WorkspaceEventHub(runtime.scopedEvents);
-    owned.push(() => events.dispose());
+    // Desktop IPC has its own delivery queue. Avoid validating, encoding and
+    // retaining a second copy of every event for an unused network transport.
+    // A server must capture from startup, including before the first client.
+    const startReplay = () => new WorkspaceEventHub(runtime.scopedEvents);
+    let events = options.deferNetworkReplay && paths.profileKind === 'desktop' ? undefined : startReplay();
+    owned.push(() => events?.dispose());
     workspaces = options.workspaceRegistration && options.workspaceMembership
       ? new WorkspaceRegistry({ projects, runtime, paths, registration: options.workspaceRegistration, isMember: options.workspaceMembership, checkoutOwnership,
         assertStorageAdmission: () => recoveryGate?.assertAdmission(),
@@ -382,7 +388,11 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
       lifecycle.shutdownCore();
       return lifecycle.settled()!;
     };
-    return { paths, statePersistence, executionRecoveryMode: explicitWorkOnly ? 'explicit-work-only' : 'ordinary', recovery, recovered, logs, settings, projects, learning, sessionPermissions, attestations, checkpoints, runtime, events,
+    return { paths, statePersistence, executionRecoveryMode: explicitWorkOnly ? 'explicit-work-only' : 'ordinary', recovery, recovered, logs, settings, projects, learning, sessionPermissions, attestations, checkpoints, runtime,
+      get events() {
+        if (!events && lifecycle.isStopping) throw new Error('RESYNC_REQUIRED');
+        return events ??= startReplay();
+      },
       workspaces, lifecycle, createClient: (resources?: CoreClientResources) => lifecycle.createClient(resources),
       disposeClient: (client) => lifecycle.disposeClient(client), shutdownCore: () => lifecycle.shutdownCore(), dispose };
   } catch (error) {
