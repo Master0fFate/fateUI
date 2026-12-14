@@ -1,7 +1,7 @@
 import type { PiRuntimeService } from '../../main/pi/PiRuntimeService';
 import { emptyInputSchema } from '../../shared/contracts/ipc';
 import {
-  goalMaxClearResultSchema, goalMaxControlInputSchema, goalMaxCreateInputSchema,
+  goalMaxClearResultSchema, goalMaxClientView, goalMaxControlInputSchema, goalMaxCreateInputSchema,
   goalMaxStateSchema, goalMaxSteeringEditInputSchema, goalMaxSteeringRemoveInputSchema,
   goalMaxUpdateInputSchema,
 } from '../../shared/contracts/goalmaxxing';
@@ -9,20 +9,24 @@ import type { AdmissionAuthority, SessionAdmission } from '../workspaces/Workspa
 import type { WorkspaceHandle } from '../workspaces/WorkspaceHandle';
 import { assertScopedRead } from './agentHandlers';
 
+function clientGoal(goal: unknown) {
+  return goalMaxClientView(goalMaxStateSchema.parse(goal));
+}
+
 /** UI controls never complete a goal. The existing coordinator owns evidence and verification. */
 export function createGoalHandlers(runtime: PiRuntimeService) {
   return {
     async get(input: unknown) {
       emptyInputSchema.parse(input);
       const goal = await runtime.getGoalMax();
-      return goal === null ? null : goalMaxStateSchema.parse(goal);
+      return goal === null ? null : clientGoal(goal);
     },
-    async create(input: unknown) { return goalMaxStateSchema.parse(await runtime.createGoalMax(goalMaxCreateInputSchema.parse(input))); },
-    async control(input: unknown) { return goalMaxStateSchema.parse(await runtime.controlGoalMax(goalMaxControlInputSchema.parse(input))); },
-    async update(input: unknown) { return goalMaxStateSchema.parse(await runtime.updateGoalMax(goalMaxUpdateInputSchema.parse(input))); },
+    async create(input: unknown) { return clientGoal(await runtime.createGoalMax(goalMaxCreateInputSchema.parse(input))); },
+    async control(input: unknown) { return clientGoal(await runtime.controlGoalMax(goalMaxControlInputSchema.parse(input))); },
+    async update(input: unknown) { return clientGoal(await runtime.updateGoalMax(goalMaxUpdateInputSchema.parse(input))); },
     async clear(input: unknown) { emptyInputSchema.parse(input); return goalMaxClearResultSchema.parse(await runtime.clearGoalMax()); },
-    async editSteering(input: unknown) { return goalMaxStateSchema.parse(await runtime.editGoalMaxSteering(goalMaxSteeringEditInputSchema.parse(input))); },
-    async removeSteering(input: unknown) { return goalMaxStateSchema.parse(await runtime.removeGoalMaxSteering(goalMaxSteeringRemoveInputSchema.parse(input))); },
+    async editSteering(input: unknown) { return clientGoal(await runtime.editGoalMaxSteering(goalMaxSteeringEditInputSchema.parse(input))); },
+    async removeSteering(input: unknown) { return clientGoal(await runtime.removeGoalMaxSteering(goalMaxSteeringRemoveInputSchema.parse(input))); },
   };
 }
 

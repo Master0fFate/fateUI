@@ -9,6 +9,7 @@ import {
   GOALMAX_MAX_EVIDENCE,
   GOALMAX_MAX_STEERING,
   GOALMAX_STEERING_TEXT_LIMIT,
+  goalMaxClientView,
   goalMaxControlInputSchema,
   goalMaxCreateInputSchema,
   goalMaxStateSchema,
@@ -2315,7 +2316,7 @@ function goalKey(projectPath: string, sessionId: string): string {
 }
 
 function snapshotEvent(goal: GoalMaxState): GoalMaxEvent {
-  return { type: 'goalmax.snapshot', projectPath: goal.projectPath, sessionId: goal.sessionId, goal: structuredClone(goal), timestamp: Date.now() };
+  return { type: 'goalmax.snapshot', projectPath: goal.projectPath, sessionId: goal.sessionId, goal: structuredClone(goalMaxClientView(goal)), timestamp: Date.now() };
 }
 
 function statusEvent(goal: GoalMaxState): GoalMaxEvent {

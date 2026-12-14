@@ -321,3 +321,12 @@ export type GoalMaxClearResult = z.infer<typeof goalMaxClearResultSchema>;
 export type GoalMaxSteeringEditInput = z.infer<typeof goalMaxSteeringEditInputSchema>;
 export type GoalMaxSteeringRemoveInput = z.infer<typeof goalMaxSteeringRemoveInputSchema>;
 export type GoalMaxEvent = z.infer<typeof goalMaxEventSchema>;
+
+/** File fingerprints are host verification state. A full inventory can
+ * exceed one network frame on its own, even before the first turn. */
+export function goalMaxClientView(goal: GoalMaxState): GoalMaxState {
+  if (!goal.progress.artifactBaseline) return goal;
+  const progress = { ...goal.progress };
+  delete progress.artifactBaseline;
+  return { ...goal, progress };
+}

@@ -7,6 +7,8 @@ import { FatePaths } from '../../src/core/FatePaths';
 import { createGoalHandlers, createScopedGoalHandlers } from '../../src/core/handlers/goalHandlers';
 import { createTaskHandlers, createScopedTaskHandlers } from '../../src/core/handlers/taskHandlers';
 import { createAgentHandlers, createScopedAgentHandlers } from '../../src/core/handlers/agentHandlers';
+import { GoalMaxProgressEngine } from '../../src/main/pi/goalmaxxing/GoalMaxProgressEngine';
+import { EVENT_FRAME_BYTES } from '../../src/shared/protocol/events';
 import { FakePiSdkAdapter } from './helpers/fakePi';
 import { privateTestRoot } from './helpers/isolatedEnvironment';
 
@@ -40,6 +42,39 @@ async function fixture() {
 }
 
 describe('T17 canonical goal, task, Team and monitor handlers', () => {
+  it('keeps the file inventory for verification without dropping a large goal from live updates', async () => {
+    const f = await fixture();
+    const paths = Array.from({ length: 12_000 }, (_, i) => 'report-' + i + '.md');
+    const capture = vi.spyOn(GoalMaxProgressEngine.prototype, 'capture').mockResolvedValue({
+      repository: true, fingerprint: 'initial', artifactScope: 'git', paths, changedFileCount: paths.length,
+      fileFacts: new Map(paths.map((file) => [file, { value: 'unchanged', regular: true }])),
+    });
+    const scope = { principalId: 'test', clientId: 'tab', ...f.core.runtime.workspaceOrigin(f.a)!,
+      serverEpoch: f.core.events.serverEpoch, sessionId: f.rootSessionId, projectPath: f.a };
+    const replay = f.core.events.subscribe(scope, f.core.events.position(scope));
+    try {
+      const handler = createGoalHandlers(f.service);
+      const started = await handler.create({ objective: 'Check the reports', verificationLevel: 'normal',
+        agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+      const internal = await f.service.getGoalMax();
+      expect(internal?.progress.artifactBaseline?.facts).toHaveLength(paths.length);
+      expect(Buffer.byteLength(JSON.stringify(internal))).toBeGreaterThan(EVENT_FRAME_BYTES);
+      const goals = replay.drain().flatMap(({ event }) =>
+        event.kind === 'goal' && event.event.type === 'goalmax.snapshot' ? [event.event.goal] : []);
+      expect(goals.length).toBeGreaterThan(0);
+      for (const view of [started, await handler.get({}), ...goals]) {
+        expect(view).toMatchObject({ id: started.id, progress: { changedFileCount: paths.length } });
+        expect(view?.progress).not.toHaveProperty('artifactBaseline');
+        expect(Buffer.byteLength(JSON.stringify(view))).toBeLessThan(32_768);
+      }
+      expect((await f.service.getGoalMax())?.progress.artifactBaseline).toEqual(internal?.progress.artifactBaseline);
+    } finally {
+      replay.close();
+      capture.mockRestore();
+      await f.dispose();
+    }
+  });
+
   it('keeps ordinary task completion distinct from verified GoalMax evidence and delegates to the canonical service', async () => {
     const f = await fixture();
     try {
