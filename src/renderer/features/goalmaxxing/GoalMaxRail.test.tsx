@@ -206,6 +206,9 @@ describe('GoalMax rail', () => {
 
     const rail = screen.getByRole('region', { name: 'Current goal' });
     expect(rail).toHaveTextContent('Achieved');
+    expect(screen.queryByRole('button', { name: 'Edit goal' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open goal details' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Clear goal' })).toBeEnabled();
     expect(rail).not.toHaveTextContent('handoff');
     expect(rail).not.toHaveTextContent('1/1');
     expect(container.querySelector('.goalmax-rail[data-status="completed"] .lucide-check')).toBeInTheDocument();

@@ -63,6 +63,34 @@ describe('Goal tasks', () => {
     expect(screen.queryByText('Selected from Monitor')).not.toBeInTheDocument();
   });
 
+  it('leaves one summary for a completed goal with no separate tasks', () => {
+    const list = buildTaskList();
+    for (const task of list.tasks) { task.status = 'done'; task.verified = true; }
+    const completed = buildGoal({ status: 'completed' });
+    completed.criteria = completed.criteria.map((criterion) => ({ ...criterion, status: 'satisfied' }));
+    useGoalMaxStore.setState({ goal: completed });
+    const { container } = render(<GoalMaxTaskStrip />);
+    expect(container).toBeEmptyDOMElement();
+    act(() => useTaskStore.setState({ list }));
+    expect(container).toBeEmptyDOMElement();
+    act(() => useTaskStore.setState({ list: buildTaskList(true) }));
+    expect(screen.getByRole('button', { name: 'Expand task list' })).toHaveTextContent('Review the copy');
+  });
+
+  it('keeps a task list open through the last verification', async () => {
+    const user = userEvent.setup();
+    const list = buildTaskList();
+    useTaskStore.setState({ list });
+    render(<GoalMaxTaskStrip />);
+    await user.click(screen.getByRole('button', { name: 'Expand task list' }));
+    act(() => {
+      useTaskStore.setState({ list: { ...list, tasks: list.tasks.map((task) => ({ ...task, status: 'done', verified: true })) } });
+      useGoalMaxStore.setState({ goal: buildGoal({ status: 'completed' }) });
+    });
+    expect(screen.getByRole('button', { name: 'Collapse task list' })).toHaveFocus();
+    expect(screen.getByText('Verify the delivered result', { selector: 'li *' })).toBeVisible();
+  });
+
   it('shows the active criterion and the required satisfied/total count', () => {
     render(<GoalMaxTaskStrip />);
     const strip = screen.getByRole('region', { name: 'Goal tasks' });

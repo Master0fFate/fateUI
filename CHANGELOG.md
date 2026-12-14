@@ -37,6 +37,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 ### Storage and recovery
 
+- Large projects keep file fingerprints on the host. In the 12,000-file regression test, chat updates now fit within the live event limit and the verifier still sees every fingerprint.
 - Native Persistence checkpoints update individual counters without rewriting the full file inventory. The desktop also waits until a network client needs event history before keeping a second copy of the session.
 - [Clean up completed agents](docs/agent-orchestration.md#automatic-cleanup) after their results reach the parent. Shared checkouts are the default for new profiles. Reviewed isolated work can be integrated into the parent branch. Standby, paused and unresolved work stays available.
 - Persistence releases an independent reviewer after saving its verdict, even when the parent already finished. Paused and blocked objectives retain their working team. An incompatible Strict workspace policy stops for a decision before another provider request.
@@ -53,6 +54,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 - Home keeps your draft through folder selection, provider setup and cancelled approvals. The composer uses aligned outline icons and drops the redundant mark beside the model name.
 - Changing the query, project or folder trust immediately clears file actions from the previous search in the command palette.
+- Tool rows show the file, command or progress summary. Expand a row for its exact name, arguments and output. A finished goal leaves one summary when the task list only repeats verified work. Personal and open tasks stay visible.
 - Find messages in the current chat with **Ctrl+F** or **⌘F**. Expand files and diffs without losing your review notes or draft.
 - A ready teammate with a queued assignment shows a clock until work starts. Its preview and the agent list use the same task status.
 - Reverting a file or rejecting a hunk now asks for confirmation. Worktree removal checks for local changes before deleting files.

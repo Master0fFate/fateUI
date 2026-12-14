@@ -116,7 +116,7 @@ function GoalControls({ goal, editTrigger, onSaved }: {
           </button>
         </AppTooltip>
         {controls && <div className="goalmax-rail-actions">
-          <AppTooltip content="Edit goal" wrapTrigger><button ref={editTrigger} type="button" aria-label="Edit goal" disabled={unavailable || terminal.has(goal.status)} onClick={() => setEditorOpen(true)}><ActionContent text="edit"><Pencil size={14} /></ActionContent></button></AppTooltip>
+          {!terminal.has(goal.status) && <AppTooltip content="Edit goal" wrapTrigger><button ref={editTrigger} type="button" aria-label="Edit goal" disabled={unavailable} onClick={() => setEditorOpen(true)}><ActionContent text="edit"><Pencil size={14} /></ActionContent></button></AppTooltip>}
           {canPause ? <AppTooltip content={turnActive ? 'Pause after this turn' : 'Pause goal'} wrapTrigger><button type="button" aria-label="Pause goal" disabled={unavailable} onClick={() => void control({ action: 'pause' })}><ActionContent text="pause"><Pause size={14} /></ActionContent></button></AppTooltip> : null}
           {canResume ? <AppTooltip content="Resume goal" wrapTrigger><button type="button" aria-label="Resume goal" disabled={unavailable} onClick={() => void control({ action: 'resume' })}><ActionContent text="run"><Play size={14} /></ActionContent></button></AppTooltip> : null}
           <AppTooltip content={terminal.has(goal.status) ? 'Clear goal' : 'Cancel work and clear goal'} wrapTrigger>

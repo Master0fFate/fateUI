@@ -1566,9 +1566,9 @@ body .context-picker {
 .tool-status-icon { flex: none; color: var(--theme-text); }
 .tool-card--succeeded .tool-status-icon { color: var(--theme-success); }
 .tool-card--error .tool-status-icon { color: var(--theme-danger); }
-.tool-heading { display: flex; min-width: 0; flex: 1; align-items: baseline; gap: 7px; }
-.tool-heading strong { flex: none; color: var(--theme-muted); font-size: 11px; font-weight: 500; }
-.tool-heading small { overflow: hidden; color: var(--theme-subtle); font: 10px var(--font-interface); text-overflow: ellipsis; white-space: nowrap; }
+.tool-heading { display: flex; min-width: 0; flex: 1; align-items: center; gap: 7px; }
+.tool-heading strong { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--theme-text-soft); font-size: 11px; font-weight: 500; }
+.tool-heading small { overflow: hidden; color: var(--theme-muted); font: 10px var(--font-interface); text-overflow: ellipsis; white-space: nowrap; }
 .tool-meta { flex: none; color: var(--theme-muted); font-size: 9px; }
 .tool-disclosure-icon { flex: none; color: var(--theme-subtle); }
 .tool-details { padding: 0 11px 8px 30px; }
@@ -1577,6 +1577,7 @@ body .context-picker {
 .tool-images .chat-image-trigger { margin: 2px 0; }
 .tool-details section + section { margin-top: 9px; }
 .tool-details section > span { display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--theme-muted); font-size: 9px; font-weight: 650; text-transform: uppercase; }
+.tool-details section > span > code { overflow: hidden; margin-inline-start: 8px; font: 10px var(--font-code); text-overflow: ellipsis; text-transform: none; white-space: nowrap; }
 .tool-details em { color: var(--theme-warning); font-size: 8px; font-style: normal; text-transform: none; }
 .tool-details pre { max-height: 220px; margin: 0; overflow: auto; color: var(--theme-muted); font: 10px/1.5 var(--font-interface); white-space: pre-wrap; word-break: break-word; }
 .tool-spinner { animation: tool-spin 900ms linear infinite; }

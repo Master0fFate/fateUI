@@ -1,5 +1,5 @@
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleAlert, CircleStop, LoaderCircle } from 'lucide-react';
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import type { RuntimeTool, SubagentRun, SubagentWorkflow } from '../../../shared/contracts/ipc';
 import { useShallow } from 'zustand/react/shallow';
 import { showScheduledChild } from '../../lib/childAgentIdentity';
@@ -8,6 +8,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { MessageImages, useHistoryImages } from './RichMessageContent';
 import { previewHotPathText, shouldAutoShowRunningOutput } from './hotPathBudgets';
+import { toolHeading } from './toolHeading';
 import { type DetailExpansionCommand, useDetailExpansion } from './detailExpansion';
 
 function elapsed(tool: RuntimeTool): string {
@@ -81,6 +82,7 @@ export const ToolCard = memo(function ToolCard({ toolCallId, waitPollCount = 1, 
   }, [clearFlightDeckJump, focused, jump]);
   const showImages = expanded || tool?.name === 'generate_image';
   const loadedImages = useHistoryImages(sessionId, 'tool', toolCallId, tool?.images, tool?.deferredImages, showImages);
+  const { title, summary } = useMemo(() => toolHeading(tool?.name ?? '', tool?.input ?? ''), [tool?.name, tool?.input]);
   if (!tool) return null;
   const isSubagentTool = /^subagent(?:_|$)/u.test(tool.name);
   const tracksChildWork = isSubagentTool || workflowStatus !== undefined;
@@ -90,7 +92,6 @@ export const ToolCard = memo(function ToolCard({ toolCallId, waitPollCount = 1, 
   const Icon = presentedStatus === 'running' ? LoaderCircle : presentedStatus === 'error' ? CircleAlert : presentedStatus === 'stopped' ? CircleStop : Check;
   const statusLabel = workflowStatus === 'paused' ? 'Paused' : presentedStatus === 'running' ? 'Running' : presentedStatus === 'error' ? 'Error' : presentedStatus === 'stopped' ? 'Stopped' : 'Completed';
   const presentedStatusLabel = waitPollCount > 1 ? `${waitPollCount} wait polls · ${statusLabel}` : statusLabel;
-  const summary = previewHotPathText(tool.input, 240).text.replace(/\s+/g, ' ').trim() || 'No input';
   const ariaStatus = workflowStatus === 'paused' ? 'paused' : tracksChildWork && presentedStatus === 'succeeded' ? 'completed' : presentedStatus;
   const childIds = childLinks ?? [];
   const images = showImages && loadedImages?.length ? loadedImages : null;
@@ -99,7 +100,7 @@ export const ToolCard = memo(function ToolCard({ toolCallId, waitPollCount = 1, 
     <article ref={cardRef} tabIndex={-1} data-flight-focus={focused || undefined} className={`tool-card tool-card--${presentedStatus}${images ? ' tool-card--with-images' : ''}`} aria-label={`${tool.name} tool ${ariaStatus}`}>
       <button className="tool-card-header" type="button" aria-expanded={expanded} onClick={toggle}>
         <Symbol text={presentedStatus === 'running' ? '[run]' : presentedStatus === 'error' ? '[err]' : presentedStatus === 'stopped' ? '[stop]' : '[ok]'}><Icon size={13} className={`tool-status-icon${presentedStatus === 'running' ? ' tool-spinner' : ''}`} aria-hidden="true" /></Symbol>
-        <span className="tool-heading icon-label"><strong>{tool.name}</strong><small>{summary}</small></span>
+        <span className="tool-heading icon-label"><strong>{title}</strong>{summary && <small>{summary}</small>}</span>
         <span className="tool-meta icon-label">{tracksChildWork ? presentedStatusLabel : tool.status === 'running' ? 'Running' : elapsed(tool)}</span>
         <Symbol text={expanded ? '-' : '+'}>{expanded ? <ChevronDown className="tool-disclosure-icon" size={13} /> : <ChevronRight className="tool-disclosure-icon" size={13} />}</Symbol>
       </button>
@@ -136,7 +137,7 @@ export const ToolCard = memo(function ToolCard({ toolCallId, waitPollCount = 1, 
       {images ? <div className="tool-images"><MessageImages images={images} /></div> : null}
       {(expanded || (tool.status === 'running' && shouldAutoShowRunningOutput(tool.output))) && (
         <div className="tool-details">
-          {expanded && <section><span>Input</span><pre>{tool.input || '—'}</pre></section>}
+          {expanded && <section><span>Input{title !== tool.name && <code>{tool.name}</code>}</span><pre>{tool.input || '—'}</pre></section>}
           <section><span>{tool.status === 'error' ? 'Error' : 'Output'}{(tool.outputTruncated || (!expanded && previewHotPathText(tool.output).clipped)) && <em>bounded preview</em>}</span><pre>{expanded ? (tool.output || (tool.status === 'running' ? 'Waiting for output…' : 'No output')) : previewHotPathText(tool.output || (tool.status === 'running' ? 'Waiting for output…' : 'No output')).text}</pre></section>
         </div>
       )}

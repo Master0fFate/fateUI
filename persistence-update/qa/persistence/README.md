@@ -36,6 +36,14 @@ The production Electron build used the real Pi SDK, an isolated profile, native 
 | Real SQLite | A fresh desktop selected Pi Durable. A process killed after a FULL commit preserved its acknowledged state. An uncommitted transaction rolled back. Existing stores keep their original selection. |
 | Reduced motion | The full-width rail becomes static. The level remains legible without animation. |
 
+## A finished chat
+
+| Earlier | Updated |
+| --- | --- |
+| [![Raw tool names and two completed rows](tool-rows-before.png)](tool-rows-before.png) | [![Readable file actions and one achieved objective](tool-rows-after.png)](tool-rows-after.png) |
+
+These are production desktop captures of the same 108-turn local workload. The assistant reads 108 opening schedules with a personal skill, checks the evidence and answers. Expanding a tool still reveals its registered name, exact input and output. The final row opens the criteria and history. A separate task list stays visible if it contains personal work, open checks or a list already under review.
+
 ## Abrupt exit and recovery
 
 [Reopened before](cold-recovery-before.png) · [Reopened after](cold-recovery-after.png) · [Production Electron test](../../../tests/e2e/provider-hyp3rc0d3.spec.ts)

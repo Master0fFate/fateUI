@@ -542,6 +542,40 @@ describe('conversation components', () => {
     expect(failedTool).toHaveTextContent('failed');
   });
 
+  it('shows file, command and Persistence actions without argument wrappers and preserves exact details', async () => {
+    const cases = [
+      ['read', JSON.stringify({ path: 'src/main.ts', offset: 8, limit: 15 }), 'Read', 'src/main.ts · L8–22'],
+      ['bash', JSON.stringify({ command: 'pnpm test --filter editor' }), 'Bash', 'pnpm test --filter editor'],
+      ['write', JSON.stringify({ path: 'notes.txt', content: 'unpublished draft' }), 'Write', 'notes.txt'],
+      ['goalmax_status', '{}', 'Check progress', ''],
+      ['goalmax_report', JSON.stringify({ outcome: 'progress', summary: 'Checked routing' }), 'Update progress', 'Checked routing'],
+      ['goalmax_complete', JSON.stringify({ summary: 'Build passed', criterionEvidence: [] }), 'Check completion', 'Build passed'],
+      ['spawn_agent', JSON.stringify({ name: 'Reviewer', task: 'Long assignment' }), 'Spawn agent', 'Reviewer'],
+      ['agent_workspace', JSON.stringify({ operation: 'integrate', target: '@docs' }), 'Workspace', 'integrate · @docs'],
+      ['agent_workflow', JSON.stringify({ action: 'start', nodes: [{ id: 'qa' }] }), 'Workflow', 'start'],
+      ['send_message', JSON.stringify({ target: '@docs', message: 'Message only in details' }), 'Send message', '@docs'],
+      ['wait_agent', JSON.stringify({ targets: ['@docs', '@qa'] }), 'Wait for agents', '@docs, @qa'],
+      ['create_task', JSON.stringify({ title: 'Write tests', detail: 'Long assignment' }), 'Create task', 'Write tests'],
+      ['extension_check', '{"version":"4"}', 'extension_check', '{"version":"4"}'],
+    ] as const;
+    const user = userEvent.setup();
+    for (const [name, input, title, summary] of cases) {
+      useRuntimeStore.getState().applyEvents([
+        { type: 'tool.started', toolCallId: name, name, input, timestamp: 10 },
+        { type: 'tool.completed', toolCallId: name, name, output: 'receipt', error: false, timestamp: 22 },
+      ]);
+      const { container, unmount } = render(<ToolCard toolCallId={name} />);
+      const heading = container.querySelector('.tool-heading')!;
+      expect(heading.querySelector('strong')?.textContent).toEqual(title);
+      expect(heading.querySelector('small')?.textContent ?? '').toEqual(summary);
+      expect(heading).not.toHaveTextContent(/unpublished draft|goalmax_|No input/u);
+      await user.click(screen.getByRole('button'));
+      expect(container.querySelector('pre')?.textContent).toBe(input);
+      if (title.toLowerCase() !== name) expect(container.querySelector('.tool-details')).toHaveTextContent(name);
+      unmount();
+    }
+  });
+
   it('keeps subagent lifecycle state visible in its compact tool card', () => {
     const launchTool = {
       id: 'delegate-auth', name: 'subagent_start', input: '{"task":"Review auth"}', output: 'Started @auth-reviewer-1',
