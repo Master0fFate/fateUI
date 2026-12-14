@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { GOALMAX_DELIVERY_TITLE, GOALMAX_VERIFICATION_TITLE, GOALMAX_VERIFICATION_DETAIL } from '../../../shared/goalTaskDefaults';
 import {
   GOALMAX_MAX_ASSIGNMENTS,
   GOALMAX_MAX_CRITERIA,
@@ -15,8 +16,7 @@ import {
 } from '../../../shared/contracts/goalmaxxing';
 
 export const GOALMAX_PLAN_PLACEHOLDER_TITLE = 'Plan the execution';
-export const GOALMAX_DELIVERY_TITLE = 'Deliver the requested outcome';
-export const GOALMAX_VERIFICATION_TITLE = 'Verify the delivered result';
+export { GOALMAX_DELIVERY_TITLE, GOALMAX_VERIFICATION_TITLE };
 export const GOALMAX_TASK_PLAN_TIMELINE_PREFIX = 'Execution task plan captured:';
 
 const terminalStatuses = new Set<GoalMaxStatus>(['completed', 'cancelled']);
@@ -152,7 +152,7 @@ export function normalizeGoalMaxBrief(brief: string): { objective: string; crite
       }];
   criteria.push({
     title: GOALMAX_VERIFICATION_TITLE,
-    description: 'Current observable evidence must satisfy the atomic completion gate.',
+    description: GOALMAX_VERIFICATION_DETAIL,
     required: true,
   });
   return { objective, criteria: criteria.slice(0, GOALMAX_MAX_CRITERIA), preserveBrief: compact !== objective };

@@ -51,6 +51,41 @@ afterEach(() => {
 });
 
 describe('Goal tasks', () => {
+  it.each([true, false])('keeps the plan compact without repeating the objective or internal checks (bound list %s)', async (bound) => {
+    const user = userEvent.setup();
+    const goal = buildGoal();
+    const list = buildTaskList(true);
+    const defaults = [
+      { title: 'Deliver the requested outcome', description: goal.objective },
+      { title: 'Verify the delivered result', description: 'Current observable evidence must satisfy the atomic completion gate.' },
+    ];
+    goal.criteria = defaults.map((item, i) => ({ ...goal.criteria[i]!, ...item, status: 'pending' }));
+    useGoalMaxStore.setState({ goal });
+    if (bound) {
+      for (const [i, item] of defaults.entries()) {
+        Object.assign(list.tasks[i + 1]!, { title: item.title, detail: item.description });
+      }
+      list.tasks[0]!.detail = 'Compare the title with the README';
+      useTaskStore.setState({ list });
+    }
+    render(<GoalMaxTaskStrip />);
+    await user.click(screen.getByRole('button', { name: bound ? 'Expand task list' : 'Expand goal criteria' }));
+    const strip = screen.getByRole('region', { name: bound ? 'Task list strip' : 'Goal tasks' });
+    expect(strip).not.toHaveTextContent(goal.objective);
+    expect(strip).not.toHaveTextContent('atomic completion gate');
+    expect(strip).toHaveTextContent('Complete objective');
+    expect(strip).toHaveTextContent('Verify result');
+    if (bound) {
+      expect(strip).toHaveTextContent('Compare the title with the README');
+      expect(within(strip).getAllByText('Review the copy')).toHaveLength(1);
+      expect(strip).toHaveTextContent('0/3 done · 0/2 verified');
+      expect(within(strip).getByRole('button', { name: 'Collapse task list' }))
+        .toHaveAccessibleDescription('Review the copy · 0/3 done · 0/2 required · unverified');
+    }
+    expect(goal.criteria[0]!.description).toBe(goal.objective);
+    expect(goal.criteria[1]!.description).toBe(defaults[1]!.description);
+  });
+
   it('renders canonical task controls with no navigation or current network scope', () => {
     useRuntimeStore.getState().reset();
     expect(useRuntimeStore.getState().networkNavigation).toBeNull();
@@ -122,7 +157,7 @@ describe('Goal tasks', () => {
     expect(strip).toHaveTextContent('0/2 tasks');
     expect(strip).not.toHaveTextContent('Build the required behavior.');
     await user.click(screen.getByRole('button', { name: 'Expand task list' }));
-    expect(strip).toHaveTextContent('2 tasks · 0/2 required · unverified');
+    expect(strip).toHaveTextContent('0/2 done · 0/2 verified');
 
     // Task creation is prompted to the agent instead of typed manually.
     expect(screen.queryByRole('textbox', { name: 'Add a task' })).toBeNull();
@@ -170,7 +205,7 @@ describe('Goal tasks', () => {
 
     expect(deleteTask).toHaveBeenCalledWith({ id: 'task-manual' });
     expect(screen.queryByRole('button', { name: 'Cancel task Review the copy' })).toBeNull();
-    expect(screen.getByRole('region', { name: 'Task list strip' })).toHaveTextContent('2 tasks · 0/2 required · unverified');
+    expect(screen.getByRole('region', { name: 'Task list strip' })).toHaveTextContent('0/2 done · 0/2 verified');
   });
 
   it('shows and manages ordinary session tasks without a goal', async () => {

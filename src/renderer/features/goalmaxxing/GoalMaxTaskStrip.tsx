@@ -9,6 +9,7 @@ type TaskDraft = Pick<Task, 'title' | 'detail' | 'required' | 'status' | 'update
 const taskEdits = new Map<string, TaskDraft>();
 import { useSkinComponents } from '../../skins/SkinProvider';
 
+import { GOALMAX_DELIVERY_TITLE, GOALMAX_VERIFICATION_TITLE, GOALMAX_VERIFICATION_DETAIL } from '../../../shared/goalTaskDefaults';
 import type { GoalMaxCriterion } from '../../../shared/contracts/goalmaxxing';
 import type { Task, TaskStatus } from '../../../shared/contracts/tasks';
 import { selectGoalView, useGoalMaxStore, type GoalView } from '../../stores/goalMaxStore';
@@ -60,6 +61,14 @@ function taskStatusLabel(status: TaskStatus): string {
   }
 }
 
+// The objective already has its own row. Keep generated boilerplate out of
+// the task list without rewriting criteria in the plan or model context.
+function criterionCopy(title: string, detail: string, objective?: string) {
+  if (title === GOALMAX_DELIVERY_TITLE && detail === objective) return { title: 'Complete objective', detail: '' };
+  if (title === GOALMAX_VERIFICATION_TITLE && detail === GOALMAX_VERIFICATION_DETAIL) return { title: 'Verify result', detail: '' };
+  return { title, detail: detail === title ? '' : detail };
+}
+
 interface TaskRow {
   id: string;
   title: string;
@@ -92,8 +101,9 @@ function useStripDisclosure(initiallyOpen = false) {
 }
 
 /** The composer reports progress. Only a host controller gets the task editor in the inspector. */
-function TaskListStrip({ tasks, controls, focusTaskId, duplicate }: {
+function TaskListStrip({ tasks, controls, focusTaskId, duplicate, objective }: {
   tasks: readonly Task[];
+  objective?: string | undefined;
   controls?: TaskControls;
   focusTaskId?: string;
   duplicate?: boolean;
@@ -130,7 +140,8 @@ function TaskListStrip({ tasks, controls, focusTaskId, duplicate }: {
   const setList = useTaskStore((state) => state.setList);
   if (duplicate && untouched) return null;
   const rows: TaskRow[] = [...tasks].sort((left, right) => left.order - right.order).map((task) => ({
-    id: task.id, title: task.title, detail: task.detail, status: task.status, required: task.required, verified: task.verified, managed: task.source === 'goalmax',
+    id: task.id, status: task.status, required: task.required, verified: task.verified, managed: task.source === 'goalmax',
+    ...(task.source === 'goalmax' && !controls ? criterionCopy(task.title, task.detail, objective) : { title: task.title, detail: task.detail }),
   }));
   const done = rows.filter((row) => row.status === 'done').length;
   const requiredTotal = rows.filter((row) => row.required).length;
@@ -141,6 +152,9 @@ function TaskListStrip({ tasks, controls, focusTaskId, duplicate }: {
   const gateSummary = requiredTotal === 0
     ? 'no required tasks'
     : `${requiredDone}/${requiredTotal} required · ${requiredVerified === requiredTotal ? 'verified' : 'unverified'}`;
+  const progress = expanded
+    ? `${done}/${rows.length} done${requiredTotal ? ` · ${requiredVerified}/${requiredTotal} verified` : ''}`
+    : `${done}/${rows.length} tasks`;
   const canEdit = typeof window !== 'undefined' && Boolean(web || getFateApiOptional());
 
   const cancelTask = async (row: TaskRow) => {
@@ -160,20 +174,20 @@ function TaskListStrip({ tasks, controls, focusTaskId, duplicate }: {
 
   return (
     <section ref={strip} className="goalmax-task-strip" data-status="tasks" aria-label="Task list strip">
-      <button type="button" className="goalmax-task-strip-toggle" aria-expanded={expanded} aria-controls={contentId} onFocus={onFocus} aria-label={expanded ? 'Collapse task list' : 'Expand task list'} onClick={() => setExpanded((value) => !value)}>
+      <button type="button" className="goalmax-task-strip-toggle" aria-expanded={expanded} aria-controls={contentId} onFocus={onFocus} aria-label={expanded ? 'Collapse task list' : 'Expand task list'}
+        aria-description={`${current.title} · ${done}/${rows.length} done · ${gateSummary}`} onClick={() => setExpanded((value) => !value)}>
         <span className="goalmax-task-strip-mark" data-status={current.status}>{taskStatusIcon(current.status)}</span>
         <span className="goalmax-task-strip-copy">
           {controls ? <strong>{done} of {rows.length} done</strong> : <>
-            <strong title={current.detail ? `${current.title}\n${current.detail}` : current.title}>{current.title}</strong>
-            <small title={`${taskCount} · ${gateSummary}`}>{done}/{rows.length} tasks</small>
+            <strong title={expanded ? undefined : current.detail ? `${current.title}\n${current.detail}` : current.title}>{expanded ? 'Tasks' : current.title}</strong>
+            <small title={`${taskCount} · ${gateSummary}`}>{progress}</small>
           </>}
         </span>
         {expanded ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
       </button>
       {expanded ? (
         <>
-          {controls ? requiredTotal > 0 && <p className="goalmax-task-strip-summary">{gateSummary}</p>
-            : <p className="goalmax-task-strip-summary">{taskCount} · {gateSummary}</p>}
+          {controls && requiredTotal > 0 && <p className="goalmax-task-strip-summary">{gateSummary}</p>}
           <ol id={contentId} className="goalmax-task-strip-criteria" aria-label="Task status">
             {rows.map((row) => {
               const busy = mutatingId === row.id;
@@ -224,12 +238,16 @@ function TaskListStrip({ tasks, controls, focusTaskId, duplicate }: {
 function GoalMaxCriteriaStrip({ goal, duplicate }: { goal: GoalView; duplicate: boolean }) {
   const { strip, expanded, setExpanded, onFocus, untouched } = useStripDisclosure();
   if (duplicate && untouched) return null;
-  const required = goal.criteria.filter((criterion) => criterion.required && criterion.status !== 'waived');
+  const criteria = goal.criteria.map((item) => {
+    const { title, detail } = criterionCopy(item.title, item.description, goal.objective);
+    return { ...item, title, description: detail };
+  });
+  const required = criteria.filter((criterion) => criterion.required && criterion.status !== 'waived');
   const satisfied = required.filter((criterion) => criterion.status === 'satisfied').length;
-  const currentCriterion = goal.criteria.find((criterion) => criterion.status === 'active')
-    ?? goal.criteria.find((criterion) => criterion.status === 'pending')
-    ?? goal.criteria.find((criterion) => criterion.status === 'failed')
-    ?? goal.criteria[goal.criteria.length - 1]
+  const currentCriterion = criteria.find((criterion) => criterion.status === 'active')
+    ?? criteria.find((criterion) => criterion.status === 'pending')
+    ?? criteria.find((criterion) => criterion.status === 'failed')
+    ?? criteria.at(-1)
     ?? null;
   const verificationPending = goal.status === 'verifying';
   const currentStatus: GoalMaxCriterion['status'] = verificationPending ? 'pending' : currentCriterion?.status ?? fallbackStatus(goal);
@@ -237,17 +255,18 @@ function GoalMaxCriteriaStrip({ goal, duplicate }: { goal: GoalView; duplicate: 
   const toggleLabel = expanded ? 'Collapse goal criteria' : 'Expand goal criteria';
   return (
     <section ref={strip} className="goalmax-task-strip" data-status={goal.status} aria-label="Goal tasks">
-      <button type="button" className="goalmax-task-strip-toggle" aria-expanded={expanded} aria-controls="goalmax-task-strip-criteria" onFocus={onFocus} aria-label={toggleLabel} onClick={() => setExpanded((value) => !value)}>
+      <button type="button" className="goalmax-task-strip-toggle" aria-expanded={expanded} aria-controls="goalmax-task-strip-criteria" onFocus={onFocus} aria-label={toggleLabel}
+        aria-description={`${taskLabel} · ${satisfied}/${required.length} required`} onClick={() => setExpanded((value) => !value)}>
         <span className="goalmax-task-strip-mark" data-status={currentStatus}>{criterionStatusIcon(currentStatus)}</span>
         <span className="goalmax-task-strip-copy">
-          <strong title={currentCriterion?.description ? `${taskLabel}\n${currentCriterion.description}` : taskLabel}>{taskLabel}</strong>
+          <strong title={expanded ? undefined : currentCriterion?.description ? `${taskLabel}\n${currentCriterion.description}` : taskLabel}>{expanded ? 'Tasks' : taskLabel}</strong>
           <small>{satisfied}/{required.length} required</small>
         </span>
         {expanded ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
       </button>
       {expanded ? (
         <ol id="goalmax-task-strip-criteria" className="goalmax-task-strip-criteria" aria-label="Goal criteria status">
-          {goal.criteria.map((criterion) => (
+          {criteria.map((criterion) => (
             <li key={criterion.id} className="goalmax-task-strip-criterion" data-status={criterion.status} data-required={criterion.required || undefined}>
               <span className="goalmax-task-strip-criterion-mark">{criterionStatusIcon(criterion.status)}</span>
               <span className="goalmax-task-strip-criterion-body">
@@ -280,7 +299,7 @@ export function GoalMaxTaskStrip() {
     const duplicate = achieved && list.tasks.every((task) => task.source === 'goalmax' && task.goalId === goal.id
       && task.status === 'done' && (!task.required || task.verified));
     return <TaskListStrip key={'projectPath' in list ? `${list.projectPath}\0${list.sessionId}` : source}
-      tasks={list.tasks} duplicate={duplicate} />;
+      tasks={list.tasks} duplicate={duplicate} objective={goal && goal.id === list.goalId ? goal.objective : undefined} />;
   }
   if (goal) {
     const duplicate = achieved && goal.criteria.every((criterion) => criterion.status === 'satisfied' || criterion.status === 'waived');

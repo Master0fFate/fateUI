@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { goalElapsedMs as elapsed } from '../../../shared/goalTime';
+import { GOALMAX_VERIFICATION_DETAIL } from '../../../shared/goalTaskDefaults';
 import type { AgentSessionEvent, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import {
   GOALMAX_MAX_ASSIGNMENTS,
@@ -1019,7 +1020,7 @@ export class GoalMaxCoordinator {
         }, now));
         criteria.push(createGoalMaxCriterion({
           title: GOALMAX_VERIFICATION_TITLE,
-          description: 'Current observable evidence must satisfy the atomic completion gate.',
+          description: GOALMAX_VERIFICATION_DETAIL,
           required: true,
           status: 'pending',
         }, now));
