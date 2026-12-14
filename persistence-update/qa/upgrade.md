@@ -69,3 +69,11 @@ The [first verification on main](https://github.com/Master0fFate/fateUI/actions/
 The browser now keeps the controls visible and disabled during a same-session refresh. It can repeat one interrupted page read per snapshot. A newer selection, lost connection, invalid payload or second failure prevents further retries. The [adapter tests](../../tests/v2/webAdapter.test.ts) cover recovery, superseded reads, malformed data and the retry limit.
 
 The original browser test passed 18 consecutive trials with the read fix. The [stronger test](../../tests/web/layout.spec.ts#L100) interrupts a refresh as the host pauses and another around Stop. With the controls kept in place it passed six times on each backend. Each trial confirmed one prompt, one Stop and a cancelled run. No mutation was replayed.
+
+## Does Find in chat work at 200% zoom?
+
+The [Apple Silicon check](https://github.com/Master0fFate/fateUI/actions/runs/49225323760/job/151436383340) lost a match on line 150 of a 170-line message in a 5,000-message chat. In six Linux traces, the list briefly skipped 21 messages past the target. The message measured 3,863 pixels high while the list still assumed 120.
+
+Search now waits for that row's measurement before scrolling to the highlighted line. A manual scroll cancels the jump. All ten Linux traces kept the match on screen after centering at widths of 320 CSS pixels and heights of 320, 342 and 380. The [desktop test](../../tests/e2e/home-models.spec.ts#L519) also checks for a temporary loss. Two runs against the old build caught one lasting miss and one that recovered.
+
+[See the search result and unsent draft at 200%](find-chat-zoom.png)

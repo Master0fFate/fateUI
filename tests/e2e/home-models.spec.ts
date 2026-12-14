@@ -585,11 +585,27 @@ test('find in chat reaches a saved message across 5000 entries without touching 
   expect(await page.locator('.timeline-row').count()).toBeLessThan(150);
   const scale = (factor: number) => home.app.evaluate(({ BrowserWindow }, zoom) => {
     const win = BrowserWindow.getAllWindows()[0]!;
-    win.setSize(zoom === 1 ? 1280 : 640, 760);
+    win.setSize(zoom === 1 ? 1280 : 640, zoom === 1 ? 760 : 684);
     win.webContents.setZoomFactor(zoom);
   }, factor);
   await scale(2);
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(320);
+  // A jump using an estimated height used to evict the match. Some platforms
+  // recovered a few frames later, so checking only the final position missed it.
+  const retained = await page.evaluateHandle(() => {
+    const thread = document.querySelector('.conversation-virtuoso')!;
+    const selector = '.timeline-row[data-find-match]';
+    let first: Element | null = null;
+    const observer = new MutationObserver(() => {
+      const row = thread.querySelector(selector);
+      if (row?.textContent?.includes('Lakeview annex')) {
+        first = row;
+        observer.disconnect();
+      }
+    });
+    observer.observe(thread, { childList: true, subtree: true, attributeFilter: ['data-find-match'] });
+    return () => first !== null && first === thread.querySelector(selector);
+  });
   await find.fill('lakeview');
   await expect(match).toContainText('Lakeview annex');
   const visible = () => page.evaluate(() => {
@@ -603,6 +619,8 @@ test('find in chat reaches a saved message across 5000 entries without touching 
   await expect.poll(overlap).toBeLessThanOrEqual(0);
   await expect(button(home, 'Close find')).toBeInViewport({ ratio: 0.99 });
   await captureWindow(home, info.outputPath('find-chat-zoom.png'));
+  expect(await retained.evaluate(check => check())).toBe(true);
+  await retained.dispose();
   await find.focus();
   await find.press('ControlOrMeta+b');
   const nav = page.getByRole('dialog', { name: 'Navigation' });

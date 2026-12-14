@@ -483,6 +483,7 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
   const canShowFind = useCallback(() => Boolean(scrollerRef.current?.getClientRects().length), []);
   const [match, setMatch] = useState<{ id: string; query: string } | null>(null);
   const pendingMatch = useRef<typeof match>(null);
+  const matchMeasurement = useRef<MutationObserver | null>(null);
   const searching = useRef(false);
   const scrollerId = useId();
   const scrollbarTrackRef = useRef<HTMLDivElement>(null);
@@ -574,6 +575,8 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
   const markUserScrollIntent = useCallback(() => {
     // Cancel our pending frame before the browser applies manual scrolling.
     pendingMatch.current = null;
+    matchMeasurement.current?.disconnect();
+    matchMeasurement.current = null;
     cancelScheduledFollow();
     userScrollIntentRef.current = true;
     if (userScrollIntentFrameRef.current !== null) window.cancelAnimationFrame(userScrollIntentFrameRef.current);
@@ -806,6 +809,8 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     } else virtuosoRef.current?.scrollToIndex({ index, align: 'center', behavior: 'auto' });
   }, [cancelScheduledFollow]);
   const highlight = useCallback((row: HTMLDivElement | null) => {
+    matchMeasurement.current?.disconnect();
+    matchMeasurement.current = null;
     if (!globalThis.CSS?.highlights) return;
     CSS.highlights.delete('fate-chat-match');
     const message = row?.querySelector('.chat-message');
@@ -831,6 +836,22 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
       if (!scroller || !row.isConnected || pendingMatch.current !== match) return;
       const viewport = scroller.getBoundingClientRect();
       const box = row.getBoundingClientRect();
+      // Jumping deep into a tall answer while Virtuoso still uses its height
+      // estimate can unmount the match. Wait for the list to publish the
+      // measured size, even on a slow layout or after changing zoom.
+      const item = row.parentElement;
+      const known = Number(item?.dataset.knownSize);
+      if (item && box.height > viewport.height && known < box.height - 1) {
+        const observer = new MutationObserver(() => {
+          observer.disconnect();
+          if (matchMeasurement.current !== observer) return;
+          matchMeasurement.current = null;
+          requestAnimationFrame(reveal);
+        });
+        matchMeasurement.current = observer;
+        observer.observe(item, { attributes: true, attributeFilter: ['data-known-size'] });
+        return;
+      }
       const target = box.height > viewport.height ? ranges[0]?.getBoundingClientRect() ?? box : box;
       const offset = target.top - viewport.top - Math.max(0, (viewport.height - target.height) / 2);
       if (Math.abs(offset) > 1) scroller.scrollTop += offset;

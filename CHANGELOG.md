@@ -65,7 +65,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 - Home keeps your draft through folder selection, provider setup and cancelled approvals. A fast second Enter works as soon as the folder name appears. The composer uses aligned outline icons and drops the redundant mark beside the model name.
 - Changing the query, project or folder trust immediately clears file actions from the previous search in the command palette.
 - Tool rows show the file, command or progress summary. Expand a row for its exact name, arguments and output. Completed checks collapse out of the way. Personal and open tasks stay visible.
-- Find messages in the current chat with **Ctrl+F** or **⌘F**. Expand files and diffs without losing your review notes or draft.
+- Find messages in the current chat with **Ctrl+F** or **⌘F**. Search keeps the matching line in view [even at 200% zoom](persistence-update/qa/upgrade.md#does-find-in-chat-work-at-200-zoom). Expand files and diffs without losing your review notes or draft.
 - A ready teammate with a queued assignment shows a clock until work starts. Its preview and the agent list use the same task status.
 - Agents can review and integrate their own isolated work without a manual diff check. The latest clean review supplies the source and target commits. A changed checkout requires a fresh review by the agent.
 - Undo the last reversible text revert, hunk rejection or local note deletion. Rejected hunks leave your draft alone. Add feedback to chat only when you want it. A newer edit invalidates the old Undo action.
