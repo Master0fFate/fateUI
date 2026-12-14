@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite';
+import { RunStateDocument, jsonValue } from '../../src/core/durable/StateDocuments';
 import { OwnerLock, canonicalFuturePath } from '../../src/core/ownership/OwnerLock';
 import { openFateDurableStore, verifyCompletedDurableImport, durableSessionKey, durableImportDigest, type FateDurableStore, type DurableSessionImport } from '../../src/core/durable/FateDurableStore';
 import { DurableStorageCloseUncertainError } from '../../src/core/durable/OwnedDurableStorage';
@@ -73,6 +74,73 @@ describe('native durable state repositories', () => {
     expect(await (await open()).createRunStorage().load('/project', 'session')).toEqual(runSnapshot(2));
   });
 
+  it('extends replay only when the extra deltas fit in the space of one large base', () => {
+    const { initial, checkpointWhen } = RunStateDocument.definition;
+    const empty = initial({ projectPath: '/project', sessionId: 'session' });
+    const state = runSnapshot(2);
+    const small = { ...empty, state: jsonValue(state) };
+    state.progress.artifactBaseline = { scope: 'inventory', facts: Array<string>(1024).fill('w'.repeat(86)) };
+    const large = { ...empty, state: jsonValue(state) };
+    const op = (text: string) => [['s', ['state', 'objective'], text]] as const;
+    const decide = (count: number, bytes: number) => {
+      const overhead = Buffer.byteLength(JSON.stringify(op('界')));
+      const text = '界' + 'x'.repeat(bytes - overhead);
+      return checkpointWhen(large, op(text), { deltasSinceBase: count });
+    };
+    expect(checkpointWhen(empty, [], { deltasSinceBase: 0 })).toBe(true);
+    expect(checkpointWhen({ ...large, state: { ...large.state, revision: 1 } }, [], { deltasSinceBase: 0 })).toBe(true);
+    expect(checkpointWhen(small, op('text'), { deltasSinceBase: 31 })).toBe(true);
+    expect(decide(30, 65535)).toBe(false);
+    expect(decide(30, 65536)).toBe(true);
+    expect(decide(31, 2047)).toBe(false);
+    expect(decide(31, 2048)).toBe(true);
+    expect(decide(62, 2047)).toBe(false);
+    expect(decide(63, 128)).toBe(true);
+  });
+
+  it('rolls back a prepared run that fails its combined document limit', async () => {
+    const { open } = await fixture();
+    const store = await open();
+    const runs = store.createRunStorage();
+    await runs.save(runSnapshot(), null);
+    // Exercise the real limit without writing a 32 MiB fixture to SQLite.
+    const policy = RunStateDocument.definition;
+    const check = policy.checkpointWhen;
+    const spy = vi.spyOn(policy, 'checkpointWhen').mockImplementationOnce((doc, ops, info) => {
+      const brief = 'x'.repeat(200_000);
+      const briefs = Object.fromEntries(Array.from({ length: 168 }, (_, i) => [`brief-${i}.txt`, brief]));
+      return check({ ...doc, briefs }, ops, info);
+    });
+    try {
+      await expect(runs.save(runSnapshot(2), 1)).rejects.toThrow('Saved run document exceeds its size limit');
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally { spy.mockRestore(); }
+    expect(await runs.load('/project', 'session')).toEqual(runSnapshot());
+    await store.close();
+    const reopened = (await open()).createRunStorage();
+    expect(await reopened.load('/project', 'session')).toEqual(runSnapshot());
+    await reopened.save(runSnapshot(2), 1);
+    expect(await reopened.load('/project', 'session')).toEqual(runSnapshot(2));
+  });
+
+  it('detaches queued values before asynchronous storage admission', async () => {
+    const store = await (await fixture()).open();
+    const queue = store.createQueue();
+    const pending = message('original');
+    const saveMessage = queue.save('/project', 'session', [pending]);
+    pending.text = 'changed';
+    const task = tasks();
+    const saveTask = store.createTasks().save(task, null);
+    task.revision = 2;
+    const run = runSnapshot();
+    const saveRun = store.createRunStorage().save(run, null);
+    run.progress.meaningfulTurnCount = 99;
+    await Promise.all([saveMessage, saveTask, saveRun]);
+    expect((await queue.load('/project', 'session'))[0]?.text).toBe('original');
+    expect(await store.createTasks().load('/project', 'session')).toEqual(tasks());
+    expect(await store.createRunStorage().load('/project', 'session')).toEqual(runSnapshot());
+  });
+
   it('keeps the original file inventory out of progress deltas and persists changes and removals exactly', async () => {
     const { open } = await fixture();
     const store = await open();
@@ -83,7 +151,7 @@ describe('native durable state repositories', () => {
       scope: 'inventory', facts: Array.from({ length: 1024 }, (_, i) => String(i).padStart(86, 'a')),
     };
     await runStorage.save(state, null);
-    for (let i = 1; i <= 8; i++) {
+    for (let i = 1; i <= 63; i++) {
       const previous = state.revision++;
       state.progress.meaningfulTurnCount++;
       state.progress.latestEvidenceAt = ++state.updatedAt;
@@ -94,7 +162,8 @@ describe('native durable state repositories', () => {
     const db = new DatabaseSync(store.filename, { readOnly: true });
     try {
       const rows = db.prepare("SELECT kind, length(CAST(content AS BLOB)) AS bytes FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = 'fate.state.goal') ORDER BY seq").all();
-      expect(rows).toHaveLength(9);
+      expect(rows).toHaveLength(64);
+      expect(rows[0]?.kind).toBe('base');
       for (const row of rows.slice(1)) {
         expect(row.kind).toBe('delta');
         expect(row.bytes).toBeLessThan(1024);
@@ -107,6 +176,13 @@ describe('native durable state repositories', () => {
     state.progress.artifactBaseline = { scope: 'changed', facts: [], pdfFacts: ['b'.repeat(86)] };
     const beforeChange = state.revision++;
     await reopened.save(state, beforeChange);
+    const after = new DatabaseSync(next.filename, { readOnly: true });
+    try {
+      const rows = after.prepare(
+        "SELECT kind FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = 'fate.state.goal')",
+      ).all();
+      expect(rows.map((row) => row.kind)).toEqual(['base']);
+    } finally { after.close(); }
     expect(await reopened.load('/project', 'session')).toEqual(state);
     delete state.progress.artifactBaseline;
     const previous = state.revision++;

@@ -52,7 +52,7 @@ the product, and manually. It runs Linux x64 source verification. A pull
 request always adds the browser workflows and the package jobs; a manual run
 selects them with the `browser` and `packages` inputs. A manual run can also
 enable `windows` to check shell log writes, session metadata, profile access,
-migration and terminal ownership on a Windows x64 runner. The profile and
+durable saves, crash recovery, migration and terminal ownership on a Windows x64 runner. The profile and
 network suites use disposable homes and the standard isolation guards. This
 job publishes no artifacts. It does not enable Windows server packaging.
 

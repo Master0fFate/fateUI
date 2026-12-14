@@ -51,8 +51,19 @@ export const RunStateDocument = defineDocFamily<PersistenceDocument, Identity>({
   initial: (seed) => ({ ...seed, schemaVersion: 1, state: null, briefs: {}, archives: [], events: [] }),
   // Pi Durable stores every delta in the same FULL-synchronous transaction
   // as a base. Bound replay and discard superseded content on clear/import.
-  checkpointWhen: (doc, ops, { deltasSinceBase }) => doc.state === null || doc.state.revision === 1
-    || deltasSinceBase >= 31 || Buffer.byteLength(JSON.stringify(ops)) >= 64 * 1024,
+  checkpointWhen: (doc, ops, { deltasSinceBase }) => {
+    if (!doc.state || doc.state.revision === 1) return true;
+    // Ordinary updates reach this point with the actual prepared document
+    // before SQLite receives it. Counting bytes on that plain value avoids a
+    // second walk through every tracked field on the transaction draft.
+    const { bytes } = boundedJson(doc, RUN_DOCUMENT_MAX_BYTES, 'Saved run document');
+    // Keep a small document on the usual 32-save cycle. For a large one,
+    // another 32 changes smaller than 2 KiB together cost less than one
+    // 64 KiB base. Even the longest replay stays below 2 MiB of operations.
+    const extended = deltasSinceBase >= 31;
+    if (deltasSinceBase >= 63 || (extended && bytes < 64 * 1024)) return true;
+    return Buffer.byteLength(JSON.stringify(ops)) >= (extended ? 2 : 64) * 1024;
+  },
 });
 
 type Run = z.infer<typeof persistenceStateSchema>;
@@ -61,9 +72,9 @@ type Run = z.infer<typeof persistenceStateSchema>;
  * the entire object defeats Pi Durable's change tracking. Large ledgers are
  * append/evict lists with stable ids. Don't re-encode every older tool result
  * when one new observation arrives or a single item goes stale. */
-export function updateRunDocument(document: PersistenceDocument, previous: Run | null, next: Run): void {
+export function updateRunDocument(document: PersistenceDocument, previous: Run | null, next: JsonRepresentation<Run>): void {
   if (!document.state || !previous || previous.id !== next.id) {
-    document.state = jsonValue(next);
+    document.state = next;
   } else {
     const target: Record<string, JsonValue> = document.state;
     for (const key of Object.keys(previous)) if (!Object.hasOwn(next, key)) delete target[key];
@@ -127,8 +138,18 @@ export function archiveKey(projectPath: string, sessionId: string, goalId: strin
 export function assertIdentity(value: Identity, expected: Identity): void {
   if (canonicalProjectPath(value.projectPath) !== expected.projectPath || value.sessionId !== expected.sessionId) throw new Error('Native durable state belongs to another session.');
 }
+function boundedJson(value: unknown, maximum: number, label: string) {
+  const encoded = JSON.stringify(value);
+  const bytes = Buffer.byteLength(encoded, 'utf8');
+  if (bytes > maximum) throw new Error(`${label} exceeds its size limit; previous committed state is preserved.`);
+  return { encoded, bytes };
+}
 export function assertBytes(value: unknown, maximum: number, label: string): void {
-  if (Buffer.byteLength(JSON.stringify(value), 'utf8') > maximum) throw new Error(`${label} exceeds its size limit; previous committed state is preserved.`);
+  boundedJson(value, maximum, label);
+}
+/** Count and detach in one JSON round trip, before a save can queue. */
+export function jsonWithinLimit<T>(value: T, maximum: number, label: string): JsonRepresentation<T> {
+  return JSON.parse(boundedJson(value, maximum, label).encoded) as JsonRepresentation<T>;
 }
 /** JSON round-trip intentionally removes undefined optional fields before Chord. */
 export function detached<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; }
@@ -140,7 +161,7 @@ export function validateBriefs(briefs: Record<string, string>): void {
     if (Buffer.byteLength(text, 'utf8') > BRIEF_MAX_BYTES || !ref.endsWith(`-${hash(text).slice(0, 16)}.txt`)) throw new Error('Native durable run brief exceeds its limit or failed its integrity check.');
   }
 }
-export function validateRunBrief(state: z.infer<typeof persistenceStateSchema> | null, briefs: Record<string, string>): void {
+export function validateRunBrief(state: Pick<Run, 'originalBriefRef' | 'originalBriefHash'> | null, briefs: Record<string, string>): void {
   validateBriefs(briefs);
   if (state?.originalBriefRef) {
     const brief = briefs[state.originalBriefRef];

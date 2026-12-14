@@ -13,7 +13,7 @@ import {
   StateManifest, QueueState, TaskState, RunStateDocument, RunArchive,
   queueDocumentSchema, taskDocumentSchema, persistenceDocumentSchema, manifestSchema, archiveDocumentSchema,
   importPlanSchema, identity, queueKey, durableSessionKey, archiveKey, assertIdentity, assertBytes,
-  detached, jsonValue, hash, validateRunBrief, validateBriefs, normalizedImport, durableImportDigest, updateRunDocument,
+  detached, jsonWithinLimit, jsonValue, hash, validateRunBrief, validateBriefs, normalizedImport, durableImportDigest, updateRunDocument,
   QUEUE_MAX_BYTES, TASK_MAX_BYTES, RUN_MAX_BYTES, RUN_DOCUMENT_MAX_BYTES, MAX_ARCHIVES,
   type DurableSessionImport, type DurableImportPlan,
 } from './StateDocuments';
@@ -153,15 +153,17 @@ export class FateDurableStore {
       }),
       save: (projectPath, sessionId, messages) => {
         const expected = identity(projectPath.normalize('NFC'), sessionId);
-        const next = detached(queueDocumentSchema.parse({ ...expected, schemaVersion: 1, instanceSlot, messages }));
-        assertBytes(next, QUEUE_MAX_BYTES, 'Saved message queue');
+        const next = jsonWithinLimit(
+          queueDocumentSchema.parse({ ...expected, schemaVersion: 1, instanceSlot, messages }),
+          QUEUE_MAX_BYTES, 'Saved message queue',
+        );
         return this.run(() => this.session.commit(async (tx) => {
           const document = await tx.doc(QueueState, queueKey(projectPath, sessionId, instanceSlot), { ...expected, instanceSlot });
           const previous = queueDocumentSchema.parse(document);
           assertIdentity(previous, expected);
           if (previous.instanceSlot !== instanceSlot) throw new Error('Native durable queue belongs to another instance.');
           assertBytes(previous, QUEUE_MAX_BYTES, 'Saved message queue');
-          document.messages = jsonValue(next.messages);
+          document.messages = next.messages;
         }, BACKGROUND_CONTEXT));
       },
       deleteSession: (projectPath, sessionId) => this.run(() => this.session.commit((tx) => tx.retireDoc(QueueState, queueKey(projectPath, sessionId, instanceSlot)), BACKGROUND_CONTEXT)),
@@ -185,8 +187,7 @@ export class FateDurableStore {
         catch { return { state: 'invalid' }; }
       },
       save: (state, expectedRevision) => {
-        const next = detached(taskListSchema.parse(state));
-        assertBytes(next, TASK_MAX_BYTES, 'Saved task list');
+        const next = jsonWithinLimit(taskListSchema.parse(state), TASK_MAX_BYTES, 'Saved task list');
         const expected = identity(next.projectPath, next.sessionId);
         return this.run(() => this.session.commit(async (tx) => {
           const document = await tx.doc(TaskState, durableSessionKey(next.projectPath, next.sessionId), expected);
@@ -195,7 +196,7 @@ export class FateDurableStore {
           if (previous.state) { assertIdentity(previous.state, expected); assertBytes(previous.state, TASK_MAX_BYTES, 'Saved task list'); }
           if ((previous.state?.revision ?? null) !== expectedRevision) throw new Error('The task list changed before this mutation could commit.');
           if (next.revision !== (expectedRevision ?? 0) + 1) throw new Error('Task list revisions must advance by exactly one.');
-          document.state = jsonValue(next);
+          document.state = next;
         }, BACKGROUND_CONTEXT));
       },
       deleteSession: (projectPath, sessionId) => this.run(() => this.session.commit((tx) => tx.retireDoc(TaskState, durableSessionKey(projectPath, sessionId)), BACKGROUND_CONTEXT)),
@@ -212,8 +213,7 @@ export class FateDurableStore {
         return detached(parsed.state);
       }),
       save: (state, expectedRevision, guard) => {
-        const next = detached(persistenceStateSchema.parse(state));
-        assertBytes(next, RUN_MAX_BYTES, 'Persistence snapshot');
+        const next = jsonWithinLimit(persistenceStateSchema.parse(state), RUN_MAX_BYTES, 'Persistence snapshot');
         const expected = identity(next.projectPath, next.sessionId);
         return this.run(async () => {
           await this.session.commit(async (tx) => {
@@ -223,7 +223,9 @@ export class FateDurableStore {
             if (next.revision !== (expectedRevision ?? 0) + 1) throw new Error('Persistence snapshots must advance by exactly one revision.');
             validateRunBrief(next, previous.briefs);
             updateRunDocument(document, previous.state, next);
-            assertBytes(document, RUN_DOCUMENT_MAX_BYTES, 'Saved run document');
+            // Creations have no checkpoint predicate. Keep guarded saves fully
+            // checked before preparing the completion and publishing it.
+            if (!previous.state || guard) assertBytes(document, RUN_DOCUMENT_MAX_BYTES, 'Saved run document');
             // Validate at transaction admission. A rejected completion must
             // roll back the draft, including the newly appended event.
             if (guard) {

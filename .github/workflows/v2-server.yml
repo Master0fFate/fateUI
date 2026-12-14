@@ -27,7 +27,7 @@ on:
         default: false
         type: boolean
       windows:
-        description: Exercise Windows profile permissions, session isolation, migration and shell output on Windows x64
+        description: Exercise Windows profiles, durable saves, recovery, migration and shell output on Windows x64
         required: false
         default: false
         type: boolean
@@ -109,13 +109,16 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Check shell log writes and session metadata
         run: pnpm exec vitest run src/main/pi/BashOutputCapture.test.ts src/main/pi/PiSessionRepository.test.ts
-      - name: Exercise private profiles, ACL changes, migration and terminal ownership
+      - name: Exercise private profiles, ACL changes, durable saves, recovery, migration and terminal ownership
         run: >-
           pnpm test:v2
           tests/v2/testInfrastructure.test.ts
           tests/v2/windowsAcl.test.ts
           tests/v2/windowsAclScope.test.ts
           tests/v2/workflowReview.test.ts
+          tests/v2/durableState.test.ts
+          tests/v2/durableStorage.test.ts
+          tests/v2/durableWorkflowRecovery.test.ts
           tests/v2/migration.test.ts
           tests/v2/sessionProjectIsolation.test.ts
           tests/v2/nativePtyPort.test.ts
