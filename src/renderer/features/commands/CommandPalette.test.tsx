@@ -1,4 +1,5 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import * as Dialog from '@radix-ui/react-dialog';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +8,7 @@ import { useBrowserStore } from '../../stores/browserStore';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { useResourceSearch } from '../resources/resourceSearch';
 import { CommandPalette } from './CommandPalette';
 
 const ready = (overrides: Partial<RuntimeState> = {}): RuntimeState => ({
@@ -80,21 +82,55 @@ describe('CommandPalette resource search', () => {
   });
 
   it('does not leave file results from the previous query actionable while the next search is pending', async () => {
-    const searchFiles = vi.fn()
-      .mockResolvedValueOnce({ entries: [{ path: 'src/old.ts', name: 'old.ts', kind: 'file' as const, symlink: false }], truncated: false })
-      .mockImplementation(() => new Promise(() => undefined));
+    const result = (name: string) => ({
+      entries: [{ path: 'src/' + name, name, kind: 'file' as const, symlink: false }], truncated: false,
+    });
+    let finishPrefix!: (value: ReturnType<typeof result>) => void;
+    const prefix = new Promise<ReturnType<typeof result>>((resolve) => { finishPrefix = resolve; });
+    const searchFiles = vi.fn((query: string) => {
+      if (query === 'o') return prefix;
+      if (query === 'old') return Promise.resolve(result('old.ts'));
+      return new Promise(() => undefined);
+    });
     Object.defineProperty(window, 'piDesktop', { configurable: true, value: { searchFiles } as unknown as PiDesktopApi });
     const user = userEvent.setup();
     render(<CommandPalette />);
     const input = screen.getByRole('textbox', { name: 'Search commands and resources' });
 
-    await user.type(input, 'old');
+    await user.type(input, 'o');
+    await waitFor(() => expect(searchFiles).toHaveBeenCalledWith('o', 40));
+    await user.type(input, 'ld');
     expect(await screen.findByRole('option', { name: /old\.ts/u })).toBeInTheDocument();
     await user.clear(input);
     await user.type(input, 'new');
 
     await waitFor(() => expect(searchFiles).toHaveBeenCalledWith('new', 40));
-    await waitFor(() => expect(screen.queryByRole('option', { name: /old\.ts/u })).not.toBeInTheDocument());
+    await act(async () => { finishPrefix(result('obsolete.ts')); });
+    expect(screen.queryByRole('option', { name: /old\.ts|obsolete\.ts/u })).not.toBeInTheDocument();
+  });
+
+  it('scopes file actions to the query and trusted project on the very first render', async () => {
+    const searchFiles = vi.fn(async (query: string) => ({
+      entries: [{ path: 'src/' + query, name: query, kind: 'file' as const, symlink: false }], truncated: false,
+    }));
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { searchFiles } as unknown as PiDesktopApi });
+    const frames: string[][] = [];
+    const { rerender } = renderHook((query: string) => {
+      const { items } = useResourceSearch(query);
+      useLayoutEffect(() => { frames.push(items.filter((item) => item.kind === 'file').map((item) => item.path)); });
+    }, { initialProps: 'old.ts' });
+    await waitFor(() => expect(frames.at(-1)).toEqual(['src/old.ts']));
+    frames.length = 0;
+    rerender('new.ts');
+    expect(frames[0]).toEqual([]);
+    await waitFor(() => expect(frames.at(-1)).toEqual(['src/new.ts']));
+    frames.length = 0;
+    act(() => useRuntimeStore.getState().setRuntime(ready({ project: { path: '/other', trusted: true, name: 'other' } })));
+    expect(frames[0]).toEqual([]);
+    await waitFor(() => expect(frames.at(-1)).toEqual(['src/new.ts']));
+    frames.length = 0;
+    act(() => useRuntimeStore.getState().setRuntime(ready({ project: { path: '/other', trusted: false, name: 'other' } })));
+    expect(frames[0]).toEqual([]);
   });
 
   it('does not expose directory matches as broken file actions', async () => {

@@ -44,33 +44,40 @@ export function useResourceSearch(query: string, enabled = true): ResourceSearch
   const skills = runtimeSkills ?? EMPTY_SKILLS;
   const sessions = runtimeSessions ?? EMPTY_SESSIONS;
   const browserTabs = useBrowserStore((state) => state.state.tabs);
-  const [fileState, setFileState] = useState<{ entries: FileEntry[]; searching: boolean; truncated: boolean; error: string | null }>({
-    entries: [], searching: false, truncated: false, error: null,
-  });
-  const needle = query.trim().toLocaleLowerCase();
+  const term = query.trim();
+  const needle = term.toLocaleLowerCase();
+  const request = useMemo(() => enabled && term && projectPath && projectTrusted
+    ? { projectPath, term } : null, [enabled, term, projectPath, projectTrusted]);
+  const [response, setResponse] = useState<{
+    request: NonNullable<typeof request>; entries: FileEntry[]; truncated: boolean; error: string | null;
+  } | null>(null);
+  // Invalidate before paint. A changed query, project or trust grant cannot
+  // inherit file actions, even if a previous search finishes between renders.
+  const files = response?.request === request ? response : null;
 
   useEffect(() => {
-    if (!enabled || !needle || !projectPath || !projectTrusted || !getFateApiOptional() || typeof getFateApiOptional()?.searchFiles !== 'function') {
-      setFileState({ entries: [], searching: false, truncated: false, error: null });
-      return undefined;
+    if (!request) {
+      setResponse(null);
+      return;
+    }
+    const api = getFateApiOptional();
+    if (!api?.searchFiles) {
+      setResponse({ request, entries: [], truncated: false, error: null });
+      return;
     }
     let active = true;
-    setFileState({ entries: [], searching: true, truncated: false, error: null });
     const timer = window.setTimeout(() => {
-      void getFateApi().searchFiles(query.trim(), 40).then((result) => {
-        const currentProject = useRuntimeStore.getState().runtime.project;
-        if (active && currentProject?.path === projectPath) setFileState({
-          entries: result.entries,
-          searching: false,
-          truncated: result.truncated,
-          error: null,
-        });
+      void api.searchFiles(request.term, 40).then((result) => {
+        const current = useRuntimeStore.getState().runtime.project;
+        if (active && current?.trusted && current.path === request.projectPath) {
+          setResponse({ request, entries: result.entries, truncated: result.truncated, error: null });
+        }
       }).catch((error: unknown) => {
-        if (active) setFileState({ entries: [], searching: false, truncated: false, error: messageOf(error) });
+        if (active) setResponse({ request, entries: [], truncated: false, error: messageOf(error) });
       });
     }, 140);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [enabled, needle, projectPath, projectTrusted, query]);
+  }, [request]);
 
   const staticSearchItems = useMemo(() => {
     const staticItems: ResourceSearchItem[] = [
@@ -106,15 +113,20 @@ export function useResourceSearch(query: string, enabled = true): ResourceSearch
     });
   }, [browserTabs, commands, projectPath, projectTrusted, sessions, skills]);
 
-  const items = useMemo(() => {
+  const ranked = useMemo(() => {
     if (!enabled || !needle) return [];
-    const ranked = staticSearchItems
-      .map(({ item, normalizedTitle, titleParts }) => ({ item, score: matchScore(needle, normalizedTitle, titleParts, item.subtitle, fuzzyPattern(needle)) }))
+    const pattern = fuzzyPattern(needle);
+    return staticSearchItems
+      .map(({ item, normalizedTitle, titleParts }) => ({ item, score: matchScore(needle, normalizedTitle, titleParts, item.subtitle, pattern) }))
       .filter((entry): entry is { item: ResourceSearchItem; score: number } => entry.score !== null)
       .sort((left, right) => left.score - right.score || left.item.title.localeCompare(right.item.title))
       .slice(0, 40)
       .map(({ item }) => item);
-    const files: ResourceSearchItem[] = fileState.entries
+  }, [enabled, needle, staticSearchItems]);
+
+  const items = useMemo(() => {
+    if (!files?.entries.length) return ranked;
+    const results: ResourceSearchItem[] = files.entries
       .filter((entry) => entry.kind === 'file')
       .map((entry) => ({
         id: `file:${entry.path}`,
@@ -123,10 +135,10 @@ export function useResourceSearch(query: string, enabled = true): ResourceSearch
         title: entry.name,
         subtitle: entry.path,
       }));
-    return [...ranked, ...files].slice(0, 60);
-  }, [enabled, fileState.entries, needle, staticSearchItems]);
+    return [...ranked, ...results].slice(0, 60);
+  }, [files, ranked]);
 
-  return { items, searching: fileState.searching, truncated: fileState.truncated, error: fileState.error };
+  return { items, searching: !!request && !files, truncated: files?.truncated ?? false, error: files?.error ?? null };
 }
 
 type OpenDialog = (show: () => void) => void;
