@@ -878,6 +878,16 @@ test('the reasoning slider supports consecutive keys and retains a choice across
   await slider.focus();
   await expect(slider).toHaveAttribute('aria-valuemax', '5');
   // This fixture exposes High followed by the application-level Persistence mode.
+  const rail = slider.locator('.effort-slider-rail');
+  const box = (await rail.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 1, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 1, y, { steps: 5 });
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
+  await page.mouse.up();
+  await expect(slider).not.toHaveAttribute('data-dragging', 'true');
+  await expect(spring).toContainText('Persistence');
   await page.keyboard.press('Home');
   await expect(slider).toBeFocused({ timeout: 1800 });
   await expect(slider).toHaveAttribute('aria-valuetext', 'Off');

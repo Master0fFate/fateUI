@@ -1361,7 +1361,17 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     expect(composerAfterResize!.height).toBeGreaterThan(composerBeforeResize!.height + 70);
     expect(composerAfterResize!.height).toBeLessThanOrEqual(workspaceBox!.height / 2 + 2);
     await resizeHandle.focus();
-    await page.keyboard.press('Home');
+    await page.keyboard.press('End');
+    const limit = Number(await resizeHandle.getAttribute('aria-valuemax'));
+    expect(limit).toBeGreaterThan(120);
+    await expect(resizeHandle).toHaveAttribute('aria-valuenow', String(limit));
+    await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1280, 640));
+    await expect.poll(async () => Number(await resizeHandle.getAttribute('aria-valuemax'))).toBeLessThan(limit);
+    await expect.poll(async () => resizeHandle.evaluate((node) =>
+      node.getAttribute('aria-valuenow') === node.getAttribute('aria-valuemax'))).toBe(true);
+    await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1280, 720));
+    await expect(resizeHandle).toHaveAttribute('aria-valuemax', String(limit));
+    await resizeHandle.press('Home');
 
     await page.getByRole('button', { name: 'Model and reasoning settings' }).click();
     const modelSettings = page.getByRole('dialog', { name: 'Model settings' });

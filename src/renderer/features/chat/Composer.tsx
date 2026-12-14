@@ -847,6 +847,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     return () => window.clearTimeout(timer);
   }, [composerError]);
   const [inputHeight, setInputHeight] = useState(MIN_COMPOSER_INPUT_HEIGHT);
+  const [inputLimit, setInputLimit] = useState(MIN_COMPOSER_INPUT_HEIGHT);
   const manualInputHeight = useRef<number | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
   const [voiceLag, setVoiceLag] = useState(false);
@@ -1455,17 +1456,27 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
 
   const autoSizeInput = useCallback((contentHeight: number, layoutChanged: boolean) => {
     if (!layoutChanged) manualInputHeight.current = null;
-    setInputHeight(clampComposerInputHeight(manualInputHeight.current ?? contentHeight, maxInputHeight(), minComposerInputHeight));
+    const maximum = maxInputHeight();
+    setInputLimit(maximum);
+    setInputHeight(clampComposerInputHeight(manualInputHeight.current ?? contentHeight, maximum, minComposerInputHeight));
   }, [maxInputHeight, minComposerInputHeight]);
 
   useComposerMetrics(textarea, editorDraft, autoSizeInput);
 
   useEffect(() => {
-    const workspace = composer.current?.closest<HTMLElement>('.welcome');
-    if (!workspace) return;
-    const observer = new ResizeObserver(() => setInputHeight((current) => Math.min(current, maxInputHeight())));
+    const form = composer.current;
+    const workspace = form?.closest<HTMLElement>('.welcome');
+    if (!form || !workspace) return;
+    // A stream update can render the toolbar without resizing the composer.
+    // Keep the separator's range current without forcing layout during render.
+    const observer = new ResizeObserver(() => {
+      const maximum = maxInputHeight();
+      setInputLimit(maximum);
+      setInputHeight((current) => Math.min(current, maximum));
+    });
+    observer.observe(form);
     observer.observe(workspace);
-    const activity = composer.current?.parentElement?.querySelector('.composer-rails:not(.composer-questions)');
+    const activity = form.parentElement?.querySelector('.composer-rails:not(.composer-questions)');
     if (activity) observer.observe(activity);
     return () => observer.disconnect();
   }, [maxInputHeight]);
@@ -1943,10 +1954,12 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     if (event.key === 'ArrowUp') next = inputHeight + COMPOSER_RESIZE_STEP;
     else if (event.key === 'ArrowDown') next = inputHeight - COMPOSER_RESIZE_STEP;
     else if (event.key === 'Home') next = minComposerInputHeight;
-    else if (event.key === 'End') next = maxInputHeight();
+    else if (event.key === 'End') next = Infinity;
     if (next === null) return;
     event.preventDefault();
-    const height = Math.min(maxInputHeight(), Math.max(minComposerInputHeight, next));
+    const maximum = maxInputHeight();
+    setInputLimit(maximum);
+    const height = Math.min(maximum, Math.max(minComposerInputHeight, next));
     manualInputHeight.current = height;
     setInputHeight(height);
   };
@@ -3020,7 +3033,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             aria-label="Resize message input"
             aria-orientation="horizontal"
             aria-valuemin={minComposerInputHeight}
-            aria-valuemax={maxInputHeight()}
+            aria-valuemax={Math.max(inputLimit, inputHeight)}
             aria-valuenow={Math.round(inputHeight)}
             tabIndex={0}
             onPointerDown={startComposerResize}

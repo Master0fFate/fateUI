@@ -2,16 +2,9 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, ty
 import { PersistencePulse } from './PersistencePulse';
 
 const KEY_STEPS: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 2, PageDown: -2 };
-const STEP_UP_AT = 0.5;
-const STEP_DOWN_AT = 0.25;
+// A little hysteresis keeps the label steady at the midpoint between stops.
+const DRAG_THRESHOLD = 0.55;
 const SETTLE_TIMEOUT_MS = 1_500;
-
-function stepTowards(level: number, position: number, last: number): number {
-  let next = level;
-  while (next < last && position >= next + STEP_UP_AT) next += 1;
-  while (next > 0 && position <= next - STEP_DOWN_AT) next -= 1;
-  return next;
-}
 
 export function EffortSlider<T extends string>({ levels, value, label, disabled, format, onChange }: {
   levels: readonly T[];
@@ -22,15 +15,22 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
   onChange: (level: T) => void;
 }) {
   const rail = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<number | null>(null);
+  const [drag, setDrag] = useState<{ pointer: number; level: number } | null>(null);
   const [settling, setSettling] = useState<number | null>(null);
   const last = Math.max(0, levels.length - 1);
   const locked = disabled || last === 0;
   const index = Math.max(0, levels.indexOf(value));
-  const level = Math.min(last, drag ?? settling ?? index);
+  const level = Math.min(last, drag?.level ?? settling ?? index);
   const persistent = levels[level] === 'persistence';
   const fraction = last > 0 ? level / last : 0;
   const levelText = format(levels[level]!);
+  // Catalog and run-state updates can change the stops under the pointer.
+  // Cancel a stale gesture instead of applying its index to another effort.
+  const stops = levels.join('\0');
+  useEffect(() => {
+    setDrag(null);
+    setSettling(null);
+  }, [locked, stops]);
   useEffect(() => {
     if (settling === null) return;
     if (settling === index) {
@@ -50,21 +50,34 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
     if (levels[clamped] !== value) onChange(levels[clamped]!);
   };
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (locked || event.button !== 0) return;
+    if (locked || drag || event.button !== 0) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     event.currentTarget.focus({ preventScroll: true });
-    setDrag(stepTowards(level, positionAt(event), last));
+    setDrag({ pointer: event.pointerId, level: Math.round(positionAt(event)) });
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (drag !== null) setDrag(stepTowards(drag, positionAt(event), last));
+    if (locked || drag?.pointer !== event.pointerId) return;
+    const position = positionAt(event);
+    if (Math.abs(position - drag.level) >= DRAG_THRESHOLD) {
+      setDrag({ pointer: event.pointerId, level: Math.round(position) });
+    }
   };
-  const onPointerUp = () => {
-    if (drag === null) return;
+  const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    if (locked || drag?.pointer !== event.pointerId) return;
     setDrag(null);
-    commit(drag);
+    // A coalesced move may never have reached the preview.
+    const position = positionAt(event);
+    commit(Math.abs(position - drag.level) >= DRAG_THRESHOLD ? Math.round(position) : drag.level);
+  };
+  const cancelPointer = (event: PointerEvent<HTMLDivElement>) => {
+    if (drag?.pointer === event.pointerId) setDrag(null);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (locked) return;
+    if (drag) {
+      if (event.key === 'Escape') setDrag(null);
+      return;
+    }
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? last : KEY_STEPS[event.key] === undefined ? null : level + KEY_STEPS[event.key]!;
     if (next === null) return;
     event.preventDefault();
@@ -89,7 +102,9 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={() => setDrag(null)}
+      onPointerCancel={cancelPointer}
+      onLostPointerCapture={cancelPointer}
+      onBlur={() => setDrag(null)}
       onKeyDown={onKeyDown}
     >
       <div ref={rail} className="effort-slider-rail">

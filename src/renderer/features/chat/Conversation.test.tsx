@@ -1333,6 +1333,26 @@ describe('conversation components', () => {
     expect(handle).toHaveAttribute('aria-valuenow', '48');
   });
 
+  it('keeps the input resize limit available without reading layout on toolbar rerenders', () => {
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: {} as PiDesktopApi });
+    const open = vi.fn();
+    const renderComposer = () => <div className="welcome"><Composer onOpenProject={open} /></div>;
+    const { rerender } = render(renderComposer());
+    const handle = screen.getByRole('separator', { name: 'Resize message input' });
+    const form = handle.closest('form')!;
+    const measure = vi.spyOn(form, 'getBoundingClientRect');
+    const limit = handle.getAttribute('aria-valuemax');
+    expect(Number(limit)).toBeGreaterThan(Number(handle.getAttribute('aria-valuemin')));
+    rerender(renderComposer());
+    act(() => useRuntimeStore.setState((state) => ({ runtime: { ...state.runtime, streaming: true } })));
+    expect(handle).toHaveAttribute('aria-valuemax', limit);
+    expect(measure).not.toHaveBeenCalled();
+    fireEvent.keyDown(handle, { key: 'End' });
+    expect(handle).toHaveAttribute('aria-valuenow', limit);
+    expect(measure).toHaveBeenCalledTimes(1);
+    measure.mockRestore();
+  });
+
   it('shows every command at prompt start and only skills or prompts for an inline slash', async () => {
     useRuntimeStore.setState({ runtime: ready({ commands: [
       { name: 'parallax', description: 'Control the Parallax protocol', source: 'extension' },
