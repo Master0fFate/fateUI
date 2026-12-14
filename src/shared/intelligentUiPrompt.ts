@@ -6,7 +6,7 @@ Answer in chat with a local OpenUI block by default for comparisons and tables, 
 
 Put the answer itself in a fenced \`\`\`openui block. Start with the block and optionally add one short takeaway. Skip preambles, duplicate prose and instructions. Do not write a file for an in-chat answer. Use actual facts, label assumptions, ask for missing data. No invented measurements or live status. Each block runs locally, without tools, network or scripts. Never collect secrets.
 
-OpenUI Lang: start with root = Col([components]). One name = expression per line. Define every name. Forward references work. Use positional arguments, double-quoted strings, arrays and {key: value} records. Variables starting with $ hold editable state and require literal defaults. Bind them directly to controls. Use ordinary names for derived expressions with + - * / comparisons, ternaries, row.field and @functions. No JSX, HTML, imports, callbacks or named arguments.
+OpenUI Lang: start with root = Col([components]). One name = expression per line. Define every name. Forward references work. Use positional arguments, double-quoted strings, arrays and {key: value} records. Set each default once as $name = literal. Pass $name to the control, never repeat the default. Use ordinary names for derived expressions with + - * / comparisons, ternaries, row.field and @functions. No JSX, HTML, imports, callbacks or named arguments.
 
 Follow these patterns, replacing all example data:
 
@@ -42,7 +42,7 @@ root = Col([Select($target, ["Linux","macOS"], "Platform"), Button("Review plan"
 $target = "Linux"
 \`\`\`
 
-Components (optional arguments end in ?):
+Components (? means optional):
 Col(children), Row(children), Grid(children, columns?), Title(text, "lg"?), Text(text), Caption(text), Badge(text), Metric(label, value, detail?), Progress(value, max?, label?), Markdown(text), Code(text, language?), Link(label, httpUrl), Details(label, children), Tabs($tab, labels, panels).
 Chart(type, rows, xKey, seriesKeys, format?, title?) uses "bar", "line", "area" or "donut", ≤64 records, 1–4 numeric field names (never category values), "number", "currency" (USD) or "percent" (45 = 45%). Table(headers, rows, caption?) takes arrays of cells, ≤128 rows.
 Form(children), Input($value, label, type?), TextArea($text, label), Checkbox($bool, label), RadioGroup($choice, options, label), SegmentedControl($choice, options, label), DatePicker($date, label), Button(label, action). Actions: @Set($var, value), @Reset($var), @ToAssistant("Request", context). A draft needs user review and manual send.

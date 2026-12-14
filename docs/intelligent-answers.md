@@ -122,6 +122,7 @@ Tabs(value, labels, panels, label?)
 
 - Input types are `text` and `number`. Numeric inputs support native `min` and `max` attributes. Limit entered text to 2,000 characters in an input and 4,000 in a text area. A slider step defaults to 1. Dates use `YYYY-MM-DD`.
 - Put the label inside `Input` and declare its initial value separately. For an existing answer of the form `Row([Label("Hours"), Input($h, 3, 1, 24, "Hours")])`, Fate uses the row label and treats the three numbers as the default, minimum and maximum. The default must be in range and match any separate declaration. Only this exact pair accepts `Label`.
+- Declare defaults once. For a numeric `Input` or a `Slider`, Fate can ignore a duplicate number in the placeholder or unit position when it ends the argument list and matches the declared default. The slider default must be in range. String placeholders and units keep their normal meaning.
 - Select, SegmentedControl and RadioGroup accept strings or records like `{value: "id", label: "Name"}`. Their limits are 128, 8 and 32 options respectively. Tabs accept up to eight labels with matching panels.
 - Checklist takes an array of completed labels followed by up to 128 distinct task names. Checkbox takes a boolean.
 - Button variants are `ghost` (default), `solid`, `outline` and `soft`. A button needs an explicit action. Use `@Set($name, expression)`, `@Reset($name)`, `@ToAssistant("Request", context)` or `Action([@Set(...), @Reset(...)])`. A form can also run its action on Enter.

@@ -140,6 +140,62 @@ describe('OpenUI chat integration', () => {
     expect(inspect(source.replace('Label', '@Label')).issue).toContain('Unsupported component');
   });
 
+  it('ignores repeated numeric defaults only when the declared state agrees', async () => {
+    const source = [
+      '```openui',
+      'root = Col([',
+      '  Row([',
+      '    Slider($costPerMinute, 0.01, 1.0, 0.01, "Cost per minute ($)", 0.35),',
+      '    Input($buildsPerDay, "Builds per day", "number", 24),',
+      '    Input($minutesPerBuild, "Minutes per build", "number", 7)',
+      '  ]),',
+      '  Metric("Daily Cost", @Format(@Default($costPerMinute, 0.35) * $buildsPerDay * $minutesPerBuild, "currency"))',
+      '])',
+      '$costPerMinute = 0.35',
+      '$buildsPerDay = 24',
+      '$minutesPerBuild = 7',
+      '```',
+    ].join('\n');
+    const { container, rerender } = render(<AssistantMarkdown text={source.slice(0, -4)} interpretOpenUI isStreaming />);
+    const rate = await screen.findByRole('slider', { name: 'Cost per minute ($)' }, { timeout: 5_000 });
+    expect(rate).toBeDisabled();
+    rerender(<AssistantMarkdown text={source} interpretOpenUI />);
+    expect(await screen.findByText('$58.80')).toBeVisible();
+    const cost = screen.getByRole('slider', { name: 'Cost per minute ($)' });
+    expect(cost).toHaveAttribute('step', '0.01');
+    expect(cost).toHaveValue('0.35');
+    expect(container.querySelector('output')?.textContent?.trim()).toBe('0.35');
+    const days = screen.getByRole('spinbutton', { name: 'Builds per day' });
+    expect(days).not.toHaveAttribute('placeholder');
+    expect(days).toHaveValue(24);
+    fireEvent.change(days, { target: { value: '25' } });
+    expect(await screen.findByText('$61.25')).toBeVisible();
+    fireEvent.change(cost, { target: { value: '0.36' } });
+    expect(await screen.findByText('$63.00')).toBeVisible();
+    expect(container.querySelector('.iui-source code')?.textContent).toContain('"number", 24');
+  });
+
+  it.each([
+    ['Slider($n, 0, 24, 1, "Hours", 4)', '\n$n = 3'],
+    ['Input($n, "Hours", "number", 4)', '\n$n = 3'],
+    ['Input($n, "Hours", "number", 3)', ''],
+    ['Slider($n, 0, 2, 1, "Hours", 3)', '\n$n = 3'],
+  ])('rejects ambiguous defaults in %s', async (field, declaration) => {
+    const source = '```openui\nroot = Col([' + field + '])' + declaration + '\n```';
+    render(<AssistantMarkdown text={source} interpretOpenUI />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Interactive answer unavailable');
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+  });
+
+  it('preserves declared units and placeholders on ordinary controls', async () => {
+    const source = '```openui\nroot = Col([Slider($n, 0, 8, 1, "Weight", "kg"), Input($m, "Price", "number", "10")])\n$n = 3\n$m = 10\n```';
+    const { container } = render(<AssistantMarkdown text={source} interpretOpenUI />);
+    expect(await screen.findByRole('slider', { name: 'Weight' })).toBeEnabled();
+    expect(container.querySelector('output')).toHaveTextContent('3 kg');
+    expect(screen.getByPlaceholderText('10')).toBeEnabled();
+  });
+
   it('keeps the public calculator and chart examples runnable', async () => {
     const examples = docs.match(/^```openui\n[\s\S]*?^```$/gmu) ?? [];
     expect(examples).toHaveLength(2);

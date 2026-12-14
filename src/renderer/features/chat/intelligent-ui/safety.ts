@@ -123,7 +123,7 @@ export function isSafeActionPlan(value: unknown): value is ActionPlan {
 // two-item row. All other labels still fail the ordinary component check.
 function bindNumberRow(node: Extract<ASTNode, { k: 'Comp' }>, statements: Map<string, ASTNode>) {
   const row = node.args[0];
-  if (node.fn || node.name !== 'Row' || row?.k !== 'Arr' || row.els.length !== 2) return;
+  if (node.fn || row?.k !== 'Arr' || row.els.length !== 2) return;
   const [label, input] = row.els;
   if (label?.k !== 'Comp' || label.fn || label.name !== 'Label' || label.args.length !== 1
     || input?.k !== 'Comp' || input.fn || input.name !== 'Input' || input.args.length !== 5) return;
@@ -142,6 +142,24 @@ function bindNumberRow(node: Extract<ASTNode, { k: 'Comp' }>, statements: Map<st
   // the renderer. Its parameters and the new literal still pass inspection.
   row.els = [{ ...input, args: [field, { k: 'Str', v: text }, { k: 'Str', v: 'number' },
     { k: 'Null' }, { k: 'Bool', v: false }, min, max] }];
+}
+
+// A number in a unit or placeholder slot is invalid. Some models repeat
+// the default there. Only discard it if the same literal is already bound.
+function omitRepeatedDefault(node: Extract<ASTNode, { k: 'Comp' }>, statements: Map<string, ASTNode>) {
+  const { args } = node;
+  const field = args[0];
+  if (node.fn || field?.k !== 'StateRef') return;
+  const last = args.at(-1);
+  if (last?.k !== 'Num') return;
+  if (node.name === 'Slider') {
+    const [, min, max] = args;
+    if (args.length !== 6 || min?.k !== 'Num' || max?.k !== 'Num' || min.v > last.v || last.v > max.v) return;
+  } else if (node.name === 'Input') {
+    if (args.length !== 4 || args[2]?.k !== 'Str' || args[2].v !== 'number') return;
+  } else return;
+  const declared = statements.get(field.n);
+  if (declared?.k === 'Num' && declared.v === last.v) args.pop();
 }
 
 function validatedProgram(source: string, components: readonly string[], functions: readonly string[], isStreaming: boolean): Map<string, ASTNode> | string {
@@ -218,7 +236,8 @@ function validatedProgram(source: string, components: readonly string[], functio
         children = node.entries.map(([, value]) => value);
       } else if (node.k === 'Comp') {
         if (node.name === INTERNAL_ACTION_FUNCTION || !allowed.has(node.name)) throw new Error(`Unsupported component or function: ${node.name}.`);
-        bindNumberRow(node, expressions);
+        if (node.name === 'Row') bindNumberRow(node, expressions);
+        else if (node.name === 'Slider' || node.name === 'Input') omitRepeatedDefault(node, expressions);
         children = node.args;
       } else if (node.k === 'BinOp') children = [node.left, node.right];
       else if (node.k === 'UnaryOp') children = [node.operand];
