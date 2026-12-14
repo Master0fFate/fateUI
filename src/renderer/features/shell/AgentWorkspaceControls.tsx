@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowUpRight, GitBranch, GitPullRequest, RefreshCw, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { AgentTeam, AgentTeamNode } from '../../../shared/contracts/multiAgent';
+import { panelDismissal } from '../../components/panelDismissal';
 import { AppTooltip } from '../../components/AppTooltip';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { canMutateNetwork, useRuntimeStore, type NetworkTeam, type NetworkTeamNode } from '../../stores/runtimeStore';
@@ -16,6 +17,8 @@ export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: 
   const targetPath = 'projectPath' in team && typeof team.projectPath === 'string' ? team.projectPath : 'the project checkout on the host';
   const checkoutLabel = workspace && 'path' in workspace && typeof workspace.path === 'string' ? workspace.path
     : 'projectPath' in team && typeof team.projectPath === 'string' ? team.projectPath : 'Host-scoped checkout; path withheld';
+  const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pendingRef = useRef(false);
@@ -52,7 +55,7 @@ export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: 
   };
   const trigger = (
     <Dialog.Trigger asChild>
-      <button type="button" className={`agent-workspace-trigger${iconOnly ? ' agent-workspace-trigger--icon' : ''}`} aria-label={`Workspace for ${displayName}`}>
+      <button ref={opener} type="button" className={`agent-workspace-trigger${iconOnly ? ' agent-workspace-trigger--icon' : ''}`} aria-label={`Workspace for ${displayName}`}>
         <GitBranch size={13} aria-hidden="true" />
         {!iconOnly ? <>
           <span>{owned ? removed ? 'Removed worktree' : 'Isolated worktree' : 'Shared workspace'}</span>
@@ -64,11 +67,12 @@ export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: 
   );
   const workspaceTooltip = owned ? `${removed ? 'Removed worktree' : 'Worktree'} · ${checkoutLabel}` : 'Shared workspace';
   return (
-    <Dialog.Root>
+    <Dialog.Root open={open} onOpenChange={setOpen}>
       {iconOnly ? <AppTooltip content={workspaceTooltip} align="end">{trigger}</AppTooltip> : trigger}
       <Dialog.Portal>
         <Dialog.Overlay className="agent-workspace-overlay" />
-        <Dialog.Content className="agent-workspace-dialog" aria-describedby={undefined}>
+        <Dialog.Content className="agent-workspace-dialog" aria-describedby={undefined}
+          {...panelDismissal(opener, () => setOpen(false))}>
           <header className="agent-workspace-dialog-header">
             <div><Dialog.Title>{displayName} workspace</Dialog.Title><span>{owned ? removed ? 'Removed worktree' : 'Isolated Git worktree' : 'Shared checkout'} · {node.status}</span></div>
             <Dialog.Close aria-label="Close workspace"><ActionContent text="close"><X size={16} /></ActionContent></Dialog.Close>

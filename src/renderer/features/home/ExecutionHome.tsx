@@ -12,6 +12,7 @@ import { WorkspaceBackground } from '../../background/BackgroundProvider';
 import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import { ProviderConnectDialog } from '../../components/ProviderConnectDialog';
 import { AppTooltip } from '../../components/AppTooltip';
+import { panelDismissal } from '../../components/panelDismissal';
 import { permissionLabels } from '../../lib/permissionLabels';
 import { thinkingLabel } from '../../lib/thinkingLabel';
 import { getDesktopApiOptional, getDesktopConnectionState, getFateApiOptional, getWebApiOptional } from '../../platform/api';
@@ -115,6 +116,7 @@ export function ExecutionHome() {
   const [claiming, setClaiming] = useState(false);
   const [error, setError] = useState<string | { message: string; conflictId: string } | null>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
+  const modelTrigger = useRef<HTMLButtonElement>(null);
   const localFolder = localDraft && localDraft.generation === localGeneration ? localDraft : null;
   const currentProject = Boolean(localFolder && projectPath && projectPathKey(localFolder.path) === projectPathKey(projectPath));
   const canReview = currentProject && error && typeof error === 'object' && error.conflictId === localFolder?.selectionId;
@@ -575,12 +577,13 @@ export function ExecutionHome() {
           </button>
         ) : <Popover.Root open={pick === 'model' && !picker} onOpenChange={(open) => { setPick(open ? 'model' : null); if (open) setModelQuery(''); }}>
           <AppTooltip side="bottom" align="end" content={selectedModel ? modelDetails(selectedModel) : modelLabel}>
-          <Popover.Trigger asChild><button type="button" className="execution-model execution-setting" aria-label={`Model: ${modelLabel}`}
+          <Popover.Trigger asChild><button ref={modelTrigger} type="button" className="execution-model execution-setting" aria-label={`Model: ${modelLabel}`}
             aria-description={selectedModel ? modelDetails(selectedModel) : undefined} disabled={!desktop?.getHomeChatOptions || modelBusy}>
             <MiddleEllipsis value={modelLabel} />{effortLabel && <span className="execution-effort">{effortLabel}</span>}<ChevronDown size={11} aria-hidden="true" />
           </button></Popover.Trigger>
           </AppTooltip>
-          <Popover.Portal><Popover.Content className="context-picker execution-settings-picker execution-model-picker" aria-label="Model for the next chat" side="top" align="end" sideOffset={4} collisionPadding={12} onKeyDown={navigateOptions}>
+          <Popover.Portal><Popover.Content className="context-picker execution-settings-picker execution-model-picker" aria-label="Model for the next chat" side="top" align="end" sideOffset={4} collisionPadding={12} onKeyDown={navigateOptions}
+            {...panelDismissal(modelTrigger, () => setPick(null))}>
             {options && options.models.length > 0 ? <>
               <input type="search" className="execution-model-filter" aria-label="Filter models by name or provider" placeholder="Filter by name or provider" value={modelQuery}
                 onChange={(event) => setModelQuery(event.target.value)} />

@@ -20,7 +20,8 @@ import type {
   SubagentUsage,
   ThinkingLevel,
 } from '../../shared/contracts/ipc';
-import { INTELLIGENT_UI_PROMPT } from '../../shared/intelligentUiPrompt';
+import { fitCompactionDefaults } from './context/ToolBudget';
+import { COMPACT_UI_PROMPT, INTELLIGENT_UI_PROMPT } from '../../shared/intelligentUiPrompt';
 import { bindChildContext, recordChildScope } from './ChildSessionBinding';
 import { assertSessionFitsInMemory } from './multi-agent/TeamCheckpoints';
 import { createProjectConfinedTools, requiredPermissionForTool, type ProjectToolAccess } from './PiToolPolicy';
@@ -171,6 +172,7 @@ export async function createSdkChildSession(input: ChildSessionInput): Promise<A
   input.assertExecutionAdmission?.();
   const agentDir = input.agentDir || getAgentDir();
   const settingsManager = isolatedSettingsManager(input.settingsProjectPath ?? input.projectPath, agentDir);
+  fitCompactionDefaults(settingsManager, input.model);
   const separateCheckout = input.settingsProjectPath !== undefined && input.settingsProjectPath !== input.projectPath;
   const isolatedContext = input.serverProfile === true || separateCheckout;
   const globalSystemPrompt = isolatedContext && (!input.serverProfile || input.agentDir) ? resolve(agentDir, 'SYSTEM.md') : '';
@@ -184,7 +186,7 @@ export async function createSdkChildSession(input: ChildSessionInput): Promise<A
   input.assertExecutionAdmission?.();
   const selectedNames = input.selectedSkills.map((skill) => skill.name);
   const literalAppendSystemPrompt = [
-    INTELLIGENT_UI_PROMPT,
+    input.model.contextWindow > 0 && input.model.contextWindow < 16_384 ? COMPACT_UI_PROMPT : INTELLIGENT_UI_PROMPT,
     ...(input.profileSystemPrompt ? [input.profileSystemPrompt] : []),
     ...(input.instructions ? [input.instructions] : []),
     ...input.selectedSkills.flatMap((skill) => skill.content ? [`<pi-skill name="${skill.name}">\n${skill.content}\n</pi-skill>`] : []),

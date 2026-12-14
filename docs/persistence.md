@@ -12,17 +12,19 @@ Persistence follows the model’s highest available reasoning level. If the prov
 
 The session’s permissions, project trust and host policies still apply. A read-only session can examine files. A task that needs edits or shell commands needs the corresponding access. Continuing across turns can consume provider credits.
 
+When space is tight, Pi can look up extra tools as it works. The picker, permissions and effort level stay the same. Large project instructions, long files and tool output still count against the model’s context window.
+
 Use a [skill or a saved team](agent-orchestration.md) to define repeatable work. An author can choose delegation and verification defaults for a team. You can combine Persistence with Hyp3rc0d3. [Skins](skins.md) control the pulse and color. Reduced motion keeps the rail still.
 
 ## During a run
 
 - **Chat** shows messages, tool results and the current task when one is available. Expand the task strip to see more. The assistant manages its own plan. Your separate tasks stay editable.
-- **Run → Activity** on desktop shows active time. Overlapping work counts once. The clock stops when idle and writes no ticks to disk. Restored time is an estimate based on saved events.
+- **Run → Activity** on desktop shows active time. Overlapping work counts once. The clock stops when idle and writes no ticks to disk. Completed turns use the same recorded timestamps after reopening. A partial timeline, including interrupted or overlapping work, can give an estimate.
 - **Work → Changes** lets you inspect edits whenever you like. Opening the diff is optional. For delegated work the parent can review, checkpoint and integrate a clean branch using its tools. See [automatic cleanup](agent-orchestration.md#automatic-cleanup).
 
 ## Completion
 
-The assistant uses `persistence_status`, `persistence_report` and `persistence_complete` internally. The runtime checks whether the requested work has current evidence. A checked box or a statement that the job is done cannot complete a run on its own.
+The assistant uses `persistence_status`, `persistence_report` and `persistence_complete` internally. The runtime checks whether the requested work has current evidence. A checked box or a statement that the job is done cannot complete a run on its own. A model can still misinterpret a file it read or draw the wrong conclusion from a passing check.
 
 Outstanding workers, unseen results, pending user input and changes to verified files can require more work. The assistant can rerun a check and link its result to an earlier failure. A delivery made entirely of text documents can be verified by reading the final files with an appropriate tool. Scans and visual changes can require other checks.
 

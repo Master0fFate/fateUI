@@ -19,7 +19,7 @@ The production Electron build used the real Pi SDK, an isolated profile, native 
 | Build a reviewer | Kept the form after Escape and Keep editing. A model without reasoning offered no High setting. Selecting Orchard Spring routed the child to that test model. The intended skill and read tool arrived. Billing instructions and write tools stayed out. |
 | Reuse an ordered pair | The test provider read the two named profiles from the generated team skill and requested an ordered workflow. The auditor received the reviewer's result. Both were read-only. Pausing and reopening preserved the Strict and Read only settings without another request. |
 | Protect private context | A grandchild could not acquire skills its parent lacked. Cold reopen restored the selected scope and rejected changes to selected skill contents. |
-| Start from the composer | [AI settings](../../../tests/e2e/home-models.spec.ts#L681) offered no second Persistence control. Opening and closing settings left the prompt intact. |
+| Start from the composer | [AI settings](../../../tests/e2e/home-models.spec.ts#L708) offered no second Persistence control. Opening and closing settings left the prompt intact. |
 
 ## What we exercised
 

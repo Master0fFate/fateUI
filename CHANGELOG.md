@@ -12,7 +12,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 - An interrupted run shows a short reason with Resume and Stop beside the composer. Reopening history never sends a prompt. A settled checkpoint on a live session can continue when the runtime reconnects.
 - The first Home request now records its start for recovery and active time. Persistence catches three identical tool failures even within one turn. New input, a successful tool or a different diagnostic breaks that streak.
 - The desktop now receives just the live status fields for Persistence. An [180-schedule replay](persistence-update/benchmarks/sustained.md#live-status-transport) sent 105,431 bytes of serialized status updates, down from 39,070,477.
-- **Run → Activity** shows accumulated active time. The clock stops when idle and never writes a tick to disk.
+- **Run → Activity** shows accumulated active time. The clock stops when idle and never writes a tick to disk. Completed root turns use the same timestamps [before and after a restart](persistence-update/qa/upgrade.md#does-the-clock-agree-after-reopening).
 - Progress updates leave unrelated tasks and their manual ordering intact. Adding a task and clearing a list together now follow click order. Opening saved history can no longer overwrite a newer list.
 - Fresh desktop profiles use Pi Durable. Existing stores retain their format. Bounded run updates reduced process writes by 90.85% across 120 commits in the [local benchmark](persistence-update/benchmarks/persistence.md). [See the QA record](persistence-update/qa/persistence/README.md).
 
@@ -61,7 +61,8 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 - Open a long chat to see its loaded message count in the sidebar and search. A same-size rewrite within a filesystem clock tick now triggers a [cache check](persistence-update/benchmarks/session-refresh.md).
 - Resizing the composer now updates its keyboard range without forcing a layout read during each chat render. Interrupted slider drags keep the previous effort. [Desktop performance](persistence-update/benchmarks/native-renderer.md)
 
-- Escape stays inside an active confirmation, including on the first focused frame. Cancelling a saved host removal leaves Settings open. Closing a picker leaves focus on the next control if you already moved on.
+- Escape stays inside an active confirmation, including on the first focused frame. Cancelling a saved host removal leaves Settings open. [Escape closes the model picker and workspace dialog](persistence-update/qa/upgrade.md#does-escape-close-the-right-panel) even with a tooltip open. Closing a picker leaves focus on the next control if you already moved on.
+- Session titles fall back to the request if the model invents a number before reading the project.
 - Home keeps your draft through folder selection, provider setup and cancelled approvals. A fast second Enter works as soon as the folder name appears. The composer uses aligned outline icons and drops the redundant mark beside the model name.
 - Changing the query, project or folder trust immediately clears file actions from the previous search in the command palette.
 - Tool rows show the file, command or progress summary. Expand a row for its exact name, arguments and output. Completed checks collapse out of the way. Personal and open tasks stay visible.
@@ -75,6 +76,7 @@ This beta is opt-in. The stable channel stays on 2.6.0. This beta uses [SHA-256 
 
 ### Pi and web hosts
 
+- Models with small context windows load optional tools on demand. This leaves room to reply and keeps the same access limits. Explicit Pi history settings take precedence. [20 measurements](persistence-update/benchmarks/model-context.md) · [Provider test](tests/e2e/provider-hyp3rc0d3.spec.ts#L144)
 - Opening a task or agent from Monitor now moves keyboard focus when the selected row first appears.
 - Open projects from local models while Pi, models.dev and managed providers refresh. The picker updates in place. Home keeps its draft, selection and filter. [Live checks and offline restart](persistence-update/benchmarks/model-catalogs.md)
 - Discover matching OpenAI and Codex chat IDs between Pi updates. Provider login, custom endpoints and supported reasoning levels stay with Pi.

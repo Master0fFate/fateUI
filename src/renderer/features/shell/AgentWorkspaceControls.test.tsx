@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentTeam, AgentTeamNode } from '../../../shared/contracts/multiAgent';
@@ -43,6 +43,23 @@ beforeEach(() => {
 afterEach(() => { Reflect.deleteProperty(window, 'piDesktop'); });
 
 describe('agent workspace review', () => {
+  it('returns keyboard focus once without reopening the workspace tooltip and preserves IME Escape', async () => {
+    const user = userEvent.setup();
+    render(<AgentWorkspaceDetails team={team} node={child} iconOnly />);
+    const opener = screen.getByLabelText('Workspace for Worker');
+    await user.tab();
+    expect(opener).toHaveFocus();
+    await user.keyboard('{Enter}');
+    const close = screen.getByRole('button', { name: 'Close workspace' });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: 'Escape', isComposing: true });
+    expect(close).toHaveFocus();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
   it('shows the source, target, diff and commits without worktree mutation controls', async () => {
     await openDetails();
     const workspace = screen.getByRole('region', { name: 'Worker workspace' });

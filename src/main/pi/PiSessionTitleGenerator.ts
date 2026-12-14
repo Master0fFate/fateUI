@@ -35,7 +35,7 @@ export class PiSessionTitleGenerator implements SessionTitleGenerator {
     timeout.unref();
     try {
       const response = await modelRuntime.completeSimple(model, {
-        systemPrompt: 'Create a concise sidebar title for this coding session. Return only the title: one line, no quotes, no markdown, at most 50 characters. Describe the concrete task rather than repeating filler words.',
+        systemPrompt: 'Create a concise sidebar title for this coding session. Return only the title: one line, no quotes, no markdown, at most 50 characters. Name the requested action. Do not answer the request, predict an outcome or invent details.',
         messages: [{ role: 'user', content: prompt.slice(0, PROMPT_LIMIT), timestamp: Date.now() }],
       }, {
         // No `reasoning` option: its absence is the adapter's strongest
@@ -50,7 +50,12 @@ export class PiSessionTitleGenerator implements SessionTitleGenerator {
       // text emitted at all; an empty title falls back to the first message.
       const raw = messageText(response);
       if (!raw.trim()) return null;
-      return sanitizeGeneratedSessionTitle(raw);
+      const title = sanitizeGeneratedSessionTitle(raw);
+      // The title runs before the first tool result. A guessed figure here
+      // would look like an answer in the sidebar even if the work later fails.
+      const numbers = new Set(prompt.match(/\d+(?:[.:,]\d+)*/gu));
+      if (title.match(/\d+(?:[.:,]\d+)*/gu)?.some((value) => !numbers.has(value))) return null;
+      return title;
     } catch {
       return null;
     } finally {

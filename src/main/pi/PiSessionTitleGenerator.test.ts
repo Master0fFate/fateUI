@@ -21,6 +21,15 @@ describe('sanitizeGeneratedSessionTitle', () => {
 describe('PiSessionTitleGenerator.generate', () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it('rejects invented figures in a title before any files have been read', async () => {
+    const title = async (request: string, value: string) => new PiSessionTitleGenerator().generate(request, {
+      completeSimple: async () => ({ stopReason: 'stop', content: [{ type: 'text', text: value }] }),
+    } as unknown as ModelRuntime, sessionFixture());
+    expect(await title('Compare the shops on Friday', 'Shop closes 45 minutes later at 22:00')).toBeNull();
+    expect(await title('Fix 3.0.0-beta and check 09:30', 'Fix 3.0.0-beta at 09:30')).toBe('Fix 3.0.0-beta at 09:30');
+    expect(await title('Check 15:00', 'Check 15:30')).toBeNull();
+  });
+
   it('omits the reasoning option (adapter thinking-off signal) and leaves room for forced thinking so GLM still emits a title', async () => {
     // GLM-style failure: thinking stays on, burns tokens before the title.
     const completeSimple = vi.fn(async (_model: unknown, _context: unknown, _options: unknown) => ({

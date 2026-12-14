@@ -18,6 +18,7 @@ import { piPromptDisposition, type PiPromptDisposition } from './PiSdkCompatibil
 import { McpConfigService } from './McpConfigService';
 import { createMcpTool } from './McpService';
 import { loadFateSessionExtensions } from './FateSessionExtensions';
+import { createBudgetedToolSearch, needsToolBudget } from './context/ToolBudget';
 import { forgetHyp3rc0d3Session, hydrateHyp3rc0d3Session, isHyp3rc0d3, prepareHyp3rc0d3Session, readHyp3rc0d3Session, setHyp3rc0d3Session } from './context/Hyp3rc0d3';
 import { createPullRequestTools } from './git/PullRequestTools';
 import { createBranchTools } from './git/BranchTools';
@@ -44,7 +45,6 @@ import {
   createAgentSessionRuntime,
   createAgentSessionServices,
   createCodemodeExtension,
-  createToolSearchExtension,
   getAgentDir,
   getDocsPath,
   getExamplesPath,
@@ -140,7 +140,7 @@ import { hostPermissionMaximum, permissionRank, resolvePermission, type Permissi
 import { PersistenceCoordinator, PersistenceVerificationRequiresInput, type PersistenceRuntimeChild, type PersistenceRuntimeChildObservation, type PersistenceRuntimeSnapshot, type PersistenceVerificationResult } from './persistence/PersistenceCoordinator';
 import { PERSISTENCE_TOOL_NAME_SET } from './persistence/PersistenceTools';
 import { persistenceCapsule } from './persistence/PersistencePrompt';
-import { sessionTimingFromBranch, updateSessionTiming } from './SessionTiming';
+import { recordedTurnMs, sessionTimingFromBranch, updateSessionTiming } from './SessionTiming';
 import { InMemoryPersistenceRepository, type PersistenceStorage } from './persistence/PersistenceRepository';
 import { classifyPersistenceTool, PersistenceProgressEngine, isReadOnlyWorkspaceCommand, stableWorkspaceCapture } from './persistence/PersistenceProgressEngine';
 import { TaskService } from './tasks/TaskService';
@@ -497,6 +497,7 @@ interface HomePromptAttempt {
 
 interface RuntimeSlot {
   timing: ReturnType<typeof sessionTimingFromBranch>;
+  timingLeaf?: string | null;
   persistenceStarting?: symbol;
   runtime: AgentSessionRuntime;
   projectPath: string;
@@ -809,7 +810,7 @@ export const createPiSdkAdapter = (paths?: FatePaths, options: PiSdkAdapterOptio
           noExtensions: true,
           noContextFiles: true,
           additionalExtensionPaths: userExtensionPaths,
-          extensionFactories: [...fate.extensions, ...(codemode ? [createCodemodeExtension()] : []), createToolSearchExtension()],
+          extensionFactories: [createBudgetedToolSearch(settingsManager, ALL_ORCHESTRATION_TOOLS), ...fate.extensions, ...(codemode ? [createCodemodeExtension()] : [])],
           appendSystemPrompt: [],
           appendSystemPromptOverride: () => [...appendSystemPrompt],
         },
@@ -6301,8 +6302,17 @@ export class PiRuntimeService {
       slot.disabledModelsForTurn = null;
       slot.sessionTurnPhase = 'idle';
     }
-    if (event.type === 'agent_start' || event.type === 'agent_settled') {
-      slot.timing = updateSessionTiming(slot.timing, event.type === 'agent_start' || this.hasActiveAgentWork(session.sessionId));
+    if (event.type === 'agent_start') {
+      // Record the boundary only for a new interval. An independently running
+      // child may already own the live clock when a root turn starts.
+      if (slot.timing.startedAt === null) slot.timingLeaf = session.sessionManager.getLeafId?.();
+      slot.timing = updateSessionTiming(slot.timing, true);
+    } else if (event.type === 'agent_settled') {
+      const active = this.hasActiveAgentWork(session.sessionId);
+      const recorded = !active && slot.timingLeaf !== undefined ? recordedTurnMs(session.sessionManager, slot.timingLeaf) : null;
+      delete slot.timingLeaf;
+      slot.timing = recorded === null ? updateSessionTiming(slot.timing, active)
+        : { elapsedMs: Math.min(Number.MAX_SAFE_INTEGER, slot.timing.elapsedMs + recorded), startedAt: null };
     }
     const selected = this.selectedSlot === slot;
     // Prompt acceptance updates the user-input boundary. Session events update
@@ -7100,7 +7110,10 @@ export class PiRuntimeService {
     return run && run.status !== 'completed' && run.status !== 'cancelled' ? run.agentStrategy : undefined;
   }
 
-  private persistenceOrchestrationTools(_sessionId: string): readonly string[] {
+  private persistenceOrchestrationTools(session: AgentSession, active: readonly string[]): readonly string[] {
+    if (active.includes('tool_search') && needsToolBudget(session.model?.contextWindow)) {
+      return AGENT_ORCHESTRATION_TOOLS.filter(name => active.includes(name));
+    }
     return AGENT_ORCHESTRATION_TOOLS;
   }
 
@@ -7112,7 +7125,7 @@ export class PiRuntimeService {
     // are exposed to the model only while an initiated run is still open.
     const ordinaryTools = currentTools.filter((name) => !ALL_ORCHESTRATION_TOOLS.has(name) && !PERSISTENCE_TOOL_NAME_SET.has(name));
     const orchestrationTools = strategy === 'off' ? []
-      : runOpen ? this.persistenceOrchestrationTools(session.sessionId)
+      : runOpen ? this.persistenceOrchestrationTools(session, currentTools)
         : currentTools.filter((name) => ALL_ORCHESTRATION_TOOLS.has(name));
     const persistenceTools = runOpen ? [...PERSISTENCE_TOOL_NAME_SET] : [];
     const home = this.homePrompts.get(slot);

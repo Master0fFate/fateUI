@@ -74,6 +74,31 @@ The original browser test passed 18 consecutive trials with the read fix. The [s
 
 The [Apple Silicon check](https://github.com/Master0fFate/fateUI/actions/runs/49225323760/job/151436383340) lost a match on line 150 of a 170-line message in a 5,000-message chat. In six Linux traces, the list briefly skipped 21 messages past the target. The message measured 3,863 pixels high while the list still assumed 120.
 
-Search now waits for that row's measurement before scrolling to the highlighted line. A manual scroll cancels the jump. All ten Linux traces kept the match on screen after centering at widths of 320 CSS pixels and heights of 320, 342 and 380. The [desktop test](../../tests/e2e/home-models.spec.ts#L519) also checks for a temporary loss. Two runs against the old build caught one lasting miss and one that recovered.
+Search now waits for that row's measurement before scrolling to the highlighted line. A manual scroll cancels the jump. All ten Linux traces kept the match on screen after centering at widths of 320 CSS pixels and heights of 320, 342 and 380. The [desktop test](../../tests/e2e/home-models.spec.ts#L528) also checks for a temporary loss. Two runs against the old build caught one lasting miss and one that recovered.
 
 [See the search result and unsent draft at 200%](find-chat-zoom.png)
+
+## Does Escape close the right panel?
+
+Two retries in the [Linux installer run](https://github.com/Master0fFate/fateUI/actions/runs/49230217940/job/151452155837) exposed a focus problem. Escape could dismiss a tooltip and leave the picker open. In the workspace dialog, focus could arrive before the document listener was ready.
+
+| Interaction | Before | After |
+| --- | --- | --- |
+| Hover the model, enter the filter and press Escape | The picker stayed open in 14 of 15 trials | All 100 checks passed across keyboard, hover, early focus and outside clicks |
+| Press Escape as soon as the workspace close button gains focus | One miss in 40 rapid opens | 40 of 40 returned focus to the opener |
+
+[Picker test](../../tests/e2e/home-models.spec.ts#L360) · [Workspace test](../../tests/e2e/agent-workspaces.spec.ts) · [Input method test](../../src/renderer/features/shell/AgentWorkspaceControls.test.tsx)
+
+## Does the clock agree after reopening?
+
+An hour-long run across 360 test schedules stopped at 1:08:30. Reconstructing the work from the transcript gave 1:08:16. The live clock had counted a little setup and cleanup on every turn. Each completed root turn now uses the same timestamps in memory that Pi saves for reopening. A child that keeps working after the root still keeps the live clock running.
+
+An 18-schedule replay with 39 provider requests showed 43,506 ms at rest and exactly 43,506 ms after restarting. Reopening sent no further prompts. The [sustained test](../benchmarks/sustained.spec.ts.inc) now compares the two readings to the millisecond. Time for interrupted or overlapping work can still be approximate when the transcript has only partial intervals.
+
+## Can a small local model finish the job?
+
+A real Qwen3-4B-Instruct-2507 run using a 12,288-token window read a schedule, calculated the 35-minute difference and called the completion tool. It also said that the store closing at 18:40 was open later than the one closing at 19:15. The first check looked for both times and the difference. It missed that contradiction.
+
+The follow-up test checks which store the model names. The model now receives an instruction to compare its conclusion with its sources before submitting evidence and to wait for the completion result. The first reply in the repeat run correctly identified Tamarack, 19:15 and the 35-minute difference. This checks the visible answer separately from the run state. Evidence can confirm that the assistant read a file. Its interpretation can still be wrong.
+
+The [20 request comparisons](../benchmarks/model-context.md) measure available reply length separately from answer quality. The [desktop test](../../tests/e2e/provider-hyp3rc0d3.spec.ts#L144) checks that a read-only session can look up allowed tools without gaining a shell.

@@ -319,7 +319,10 @@ test('production long-run audit resumes a custom skill under Hypercode, verifies
     await expect(page.getByText('Friday closes at 18:30.', { exact: true })).toBeVisible(READY);
     const finished = await page.evaluate(() => window.piDesktop.getPersistence());
     expect(finished).toMatchObject({ status: 'completed', sessionId: saved.sessionId });
-    expect(await page.evaluate(() => window.piDesktop.getRuntimeState())).toMatchObject({ permissionLevel: 'read-only' });
+    await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).sessionTiming?.startedAt), READY).toBeNull();
+    const settled = await page.evaluate(() => window.piDesktop.getRuntimeState());
+    expect(settled).toMatchObject({ permissionLevel: 'read-only' });
+    expect(settled.sessionTiming?.elapsedMs).toBeGreaterThan(0);
     const calls = await requestRecords(records);
     expect(calls.map((call) => call.tag)).toEqual([
       ...Array.from({ length: TURNS }, (_, i) => ['shop:read:' + (i + 1), 'shop:evidence:' + (i + 1)]).flat(),
@@ -364,6 +367,8 @@ test('production long-run audit resumes a custom skill under Hypercode, verifies
     await again.page.evaluate((id) => window.piDesktop.switchSession(id), saved.sessionId!);
     const reopened = await again.page.evaluate(() => window.piDesktop.getPersistence());
     expect(reopened).toMatchObject({ id: finished!.id, revision: finished!.revision, status: 'completed' });
+    const restoredTiming = await again.page.evaluate(async () => (await window.piDesktop.getRuntimeState()).sessionTiming);
+    expect(restoredTiming).toEqual(settled.sessionTiming);
     expect(await readFile(saved.sessionFile!, 'utf8')).toEqual(transcript);
     await expect(count(again.page)).toContainText(label, READY);
     await again.page.screenshot({ path: info.outputPath('reopened.png') });

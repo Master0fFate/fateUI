@@ -82,9 +82,9 @@ export function persistenceCapsule(run: PersistenceState): string {
     hasPersistenceTaskPlan(run)
       ? 'Keep the saved plan useful by reporting meaningful progress and changes to scope.'
       : 'For complex work, optionally save a concrete taskPlan via persistence_report. The existing criteria can be used without a plan.',
-    'Use persistence_status to inspect evidence IDs and persistence_report for meaningful progress or an exact blocker.',
+    'Use persistence_report only for interim progress or a blocker. Skip it for a finished task.',
     'Run checks separately after changes. If the selected permission or available tools cannot verify the result, report the blocker and end the turn. Do not claim an unavailable check ran or retry it in a loop.',
-    'When all requested work and checks are finished, call persistence_complete with current evidence. If it reports completion, stop tool use and end the root turn; otherwise resolve actionable findings or stop and report the blocker.',
+    'Before answering, check that your conclusion follows from the source, including calculations, comparisons and units. Get fresh IDs with persistence_status after the work, then call persistence_complete with current evidence in criterionEvidence. Send one call and wait for its result. If completed, stop tool use and answer the user. Otherwise resolve the findings or report the blocker.',
     'Never create a budget, elevate permissions, or claim completion in prose. Completion is decided atomically by the control plane from current evidence.',
   ].join('\n');
   return clipUtf8(capsule, PERSISTENCE_CAPSULE_MAX_BYTES);

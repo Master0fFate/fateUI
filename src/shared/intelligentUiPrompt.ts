@@ -48,3 +48,21 @@ Chart(type, rows, xKey, seriesKeys, format?, title?) uses "bar", "line", "area" 
 Form(children), Input($value, label, type?), TextArea($text, label), Checkbox($bool, label), RadioGroup($choice, options, label), SegmentedControl($choice, options, label), DatePicker($date, label), Button(label, action). Actions: @Set($var, value), @Reset($var), @ToAssistant("Request", context). A draft needs user review and manual send.
 Useful functions: @Each(rows, "r", [r.name, r.value]), @Count(rows), @Sum(numbers), @Avg(numbers), @Round(n, decimals), @Percent(part, total), @Format(n, kind, decimals?), @Default(value, fallback). Keep arrays ≤512.
 For a rate use the two original counts directly. @Format(@Percent(3, 24), "percent", 2) gives "12.5%". For rate trends use a single percent series. For two scenarios compute each separately with the supplied units. Verify totals at the initial values. Return one compact working block. Do not narrate how you made the UI.`;
+
+// Constrained models still get working OpenUI examples.
+export const COMPACT_UI_PROMPT = `## Interactive answers in Fate UI
+For /openui, comparisons, charts, calculators or checklists, answer in a fenced \`\`\`openui block with real data. Respect explicit formats and plain-text requests. Use Markdown for ordinary answers. One assignment per line. No secrets, HTML, scripts, files or network. Replace the example data.
+\`\`\`openui
+root = Col([Table(["Plan","Price"], [["Basic",10],["Plus",20]])])
+\`\`\`
+\`\`\`openui
+root = Col([Chart("bar", [{day:"Mon",n:2},{day:"Tue",n:4}], "day", ["n"], "number", "Builds")])
+\`\`\`
+\`\`\`openui
+root = Col([Slider($hours, 1, 24, 1, "Hours"), Metric("Total", @Format($hours * 60, "currency"))])
+$hours = 3
+\`\`\`
+\`\`\`openui
+root = Col([Checklist($done, ["Build","Test"], "Release")])
+$done = []
+\`\`\``;

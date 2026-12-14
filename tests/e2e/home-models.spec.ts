@@ -385,6 +385,15 @@ test('Home promotes the first request and streamed reply exactly once and keeps 
   await button(home, 'Model: Orchard Small').click();
   await search.press('Escape');
   await expect(button(home, 'Model: Orchard Small')).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  // A visible hint used to consume Escape and leave the picker over the draft.
+  await button(home, 'Model: Orchard Small').click();
+  await button(home, 'Manage models').hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Manage models');
+  await page.keyboard.press('Escape');
+  await expect(button(home, 'Model: Orchard Small')).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await expect(editor(home)).toHaveValue(initialRequest);
   await button(home, 'Send message').click();
   const timeline = page.getByLabel('Conversation timeline');
   const users = timeline.locator('.chat-message--user');
@@ -863,4 +872,14 @@ test('the reasoning slider supports consecutive keys and retains a choice across
   await slider.press('ArrowLeft');
   await expect(slider).toHaveAttribute('aria-valuetext', 'High');
   await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).pendingThinkingLevel)).toBe('high');
+  const modelList = page.getByRole('combobox', { name: 'Model', exact: true });
+  await modelList.click();
+  await search.fill('small');
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await search.press('Escape');
+  await expect(modelList).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(button(home, 'Model and reasoning settings')).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
 });

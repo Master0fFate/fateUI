@@ -52,7 +52,7 @@ export function createPersistenceTools(coordinator: PersistenceCoordinator): Too
       name: PERSISTENCE_TOOL_NAMES.status,
       label: 'Check progress',
       promptSnippet: 'Inspect the current run and current evidence',
-      description: 'Read the current run, criteria, evidence IDs, blockers and budget. If the objective is clipped after compaction, read the full saved request with briefOffset 0 and follow the returned offsets. Apply subsequent user steering.',
+      description: 'After doing the work, look up the latest evidence and task IDs here. If the objective is clipped after compaction, read the full saved request with briefOffset 0 and follow the returned offsets. Apply subsequent user steering.',
       parameters: Type.Object({
         briefOffset: Type.Optional(Type.Integer({ minimum: 0, maximum: PERSISTENCE_BRIEF_LIMIT, description: 'Read a page of the original request, starting at zero or the next returned offset.' })),
       }, { additionalProperties: false }),
@@ -119,11 +119,11 @@ export function createPersistenceTools(coordinator: PersistenceCoordinator): Too
       name: PERSISTENCE_TOOL_NAMES.complete,
       label: 'Check completion',
       promptSnippet: 'Atomically complete Persistence when current evidence proves the objective',
-      description: 'Use exactly once at the end of a Persistence run, after implementation and the strongest available checks are finished. The control plane refreshes evidence and atomically marks the run completed only when every completion condition passes. An incomplete request remains active and returns exact next work without creating a warning state.',
+      description: 'Finish the run before answering. After checking the work, get current IDs from persistence_status. Call once with summary and criterionEvidence. Wait for the tool result. If rejected, fix the listed issues before retrying.',
       promptGuidelines: [
-        'Call persistence_status first and use only its current evidence IDs.',
+        'Do the work first. Check the result against the source. Use persistence_status after your last action for the current evidence IDs.',
         'Call this only when every user-work criterion has current non-verifier evidence. Persistence owns the final atomic completion criterion.',
-        'If the result says Persistence completed, stop using tools and end the current root turn.',
+        'After completion, stop using tools and send the user the final answer once.',
         'If completion is not accepted, resolve actionable findings or stop and report the blocker. Do not claim success in prose.',
       ],
       parameters: Type.Object({

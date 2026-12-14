@@ -15,7 +15,8 @@ import { sessionMessagingCommand, thinkingLevelSchema, type BrowserAnnotation, t
 import { readSessionReference, type SessionReferenceAttachment } from '../../../shared/sessionReferences';
 import { permissionLabels } from '../../lib/permissionLabels';
 import { thinkingLabel } from '../../lib/thinkingLabel';
-import { AppTooltip, suppressReturnTooltip } from '../../components/AppTooltip';
+import { AppTooltip } from '../../components/AppTooltip';
+import { panelDismissal } from '../../components/panelDismissal';
 import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import { useSkinComponents } from '../../skins/SkinProvider';
 import { SelectControl } from '../../components/SelectControl';
@@ -3211,7 +3212,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                   </AppTooltip>
                   <Popover.Portal>
                     <Popover.Content className="context-picker model-popover" role="dialog" aria-label="Model settings" side="top" align="end" sideOffset={4} collisionPadding={12}
-                      onCloseAutoFocus={() => suppressReturnTooltip(modelTrigger.current)}>
+                      {...panelDismissal(modelTrigger, () => setModelMenuOpen(false))}>
                       {activeSessionRunning && currentModelName !== nextModelName && (
                         <div className="model-transition-copy" aria-label={`Current model: ${currentModelName}. Next model: ${nextModelName}.`}>
                           <span>{currentModelName}</span><ArrowRight size={12} aria-hidden="true" /><span>{nextModelName}</span>

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { Profiler } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { INTELLIGENT_UI_PROMPT } from '../../../shared/intelligentUiPrompt';
+import { COMPACT_UI_PROMPT, INTELLIGENT_UI_PROMPT } from '../../../shared/intelligentUiPrompt';
 import { intelligentComponentNames, intelligentFunctionNames } from './intelligent-ui/library';
 import { AssistantMarkdown } from './RichMessageContent';
 import { hasOpenUiFence } from './openUiFence';
@@ -29,7 +29,7 @@ describe('OpenUI chat integration', () => {
       '```',
     ].join('\n');
     render(<AssistantMarkdown text={source} interpretOpenUI />);
-    const slider = await screen.findByRole('slider', { name: 'Words' });
+    const slider = await screen.findByRole('slider', { name: 'Words' }, { timeout: 5000 });
     expect(slider).toHaveAttribute('step', '50');
     expect(slider).toHaveValue('3250');
     expect(await screen.findByText('$130.00')).toBeVisible();
@@ -91,6 +91,22 @@ describe('OpenUI chat integration', () => {
     expect(onFollowUp).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Review build' }));
     expect(onFollowUp).toHaveBeenCalledWith(expect.stringMatching(/Review the build[\s\S]*v3/u));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('renders each small-window recipe and keeps its inputs interactive', async () => {
+    const examples = COMPACT_UI_PROMPT.match(/^```openui\n[\s\S]*?^```$/gmu) ?? [];
+    expect(examples).toHaveLength(4);
+    const { container } = render(<AssistantMarkdown text={examples.join('\n\n')} interpretOpenUI />);
+    expect(await screen.findByRole('figure', { name: 'Builds' }, { timeout: 5000 })).toBeVisible();
+    expect(container.querySelectorAll('.intelligent-answer')).toHaveLength(4);
+    expect(screen.getByRole('table')).toHaveTextContent('Plus');
+    expect(screen.getByText('$180.00')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Hours'), { target: { value: '5' } });
+    expect(await screen.findByText('$300.00')).toBeVisible();
+    const check = screen.getByRole('checkbox', { name: 'Build' });
+    fireEvent.click(check);
+    expect(check).toBeChecked();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

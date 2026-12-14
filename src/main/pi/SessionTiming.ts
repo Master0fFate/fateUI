@@ -40,6 +40,31 @@ export function sessionTimingFromBranch(entries: readonly Entry[]): Timing {
   return { elapsedMs: total, startedAt: null };
 }
 
+interface TurnJournal {
+  getLeafId(): string | null;
+  getEntry(id: string): (Entry & { parentId: string | null }) | undefined;
+}
+
+/** Reconcile just the settled turn with the timestamps used when resuming.
+ * Pi keeps the parent links and entries in memory. Never scan older turns,
+ * read a transcript or write a timer tick. A branch switch or missing record
+ * falls back to the live interval. */
+export function recordedTurnMs(journal: TurnJournal, previousLeaf: string | null): number | null {
+  let cursor = journal.getLeafId();
+  const visited = new Set<string>();
+  const entries: Entry[] = [];
+  while (cursor !== previousLeaf) {
+    if (!cursor || visited.has(cursor)) return null;
+    visited.add(cursor);
+    const entry = journal.getEntry(cursor);
+    if (!entry) return null;
+    if (entry.type === 'message' || entry.type === 'custom_message') entries.push(entry);
+    cursor = entry.parentId;
+  }
+  if (!entries.some((entry) => entry.type === 'message' && (entry.message as { role?: unknown } | null)?.role === 'assistant')) return null;
+  return sessionTimingFromBranch(entries.reverse()).elapsedMs;
+}
+
 /** Overlapping root and delegated runs count once. No interval writes. */
 export function updateSessionTiming(previous: Timing, active: boolean, now = Date.now()): Timing {
   if (active === (previous.startedAt !== null)) return previous;
