@@ -103,14 +103,16 @@ export function ExecutionHome() {
   const priorRevision = useRef(catalogRevision);
   const [retryOptions, setRetryOptions] = useState(0);
   const [pick, setPick] = useState<'access' | 'model' | 'branch' | 'pricing' | null>(null);
-  const [branchBusy, setBranchBusy] = useState(false);
-  const branchBusyRef = useRef(false);
+  // The external store can publish a new folder before React commits the
+  // pending-state reset. Enable its next action on the same render.
+  const [pendingLocation, setPendingLocation] = useState<{ kind: 'folder' | 'branch'; from: typeof localDraft } | null>(null);
+  const locationBusyRef = useRef(false);
+  const choosing = pendingLocation?.kind === 'folder' && pendingLocation.from === localDraft;
+  const branchBusy = pendingLocation?.kind === 'branch' && pendingLocation.from === localDraft;
   const newChatSeed = useStore(store, (draft) => draft.newChatSeed);
   const [modelQuery, setModelQuery] = useState('');
   const [branchQuery, setBranchQuery] = useState('');
-  const [choosing, setChoosing] = useState(false);
   const [claiming, setClaiming] = useState(false);
-  const choosingRef = useRef(false);
   const [error, setError] = useState<string | { message: string; conflictId: string } | null>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const localFolder = localDraft && localDraft.generation === localGeneration ? localDraft : null;
@@ -228,7 +230,7 @@ export function ExecutionHome() {
   const visibleTarget = picker && pickerTarget ? pickerTarget : executionTarget;
 
   const chooseLocalFolder = async (path?: string) => {
-    if (localGeneration === null || !desktop?.inspectHomeFolder || choosingRef.current || branchBusyRef.current || store.getState().attempt?.status === 'sending') return;
+    if (localGeneration === null || !desktop?.inspectHomeFolder || locationBusyRef.current || store.getState().attempt?.status === 'sending') return;
     const generation = localGeneration;
     const navigation = store.getState().navigation;
     const current = () => {
@@ -237,7 +239,9 @@ export function ExecutionHome() {
         && store.getState().navigation === navigation && store.getState().view === 'home';
     };
     if (!current()) return;
-    choosingRef.current = true; setChoosing(true); setError(null);
+    locationBusyRef.current = true;
+    setPendingLocation({ kind: 'folder', from: localDraft });
+    setError(null);
     try {
       const folder = await desktop.inspectHomeFolder(path ? { path } : {});
       if (!current() || !folder) return;
@@ -247,7 +251,7 @@ export function ExecutionHome() {
       }
       store.setState({ local: { ...folder, generation } });
     } catch { if (current()) setError('The folder could not be verified. No session was started.'); }
-    finally { choosingRef.current = false; setChoosing(false); }
+    finally { locationBusyRef.current = false; setPendingLocation(null); }
   };
 
   useEffect(() => {
@@ -264,7 +268,7 @@ export function ExecutionHome() {
   }, [newChatSeed, localGeneration, desktop]);
 
   const chooseBranch = async (name: string) => {
-    if (!localFolder || localGeneration === null || !desktop?.selectHomeBranch || branchBusyRef.current || choosingRef.current || store.getState().attempt) return;
+    if (!localFolder || localGeneration === null || !desktop?.selectHomeBranch || locationBusyRef.current || store.getState().attempt) return;
     const selectionId = localFolder.selectionId;
     const isCurrent = () => {
       const current = store.getState().local;
@@ -277,8 +281,9 @@ export function ExecutionHome() {
       store.setState({ local: null });
       setError(message);
     };
-    branchBusyRef.current = true;
-    setBranchBusy(true); setError(null); setPick(null);
+    locationBusyRef.current = true;
+    setPendingLocation({ kind: 'branch', from: localDraft });
+    setError(null); setPick(null);
     try {
       const folder = await desktop.selectHomeBranch({ selectionId, branch: name });
       if (!isCurrent()) return;
@@ -294,7 +299,7 @@ export function ExecutionHome() {
       if (currentProject && useWorkspaceStore.getState().projectPath === projectPath) void useWorkspaceStore.getState().refreshGit();
     } catch {
       if (isCurrent()) invalidate('Couldn’t verify the switch. Choose the folder again.');
-    } finally { branchBusyRef.current = false; setBranchBusy(false); }
+    } finally { locationBusyRef.current = false; setPendingLocation(null); }
   };
 
   const chooseRemoteFolder = (workspace: RegisteredWorkspace) => {
@@ -397,7 +402,7 @@ export function ExecutionHome() {
   const send = async () => {
     const draft = store.getState();
     const current = getDesktopConnectionState();
-    if (!draft.text.trim() || draft.attempt || draft.view !== 'home' || branchBusyRef.current || choosingRef.current
+    if (!draft.text.trim() || draft.attempt || draft.view !== 'home' || locationBusyRef.current
       || draft.reviews.some((review) => review.text.trim() === draft.text.trim())) return;
     if (current?.kind === 'local') {
       if (current.generation !== localGeneration || getDesktopApiOptional() !== desktop || host?.busy || providerOpen || settingsOpen) return;

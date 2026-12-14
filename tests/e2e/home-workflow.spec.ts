@@ -44,11 +44,27 @@ for (const input of ['click', 'Enter']) {
     };
     await expect(page.getByRole('button', { name: 'Connect provider', exact: true })).toBeVisible();
     await editor.fill(draft);
+    // A folder from the native dialog must never paint alongside the old
+    // disabled action. A fast second Enter would otherwise be lost.
+    const firstStep = await page.evaluateHandle(() => {
+      const state: { disabled?: boolean; action?: string | null } = {};
+      const events = new MutationObserver(() => {
+        if (!document.querySelector('.execution-folder[aria-label="Shop Site"]')) return;
+        const action = document.querySelector<HTMLButtonElement>('.execution-send');
+        if (!action) return;
+        state.disabled = action.disabled;
+        state.action = action.getAttribute('aria-label');
+        events.disconnect();
+      });
+      events.observe(document.body, { childList: true, subtree: true, characterData: true });
+      return state;
+    });
     await advance('Choose folder to continue');
     await expect.poll(() => prompts.jsonValue()).toMatchObject({ directories: [true], trust: 0 });
     const selected = page.getByRole('button', { name: 'Shop Site', exact: true });
     await expect(selected).toBeVisible();
     await expect(editor).toHaveValue(draft);
+    expect(await firstStep.jsonValue()).toEqual({ disabled: false, action: 'Connect provider to continue' });
     await advance('Connect provider to continue');
     await expect(providers(page)).toBeVisible();
     await page.keyboard.press('Escape');
