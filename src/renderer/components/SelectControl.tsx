@@ -176,6 +176,14 @@ export function SelectControl({
           align="end"
           sideOffset={6}
           collisionPadding={12}
+          // Radix restores focus a tick after unmount. Leave a new interaction
+          // alone if focus has already moved outside this picker.
+          onCloseAutoFocus={(event) => {
+            const active = document.activeElement;
+            if (active && active !== document.body && !active.contains(triggerRef.current) && !contentRef.current?.contains(active)) {
+              event.preventDefault();
+            }
+          }}
           onEscapeKeyDown={(event) => {
             if (!searchable || !query) return;
             event.preventDefault();

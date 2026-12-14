@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -102,6 +102,23 @@ describe('SelectControl searchable filter', () => {
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
+  });
+
+  it('respects the next focused control when Escape and a new action share a tick', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <SelectControl label="Model" value={options[0].value} options={options} onValueChange={() => {}} />
+        <button type="button">Next action</button>
+      </>,
+    );
+    const next = screen.getByRole('button', { name: 'Next action' });
+    await user.click(screen.getByRole('combobox', { name: 'Model' }));
+    fireEvent.keyDown(await screen.findByRole('listbox'), { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    next.focus();
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    expect(next).toHaveFocus();
   });
 
   it('clears the filter from the inline clear button', async () => {
