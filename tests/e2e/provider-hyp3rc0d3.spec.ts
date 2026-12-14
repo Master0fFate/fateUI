@@ -332,9 +332,21 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
       await window.piDesktop.prompt({ text: 'Compare the Friday opening hours in hours.md.', behavior: 'prompt', persistence: true });
     }, permission);
     if (earlyAnswer) {
+      const checkActivity = async (view: Page) => {
+        const tab = view.getByRole('tab', { name: 'Activity', exact: true });
+        if (!await tab.isVisible()) await view.getByRole('button', { name: 'Run', exact: true }).click();
+        await tab.click();
+        await expect(view.locator('.activity-row[data-source="root"][data-kind="message"] strong'))
+          .toHaveText(['User message', 'Assistant message']);
+        for (const [tool, title] of [['read', 'Read'], ['persistence_complete', 'Check passed']] as const) {
+          await view.getByRole('button', { name: 'Open Root tool: ' + tool, exact: true }).click();
+          await expect(view.locator('.tool-card:focus .tool-heading strong')).toHaveText(title);
+        }
+      };
       await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence()), READY).toMatchObject({ status: 'completed' });
       await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.activeSessionRunning)), READY).toBe(false);
       await expect(page.locator('.chat-message--assistant')).toHaveText([earlyAnswer], READY);
+      await checkActivity(page);
       const turns = await requests.jsonValue();
       const id = await page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.sessionId));
       await closeOrExplain(application);
@@ -343,6 +355,7 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
       application = again.application;
       await again.page.evaluate((sessionId) => window.piDesktop.switchSession(sessionId), id!);
       await expect(again.page.locator('.chat-message--assistant')).toHaveText([earlyAnswer], READY);
+      await checkActivity(again.page);
       expect(await again.page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({ status: 'completed' });
       return turns;
     }

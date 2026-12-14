@@ -155,6 +155,10 @@ function rootRecorderRows(sources: RecorderSources): { rows: FlightRecorderRow[]
     if ((entry.kind === 'message' || entry.kind === 'reasoning') && entry.messageId) {
       const message = sources.messagesById[entry.messageId];
       if (message?.role === 'tool') return [];
+      // A tool call or reasoning block can have an empty assistant envelope.
+      // It never had a chat bubble to lose. Its own timeline entry stays visible.
+      if (entry.kind === 'message' && message?.role === 'assistant' && !message.error
+        && !message.text && !message.images?.length && !message.deferredImages) return [];
       const retained = Boolean(
         message
         && sources.visibleTimelineIds?.has(id)

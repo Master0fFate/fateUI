@@ -45,6 +45,33 @@ describe('Flight Deck selectors', () => {
     expect(result.rows.at(-1)?.timestamp).toBe(299);
   });
 
+  it('omits empty assistant turns without hiding the tool, reasoning, images or failures', () => {
+    const assistant = { role: 'assistant', text: '', timestamp: 1 } as const;
+    const ids = ['pending', 'thinking', 'image', 'deferred', 'failed'];
+    const rows = selectFlightRecorder({
+      timelineOrder: [...ids, 'reasoning', 'edit'],
+      timelineById: {
+        ...Object.fromEntries(ids.map((id) => [id, { id, kind: 'message' as const, messageId: id, timestamp: 1 }])),
+        reasoning: { id: 'reasoning', kind: 'reasoning', messageId: 'thinking', timestamp: 2 },
+        edit: { id: 'edit', kind: 'tool', toolCallId: rootTool.id, timestamp: 3 },
+      },
+      messagesById: {
+        pending: { ...assistant, id: 'pending' },
+        thinking: { ...assistant, id: 'thinking', reasoning: 'Thought' },
+        image: { ...assistant, id: 'image', images: [{ data: 'aGVsbG8=', mimeType: 'image/png' }] },
+        deferred: { ...assistant, id: 'deferred', deferredImages: 1 },
+        failed: { ...assistant, id: 'failed', error: true },
+      },
+      reasoningByMessageId: { thinking: 'Thought' },
+      visibleTimelineIds: new Set(['reasoning', 'image', 'deferred']),
+      toolsById: { [rootTool.id]: rootTool }, subagents: [], teams: [],
+    }).rows;
+    expect(rows.map((row) => row.id)).toEqual(['root:image', 'root:deferred', 'root:failed', 'root:reasoning', 'root:edit']);
+    expect(rows.find((row) => row.kind === 'error')?.title).toBe('Message failed');
+    expect(rows.at(-2)?.target).toEqual({ kind: 'message', messageId: 'thinking', timelineId: 'reasoning' });
+    expect(rows.at(-1)?.target).toEqual({ kind: 'tool', toolCallId: rootTool.id });
+  });
+
   it('exposes only retained conversation targets and never copies raw runtime errors', () => {
     const result = selectFlightRecorder({
       timelineOrder: ['message:kept', 'reasoning:kept', 'message:missing', 'error:1'],
