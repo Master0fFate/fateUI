@@ -106,10 +106,12 @@ async function runProfile(iteration) {
         timer: 0,
       };
       globalThis.__fateLiveProfile = state;
-      let previousFrame = performance.now();
+      // A frame timestamp can predate the call that registered it. Measure
+      // only intervals between adjacent callbacks on the same clock.
+      let previousFrame = null;
       const frame = (now) => {
         if (state.stopped) return;
-        state.frameGaps.push(now - previousFrame);
+        if (previousFrame !== null) state.frameGaps.push(now - previousFrame);
         previousFrame = now;
         requestAnimationFrame(frame);
       };
