@@ -243,8 +243,9 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
       : () => new GoalMaxRepository(logs, path.join(paths.dataRoot, 'goalmaxxing', 'v1')));
     const createQueue = options.persistence?.createQueue ?? (durable ? () => durable.createQueue(slot)
       : () => new SessionQueueRepository(path.join(paths.dataRoot, 'session-queues', 'v1'), slot));
-    const createTasks = options.persistence?.createTasks ?? (durable ? () => durable.createTasks()
-      : paths.profileKind === 'server' ? () => new TaskRepository(logs, path.join(paths.dataRoot, 'tasks', 'v1')) : undefined);
+    // The running desktop and cold recovery must see the same session list.
+    // Omitting the legacy factory would silently select an in-memory repository.
+    const taskStore = durable?.createTasks() ?? new TaskRepository(logs, path.join(paths.dataRoot, 'tasks', 'v1'));
 
     const settings = options.settings ?? new SettingsService(logs, paths.dataRoot,
       new PiThemeService({ agentDir: paths.piAgentDir, now: () => clock.now() }), paths.piAgentDir);
@@ -303,7 +304,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
         recoveryGate?.assertAdmission();
       },
       createQueuePersistence: createQueue,
-      ...(createTasks ? { createTaskPersistence: createTasks } : {}),
+      createTaskPersistence: options.persistence?.createTasks ?? (() => taskStore),
       createSessionRepository: () => sessions,
       createModelsDevService: () => new ModelsDevService({ store: new ModelsDevStore(paths.dataRoot), now: () => clock.now(), log: (message) => logs.write('warn', 'models', message) }),
       browserIntegration: options.browserIntegration ?? null,
@@ -336,7 +337,6 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
     const registry = workspaces;
     if (registry) owned.push(() => registry.dispose());
     await settings.load();
-    const coldTasks = durable?.createTasks() ?? new TaskRepository(logs, path.join(paths.dataRoot, 'tasks', 'v1'));
     const coldGit = paths.profileKind === 'server'
       ? new AgentWorkspaceGitService(path.join(paths.dataRoot, 'agent-team-worktrees'), paths.attachmentRoot)
       : new AgentWorkspaceGitService();
@@ -346,7 +346,7 @@ export async function createFateCore(options: FateCoreOptions): Promise<FateCore
       readTeams: (projectPath, sessionId) => sessions.readColdTeams(projectPath, sessionId),
       goals: createGoals(),
       queue: createQueue(),
-      readTasks: (projectPath, sessionId) => coldTasks.loadHealth(projectPath, sessionId),
+      readTasks: (projectPath, sessionId) => taskStore.loadHealth(projectPath, sessionId),
       commandStatus: (requestId, workspaceId, principalId) => coldCommands.status(requestId, workspaceId, principalId),
       validateWorktree: async (tree, owner) => { await coldGit.validate(tree.path, tree.parentPath, tree.branch, tree.baseCommit, tree.commonDirectory, owner); },
       teamStorageRoots: agentTeamStorageRoots(path.join(paths.dataRoot, 'agent-teams')),

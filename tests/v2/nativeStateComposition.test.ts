@@ -8,6 +8,7 @@ import { FateDurableStore } from '../../src/core/durable/FateDurableStore';
 import { DurableStorageCloseUncertainError } from '../../src/core/durable/OwnedDurableStorage';
 import { FatePaths } from '../../src/core/FatePaths';
 import { MultiProjectPiRuntime, type MultiProjectPiRuntimeDeps } from '../../src/main/pi/MultiProjectPiRuntime';
+import { TaskService } from '../../src/main/pi/tasks/TaskService';
 import { SessionQueueRepository } from '../../src/main/pi/SessionQueueRepository';
 import { resolveStatePersistenceBackend } from '../../src/shared/v2FeaturePolicy';
 import { parseServerConfig } from '../../src/server/config';
@@ -47,6 +48,39 @@ describe('actual native state composition and rollout', () => {
       expect(core.statePersistence).toBe('legacy-json');
       await expect(fs.stat(path.join(f.paths.dataRoot, 'durable', 'v1', 'state.sqlite'))).rejects.toMatchObject({ code: 'ENOENT' });
     } finally { await core.dispose(); await f.adapter.dispose(); }
+  });
+
+  it('restores legacy desktop task IDs, order and status through a real core restart and deletes only the requested list', async () => {
+    const f = await fixture();
+    await fs.mkdir(f.paths.dataRoot, { mode: 0o700 });
+    const session = randomUUID();
+    const other = randomUUID();
+    const start = async () => {
+      const core = await createFateCore({ ...f, durableOnFirstLaunch: true });
+      const dependencies = f.createRuntime.mock.calls.at(-1)![0];
+      const tasks = new TaskService({ emit() {} }, dependencies.createTaskPersistence?.());
+      return { core, tasks, close: async () => { await tasks.dispose(); await core.dispose(); } };
+    };
+    const first = await start();
+    let saved;
+    try {
+      expect(first.core.statePersistence).toBe('legacy-json');
+      await first.tasks.create(f.project, session, { title: 'Send the schedule' });
+      saved = await first.tasks.create(f.project, session, { title: 'Check an exception', status: 'in-progress' });
+      await first.tasks.create(f.project, other, { title: 'Keep me' });
+    } finally { await first.close(); }
+    const second = await start();
+    try {
+      expect(second.core.statePersistence).toBe('legacy-json');
+      await expect(second.tasks.bind(f.project, session)).resolves.toEqual(saved);
+      await second.tasks.deleteSession(f.project, session);
+    } finally { await second.close(); }
+    const third = await start();
+    try {
+      await expect(third.tasks.bind(f.project, session)).resolves.toBeNull();
+      await expect(third.tasks.bind(f.project, other)).resolves.toMatchObject({ tasks: [{ title: 'Keep me' }] });
+      expect(f.adapter.invocations).toHaveLength(0);
+    } finally { await third.close(); await f.adapter.dispose(); }
   });
 
   it('selects one durable queue/task/goal authority and reopens it after actual core shutdown', async () => {

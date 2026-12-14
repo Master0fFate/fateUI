@@ -55,7 +55,7 @@ interface LogSink {
 /** Atomic, revision-checked host-owned task snapshots. */
 export class TaskRepository implements TaskPersistence {
   private readonly queues = new Map<string, Promise<void>>();
-  private readonly revisions = new Map<string, number | null>();
+  private readonly revisions = new Map<string, number>();
 
   constructor(
     private readonly logs: LogSink,
@@ -68,7 +68,10 @@ export class TaskRepository implements TaskPersistence {
     const key = stateKey(projectPath, sessionId);
     return this.enqueue(projectPath, sessionId, async () => {
       const state = await this.readCurrent(projectPath, sessionId);
-      this.revisions.set(key, state?.revision ?? null);
+      // A null result can also mean a corrupt snapshot. Check before creating
+      // a list so the fallback shown in the UI never overwrites that file.
+      if (state) this.revisions.set(key, state.revision);
+      else this.revisions.delete(key);
       return state;
     });
   }
@@ -85,16 +88,20 @@ export class TaskRepository implements TaskPersistence {
 
   save(state: TaskList, expectedRevision: number | null): Promise<void> {
     const parsed = taskListSchema.parse(state);
+    const content = `${JSON.stringify(parsed)}\n`;
+    if (Buffer.byteLength(content, 'utf8') > MAX_SNAPSHOT_BYTES) {
+      return Promise.reject(new Error('The task list exceeds its size limit. Shorten the task details and try again.'));
+    }
     return this.enqueue(parsed.projectPath, parsed.sessionId, async () => {
       const key = stateKey(parsed.projectPath, parsed.sessionId);
       const known = this.revisions.has(key)
         ? this.revisions.get(key)!
-        : (await this.readCurrent(parsed.projectPath, parsed.sessionId))?.revision ?? null;
+        : (await this.readCurrent(parsed.projectPath, parsed.sessionId, true))?.revision ?? null;
       if (known !== expectedRevision) throw new Error('The task list changed before this mutation could commit.');
       if (parsed.revision !== (expectedRevision ?? 0) + 1) throw new Error('Task list revisions must advance by exactly one.');
       const directory = this.sessionDirectory(parsed.projectPath, parsed.sessionId);
       await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-      await this.atomicWrite(path.join(directory, 'current.json'), `${JSON.stringify(parsed, null, 2)}\n`);
+      await this.atomicWrite(path.join(directory, 'current.json'), content);
       this.revisions.set(key, parsed.revision);
     });
   }
@@ -128,7 +135,7 @@ export class TaskRepository implements TaskPersistence {
       return state;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      if (strict) throw error;
+      if (strict) throw new Error('The saved task list could not be read. The original file was preserved.', { cause: error });
       this.logs.write('warn', 'tasks', `Saved task list was ignored: ${error instanceof Error ? error.message : String(error)}`);
       return null;
     }

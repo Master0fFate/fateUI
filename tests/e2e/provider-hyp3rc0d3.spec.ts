@@ -1297,6 +1297,10 @@ for (const backend of ['native-durable', 'legacy-json'] as const) {
       expect(calls.map((item) => item.tag)).toEqual(['meeting:write', 'meeting:ack']);
       expect(await readFile(note, 'utf8')).toBe('Tuesday at 10:00.');
 
+      const list = await page.evaluate(() => window.piDesktop.createTask({ title: 'Bring notes for the team meeting' }));
+      const reminder = list.tasks.find((task) => task.title === 'Bring notes for the team meeting');
+      expect(reminder).toMatchObject({ status: 'todo', source: 'user' });
+
       // Playwright launches Electron through cmd.exe on Windows. Killing
       // that wrapper alone leaves the real profile owner and its files open.
       // Get the PID from this instance's main process while the reply is held.
@@ -1319,6 +1323,8 @@ for (const backend of ['native-durable', 'legacy-json'] as const) {
         persistence: true, id: checkpoint!.id, status: 'blocked', executionState: 'idle',
         blockedReason: expect.stringContaining('interrupted'),
       });
+      const recoveredTasks = await second.page.evaluate(() => window.piDesktop.getTaskList());
+      expect(recoveredTasks?.tasks).toContainEqual(reminder);
       const rail = second.page.getByRole('region', { name: 'Current goal' });
       const resume = rail.getByRole('button', { name: 'Resume goal' });
       await expect(resume).toBeEnabled(READY);
@@ -1331,6 +1337,9 @@ for (const backend of ['native-durable', 'legacy-json'] as const) {
       await expect(receipt.getByRole('button')).toContainText('Write');
       await expect(receipt.getByRole('button')).toContainText('meeting.md');
       await expect(transcript.locator('.message-source').first()).toBeVisible();
+      await second.page.getByRole('button', { name: 'Expand task list' }).click();
+      const tasks = second.page.getByRole('region', { name: 'Task list strip' });
+      await expect(tasks).toContainText('Bring notes for the team meeting');
       await second.page.screenshot({ path: info.outputPath('recovered.png') });
       expect(await requestRecords(records)).toEqual(calls);
       expect(await readFile(note, 'utf8')).toBe(edited);

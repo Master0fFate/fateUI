@@ -570,6 +570,25 @@ describe('T28 bounded cold recovery', () => {
     await expect(bad.flush()).rejects.toThrow('STORAGE_UNAVAILABLE');
     expect(() => bad.assertAdmission()).toThrow('STORAGE_UNAVAILABLE');
   });
+  it('keeps a readable task revision when a valid list would exceed the byte limit on disk', async () => {
+    const f = await fixture();
+    const saved = {
+      schemaVersion: 1 as const, projectPath: f.project, sessionId: f.sessionId, revision: 1,
+      goalId: null, tasks: [], currentTaskId: null, updatedAt: 1,
+    };
+    await f.taskRepo.save(saved, null);
+    // 200 tasks fit the schema. Each detail is 2,000 characters and 6,000 UTF-8 bytes.
+    const tasks = Array.from({ length: 200 }, (_, order) => ({
+      id: 't' + order, order, title: 'Check the schedule', detail: '時'.repeat(2000), required: false,
+      source: 'user' as const, status: 'todo' as const, verified: false, verifiedAt: null,
+      goalId: null, goalCriterionId: null, createdAt: 1, updatedAt: 1,
+    }));
+    await expect(f.taskRepo.save({ ...saved, revision: 2, tasks }, 1)).rejects.toThrow('size limit');
+    await expect(f.taskRepo.load(f.project, f.sessionId)).resolves.toEqual(saved);
+    await f.taskRepo.save({ ...saved, revision: 2, tasks: tasks.slice(0, 2) }, 1);
+    await expect(f.taskRepo.load(f.project, f.sessionId)).resolves.toMatchObject({ revision: 2, tasks: tasks.slice(0, 2) });
+  });
+
   it('keeps interrupted and drafts visible without replay; distinguishes missing from invalid task and failed storage', async () => {
     const f = await fixture(); await f.save([]);
     await f.repository.append({ projectPath: f.project, sessionId: f.sessionId }, 'running');
@@ -589,6 +608,11 @@ describe('T28 bounded cold recovery', () => {
     await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, '{bad');
     expect(await f.taskRepo.loadHealth(f.project, f.sessionId)).toEqual({ state: 'invalid' });
     expect(await f.taskRepo.load(f.project, f.sessionId)).toBeNull();
+    await expect(f.taskRepo.save({
+      schemaVersion: 1, projectPath: f.project, sessionId: f.sessionId,
+      revision: 1, goalId: null, tasks: [], currentTaskId: null, updatedAt: 1,
+    }, null)).rejects.toThrow('original file was preserved');
+    expect(await fs.readFile(target, 'utf8')).toBe('{bad');
     expect((await new RecoveryCoordinator(f.repository, sources).recover()).records[0]?.status).toBe('review');
     await f.queue.save(f.project, f.sessionId, [{ id: '00000000-0000-4000-8000-000000000001', behavior: 'followUp', text: 'private-draft-sentinel', createdAt: 1 }]);
     expect((await new RecoveryCoordinator(f.repository, sources).recover()).records[0]?.status).toBe('review');
