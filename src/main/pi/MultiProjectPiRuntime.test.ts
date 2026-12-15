@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { CheckoutOwnership } from '../../core/ownership/CheckoutOwnership';
 import { createDesktopFatePaths } from '../../core/FatePaths';
 import type { AgentSessionRuntime, ModelRuntime } from '@earendil-works/pi-coding-agent';
 import type { PiEvent, ProjectState } from '../../shared/contracts/ipc';
@@ -123,6 +124,7 @@ describe('MultiProjectPiRuntime multi-folder', () => {
     adapter.createRuntime = vi.fn(async () => makeFakeRuntime());
     const multi = new MultiProjectPiRuntime({
       paths, adapter, sessionPermissions: new InMemorySessionPermissionStore(),
+      checkoutOwnership: new CheckoutOwnership(path.join(home, 'checkouts')),
       createPersistenceStorage: () => new InMemoryPersistenceRepository(), browserIntegration: null,
       defaults: async () => ({ thinkingLevel: 'medium', defaultModel: null }),
     });

@@ -451,7 +451,8 @@ describe('Activity inspector panel', () => {
     expect(screen.getByText(/Live events stay in memory/i)).not.toBeVisible();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Activity sources' }));
     expect(screen.getByText(/local ledger holds unsigned hashes/i)).toBeVisible();
-    // Source badges distinguish the three execution origins across merged rows.
+    // Show origins on mixed lists, including when a virtual window only shows root events.
+    expect(screen.getByRole('list')).not.toHaveClass('activity-list--root');
     expect(screen.getAllByText('Root').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Historical').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Team').length).toBeGreaterThanOrEqual(1);
@@ -526,6 +527,9 @@ describe('Activity inspector panel', () => {
     expect(screen.getByRole('button', { name: 'Open Root tool: edit' })).toBeInTheDocument();
     expect(screen.queryByText(/Agent message/i)).not.toBeInTheDocument();
 
+    expect(screen.getByRole('list')).toHaveClass('activity-list--root');
+    expect(within(bar).getByRole('button', { name: 'Writes', pressed: true }).querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+
     // + Historical source: nothing matches, and the no-match notice is honest.
     await user.click(within(bar).getByRole('button', { name: 'Historical' }));
     expect(screen.getByText('No rows match these filters.')).toBeInTheDocument();
@@ -536,6 +540,7 @@ describe('Activity inspector panel', () => {
 
     // Releasing Writes restores the full list.
     await user.click(within(bar).getByRole('button', { name: 'Writes' }));
+    expect(screen.getByRole('list')).not.toHaveClass('activity-list--root');
     expect(screen.getAllByText(/Agent message/i).length).toBeGreaterThan(0);
   });
 

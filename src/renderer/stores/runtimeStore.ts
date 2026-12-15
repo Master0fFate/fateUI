@@ -147,7 +147,7 @@ export type TimelineEntity =
   | { id: string; kind: 'reasoning'; messageId: string; timestamp: number }
   | { id: string; kind: 'tool'; toolCallId: string; timestamp: number }
   | { id: string; kind: 'error'; error: AppError; timestamp: number }
-  | { id: string; kind: 'compaction'; phase: 'started' | 'completed' | 'failed'; aborted?: boolean; error?: AppError; timestamp: number };
+  | { id: string; kind: 'compaction'; messageId?: string; phase: 'started' | 'completed' | 'failed'; aborted?: boolean; error?: AppError; timestamp: number };
 
 const disconnected: RuntimeState = {
   status: 'disconnected', project: null, sessionId: null, sessionFile: null, streaming: false,
@@ -375,7 +375,7 @@ function evictOldestTimeline(view: TimelineIndexes): Pick<TimelineIndexes, 'mess
   const position = (id: string) => {
     const entry = timelineById[id];
     if (entry?.kind === 'tool') return toolsById[entry.toolCallId]?.timelinePosition;
-    return entry?.kind === 'message' || entry?.kind === 'reasoning' ? messagesById[entry.messageId]?.timelinePosition : undefined;
+    return entry && 'messageId' in entry && entry.messageId ? messagesById[entry.messageId]?.timelinePosition : undefined;
   };
   let evictedCount = Math.max(0, candidates.length - (MAX_LIVE_TIMELINE_ENTITIES - 1));
   const lastEvicted = evictedCount > 0 ? position(candidates[evictedCount - 1]!) : undefined;
@@ -399,7 +399,7 @@ function evictOldestTimeline(view: TimelineIndexes): Pick<TimelineIndexes, 'mess
     const entry = timelineById[id];
     if (!entry) continue;
     delete timelineById[id];
-    if (entry.kind === 'message' || entry.kind === 'reasoning') removedMessageIds.add(entry.messageId);
+    if ('messageId' in entry && entry.messageId) removedMessageIds.add(entry.messageId);
     else if (entry.kind === 'tool') removedToolIds.add(entry.toolCallId);
   }
   for (const id of removedMessageIds) {
@@ -439,7 +439,11 @@ function indexed(messages: RuntimeMessage[], tools: RuntimeTool[] = [], streamin
   const ordered: Array<{ id: string; position: number; rank: number }> = [];
   messages.forEach((message, index) => {
     const position = message.timelinePosition ?? index;
-    const messageEntry: TimelineEntity = { id: `message:${message.id}`, kind: 'message', messageId: message.id, timestamp: message.timestamp };
+    // A saved compaction has an indexed position for paging and eviction,
+    // but renders as the same notice as a live boundary, with no message actions.
+    const messageEntry: TimelineEntity = message.role === 'system' && message.contextCompaction
+      ? { id: `message:${message.id}`, kind: 'compaction', phase: 'completed', messageId: message.id, timestamp: message.timestamp }
+      : { id: `message:${message.id}`, kind: 'message', messageId: message.id, timestamp: message.timestamp };
     timelineById[messageEntry.id] = messageEntry;
     ordered.push({ id: messageEntry.id, position, rank: 1 });
     if (message.reasoning) {

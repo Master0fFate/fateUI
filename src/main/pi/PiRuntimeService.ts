@@ -923,7 +923,7 @@ function toModelInfo(model: { provider: string; id: string; name: string; reason
 
 function toMessage(message: unknown, id: string, timelinePosition: number): RuntimeMessage | null {
   if (!message || typeof message !== 'object') return null;
-  const value = message as { role?: unknown; timestamp?: unknown; isError?: unknown; stopReason?: unknown; content?: unknown; display?: unknown; origin?: unknown };
+  const value = message as { role?: unknown; timestamp?: unknown; isError?: unknown; stopReason?: unknown; content?: unknown; display?: unknown; origin?: unknown; contextCompaction?: unknown };
   const role = value.role === 'user'
     ? 'user'
     : value.role === 'assistant'
@@ -934,6 +934,7 @@ function toMessage(message: unknown, id: string, timelinePosition: number): Runt
   if (!role) return null;
   const timestamp = typeof value.timestamp === 'number' ? value.timestamp : 0;
   const result: RuntimeMessage = { id, role, text: safeText(messageText(message)), timestamp, timelinePosition,
+    ...(role === 'system' && value.contextCompaction === true ? { contextCompaction: true } : {}),
     ...(value.origin === 'monitor' ? { origin: 'monitor' } : {}) };
   if (Array.isArray(value.content)) {
     let reasoning = '';
@@ -1239,6 +1240,15 @@ async function persistedChildUsage(branch: readonly Record<string, unknown>[], p
   return { subagents: [...runs.values()], agentTeams: checked.filter((team): team is AgentTeam => team !== null) };
 }
 
+// Restore the same boundary shown by live compaction events. Keep the raw
+// summary private and ordinary extension messages distinct, even with identical text.
+function compactionBoundary(timestamp: number) {
+  return {
+    role: 'custom', customType: 'context-compaction', content: 'Context compacted', display: true,
+    contextCompaction: true, timestamp: Number.isFinite(timestamp) ? timestamp : 0,
+  };
+}
+
 function sessionHistoryFromPersistedBranch(branch: readonly Record<string, unknown>[]): readonly unknown[] {
   const projected: unknown[] = [];
   for (const entry of branch) {
@@ -1260,10 +1270,7 @@ function sessionHistoryFromPersistedBranch(branch: readonly Record<string, unkno
         timestamp: Number.isFinite(timestamp) ? timestamp : 0,
       });
     } else if (entry.type === 'compaction') {
-      projected.push({
-        role: 'custom', customType: 'context-compaction', content: 'Context compacted', display: true,
-        timestamp: Number.isFinite(timestamp) ? timestamp : 0,
-      });
+      projected.push(compactionBoundary(timestamp));
     }
   }
   return projected;
@@ -1313,13 +1320,7 @@ function sessionHistory(session: AgentSession): readonly unknown[] {
           timestamp: Number.isFinite(timestamp) ? timestamp : 0,
         });
       } else if (entry.type === 'compaction') {
-        projected.push({
-          role: 'custom',
-          customType: 'context-compaction',
-          content: 'Context compacted',
-          display: true,
-          timestamp: Number.isFinite(timestamp) ? timestamp : 0,
-        });
+        projected.push(compactionBoundary(timestamp));
       }
     }
   }

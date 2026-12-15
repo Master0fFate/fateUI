@@ -1,5 +1,5 @@
 import { getDesktopApiOptional, getDesktopConnectionState, getFateApi, getFateApiOptional, getWebApiOptional } from '../../platform/api';
-import { Brain, Check, CircleAlert, Copy, GitFork, History, PackageCheck, PackageOpen, Plug, RotateCcw } from 'lucide-react';
+import { Brain, Check, CircleAlert, Copy, FoldVertical, GitFork, History, Plug, RotateCcw } from 'lucide-react';
 import { hasOpenUiFence } from './openUiFence';
 import { ChatFind } from './ChatFind';
 import { useLearningStore } from '../learning/learningStore';
@@ -407,13 +407,13 @@ const TimelineRow = memo(function TimelineRow({ id, waitPollCount, expansionComm
       </div>
     );
   }
-  const Icon = entry.phase === 'started' ? PackageOpen : entry.phase === 'failed' ? CircleAlert : PackageCheck;
+  const Icon = entry.phase === 'failed' ? CircleAlert : FoldVertical;
   const text = entry.phase === 'started'
-    ? 'Compacting conversation context…'
+    ? 'Compacting context…'
     : entry.phase === 'failed'
       ? entry.error?.message ?? 'Conversation context could not be compacted.'
-      : entry.aborted ? 'Context compaction was cancelled.' : 'Conversation context compacted.';
-  return <div className={`timeline-notice${entry.phase === 'failed' ? ' timeline-notice--error' : ''}`} role={entry.phase === 'failed' ? 'alert' : undefined}><Icon size={15} /><span>{text}{entry.error?.actionable && <small>{entry.error.actionable}</small>}</span></div>;
+      : entry.aborted ? 'Compaction cancelled' : 'Context compacted';
+  return <div className={`timeline-notice${entry.phase === 'failed' ? ' timeline-notice--error' : ''}`} role={entry.phase === 'failed' ? 'alert' : undefined}><Icon size={15} aria-hidden="true" /><span>{text}{entry.error?.actionable && <small>{entry.error.actionable}</small>}</span></div>;
 });
 
 /** The same timeline surface accepts reviewed browser excerpts, never fake PiEvents. */

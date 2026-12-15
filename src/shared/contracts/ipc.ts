@@ -699,6 +699,7 @@ export const runtimeMessageSchema = z.object({
   timestamp: z.number().finite(),
   timelinePosition: z.number().finite().optional(),
   historyOmitted: z.number().int().positive().optional(),
+  contextCompaction: z.literal(true).optional(),
   error: z.boolean().optional(),
 });
 

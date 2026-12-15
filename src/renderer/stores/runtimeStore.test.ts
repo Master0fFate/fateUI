@@ -321,6 +321,31 @@ describe('runtimeStore event reducer', () => {
     expect(Object.values(useRuntimeStore.getState().messagesById).some((message) => message.historyOmitted !== undefined)).toBe(true);
   });
 
+  it('keeps saved compaction boundaries in their original positions without extra system bubbles', () => {
+    const notice = { id: 'cut', role: 'system' as const, text: 'Context compacted', timestamp: 3, timelinePosition: 3, contextCompaction: true as const };
+    useRuntimeStore.getState().hydrateRuntime({ ...resetRuntime('history'), messages: [
+      { id: 'extension', role: 'system', text: 'Context compacted', timestamp: 2, timelinePosition: 2 },
+      notice, { id: 'next', role: 'assistant', text: 'Ready', timestamp: 4, timelinePosition: 4 },
+    ] });
+    const history = useRuntimeStore.getState();
+    expect(history.visibleTimelineOrder).toEqual(['message:extension', 'message:cut', 'message:next']);
+    expect(history.timelineById['message:extension']?.kind).toBe('message');
+    expect(history.timelineById['message:cut']).toMatchObject({ kind: 'compaction', phase: 'completed', timestamp: 3 });
+
+    useRuntimeStore.getState().hydrateRuntime({ ...resetRuntime('long-history'), messages: [
+      notice, { ...notice, id: 'cut-again', timelinePosition: 8 },
+      ...Array.from({ length: MAX_LIVE_TIMELINE_ENTITIES - 1 }, (_, i) => ({
+        id: 'next-' + i, role: 'assistant' as const, text: 'Result', timestamp: 10 + i, timelinePosition: 10 + i,
+      })),
+    ] });
+    const evicted = useRuntimeStore.getState();
+    expect(evicted.messagesById.cut).toBeUndefined();
+    expect(evicted.messagesById['cut-again']).toBeUndefined();
+    expect(evicted.messageOrder).not.toContain('cut');
+    expect(evicted.messagesById['history-boundary-renderer']?.historyOmitted).toBe(9);
+    expect(evicted.timelineOrder).toHaveLength(MAX_LIVE_TIMELINE_ENTITIES);
+  });
+
   it('hydrates completed reasoning from an authoritative runtime state', () => {
     useRuntimeStore.getState().setRuntime({
       status: 'ready', project: null, sessionId: 's1', sessionFile: null, streaming: false,

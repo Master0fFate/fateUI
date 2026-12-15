@@ -3,6 +3,7 @@ import { ipcErrorMessage } from '../../lib/ipcError';
 import { permissionLabels } from '../../lib/permissionLabels';
 import {
   Bot,
+  Check,
   CircleAlert,
   Cpu,
   FileText,
@@ -352,7 +353,7 @@ function ActivityRowView({ row, onOpen, onRewind }: { row: ActivityRow; onOpen: 
       aria-label={`Rewind to before ${ledgerInfo.operation} ${ledgerInfo.path}`}
       onClick={() => onRewind(ledgerInfo.id)}
     >
-      <Undo2 size={11} aria-hidden="true" /> Rewind
+      <Undo2 size={14} aria-hidden="true" />
     </button>
   ) : null;
   const sourceLabel = SOURCE_LABEL[row.source];
@@ -360,7 +361,7 @@ function ActivityRowView({ row, onOpen, onRewind }: { row: ActivityRow; onOpen: 
   const body = (
     <>
       <span className={`activity-source activity-source--${row.source}`}>{sourceLabel}</span>
-      <span className="activity-kind"><Icon size={12} aria-hidden="true" /></span>
+      <span className="activity-kind"><Icon size={14} aria-hidden="true" /></span>
       <span className="activity-text">
         <strong>{row.title}</strong>
         {ledger || row.detail ? <small>{ledger}{ledger && row.detail ? ` · ` : ''}{row.detail}</small> : null}
@@ -408,7 +409,7 @@ function FilterBar({ source, writesOnly, onSource, onWrites }: {
         title="Show only write/edit rows"
         onClick={() => onWrites(!writesOnly)}
       >
-        Writes
+        <Check size={12} aria-hidden="true" />Writes
       </button>
       <span className="activity-filter-sep" aria-hidden="true" />
       {SOURCE_FILTERS.map((option) => (
@@ -420,7 +421,7 @@ function FilterBar({ source, writesOnly, onSource, onWrites }: {
           title={option.title}
           onClick={() => onSource(source === option.value ? 'all' : option.value)}
         >
-          {option.label}
+          <Check size={12} aria-hidden="true" />{option.label}
         </button>
       ))}
     </div>
@@ -502,8 +503,14 @@ export function ActivityPanel() {
   const ledger = useAttestationLedger(projectPath, trusted);
 
   const merged = useMemo(() => mergeActivity(projection.rows, ledger.rows), [projection.rows, ledger.rows]);
-  const filtered = useMemo(() => merged.rows.filter((row) =>
-    (sourceFilter === 'all' || row.source === sourceFilter) && (!writesOnly || isWriteRow(row))), [merged.rows, sourceFilter, writesOnly]);
+  const filtered = useMemo(() => {
+    if (sourceFilter === 'all' && !writesOnly) return merged.rows;
+    return merged.rows.filter((row) => (sourceFilter === 'all' || row.source === sourceFilter)
+      && (!writesOnly || isWriteRow(row)));
+  }, [merged.rows, sourceFilter, writesOnly]);
+  // Use the whole result, not just the virtualized window. Source labels must stay
+  // visible while scrolling through interleaved main and child events.
+  const rootOnly = useMemo(() => filtered.every((row) => row.source === 'root'), [filtered]);
 
   const openTarget = (target: FlightDeckTarget) => {
     if (!projectPath || !sessionId) return;
@@ -569,7 +576,7 @@ export function ActivityPanel() {
         </div>
       ) : (
         <Virtuoso
-          className="activity-list"
+          className={rootOnly ? 'activity-list activity-list--root' : 'activity-list'}
           data={filtered}
           role="list"
           initialTopMostItemIndex={Math.max(0, filtered.length - 1)}

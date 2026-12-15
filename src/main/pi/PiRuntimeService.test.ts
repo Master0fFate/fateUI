@@ -211,6 +211,15 @@ afterEach(() => {
   while (identityTempDirs.length) rmSync(identityTempDirs.pop()!, { recursive: true, force: true });
 });
 
+function useTemporaryPiProfile() {
+  const directory = realpathSync(mkdtempSync(path.join(tmpdir(), 'fate-runtime-profile-')));
+  vi.stubEnv('PI_CODING_AGENT_DIR', directory);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+    rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
+  });
+}
+
 describe('PiRuntimeService', () => {
   it('reads one project-scoped monitoring dashboard and rejects foreign root sessions', async () => {
     const fake = fixture();
@@ -872,6 +881,7 @@ describe('PiRuntimeService', () => {
   });
 
   it('wakes a live chat from a monitor watch: triggerTurn when idle, steer while streaming', async () => {
+    useTemporaryPiProfile();
     const fake = fixture();
     const permissions = new InMemorySessionPermissionStore();
     await permissions.set('/project', 'session-1', 'full-access');
@@ -898,11 +908,11 @@ describe('PiRuntimeService', () => {
       fake.setStreaming(false);
     } finally {
       await service.dispose();
-      rmSync(file, { force: true });
     }
   });
 
   it('materializes a background slot to wake a chat whose live session was replaced', async () => {
+    useTemporaryPiProfile();
     const permissions = new InMemorySessionPermissionStore();
     const { service, fake, saved } = coldPermissionFixture(permissions);
     await permissions.set('/project', 'session-1', 'full-access');
@@ -933,7 +943,6 @@ describe('PiRuntimeService', () => {
       resumed.settle();
     } finally {
       await service.dispose();
-      rmSync(file, { force: true });
     }
   });
 
@@ -1861,6 +1870,7 @@ describe('PiRuntimeService', () => {
   });
 
   it('adds bounded saved-session context to the transport prompt', async () => {
+    useTemporaryPiProfile();
     const sessionsRoot = defaultSessionsRoot();
     mkdirSync(sessionsRoot, { recursive: true });
     const sessionDir = mkdtempSync(path.join(sessionsRoot, '--pi-desktop-reference-test-'));
@@ -1898,7 +1908,6 @@ describe('PiRuntimeService', () => {
       fake.settle();
     } finally {
       await service.dispose();
-      rmSync(sessionDir, { recursive: true, force: true });
     }
   });
 
@@ -5393,12 +5402,15 @@ describe('PiRuntimeService', () => {
         { type: 'message', id: 't1', parentId: 'a1', timestamp: '2025-01-01T00:00:02.000Z', message: { role: 'toolResult', toolCallId: 'read-old', toolName: 'read', content: [{ type: 'text', text: 'persisted output' }], timestamp: 3 } },
         { type: 'compaction', id: 'c1', parentId: 't1', timestamp: '2025-01-01T00:00:03.000Z', summary: 'summary', firstKeptEntryId: 'u1', tokensBefore: 100 },
         { type: 'message', id: 'a2', parentId: 'c1', timestamp: '2025-01-01T00:00:04.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'After compaction' }], timestamp: 4 } },
+        { type: 'custom_message', id: 'ext', parentId: 'a2', timestamp: '2025-01-01T00:00:05.000Z', display: true, customType: 'context-compaction', content: 'Context compacted' },
       ],
     });
     const service = new PiRuntimeService(fake.adapter);
     const state = await service.openProject({ path: '/project', name: 'project', trusted: true });
 
-    expect(state.messages.map((message) => message.text)).toEqual(['Original prompt', '', 'Context compacted', 'After compaction']);
+    expect(state.messages.map((message) => message.text)).toEqual(['Original prompt', '', 'Context compacted', 'After compaction', 'Context compacted']);
+    expect(state.messages[2]).toMatchObject({ role: 'system', contextCompaction: true });
+    expect(state.messages[4]).not.toHaveProperty('contextCompaction');
     expect(state.tools).toEqual([expect.objectContaining({ id: 'read-old', output: 'persisted output', status: 'succeeded', provenance: { actor: { kind: 'root' }, affectedPaths: [{ path: 'old.ts', operation: 'read' }] } })]);
     await service.dispose();
   });

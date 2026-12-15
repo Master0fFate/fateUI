@@ -196,7 +196,7 @@ test('Persistence closes an early answer once and keeps it after restarting', as
 
 test('Persistence verifies an edited document before answering and never saves the temporary review', async () => {
   const file = 'schedule-1.md';
-  const turns = await smallModelProbe(16_384, 'edit', [
+  const turns = await smallModelProbe(8_192, 'edit', [
     { name: 'edit', args: { path: file, edits: [{ oldText: '18:40', newText: '20:05' }] } },
     { name: 'read', args: { path: file } },
   ], 'Linden closes 50 minutes later on Friday.');
@@ -355,6 +355,10 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
     }, permission);
     if (earlyAnswer) {
       const checkActivity = async (view: Page) => {
+        if (permission === 'edit') {
+          await expect(view.locator('.timeline-notice')).toHaveText(['Context compacted'], READY);
+          await expect(view.locator('.chat-message--system')).toHaveCount(0);
+        }
         const tab = view.getByRole('tab', { name: 'Activity', exact: true });
         if (!await tab.isVisible()) await view.getByRole('button', { name: 'Run', exact: true }).click();
         await tab.click();
