@@ -858,7 +858,7 @@ export class PersistenceCoordinator {
     const taskPlanCaptured = hasPersistenceTaskPlan(run);
     if (input.taskPlan) {
       if (taskPlanCaptured) {
-        throw new Error('The execution task plan is already captured. Omit taskPlan. Use persistence_status if you need current task and evidence IDs.');
+        throw new Error('The execution task plan is already captured. Omit taskPlan.' + persistenceReferenceUpdate(run));
       }
       if (input.outcome !== 'progress' || input.blocker || input.pendingTaskChanges || input.criterionUpdates?.length || input.resolvedFailures?.length || input.ownerAssignments?.length) {
         throw new Error('Submit the initial task plan as a progress report without pending changes, blockers, criterion updates, or owner assignments.');

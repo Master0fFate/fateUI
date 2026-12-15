@@ -57,6 +57,9 @@ export function persistenceReferenceUpdate(run: PersistenceState, purpose: 'upda
   const label = (text: string) => clipUtf8(text.replace(/\s+/gu, ' ').trim(), 54);
   const index = [
     'Use these current IDs in place of earlier ones. Never derive evidence IDs from task IDs.',
+    ...(hasPersistenceTaskPlan(run) ? [
+      'The plan replaced the original IDs. Omit taskPlan. In criterionEvidence send a separate {criterionId, evidenceIds} for each required task below.',
+    ] : []),
     'criterionId by task:',
     ...tasks.map((item) => `- ${item.id}: ${label(item.title)}${item.required ? '' : ' (optional)'}`),
     ...(recent.length ? [
@@ -105,13 +108,16 @@ export function persistenceDocumentReview(run: PersistenceState, afterReply = fa
     || !/\.(?:md|markdown|pdf)$/iu.test(read.path)
     || !run.evidence.every((item) => (item.kind === 'git-diff' && item.source === 'workspace')
       || (item.source === 'root-tool' && item.exitCode === 0 && (item.kind === 'file' || item.kind === 'runtime')))) return;
+  // A late plan would invalidate the IDs and ask the model to reconstruct
+  // a plan for work it already performed. Give it the tool input shape, but
+  // leave the decision to cite these specific observations to the model.
+  const link = { criterionId: task.id, evidenceIds: [write.id, read.id] };
   return [
-    afterReply ? 'Automatic follow-up. The last reply is visible. Use a tool now. Do not repeat it.' : 'Persistence check before replying.',
-    'Check the saved document. Compare the requested subjects using their final values. Ignore replaced values unless asked about the change. Before subtracting, convert each value to one common unit (e.g. clock times to total minutes). Check by adding back.',
-    'Continue unfinished work. If done, skip the progress report. Call persistence_complete now with these IDs in criterionEvidence.',
-    afterReply ? 'Use the previous reply verbatim as summary only if correct. Otherwise correct it.' : 'Give the checked answer in summary. Wait for the tool result before replying.',
-    `criterionId: ${task.id}`,
-    `evidenceIds: ${write.id} (edit), ${read.id} (saved document)`,
+    afterReply ? 'Automatic follow-up. The last reply is visible. Do not repeat it.' : 'Persistence check before replying.',
+    'Use the saved version for the answer. Check each constraint. For a comparison identify the two requested final values, convert to the same unit, subtract, then add back to verify. Do not compare old and new unless asked.',
+    'If more work is needed, do it. Otherwise call persistence_complete now. Supply summary and this criterionEvidence only if the edit and saved file support the answer:',
+    JSON.stringify({ criterionEvidence: [link] }),
+    afterReply ? 'Use the previous reply verbatim as summary only if correct. Otherwise correct it.' : 'Include the checked answer in summary. Wait for the result before replying.',
   ].join('\n');
 }
 
@@ -192,7 +198,7 @@ export function persistenceCapsule(run: PersistenceState, purpose: 'turn' | 'sta
     ...(run.progress.noProgressTurnCount ? ['No new evidence last turn. Change approach, inspect the cause, or report a concrete blocker. Avoid repeating plans, commands, or polling.'] : []),
     'Take the most useful authorized action directly. No plan, status call, delegation, or up-front verification is required before work.',
     hasPersistenceTaskPlan(run)
-      ? 'Keep the saved plan useful by reporting meaningful progress and changes to scope.'
+      ? 'Keep the saved plan useful. Do not send taskPlan again. Link each required task separately in criterionEvidence.'
       : 'For complex work, optionally save a concrete taskPlan via persistence_report. The existing criteria can be used without a plan.',
     'Use persistence_report only for interim progress or a blocker. Skip it for a finished task.',
     'Run checks separately after changes. If the selected permission or available tools cannot verify the result, report the blocker and end the turn. Do not claim an unavailable check ran or retry it in a loop.',

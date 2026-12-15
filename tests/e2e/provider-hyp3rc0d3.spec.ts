@@ -225,9 +225,14 @@ for (const mode of ['bash', 'codemode', 'repeated non-test'] as const) {
       const file = path.join(fixture.project, 'addition.py');
       await writeFile(file, 'def add(a, b): return a - b\n');
       await mkdir(path.join(fixture.project, 'tests'));
-      await writeFile(path.join(fixture.project, 'tests', 'test_sum.py'),
-        'import unittest\nfrom addition import add\nclass TestSum(unittest.TestCase):\n' +
-        Array.from({ length: 42 }, (_, i) => '    def test_' + i + '(self): self.assertEqual(add(' + i + ', 2), ' + (i + 2) + ')\n').join(''));
+      // Match the reported 21-file non-Git workspace and 42 passing tests.
+      // Bytecode stays disabled, so the check itself cannot add project files.
+      const tests = Array.from({ length: 42 }, (_, i) =>
+        `    def test_${i}(self): self.assertEqual(add(${i}, 2), ${i + 2})\n`);
+      await Promise.all(Array.from({ length: 20 }, (_, suite) =>
+        writeFile(path.join(fixture.project, 'tests', `test_sum_${suite}.py`),
+          'import unittest\nfrom addition import add\nclass TestSum(unittest.TestCase):\n' +
+          tests.filter((_, i) => i % 20 === suite).join(''))));
       const endpoint = await installLocalModel(fixture, 128_000, nested);
       const launched = await launchProduction(fixture, 'native-durable');
       application = launched.application;

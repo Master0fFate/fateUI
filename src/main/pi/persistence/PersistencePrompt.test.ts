@@ -144,6 +144,8 @@ describe('Persistence prompts', () => {
       expect(text).toContain('criterion-0');
       expect(text).toContain(write.id);
       expect(text).toContain(read.id);
+      const input = text.split('\n').find((line) => line.startsWith('{'));
+      expect(JSON.parse(input!)).toEqual({ criterionEvidence: [{ criterionId: 'criterion-0', evidenceIds: [write.id, read.id] }] });
       expect(text).toContain('persistence_complete');
       expect(text).not.toMatch(/old-value|diff\b|Conflicting instructions|Do not quote|Adjust the schedule/u);
       expect(Buffer.byteLength(text)).toBeLessThan(1_024);

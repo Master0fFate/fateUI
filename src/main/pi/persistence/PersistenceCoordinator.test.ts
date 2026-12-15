@@ -416,6 +416,8 @@ describe('Persistence coordinator', () => {
     const evidence = plan.details.evidence.find((item) => item.current && item.kind === 'test')!;
     expect(tasks).toHaveLength(2);
     expect(plan.text).toContain(evidence.id);
+    expect(plan.text).toContain('replaced the original IDs');
+    expect(plan.text).toContain('separate {criterionId, evidenceIds}');
     for (const item of tasks) expect(plan.text).toContain(item.id);
     for (const item of original.criteria) expect(plan.text).not.toContain(item.id);
     expect(plan.text).not.toContain(plan.details.criteria.at(-1)!.id);
@@ -425,7 +427,9 @@ describe('Persistence coordinator', () => {
       outcome: 'progress', summary: 'Checked the test report.',
       taskPlan: tasks.map((task) => ({ title: task.title, detail: task.description })),
       criterionUpdates: [{ criterionId: tasks[0]!.id, status: 'satisfied', evidenceIds: [evidence.id] }],
-    })).rejects.toThrow(/already captured.*Omit taskPlan/u);
+    })).rejects.toThrow(expect.objectContaining({
+      message: expect.stringMatching(new RegExp('already captured.*Omit taskPlan[\\s\\S]*' + tasks[0]!.id)),
+    }));
     expect((await coordinator.statusForModel('session-1')).details.criteria).toEqual(plan.details.criteria);
 
     // The earlier IDs must not finish the new plan, even with genuine evidence.

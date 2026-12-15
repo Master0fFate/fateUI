@@ -436,11 +436,10 @@ describe('shared AppShell browser projection', () => {
     const f = networkFixture(undefined, true);
     f.host.running = false;
     f.host.run = { id: 'first', revision: 1, status: 'blocked' };
-    const accepted = vi.mocked(f.api.controlPersistenceRun).getMockImplementation()!;
-    vi.mocked(f.api.controlPersistenceRun).mockImplementationOnce(async (scope, action) => {
+    f.api.controlPersistenceRun.mockImplementationOnce(async () => {
       f.host.run = { id: 'first', revision: 2, status: 'cancelled' };
       if (switchSession) f.host.selectionRevision++;
-      return accepted(scope, action);
+      return f.receipt('persistence.control');
     });
     installWebFateApi(f.api); render(<App />);
     await expectRetainedAlpha();
