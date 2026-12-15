@@ -3,6 +3,7 @@ import type { PersistenceEvent, PersistenceCreateInput } from '../../../shared/c
 import { isTaskListGateSatisfied, type TaskEvent } from '../../../shared/contracts/tasks';
 import { PersistenceCoordinator, type PersistenceCoordinatorHost, type PersistenceRuntimeChild, type PersistenceRuntimeSnapshot } from './PersistenceCoordinator';
 import { InMemoryPersistenceRepository } from './PersistenceRepository';
+import { attestArtifactRead } from './PersistenceArtifactRead';
 import { persistenceCapsule } from './PersistencePrompt';
 import { TaskService } from '../tasks/TaskService';
 import { InMemoryTaskRepository } from '../tasks/TaskRepository';
@@ -93,6 +94,52 @@ describe('Persistence coordinator', () => {
     expect(JSON.stringify(response.details)).not.toContain('projectPath');
     repository.briefs.clear();
     await expect(coordinator.statusForModel('session-1', 0)).rejects.toThrow('integrity');
+    await coordinator.dispose();
+  });
+
+  it('binds the review hint to one tool call without reading the workspace again or claiming completion', async () => {
+    const { coordinator, runtime, progress } = fixture();
+    const id = runtime.sessionId;
+    const clean = { fingerprint: 'a', changedFileCount: 0, paths: [], repository: true, artifactScope: 'doc', fileFacts: new Map() };
+    progress.capture.mockResolvedValue(clean);
+    await startTestRun(coordinator, { objective: 'Update the schedule', agentStrategy: 'auto',
+      verificationLevel: 'normal', tokenLimit: null, timeLimitMs: null });
+    runtime.idle = false;
+    runtime.streaming = true;
+    coordinator.observeSessionEvent(id, { type: 'agent_start' });
+    const file = 'schedule.md';
+    const edited = { ...clean, fingerprint: 'b', changedFileCount: 1, paths: [file],
+      fileFacts: new Map([[file, { value: 'updated', regular: true }]]) };
+    const act = async (toolName: string, toolCallId: string, result: object) => {
+      coordinator.observeSessionEvent(id, { type: 'tool_execution_start', toolCallId, toolName, args: { path: file } });
+      await coordinator.captureToolWorkspace(id, toolCallId, toolName, 'before');
+      await coordinator.captureToolWorkspace(id, toolCallId, toolName, 'after', result);
+      coordinator.observeSessionEvent(id, { type: 'tool_execution_end', toolCallId, toolName, result, isError: false });
+    };
+    progress.capture.mockResolvedValue(edited);
+    await act('edit', 'save', {});
+    await act('read', 'read', attestArtifactRead({}, file, 2, [[1, 2]], true));
+    const count = progress.capture.mock.calls.length;
+    expect(await coordinator.documentReview(id, 'save')).toBeUndefined();
+    const review = await coordinator.documentReview(id, 'read');
+    expect(review).toContain('persistence_complete');
+    const run = coordinator.get(runtime.projectPath, id)!;
+    expect(run.status).toBe('active');
+    for (const item of run.evidence.filter((entry) => entry.source === 'root-tool')) expect(review).toContain(item.id);
+    runtime.queuedUserMessages = 1;
+    expect(await coordinator.documentReview(id, 'read')).toBeUndefined();
+    runtime.queuedUserMessages = 0;
+    runtime.activeWorkflows = 1;
+    expect(await coordinator.documentReview(id, 'read')).toBeUndefined();
+    runtime.activeWorkflows = 0;
+    expect(progress.capture).toHaveBeenCalledTimes(count);
+    await act('read', 'unattested', {});
+    expect(await coordinator.documentReview(id, 'read')).toBeUndefined();
+    expect(await coordinator.documentReview(id, 'unattested')).toBeUndefined();
+    const mixed = { ...edited, fingerprint: 'c', fileFacts: new Map(edited.fileFacts).set('app.ts', { value: 'updated', regular: true }) };
+    progress.capture.mockResolvedValue(mixed);
+    await act('read', 'mixed', attestArtifactRead({}, file, 2, [[1, 2]], true));
+    expect(await coordinator.documentReview(id, 'mixed')).toBeUndefined();
     await coordinator.dispose();
   });
 

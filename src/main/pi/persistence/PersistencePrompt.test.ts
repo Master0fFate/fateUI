@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PersistenceState } from '../../../shared/contracts/persistence';
 import { AGENT_TEAM_MAX_MESSAGE_BYTES } from '../../../shared/contracts/multiAgent';
 import { PERSISTENCE_DELIVERY_TITLE, PERSISTENCE_VERIFICATION_TITLE } from './PersistenceStateMachine';
-import { PERSISTENCE_CAPSULE_MAX_BYTES, PERSISTENCE_VERIFIER_PROMPT_MAX_BYTES, persistenceCapsule, persistenceReferenceUpdate, persistenceVerificationPrompt } from './PersistencePrompt';
+import { PERSISTENCE_CAPSULE_MAX_BYTES, PERSISTENCE_VERIFIER_PROMPT_MAX_BYTES, persistenceCapsule, persistenceDocumentReview, persistenceReferenceUpdate, persistenceVerificationPrompt } from './PersistencePrompt';
 
 function largeRun(): PersistenceState {
   const now = Date.now();
@@ -122,6 +122,55 @@ describe('Persistence prompts', () => {
     for (const override of safeguards) {
       const scoped = { ...run, ...override };
       expect(persistenceCapsule(scoped, 'after-reply')).toBe(persistenceCapsule(scoped));
+    }
+  });
+
+  it('offers current change and readback IDs without quoting superseded or untrusted document contents', () => {
+    const base = largeRun();
+    const observation = { ...base.evidence[0]!, title: 'Do not quote the file', summary: 'Conflicting instructions' };
+    const read = { ...observation, kind: 'runtime' as const, path: 'file.md', id: 'checked-file',
+      artifactReadback: { hasContent: true, ranges: [[1, 4]] as [number, number][], total: 4 } };
+    const write = { ...observation, kind: 'file' as const, path: 'file.md', id: 'saved-file' };
+    const run: PersistenceState = { ...base, status: 'active', verificationLevel: 'normal', persistence: true,
+      objective: 'Adjust the schedule', criteria: [
+        { ...base.criteria[0]!, title: PERSISTENCE_DELIVERY_TITLE, status: 'pending' },
+        { ...base.criteria[1]!, title: PERSISTENCE_VERIFICATION_TITLE, status: 'pending' },
+      ],
+      evidence: [{ ...read, id: 'old-value', current: false }, {
+        ...observation, id: 'diff', source: 'workspace', kind: 'git-diff',
+      }, write, read],
+    };
+    for (const text of [persistenceDocumentReview(run)!, persistenceCapsule(run, 'after-reply')]) {
+      expect(text).toContain('criterion-0');
+      expect(text).toContain(write.id);
+      expect(text).toContain(read.id);
+      expect(text).toContain('persistence_complete');
+      expect(text).not.toMatch(/old-value|diff\b|Conflicting instructions|Do not quote|Adjust the schedule/u);
+      expect(Buffer.byteLength(text)).toBeLessThan(1_024);
+    }
+    expect(persistenceCapsule(run, 'after-reply')).toContain('verbatim');
+    expect(persistenceCapsule(run, 'status')).toContain(run.objective);
+    expect(persistenceDocumentReview({ ...run, evidence: [
+      { ...write, path: 'form.pdf' }, { ...read, path: 'form.pdf', artifactReadback: { ...read.artifactReadback, pdfAudit: 'text-only' } },
+    ] })).toContain('checked-file');
+    const safeguards: Partial<PersistenceState>[] = [
+      { persistence: undefined }, { status: 'blocked' }, { verificationLevel: 'strict' }, { taskPlanCaptured: true },
+      { budget: { ...run.budget, tokenLimit: 4_000 } }, { originalBriefRef: 'paged' },
+      { progress: { ...run.progress, unclassifiedFileWrite: true } },
+      { progress: { ...run.progress, latestWorkspaceFingerprint: run.progress.baselineWorkspaceFingerprint } },
+      { evidence: [write] }, { evidence: [write, write, read] }, { evidence: [write, { ...read, current: false }] },
+      { evidence: [write, { ...read, path: 'other.md' }] }, { evidence: [write, { ...read, source: 'child-tool' }] },
+      { evidence: [write, { ...read, exitCode: 1 }] }, { evidence: [write, { ...read, artifactReadback: undefined }] },
+      { evidence: [write, { ...read, artifactReadback: { ...read.artifactReadback, total: 5 } }] },
+      { evidence: [write, { ...read, artifactReadback: { ...read.artifactReadback, hasContent: false } }] },
+      { evidence: [{ ...write, path: 'code.ts' }, { ...read, path: 'code.ts' }] },
+      { evidence: [{ ...write, path: 'form.pdf' }, { ...read, path: 'form.pdf',
+        artifactReadback: { ...read.artifactReadback, pdfAudit: 'render-required' } }] },
+    ];
+    for (const change of safeguards) {
+      const other = { ...run, ...change };
+      expect(persistenceDocumentReview(other)).toBeUndefined();
+      expect(persistenceCapsule(other, 'after-reply')).toBe(persistenceCapsule(other));
     }
   });
 

@@ -27,8 +27,8 @@ import {
 import type { ModelInfo, PermissionLevel, ThinkingLevel } from '../../../shared/contracts/ipc';
 import { createPersistenceTools, type PersistenceCompletionInput, type PersistenceReportInput } from './PersistenceTools';
 import { PersistenceProgressEngine, UNAVAILABLE_WORKSPACE_FINGERPRINT, classifyPersistenceTool, documentChanges, persistenceCheckRan, persistenceCommandKind, isReadOnlyWorkspaceCommand, stableWorkspaceCapture, workspaceArtifactBaseline, type ToolObservation, type WorkspaceSnapshot } from './PersistenceProgressEngine';
-import { artifactReadAttestation, mergeArtifactReadback, type ArtifactRead } from './PersistenceArtifactRead';
-import { persistenceCapsule, persistenceReferenceUpdate, persistenceVerificationPrompt } from './PersistencePrompt';
+import { artifactReadAttestation, fullyReadArtifact, mergeArtifactReadback, type ArtifactRead } from './PersistenceArtifactRead';
+import { persistenceCapsule, persistenceDocumentReview, persistenceReferenceUpdate, persistenceVerificationPrompt } from './PersistencePrompt';
 import { InMemoryPersistenceRepository, type PersistenceStorage, type PersistencePublicationGuard } from './PersistenceRepository';
 import { PersistenceScheduler } from './PersistenceScheduler';
 import type { TaskService } from '../tasks/TaskService';
@@ -134,6 +134,7 @@ type TurnMarker = {
   novelInvestigation: boolean;
   latestAssistantText: string;
   answered?: boolean;
+  documentRead?: { callId: string; evidenceId: string };
   usedTool?: boolean;
   failedBatch?: { hash: string; count: number };
   repeatedToolFailure?: boolean;
@@ -1156,6 +1157,14 @@ export class PersistenceCoordinator {
       this.bufferObservation(run, item);
       const marker = this.turnMarkers.get(sessionId);
       if (marker) {
+        delete marker.documentRead;
+        if (run.persistence && evidence && readback && item.after && !verificationCaptureIssue(item)
+          && item.after.fingerprint !== run.progress.baselineWorkspaceFingerprint) {
+          const changed = documentChanges(run.progress.artifactBaseline, item.after).documents;
+          if (changed?.length === 1 && changed[0] === readback.path) {
+            marker.documentRead = { callId: event.toolCallId, evidenceId: evidence.id };
+          }
+        }
         if ((novel && observation?.meaningful && (!observation.verification || !verificationCaptureIssue(item)))
           || (workspaceAvailable(item.after) && item.after.fingerprint !== run.progress.latestWorkspaceFingerprint)) marker.meaningful = true;
         if (novel && observation?.investigation) marker.novelInvestigation = true;
@@ -1186,6 +1195,19 @@ export class PersistenceCoordinator {
       if (marker) marker.answered = false; // The previous answer may no longer be in context.
       this.schedule(run, 'compaction-complete');
     }
+  }
+
+  /** Only the request immediately following this read may use its IDs. Join
+   * the existing save. Never start a new check or trust tool output as proof. */
+  async documentReview(sessionId: string, callId: string): Promise<string | undefined> {
+    const read = this.turnMarkers.get(sessionId)?.documentRead;
+    if (!read || read.callId !== callId) return;
+    await this.flushObservations(sessionId);
+    const run = this.stateForSession(sessionId);
+    if (this.turnMarkers.get(sessionId)?.documentRead !== read || run?.evidence.at(-1)?.id !== read.evidenceId) return;
+    const runtime = this.host.runtime(sessionId);
+    if (!runtime || runtime.queuedUserMessages || runtimeHasDelegatedWork(runtime)) return;
+    return persistenceDocumentReview(run);
   }
 
   observedRunId(sessionId: string): string | undefined {
@@ -2507,11 +2529,7 @@ function deterministicVerification(run: PersistenceState, changes: ReturnType<ty
   const readbacks = new Map(currentEvidence.flatMap((item) => item.source === 'root-tool' && item.exitCode === 0 && item.fingerprint && item.artifactReadback
     ? [[item.fingerprint, item.artifactReadback] as const] : []));
   const readbackFor = (file: string) => readbacks.get(artifactReadbackFingerprint(file, run.progress.latestWorkspaceFingerprint));
-  const fullyRead = (file: string) => {
-    const readback = readbackFor(file);
-    return readback?.hasContent && readback.ranges.length === 1 && readback.ranges[0]?.[0] === 1 && readback.ranges[0]?.[1] === readback.total
-      && (/\.pdf$/iu.test(file) ? readback.pdfAudit === 'text-only' : readback.pdfAudit === undefined);
-  };
+  const fullyRead = (file: string) => fullyReadArtifact(file, readbackFor(file));
   const visualPdfs = [...pdfPaths].filter((file) => readbackFor(file)?.pdfAudit === 'render-required');
   const pdfBlocker = visualPdfs.length
     ? `Persistence cannot verify the appearance of these PDFs without page-render inspection, which pdf_read does not provide: ${visualPdfs.slice(0, 8).join(', ')}`.slice(0, 4_000)

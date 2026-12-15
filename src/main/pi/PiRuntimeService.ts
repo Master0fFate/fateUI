@@ -6015,6 +6015,20 @@ export class PiRuntimeService {
       } catch (error) { home.failure = error; throw error; }
     };
     agent.prepareRequest = prepareRequest;
+    // Add fresh IDs only to the next provider request. Keep the document,
+    // the saved transcript and future prompts free of transient instructions.
+    const originalTransform = agent.transformContext;
+    const transform: NonNullable<typeof agent.transformContext> = async (messages, signal) => {
+      const projected = await originalTransform?.(messages, signal) ?? messages;
+      const last = projected.at(-1);
+      if (last?.role !== 'toolResult' || last.isError || (last.toolName !== 'read' && last.toolName !== 'pdf_read')
+        || signal?.aborted || !ownsSession()) return projected;
+      const review = await this.persistenceRun.documentReview(session.sessionId, last.toolCallId);
+      if (!review || signal?.aborted || !ownsSession()) return projected;
+      return [...projected, { role: 'custom', customType: 'fate-persistence-review', content: review,
+        display: false, timestamp: last.timestamp, details: undefined }];
+    };
+    agent.transformContext = transform;
     const originalFinishTurn = agent.finishTurn;
     const finishTurn: NonNullable<typeof agent.finishTurn> = async (turn, signal) => {
       const decision = await originalFinishTurn?.(turn, signal);
@@ -6116,6 +6130,10 @@ export class PiRuntimeService {
       if (agent.prepareRequest === prepareRequest) {
         if (originalPrepareRequest === undefined) delete agent.prepareRequest;
         else agent.prepareRequest = originalPrepareRequest;
+      }
+      if (agent.transformContext === transform) {
+        if (originalTransform === undefined) delete agent.transformContext;
+        else agent.transformContext = originalTransform;
       }
       if (agent.finishTurn === finishTurn) {
         if (originalFinishTurn === undefined) delete agent.finishTurn;

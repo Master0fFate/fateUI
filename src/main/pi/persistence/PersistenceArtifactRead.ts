@@ -48,6 +48,12 @@ export function withMarkdownReadback(tool: ReturnType<typeof createReadToolDefin
   return tool;
 }
 
+export function fullyReadArtifact(file: string, readback: PersistenceArtifactReadback | undefined): boolean {
+  return !!readback?.hasContent && readback.ranges.length === 1 && readback.ranges[0]?.[0] === 1
+    && readback.ranges[0]?.[1] === readback.total
+    && (/\.pdf$/iu.test(file) ? readback.pdfAudit === 'text-only' : readback.pdfAudit === undefined);
+}
+
 export function mergeArtifactReadback(previous: PersistenceArtifactReadback | undefined, read: PersistenceArtifactReadback): PersistenceArtifactReadback {
   const ranges: PersistenceArtifactReadback['ranges'] = [];
   const earlier = previous?.total === read.total && (previous.pdfAudit !== undefined) === (read.pdfAudit !== undefined) ? previous : undefined;

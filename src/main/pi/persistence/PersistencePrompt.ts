@@ -1,4 +1,5 @@
 import type { PersistenceState } from '../../../shared/contracts/persistence';
+import { fullyReadArtifact } from './PersistenceArtifactRead';
 import { formatRunDuration } from '../../../shared/persistenceTime';
 import { AGENT_TEAM_MAX_MESSAGE_BYTES } from '../../../shared/contracts/multiAgent';
 import { PERSISTENCE_DELIVERY_TITLE, PERSISTENCE_VERIFICATION_TITLE, criterionEvidenceFilter, hasPersistenceTaskPlan, isPersistenceCriterionEvidence } from './PersistenceStateMachine';
@@ -71,20 +72,53 @@ export function persistenceReferenceUpdate(run: PersistenceState, purpose: 'upda
     : '\nUse persistence_status for the current task and evidence IDs before completion.';
 }
 
-// Repeating the original question as a new user turn can elicit the same
-// answer indefinitely. Only narrow the handoff for a single inspection.
-// Edits, plans, steering, budgets and independent checks keep the full brief.
-function isInspectionReply(run: PersistenceState): boolean {
+// Repeating the request as a new user turn can elicit the same answer
+// indefinitely. Plans, steering, budgets and independent checks retain the full brief.
+function singleDelivery(run: PersistenceState): boolean {
   return Boolean(run.persistence && run.status === 'active' && run.verificationLevel === 'normal'
     && !run.originalBriefRef && !run.steering.length && !run.blockedReason && !hasPersistenceTaskPlan(run)
     && run.budget.tokenLimit === null && run.budget.timeLimitMs === null && !run.childAssignments.length
     && run.criteria.length === 2 && run.criteria[0]?.title === PERSISTENCE_DELIVERY_TITLE
-    && run.criteria[1]?.title === PERSISTENCE_VERIFICATION_TITLE
+    && run.criteria[1]?.title === PERSISTENCE_VERIFICATION_TITLE);
+}
+
+function isInspectionReply(run: PersistenceState): boolean {
+  return singleDelivery(run)
     && run.evidence.length > 0 && run.evidence.length <= 4 && run.evidence.every((item) =>
-      item.kind === 'runtime' && item.source === 'root-tool' && item.current && item.exitCode === 0));
+      item.kind === 'runtime' && item.source === 'root-tool' && item.current && item.exitCode === 0);
+}
+
+/** Present only the successful change and the final, complete read. Earlier
+ * values can be valid observations but refer to a different file version.
+ * This hint cannot satisfy a criterion or bypass the completion check. */
+export function persistenceDocumentReview(run: PersistenceState, afterReply = false): string | undefined {
+  const task = run.criteria[0];
+  const read = run.evidence.at(-1);
+  if (!task?.required || task.status === 'waived' || !read?.path || !read.current || read.kind !== 'runtime'
+    || !fullyReadArtifact(read.path, read.artifactReadback) || !singleDelivery(run)
+    || run.criterionEdits?.length || run.progress.unclassifiedFileWrite || run.evidence.length > 8
+    || run.progress.latestWorkspaceFingerprint === run.progress.baselineWorkspaceFingerprint) return;
+  const writes = run.evidence.filter((item) => item.kind === 'file');
+  const write = writes[0];
+  if (writes.length !== 1 || !write?.current || write.path !== read.path
+    || !/\.(?:md|markdown|pdf)$/iu.test(read.path)
+    || !run.evidence.every((item) => (item.kind === 'git-diff' && item.source === 'workspace')
+      || (item.source === 'root-tool' && item.exitCode === 0 && (item.kind === 'file' || item.kind === 'runtime')))) return;
+  return [
+    afterReply ? 'Automatic follow-up. The last reply is visible. Use a tool now. Do not repeat it.' : 'Persistence check before replying.',
+    'Check the saved document. Compare the requested subjects using their final values. Ignore replaced values unless asked about the change. Before subtracting, convert each value to one common unit (e.g. clock times to total minutes). Check by adding back.',
+    'Continue unfinished work. If done, skip the progress report. Call persistence_complete now with these IDs in criterionEvidence.',
+    afterReply ? 'Use the previous reply verbatim as summary only if correct. Otherwise correct it.' : 'Give the checked answer in summary. Wait for the tool result before replying.',
+    `criterionId: ${task.id}`,
+    `evidenceIds: ${write.id} (edit), ${read.id} (saved document)`,
+  ].join('\n');
 }
 
 export function persistenceCapsule(run: PersistenceState, purpose: 'turn' | 'status' | 'after-reply' = 'turn'): string {
+  if (purpose === 'after-reply') {
+    const review = persistenceDocumentReview(run, true);
+    if (review) return review;
+  }
   if (purpose === 'after-reply' && isInspectionReply(run)) {
     return [
       'Automatic follow-up. Your last reply is already visible. Use a tool now. Do not repeat the answer.',

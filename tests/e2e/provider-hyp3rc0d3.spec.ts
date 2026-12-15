@@ -194,6 +194,24 @@ test('Persistence closes an early answer once and keeps it after restarting', as
   expect(Buffer.byteLength(next)).toBeLessThan(1_200);
 });
 
+test('Persistence verifies an edited document before answering and never saves the temporary review', async () => {
+  const file = 'schedule-1.md';
+  const turns = await smallModelProbe(16_384, 'edit', [
+    { name: 'edit', args: { path: file, edits: [{ oldText: '18:40', newText: '20:05' }] } },
+    { name: 'read', args: { path: file } },
+  ], 'Linden closes 50 minutes later on Friday.');
+  expect(turns).toHaveLength(4);
+  expect(turns[0]!.names).not.toContain('bash');
+  expect(turns[1]!.last).not.toContain('persistence_complete');
+  expect(turns[2]!.last).toContain('Persistence check before replying.');
+  expect(turns[2]!.last).toContain('persistence_complete');
+  expect(turns[2]!.last).toMatch(/criterion-[a-f0-9-]{36}/u);
+  expect(turns[2]!.last?.match(/evidence-[a-f0-9-]{36}/gu)).toHaveLength(2);
+  expect(turns[3]!.last).toContain('Automatic follow-up');
+  expect(turns[3]!.last).not.toContain('Update the Friday hours');
+  expect(turns.every((turn) => turn.room > 100 && !turn.priorReview)).toBe(true);
+});
+
 test('Activity counts automatic summaries after the last reply and survives a process restart', async () => {
   const fixture = await projectFixture('fate-summary-time-');
   let application: ElectronApplication | undefined;
@@ -267,7 +285,7 @@ async function installLocalModel(fixture: Awaited<ReturnType<typeof projectFixtu
   return baseUrl;
 }
 
-async function smallModelProbe(contextWindow: number, permission: 'read-only' | 'full-access',
+async function smallModelProbe(contextWindow: number, permission: 'read-only' | 'edit' | 'full-access',
   calls: Array<{ name: string; args: Record<string, unknown> }>, earlyAnswer?: string) {
   const fixture = await projectFixture('fate-context-budget-');
   let application: ElectronApplication | undefined;
@@ -287,7 +305,7 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
     // Inspect Pi's final wire payload, including its provider-side output cap.
     // No real provider, shell or worker is invoked. Omit usage to exercise Pi's estimator.
     const requests = await application.evaluateHandle((_, { endpoint, actions, answer }) => {
-      const seen: Array<{ room: number; names: string[]; last?: string; summaries: number }> = [];
+      const seen: Array<{ room: number; names: string[]; last?: string; summaries: number; priorReview: boolean }> = [];
       let summaries = 0;
       const offline = globalThis.fetch;
       globalThis.fetch = async (input, init) => {
@@ -298,9 +316,11 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
         if (!main && seen.length) summaries++;
         if (main) seen.push({
           summaries,
+          priorReview: JSON.stringify(body.messages.slice(0, -1)).includes('Persistence check before replying.'),
           room: body.max_tokens ?? body.max_completion_tokens,
           names: body.tools.map((tool: { function: { name: string } }) => tool.function.name),
-          last: body.messages.at(-1).content,
+          last: typeof body.messages.at(-1).content === 'string' ? body.messages.at(-1).content
+            : body.messages.at(-1).content.map((item: { text?: string }) => item.text ?? '').join('\n'),
         });
         let action = main ? actions[seen.length - 1] : undefined;
         const replying = main && answer && seen.length === actions.length + 1;
@@ -329,7 +349,9 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
     await page.evaluate(async (level) => {
       await window.piDesktop.setModel('local', 'compact');
       await window.piDesktop.setPermissionLevel(level);
-      await window.piDesktop.prompt({ text: 'Compare the Friday opening hours in hours.md.', behavior: 'prompt', persistence: true });
+      const text = level === 'edit' ? 'Update the Friday hours in schedule-1.md so Linden closes at 20:05. Check the result and compare closing times.'
+        : 'Compare the Friday opening hours in hours.md.';
+      await window.piDesktop.prompt({ text, behavior: 'prompt', persistence: true });
     }, permission);
     if (earlyAnswer) {
       const checkActivity = async (view: Page) => {
@@ -347,6 +369,10 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
       await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.activeSessionRunning)), READY).toBe(false);
       await expect(page.locator('.chat-message--assistant')).toHaveText([earlyAnswer], READY);
       await checkActivity(page);
+      if (permission === 'edit') {
+        const saved = await readFile(path.join(fixture.project, 'schedule-1.md'), 'utf8');
+        expect(saved).toBe('Location 1\nTamarack closes at 19:15 on Friday. Linden closes at 20:05.\n' + 'These hours apply year round.\n'.repeat(26));
+      }
       const turns = await requests.jsonValue();
       const id = await page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.sessionId));
       await closeOrExplain(application);
