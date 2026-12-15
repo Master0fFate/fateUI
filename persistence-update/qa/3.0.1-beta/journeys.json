@@ -1,5 +1,5 @@
 {
-  "method": "Linux x64. Local candidate with retries disabled. One entry per Playwright journey. Attempts count only executions of the named journey. A module import failure before network discovery did not run any journeys. The new partial-rerun journey was added after the first pass. The transport profile ran again on an idle host after an insufficient-load result. Windows-only file permissions and the external SSH workspace require their own hosts. The chat journey ran twice more during design work. Two local batches covered the chat controls and Activity, then the provider dialogs and keyboard focus. The additional twelve-step provider check is recorded separately. Screenshot-only captures, separate local model experiments and GitHub jobs are excluded from this count.",
+  "method": "Linux x64. Local candidate with retries disabled. One entry per Playwright journey. Attempts count only executions of the named journey. A module import failure before network discovery did not run any journeys. The new partial-rerun journey was added after the first pass. The transport profile ran again on an idle host after an insufficient-load result. Windows-only file permissions and the external SSH workspace require their own hosts. The chat journey ran twice more during design work. Two local batches covered the chat controls and Activity, then the provider dialogs and keyboard focus. One additional local run checked the narrow sidebar after a native window resize. The twelve-step provider check is recorded separately. Screenshot-only captures, separate local model experiments and GitHub jobs are excluded from this count.",
   "workflows": {
     "desktop": [
       {
@@ -580,7 +580,8 @@
         "file": "tests/e2e/pi-desktop.spec.ts",
         "workflow": "first launch, project, prompt, tool, diff, Git graph, worktrees, and session switching",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "After the Intel Mac retry on main, the packaged Linux app reproduced a transient width change. A separate run with retries disabled passed the updated end-to-end check for the viewport, sidebar width, centering and overflow in the same frame."
       },
       {
         "file": "tests/e2e/pi-migration.spec.ts",

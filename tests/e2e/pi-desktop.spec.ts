@@ -1755,20 +1755,28 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await page.getByRole('button', { name: 'Collapse inspector' }).click();
     await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(600, 620));
     await expect.poll(() => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getSize())).toEqual([600, 620]);
-    const narrowLayout = await page.evaluate(() => {
-      const shell = document.querySelector<HTMLElement>('.app-shell')!;
-      const rail = document.querySelector<HTMLElement>('.sidebar .nav-list')!;
-      const settingsTrigger = rail.querySelector<HTMLElement>('.sidebar-settings-tooltip')!;
-      return {
-        documentOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        shellOverflow: shell.scrollWidth - shell.clientWidth,
-        settingsTriggerWidth: settingsTrigger.getBoundingClientRect().width,
-        railWidth: rail.getBoundingClientRect().width,
-      };
-    });
-    expect(narrowLayout.documentOverflow).toBeLessThanOrEqual(0);
-    expect(narrowLayout.shellOverflow).toBeLessThanOrEqual(0);
-    expect(Math.abs(narrowLayout.settingsTriggerWidth - narrowLayout.railWidth)).toBeLessThanOrEqual(1);
+    // Native resize can finish before the renderer switches to its narrow rail.
+    // Sample all dimensions together so an intermediate frame cannot pass.
+    await expect(async () => {
+      const layout = await page.evaluate(() => {
+        const shell = document.querySelector<HTMLElement>('.app-shell')!;
+        const nav = document.querySelector<HTMLElement>('.sidebar .nav-list')!;
+        const rail = nav.getBoundingClientRect();
+        const settings = nav.querySelector<HTMLElement>('.sidebar-settings-tooltip')!.getBoundingClientRect();
+        return {
+          viewport: window.innerWidth,
+          documentOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          shellOverflow: shell.scrollWidth - shell.clientWidth,
+          widthDelta: Math.abs(settings.width - rail.width),
+          centerOffset: Math.abs((settings.left + settings.right - rail.left - rail.right) / 2),
+        };
+      });
+      expect(layout.viewport).toBeLessThanOrEqual(600);
+      expect(layout.documentOverflow).toBeLessThanOrEqual(0);
+      expect(layout.shellOverflow).toBeLessThanOrEqual(0);
+      expect(layout.widthDelta).toBeLessThanOrEqual(1);
+      expect(layout.centerOffset).toBeLessThanOrEqual(1);
+    }).toPass({ intervals: [16, 50, 100], timeout: 5_000 });
 
     const [, closeError] = await Promise.all([
       page.waitForEvent('close'),
