@@ -1905,6 +1905,77 @@ describe('Persistence coordinator', () => {
     expect(status.text).toContain(`criteria=${criterion.id}`);
   });
 
+  it('distinguishes missing checks, observation-only commands and incomplete Python output from stale tests', async () => {
+    const { coordinator, progress, runtime } = fixture();
+    runtime.permissionLevel = 'full-access';
+    const id = runtime.sessionId;
+    const run = await startTestRun(coordinator, { objective: 'Fix and test the Python application', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
+    const check = async (command: string, result: string) => {
+      coordinator.observeSessionEvent(id, { type: 'tool_execution_start', toolCallId: 'cmd', toolName: 'bash', args: { command } } as never);
+      await coordinator.captureToolWorkspace(id, 'cmd', 'bash', 'before');
+      await coordinator.captureToolWorkspace(id, 'cmd', 'bash', 'after');
+      coordinator.observeSessionEvent(id, { type: 'tool_execution_end', toolCallId: 'cmd', toolName: 'bash', result, isError: false } as never);
+      return coordinator.statusForModel(id);
+    };
+    const finish = (evidenceId?: string) => coordinator.requestCompletion(id, {
+      summary: 'Fixed the application.',
+      ...(evidenceId ? { criterionEvidence: [{ criterionId: run.criteria[0]!.id, evidenceIds: [evidenceId] }] } : {}),
+    });
+    progress.capture.mockResolvedValue({ fingerprint: 'after-edit', changedFileCount: 0, paths: [], repository: false });
+    expect((await finish()).text).toContain('No verification command was recorded');
+    const observed = await check('python script.py', '42 tests passed');
+    expect(observed.text).toContain('command · current=yes · exit=0');
+    expect(observed.text).toContain('check=no');
+    const commandResult = await finish(observed.details.evidence.at(-1)!.id);
+    expect(commandResult.text).toContain('ordinary command');
+    expect(commandResult.text).not.toContain('Stale');
+    const command = 'PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests';
+    const skipped = await check(command, 'Ran 42 tests in 0.02s\n\nOK (skipped=42)');
+    expect((await finish(skipped.details.evidence.at(-1)!.id)).text).toContain('output did not confirm');
+    const ok = 'Ran 42 tests in 0.02s\n\nOK';
+    const first = (await check(command, ok)).details.evidence.at(-1)!;
+    const retry = await check(command, ok);
+    const latest = retry.details.evidence.at(-1)!;
+    expect(retry.text).toContain('source=superseded');
+    expect(retry.text).toContain('check=yes');
+    const superseded = await finish(first.id);
+    expect(superseded.text).toContain('same operation replaced this ID');
+    expect(superseded.text).toContain(latest.id);
+    expect(superseded.text).not.toContain('workspace changed');
+    progress.capture.mockResolvedValue({ fingerprint: 'changed-again', changedFileCount: 0, paths: [], repository: false });
+    const stale = await finish(latest.id);
+    expect(stale.details.status).toBe('active');
+    expect(stale.text).toContain('workspace changed after this check');
+    expect(stale.text).toContain('recordedAt=' + latest.timestamp);
+    expect(stale.text).toMatch(/lastChangeAt=\d+ source=workspace/u);
+    const after = await check(command, ok);
+    expect((await finish(after.details.evidence.at(-1)!.id)).details.status).toBe('completed');
+    await coordinator.dispose();
+  });
+
+  it('can retry a missing or overlapping capture as soon as the workspace is accessible', async () => {
+    const { coordinator, progress, runtime } = fixture();
+    runtime.permissionLevel = 'full-access';
+    const id = runtime.sessionId;
+    const run = await startTestRun(coordinator, { objective: 'Implement and test the change', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
+    let count = 0;
+    const attempt = async (before: string) => {
+      progress.capture.mockResolvedValueOnce({ fingerprint: before, changedFileCount: 1, paths: ['src/app.ts'], repository: false });
+      progress.capture.mockResolvedValue({ fingerprint: 'after', changedFileCount: 1, paths: ['src/app.ts'], repository: false });
+      const toolCallId = 'verify-' + count++;
+      coordinator.observeSessionEvent(id, { type: 'tool_execution_start', toolCallId, toolName: 'bash', args: { command: 'pnpm test' } } as never);
+      await coordinator.captureToolWorkspace(id, toolCallId, 'bash', 'before');
+      await coordinator.captureToolWorkspace(id, toolCallId, 'bash', 'after');
+      coordinator.observeSessionEvent(id, { type: 'tool_execution_end', toolCallId, toolName: 'bash', result: 'passed', isError: false } as never);
+      const entry = (await coordinator.statusForModel(id)).details.evidence.at(-1)!;
+      return coordinator.requestCompletion(id, { summary: 'Tested.', criterionEvidence: [{ criterionId: run.criteria[0]!.id, evidenceIds: [entry.id] }] });
+    };
+    expect(await attempt('workspace-unavailable')).toMatchObject({ details: { status: 'active' }, text: expect.stringContaining('source=unbound') });
+    expect(await attempt('other')).toMatchObject({ details: { status: 'active' }, text: expect.stringContaining('source=unstable') });
+    expect((await attempt('after')).details.status).toBe('completed');
+    await coordinator.dispose();
+  });
+
   it('rejects completion after an edit without a current verification command and states the recovery path (BUG 2)', async () => {
     const { coordinator, progress } = fixture();
     await startTestRun(coordinator, { objective: 'Edit then verify the result', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });

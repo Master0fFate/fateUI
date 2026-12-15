@@ -1,4 +1,5 @@
 import type { PersistenceState } from '../../../shared/contracts/persistence';
+import { checkDiagnostic } from './PersistenceChecks';
 import { fullyReadArtifact } from './PersistenceArtifactRead';
 import { formatRunDuration } from '../../../shared/persistenceTime';
 import { AGENT_TEAM_MAX_MESSAGE_BYTES } from '../../../shared/contracts/multiAgent';
@@ -149,7 +150,7 @@ export function persistenceCapsule(run: PersistenceState, purpose: 'turn' | 'sta
     // Verification evidence carries the last gate report; showing its summary
     // lets the agent see exactly which findings a failed completion returned.
     const findings = item.kind === 'verification' && item.summary ? `\n  ${item.summary}` : '';
-    return `- ${item.id} · ${item.kind} · current=${item.current ? 'yes' : 'no'} · exit=${exitCode} · criteria=${criterionIds} · ${item.title}${findings}`;
+    return `- ${item.id} · ${item.kind} · current=${item.current ? 'yes' : 'no'} · exit=${exitCode} · criteria=${criterionIds}${checkDiagnostic(item)} · ${item.title}${findings}`;
   }) || '- None recorded yet';
   const steering = boundedItems(run.steering.slice(-8), 5 * 1_024, (item) => `- ${item.text}`) || '- None';
   const blockers = clipUtf8(run.blockedReason ?? 'None', 2 * 1_024);

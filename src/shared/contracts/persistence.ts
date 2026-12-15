@@ -118,6 +118,11 @@ export const persistenceEvidenceSchema = z.object({
   source: z.enum(['runtime', 'root-tool', 'child-tool', 'verifier', 'user', 'workspace']),
   timestamp: z.number().int().nonnegative().safe(),
   current: z.boolean(),
+  // Private ledger metadata. Older checkpoints have only the current flag.
+  invalidation: z.object({
+    at: z.number().int().nonnegative().safe(),
+    source: z.enum(['workspace', 'root-write', 'child-write', 'possible-write', 'superseded', 'resolved', 'unstable', 'unbound', 'unavailable']),
+  }).strict().optional(),
   path: z.string().max(4_096).optional(),
   artifactReadback: persistenceArtifactReadbackSchema.optional(),
   command: z.string().max(8_000).optional(),

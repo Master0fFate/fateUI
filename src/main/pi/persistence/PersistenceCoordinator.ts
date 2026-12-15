@@ -26,8 +26,9 @@ import {
 } from '../../../shared/contracts/persistence';
 import type { ModelInfo, PermissionLevel, ThinkingLevel } from '../../../shared/contracts/ipc';
 import { createPersistenceTools, type PersistenceCompletionInput, type PersistenceReportInput } from './PersistenceTools';
-import { PersistenceProgressEngine, UNAVAILABLE_WORKSPACE_FINGERPRINT, classifyPersistenceTool, documentChanges, persistenceCheckRan, persistenceCommandKind, isReadOnlyWorkspaceCommand, stableWorkspaceCapture, workspaceArtifactBaseline, type ToolObservation, type WorkspaceSnapshot } from './PersistenceProgressEngine';
+import { PersistenceProgressEngine, UNAVAILABLE_WORKSPACE_FINGERPRINT, classifyPersistenceTool, documentChanges, persistenceCommandKind, isReadOnlyWorkspaceCommand, stableWorkspaceCapture, workspaceArtifactBaseline, type ToolObservation, type WorkspaceSnapshot } from './PersistenceProgressEngine';
 import { artifactReadAttestation, fullyReadArtifact, mergeArtifactReadback, type ArtifactRead } from './PersistenceArtifactRead';
+import { invalidate, invalidationDetail, isPassingCheck, isVerificationEvidence, missingCheckFinding } from './PersistenceChecks';
 import { persistenceCapsule, persistenceDocumentReview, persistenceReferenceUpdate, persistenceVerificationPrompt } from './PersistencePrompt';
 import { InMemoryPersistenceRepository, type PersistenceStorage, type PersistencePublicationGuard } from './PersistenceRepository';
 import { PersistenceScheduler } from './PersistenceScheduler';
@@ -935,7 +936,7 @@ export class PersistenceCoordinator {
           const reason = redactPersistenceDiagnostic(typeof resolution.reason === 'string' ? resolution.reason.trim() : '');
           if (reason.length < 8 || reason.length > 500) throw new Error('A failure resolution needs a brief reason (8-500 characters).');
           summaries.push(`Failed verification ${failed.id} superseded by ${passing.id}: ${reason}`);
-          evidence = evidence.map((item) => item.id === failed.id ? { ...item, current: false } : item);
+          evidence = evidence.map((item) => item.id === failed.id ? invalidate(item, now, 'resolved') : item);
         }
         let next: PersistenceState = {
           ...current,
@@ -980,19 +981,19 @@ export class PersistenceCoordinator {
         // BUG 3: a dropped "satisfied" update must be reported per criterion and
         // per evidence id, never silently demoted without an explanation.
         if (update && proposed === 'satisfied' && validEvidenceIds.length === 0) {
-          const requested = update.evidenceIds ?? [];
+          const requested = requestedEvidenceIds;
           const evidenceRejections: PersistenceEvidenceRejection[] = requested.map((id) => {
             const item = current.evidence.find((candidate) => candidate.id === id);
             if (!item) return { evidenceId: id, reason: 'unknown' as const, detail: 'No evidence record with this id exists in the current ledger.' };
-            if (!eligible(criterion.id, id)) return { evidenceId: id, reason: 'stale' as const, detail: 'This evidence predates the edited criterion. Check it again.' };
-            if (!item.current) return { evidenceId: id, reason: 'stale' as const, detail: 'The evidence is no longer current; a later workspace change or superseding run invalidated it.' };
+            if (!item.current) return { evidenceId: id, reason: 'stale' as const, detail: invalidationDetail(item) };
+            if (!eligible(criterion.id, id)) return { evidenceId: id, reason: 'stale' as const, detail: `This evidence predates the edited criterion (recordedAt=${item.timestamp}). Check it again.` };
             if (item.kind === 'verification' || item.source === 'verifier') return { evidenceId: id, reason: 'verification' as const, detail: 'Verification evidence cannot satisfy a user-work criterion.' };
             if (item.exitCode !== undefined && item.exitCode !== 0) return { evidenceId: id, reason: 'exit-code' as const, detail: `The evidence exited with code ${item.exitCode}.` };
             return { evidenceId: id, reason: 'gate' as const, detail: 'The evidence did not satisfy the current-evidence gate.' };
           });
           const message = requested.length === 0
             ? 'Satisfaction requires at least one current non-verifier evidence id with exit code 0, but none were provided.'
-            : `Satisfaction requires current non-verifier evidence with exit code 0; the provided evidence failed: ${evidenceRejections.map((rejection) => `${rejection.evidenceId} (${rejection.reason})`).join(', ')}`.slice(0, 1_000);
+            : `Use current, successful work evidence. ${evidenceRejections.map(({ reason, detail }) => `(${reason}) ${detail}`).join(' ')}`.slice(0, 1_000);
           rejections.push({ criterionId: criterion.id, title: criterion.title, requestedStatus: update.status, appliedStatus: 'active', rejections: evidenceRejections, message });
         }
         const status = proposed === 'satisfied' && validEvidenceIds.length === 0 ? 'active' : proposed;
@@ -1278,7 +1279,7 @@ export class PersistenceCoordinator {
           const item = evidenceFromChildObservation(current, child, assignment, observation, fingerprint);
           if (observation.unclassifiedWrite || (observation.kind === 'file' && observation.exitCode === 0)) {
             unclassifiedWrite = true;
-            evidence = evidence.map(staleVerification);
+            evidence = evidence.map((entry) => staleVerification(entry, now, 'child-write'));
           }
           evidence = appendEvidence(evidence, item);
           evidenceByFingerprint.set(fingerprint, item);
@@ -1447,8 +1448,9 @@ export class PersistenceCoordinator {
       if (!verification.needsVerificationCommand) return null;
       const runtime = this.host.runtime(run.sessionId);
       if (runtime && !(runtime.canRunBash ?? runtime.permissionLevel === 'full-access')) return SHELL_VERIFICATION_BLOCKER;
-      const latestCheck = run.evidence.findLast((item) => item.source === 'root-tool' && (isVerificationEvidence(item) || (item.kind === 'command' && item.command && item.summary.startsWith(UNBOUND_VERIFICATION))));
-      return latestCheck?.summary.startsWith(UNBOUND_VERIFICATION) ? WORKSPACE_VERIFICATION_BLOCKER : null;
+      // This checkpoint can be healthy again even if an earlier check
+      // lacked a snapshot. Let the model run that check with fresh captures.
+      return null;
     };
     const reason = blocker(expected);
     if (!reason) return null;
@@ -1904,14 +1906,14 @@ export class PersistenceCoordinator {
           progress = { ...progress, changedFileCount: after.changedFileCount, latestWorkspaceFingerprint: after.fingerprint };
         }
         if (observation?.kind === 'file') {
-          evidence = evidence.map(staleVerification);
+          evidence = evidence.map((entry) => staleVerification(entry, now, 'root-write'));
           if (observation.exitCode === 0 && !progress.unclassifiedFileWrite) {
             const target = workspaceRelativePath(current.projectPath, observation.path);
             if (!target || !after?.fileFacts?.has(target)) progress = { ...progress, unclassifiedFileWrite: true };
           }
         }
         if (buffered.unclassifiedWrite) {
-          evidence = evidence.map(staleVerification);
+          evidence = evidence.map((entry) => staleVerification(entry, now, 'possible-write'));
           progress = { ...progress, unclassifiedFileWrite: true };
         }
         if (!observation || !item) continue;
@@ -1922,7 +1924,7 @@ export class PersistenceCoordinator {
         }
         const issue = observation.verification ? verificationCaptureIssue(buffered) : null;
         let recorded: PersistenceEvidence = issue
-          ? { ...item, kind: 'command', current: false, summary: `${issue}${item.summary}`.slice(0, 4_000) }
+          ? invalidate({ ...item, kind: 'command', summary: `${issue}${item.summary}`.slice(0, 4_000) }, now, issue === UNBOUND_VERIFICATION ? 'unbound' : 'unstable')
           : item;
         const pdfFact = readback?.pdfAudit ? after?.pdfFacts?.get(readback.path) : undefined;
         if (readback && after && (!readback.pdfAudit || pdfFact?.regular) && !verificationCaptureIssue(buffered)) {
@@ -2051,7 +2053,7 @@ export class PersistenceCoordinator {
       },
       recover: (previous, { workspace, message }, now) => {
         const blocked = workspace?.fingerprint === UNAVAILABLE_WORKSPACE_FINGERPRINT;
-        const evidence = workspace ? reconcileWorkspaceEvidence(previous, workspace, now) : previous.evidence.map((item) => item.kind === 'verification' ? staleVerification(item) : item);
+        const evidence = workspace ? reconcileWorkspaceEvidence(previous, workspace, now) : previous.evidence.map((item) => item.kind === 'verification' ? { ...item, current: false } : item);
         return appendPersistenceTimeline({
           ...previous,
           revision: previous.revision + 1,
@@ -2220,10 +2222,6 @@ function appendCompletionEvidence(
   return [...evidence.slice(0, oldest), ...evidence.slice(oldest + 1), receipt];
 }
 
-function isVerificationEvidence(evidence: PersistenceEvidence): boolean {
-  return evidence.kind === 'test' || evidence.kind === 'build' || evidence.kind === 'lint';
-}
-
 /** Do not guess equivalence from a shared kind or runner. Only a changed inline
  * Python check with the same surrounding command and referenced files can be
  * explicitly linked to its passing retry. Other commands need an exact rerun. */
@@ -2261,7 +2259,7 @@ function supersedeMatchingEvidence(evidence: PersistenceEvidence[], item: Persis
   const operationKey = evidenceOperationKey(item);
   if (!operationKey) return evidence;
   return evidence.map((candidate) => candidate.current && evidenceOperationKey(candidate) === operationKey
-    ? { ...candidate, current: false }
+    ? invalidate(candidate, item.timestamp, 'superseded')
     : candidate);
 }
 
@@ -2403,8 +2401,9 @@ function normalizeRunReferences(run: PersistenceState): PersistenceState {
   });
 }
 
-function staleVerification(item: PersistenceEvidence): PersistenceEvidence {
-  return item.current && (item.kind === 'verification' || isVerificationEvidence(item) || item.fingerprint?.startsWith(ARTIFACT_EVIDENCE_PREFIX)) ? { ...item, current: false } : item;
+function staleVerification(item: PersistenceEvidence, at: number, source: NonNullable<PersistenceEvidence['invalidation']>['source']): PersistenceEvidence {
+  return item.current && (item.kind === 'verification' || isVerificationEvidence(item) || item.fingerprint?.startsWith(ARTIFACT_EVIDENCE_PREFIX))
+    ? invalidate(item, at, source) : item;
 }
 
 function workspaceAvailable(workspace: WorkspaceSnapshot | undefined): workspace is WorkspaceSnapshot {
@@ -2419,7 +2418,8 @@ function verificationCaptureIssue({ before, after, concurrent }: BufferedEvidenc
 
 function reconcileWorkspaceEvidence(run: PersistenceState, workspace: WorkspaceSnapshot, now: number): PersistenceEvidence[] {
   if (workspaceAvailable(workspace) && workspace.fingerprint === run.progress.latestWorkspaceFingerprint) return run.evidence;
-  const evidence = run.evidence.map((item) => item.kind === 'git-diff' && item.current ? { ...item, current: false } : staleVerification(item));
+  const source = workspaceAvailable(workspace) ? 'workspace' : 'unavailable';
+  const evidence = run.evidence.map((item) => item.kind === 'git-diff' ? invalidate(item, now, source) : staleVerification(item, now, source));
   return workspace.repository ? appendEvidence(evidence, workspaceEvidence(run, workspace, now)) : evidence;
 }
 
@@ -2515,9 +2515,6 @@ function artifactReadbackFingerprint(file: string, workspace: string): string {
 function deterministicVerification(run: PersistenceState, changes: ReturnType<typeof documentChanges> | null) {
   const findings: string[] = [];
   const currentEvidence = run.evidence.filter((evidence) => evidence.current);
-  const verificationCommands = currentEvidence.filter((evidence) => evidence.source === 'root-tool' && isVerificationEvidence(evidence)
-    && evidence.command && persistenceCommandKind(evidence.command) === evidence.kind
-    && (evidence.exitCode !== 0 || persistenceCheckRan(evidence.command, evidence.summary)));
   const documentPaths = changes?.documents;
   const pdfPaths = new Set(changes?.pdfs);
   for (const evidence of currentEvidence) {
@@ -2542,9 +2539,9 @@ function deterministicVerification(run: PersistenceState, changes: ReturnType<ty
   const unclassifiedWrite = run.progress.unclassifiedFileWrite === true;
   const changed = unclassifiedWrite || run.progress.latestWorkspaceFingerprint !== run.progress.baselineWorkspaceFingerprint
     || currentEvidence.some((evidence) => evidence.kind === 'file' && evidence.exitCode === 0);
-  const hasVerificationCommand = verificationCommands.some((evidence) => evidence.exitCode === 0);
+  const hasVerificationCommand = currentEvidence.some(isPassingCheck);
   const needsVerificationCommand = changed && !hasVerificationCommand && (unclassifiedWrite || !documentPaths);
-  if (needsVerificationCommand) findings.push('Run and record a successful test, build, lint, or typecheck after the latest workspace change, then call persistence_complete. Evidence recorded before the latest workspace change is no longer current.');
+  if (needsVerificationCommand) findings.push(missingCheckFinding(run.evidence));
   if (changed && !needsVerificationCommand && !hasVerificationCommand && documentPaths) {
     const missing = documentPaths.filter((file) => !/\.pdf$/iu.test(file) && !fullyRead(file));
     if (missing.length) findings.push(`Read every line of each final Markdown file using read. Continue truncated reads with offset. Missing full readback: ${missing.slice(0, 8).join(', ')}`);
