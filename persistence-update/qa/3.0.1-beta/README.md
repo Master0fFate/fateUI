@@ -2,6 +2,8 @@
 
 [Release notes](../../../.github/release-notes/v3.0.1-beta.md) · [Image manifest](screenshots.json) · [Long-session storage](../../benchmarks/checkpoints.md) · [Original 52 comparisons](../../README.md)
 
+[Message gradients at 2×](hd/chat-gradients.png) · [Chat and composer](hd/conversation.png) · [Input controls](hd/composer.png) · [Full Graphite window](hd/graphite.png)
+
 The 3.0.0 beta could receive a passing Python report, reject it as stale and display the same answer five times. Both Bash and Code Mode now finish the same job with one answer. The separate play and dismiss controls above the editor are gone.
 
 ## What changed
