@@ -69,12 +69,10 @@ export function createProductionUpdateInstaller(options: ProductionInstallerOpti
           if (!stillAuthorized()) throw new InstallerError('The update approval is no longer active.');
           const target = action === 'open-installer' ? 'Windows Setup' : 'the disk image';
           let revealed = false;
-          try { options.showItemInFolder(filePath); revealed = true; } catch { /* Retry remains available. */ }
+          try { options.showItemInFolder(filePath); revealed = true; } catch {}
           throw new InstallerError('Could not open ' + target + '. ' + (revealed
             ? 'Use the downloaded file in its folder or retry here.' : 'Retry using the downloaded file.'), true, error);
         }
-        // ShellExecute accepted Setup. Release the installed files through the
-        // normal shutdown coordinator, after the handoff reply has been sent.
         if (action === 'open-installer') setTimeout(options.quit, 800);
         break;
       }

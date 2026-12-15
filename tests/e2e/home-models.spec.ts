@@ -651,6 +651,11 @@ test('find in chat reaches a saved message across 5000 entries without touching 
   await expect(page.getByText('Shop report #4989', { exact: true })).toBeInViewport();
   await wheel.press('ArrowUp');
   await expect.poll(position).toBe(last - 6);
+  await wheel.press('End');
+  await wheel.press('PageUp');
+  await wheel.press('ArrowUp');
+  await expect.poll(position).toBe(last - 6);
+  await expect(page.getByText('Shop report #4987', { exact: true })).toBeInViewport();
   await wheel.press('Escape');
   await expect(wheel.locator('.prompt-wheel-preview')).toHaveCount(0);
   const center = async () => {

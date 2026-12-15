@@ -1234,8 +1234,6 @@ body .context-picker {
 .welcome--conversation .conversation--overlay {
   min-height: 0;
   --fade-start: calc(100% - var(--composer-overlay-space, 188px));
-  /* The mask stays fixed as messages pass under the editor. Its footer keeps
-     the final answer fully visible when the transcript is pinned. */
   mask-image: linear-gradient(to bottom, #000 var(--fade-start),
     rgb(0 0 0 / var(--skin-thread-fade, var(--thread-fade, .13))) calc(var(--fade-start) + 30px), transparent 100%);
 }
@@ -3311,7 +3309,7 @@ margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color
 :root[data-skin="default"] .session-current-label > span { display: none; }
 :root[data-skin="default"] .session-current-label > svg { display: block; }
 :root[data-skin="default"] .folder-children { margin-inline-start: 16px; }
-:root[data-skin="default"] :is(.session-open > span, .session-preview-title):not(:has(svg)) { display: block; }
+:root[data-skin] :is(.session-open > span, .session-preview-title):not(:has(svg)) { display: block; }
 :root[data-skin="default"] .session-row--current .session-open > span:first-child { font-weight: 580; }
 :root[data-skin="default"] .session-row:not(.session-row--compact, .session-row--preview, .session-row--path):has(.session-open):not(:has(.session-status-label)) {
   min-height: 56px;

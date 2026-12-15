@@ -13,14 +13,12 @@ function chunk(type: string, data: Buffer) {
   return buffer;
 }
 
-// A 1-bit grayscale PNG with transparent black is lossless for the mask.
-// Even random grain at 640 × 640 takes only 52 KB before compression.
 function maskPng(pixels: Uint8ClampedArray, width: number, height: number) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width);
   header.writeUInt32BE(height, 4);
   header[8] = 1;
-  const stride = 1 + Math.ceil(width / 8); // One filter byte per scanline.
+  const stride = 1 + Math.ceil(width / 8);
   const data = Buffer.alloc(stride * height);
   for (let y = 0, i = 3; y < height; y++) {
     for (let x = 0; x < width; x++, i += 4) {
@@ -48,7 +46,6 @@ export function preparePackBackground(bytes: Buffer): Buffer {
     rgba[index] = bitmap[index + 2]!;
     rgba[index + 1] = bitmap[index + 1]!;
     rgba[index + 2] = bitmap[index]!;
-    // NativeImage supplies premultiplied BGRA. Do not apply alpha twice.
     rgba[index + 3] = 255;
   }
   const mask = maskPng(ditherMask(rgba, width, height), width, height);

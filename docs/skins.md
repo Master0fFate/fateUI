@@ -88,14 +88,25 @@ Add `palette: { "tone": "dark", "colors": { ... } }`, using the color tokens in 
 
 ### Personal wallpaper
 
-In **Settings → Skins**, choose a PNG, JPEG or WebP up to 128 MB. Select the preview to inspect the center at actual pixel size. Choose it again to return to the scaled view. The wallpaper and strength save immediately on this device. They stay independent of the selected skin.
+In **Settings → Skins → Conversation background**, choose a PNG, JPEG or WebP up to 128 MB. Click the image to inspect the center at actual size. Use **Preview in workspace** to adjust the pattern directly over a new chat or an open conversation. Escape returns to Settings.
 
-- **Mono** uses the palette text color. **Color** uses 64 RGB colors. Both use a precomputed blue-noise pattern to keep gradients free of a regular grid.
-- **Halftone** uses staggered round dots. **Diamond** uses a rhombus lattice. **ASCII** chooses characters from the average brightness in each cell.
-- **Scanlines** follows the screen at three CSS pixels per period. **Original** displays the resized image with smooth scaling. Both read the same stored source.
-- **Subtle**, **Balanced** and **Visible** use 6%, 10% and 16% opacity.
+- **Density** controls spacing. Move left for fewer, larger marks. Each effect remembers its own value from 1% to 100%. The default is 34%.
+- **Strength** controls opacity from 0% to 100%. New images start at 8%. Existing images keep their strength. At higher settings a soft fade under the text and controls protects readability.
+- **Reset background adjustments** restores the current effect's density and the shared strength. **Remove background** clears the personal cache and reveals the selected skin's background, if it has one.
 
-A short-lived worker prepares a still PNG of up to 2,073,600 pixels and 2,560 pixels on the longest side. Only the source and the selected effect are retained. Changing strength stores a number. The first launch after this upgrade refreshes a saved effect once if the source is available. To restore detail lost to the previous 960-pixel limit, choose the original file again. Older masks with no source continue to display.
+| Effect | Appearance |
+|---|---|
+| Mono dither | An ordered dot pattern tinted with the current palette’s text color |
+| Color dither | A 64-color ordered pattern with a shared threshold for neutral grays |
+| Halftone | Separated round dots that grow with local brightness |
+| Diamond | A grid of diamonds with open space between them |
+| ASCII | Glyphs selected by the average brightness of each character cell |
+| Scanlines | Soft horizontal bands spaced 3 to 16 CSS pixels apart, 9 by default |
+| Original | Smoothly scaled source with no pattern or density control |
+
+The local preview updates during a drag. Releasing the control saves the result independently of skin and palette changes. Strength edits store a number. The effect and source are separate so changing the pattern does not rewrite the source. Scanlines and Original use the same source directly. There is no background drawing loop after editing.
+
+A temporary worker resizes and re-encodes the source locally. Each working image has at most 2,073,600 pixels and 2,560 pixels on its longest side. Only the resized source and the selected effect are retained. The first launch after this upgrade refreshes a saved effect once if the source is available. To restore detail lost to the previous 960-pixel limit, choose the original file again. Older masks with no source continue to display.
 
 ### Optional background
 
@@ -296,11 +307,7 @@ The session/inspector headers share geometry, resize targets paint one separator
 
 ## Personal dithered backgrounds
 
-Under **Skins → Background**, choose a local PNG, JPEG, or WebP up to **12 MB / 32 megapixels**. The personal importer downsamples to at most **960 pixels per side**, then converts source luminance/transparency with an 8×8 ordered dither. This is image conversion, not a texture pasted over an unchanged picture.
-
-Only the processed personal PNG and strength are cached in the renderer profile's IndexedDB. The original is not uploaded or retained by the app. Personal background changes save immediately, separately from skin/color Save and Cancel. **Remove background** deletes that personal cache, falling back to a selected pack's image if present.
-
-Backgrounds sit behind the central workspace, below its header. Sidebars and the composer remain opaque. Changing palettes reuses the cached bitmap; it does not reprocess the image. There is no animated noise, remote image loading, or per-frame pixel loop. Personal object URLs are revoked when replaced or removed.
+[Personal wallpaper](#personal-wallpaper) describes the seven effects, controls and local cache. On a new chat the image extends behind the window controls. An active session keeps its header, and the transcript fades behind the composer.
 
 The visual regression journey captures populated queues/tasks, the Persistence slider, agent trees/previews, Context, Resources, model pickers, tooltips, music playlists, and browser chrome, including compact states and Memory-on narrow toolbars. Browser tests also check that the page's own font and background are unchanged. Local-file history can still revisit an expired page capability; this pre-existing browser limitation is separate from the skin and its security policy is not relaxed here.
 

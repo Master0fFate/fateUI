@@ -7,15 +7,13 @@ interface Props {
   prompts: readonly PromptStop[];
   scroller: HTMLElement | null;
   scrollerId: string;
-  seek: (target: WheelDestination, smooth: boolean) => void;
+  seek: (target: WheelDestination, smooth: boolean) => (() => void) | void;
 }
 
 const clamp = (value: number, max: number) => Math.min(max, Math.max(0, value));
 const reduced = () => document.documentElement.dataset.reduceMotion === 'true'
   || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// Only mounted rows have a real height. Locate the reading position in those
-// rows and interpolate between prompts, even across a long series of tools.
 function readPosition(scroller: HTMLElement, prompts: readonly PromptStop[], max: number): number {
   if (scroller.scrollTop <= 1) return 0;
   if (scroller.scrollTop >= max - 3) return prompts.length - 1;
@@ -50,8 +48,6 @@ function readPosition(scroller: HTMLElement, prompts: readonly PromptStop[], max
   return low - 1 + clamp(progress, 1);
 }
 
-// Equal angular steps project closer together at the ends of the wheel.
-// Both hit testing and rendering use the same positions, including at zoom.
 function marks(position: number, count: number, height: number, spacing: number) {
   const radius = Math.max(10, height / 2 - 7);
   const range = Math.min(8, Math.max(1.5, radius * 1.4 / spacing));
@@ -68,7 +64,6 @@ function marks(position: number, count: number, height: number, spacing: number)
 }
 
 function excerpt(prompt: PromptStop) {
-  // Bound work before normalizing a paste. Never render prompt Markdown here.
   const text = prompt.text.slice(0, 640).replace(/\s+/gu, ' ').trim();
   if (!text) return 'Attachment';
   const characters = Array.from(text);
@@ -81,8 +76,6 @@ type Grab = {
   time: number; velocity: number;
 };
 
-/** A single accessible scroll control. With fewer than two prompts, the same
- * control gives a long answer page stops instead of inventing prompt numbers. */
 export const PromptWheel = memo(function PromptWheel({ prompts, scroller, scrollerId, seek }: Props) {
   const rail = useRef<HTMLDivElement>(null);
   const [view, setView] = useState(empty);
@@ -94,6 +87,7 @@ export const PromptWheel = memo(function PromptWheel({ prompts, scroller, scroll
     let position = 0, count = 0, max = 0, height = 0, spacing = 17;
     let frame = 0, glide = 0, delta = 0, direction = 0, lastWheel = 0, lastTarget = -1;
     let grab: Grab | null = null;
+    let cancelSeek: (() => void) | void;
     let hover: number | null = null;
     let focus = document.activeElement === el;
     let seeking = false;
@@ -124,19 +118,21 @@ export const PromptWheel = memo(function PromptWheel({ prompts, scroller, scroll
       paint();
     };
     const queueRead = () => { if (!frame) frame = requestAnimationFrame(read); };
-    const resize = () => {
+    const measure = () => {
       height = el.clientHeight;
       spacing = parseFloat(getComputedStyle(el).getPropertyValue('--skin-wheel-spacing')) || 17;
-      queueRead();
     };
     const jump = (index: number, smooth = true) => {
       if (!count) return;
       lastTarget = clamp(Math.round(index), count - 1);
       const target = byPrompt ? { row: prompts[lastTarget]!.row } : { top: max * lastTarget / (count - 1) };
-      seek(target, smooth && !reduced());
+      cancelSeek?.();
+      cancelSeek = seek(target, smooth && !reduced());
       queueRead();
     };
     const stopGlide = () => {
+      cancelSeek?.();
+      cancelSeek = undefined;
       if (glide) cancelAnimationFrame(glide);
       glide = 0;
     };
@@ -146,8 +142,6 @@ export const PromptWheel = memo(function PromptWheel({ prompts, scroller, scroll
       if (before !== Math.round(position)) jump(position, false);
       paint();
     };
-    // Finish a deliberate flick over a few more prompts. Integrate elapsed
-    // time so a 144 Hz display lands at the same stop as a 60 Hz one.
     const coast = (velocity: number) => {
       let last = performance.now();
       const tick = (now: number) => {
@@ -212,7 +206,7 @@ export const PromptWheel = memo(function PromptWheel({ prompts, scroller, scroll
     };
     const leave = () => { hover = null; seeking = false; paint(); };
     const onFocus = () => { focus = true; paint(); };
-    const blur = () => { focus = false; leave(); };
+    const blur = () => { stopGlide(); focus = false; leave(); };
     const interrupt = () => {
       stopGlide();
       lastTarget = -1;
@@ -246,7 +240,6 @@ export const PromptWheel = memo(function PromptWheel({ prompts, scroller, scroll
       if (now - lastWheel > 220 || direction * event.deltaY < 0 || glide) interrupt();
       direction = Math.sign(event.deltaY);
       lastWheel = now;
-      // Trackpads deliver fractional pixel deltas, while many mice use lines.
       const unit = event.deltaMode === 1 ? 3 : event.deltaMode === 2 ? 1 :
         document.documentElement.dataset.platform === 'darwin' ? 45 : 100;
       delta += event.deltaY / unit;
@@ -257,8 +250,6 @@ export const PromptWheel = memo(function PromptWheel({ prompts, scroller, scroll
       jump((lastTarget < 0 ? Math.round(position) : lastTarget) + Math.max(-8, Math.min(steps, 8)));
     };
 
-    // Wheel input is non-passive only over this control. Native scrolling,
-    // Ctrl+wheel zoom and pointer selection in the transcript stay untouched.
     const listeners = new AbortController();
     const { signal } = listeners;
     el.addEventListener('wheel', wheel, { passive: false, signal });
@@ -276,12 +267,13 @@ export const PromptWheel = memo(function PromptWheel({ prompts, scroller, scroll
     scroller.addEventListener('touchstart', interrupt, { signal, passive: true });
     scroller.addEventListener('pointerdown', interrupt, { signal, passive: true });
     scroller.addEventListener('keydown', interrupt, { signal });
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver(() => { measure(); queueRead(); });
     observer.observe(el);
     observer.observe(scroller);
     const list = scroller.querySelector('[data-testid="virtuoso-item-list"]');
     if (list) observer.observe(list);
-    resize();
+    measure();
+    read();
     return () => {
       listeners.abort();
       stopGlide();

@@ -125,13 +125,13 @@
         "operation": "upload",
         "width": 1440,
         "height": 1440,
-        "alphaLevels": 2,
-        "bitmap": "3b1988d2",
+        "alphaLevels": 189,
+        "bitmap": "a224b787",
         "sampling": "auto",
         "puts": [
           {
             "field": "current",
-            "blobBytes": 2379791
+            "blobBytes": 4188638
           },
           {
             "field": "source",
@@ -143,8 +143,8 @@
         "operation": "strength",
         "width": 1440,
         "height": 1440,
-        "alphaLevels": 2,
-        "bitmap": "3b1988d2",
+        "alphaLevels": 189,
+        "bitmap": "a224b787",
         "sampling": "auto",
         "puts": [
           {
@@ -157,13 +157,13 @@
         "operation": "Mono dither",
         "width": 1440,
         "height": 1440,
-        "alphaLevels": 2,
-        "bitmap": "d8c411f9",
+        "alphaLevels": 253,
+        "bitmap": "ba55d166",
         "sampling": "auto",
         "puts": [
           {
             "field": "current",
-            "blobBytes": 1004613
+            "blobBytes": 2361657
           }
         ]
       },
@@ -172,12 +172,12 @@
         "width": 1440,
         "height": 1440,
         "alphaLevels": 256,
-        "bitmap": "5be0e74e",
+        "bitmap": "26d43b1b",
         "sampling": "auto",
         "puts": [
           {
             "field": "current",
-            "blobBytes": 4313600
+            "blobBytes": 1902702
           }
         ]
       },
@@ -186,12 +186,12 @@
         "width": 1440,
         "height": 1440,
         "alphaLevels": 256,
-        "bitmap": "1d72d19",
+        "bitmap": "dc18f294",
         "sampling": "auto",
         "puts": [
           {
             "field": "current",
-            "blobBytes": 3829001
+            "blobBytes": 1707381
           }
         ]
       },
@@ -199,13 +199,13 @@
         "operation": "ASCII",
         "width": 1440,
         "height": 1440,
-        "alphaLevels": 130,
-        "bitmap": "2e9a1c0d",
+        "alphaLevels": 127,
+        "bitmap": "5373f6bc",
         "sampling": "auto",
         "puts": [
           {
             "field": "current",
-            "blobBytes": 2351067
+            "blobBytes": 1585255
           }
         ]
       },

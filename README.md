@@ -122,9 +122,9 @@ Keep the agent running on another machine with the Node companion. Work on it fr
 
 ## Skins and themes
 
-<img src="screenshots/fate-ui-angelcore.png" alt="Fate UI with the Angelcore skin, Monochrome palette, and a locally dithered conversation background" width="100%">
+<img src="persistence-update/qa/3.0.2/detail/orbit-session.png" alt="Fate UI with the Angelcore skin, Monochrome palette, and a locally dithered conversation background" width="100%">
 
-<p align="center"><sub>An earlier build with the Angelcore skin, Monochrome palette and a personal dithered background.</sub></p>
+<p align="center"><sub>Angelcore with the Monochrome palette and the <a href="examples/wallpapers/Orbit.png">Orbit wallpaper</a>. For this look, choose Mono dither, 34% density and 18% strength.</sub></p>
 
 You can change how Fate UI looks without changing how it works. Skins restyle the chrome. Colors, fonts, and a background stay independent, so Angelcore can sit on Monochrome, Default can keep a Pi theme, and an imported pack does not rewrite models, permissions, or the session.
 
@@ -147,7 +147,7 @@ You can change how Fate UI looks without changing how it works. Skins restyle th
 
 New profiles start in Graphite. Choose another built-in palette, a custom `themes.json` or a Pi theme from a trusted project. Interface font and code font are separate.
 
-Choose a PNG, JPEG or WebP in **Settings → Skins**. Click the preview to see the grain up close. Pick Mono for theme ink, Color for a limited palette or choose Halftone, Diamond, ASCII, Scanlines or Original. Fate UI keeps a resized copy on this device. [See the seven effects](persistence-update/qa/3.0.2/README.md#wallpapers).
+In **Settings → Skins**, choose a PNG, JPEG or WebP. Adjust the spacing with **Density** and the opacity with **Strength**. Click the eye to preview changes over your workspace. Fate UI remembers each effect’s density on this device. [See the seven effects](persistence-update/qa/3.0.2/README.md#wallpapers).
 
 [Themes →](docs/themes.md)
 

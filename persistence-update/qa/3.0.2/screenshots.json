@@ -9,8 +9,8 @@
     },
     "after": {
       "path": "screenshots/angelcore-chart-full-after.png",
-      "bytes": 109664,
-      "sha256": "cfc43329cf58ee22dfeaf9b72cc569bfc0a3464538a58aedce5b2c5e7dabd31b"
+      "bytes": 109623,
+      "sha256": "9445210a6430a1325142ef198a2e1255a381a82d018abc62b8b14e6acdc6dcbc"
     },
     "width": 1800,
     "height": 1080
@@ -25,8 +25,8 @@
     },
     "after": {
       "path": "screenshots/angelcore-source-after.png",
-      "bytes": 134808,
-      "sha256": "6b256efa4adba3c41208b1d1dc1b39672d59b79f875906b65ac4c3dcddcd4a75"
+      "bytes": 134747,
+      "sha256": "fc81ff0a229fa9ad47a0a148d95f3757418f017eccd39c4dff26e4758113b2fd"
     },
     "width": 1800,
     "height": 1080
@@ -41,8 +41,8 @@
     },
     "after": {
       "path": "screenshots/wheel-angelcore-after.png",
-      "bytes": 743086,
-      "sha256": "7f71f960ce81e965f59dfefce077df96e993e371b065fb18c49fb34dfd479d02"
+      "bytes": 378335,
+      "sha256": "0f3ab5b3eede89150fb7e59124afc788da7a8a1055f9ccb3c46bd2a82139c040"
     },
     "width": 1664,
     "height": 960
@@ -57,8 +57,8 @@
     },
     "after": {
       "path": "screenshots/wheel-graphite-after.png",
-      "bytes": 1103183,
-      "sha256": "eb49f59a2d7fbcffed2e7ecf7e4fac4cf9a5731958959fa513c4690c04d92996"
+      "bytes": 609170,
+      "sha256": "f3731ac673f847c4cbce143bac871a645ed73044497b967ff229a35693ff00f6"
     },
     "width": 1664,
     "height": 960
@@ -73,8 +73,8 @@
     },
     "after": {
       "path": "screenshots/wheel-forest-after.png",
-      "bytes": 1141745,
-      "sha256": "30ed77dce706b8b3ae471ab9ef19f185eb36516d49d66b162ad40e9f095d231e"
+      "bytes": 642039,
+      "sha256": "7128d02c1ac8f862851ae9fbe99699d67f6cf3d3ba4066569b70315e2fdb29dd"
     },
     "width": 1664,
     "height": 960
@@ -89,8 +89,8 @@
     },
     "after": {
       "path": "screenshots/wheel-expressive-after.png",
-      "bytes": 744871,
-      "sha256": "2ffed648ba525513974e17a1dfd749ae4ff819df92fa19eb3d95d8e5b04172f1"
+      "bytes": 398703,
+      "sha256": "cfc6daac218ce4e490dc0acc637adc44ba499840211d17e9b28257b115c3e27f"
     },
     "width": 1664,
     "height": 960
@@ -105,8 +105,8 @@
     },
     "after": {
       "path": "screenshots/windows-scrolled-after.png",
-      "bytes": 1135089,
-      "sha256": "9ce84e9828096bb75db6f47c016f525f09ec486bd510f16211b910f998c0c94b"
+      "bytes": 641759,
+      "sha256": "6b16d74edcba6fbc3a4e06cd8c1bbb83b69377c85f6e91b225a2a8aee98e757f"
     },
     "width": 1664,
     "height": 960
@@ -121,8 +121,8 @@
     },
     "after": {
       "path": "screenshots/windows-home-after.png",
-      "bytes": 951660,
-      "sha256": "e6975b029922ac888764fc3bb77bed71e7299c9f6e07f87b14cbfd292927b210"
+      "bytes": 441418,
+      "sha256": "deb7cf06cb42279d047b658cd9a54c0236e42a90180cc5d592ba148c93eeb5f2"
     },
     "width": 1664,
     "height": 960
@@ -137,8 +137,8 @@
     },
     "after": {
       "path": "screenshots/windows-session-after.png",
-      "bytes": 1149260,
-      "sha256": "1299333efb0189579bbecaf22c36da8de9146293af8995331ee2255648d05972"
+      "bytes": 643281,
+      "sha256": "581279dd56f37816a48caae50da206aca1d7aee165730390747c6c26d2922f8b"
     },
     "width": 1664,
     "height": 960
@@ -153,8 +153,8 @@
     },
     "after": {
       "path": "screenshots/macos-home-after.png",
-      "bytes": 951851,
-      "sha256": "17cc9e464d4288fb4ef2d2b469364eaf14baa1248575e3bb2adc932f62c72991"
+      "bytes": 441391,
+      "sha256": "c81d3aa40ac1afa87a42eaf2e4d2fd3fb6693b2628ad164233b25d6cccbe85e6"
     },
     "width": 1664,
     "height": 960
@@ -169,8 +169,8 @@
     },
     "after": {
       "path": "screenshots/macos-session-after.png",
-      "bytes": 1149063,
-      "sha256": "c171f33fb05b4717e52f8724fc14dbc8cb7174c19a14ef31218564b1298fd91c"
+      "bytes": 644568,
+      "sha256": "d98e2608a55efcfca0da18bf4fa7263ba4285a2c7e95c2d6369021b580371a33"
     },
     "width": 1664,
     "height": 960
@@ -185,8 +185,8 @@
     },
     "after": {
       "path": "screenshots/linux-home-after.png",
-      "bytes": 952015,
-      "sha256": "13f42c19fe53ef32076dc9bfc70bb912b9877642c186ec7ad29af6904979fee9"
+      "bytes": 441454,
+      "sha256": "ba4f266530515f5b48a35a84ea3d44d7d2c58d941f6408fdc447ca02e04bc830"
     },
     "width": 1664,
     "height": 960
@@ -201,8 +201,8 @@
     },
     "after": {
       "path": "screenshots/linux-session-after.png",
-      "bytes": 1149261,
-      "sha256": "1a24d549b06e3919e8d7e71acb008448e981ac46169c98d64b69f7985411b8e1"
+      "bytes": 643280,
+      "sha256": "5085989c9eeca735e905444cf59cbbd5f375cd5f43c9583e0fb0fb01d9a0d504"
     },
     "width": 1664,
     "height": 960
@@ -217,8 +217,8 @@
     },
     "after": {
       "path": "screenshots/wallpaper-color-after.png",
-      "bytes": 2985824,
-      "sha256": "86e13fbb341bba0e0d5c4bfc2d7d275343ca47d39082354eb32cb8bc87107638"
+      "bytes": 2228505,
+      "sha256": "859f34e5256355e1cdcb7a4552d8cff10e66e2852a88f7d5be6c9fda823c1087"
     },
     "width": 1920,
     "height": 1080
@@ -233,8 +233,8 @@
     },
     "after": {
       "path": "screenshots/wallpaper-mono-after.png",
-      "bytes": 1919594,
-      "sha256": "b659befa5559dda4d74b8951f34fc6e93bb9ecfe91f30860c1406a199986406a"
+      "bytes": 1302489,
+      "sha256": "cf413f094ee48b0f2c263269436cdbc74ea5f2e207faa538c946bbd981799278"
     },
     "width": 1920,
     "height": 1080
@@ -249,8 +249,8 @@
     },
     "after": {
       "path": "screenshots/wallpaper-halftone-after.png",
-      "bytes": 2453029,
-      "sha256": "e1757b9dc94d9747affe71f11fbeedb6f64160436e12e0c22fe8f2b071f2cf42"
+      "bytes": 1073112,
+      "sha256": "c1a4478f7d3d757eaa92f04c3fc7753ba67d43a4a89486ac9041ae4be0ba40c5"
     },
     "width": 1920,
     "height": 1080
@@ -265,8 +265,8 @@
     },
     "after": {
       "path": "screenshots/wallpaper-diamond-after.png",
-      "bytes": 2180816,
-      "sha256": "3458119b1e3aaa5d5021dec023884c1065b90cc026c42291aee22208bcea7bbd"
+      "bytes": 1069928,
+      "sha256": "17fe806998497effff1d9aa956722b56771de58402240ac05b270d8688619fd5"
     },
     "width": 1920,
     "height": 1080
@@ -281,8 +281,8 @@
     },
     "after": {
       "path": "screenshots/wallpaper-ascii-after.png",
-      "bytes": 1886963,
-      "sha256": "a9d1988187902f1b69d281422761eecea63f61cfc0cafacbbf688d402132725e"
+      "bytes": 1020296,
+      "sha256": "a37c28d8545141915674ad9a777be8bf62e74cb1c41676dcac38e13cdb39c517"
     },
     "width": 1920,
     "height": 1080
@@ -297,8 +297,8 @@
     },
     "after": {
       "path": "screenshots/wallpaper-scanlines-after.png",
-      "bytes": 1303468,
-      "sha256": "5c06c336cae78c67a1fcb5636fbfd61ca4f78fa9d8ae6fe8b747e1a891f822c5"
+      "bytes": 1250723,
+      "sha256": "60713709f91df60133612f5a16322595ccc34caf55cb7ee49930e693d008bd4e"
     },
     "width": 1920,
     "height": 1080
@@ -313,8 +313,8 @@
     },
     "after": {
       "path": "screenshots/wallpaper-original-after.png",
-      "bytes": 1313730,
-      "sha256": "1c57f16d36a8638b7e13129199ee23db81f0e3c75cd2124d0bba66b786d45529"
+      "bytes": 1285050,
+      "sha256": "90ebebfeff21832a34c17c781e6d8bcc89f4aaf0d6780945129d8e5eb5d518d5"
     },
     "width": 1920,
     "height": 1080
@@ -329,8 +329,8 @@
     },
     "after": {
       "path": "screenshots/wallpaper-settings-after.png",
-      "bytes": 344647,
-      "sha256": "1b0c2d8fc40c7de5c474508b4ad7b09fe3661a6e7fc8462e446bddec20a0f58e"
+      "bytes": 340649,
+      "sha256": "11cdcdb06e7cdc3e2b418941a5cdcf0c4f80ee4b05d7c0db41cc7cb3ffea541b"
     },
     "width": 1920,
     "height": 1080

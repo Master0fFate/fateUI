@@ -157,8 +157,6 @@ test('rechecks a staged update, retries the local file and cleans up after an of
     const original = await stat(file);
     await closeOrExplain(app);
 
-    // Reopening an older installation should cost one fresh metadata check,
-    // no second download and no rewrite of the verified payload.
     app = await launch(profile, project);
     const freshFeed = await mockFeed(app);
     ui = await openUpdater(app);
@@ -171,7 +169,6 @@ test('rechecks a staged update, retries the local file and cleans up after an of
     expect(refusal.status).toBe('ready');
     await expect(ui.settings.getByRole('button', { name: 'Retry' })).toBeVisible();
     if (process.platform === 'win32' && refusal.message?.includes('administrator rights')) {
-      // Elevated hosted Windows runners must not launch even an inert fixture.
       expect((await ui.accept()).message).toContain('administrator rights');
     } else {
       expect(refusal.message).toMatch(/could not (open|show)/iu);
@@ -179,7 +176,6 @@ test('rechecks a staged update, retries the local file and cleans up after an of
       if (process.platform === 'win32') {
         await expect.poll(() => readdir(profile)).toContain('setup-accepted');
       }
-      // A file replaced after the first handoff cannot be opened again.
       if (process.platform !== 'win32') {
         await writeFile(file, 'X' + payload.slice(1));
         expect(await ui.accept()).toMatchObject({ status: 'error', message: expect.stringContaining('changed') });
@@ -189,8 +185,6 @@ test('rechecks a staged update, retries the local file and cleans up after an of
     expect(await readFile(file, 'utf8')).toHaveLength(payload.length);
     await closeOrExplain(app);
 
-    // A real user may have left non-update data beside an installer. A
-    // successful startup must never remove it, traverse a link, or need a feed.
     await writeFile(installed, 'V' + version + ' - Persistence\n');
     await writeFile(path.join(downloads, stage!, 'notes.txt'), 'keep');
     const seed = async (name: string, value: string) => {

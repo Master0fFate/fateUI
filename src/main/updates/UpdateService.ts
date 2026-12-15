@@ -272,9 +272,6 @@ export class UpdateService {
 
   getState(): UpdateState { return this.state; }
 
-  /** Called after the packaged renderer is visible and ready, even offline.
-   * No recurring sweeps or progress files. Only an installed version or an
-   * abandoned stage qualifies for automatic deletion. */
   async confirmStartup(): Promise<void> {
     const root = this.options.downloadDir;
     if (!root || this.closed) return;
@@ -346,8 +343,6 @@ export class UpdateService {
   close(): Promise<UpdateState> {
     this.closed = true;
     if (this.dispatching && this.installing) return this.installing;
-    // Keep an uninstalled download for the next launch. Cancel and channel
-    // changes still discard it immediately. Only app-owned roots are reusable.
     if (this.options.downloadDir && this.staged && !this.run) return Promise.resolve(this.state);
     if (this.installing && this.staged) {
       return this.discardStage().then(() => { this.publish(cancelledResult); return this.state; });
@@ -420,8 +415,6 @@ export class UpdateService {
     catch (error) { this.options.warn?.(error); }
   }
 
-  /** Cache entries carry no authority. Match the fresh release manifest, size
-   * and SHA-256, then check again immediately before opening the installer. */
   private async findPending(candidate: ReleaseCandidate, signal: AbortSignal): Promise<string | undefined> {
     const root = this.options.downloadDir;
     if (!root) return undefined;

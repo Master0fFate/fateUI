@@ -76,5 +76,93 @@
       "failed": 0,
       "failedCases": []
     }
+  },
+  "wallpaperAndNavigation": {
+    "types": {
+      "exitCode": 0,
+      "seconds": 53
+    },
+    "boundaries": {
+      "exitCode": 0,
+      "seconds": 4
+    },
+    "build": {
+      "exitCode": 0,
+      "seconds": 16
+    },
+    "desktop": {
+      "exitCode": 0,
+      "seconds": 482,
+      "passed": 66,
+      "failed": 0,
+      "failedCases": []
+    }
+  },
+  "livePreview": {
+    "types": {
+      "exitCode": 0,
+      "seconds": 60
+    },
+    "boundaries": {
+      "exitCode": 0,
+      "seconds": 3
+    },
+    "build": {
+      "exitCode": 0,
+      "seconds": 18
+    },
+    "desktop": {
+      "exitCode": 1,
+      "seconds": 169,
+      "passed": 7,
+      "failed": 1,
+      "failedCases": [
+        "local image backgrounds are really dithered, palette-independent, persistent, and removable (13.4s)"
+      ]
+    }
+  },
+  "previewAndLongHistory": {
+    "types": {
+      "exitCode": 0,
+      "seconds": 55
+    },
+    "boundaries": {
+      "exitCode": 0,
+      "seconds": 3
+    },
+    "build": {
+      "exitCode": 0,
+      "seconds": 17
+    },
+    "desktop": {
+      "exitCode": 1,
+      "seconds": 229,
+      "passed": 6,
+      "failed": 1,
+      "failedCases": [
+        "find in chat reaches a saved message across 5000 entries without touching the draft or sending (21.4s)"
+      ]
+    }
+  },
+  "finalNavigationAndSkins": {
+    "types": {
+      "exitCode": 0,
+      "seconds": 58
+    },
+    "boundaries": {
+      "exitCode": 0,
+      "seconds": 6
+    },
+    "build": {
+      "exitCode": 0,
+      "seconds": 22
+    },
+    "desktop": {
+      "exitCode": 0,
+      "seconds": 158,
+      "passed": 8,
+      "failed": 0,
+      "failedCases": []
+    }
   }
 }

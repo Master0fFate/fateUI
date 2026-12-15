@@ -476,7 +476,7 @@ test('M3 Expressive independent preview, save, compact layout and restart', asyn
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await settings.getByRole('tab', { name: /Skins/u }).click();
     await settings.getByLabel('Background image file').setInputFiles({ name: 'synthetic-light-study.png', mimeType: 'image/png', buffer: await readFile('examples/skins/ashen-terminal/background.png') });
-    await expect(page.locator('.workspace-backdrop')).toHaveCSS('opacity', '0.1');
+    await expect(page.locator('.workspace-backdrop')).toHaveCSS('opacity', '0.08');
     await settings.getByRole('button', { name: 'Close settings' }).click();
     await expect(page.locator('.browser-thread-layout')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(page.locator('.workspace-backdrop')).toHaveCSS('z-index', '-1');

@@ -10,7 +10,6 @@ const absent = (error: unknown) => (error as NodeJS.ErrnoException).code === 'EN
 const samePath = (a: string, b: string) => path.relative(a, b) === '';
 const owned = (info: Stats) => process.platform === 'win32' || info.uid === process.getuid?.();
 
-/** Only these curated messages may cross IPC. Keep OS errors and paths in the main process. */
 export class InstallerError extends Error {
   constructor(message: string, readonly retryable = false, cause?: unknown) {
     super(message, { cause });
@@ -20,7 +19,6 @@ export class InstallerError extends Error {
 async function canonicalRoot(directory: string): Promise<string> {
   const info = await lstat(directory);
   if (!info.isDirectory() || !owned(info)) throw new Error('Invalid update directory.');
-  // Resolve system aliases (e.g. /var on macOS) once, before making the child.
   return realpath(directory);
 }
 
@@ -38,7 +36,6 @@ async function privateStage(directory: string): Promise<boolean> {
     && samePath(await realpath(directory), directory);
 }
 
-/** A file revealed by a previous version may itself be the running AppImage. */
 async function inUse(file: string): Promise<boolean> {
   const image = process.platform === 'linux' && process.env.APPIMAGE;
   return !!image && (samePath(image, file) || samePath(await realpath(image).catch(() => image), file));
@@ -54,7 +51,6 @@ export async function stagedFileInfo(file: string): Promise<Stats> {
   return info;
 }
 
-/** Never traverse links, remove an entire tree, or touch a sibling of the installer. */
 export async function removeStagedFile(file: string): Promise<void> {
   const directory = path.dirname(file);
   try {
@@ -74,8 +70,6 @@ async function removeEmptyStage(directory: string): Promise<void> {
   }
 }
 
-// Scan only the application's dedicated updates folder, never the system temp
-// directory. Interrupted downloads leave no journal, so validate every entry.
 export async function* stagedDownloads(root: string, warn?: (error: unknown) => void) {
   let directory: string;
   try { directory = await canonicalRoot(root); }
@@ -98,7 +92,6 @@ export async function* stagedDownloads(root: string, warn?: (error: unknown) => 
         yield { file, version, info };
       }
     } catch (error) {
-      // Ignore an in-use image, linked entries, and files just moved in Finder.
       if (!(error instanceof InstallerError) && !absent(error)) warn?.(error);
     }
   }

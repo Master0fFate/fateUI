@@ -1,5 +1,3 @@
-// From a Fate UI checkout, supply a trusted Linux build, a local image, and
-// an output directory. Output consists of unmodified Electron captures and JSON.
 'use strict';
 const fs = require('node:fs/promises');
 const { createHash } = require('node:crypto');
@@ -71,7 +69,6 @@ async function run() {
     const combo = name => settings.getByRole('combobox', { name, exact: true });
     await expect(button('Choose image')).toBeEnabled();
 
-    // Measure the payload submitted to IndexedDB, not physical storage writes.
     const writes = await page.evaluateHandle(() => {
       const entries = [];
       const put = IDBObjectStore.prototype.put;
@@ -112,8 +109,12 @@ async function run() {
     await settings.getByLabel('Background image file').setInputFiles(file);
     await expect(settings.getByText(path.basename(file), { exact: true })).toBeVisible();
     await save('upload');
-    await combo('Background strength').click();
-    await page.getByRole('option', { name: /^Visible/ }).click();
+    const strength = settings.getByRole('slider', { name: 'Background strength' });
+    if (await strength.count()) await strength.fill('16');
+    else {
+      await combo('Background strength').click();
+      await page.getByRole('option', { name: /^Visible/ }).click();
+    }
     await expect(page.locator('.workspace-backdrop')).toHaveCSS('opacity', '0.16');
     await save('strength');
     for (const label of effects) {

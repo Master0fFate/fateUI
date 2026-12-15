@@ -358,18 +358,27 @@ function seekTranscript(scroller: HTMLElement, virtuoso: VirtuosoHandle, target:
     virtuoso.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });
     scroller.scrollTop = scroller.scrollHeight;
   } else if (target === 'start') {
-    // Supersede any outstanding virtual jump as well as native smooth scroll.
     virtuoso.scrollToIndex({ index: 0, align: 'start', behavior: 'auto' });
     scroller.scrollTop = 0;
   } else if ('top' in target) {
     scroller.scrollTo({ top: target.top, behavior: smooth ? 'smooth' : 'auto' });
   } else {
-    const mounted = scroller.querySelector<HTMLElement>('[data-index="' + target.row + '"]');
-    const distance = mounted && mounted.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 12;
-    // Every prompt seek must supersede Virtuoso's pending initial LAST seek.
-    // Animating only nearby, measured rows avoids mounting the whole history.
-    const animate = smooth && distance != null && Math.abs(distance) < scroller.clientHeight * 1.6;
-    virtuoso.scrollToIndex({ index: target.row, align: 'start', offset: -12, behavior: animate ? 'smooth' : 'auto' });
+    const land = () => virtuoso.scrollToIndex({ index: target.row, align: 'start', offset: -12, behavior: 'auto' });
+    const mounted = smooth && scroller.querySelector<HTMLElement>('[data-index="' + target.row + '"]');
+    if (!mounted) return land();
+    const distance = mounted.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 12;
+    if (Math.abs(distance) < 2 || Math.abs(distance) > scroller.clientHeight * 1.6) return land();
+    const start = performance.now();
+    const duration = Math.min(210, 105 + Math.abs(distance) * .17);
+    const top = scroller.scrollTop;
+    const step = (now: number) => {
+      const progress = Math.max(0, (now - start) / duration);
+      if (progress >= 1 || !mounted.isConnected) return land();
+      scroller.scrollTop = top + distance * (1 - (1 - progress) ** 3);
+      frame = requestAnimationFrame(step);
+    };
+    let frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
   }
 }
 
@@ -386,7 +395,7 @@ function NetworkConversationTimeline() {
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const bindScroller = useCallback((element: HTMLElement | Window | null) => setScroller(element instanceof HTMLElement ? element : null), []);
   const seek = useCallback((target: WheelDestination, smooth: boolean) => {
-    if (scroller && virtuoso.current) seekTranscript(scroller, virtuoso.current, target, smooth);
+    if (scroller && virtuoso.current) return seekTranscript(scroller, virtuoso.current, target, smooth);
   }, [scroller]);
   const prompts = useMemo(() => {
     const stops: PromptStop[] = [];
@@ -502,10 +511,8 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     const virtuoso = virtuosoRef.current;
     if (!virtuoso) return;
     positionedSessionRef.current = timelineSessionKey;
-    // A new live conversation is already visible and follows the pinned-scroll
-    // path. Historical sessions instead open at their absolute final item.
     pinnedToBottomRef.current = true;
-    if (hasHistoricalTimeline) virtuoso.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });
+    if (hasHistoricalTimeline && scrollerRef.current?.isConnected) virtuoso.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });
   }, [hasHistoricalTimeline, timelineSessionKey, visibleOrder.length]);
 
   useLayoutEffect(() => {
@@ -673,7 +680,7 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     if (!scroller || !virtuoso) return;
     markUserScrollIntent();
     pinnedToBottomRef.current = target === 'end';
-    seekTranscript(scroller, virtuoso, target, smooth);
+    return seekTranscript(scroller, virtuoso, target, smooth);
   }, [markUserScrollIntent]);
 
   const find = useCallback((index: number, query: string) => {

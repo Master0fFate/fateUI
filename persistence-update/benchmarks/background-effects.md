@@ -1,20 +1,22 @@
 # Wallpaper quality and storage
 
-The same 1,920 × 1,920 JPEG produced a 960 × 960 working image in 3.0.1-beta and a 1,440 × 1,440 working image in 3.0.2-beta. The new image contains 2.25 times as many samples. For this photo, uploading, changing strength once and trying the six other effects submitted **20.96% fewer image bytes** to IndexedDB.
+The same 1,920 × 1,920 JPEG produced a 960 × 960 working image in 3.0.1-beta and a 1,440 × 1,440 working image in 3.0.2-beta. The new image contains 2.25 times as many samples. For this photo, uploading, changing strength once and trying the six other effects submitted **30.40% fewer image bytes** to IndexedDB.
 
 | Operation | 3.0.1-beta | 3.0.2-beta |
 |---|---:|---:|
-| Upload in Color mode | 2,665,012 B | 6,357,235 B |
+| Upload in Color mode | 2,665,012 B | 8,166,082 B |
 | Change strength | 2,665,012 B | 0 B |
-| Mono | 2,068,620 B | 1,004,613 B |
-| Halftone | 2,789,266 B | 4,313,600 B |
-| Diamond | 2,392,224 B | 3,829,001 B |
-| ASCII | 2,323,764 B | 2,351,067 B |
+| Mono | 2,068,620 B | 2,361,657 B |
+| Halftone | 2,789,266 B | 1,902,702 B |
+| Diamond | 2,392,224 B | 1,707,381 B |
+| ASCII | 2,323,764 B | 1,585,255 B |
 | Scanlines | 3,956,752 B | 0 B |
 | Original | 3,729,172 B | 0 B |
-| Total | **22,589,822 B** | **17,855,516 B** |
+| Total | **22,589,822 B** | **15,723,077 B** |
 
-The initial import, Halftone, Diamond and ASCII use more bytes to retain detail. The source stays in a separate record across effect changes. Scanlines uses a fixed CSS mask over that source. An opacity edit writes a number. The displayed texture is static.
+The first import used more storage because it saved both the larger source and a rendered image. Switching patterns keeps the source in place. Scanlines uses a CSS mask over that source. An opacity edit writes a number. The displayed texture is static.
+
+During a separate drag check in Electron, the change to Density wrote no images while the pointer was down. Releasing it replaced the rendered image once. A Strength drag wrote just the final value on release. The preview runs in memory and closes with the control.
 
 ## Method
 

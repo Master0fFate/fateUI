@@ -1,12 +1,13 @@
 import * as Select from '@radix-ui/react-select';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SkinGlyph, useSkinComponents } from '../skins/SkinProvider';
 
 export interface SelectOption {
   readonly value: string;
   readonly label: string;
   readonly detail?: string;
+  readonly swatch?: ReactNode;
 }
 
 interface SelectControlProps {
@@ -253,6 +254,7 @@ export function SelectControl({
                   <Select.ItemText>{option.label}</Select.ItemText>
                   {option.detail && <small title={option.detail}>{option.detail}</small>}
                 </span>
+                {option.swatch}
               </Select.Item>
             ))}
             {searchable && normalizedQuery && filteredMatches.length === 0 && (

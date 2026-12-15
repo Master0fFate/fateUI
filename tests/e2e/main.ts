@@ -160,8 +160,6 @@ const speech: Parameters<typeof registerIpc>[0]['speech'] = {
     streamDraft = null;
   },
 };
-// The update journey exercises the real verifier, IPC and installer path up
-// to the OS boundary. The first file manager or Setup request is refused.
 const releaseRoot = process.env.PI_DESKTOP_E2E_USER_DATA;
 let refused = false;
 const fixtureInstaller = createProductionUpdateInstaller({

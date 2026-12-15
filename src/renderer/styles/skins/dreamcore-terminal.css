@@ -208,8 +208,6 @@
 
 :root[data-skin="dreamcore"] :is(.permission-cu-row, .permission-cu-row > span:last-child, .permission-cu-row > span:last-child::after) { border-radius: 0; }
 
-/* Angelcore chrome uses text and hard edges. Keep authored media, chart
-   geometry and the independent appearance settings of imported packs intact. */
 :root[data-skin="dreamcore"] svg.lucide { display: none !important; }
 :root[data-skin="dreamcore"]:not([data-skin-pack]) body
   :where(div, section, article, aside, main, nav, header, footer, form, button, summary, details, span, i, b, small, output,
@@ -249,8 +247,6 @@
 :root[data-skin="dreamcore"] .execution-rail .execution-chip { padding-inline: 5px; }
 :root[data-skin="dreamcore"] .iui-surface .iui-icon { min-width: max-content; padding-inline: 3px; }
 :root[data-skin="dreamcore"] .iui-surface .iui-source > summary.iui-icon { min-width: 32px; }
-/* The 1024 × 16 mask is a single row of 8 × 8 Bayer tiles at 2px per
-   sample. The threshold falls from 52% to zero across the answer. */
 :root[data-skin="dreamcore"] .intelligent-answer {
   position: relative;
   isolation: isolate;
@@ -288,7 +284,6 @@
 :root[data-skin="dreamcore"] .action-card .action-icon { display: none; }
 :root[data-skin="dreamcore"] .chat-find .terminal-symbol { font-size: 11px; }
 
-/* Stationary phosphor texture behind the content, never across glyphs. */
 :root[data-skin="dreamcore"][data-theme-tone="dark"]:not([data-skin-pack], [data-performance-mode="true"])
   :is(.execution-home, .workspace-body):not(:has(> .workspace-backdrop))::after {
   content: ''; position: absolute; inset: 0; pointer-events: none; z-index: -1;

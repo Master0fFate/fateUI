@@ -1,7 +1,3 @@
-// Run from the checkout with two trusted, unpacked Linux executables.
-// xvfb-run -a node persistence-update/benchmarks/update-retry.cjs OLD_BINARY NEW_BINARY
-// Exercise the real packaged downloader, IPC, checksum and handoff. Feed
-// inert bytes to the app and intercept the file manager, never install them.
 'use strict';
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
@@ -14,7 +10,6 @@ if (process.platform !== 'linux' || !before || !after || process.getuid() === 0)
   throw Error('Run as an ordinary Linux user with two trusted Fate UI executable paths.');
 }
 
-// Same byte count as the 3.0.1-beta x64 AppImage. Keep the staging volume in RAM.
 const bytes = 230_000_667;
 const block = 256 * 1024;
 const hash = createHash('sha256');

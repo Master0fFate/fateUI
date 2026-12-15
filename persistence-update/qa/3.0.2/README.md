@@ -4,6 +4,10 @@
 
 These 21 pairs compare the shipped 3.0.1 beta with 3.0.2-beta on Linux x64. Open `compare.html` locally with its `screenshots` directory beside it. Choose a scene, drag the divider or use Before and After. Left and right move between scenes when focus is outside the selector and slider. The [capture list](screenshots.json) records dimensions, file sizes and SHA-256 digests.
 
+[![Angelcore with Orbit, a chart and code changes](detail/orbit-session.png)](detail/orbit-session.png)
+
+For the look above, download [Orbit](../../../examples/wallpapers/Orbit.png), choose Angelcore and Monochrome, then set Mono dither to 34% density and 18% strength. The RX-7 conversation and change to the gearing are a local demonstration.
+
 ## Chat
 
 [![Angelcore interactive answer](detail/angelcore-chart.png)](screenshots/angelcore-chart-full-after.png)
@@ -39,6 +43,22 @@ At 1664 × 960, the new-chat image starts at y = 0, up from y = 72. In a session
 
 ## Wallpapers
 
+Choose **Settings → Skins → Conversation background**. Open the eye control for live adjustments. Escape returns to the same place in Settings. Each pattern retains its own spacing. Strength applies to the whole wallpaper.
+
+[![Changing density on the workspace](detail/mono-16.png)](detail/mono-16.png)
+
+| Check | Captures |
+|---|---|
+| Mono at constant 16% strength | [12% density](detail/mono-sparse.png) · [34%](detail/mono-16.png) · [65%](detail/mono-dense.png) |
+| Pattern and spacing | [Chooser](detail/pattern-selector.png) · [Halftone](detail/halftone.png) · [Scanlines](detail/scanlines.png) |
+| Angelcore controls | [Wide](detail/angelcore-live.png) · [830 × 610 at 175% zoom](detail/zoomed-live.png) |
+
+A first-use review with an isolated profile exposed three problems. People could miss the sample zoom, the settings dialog obscured the real workspace, and switching patterns could swallow the next strength adjustment. The sample now has a zoom control, the picker includes swatches, and the workspace preview accepts changes while the previous pattern finishes rendering. Both sliders stayed inside the window at 175% zoom.
+
+The [Zeron prompt wheel](https://github.com/zeronsh/zeron/pull/1548) and [ordered wallpaper effect](https://github.com/zeronsh/zeron/blob/83e151355fd61f063cc3ab758b50d16f6ae5eb08/apps/zgx/ui/ds/effects.luau) informed the design. We compared [Paper’s dithering](https://github.com/paper-design/shaders/blob/0b37965274993bdc37217cdb70bbbed6360a3b40/packages/shaders/src/shaders/image-dithering.ts) and [halftone dots](https://github.com/paper-design/shaders/blob/0b37965274993bdc37217cdb70bbbed6360a3b40/packages/shaders/src/shaders/halftone-dots.ts). Fate UI uses an ordered 8 × 8 matrix with softened dot edges. Halftone varies the size of circles on a square grid. Scanlines are horizontal and start nine CSS pixels apart. Angelcore answers keep their own fine mask independent of the wallpaper.
+
+### Same photograph in both builds
+
 | View | 3.0.1-beta | 3.0.2-beta |
 |---|---|---|
 | Wallpaper · Color dither | [Before](screenshots/wallpaper-color-before.png) | [After](screenshots/wallpaper-color-after.png) |
@@ -50,20 +70,22 @@ At 1664 × 960, the new-chat image starts at y = 0, up from y = 72. In a session
 | Wallpaper · Original | [Before](screenshots/wallpaper-original-before.png) | [After](screenshots/wallpaper-original-after.png) |
 | Wallpaper · Settings | [Before](screenshots/wallpaper-settings-before.png) | [After](screenshots/wallpaper-settings-after.png) |
 
-The seven effects use the same NASA/CXC/JPL-Caltech/STScI [image of the Small Magellanic Cloud](https://images.nasa.gov/details/PIA16884) at 16% strength. Captures are 1920 × 1080. The sample in Settings uses the actual effect. Click it to inspect the texture at native resolution. In the [storage comparison](../../benchmarks/background-effects.md), the first import was larger while the full sequence wrote less image data to IndexedDB.
+The seven effects use the same NASA/CXC/JPL-Caltech/STScI [image of the Small Magellanic Cloud](https://images.nasa.gov/details/PIA16884) at 16% strength. Captures are 1920 × 1080. The sample in Settings uses the actual effect. Click it to inspect the texture at native resolution. In the [storage comparison](../../benchmarks/background-effects.md), the first import was larger and the full sequence wrote 30.4% fewer image bytes to IndexedDB.
 
 ## QA before publication
 
 | Workflow | Result |
 |---|---|
 | First launch, project and editing | The first pass exposed a width change between the empty session and the first prompt. Both now share the same column. The journey passed through tool output, diff, Git history, worktrees and session switching. |
-| Long-running chat | A pending jump to the last row could override the first Page Up in a saved chat. Navigation now replaces that jump. The 5,000-entry journey passed twice after the fix, including search, a multiline match, zoom and an unsent draft. |
+| Long-running chat | The first Page Up occasionally stayed at the bottom under load. Short jumps now finish on the requested virtual row, and new input cancels the previous motion. The expanded journey covers End, Page Up and Arrow Up in rapid succession, search, a multiline match, zoom and an unsent draft. |
 | Skin authors | Create, save, switch, reopen, import, export and remove a skin, including custom wheel and fade settings. Check the same draft across skin changes. |
 | Angelcore | Check square controls, source, centered Send, chart interaction, an active-session marker and no marker on the inactive session. |
 | Wallpaper | Inspect all seven modes through Settings. Decode the rendered images, measure midtone coverage and 8-pixel repetition, switch palette, reopen twice and remove the image. Invalid input leaves the existing image intact. |
 | Updater | Reject a corrupt download and changes after verification. Reuse an intact file after a fresh checksum check. Retry after a refused handoff. Clear a pending beta after opt-out. Reclaim installed or abandoned files offline. Keep links, unrelated files and an active AppImage. |
 
-The initial Electron run passed 147 of 149 journeys. Both failures are described above. All 20 affected journeys passed in the grouped rerun. The versioned candidate passed all four checks covering background storage, long history and the two update paths from 3.0.1-beta. The web run passed all 40 journeys across the JSON and Pi Durable backends. Chromium also passed the authenticated bundle smoke check. These counts overlap. [Local run results](journeys.json)
+The initial Electron run passed 147 of 149 journeys. The two failures involved the chat width and Page Up. After corrections, 20 affected journeys passed and the versioned candidate passed four checks covering background storage, long history and two update paths from 3.0.1-beta. The web run passed all 40 journeys across the JSON and Pi Durable backends. Chromium passed the authenticated bundle smoke check.
+
+After the wallpaper redesign, 66 desktop journeys passed. A later check of the new workspace preview expected four writes where the trace showed three. It now verifies the exact keys before, during and after each drag. That check passed. The same run reproduced the long-history failure under load. All eight final journeys passed, covering the revised navigation, streamed output in three performance modes, background persistence and all built-in skins. Counts overlap. [Local run results including failures](journeys.json)
 
 The Linux upgrade opened the **packaged** 3.0.1 beta and 3.0.2 beta with an isolated home directory and no user-data override. The new build moved the default profile, preserved local storage, the wallpaper and another instance slot, and removed the staged installer while keeping the neighboring text file. Chromium collected superseded images. The active files retained identical hashes, inodes, sizes and timestamps across cold starts. The home draft is memory-only in both builds. Save unsent text before quitting. [Upgrade measurements](profile.json)
 

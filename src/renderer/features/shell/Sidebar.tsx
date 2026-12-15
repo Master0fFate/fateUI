@@ -1387,7 +1387,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
             {projects.length > 0 ? <label className="session-search sidebar-search">
               <Symbol text="/"><Search size={15} aria-hidden="true" /></Symbol>
               <input className="icon-label" type="search" aria-label="Search sessions" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)} disabled={!runtime.project} />
-            </label> : <span className="session-list-heading">No sessions yet</span>}
+            </label> : <span className="session-list-heading">No sessions</span>}
             <AppTooltip content={home ? 'New chat' : 'New session'} wrapTrigger triggerClassName="sidebar-toolbar-action sidebar-toolbar-action--primary session-toolbar-action--new">
               <button type="button" aria-label={home ? 'New chat' : 'New session'} disabled={newChatDisabled} onClick={openNewChat}><ActionContent text="new"><Plus size={15} /></ActionContent></button>
             </AppTooltip>
