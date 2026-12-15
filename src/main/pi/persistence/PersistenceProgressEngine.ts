@@ -304,12 +304,13 @@ export function classifyPersistenceTool(name: string, input: string, output: str
   if (normalizedName === 'bash' && command) {
     const kind = persistenceCommandKind(command);
     const checkKind = kind === 'test' || kind === 'build' || kind === 'lint';
-    const verification = !error && checkKind && persistenceCheckRan(command, output);
+    const report = !error && checkKind ? successfulCheckSummary(command, output) : undefined;
+    const verification = report !== undefined;
     const evidenceKind = !error && !verification ? 'command' : kind;
     return {
       kind: evidenceKind,
       title: `${error ? 'Failed' : verification ? 'Passed' : 'Ran'} ${commandTitle(command, evidenceKind)}`,
-      summary: output.slice(-8_000),
+      summary: report ?? output.slice(-8_000),
       command: command.slice(0, 8_000),
       exitCode: error ? 1 : 0,
       output: output.slice(-8_000),
@@ -384,14 +385,17 @@ function pythonTestModule(words: readonly string[]): 'unittest' | 'pytest' | und
   return name === 'unittest' || name === 'pytest' ? name : undefined;
 }
 
-function passedUnittest(output: string): boolean {
-  // unittest may exit zero when every test was skipped. Only trust the last
-  // report, including on versions that print a coloured or CRLF summary.
-  const summary = output.slice(output.lastIndexOf('Ran '));
-  const result = /^Ran ([1-9]\d*) tests? in \d+(?:\.\d+)?s[ \t]*\r?\n\s*OK(?: \(([^()\r\n]+)\))?\s*$/u.exec(summary);
-  if (!result) return false;
+function passingUnittestSummary(output: string): string | undefined {
+  // unittest writes to stderr. Captured stdout can flush *after* OK, even
+  // thousands of bytes later. Keep the actual report in the bounded ledger
+  // so the completion gate can validate the same result after a restart.
+  const start = output.lastIndexOf('\nRan ') + 1;
+  const summary = output.slice(start);
+  const result = /^Ran ([1-9]\d*) tests? in \d+(?:\.\d+)?s[ \t]*\r?\n\s*OK(?: \(([^()\r\n]+)\))?[ \t]*(?=\r?\n|$)/u.exec(summary);
+  if (!result || result[0].length > 8_000 || /^FAILED(?: \(|\s*$)/mu.test(summary)) return;
   const skipped = /\bskipped=(\d+)/u.exec(result[2] ?? '');
-  return Number(result[1]) > Number(skipped?.[1] ?? 0);
+  const total = Number(result[1]);
+  return Number.isSafeInteger(total) && total > Number(skipped?.[1] ?? 0) ? result[0] : undefined;
 }
 
 export function persistenceCommandKind(command: string): ToolObservation['kind'] {
@@ -419,14 +423,22 @@ export function persistenceCommandKind(command: string): ToolObservation['kind']
 }
 
 export function persistenceCheckRan(command: string, output: string): boolean {
+  return successfulCheckSummary(command, output) !== undefined;
+}
+
+function successfulCheckSummary(command: string, output: string): string | undefined {
   const cleaned = output.replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, '');
+  const words = shellWords(command) ?? [];
+  const module = pythonTestModule(words);
+  if (module === 'unittest') return passingUnittestSummary(cleaned);
+  return checkOutput(words, module === 'pytest' || words[0] === 'pytest', cleaned) ? output.slice(-8_000) : undefined;
+}
+
+function checkOutput(words: string[], pytest: boolean, cleaned: string): boolean {
   const executed = /\b[1-9]\d*\s+(?:tests?\s+)?passed\b|^ok[ \t]+(?:(?!\[)[^\n\r])*$/mu.test(cleaned);
   if (/(?:^|\n)\s*Usage:/imu.test(cleaned)) return false;
   if (!executed && /\bno tests? (?:found|collected|ran|to run|files(?: found)?)\b|\brunning 0 tests?\b|\b0 tests? (?:collected|passed)\b|\b0 passed\b/iu.test(cleaned)) return false;
-  const words = shellWords(command) ?? [];
-  const module = pythonTestModule(words);
-  if (module === 'unittest') return passedUnittest(cleaned);
-  if (module === 'pytest' || words[0] === 'pytest') {
+  if (pytest) {
     // At -qq pytest omits the summary. Only dots indicate actual passes.
     return /\b[1-9]\d* passed\b/u.test(cleaned)
       || (words.some((word) => /^-q{2,}$/u.test(word)) && /^[sxX]*\.[.sxX]*[ \t]*(?:\[\s*\d+%\])?[ \t]*\r?$/mu.test(cleaned));

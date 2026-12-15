@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyPersistenceTool, persistenceCommandKind, isReadOnlyWorkspaceCommand, parsePersistencePorcelain } from './PersistenceProgressEngine';
+import { classifyPersistenceTool, persistenceCheckRan, persistenceCommandKind, isReadOnlyWorkspaceCommand, parsePersistencePorcelain } from './PersistenceProgressEngine';
 
 describe('Persistence progress evidence', () => {
   it('recognizes verification commands without treating plans as progress', () => {
@@ -27,6 +27,22 @@ describe('Persistence progress evidence', () => {
     expect(test('pytest -qq', '..s..    [100%]')).toMatchObject({ verification: true });
     expect(test('pytest -qq', 'sss    [100%]')).toMatchObject({ verification: false });
     expect(test('python -m unittest -v', 'Ran 42 tests in 0.036s\n\n\x1b[32mOK\x1b[0m')).toMatchObject({ verification: true });
+  });
+
+  it('retains the unittest report when buffered test output arrives after OK', () => {
+    const command = 'PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests';
+    const report = 'Ran 42 tests in 0.036s\r\n\r\nOK (skipped=1)';
+    for (const log of ['Server stopped', 'Usage: service [options]', 'x'.repeat(12_000), 'A report: Ran jobs']) {
+      const result = classifyPersistenceTool('bash', JSON.stringify({ command }), '.\r\n' + report + '\r\n' + log, false)!;
+      expect(result).toMatchObject({ kind: 'test', verification: true, exitCode: 0 });
+      expect(result.summary).toContain(report);
+      expect(result.summary.length).toBeLessThanOrEqual(8_000);
+      expect(persistenceCheckRan(command, result.summary)).toBe(true);
+    }
+    for (const suffix of ['\nRan 0 tests in 0.001s\n\nOK', '\nFAILED (errors=1)', '\nRan 3 tests in 0.1s\n\nOK (skipped=3)']) {
+      expect(persistenceCheckRan(command, report + suffix)).toBe(false);
+    }
+    expect(persistenceCheckRan(command, 'not a summary: ' + report)).toBe(false);
   });
 
   it('rejects empty or skipped Python suites, informational runs and shell wrappers that can mask failure', () => {
