@@ -1,0 +1,1336 @@
+{
+  "before": {
+    "windows-home": {
+      ".workspace": [
+        270,
+        0,
+        1394,
+        960
+      ],
+      ".workspace-backdrop": [
+        270,
+        72,
+        1394,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".window-controls": [
+        1526,
+        0,
+        138,
+        38
+      ],
+      ".execution-home-heading": [
+        637,
+        321,
+        660,
+        36
+      ]
+    },
+    "macos-home": {
+      ".workspace": [
+        270,
+        0,
+        1394,
+        960
+      ],
+      ".workspace-backdrop": [
+        270,
+        72,
+        1394,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".window-controls": [
+        12,
+        10,
+        52,
+        18
+      ],
+      ".execution-home-heading": [
+        637,
+        321,
+        660,
+        36
+      ]
+    },
+    "linux-home": {
+      ".workspace": [
+        270,
+        0,
+        1394,
+        960
+      ],
+      ".workspace-backdrop": [
+        270,
+        72,
+        1394,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".window-controls": [
+        1559,
+        5,
+        98,
+        28
+      ],
+      ".execution-home-heading": [
+        637,
+        321,
+        660,
+        36
+      ]
+    },
+    "windows-session": {
+      ".workspace": [
+        270,
+        0,
+        1056,
+        960
+      ],
+      ".workspace-backdrop": [
+        270,
+        72,
+        1056,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        1526,
+        0,
+        138,
+        38
+      ],
+      ".workspace-header": [
+        270,
+        0,
+        1056,
+        72
+      ],
+      ".workspace-header-identity": [
+        292,
+        19.25,
+        349.9375,
+        37.5
+      ],
+      ".workspace-inspector-toggle": [
+        1274,
+        23,
+        30,
+        30
+      ],
+      ".conversation-detail-toggle": [
+        292,
+        76,
+        24,
+        24
+      ],
+      ".conversation-virtuoso": [
+        388,
+        102,
+        820,
+        741
+      ],
+      ".conversation": [
+        388,
+        102,
+        820,
+        741
+      ]
+    },
+    "macos-session": {
+      ".workspace": [
+        270,
+        0,
+        1056,
+        960
+      ],
+      ".workspace-backdrop": [
+        270,
+        72,
+        1056,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        12,
+        10,
+        52,
+        18
+      ],
+      ".workspace-header": [
+        270,
+        0,
+        1056,
+        72
+      ],
+      ".workspace-header-identity": [
+        292,
+        19.25,
+        349.9375,
+        37.5
+      ],
+      ".workspace-inspector-toggle": [
+        1274,
+        23,
+        30,
+        30
+      ],
+      ".conversation-detail-toggle": [
+        292,
+        76,
+        24,
+        24
+      ],
+      ".conversation-virtuoso": [
+        388,
+        102,
+        820,
+        741
+      ],
+      ".conversation": [
+        388,
+        102,
+        820,
+        741
+      ]
+    },
+    "linux-session": {
+      ".workspace": [
+        270,
+        0,
+        1056,
+        960
+      ],
+      ".workspace-backdrop": [
+        270,
+        72,
+        1056,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        1559,
+        5,
+        98,
+        28
+      ],
+      ".workspace-header": [
+        270,
+        0,
+        1056,
+        72
+      ],
+      ".workspace-header-identity": [
+        292,
+        19.25,
+        349.9375,
+        37.5
+      ],
+      ".workspace-inspector-toggle": [
+        1274,
+        23,
+        30,
+        30
+      ],
+      ".conversation-detail-toggle": [
+        292,
+        76,
+        24,
+        24
+      ],
+      ".conversation-virtuoso": [
+        388,
+        102,
+        820,
+        741
+      ],
+      ".conversation": [
+        388,
+        102,
+        820,
+        741
+      ]
+    },
+    "windows-scrolled": {
+      ".workspace": [
+        270,
+        0,
+        1056,
+        960
+      ],
+      ".workspace-backdrop": [
+        270,
+        72,
+        1056,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        1526,
+        0,
+        138,
+        38
+      ],
+      ".workspace-header": [
+        270,
+        0,
+        1056,
+        72
+      ],
+      ".workspace-header-identity": [
+        292,
+        19.25,
+        349.9375,
+        37.5
+      ],
+      ".workspace-inspector-toggle": [
+        1274,
+        23,
+        30,
+        30
+      ],
+      ".conversation-detail-toggle": [
+        292,
+        76,
+        24,
+        24
+      ],
+      ".conversation-virtuoso": [
+        388,
+        102,
+        820,
+        741
+      ],
+      ".conversation": [
+        388,
+        102,
+        820,
+        741
+      ]
+    },
+    "wheel-graphite": {
+      ".workspace": [
+        270,
+        0,
+        1056,
+        960
+      ],
+      ".workspace-backdrop": [
+        270,
+        72,
+        1056,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        1526,
+        0,
+        138,
+        38
+      ],
+      ".workspace-header": [
+        270,
+        0,
+        1056,
+        72
+      ],
+      ".workspace-header-identity": [
+        292,
+        19.25,
+        349.9375,
+        37.5
+      ],
+      ".workspace-inspector-toggle": [
+        1274,
+        23,
+        30,
+        30
+      ],
+      ".conversation-detail-toggle": [
+        292,
+        76,
+        24,
+        24
+      ],
+      ".conversation-virtuoso": [
+        388,
+        102,
+        820,
+        741
+      ],
+      ".conversation": [
+        388,
+        102,
+        820,
+        741
+      ]
+    },
+    "wheel-forest": {
+      ".workspace": [
+        270,
+        0,
+        1056,
+        960
+      ],
+      ".workspace-backdrop": [
+        270,
+        72,
+        1056,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        1526,
+        0,
+        138,
+        38
+      ],
+      ".workspace-header": [
+        270,
+        0,
+        1056,
+        72
+      ],
+      ".workspace-header-identity": [
+        292,
+        19.25,
+        349.9375,
+        37.5
+      ],
+      ".workspace-inspector-toggle": [
+        1274,
+        23,
+        30,
+        30
+      ],
+      ".conversation-detail-toggle": [
+        292,
+        76,
+        24,
+        24
+      ],
+      ".conversation-virtuoso": [
+        388,
+        102,
+        820,
+        741
+      ],
+      ".conversation": [
+        388,
+        102,
+        820,
+        741
+      ]
+    },
+    "wheel-angelcore": {
+      ".workspace": [
+        270,
+        0,
+        1056,
+        960
+      ],
+      ".workspace-backdrop": [
+        270,
+        80,
+        1056,
+        880
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        1526,
+        0,
+        138,
+        38
+      ],
+      ".workspace-header": [
+        270,
+        0,
+        1056,
+        80
+      ],
+      ".workspace-header-identity": [
+        294,
+        39.75,
+        413.40625,
+        37.5
+      ],
+      ".workspace-inspector-toggle": [
+        1247.78125,
+        44.5,
+        54.21875,
+        28
+      ],
+      ".conversation-detail-toggle": [
+        294,
+        88,
+        24,
+        20
+      ],
+      ".conversation-virtuoso": [
+        318,
+        116,
+        960,
+        712
+      ],
+      ".conversation": [
+        318,
+        116,
+        960,
+        712
+      ]
+    },
+    "wheel-expressive": {
+      ".workspace": [
+        270,
+        0,
+        1056,
+        960
+      ],
+      ".workspace-backdrop": [
+        280,
+        82,
+        1036,
+        868
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        1526,
+        0,
+        138,
+        38
+      ],
+      ".workspace-header": [
+        270,
+        0,
+        1056,
+        82
+      ],
+      ".workspace-header-identity": [
+        288,
+        20,
+        776,
+        42
+      ],
+      ".workspace-inspector-toggle": [
+        1268,
+        21,
+        40,
+        40
+      ],
+      ".conversation-detail-toggle": [
+        292,
+        94,
+        24,
+        18
+      ],
+      ".conversation-virtuoso": [
+        388,
+        100,
+        820,
+        715
+      ],
+      ".conversation": [
+        388,
+        100,
+        820,
+        715
+      ]
+    }
+  },
+  "after": {
+    "windows-home": {
+      ".workspace": [
+        264,
+        0,
+        1400,
+        960
+      ],
+      ".workspace-backdrop": [
+        264,
+        0,
+        1400,
+        960
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".window-controls": [
+        1526,
+        0,
+        138,
+        38
+      ],
+      ".execution-home-heading": [
+        634,
+        321,
+        660,
+        36
+      ]
+    },
+    "macos-home": {
+      ".workspace": [
+        264,
+        0,
+        1400,
+        960
+      ],
+      ".workspace-backdrop": [
+        264,
+        0,
+        1400,
+        960
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".window-controls": [
+        12,
+        10,
+        52,
+        18
+      ],
+      ".execution-home-heading": [
+        634,
+        321,
+        660,
+        36
+      ]
+    },
+    "linux-home": {
+      ".workspace": [
+        264,
+        0,
+        1400,
+        960
+      ],
+      ".workspace-backdrop": [
+        264,
+        0,
+        1400,
+        960
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".window-controls": [
+        1559,
+        5,
+        98,
+        28
+      ],
+      ".execution-home-heading": [
+        634,
+        321,
+        660,
+        36
+      ]
+    },
+    "windows-session": {
+      ".workspace": [
+        264,
+        0,
+        1068,
+        960
+      ],
+      ".workspace-backdrop": [
+        264,
+        72,
+        1068,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        1526,
+        0,
+        138,
+        38
+      ],
+      ".workspace-header": [
+        264,
+        0,
+        1068,
+        72
+      ],
+      ".workspace-header-identity": [
+        282,
+        16.75,
+        349.9375,
+        37.5
+      ],
+      ".workspace-inspector-toggle": [
+        1284,
+        20.5,
+        30,
+        30
+      ],
+      ".conversation-detail-toggle": [
+        1284,
+        90,
+        30,
+        30
+      ],
+      ".conversation-virtuoso": [
+        388,
+        72,
+        820,
+        888
+      ],
+      ".conversation": [
+        388,
+        72,
+        820,
+        888
+      ]
+    },
+    "macos-session": {
+      ".workspace": [
+        264,
+        0,
+        1068,
+        960
+      ],
+      ".workspace-backdrop": [
+        264,
+        72,
+        1068,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        12,
+        10,
+        52,
+        18
+      ],
+      ".workspace-header": [
+        264,
+        0,
+        1068,
+        72
+      ],
+      ".workspace-header-identity": [
+        282,
+        16.75,
+        349.9375,
+        37.5
+      ],
+      ".workspace-inspector-toggle": [
+        1284,
+        20.5,
+        30,
+        30
+      ],
+      ".conversation-detail-toggle": [
+        1284,
+        90,
+        30,
+        30
+      ],
+      ".conversation-virtuoso": [
+        388,
+        72,
+        820,
+        888
+      ],
+      ".conversation": [
+        388,
+        72,
+        820,
+        888
+      ]
+    },
+    "linux-session": {
+      ".workspace": [
+        264,
+        0,
+        1068,
+        960
+      ],
+      ".workspace-backdrop": [
+        264,
+        72,
+        1068,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        1559,
+        5,
+        98,
+        28
+      ],
+      ".workspace-header": [
+        264,
+        0,
+        1068,
+        72
+      ],
+      ".workspace-header-identity": [
+        282,
+        16.75,
+        349.9375,
+        37.5
+      ],
+      ".workspace-inspector-toggle": [
+        1284,
+        20.5,
+        30,
+        30
+      ],
+      ".conversation-detail-toggle": [
+        1284,
+        90,
+        30,
+        30
+      ],
+      ".conversation-virtuoso": [
+        388,
+        72,
+        820,
+        888
+      ],
+      ".conversation": [
+        388,
+        72,
+        820,
+        888
+      ]
+    },
+    "windows-scrolled": {
+      ".workspace": [
+        264,
+        0,
+        1068,
+        960
+      ],
+      ".workspace-backdrop": [
+        264,
+        72,
+        1068,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        1526,
+        0,
+        138,
+        38
+      ],
+      ".workspace-header": [
+        264,
+        0,
+        1068,
+        72
+      ],
+      ".workspace-header-identity": [
+        282,
+        16.75,
+        349.9375,
+        37.5
+      ],
+      ".workspace-inspector-toggle": [
+        1284,
+        20.5,
+        30,
+        30
+      ],
+      ".conversation-detail-toggle": [
+        1284,
+        90,
+        30,
+        30
+      ],
+      ".conversation-virtuoso": [
+        388,
+        72,
+        820,
+        888
+      ],
+      ".conversation": [
+        388,
+        72,
+        820,
+        888
+      ]
+    },
+    "wheel-graphite": {
+      ".workspace": [
+        264,
+        0,
+        1068,
+        960
+      ],
+      ".workspace-backdrop": [
+        264,
+        72,
+        1068,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        1526,
+        0,
+        138,
+        38
+      ],
+      ".workspace-header": [
+        264,
+        0,
+        1068,
+        72
+      ],
+      ".workspace-header-identity": [
+        282,
+        16.75,
+        349.9375,
+        37.5
+      ],
+      ".workspace-inspector-toggle": [
+        1284,
+        20.5,
+        30,
+        30
+      ],
+      ".conversation-detail-toggle": [
+        1284,
+        90,
+        30,
+        30
+      ],
+      ".conversation-virtuoso": [
+        388,
+        72,
+        820,
+        888
+      ],
+      ".conversation": [
+        388,
+        72,
+        820,
+        888
+      ]
+    },
+    "wheel-forest": {
+      ".workspace": [
+        264,
+        0,
+        1068,
+        960
+      ],
+      ".workspace-backdrop": [
+        264,
+        72,
+        1068,
+        888
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        1526,
+        0,
+        138,
+        38
+      ],
+      ".workspace-header": [
+        264,
+        0,
+        1068,
+        72
+      ],
+      ".workspace-header-identity": [
+        282,
+        16.75,
+        349.9375,
+        37.5
+      ],
+      ".workspace-inspector-toggle": [
+        1284,
+        20.5,
+        30,
+        30
+      ],
+      ".conversation-detail-toggle": [
+        1284,
+        90,
+        30,
+        30
+      ],
+      ".conversation-virtuoso": [
+        388,
+        72,
+        820,
+        888
+      ],
+      ".conversation": [
+        388,
+        72,
+        820,
+        888
+      ]
+    },
+    "wheel-angelcore": {
+      ".workspace": [
+        264,
+        0,
+        1068,
+        960
+      ],
+      ".workspace-backdrop": [
+        264,
+        80,
+        1068,
+        880
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        1526,
+        0,
+        138,
+        38
+      ],
+      ".workspace-header": [
+        264,
+        0,
+        1068,
+        80
+      ],
+      ".workspace-header-identity": [
+        282,
+        20.75,
+        413.40625,
+        37.5
+      ],
+      ".workspace-inspector-toggle": [
+        1260,
+        25.5,
+        54,
+        28
+      ],
+      ".conversation-detail-toggle": [
+        1260,
+        98,
+        54,
+        30
+      ],
+      ".conversation-virtuoso": [
+        336,
+        80,
+        924,
+        880
+      ],
+      ".conversation": [
+        336,
+        80,
+        924,
+        880
+      ]
+    },
+    "wheel-expressive": {
+      ".workspace": [
+        264,
+        0,
+        1068,
+        960
+      ],
+      ".workspace-backdrop": [
+        264,
+        82,
+        1068,
+        878
+      ],
+      ".sidebar": [
+        0,
+        0,
+        264,
+        960
+      ],
+      ".inspector": [
+        1332,
+        0,
+        332,
+        960
+      ],
+      ".window-controls": [
+        1526,
+        0,
+        138,
+        38
+      ],
+      ".workspace-header": [
+        264,
+        0,
+        1068,
+        82
+      ],
+      ".workspace-header-identity": [
+        282,
+        20,
+        788,
+        42
+      ],
+      ".workspace-inspector-toggle": [
+        1274,
+        21,
+        40,
+        40
+      ],
+      ".conversation-detail-toggle": [
+        1274,
+        100,
+        40,
+        40
+      ],
+      ".conversation-virtuoso": [
+        388,
+        82,
+        820,
+        878
+      ],
+      ".conversation": [
+        388,
+        82,
+        820,
+        878
+      ]
+    }
+  },
+  "floatingControls": {
+    "graphite": {
+      "skin": "default",
+      "theme": "graphite",
+      "topGap": 18,
+      "rightGap": 18,
+      "axisDelta": 0,
+      "chatTop": 0,
+      "chatUnder": 96.1875,
+      "mid": 0,
+      "wheel": true,
+      "empty": []
+    },
+    "forest": {
+      "skin": "default",
+      "theme": "forest",
+      "topGap": 18,
+      "rightGap": 18,
+      "axisDelta": 0,
+      "chatTop": 0,
+      "chatUnder": 96.1875,
+      "mid": 0,
+      "wheel": true,
+      "empty": []
+    },
+    "angelcore": {
+      "skin": "dreamcore",
+      "theme": "monochrome",
+      "topGap": 18,
+      "rightGap": 18,
+      "axisDelta": 0,
+      "chatTop": 0,
+      "chatUnder": 111.1875,
+      "mid": 0,
+      "wheel": true,
+      "empty": []
+    },
+    "expressive": {
+      "skin": "m3-expressive",
+      "theme": "graphite",
+      "topGap": 18,
+      "rightGap": 18,
+      "axisDelta": 0,
+      "chatTop": 0,
+      "chatUnder": 114.1875,
+      "mid": 0,
+      "wheel": true,
+      "empty": []
+    }
+  }
+}

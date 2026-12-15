@@ -1,0 +1,242 @@
+{
+  "before": {
+    "version": "3.0.1-beta",
+    "sourceSha256": "d18560b8ee9e123d703105aec5a5860823aabd411edc11d5af5de63c4937185f",
+    "operations": [
+      {
+        "operation": "upload",
+        "width": 960,
+        "height": 960,
+        "alphaLevels": 2,
+        "bitmap": "cbb7ec75",
+        "sampling": "pixelated",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 2665012
+          }
+        ]
+      },
+      {
+        "operation": "strength",
+        "width": 960,
+        "height": 960,
+        "alphaLevels": 2,
+        "bitmap": "cbb7ec75",
+        "sampling": "pixelated",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 2665012
+          }
+        ]
+      },
+      {
+        "operation": "Mono dither",
+        "width": 960,
+        "height": 960,
+        "alphaLevels": 2,
+        "bitmap": "f2db46a9",
+        "sampling": "pixelated",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 2068620
+          }
+        ]
+      },
+      {
+        "operation": "Halftone",
+        "width": 960,
+        "height": 960,
+        "alphaLevels": 256,
+        "bitmap": "2085402d",
+        "sampling": "pixelated",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 2789266
+          }
+        ]
+      },
+      {
+        "operation": "Diamond",
+        "width": 960,
+        "height": 960,
+        "alphaLevels": 256,
+        "bitmap": "b9b98d65",
+        "sampling": "pixelated",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 2392224
+          }
+        ]
+      },
+      {
+        "operation": "ASCII",
+        "width": 960,
+        "height": 960,
+        "alphaLevels": 2,
+        "bitmap": "a4adb96",
+        "sampling": "pixelated",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 2323764
+          }
+        ]
+      },
+      {
+        "operation": "Scanlines",
+        "width": 960,
+        "height": 960,
+        "alphaLevels": 2,
+        "bitmap": "2470ded9",
+        "sampling": "pixelated",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 3956752
+          }
+        ]
+      },
+      {
+        "operation": "Original",
+        "width": 960,
+        "height": 960,
+        "alphaLevels": 1,
+        "bitmap": "4b558c7a",
+        "sampling": "pixelated",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 3729172
+          }
+        ]
+      }
+    ]
+  },
+  "after": {
+    "version": "3.0.2-beta",
+    "sourceSha256": "d18560b8ee9e123d703105aec5a5860823aabd411edc11d5af5de63c4937185f",
+    "operations": [
+      {
+        "operation": "upload",
+        "width": 1440,
+        "height": 1440,
+        "alphaLevels": 2,
+        "bitmap": "3b1988d2",
+        "sampling": "auto",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 2379791
+          },
+          {
+            "field": "source",
+            "blobBytes": 3977444
+          }
+        ]
+      },
+      {
+        "operation": "strength",
+        "width": 1440,
+        "height": 1440,
+        "alphaLevels": 2,
+        "bitmap": "3b1988d2",
+        "sampling": "auto",
+        "puts": [
+          {
+            "field": "strength",
+            "blobBytes": 0
+          }
+        ]
+      },
+      {
+        "operation": "Mono dither",
+        "width": 1440,
+        "height": 1440,
+        "alphaLevels": 2,
+        "bitmap": "d8c411f9",
+        "sampling": "auto",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 1004613
+          }
+        ]
+      },
+      {
+        "operation": "Halftone",
+        "width": 1440,
+        "height": 1440,
+        "alphaLevels": 256,
+        "bitmap": "5be0e74e",
+        "sampling": "auto",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 4313600
+          }
+        ]
+      },
+      {
+        "operation": "Diamond",
+        "width": 1440,
+        "height": 1440,
+        "alphaLevels": 256,
+        "bitmap": "1d72d19",
+        "sampling": "auto",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 3829001
+          }
+        ]
+      },
+      {
+        "operation": "ASCII",
+        "width": 1440,
+        "height": 1440,
+        "alphaLevels": 130,
+        "bitmap": "2e9a1c0d",
+        "sampling": "auto",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 2351067
+          }
+        ]
+      },
+      {
+        "operation": "Scanlines",
+        "width": 1440,
+        "height": 1440,
+        "alphaLevels": 1,
+        "bitmap": "18d69a98",
+        "sampling": "auto",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 0
+          }
+        ]
+      },
+      {
+        "operation": "Original",
+        "width": 1440,
+        "height": 1440,
+        "alphaLevels": 1,
+        "bitmap": "18d69a98",
+        "sampling": "auto",
+        "puts": [
+          {
+            "field": "current",
+            "blobBytes": 0
+          }
+        ]
+      }
+    ]
+  }
+}

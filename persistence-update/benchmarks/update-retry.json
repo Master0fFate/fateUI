@@ -1,0 +1,41 @@
+{
+  "platform": "linux",
+  "arch": "x64",
+  "installerBytes": 230000667,
+  "before": {
+    "refusedAndRetried": {
+      "downloads": 2,
+      "bytes": 460001334,
+      "checksums": 2,
+      "attemptedHandoffs": 2,
+      "retainedBytes": 230000667,
+      "firstStatus": "error"
+    },
+    "reopened": {
+      "downloads": 1,
+      "bytes": 230000667,
+      "checksums": 1,
+      "attemptedHandoffs": 0,
+      "retainedBytes": 460001334
+    },
+    "totalPayloadBytes": 690002001
+  },
+  "after": {
+    "refusedAndRetried": {
+      "downloads": 1,
+      "bytes": 230000667,
+      "checksums": 1,
+      "attemptedHandoffs": 2,
+      "retainedBytes": 230000667,
+      "firstStatus": "ready"
+    },
+    "reopened": {
+      "downloads": 0,
+      "bytes": 0,
+      "checksums": 1,
+      "attemptedHandoffs": 0,
+      "retainedBytes": 230000667
+    },
+    "totalPayloadBytes": 230000667
+  }
+}

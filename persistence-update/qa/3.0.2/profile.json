@@ -1,0 +1,78 @@
+{
+  "frames": [
+    {
+      "stage": "original",
+      "version": "3.0.1-beta",
+      "packaged": true,
+      "profileRenamed": false,
+      "sameSessionData": true,
+      "override": false,
+      "wallpaper": {
+        "width": 960,
+        "height": 600,
+        "rendering": "pixelated"
+      },
+      "blobSizes": [
+        254432,
+        79463
+      ]
+    },
+    {
+      "stage": "migrated",
+      "version": "3.0.2-beta",
+      "packaged": true,
+      "profileRenamed": true,
+      "sameSessionData": true,
+      "override": false,
+      "wallpaper": {
+        "width": 1821,
+        "height": 1138,
+        "rendering": "auto"
+      },
+      "blobSizes": [
+        254432,
+        811298
+      ]
+    },
+    {
+      "stage": "reopened",
+      "version": "3.0.2-beta",
+      "packaged": true,
+      "profileRenamed": true,
+      "sameSessionData": true,
+      "override": false,
+      "wallpaper": {
+        "width": 1821,
+        "height": 1138,
+        "rendering": "auto"
+      },
+      "blobSizes": [
+        254432,
+        811298
+      ]
+    },
+    {
+      "stage": "confirmed",
+      "version": "3.0.2-beta",
+      "packaged": true,
+      "profileRenamed": true,
+      "sameSessionData": true,
+      "override": false,
+      "wallpaper": {
+        "width": 1821,
+        "height": 1138,
+        "rendering": "auto"
+      },
+      "blobSizes": [
+        254432,
+        811298
+      ]
+    }
+  ],
+  "unchangedActiveInodesSizesTimesAndHashes": true,
+  "supersededDataCollected": true,
+  "localStorageRetained": true,
+  "additionalSlotRetained": true,
+  "installedDownloadRemoved": true,
+  "unrelatedFileRetained": true
+}

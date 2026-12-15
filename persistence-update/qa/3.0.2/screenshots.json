@@ -1,0 +1,338 @@
+[
+  {
+    "component": "angelcore-chart-full",
+    "view": "Angelcore · Interactive answer",
+    "before": {
+      "path": "screenshots/angelcore-chart-full-before.png",
+      "bytes": 82172,
+      "sha256": "188bcd425f36b9a07581b21f8edbf0c99e81f7461706adcdc3438543e566cf9b"
+    },
+    "after": {
+      "path": "screenshots/angelcore-chart-full-after.png",
+      "bytes": 109664,
+      "sha256": "cfc43329cf58ee22dfeaf9b72cc569bfc0a3464538a58aedce5b2c5e7dabd31b"
+    },
+    "width": 1800,
+    "height": 1080
+  },
+  {
+    "component": "angelcore-source",
+    "view": "Angelcore · Source",
+    "before": {
+      "path": "screenshots/angelcore-source-before.png",
+      "bytes": 106747,
+      "sha256": "91042f262a4da1f799fa6eee34b871b5cd5570370c6abea2064a337c90dc6de6"
+    },
+    "after": {
+      "path": "screenshots/angelcore-source-after.png",
+      "bytes": 134808,
+      "sha256": "6b256efa4adba3c41208b1d1dc1b39672d59b79f875906b65ac4c3dcddcd4a75"
+    },
+    "width": 1800,
+    "height": 1080
+  },
+  {
+    "component": "wheel-angelcore",
+    "view": "Angelcore · Prompt wheel",
+    "before": {
+      "path": "screenshots/wheel-angelcore-before.png",
+      "bytes": 127849,
+      "sha256": "45b4e604e18d560e6da4b6d6ffb56e1218ab6e7e63e928168b57b1ebb55ed639"
+    },
+    "after": {
+      "path": "screenshots/wheel-angelcore-after.png",
+      "bytes": 743086,
+      "sha256": "7f71f960ce81e965f59dfefce077df96e993e371b065fb18c49fb34dfd479d02"
+    },
+    "width": 1664,
+    "height": 960
+  },
+  {
+    "component": "wheel-graphite",
+    "view": "Graphite · Prompt wheel",
+    "before": {
+      "path": "screenshots/wheel-graphite-before.png",
+      "bytes": 290203,
+      "sha256": "2074b2c11e7e095e20976ad43e3d89e7a9518fef56161c4333f56243ceeec973"
+    },
+    "after": {
+      "path": "screenshots/wheel-graphite-after.png",
+      "bytes": 1103183,
+      "sha256": "eb49f59a2d7fbcffed2e7ecf7e4fac4cf9a5731958959fa513c4690c04d92996"
+    },
+    "width": 1664,
+    "height": 960
+  },
+  {
+    "component": "wheel-forest",
+    "view": "Forest · Prompt wheel",
+    "before": {
+      "path": "screenshots/wheel-forest-before.png",
+      "bytes": 292244,
+      "sha256": "03bdf2291daa3b35121dabd9ae248895e61974fad886ed3ae57ac11ae10b3e21"
+    },
+    "after": {
+      "path": "screenshots/wheel-forest-after.png",
+      "bytes": 1141745,
+      "sha256": "30ed77dce706b8b3ae471ab9ef19f185eb36516d49d66b162ad40e9f095d231e"
+    },
+    "width": 1664,
+    "height": 960
+  },
+  {
+    "component": "wheel-expressive",
+    "view": "M3 Expressive · Prompt wheel",
+    "before": {
+      "path": "screenshots/wheel-expressive-before.png",
+      "bytes": 138119,
+      "sha256": "e624fa068e73d21830eea4e5680b9133af34e0cdcdba372e84fd8de0449c8954"
+    },
+    "after": {
+      "path": "screenshots/wheel-expressive-after.png",
+      "bytes": 744871,
+      "sha256": "2ffed648ba525513974e17a1dfd749ae4ff819df92fa19eb3d95d8e5b04172f1"
+    },
+    "width": 1664,
+    "height": 960
+  },
+  {
+    "component": "windows-scrolled",
+    "view": "Transcript · Scroll",
+    "before": {
+      "path": "screenshots/windows-scrolled-before.png",
+      "bytes": 331649,
+      "sha256": "0723ac5a9fb1e5b218df560a12fae184e974c720f9dc5ffddc4e6453b5cec85d"
+    },
+    "after": {
+      "path": "screenshots/windows-scrolled-after.png",
+      "bytes": 1135089,
+      "sha256": "9ce84e9828096bb75db6f47c016f525f09ec486bd510f16211b910f998c0c94b"
+    },
+    "width": 1664,
+    "height": 960
+  },
+  {
+    "component": "windows-home",
+    "view": "Windows layout · New chat",
+    "before": {
+      "path": "screenshots/windows-home-before.png",
+      "bytes": 75493,
+      "sha256": "2649ca5dbc3d13e066477e448e4ef7d8082fbb050db8600c701c51a7c299cb13"
+    },
+    "after": {
+      "path": "screenshots/windows-home-after.png",
+      "bytes": 951660,
+      "sha256": "e6975b029922ac888764fc3bb77bed71e7299c9f6e07f87b14cbfd292927b210"
+    },
+    "width": 1664,
+    "height": 960
+  },
+  {
+    "component": "windows-session",
+    "view": "Windows layout · Session",
+    "before": {
+      "path": "screenshots/windows-session-before.png",
+      "bytes": 315871,
+      "sha256": "e83f71d7d0d6bbe5a6ee76c92e2158e2337b863a5452f054366d7f9d20cf4798"
+    },
+    "after": {
+      "path": "screenshots/windows-session-after.png",
+      "bytes": 1149260,
+      "sha256": "1299333efb0189579bbecaf22c36da8de9146293af8995331ee2255648d05972"
+    },
+    "width": 1664,
+    "height": 960
+  },
+  {
+    "component": "macos-home",
+    "view": "macOS layout · New chat",
+    "before": {
+      "path": "screenshots/macos-home-before.png",
+      "bytes": 75710,
+      "sha256": "01c0ee106e4d6fb6f69fa777b6f5f5ae393f1c06fe16260cb5680c438df9c97d"
+    },
+    "after": {
+      "path": "screenshots/macos-home-after.png",
+      "bytes": 951851,
+      "sha256": "17cc9e464d4288fb4ef2d2b469364eaf14baa1248575e3bb2adc932f62c72991"
+    },
+    "width": 1664,
+    "height": 960
+  },
+  {
+    "component": "macos-session",
+    "view": "macOS layout · Session",
+    "before": {
+      "path": "screenshots/macos-session-before.png",
+      "bytes": 317179,
+      "sha256": "18b99212ccf1fb29bdbe95964d193bb1f99a283440b57e33cb7a79bace8b6585"
+    },
+    "after": {
+      "path": "screenshots/macos-session-after.png",
+      "bytes": 1149063,
+      "sha256": "c171f33fb05b4717e52f8724fc14dbc8cb7174c19a14ef31218564b1298fd91c"
+    },
+    "width": 1664,
+    "height": 960
+  },
+  {
+    "component": "linux-home",
+    "view": "Linux · New chat",
+    "before": {
+      "path": "screenshots/linux-home-before.png",
+      "bytes": 75911,
+      "sha256": "f441162ab5c6ce24419d82a097289805ae21688aef9d908f7b54186a572437d3"
+    },
+    "after": {
+      "path": "screenshots/linux-home-after.png",
+      "bytes": 952015,
+      "sha256": "13f42c19fe53ef32076dc9bfc70bb912b9877642c186ec7ad29af6904979fee9"
+    },
+    "width": 1664,
+    "height": 960
+  },
+  {
+    "component": "linux-session",
+    "view": "Linux · Session",
+    "before": {
+      "path": "screenshots/linux-session-before.png",
+      "bytes": 315875,
+      "sha256": "0decda87f24e055042bd638ff25607d461aaf8b39b11c5d6b0abb611fcb49ca4"
+    },
+    "after": {
+      "path": "screenshots/linux-session-after.png",
+      "bytes": 1149261,
+      "sha256": "1a24d549b06e3919e8d7e71acb008448e981ac46169c98d64b69f7985411b8e1"
+    },
+    "width": 1664,
+    "height": 960
+  },
+  {
+    "component": "wallpaper-color",
+    "view": "Wallpaper · Color dither",
+    "before": {
+      "path": "screenshots/wallpaper-color-before.png",
+      "bytes": 280616,
+      "sha256": "f36e2945d770667b42f07f9f57826b4ea54c1a06c856932c95a7d1ebd5351290"
+    },
+    "after": {
+      "path": "screenshots/wallpaper-color-after.png",
+      "bytes": 2985824,
+      "sha256": "86e13fbb341bba0e0d5c4bfc2d7d275343ca47d39082354eb32cb8bc87107638"
+    },
+    "width": 1920,
+    "height": 1080
+  },
+  {
+    "component": "wallpaper-mono",
+    "view": "Wallpaper · Mono dither",
+    "before": {
+      "path": "screenshots/wallpaper-mono-before.png",
+      "bytes": 91777,
+      "sha256": "9cae0cd98ce49b14bc24f112b11223e4b7ae0d8764c020d66a20270c0c86e52f"
+    },
+    "after": {
+      "path": "screenshots/wallpaper-mono-after.png",
+      "bytes": 1919594,
+      "sha256": "b659befa5559dda4d74b8951f34fc6e93bb9ecfe91f30860c1406a199986406a"
+    },
+    "width": 1920,
+    "height": 1080
+  },
+  {
+    "component": "wallpaper-halftone",
+    "view": "Wallpaper · Halftone",
+    "before": {
+      "path": "screenshots/wallpaper-halftone-before.png",
+      "bytes": 471342,
+      "sha256": "648426adac1a5ad488bda7cbbd0be764cc2cecd453314ac3262c76f9300788a4"
+    },
+    "after": {
+      "path": "screenshots/wallpaper-halftone-after.png",
+      "bytes": 2453029,
+      "sha256": "e1757b9dc94d9747affe71f11fbeedb6f64160436e12e0c22fe8f2b071f2cf42"
+    },
+    "width": 1920,
+    "height": 1080
+  },
+  {
+    "component": "wallpaper-diamond",
+    "view": "Wallpaper · Diamond",
+    "before": {
+      "path": "screenshots/wallpaper-diamond-before.png",
+      "bytes": 259624,
+      "sha256": "0020f716fbcf56b1fa2fe8acb731ec486f0a134e995a800103f523f90b9266ce"
+    },
+    "after": {
+      "path": "screenshots/wallpaper-diamond-after.png",
+      "bytes": 2180816,
+      "sha256": "3458119b1e3aaa5d5021dec023884c1065b90cc026c42291aee22208bcea7bbd"
+    },
+    "width": 1920,
+    "height": 1080
+  },
+  {
+    "component": "wallpaper-ascii",
+    "view": "Wallpaper · ASCII",
+    "before": {
+      "path": "screenshots/wallpaper-ascii-before.png",
+      "bytes": 226820,
+      "sha256": "f74ee3be1d1c812698ccc7171525e1b9cc16e0124c0e7b70e08c83a9affc2c30"
+    },
+    "after": {
+      "path": "screenshots/wallpaper-ascii-after.png",
+      "bytes": 1886963,
+      "sha256": "a9d1988187902f1b69d281422761eecea63f61cfc0cafacbbf688d402132725e"
+    },
+    "width": 1920,
+    "height": 1080
+  },
+  {
+    "component": "wallpaper-scanlines",
+    "view": "Wallpaper · Scanlines",
+    "before": {
+      "path": "screenshots/wallpaper-scanlines-before.png",
+      "bytes": 573020,
+      "sha256": "bfdf4b59fe8643565a23f0a07b59fc1919d029b4317bc94bea8e53358f060b83"
+    },
+    "after": {
+      "path": "screenshots/wallpaper-scanlines-after.png",
+      "bytes": 1303468,
+      "sha256": "5c06c336cae78c67a1fcb5636fbfd61ca4f78fa9d8ae6fe8b747e1a891f822c5"
+    },
+    "width": 1920,
+    "height": 1080
+  },
+  {
+    "component": "wallpaper-original",
+    "view": "Wallpaper · Original",
+    "before": {
+      "path": "screenshots/wallpaper-original-before.png",
+      "bytes": 630099,
+      "sha256": "1264d56c9f01f1fbc03749f7e3a70a7edb22f48d0db5b6b3b5d8b385cae6098e"
+    },
+    "after": {
+      "path": "screenshots/wallpaper-original-after.png",
+      "bytes": 1313730,
+      "sha256": "1c57f16d36a8638b7e13129199ee23db81f0e3c75cd2124d0bba66b786d45529"
+    },
+    "width": 1920,
+    "height": 1080
+  },
+  {
+    "component": "wallpaper-settings",
+    "view": "Wallpaper · Settings",
+    "before": {
+      "path": "screenshots/wallpaper-settings-before.png",
+      "bytes": 258260,
+      "sha256": "f12cc58dd9de663520363919b864cd4a8921b096ff63ec2cf8df58bd2a38529b"
+    },
+    "after": {
+      "path": "screenshots/wallpaper-settings-after.png",
+      "bytes": 344647,
+      "sha256": "1b0c2d8fc40c7de5c474508b4ad7b09fe3661a6e7fc8462e446bddec20a0f58e"
+    },
+    "width": 1920,
+    "height": 1080
+  }
+]

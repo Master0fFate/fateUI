@@ -1,6 +1,6 @@
 # Persistence
 
-[3.0.1-beta QA and visual comparisons](qa/3.0.1-beta/README.md) · [3.0.0-beta release verification](qa/published-beta.md)
+[3.0.2-beta QA and 21 new pairs](qa/3.0.2/README.md) · [3.0.1-beta QA and visual comparisons](qa/3.0.1-beta/README.md) · [3.0.0-beta release verification](qa/published-beta.md)
 
 [Download the showcase](https://raw.githubusercontent.com/Master0fFate/fateUI/refs/heads/persistence/persistence-update/fateUI-showcase-1080p60.mp4) · 0:39 · 1080p60 · [Visual transcript and video checks](qa/showcase.md)
 

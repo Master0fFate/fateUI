@@ -1,0 +1,80 @@
+{
+  "initial": {
+    "types": {
+      "exitCode": 0,
+      "seconds": 53
+    },
+    "boundaries": {
+      "exitCode": 0,
+      "seconds": 3
+    },
+    "build": {
+      "exitCode": 0,
+      "seconds": 19
+    },
+    "desktop": {
+      "exitCode": 1,
+      "seconds": 1092,
+      "passed": 147,
+      "failed": 2,
+      "failedCases": [
+        "find in chat reaches a saved message across 5000 entries without touching the draft or sending (15.7s)",
+        "first launch, project, prompt, tool, diff, Git graph, worktrees, and session switching (4.8s)"
+      ]
+    },
+    "web": {
+      "exitCode": 0,
+      "seconds": 258,
+      "passed": 40,
+      "failed": 0
+    },
+    "browser": {
+      "exitCode": 0,
+      "seconds": 30,
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  "correctedWorkspace": {
+    "types": {
+      "exitCode": 0,
+      "seconds": 46
+    },
+    "boundaries": {
+      "exitCode": 0,
+      "seconds": 3
+    },
+    "build": {
+      "exitCode": 0,
+      "seconds": 16
+    },
+    "desktop": {
+      "exitCode": 0,
+      "seconds": 299,
+      "passed": 20,
+      "failed": 0,
+      "failedCases": []
+    }
+  },
+  "versionedCandidate": {
+    "types": {
+      "exitCode": 0,
+      "seconds": 54
+    },
+    "boundaries": {
+      "exitCode": 0,
+      "seconds": 3
+    },
+    "build": {
+      "exitCode": 0,
+      "seconds": 16
+    },
+    "desktop": {
+      "exitCode": 0,
+      "seconds": 63,
+      "passed": 4,
+      "failed": 0,
+      "failedCases": []
+    }
+  }
+}

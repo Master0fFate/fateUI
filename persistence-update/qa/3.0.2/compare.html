@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fate UI · Persistence · 3.0.2-beta</title>
+<style>
+  :root { color-scheme:dark; font:14px/1.4 system-ui,sans-serif; color:#e7e6e1; background:#0b0b0c; }
+  * { box-sizing:border-box }
+  body { margin:0; min-height:100svh; display:grid; grid-template-rows:auto 1fr auto; gap:8px; padding:16px clamp(8px,2.4vw,48px) }
+  header,nav,footer { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap }
+  header,footer { min-height:44px }
+  header span,footer span { color:#a4a39f; font-size:12px; font-variant-numeric:tabular-nums }
+  strong { font-weight:550; margin-right:12px }
+  nav { justify-content:center }
+  button,select { color:#bbb9b3; font:inherit; border:0; background:transparent; min-height:40px; padding:0 10px; cursor:pointer }
+  button:hover,select:hover { color:white }
+  button[aria-pressed=true] { color:#dbf8e4; text-decoration:underline; text-underline-offset:7px }
+  button:focus-visible,select:focus-visible { outline:1px solid #dbf8e4 }
+  select { text-align:center; font-weight:550; color:#fafaf7; max-width:67vw; text-overflow:ellipsis }
+  option { color:#e7e6e1; background:#18191a }
+  svg { display:block; width:19px; height:19px; stroke:currentColor; stroke-width:1.75; fill:none }
+  main { display:grid; place-items:center; min-width:0 }
+  figure { position:relative; margin:0; user-select:none; width:min(100%,calc((100svh - 160px) * var(--ratio, 1.7778))); aspect-ratio:var(--ratio,1.7778); --x:0% }
+  img { position:absolute; inset:0; display:block; width:100%; height:100%; pointer-events:none }
+  #past { clip-path:inset(0 calc(100% - var(--x)) 0 0) }
+  #divider { position:absolute; height:100%; left:var(--x); width:1px; background:white; box-shadow:0 0 8px #000; pointer-events:none }
+  #divider svg { position:absolute; left:0; top:50%; transform:translate(-50%,-50%); width:32px; height:32px; padding:6px; background:#141516; color:white; border:1px solid white; border-radius:50% }
+  input { position:absolute; inset:0; margin:0; width:100%; height:100%; cursor:ew-resize; opacity:0; touch-action:pan-y }
+  figure:has(:focus-visible) { outline:1px solid #dbf8e4; outline-offset:3px }
+  footer a { font-size:12px; color:#bbb9b3; text-decoration:none; padding:8px 4px }
+  footer a:hover { color:white; text-decoration:underline }
+  @media(max-width:820px) {
+    body { padding:8px; grid-template-rows:auto min-content auto; align-content:center }
+    header,footer { align-content:center; justify-content:center; gap:0 16px }
+    header nav,footer nav { width:100%; gap:0 }
+    figure { width:100% }
+  }
+  @media(forced-colors:active) { #divider { background:CanvasText } }
+</style>
+<header>
+  <div><strong>Fate UI</strong><span>3.0.2-beta · Persistence</span></div>
+  <nav aria-label="Scenes">
+    <button id="prev" aria-label="Previous scene"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+    <select id="scene" aria-label="Scene"></select>
+    <button id="next" aria-label="Next scene"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+  </nav>
+  <span id="counter"></span>
+</header>
+<main>
+  <figure>
+    <img id="new" alt=""><img id="past" alt="">
+    <div id="divider" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6-6 6 6 6m6-12 6 6-6 6"/></svg></div>
+    <input type="range" min="0" max="100" step="1" value="0" aria-label="Before and after comparison">
+  </figure>
+</main>
+<footer>
+  <a id="downloadOld" download>3.0.1-beta PNG</a>
+  <nav aria-label="Comparison">
+    <button data-pos="100">Before</button><button data-pos="50">Split</button><button data-pos="0">After</button>
+  </nav>
+  <a id="downloadNew" download>3.0.2-beta PNG</a>
+</footer>
+<script>
+  const scenes = [
+    ['angelcore-chart-full','Angelcore · Interactive answer'],['angelcore-source','Angelcore · Source'],
+    ['wheel-angelcore','Angelcore · Prompt wheel'],['wheel-graphite','Graphite · Prompt wheel'],
+    ['wheel-forest','Forest · Prompt wheel'],['wheel-expressive','M3 Expressive · Prompt wheel'],
+    ['windows-scrolled','Transcript · Scroll'],
+    ['windows-home','Windows layout · New chat'],['windows-session','Windows layout · Session'],
+    ['macos-home','macOS layout · New chat'],['macos-session','macOS layout · Session'],
+    ['linux-home','Linux · New chat'],['linux-session','Linux · Session'],
+    ['wallpaper-color','Wallpaper · Color dither'],['wallpaper-mono','Wallpaper · Mono dither'],
+    ['wallpaper-halftone','Wallpaper · Halftone'],['wallpaper-diamond','Wallpaper · Diamond'],
+    ['wallpaper-ascii','Wallpaper · ASCII'],['wallpaper-scanlines','Wallpaper · Scanlines'],
+    ['wallpaper-original','Wallpaper · Original'],['wallpaper-settings','Wallpaper · Settings']
+  ];
+  const assets = {};
+  const get = selector => document.querySelector(selector);
+  const scene = get('#scene'), slider = get('input'), stage = get('figure');
+  scenes.forEach(([value, name]) => scene.add(new Option(name, value)));
+  const match = scenes.findIndex(([value]) => value === location.hash.slice(1));
+  function display(index) {
+    const n = (index + scenes.length) % scenes.length;
+    scene.selectedIndex = n;
+    const [key, name] = scenes[n];
+    get('#counter').textContent = String(n + 1).padStart(2,'0') + ' / ' + scenes.length;
+    for (const [img, link, suffix] of [['#new','#downloadNew','after'],['#past','#downloadOld','before']]) {
+      const file = key + '-' + suffix + '.png';
+      get(img).src = assets[file] || 'screenshots/' + file;
+      get(img).alt = name + ' · ' + suffix;
+      get(link).href = get(img).src;
+      if (location.protocol === 'file:' && !assets[file]) {
+        // A browser can open a sibling file, but may ignore download for it.
+        // Keep the viewer open in the original tab.
+        get(link).removeAttribute('download');
+        get(link).target = '_blank';
+        get(link).rel = 'noopener';
+      } else get(link).download = file;
+    }
+  }
+  function reveal(value) {
+    slider.value = value;
+    slider.setAttribute('aria-valuetext', value + '% before, ' + (100-value) + '% after');
+    stage.style.setProperty('--x', value + '%');
+    const split = value > 0 && value < 100;
+    get('#divider').hidden = !split;
+    for (const button of document.querySelectorAll('[data-pos]')) {
+      button.setAttribute('aria-pressed', Number(button.dataset.pos) === (split ? 50 : value));
+    }
+  }
+  get('#new').onload = e => stage.style.setProperty('--ratio', e.target.naturalWidth / e.target.naturalHeight);
+  get('#prev').onclick = () => display(scene.selectedIndex - 1);
+  get('#next').onclick = () => display(scene.selectedIndex + 1);
+  scene.onchange = () => display(scene.selectedIndex);
+  slider.oninput = () => reveal(slider.valueAsNumber);
+  for (const button of document.querySelectorAll('[data-pos]')) button.onclick = () => reveal(Number(button.dataset.pos));
+  window.addEventListener('keydown', e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.target === scene || e.target === slider) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') display(scene.selectedIndex + (e.key === 'ArrowLeft' ? -1 : 1));
+  });
+  reveal(0);
+  display(match >= 0 ? match : 0);
+</script>
+</html>
