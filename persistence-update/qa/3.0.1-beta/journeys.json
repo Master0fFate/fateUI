@@ -1,5 +1,5 @@
 {
-  "method": "Linux x64. Local candidate with retries disabled. One entry per Playwright journey. Attempts count only executions of the named journey. A module import failure before network discovery did not run any journeys. The new partial-rerun journey was added after the first pass. The transport profile ran again on an idle host after an insufficient-load result. Windows-only file permissions and the external SSH workspace require their own hosts. The updated chat workflow ran twice more as the chat design changed. Screenshot-only captures, separate local model experiments and GitHub jobs are excluded from this count.",
+  "method": "Linux x64. Local candidate with retries disabled. One entry per Playwright journey. Attempts count only executions of the named journey. A module import failure before network discovery did not run any journeys. The new partial-rerun journey was added after the first pass. The transport profile ran again on an idle host after an insufficient-load result. Windows-only file permissions and the external SSH workspace require their own hosts. The chat journey ran twice more during design work. The final local batch covered the chat controls and Activity on the updated renderer. Screenshot-only captures, separate local model experiments and GitHub jobs are excluded from this count.",
   "workflows": {
     "desktop": [
       {
@@ -12,7 +12,8 @@
         "file": "tests/e2e/angelcore-complete.spec.ts",
         "workflow": "Angelcore styles populated surfaces and never wraps the composer toolbar with Memory on",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Included in the grouped desktop check after the Activity loading indicator moved into the refresh control."
       },
       {
         "file": "tests/e2e/angelcore-complete.spec.ts",
@@ -102,8 +103,8 @@
         "file": "tests/e2e/home-models.spec.ts",
         "workflow": "default workspace distinguishes speakers and current choices without colored rules",
         "passed": true,
-        "attempts": 3,
-        "followUp": "Two follow-ups after the initial batch. The first checked an intermediate gradient treatment. The second checked a single gradient across a whole message with no inner text backgrounds, at 100% and 200% zoom."
+        "attempts": 4,
+        "followUp": "The first follow-up checked an intermediate gradient. The second checked a single gradient across the whole message at 100% and 200% zoom. The third verified list markers and compared foreground, background and shadow after the composer controls finished enabling."
       },
       {
         "file": "tests/e2e/home-models.spec.ts",
@@ -187,7 +188,8 @@
         "file": "tests/e2e/home-models.spec.ts",
         "workflow": "Persistence starts from Home, stops stalled work and accepts a fresh max-effort brief in chat",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Included in the grouped desktop check after the Activity loading indicator moved into the refresh control."
       },
       {
         "file": "tests/e2e/home-models.spec.ts",
@@ -709,7 +711,8 @@
         "file": "tests/e2e/m3-expressive.spec.ts",
         "workflow": "M3 Expressive independent preview, save, compact layout and restart",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Included in the grouped desktop check after the Activity loading indicator moved into the refresh control."
       },
       {
         "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
@@ -739,19 +742,22 @@
         "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
         "workflow": "Persistence closes an early answer once and keeps it after restarting",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Included in the grouped desktop check after the Activity loading indicator moved into the refresh control."
       },
       {
         "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
         "workflow": "Persistence recovers after a truncated tool batch and redirects unchanged polling without saving the hints",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Included in the grouped desktop check after the Activity loading indicator moved into the refresh control."
       },
       {
         "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
         "workflow": "Persistence verifies an edited document before answering and never saves the temporary review",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "After the Windows focus timeout, the grouped desktop run covered the saved edit, Rewind control and keyboard focus on Read and Check passed, including after reopening."
       },
       {
         "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
@@ -787,7 +793,8 @@
         "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
         "workflow": "Activity counts automatic summaries after the last reply and survives a process restart",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Included in the grouped desktop check after the Activity loading indicator moved into the refresh control."
       },
       {
         "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",

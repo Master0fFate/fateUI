@@ -69,6 +69,12 @@ The provider matched work against the recorded results. This exercise covers the
 
 The [chat update](https://github.com/Master0fFate/fateUI/commit/bfc59d3024c7ac6f3d38c7e57efdf0ed122bc711) passed the desktop chat workflow with a single gradient across each message at 100% and 200% zoom. The restored list styles were checked in a separate HD capture. The browser and server counts above describe the earlier full batch. The server code is unchanged.
 
+The [first Linux installer job](https://github.com/Master0fFate/fateUI/actions/runs/49462727523/job/152263535817) passed 146 of 147 workflows. Its three traces show Improve prompt sampled 89, 103 and 109 ms after typing. The 120 ms transition from disabled to enabled was still running. The hover check now waits for CSS transitions on both samples before requiring an exact match for foreground, background and shadow.
+
+The [Windows job](https://github.com/Master0fFate/fateUI/actions/runs/49462727523/job/152263536911) also failed the color comparison. In a reopened session it showed the Read card and its saved edit, but the check for keyboard focus timed out. The Activity panel now shows loading progress inside Refresh so that removing a loading row cannot shift the list. The workflow brings the window forward, verifies the saved edit and its rewind action, then checks which card owns focus in the document and whether its heading is visible. It exercises both Read and Check passed before and after restart.
+
+A single local rerun with retries disabled passed the eight affected Electron workflows in 2.9 minutes. It covered all three skins, the single gradient at 100% and 200% zoom, plus automatic Persistence checks and saved Activity targets after restarting.
+
 The local desktop batch passed 144 of 146 initially. The two fixes covered empty discovery and a stale release link. Both passed in a focused follow-up alongside the new partial-rerun check. A separate headless run exercised both storage backends. The inventory counts each journey once and records attempts.
 
 During the test migration, a JSON import prevented network discovery and a CLI check tried to parse a Node warning as JSON. The corrected runner keeps diagnostics separate from the machine-readable receipt and checks both streams for accidental disclosure. The transport workload initially missed its minimum event count while browser and inference work were active. It passed on an idle host with the same thresholds.

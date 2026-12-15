@@ -152,9 +152,11 @@ function useAttestationLedger(projectPath: string | null, trusted: boolean) {
       return;
     }
     let cancelled = false;
-    setState((previous) => (previous.projectPath === projectPath && previous.status === 'ready' && previous.result
-      ? previous
-      : { status: 'loading', result: null, projectPath }));
+    setState((previous) => ({
+      status: 'loading',
+      result: previous.projectPath === projectPath ? previous.result : null,
+      projectPath,
+    }));
     void (async () => {
       try {
         const result = await getFateApi().queryAttestations({ limit: LEDGER_QUERY_LIMIT });
@@ -171,7 +173,7 @@ function useAttestationLedger(projectPath: string | null, trusted: boolean) {
   const current = state.projectPath === projectPath;
   // The effect above clears rows only after a render. A trust downgrade must
   // hide them in the same render that shows the "not trusted" notice.
-  const usable = current && trusted && state.status === 'ready' ? state.result : null;
+  const usable = current && trusted ? state.result : null;
   return {
     status: current ? state.status : ('loading' as LedgerStatus),
     rows: usable?.rows ?? [],
@@ -443,14 +445,6 @@ function ledgerStatusLine(status: LedgerStatus, projectPath: string | null, trus
       </div>
     );
   }
-  if (status === 'loading') {
-    return (
-      <div className="activity-status" role="status" aria-live="polite">
-        <Loader2 size={11} className="activity-spinner" aria-hidden="true" />
-        <span>Loading direct-write ledger…</span>
-      </div>
-    );
-  }
   if (status === 'error') {
     return (
       <div className="activity-status activity-status--error" role="alert">
@@ -534,22 +528,31 @@ export function ActivityPanel() {
     }).finally(() => setRewinding(false));
   } : undefined;
 
+  // Loading above the list would move an Activity target under the pointer.
+  // Keep the progress indicator in the refresh slot, including on session restore.
+  const loading = ledgerAvailable && ledger.status === 'loading';
+  const header = (
+    <ActivityHead live={liveCount} ledger={ledgerCount} ledgerAvailable={ledgerAvailable}
+      loading={loading} onRefresh={ledgerAvailable ? ledger.refresh : undefined} />
+  );
   if (merged.rows.length === 0) {
     return (
       <section className="activity-panel" aria-label="Activity">
-        <ActivityHead live={0} ledger={0} ledgerAvailable={ledgerAvailable} />
+        {header}
         {status}
-        <div className="inspector-empty activity-status" role="status">
-          <ListChecks size={24} aria-hidden="true" />
-          <strong>No activity yet</strong>
-        </div>
+        {!loading && (
+          <div className="inspector-empty activity-status" role="status">
+            <ListChecks size={24} aria-hidden="true" />
+            <strong>No activity yet</strong>
+          </div>
+        )}
       </section>
     );
   }
 
   return (
     <section className="activity-panel" aria-label="Activity">
-      <ActivityHead live={liveCount} ledger={ledgerCount} ledgerAvailable={ledgerAvailable} onRefresh={ledgerAvailable ? ledger.refresh : undefined} />
+      {header}
       <FilterBar source={sourceFilter} writesOnly={writesOnly} onSource={setSourceFilter} onWrites={setWritesOnly} />
       {status}
       {rewindNotice ? (
@@ -589,8 +592,9 @@ export function ActivityPanel() {
   );
 }
 
-function ActivityHead({ live, ledger, ledgerAvailable, onRefresh }: {
+function ActivityHead({ live, ledger, ledgerAvailable, loading, onRefresh }: {
   live: number;
+  loading: boolean;
   ledger: number;
   ledgerAvailable: boolean;
   onRefresh?: (() => void) | undefined;
@@ -608,8 +612,10 @@ function ActivityHead({ live, ledger, ledgerAvailable, onRefresh }: {
             <Info size={14} aria-hidden="true" />
           </button>
           {onRefresh ? (
-            <button type="button" className="activity-refresh" onClick={onRefresh} title="Refresh ledger" aria-label="Refresh the direct-write ledger">
-              <RefreshCw size={13} aria-hidden="true" />
+            <button type="button" className="activity-refresh" onClick={loading ? undefined : onRefresh}
+              aria-busy={loading} aria-disabled={loading} title={loading ? 'Loading ledger' : 'Refresh ledger'}
+              aria-label={loading ? 'Loading direct-write ledger' : 'Refresh the direct-write ledger'}>
+              {loading ? <Loader2 size={13} className="activity-spinner" aria-hidden="true" /> : <RefreshCw size={13} aria-hidden="true" />}
             </button>
           ) : null}
         </div>

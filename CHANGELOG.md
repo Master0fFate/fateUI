@@ -9,7 +9,7 @@ The [patch](.github/release-notes/v3.0.1-beta.md) stays on the opt-in beta chann
 - Unchanged completion attempts, failed calls and repeated polling stop automatically. A late progress report cannot restart a blocked run. Consecutive identical plain answers appear once in chat and Activity. Corrections stay visible.
 - The extra Persistence controls above chat are gone. Reply in chat to provide missing information, change effort when idle to leave the run or use Stop while work is running.
 - The default skin uses one subtle accent gradient per message. It fades from the left for replies and from the right for your messages. Markdown lists show bullets, numbers or task checkboxes. Voice and Improve prompt keep their resting appearance on hover. M3 uses round Send and Stop buttons. The dithered slider uses the palette throughout its pulse.
-- Switching projects keeps working sessions visible. Compact check marks are smaller and centered. Activity gives file details more room and labels the source when several agents are present.
+- Switching projects keeps working sessions visible. Compact check marks are smaller and centered. Activity gives file details more room and labels the source when several agents are present. Loading saved edits now uses the refresh icon, keeping the space above the list steady.
 - Returning to the stable update channel clears the staged beta and its release link. Settings only offers the verified download.
 - The test commands now run end-to-end workflows. They cover real Electron sessions, browser connections, terminal processes, installer download verification, project switching and recovery after a check goes stale. The performance tools run independently.
 

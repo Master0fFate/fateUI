@@ -551,6 +551,7 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
     }, permission);
     if (earlyAnswer) {
       const checkActivity = async (view: Page) => {
+        await view.bringToFront();
         if (permission === 'edit') {
           await expect(view.locator('.timeline-notice')).toHaveText(['Context compacted'], READY);
           await expect(view.locator('.chat-message--system')).toHaveCount(0);
@@ -560,9 +561,23 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
         await tab.click();
         await expect(view.locator('.activity-row[data-source="root"][data-kind="message"] strong'))
           .toHaveText(['User message', 'Assistant message']);
+        // On restart the timeline can render before the edit and its rewind
+        // action are joined with the saved ledger. Verify that join as well.
+        await expect(view.getByRole('button', { name: 'Refresh the direct-write ledger' })).toBeEnabled();
+        if (permission === 'edit') {
+          await expect(view.getByRole('button', { name: 'Rewind to before edit schedule-1.md' })).toBeVisible();
+        }
         for (const [tool, title] of [['read', 'Read'], ['persistence_complete', 'Check passed']] as const) {
           await view.getByRole('button', { name: 'Open Root tool: ' + tool, exact: true }).last().click();
-          await expect(view.locator('.tool-card:focus .tool-heading strong')).toHaveText(title);
+          // Windows may leave the relaunched Electron window in the background.
+          // Check which card actually owns keyboard focus in this document.
+          await expect.poll(() => view.evaluate(() => {
+            const active = document.activeElement;
+            return active?.matches('.tool-card')
+              ? active.querySelector('.tool-heading strong')?.textContent
+              : active?.getAttribute('aria-label') ?? active?.tagName;
+          })).toBe(title);
+          await expect(view.locator('.tool-card .tool-heading').getByText(title, { exact: true }).last()).toBeInViewport();
         }
       };
       await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence()), READY).toMatchObject({ status: 'completed' });

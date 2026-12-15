@@ -235,7 +235,11 @@ test('default workspace distinguishes speakers and current choices without color
   await checkFades();
   const chatInput = page.getByLabel('Message Pi', { exact: true });
   await chatInput.fill('Review this');
-  const idleColors = (node: Element) => {
+  const settledColors = async (node: Element) => {
+    // Typing enables Improve and Send. Wait for the color transition on
+    // both samples so enabling a button cannot be mistaken for hover.
+    const transitions = node.getAnimations().filter((effect) => effect instanceof CSSTransition);
+    await Promise.allSettled(transitions.map((effect) => effect.finished));
     const style = getComputedStyle(node);
     return [style.color, style.backgroundColor, style.boxShadow];
   };
@@ -243,10 +247,9 @@ test('default workspace distinguishes speakers and current choices without color
     const control = page.locator(`.composer ${selector}`);
     await expect(control).toBeEnabled();
     await page.mouse.move(900, 20);
-    const normal = await control.evaluate(idleColors);
+    const normal = await control.evaluate(settledColors);
     await control.hover();
-    await control.evaluate(async (node) => Promise.allSettled(node.getAnimations().map((effect) => effect.finished)).then(() => undefined));
-    expect(await control.evaluate(idleColors)).toEqual(normal);
+    expect(await control.evaluate(settledColors), selector).toEqual(normal);
   }
   await chatInput.fill('');
   await page.mouse.move(900, 20);
