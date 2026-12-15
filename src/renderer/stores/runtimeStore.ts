@@ -424,22 +424,25 @@ function visibleAfterEviction(timelineOrder: readonly string[], visibleTimelineI
   return { visibleTimelineOrder, visibleTimelineIds: new Set(visibleTimelineOrder) };
 }
 
-// A provider may repeat the already visible answer verbatim after the
-// completion receipt. Keep the saved messages and tool intact. Compare only
-// adjacent plain replies, once at message end or while rebuilding history.
-function completionEcho(message: RuntimeMessage, visible: readonly string[], entries: Record<string, TimelineEntity>,
-  messages: Record<string, RuntimeMessage>, tools: Record<string, RuntimeTool>, reasoning: Record<string, string>) {
-  const offset = visible.at(-1) === 'message:' + message.id ? 2 : 1;
-  const receipt = entries[visible.at(-offset) ?? ''];
-  if (receipt?.kind !== 'tool') return false;
-  const tool = tools[receipt.toolCallId];
-  if (tool?.persistenceStatus !== 'completed' || tool.status !== 'succeeded' || !isPersistenceCompletion(tool.name)) return false;
-  const preceding = entries[visible.at(-offset - 1) ?? ''];
+// Compare plain replies once at message end or while rebuilding history.
+// For direct retries require adjacent events. Only a successful completion
+// may separate two copies, even if a tool envelope has no visible text.
+function completionEcho(message: RuntimeMessage, previousId: string | undefined, visible: readonly string[],
+  entries: Record<string, TimelineEntity>, messages: Record<string, RuntimeMessage>,
+  tools: Record<string, RuntimeTool>, reasoning: Record<string, string>) {
+  if (!previousId || message.role !== 'assistant' || !message.text) return false;
+  let preceding = entries[previousId];
+  if (preceding?.kind === 'tool') {
+    const tool = tools[preceding.toolCallId];
+    if (tool?.persistenceStatus !== 'completed' || tool.status !== 'succeeded' || !isPersistenceCompletion(tool.name)) return false;
+    const offset = visible.at(-1) === 'message:' + message.id ? 3 : 2;
+    preceding = entries[visible.at(-offset) ?? ''];
+  }
   if (preceding?.kind !== 'message') return false;
   const previous = messages[preceding.messageId];
   const plain = (item: RuntimeMessage) => item.role === 'assistant' && !item.error && !item.images?.length
     && !item.deferredImages && !reasoning[item.id] && !item.historyOmitted && !item.origin;
-  return Boolean(previous && message.text && previous.text === message.text && plain(previous) && plain(message));
+  return Boolean(previous && previous.text === message.text && plain(previous) && plain(message));
 }
 
 function indexed(messages: RuntimeMessage[], tools: RuntimeTool[] = [], streaming = false) {
@@ -483,13 +486,14 @@ function indexed(messages: RuntimeMessage[], tools: RuntimeTool[] = [], streamin
   }
   ({ messagesById, toolsById } = enforceLiveImageBudget(messagesById, toolsById, timelineOrder));
   const visibleTimelineOrder: string[] = [];
-  for (const id of timelineOrder) {
+  for (let index = 0; index < timelineOrder.length; index++) {
+    const id = timelineOrder[index]!;
     const entry = timelineById[id];
     if (!entry || (entry.kind === 'reasoning' && !reasoningByMessageId[entry.messageId])) continue;
     if (entry.kind === 'message') {
       const message = messagesById[entry.messageId];
       if (!message || (message.role === 'assistant' && !message.text && !message.images?.length && !message.deferredImages)) continue;
-      if (message.id !== streamingMessageId && completionEcho(message, visibleTimelineOrder, timelineById, messagesById, toolsById, reasoningByMessageId)) {
+      if (message.id !== streamingMessageId && completionEcho(message, timelineOrder[index - 1], visibleTimelineOrder, timelineById, messagesById, toolsById, reasoningByMessageId)) {
         entry.completionEcho = true;
         continue;
       }
@@ -1134,7 +1138,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
         });
         const id = `message:${event.messageId}`;
         const echo = event.role === 'assistant' && timelineOrder.at(-1) === id
-          && completionEcho(messagesById[event.messageId]!, visibleTimelineOrder, timelineById, messagesById, toolsById, reasoningByMessageId);
+          && completionEcho(messagesById[event.messageId]!, timelineOrder.at(-2), visibleTimelineOrder, timelineById, messagesById, toolsById, reasoningByMessageId);
         const entry = timelineById[id];
         if (entry?.kind === 'message' && Boolean(entry.completionEcho) !== echo) {
           setTimeline({ id, kind: 'message', messageId: entry.messageId, timestamp: entry.timestamp, ...(echo ? { completionEcho: true } : {}) });

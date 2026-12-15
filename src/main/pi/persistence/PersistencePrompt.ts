@@ -126,6 +126,17 @@ export function persistenceCapsule(run: PersistenceState, purpose: 'turn' | 'sta
     const review = persistenceDocumentReview(run, true);
     if (review) return review;
   }
+  // Don't deliver the user's question as a fresh prompt after a reply
+  // with no tool observations. Its answer is already visible. The full
+  // brief stays available through status, including after compaction.
+  if (purpose === 'after-reply' && singleDelivery(run) && !run.evidence.length && run.progress.noProgressTurnCount > 0) {
+    return [
+      'Automatic follow-up. Your last answer is already visible. No evidence was recorded. Do not send the answer again.',
+      'Use a permitted tool now to check the source or perform the missing work. Do not change files just to create evidence.',
+      'If context is missing, use persistence_status. If blocked, explain the specific blocker and use persistence_report.',
+      `Access: ${run.permission.permissionLevel}. Never raise permissions or change limits.`,
+    ].join('\n');
+  }
   if (purpose === 'after-reply' && isInspectionReply(run)) {
     return [
       'Automatic follow-up. Your last reply is already visible. Use a tool now. Do not repeat the answer.',

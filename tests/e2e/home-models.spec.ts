@@ -344,6 +344,7 @@ test('Persistence stays on the effort slider and recovery fits at 200 percent zo
   await button(home, 'Send message').click();
   const meter = page.locator('.model-pill-effort');
   await expect(meter).toHaveText('No progress', { timeout: 25_000 });
+  await expect(page.locator('.chat-message--assistant')).toHaveText([reply]);
   await expect(page.locator('.interrupted-run')).toHaveCount(0);
   await expect(page.locator('.chat-message--user')).toHaveText([initialRequest]);
   await button(home, 'Model and reasoning settings').click();
