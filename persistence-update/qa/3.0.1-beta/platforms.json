@@ -1,0 +1,164 @@
+{
+  "server": {
+    "commit": "b255cf6e03236ca9f3e2b7cd52914ae4671b865a",
+    "workflow": "V2 candidate verification",
+    "run": "49457036658",
+    "url": "https://github.com/Master0fFate/fateUI/actions/runs/49457036658",
+    "attempt": 1,
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "Linux x64 / Node source checks",
+        "url": "https://github.com/Master0fFate/fateUI/actions/runs/49457036658/job/152244539383",
+        "started": "2026-12-15T03:41:41Z",
+        "finished": "2026-12-15T03:47:02Z",
+        "conclusion": "success",
+        "networkJourneys": 44,
+        "browserJourneys": 40,
+        "headlessStorage": [
+          "legacy-json",
+          "native-durable"
+        ],
+        "transport": [
+          {
+            "mode": "disabled",
+            "shutdownVerified": true,
+            "durationMs": 4502
+          },
+          {
+            "mode": "load",
+            "shutdownVerified": true,
+            "durationMs": 17207
+          }
+        ],
+        "observedLoad": {
+          "socket": {
+            "elapsedMs": 8013.681,
+            "ticks": 158,
+            "producedA": 63200,
+            "producedB": 158,
+            "deliveredB": 158,
+            "closeCode": 1013,
+            "recoveryElapsedMs": 61.869,
+            "slowSocketPeakBufferedBytes": 690009,
+            "replayAttempts": 2,
+            "maxFrameBytes": 342
+          },
+          "terminal": {
+            "shell": "dash",
+            "elapsedMs": 4077.416,
+            "ticks": 41,
+            "totalOutputUtf8Bytes": 1994705,
+            "hostPauseRequests": 1,
+            "hostResumeRequests": 1,
+            "ownerEntriesAfterDisconnect": 0
+          },
+          "otherWorkspaceEventMs": {
+            "count": 200,
+            "p50": 24.855,
+            "p95": 43.738,
+            "max": 124.986
+          },
+          "httpMs": {
+            "count": 22,
+            "p50": 1.72,
+            "p95": 5.877,
+            "max": 7.779
+          }
+        }
+      },
+      {
+        "name": "Windows x64 / Profiles, storage and terminals",
+        "url": "https://github.com/Master0fFate/fateUI/actions/runs/49457036658/job/152244539958",
+        "started": "2026-12-15T03:41:41Z",
+        "finished": "2026-12-15T03:50:48Z",
+        "conclusion": "success",
+        "networkJourneys": 45,
+        "headlessStorage": [
+          "legacy-json",
+          "native-durable"
+        ],
+        "transport": [
+          {
+            "mode": "disabled",
+            "shutdownVerified": true,
+            "durationMs": 8103
+          },
+          {
+            "mode": "load",
+            "shutdownVerified": true,
+            "durationMs": 22695
+          }
+        ],
+        "observedLoad": {
+          "socket": {
+            "elapsedMs": 8040.657,
+            "ticks": 143,
+            "producedA": 57200,
+            "producedB": 143,
+            "deliveredB": 143,
+            "closeCode": 1013,
+            "recoveryElapsedMs": 83.627,
+            "slowSocketPeakBufferedBytes": 689673,
+            "replayAttempts": 2,
+            "maxFrameBytes": 342
+          },
+          "terminal": {
+            "shell": "cmd.exe",
+            "elapsedMs": 4052.526,
+            "ticks": 38,
+            "totalOutputUtf8Bytes": 2197936,
+            "hostPauseRequests": 1,
+            "hostResumeRequests": 1,
+            "ownerEntriesAfterDisconnect": 0
+          },
+          "otherWorkspaceEventMs": {
+            "count": 182,
+            "p50": 16.336,
+            "p95": 58.773,
+            "max": 73.249
+          },
+          "httpMs": {
+            "count": 20,
+            "p50": 6.41,
+            "p95": 23.672,
+            "max": 23.672
+          }
+        }
+      },
+      {
+        "name": "Linux x64 / Node package / terminal=false",
+        "url": "https://github.com/Master0fFate/fateUI/actions/runs/49457036658/job/152246961419",
+        "started": "2026-12-15T03:47:04Z",
+        "finished": "2026-12-15T03:48:19Z",
+        "conclusion": "success"
+      },
+      {
+        "name": "Linux x64 / Node package / terminal=true",
+        "url": "https://github.com/Master0fFate/fateUI/actions/runs/49457036658/job/152246961426",
+        "started": "2026-12-15T03:47:04Z",
+        "finished": "2026-12-15T03:48:24Z",
+        "conclusion": "success"
+      }
+    ]
+  },
+  "supervisor": {
+    "commit": "b255cf6e03236ca9f3e2b7cd52914ae4671b865a",
+    "workflow": "Windows verification supervisor",
+    "run": "49457139752",
+    "url": "https://github.com/Master0fFate/fateUI/actions/runs/49457139752",
+    "attempt": 1,
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "synthetic-windows-job",
+        "url": "https://github.com/Master0fFate/fateUI/actions/runs/49457139752/job/152244885370",
+        "started": "2026-12-15T03:42:27Z",
+        "finished": "2026-12-15T03:50:22Z",
+        "conclusion": "success",
+        "nativeProcessJourneys": 17,
+        "excludedOnWindows": "POSIX child process"
+      }
+    ]
+  }
+}

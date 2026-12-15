@@ -1,0 +1,1456 @@
+{
+  "method": "Linux x64. Local candidate with retries disabled. One entry per Playwright journey. Attempts count only executions of the named journey. A module import failure before network discovery did not run any journeys. The new partial-rerun journey was added after the first pass. The transport profile ran again on an idle host after an insufficient-load result. Windows-only file permissions and the external SSH workspace require their own hosts. The updated chat workflow ran twice more as the chat design changed. Screenshot-only captures, separate local model experiments and GitHub jobs are excluded from this count.",
+  "workflows": {
+    "desktop": [
+      {
+        "file": "tests/e2e/agent-workspaces.spec.ts",
+        "workflow": "Settings owns workspace policy while Run Agents reviews and retains work",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/angelcore-complete.spec.ts",
+        "workflow": "Angelcore styles populated surfaces and never wraps the composer toolbar with Memory on",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/angelcore-complete.spec.ts",
+        "workflow": "v2 pack fonts, embedded image, density styles and user font overrides survive restart",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/background.spec.ts",
+        "workflow": "local image backgrounds are really dithered, palette-independent, persistent, and removable",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/composer-toolbar.spec.ts",
+        "workflow": "default keeps the composer actions reachable as the editor grows and panes narrow",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/composer-toolbar.spec.ts",
+        "workflow": "dreamcore keeps the composer actions reachable as the editor grows and panes narrow",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/composer-toolbar.spec.ts",
+        "workflow": "m3-expressive keeps the composer actions reachable as the editor grows and panes narrow",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/control-cohesion.spec.ts",
+        "workflow": "default keeps confirmations, folder actions and composer rails coherent",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/control-cohesion.spec.ts",
+        "workflow": "dreamcore keeps confirmations, folder actions and composer rails coherent",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/core-ipc-window.spec.ts",
+        "workflow": "[legacy-json] production core opens a second trusted window without another runtime owner and restarts",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/core-ipc-window.spec.ts",
+        "workflow": "[legacy-json] production IPC captures the trusted project for files, Git, Monitor and a project switch",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/core-ipc-window.spec.ts",
+        "workflow": "[native-durable] production core opens a second trusted window without another runtime owner and restarts",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/core-ipc-window.spec.ts",
+        "workflow": "[native-durable] production IPC captures the trusted project for files, Git, Monitor and a project switch",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/core-ipc-window.spec.ts",
+        "workflow": "a read that arrives while a project is still opening is answered for that project",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/fixed-viewport-scroll.spec.ts",
+        "workflow": "fixed viewport preserves real dialog/select scrolling, geometry and focus",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "startup catalog › refreshes an open Home picker without losing the draft, model, or search",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "default workspace distinguishes speakers and current choices without colored rules",
+        "passed": true,
+        "attempts": 3,
+        "followUp": "Two follow-ups after the initial batch. The first checked an intermediate gradient treatment. The second checked a single gradient across a whole message with no inner text backgrounds, at 100% and 200% zoom."
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "returning to a saved session restores an interrupted run and the draft without a provider turn",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "Persistence stays on the effort slider and recovery fits at 200 percent zoom",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "searching for the active session on Home opens it without sending or losing either draft",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "Home promotes the first request and streamed reply exactly once and keeps them through the next turn",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "hidden models can be enabled in Settings before opening any project",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "a failed local catalog load offers a retry and keeps the unsent draft",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "a checkout changed before Send clears the stale target and keeps a recoverable draft",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "cancelling native trust keeps the chosen permission, folder and draft without calling the provider",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "find in chat reaches a saved message across 5000 entries without touching the draft or sending",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "preferences and palette respect the same available reasoning levels as the model picker",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "Persistence has no extra setup or per-run form in AI settings",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "Persistence stops three identical tool failures on the first Home turn",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "ordinary chats can recover from tool failures on the first Home turn",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "Persistence starts from Home, stops stalled work and accepts a fresh max-effort brief in chat",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-models.spec.ts",
+        "workflow": "the reasoning slider supports consecutive keys and retains a choice across models without reasoning",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "Home setup via click chooses a folder then requests a provider without starting a chat",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "Home setup via Enter chooses a folder then requests a provider without starting a chat",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "zoom to 320 CSS pixels preserves keyboard controls, drawers, draft and desktop layout",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "one Escape dismisses the navigation drawer with a keyboard tooltip open",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "switching between a local session and Home preserves both drafts",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "opening a project by shortcut takes the first keystroke into the composer",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "provider search takes keyboard focus inside Settings and one Escape returns it",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "cancelling Open project on Home does not reveal the previously active project",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "new chat keeps a staged folder and never targets hidden session commands",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "Home keyboard and palette actions reveal the intended input or workspace",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "Enter in a trusted project without models opens setup and keeps the unsent draft",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "typing /login on Home works before folder setup and leaves the next project empty",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "Home rejects chat commands before folder setup without forwarding them to a project",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "Home /login opens providers, restores the caret and leaves the next project empty",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "palette handoff gives keyboard input to the provider search on cold and warm opens",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "a fresh Home without models offers provider setup before choosing a project",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "in a project the same palette action inserts /login into the session draft",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "Choose folder opens the native picker directly and cancellation keeps the Home draft",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "session branches distinguish a switch, a new worktree and a new branch",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "branch removal restores focus, protects a linked draft and rechecks the reviewed branch",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "Switch branch now changes the checkout and protects conflicting local edits",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "an external branch switch at the same commit requires selecting the folder again",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "hundreds of changed files keep keyboard focus and distinguish partial line totals",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "reviewing a short diff uses the available space and preserves the existing prompt",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "one click reverts a file or hunk and Undo restores the file and original draft",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "discard rejects newer work and restores only the newly reviewed version",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "rejecting a hunk staged before Changes loads updates both file and index",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "rejecting a hunk staged after Changes loads updates both file and index",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "reviewing a line keeps notes local and shows pull request information only on demand",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "expanding a diff at 100% keeps review edits, layout, and keyboard focus",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "expanding a diff at 200% keeps review edits, layout, and keyboard focus",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "switching files keeps the local review draft with its original file",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "restoring Files at 200% keeps the search match in view",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "restoring Changes at 200% keeps the search match in view",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "a linked checkout changed during trust keeps the original chat and draft",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/home-workflow.spec.ts",
+        "workflow": "the session picker distinguishes remotes with identical branch names",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/host-settings.spec.ts",
+        "workflow": "a saved host exposes its exact launch command without switching profiles",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/host-settings.spec.ts",
+        "workflow": "saved host removal can be cancelled, retried and refreshed independently",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/image-browser-overlay.spec.ts",
+        "workflow": "cinematic images hide the native browser without losing access or restoring through another modal",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/inspector-navigation.spec.ts",
+        "workflow": "default Run navigation survives an absent network scope and preserves its selected view",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/inspector-navigation.spec.ts",
+        "workflow": "dreamcore Run navigation survives an absent network scope and preserves its selected view",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/inspector-navigation.spec.ts",
+        "workflow": "m3-expressive Run navigation survives an absent network scope and preserves its selected view",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/intelligent-ui.spec.ts",
+        "workflow": "interactive answers retain their state within each session",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/intelligent-ui.spec.ts",
+        "workflow": "interactive answers render in light appearance",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/intelligent-ui.spec.ts",
+        "workflow": "unsafe and oversized programs expose source without executing",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/learning.spec.ts",
+        "workflow": "off-by-default scoped learning supports manual approval and an actual different-session manifest",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/m3-browser.spec.ts",
+        "workflow": "M3 browser capsules preserve real tabs, navigation and website styling in both densities and palettes",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/m3-compact-branches.spec.ts",
+        "workflow": "M3 compact conversation forks match cross-skin density without changing normal rows",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/m3-compact-brand.spec.ts",
+        "workflow": "M3 compact expanded sidebar keeps a single-line Fate UI brand",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/m3-compact-row-rhythm.spec.ts",
+        "workflow": "M3 compact session rows center text and show a current badge",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/m3-icon-controls.spec.ts",
+        "workflow": "M3 live icon controls centered (compact=false)",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/m3-icon-controls.spec.ts",
+        "workflow": "M3 live icon controls centered (compact=true)",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/m3-inspector-tabs.spec.ts",
+        "workflow": "M3 resized Run tabs keep full labels and icons at the responsive boundary",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/m3-settings-close.spec.ts",
+        "workflow": "M3 noncompact Settings close owns its visible pointer target and supports keyboard",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/mcp-settings.spec.ts",
+        "workflow": "MCP settings save an opt-in global server and persist across restart",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/performance-modes.spec.ts",
+        "workflow": "normal preserves streamed output, prompt following, and virtual Home/End navigation",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/performance-modes.spec.ts",
+        "workflow": "performance preserves streamed output, prompt following, and virtual Home/End navigation",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/performance-modes.spec.ts",
+        "workflow": "holy preserves streamed output, prompt following, and virtual Home/End navigation",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/pi-desktop.spec.ts",
+        "workflow": "left sidebar navigates between Sessions and Resources",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/pi-desktop.spec.ts",
+        "workflow": "the Monitor tab reads the same compact dashboard through desktop IPC",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/pi-desktop.spec.ts",
+        "workflow": "expanding the bottom project keeps its sessions contained, indented, and below its header",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/pi-desktop.spec.ts",
+        "workflow": "built-in Chromium opens local HTML and attaches DevTools-style element annotations to chat",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/pi-desktop.spec.ts",
+        "workflow": "first launch, project, prompt, tool, diff, Git graph, worktrees, and session switching",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/pi-migration.spec.ts",
+        "workflow": "an existing Fate profile imports missing Pi providers and a local MCP server without the Pi CLI",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/questionnaire-screenshot.spec.ts",
+        "workflow": "revisiting an answer shows the actual choice and a pointer action on the last question",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/questionnaire-screenshot.spec.ts",
+        "workflow": "questionnaire uses the Default skin above the composer",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/questionnaire-screenshot.spec.ts",
+        "workflow": "questionnaire uses the Angelcore skin above the composer",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/questionnaire-screenshot.spec.ts",
+        "workflow": "questionnaire uses the M3 Expressive skin above the composer",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/questionnaire-screenshot.spec.ts",
+        "workflow": "long questions and options wrap without clipping in Default",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/questionnaire-screenshot.spec.ts",
+        "workflow": "long questions and options wrap without clipping in Angelcore",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/questionnaire-screenshot.spec.ts",
+        "workflow": "long questions and options wrap without clipping in M3 Expressive",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/settings-editors.spec.ts",
+        "workflow": "a background update failure leaves the settings editor usable at 200%",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/settings-editors.spec.ts",
+        "workflow": "switches between integration drafts and saves each explicitly from the footer",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/settings-editors.spec.ts",
+        "workflow": "an unfinished editor survives dismissal until explicitly discarded",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/settings-editors.spec.ts",
+        "workflow": "shows a validation error at the first incorrect field, even on a collapsed row at 200%",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/skin-creator.spec.ts",
+        "workflow": "a saved skin inherits the current workspace, can change the whole pulse and keeps overrides local",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/skin-creator.spec.ts",
+        "workflow": "create, preview, and save a personal palette and pulse without opening a folder picker",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/skin-packs.spec.ts",
+        "workflow": "a folder skin imports into user data, previews, exports, survives restart, and uninstalls safely",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/skins.spec.ts",
+        "workflow": "Skins previews independently, preserves live work, and restores after restart",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/startup.spec.ts",
+        "workflow": "real application restarts with the Resources inspector saved before discovery",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/update-channel.spec.ts",
+        "workflow": "the stable feed ignores betas, an opt-in verifies the patch, and switching back removes it",
+        "passed": true,
+        "attempts": 2
+      },
+      {
+        "file": "tests/e2e/workspace-focus.spec.ts",
+        "workflow": "reopening a project restores the selected range in its own draft",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/workspace-focus.spec.ts",
+        "workflow": "Open without Pi keeps Git and files idle and makes trust a separate, cancellable choice",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/workspace-focus.spec.ts",
+        "workflow": "one Escape from a focused inspector destination returns to its opener",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/workspace-focus.spec.ts",
+        "workflow": "closing Settings focuses the current composer after the original editor was unmounted",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/m3-expressive.spec.ts",
+        "workflow": "M3 Expressive independent preview, save, compact layout and restart",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production OpenAI OAuth opens the browser safely and keeps its installation ID through cancellation and restart",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production Persistence leaves reply space on a 12K model and only discovers permitted tools",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "8K Persistence keeps reply space through twelve reads without provider usage counts",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "8K Persistence discovers the authorized shell and keeps file tools direct",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "Persistence closes an early answer once and keeps it after restarting",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "Persistence recovers after a truncated tool batch and redirects unchanged polling without saving the hints",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "Persistence verifies an edited document before answering and never saves the temporary review",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "Persistence verifies 42 CLI journeys via bash",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "Persistence verifies 42 CLI journeys via codemode",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "Persistence verifies 42 CLI journeys via new edit after verification",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "Persistence verifies 42 CLI journeys via empty discovery",
+        "passed": true,
+        "attempts": 2
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "Persistence bounds repeated non-test completions inside Code Mode",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "Activity counts automatic summaries after the last reply and survives a process restart",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production independent Persistence verification respects strict worktrees under read-only",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production independent Persistence verification respects strict worktrees under edit",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "a live session stays visible and selectable while switching between two projects",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production Persistence resumes a custom skill under Hypercode, verifies the result and reopens without replay",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production skill creation keeps manual content out of discovery and preserves an existing file",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production workflow applies a custom agent profile with only its selected skills and tools",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production team skill orders two reviewers and carries tighter Persistence defaults across restart",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production OpenUI recipes reach the provider and render back through chat",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production plain-model Hypercode persists cold session mode and accepts both keyword aliases without forcing effort",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production Hypercode runs seventeen children concurrently and respects a lower explicit workflow limit",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production workflow descendants join for synthesis and omitted node permission inherits actual write authority",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production workflow results retain full large outcomes and errors across ranges and restart without reexecuting children",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production Hyp3rc0d3 sends through the SDK, preserves effort and receives a real workflow completion",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production Persistence recovers a confirmed write after an unexpected exit on native-durable",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "production Persistence recovers a confirmed write after an unexpected exit on legacy-json",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
+        "workflow": "Persistence verifies 42 CLI journeys via failed full check and partial rerun",
+        "passed": true,
+        "attempts": 1
+      }
+    ],
+    "web": [
+      {
+        "file": "tests/web/assetDelivery.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "a returning browser reuses the built client and still rechecks its session",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/layout.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "a long host task list stays readable and exposes editing on demand to a controller",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/layout.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "a task can be created, reordered, and kept when clearing the list is cancelled",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/layout.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "a single browser prompt starts Persistence with no setup and a stale host read cannot repeat Stop",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/layout.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "keyboard users can write the next message after admission without clicking back into the composer",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/layout.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "session, control and draft remain reachable at narrow widths and after restoring the desktop",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/layout.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "a read-only host file expands by name and restores the unsent draft and inspector width",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/reconnect.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "lost HTTP command ACK survives reload and reviews only the original ID with one Pi admission and one file effect",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/reconnect.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "snapshot high-water replays an intervening real task event; a later missing frame forces fresh snapshot recovery",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/reconnect.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "event outage preserves an unsent scoped draft and leaves the actual active run alive until explicit settlement",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/reconnect.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "real server process crash changes epoch and recovers interrupted/unknown work without auto-resuming the original request or draft",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/security.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "real HTTP and WebSocket guards reject unauthorized, hostile/null/missing Origin, wrong Host and cookie-only impersonation",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/security.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "confirmed browser logout revokes the actual cookie and event authorization rather than merely closing its UI",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/terminal.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "read-only controller sees the host requirement before any shell is started",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/terminal.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "opt-in browser terminal requires consent and control, writes only its real host root, and does not replay on reconnect",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/workspace.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "saved history pages and idle permission reductions use actual browser transport and host state",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/workspace.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "reduces authority during a live turn and confirms the stored permission receipt",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/workspace.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "distinct browser identities start as observers; takeover fences the stale controller and preserves its draft",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/workspace.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "real prompt edits one private sentinel; browser review reads the actual diff and never retargets repository B",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/workspace.spec.ts",
+        "storage": "legacy-json",
+        "workflow": "actual Persistence and task transitions and paged Monitor rows agree with the desktop projection; source failures stay unknown",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/assetDelivery.spec.ts",
+        "storage": "native-durable",
+        "workflow": "a returning browser reuses the built client and still rechecks its session",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/layout.spec.ts",
+        "storage": "native-durable",
+        "workflow": "a long host task list stays readable and exposes editing on demand to a controller",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/layout.spec.ts",
+        "storage": "native-durable",
+        "workflow": "a task can be created, reordered, and kept when clearing the list is cancelled",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/layout.spec.ts",
+        "storage": "native-durable",
+        "workflow": "a single browser prompt starts Persistence with no setup and a stale host read cannot repeat Stop",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/layout.spec.ts",
+        "storage": "native-durable",
+        "workflow": "keyboard users can write the next message after admission without clicking back into the composer",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/layout.spec.ts",
+        "storage": "native-durable",
+        "workflow": "session, control and draft remain reachable at narrow widths and after restoring the desktop",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/layout.spec.ts",
+        "storage": "native-durable",
+        "workflow": "a read-only host file expands by name and restores the unsent draft and inspector width",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/reconnect.spec.ts",
+        "storage": "native-durable",
+        "workflow": "lost HTTP command ACK survives reload and reviews only the original ID with one Pi admission and one file effect",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/reconnect.spec.ts",
+        "storage": "native-durable",
+        "workflow": "snapshot high-water replays an intervening real task event; a later missing frame forces fresh snapshot recovery",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/reconnect.spec.ts",
+        "storage": "native-durable",
+        "workflow": "event outage preserves an unsent scoped draft and leaves the actual active run alive until explicit settlement",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/reconnect.spec.ts",
+        "storage": "native-durable",
+        "workflow": "real server process crash changes epoch and recovers interrupted/unknown work without auto-resuming the original request or draft",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/security.spec.ts",
+        "storage": "native-durable",
+        "workflow": "real HTTP and WebSocket guards reject unauthorized, hostile/null/missing Origin, wrong Host and cookie-only impersonation",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/security.spec.ts",
+        "storage": "native-durable",
+        "workflow": "confirmed browser logout revokes the actual cookie and event authorization rather than merely closing its UI",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/terminal.spec.ts",
+        "storage": "native-durable",
+        "workflow": "read-only controller sees the host requirement before any shell is started",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/terminal.spec.ts",
+        "storage": "native-durable",
+        "workflow": "opt-in browser terminal requires consent and control, writes only its real host root, and does not replay on reconnect",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/workspace.spec.ts",
+        "storage": "native-durable",
+        "workflow": "saved history pages and idle permission reductions use actual browser transport and host state",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/workspace.spec.ts",
+        "storage": "native-durable",
+        "workflow": "reduces authority during a live turn and confirms the stored permission receipt",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/workspace.spec.ts",
+        "storage": "native-durable",
+        "workflow": "distinct browser identities start as observers; takeover fences the stale controller and preserves its draft",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/workspace.spec.ts",
+        "storage": "native-durable",
+        "workflow": "real prompt edits one private sentinel; browser review reads the actual diff and never retargets repository B",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/web/workspace.spec.ts",
+        "storage": "native-durable",
+        "workflow": "actual Persistence and task transitions and paged Monitor rows agree with the desktop projection; source failures stay unknown",
+        "passed": true,
+        "attempts": 1
+      }
+    ],
+    "network": [
+      {
+        "file": "tests/network/cliInitialization.spec.ts",
+        "workflow": "actual built CLI explicit profile examples (no listener/provider) › persists native storage and explicit unsandboxed terminal opt-in from literal argv without starting an engine",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/cliInitialization.spec.ts",
+        "workflow": "actual built CLI explicit profile examples (no listener/provider) › rejects a missing shell acknowledgement before creating a host profile",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/controlNetwork.spec.ts",
+        "workflow": "T36 control through the authenticated command route › uses distinct server-created socket tickets and fences observer writes, takeover, release, and disconnect",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › real admin HTTP refuses client key, browser cookie, Origin and malformed provider reflection before Pi access",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › provider input and SDK errors stay private; ordinary admin response contains only provider state",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › cancel retains SDK ownership until settlement, then a later login keeps its own prompt",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › an active unfocused workspace blocks shared provider start and respond",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › live admin is the sole profile writer and a missing live server never starts another core",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › rechecks host admission when another workspace starts during provider initialization",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › new execution stays blocked during a pending login and canceled SDK settlement",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › a title model call that outlives its root run still blocks provider mutation",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › a canceled optimizer keeps provider admission blocked until its real model promise settles",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › issued access keys remain client-only, and a failed private write revokes the new key",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › bootstrap output is private or interactive only; revoked codes do not exchange",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › owner admin client refuses redirects and validates response shape without exposing keys",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › actual compiled CLI under native PTY hides Unicode input and completes the existing SDK login lifecycle",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › actual native CLI Ctrl+C requests cancellation but retains SDK admission until late settlement",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › actual native CLI provider error stays generic and never echoes the hidden response",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › actual native CLI refuses an unsupported SDK flow before login invocation",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › actual noninteractive CLI refuses login before SDK invocation",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › actual CLI issues a private client-only key through the sole live owner",
+        "passed": true,
+        "attempts": 2
+      },
+      {
+        "file": "tests/network/hostAdministration.spec.ts",
+        "workflow": "T45 live host-only administration › actual CLI revokes a private client key without starting a second writer",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/httpRoutes.spec.ts",
+        "workflow": "AUTH-02/AUTH-03 guarded loopback routes › keeps info private, refuses foreign Host/Origin, and does not grant owner access to a client or cookie",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/productionWebEntry.spec.ts",
+        "workflow": "T39 opt-in production web entry › resolves its fixed dist/web sibling, leaves the ordinary listener API-only, and protects static/API routes",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/requestDrain.spec.ts",
+        "workflow": "[legacy-json] real HTTP grant and journal shutdown ownership › keeps both owners until the admitted permission-intent and complete HTTP handler settle",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/requestDrain.spec.ts",
+        "workflow": "[legacy-json] real HTTP grant and journal shutdown ownership › keeps both owners until the admitted journal-receipt and complete HTTP handler settle",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/requestDrain.spec.ts",
+        "workflow": "[native-durable] real HTTP grant and journal shutdown ownership › keeps both owners until the admitted permission-intent and complete HTTP handler settle",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/requestDrain.spec.ts",
+        "workflow": "[native-durable] real HTTP grant and journal shutdown ownership › keeps both owners until the admitted journal-receipt and complete HTTP handler settle",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/sshForwardedHost.spec.ts",
+        "workflow": "real loopback relay HTTP/WS header and host-health checks; not OpenSSH acceptance › rejects bodyless and redirected command responses without following another route",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/sshForwardedHost.spec.ts",
+        "workflow": "real loopback relay HTTP/WS header and host-health checks; not OpenSSH acceptance › keeps the original Host guard and verifies host identity/readiness through a different local port",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/websocketSecurity.spec.ts",
+        "workflow": "AUTH-04 authenticated event sockets › does not issue a ticket before browser CSRF and revokes it on disconnect",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/websocketSecurity.spec.ts",
+        "workflow": "AUTH-04 authenticated event sockets › refuses manual terminal frames when the host capability is off",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/websocketSecurity.spec.ts",
+        "workflow": "AUTH-04 authenticated event sockets › binds an enabled terminal frame to the live socket; guessed IDs cannot write",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/websocketSecurity.spec.ts",
+        "workflow": "AUTH-04 authenticated event sockets › rejects cookie sockets without the CSRF first frame and refuses foreign origins",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/webStaticAssets.spec.ts",
+        "workflow": "WEB-01 fixed opt-in static directory › is disabled by default and never turns an API miss into HTML",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/webStaticAssets.spec.ts",
+        "workflow": "WEB-01 fixed opt-in static directory › serves only regular files with security headers and keeps auth responses non-cacheable",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/webStaticAssets.spec.ts",
+        "workflow": "WEB-01 fixed opt-in static directory › only caches build-indexed assets and negotiates lossless compression",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/webStaticAssets.spec.ts",
+        "workflow": "WEB-01 fixed opt-in static directory › respects clients that explicitly exclude identity, including small assets and HEAD",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/webStaticAssets.spec.ts",
+        "workflow": "WEB-01 fixed opt-in static directory › falls back to uncached files when the optional build index is broken or oversized",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/webStaticAssets.spec.ts",
+        "workflow": "WEB-01 fixed opt-in static directory › rejects raw or encoded traversal and never serves a workspace path",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/webStaticAssets.spec.ts",
+        "workflow": "WEB-01 fixed opt-in static directory › keeps Host and Origin guards before static delivery",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/webStaticAssets.spec.ts",
+        "workflow": "WEB-01 fixed opt-in static directory › refuses a symlink from the built tree to another file, including a workspace file",
+        "passed": true,
+        "attempts": 1
+      },
+      {
+        "file": "tests/network/realTransportLoad.spec.ts",
+        "workflow": "Disabled shell over a live socket",
+        "passed": true,
+        "attempts": 2
+      },
+      {
+        "file": "tests/network/realTransportLoad.spec.ts",
+        "workflow": "Slow sockets and native shell with verified shutdown",
+        "passed": true,
+        "attempts": 2
+      }
+    ],
+    "browserSmoke": [
+      {
+        "file": "tests/network/browserBundleSmoke.spec.ts",
+        "workflow": "T39 real Chromium browser bundle over authenticated loopback HTTP and WS › consumes a code once, recovers on reload, and pages Monitor activity with an unknown source without Electron",
+        "passed": true,
+        "attempts": 1
+      }
+    ]
+  },
+  "passed": {
+    "desktop": 147,
+    "web": 40,
+    "network": 44,
+    "browserSmoke": 1
+  },
+  "headlessSmoke": [
+    "native-durable",
+    "legacy-json"
+  ]
+}

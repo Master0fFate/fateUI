@@ -56,11 +56,34 @@ A [desktop recovery run](recovery.json) used a custom skill, Hypercode, Pi Durab
 
 The provider matched work against the recorded results. This exercise covers the app’s recovery path with a cooperative model. It cannot establish that every provider will choose the same next action.
 
+## End-to-end verification
+
+[Workflow inventory](journeys.json) · [Runner and package records](platforms.json) · [Batch build](https://github.com/Master0fFate/fateUI/commit/b255cf6e03236ca9f3e2b7cd52914ae4671b865a)
+
+| Linux x64 | Passed | What ran |
+| --- | ---: | --- |
+| Desktop | 147 | Electron, real project folders and local providers |
+| Browser | 40 | 20 Chromium workflows each on JSON and Pi Durable |
+| Browser bundle | 1 | Production assets against a temporary authenticated host |
+| Network and CLI | 44 | Live HTTP, sockets, a compiled CLI, terminal output and process shutdown |
+
+The [chat update](https://github.com/Master0fFate/fateUI/commit/bfc59d3024c7ac6f3d38c7e57efdf0ed122bc711) passed the desktop chat workflow with a single gradient across each message at 100% and 200% zoom. The restored list styles were checked in a separate HD capture. The browser and server counts above describe the earlier full batch. The server code is unchanged.
+
+The local desktop batch passed 144 of 146 initially. The two fixes covered empty discovery and a stale release link. Both passed in a focused follow-up alongside the new partial-rerun check. A separate headless run exercised both storage backends. The inventory counts each journey once and records attempts.
+
+During the test migration, a JSON import prevented network discovery and a CLI check tried to parse a Node warning as JSON. The corrected runner keeps diagnostics separate from the machine-readable receipt and checks both streams for accidental disclosure. The transport workload initially missed its minimum event count while browser and inference work were active. It passed on an idle host with the same thresholds.
+
+[GitHub verified the server and package builds](https://github.com/Master0fFate/fateUI/actions/runs/49457036658) with 44 Linux and 45 Windows network journeys. Linux also passed 40 browser cases and both server package variants. During eight seconds of socket pressure, the unaffected workspace received 158 of 158 events on Linux and 143 of 143 on Windows. Both native terminal runs closed with zero remaining owners. The [Windows supervisor run](https://github.com/Master0fFate/fateUI/actions/runs/49457139752) passed 17 process-lifecycle cases and skipped its POSIX-only case.
+
+The test providers exercise deterministic outcomes without live billing. The real catalog requests and local inference checks are recorded separately below. The local SSH scenario uses a forwarded test socket. An external SSH server was outside this run.
+
 ### Local model
 
 [Qwen3 4B Instruct with an 8K context](channels.json) received one instruction to move Linux to Stable in a rollout table. With Edit files access, it read the table, changed just that row, read it again and completed the run. Its one visible answer correctly identified Windows as the remaining Preview platform. The saved file, answer and timer survived a reload. No additional tool-enabled request was observed.
 
 This run used local CPU inference. The project trust prompt appeared once. There were no prompts for the edit, file review or completion.
+
+**The second model answer failed the consistency check.** In the [16K scheduling run](hours.json), Qwen changed only Linden’s Friday closing time, read the file back and preserved the answer and clock on reload. It correctly ended with a 50-minute difference between 19:15 and 20:05. Earlier in the same reply it claimed 85 minutes twice. Fate can verify the file edit and surface the values to the model, but completion cannot certify every calculation in its reply.
 
 ### Changing update channels
 
@@ -82,6 +105,34 @@ The [live catalog and storage records](workloads.json) cover these workflows on 
 | Interrupt a database writer | Five profiles reopened with the exact saved state and passed SQLite integrity checks, including cross-reading with 3.0.0-beta. |
 
 The agent measurements used a RAM-backed filesystem and scripted children. They measure what the app retained. They cannot measure SSD wear. The catalog and storage checks overlapped other work, so their elapsed times should not be used to compare performance.
+
+### Slider motion
+
+The [motion benchmark](../../benchmarks/slider-motion.cjs) opened the model picker, selected Persistence with the keyboard and measured five pairs of nine-second runs for each skin. Each pair used 3.0.0-beta and the [patch candidate](https://github.com/Master0fFate/fateUI/commit/f4dd3cf9bd57510a08c98dd23b7eeb4e0ab4c289). The order alternated. No model requests were made.
+
+| Skin | Style time | Change | Renderer task time | Change | Electron CPU time | Change | p95 frame interval |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Default | 498.4 → 154.7 ms | −66.5% | 1,125.7 → 748.5 ms | −27.7% | 2,410.0 → 2,160.0 ms | −0.9% | 16.7 → 16.8 ms |
+| Angelcore | 418.2 → 146.0 ms | −60.1% | 778.6 → 550.7 ms | −21.8% | 1,560.0 → 1,420.0 ms | −8.6% | 16.8 → 16.8 ms |
+
+Style calculation took less time in all ten pairs. Total CPU fell in four of five Default pairs and three of five Angelcore pairs. The earlier [slider-only comparison](../published-beta.md#the-persistence-slider) showed larger CPU gains. Here the change in frame cadence was small. Intervals longer than 50 ms went from 0 of 2,700 to 3 of 2,685 on Default and from 4 of 2,672 to 7 of 2,653 on Angelcore. This sample does not establish fewer stalls.
+
+The later chat styling affects messages only. The motion runs used an empty conversation.
+
+The full 274 px rail still pulses every 2.85 seconds. Closing the picker, using reduced motion or selecting an ordinary effort level left zero running pulse animations. These frames show 36% of the cycle.
+
+| Skin | 3.0.0 beta | 3.0.1 beta |
+| --- | --- | --- |
+| Default | ![Wave before](motion/rail-default-before.png) | ![Wave after](motion/rail-default-after.png) |
+| Angelcore | ![Dither before](motion/rail-night-before.png) | ![Dither after](motion/rail-night-after.png) |
+
+[Raw timings, frame intervals and image hashes](slider-motion.json) include all 20 active samples and 12 control samples. Each time column compares medians. Each percentage is the median of changes within pairs. CPU time sums the Electron processes present at both boundaries. The display used software rendering on Linux. Results on a physical GPU can differ.
+
+To reproduce, build each revision in a separate directory with its locked dependencies and `pnpm build`. In the 3.0.1-beta checkout on Linux, run the following command with both build roots and a new output path.
+
+```sh
+xvfb-run -a node persistence-update/benchmarks/slider-motion.cjs /path/to/3.0.0-beta /path/to/3.0.1-beta /tmp/fate-motion
+```
 
 ## Captures
 

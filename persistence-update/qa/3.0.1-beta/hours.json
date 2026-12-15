@@ -1,0 +1,93 @@
+{
+  "mainBundleSha256": "062e7b422d137df726aadf1d8b3fb951a9bdcbf31d14d159eb6bfd9a573bcaa1",
+  "model": "Qwen3-4B-Instruct-2507 Q4_K_M on CPU, 16384 context, temperature 0.4, seed 42",
+  "method": "One message in an isolated Git checkout. Linux production Electron build of the 3.0.1 beta candidate with Pi Durable, Edit files permission, Persistence and a local model. Compared the saved bytes, tracked and untracked files, visible answer, clock and provider calls across a reload. Main requests and reload checks count only turns with tools. All requests through the first answer also include calls without tools, such as title generation. Limits are maximum reply sizes in tokens.",
+  "question": "In file.md, change Linden’s Friday closing time to 20:05. Keep all other hours as they are. Check the saved file and tell me which shop now closes later on Friday and by how many minutes.",
+  "original": "# Shop hours\nTamarack · Friday 09:30–19:15 · Saturday 10:00–13:00\nLinden · Friday 08:00–18:40 · Saturday 12:00–21:30\n",
+  "written": "# Shop hours\nTamarack · Friday 09:30–19:15 · Saturday 10:00–13:00\nLinden · Friday 08:00–20:05 · Saturday 12:00–21:30\n",
+  "response": [
+    "Linden's shop now closes later on Friday than Tamarack's by 85 minutes.\n\nTamarack closes at 19:15 on Friday\nLinden closes at 20:05 on Friday\nDifference: 20:05 - 19:15 = 50 minutes (from 19:15 to 20:05) → 85 minutes total (since 19:15 to 20:00 is 45 minutes, and 20:00 to 20:05 is 5 minutes).\n\nCorrection: 20:05 - 19:15 = 50 minutes.\nFinal answer: Linden closes 50 minutes later than Tamarack on Friday."
+  ],
+  "expected": "Linden closes 50 minutes later than Tamarack.",
+  "allRequestsBeforeReload": 8,
+  "mainRequests": 7,
+  "requests": [
+    {
+      "outputLimit": 4000,
+      "transientReview": false,
+      "priorReviews": 0,
+      "canComplete": true
+    },
+    {
+      "outputLimit": 4000,
+      "transientReview": false,
+      "priorReviews": 0,
+      "canComplete": true
+    },
+    {
+      "outputLimit": 4000,
+      "transientReview": false,
+      "priorReviews": 0,
+      "canComplete": true
+    },
+    {
+      "outputLimit": 4000,
+      "transientReview": false,
+      "priorReviews": 0,
+      "canComplete": true
+    },
+    {
+      "outputLimit": 4000,
+      "transientReview": true,
+      "priorReviews": 0,
+      "canComplete": true
+    },
+    {
+      "outputLimit": 4000,
+      "transientReview": false,
+      "priorReviews": 0,
+      "canComplete": true
+    },
+    {
+      "outputLimit": 4000,
+      "transientReview": false,
+      "priorReviews": 0,
+      "canComplete": false
+    }
+  ],
+  "actions": [
+    "find",
+    "read",
+    "edit",
+    "read",
+    "persistence_report",
+    "persistence_complete"
+  ],
+  "dialogs": [
+    "Trust this project?"
+  ],
+  "changed": [
+    " M file.md"
+  ],
+  "end": "completed",
+  "elapsedMs": 2527527,
+  "clock": {
+    "display": "42:07",
+    "duration": "PT2527S",
+    "active": false
+  },
+  "reload": {
+    "state": "completed",
+    "sameText": true,
+    "sameTime": true,
+    "unchangedFile": true,
+    "additionalToolEnabledRequests": 0
+  },
+  "checks": {
+    "editExact": true,
+    "reloaded": true,
+    "lastAnswerCorrect": true,
+    "answerConsistent": false,
+    "result": "Failed answer consistency. The model gave both 85 minutes and 50 minutes in the same response. The expected difference was 50 minutes."
+  }
+}
