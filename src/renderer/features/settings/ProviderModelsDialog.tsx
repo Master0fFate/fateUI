@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import type { ModelInfo } from '../../../shared/contracts/ipc';
 import { modelIdentity } from '../../../shared/modelVisibility';
 import { ProviderLogo } from '../../components/ProviderLogo';
+import { useDialogDismissal } from '../../components/panelDismissal';
 import { useSkinComponents } from '../../skins/SkinProvider';
 
 interface ProviderModelsDialogProps {
@@ -25,6 +26,7 @@ export function ProviderModelsDialog({
   onDisabledModelsChange,
 }: ProviderModelsDialogProps) {
   const { ActionContent } = useSkinComponents();
+  const dismissal = useDialogDismissal(() => onOpenChange(false));
   const hidden = new Set(disabledModels);
   const keys = models.map((model) => modelIdentity(model.provider, model.id));
   const enabledCount = keys.filter((key) => !hidden.has(key)).length;
@@ -49,7 +51,7 @@ export function ProviderModelsDialog({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="provider-dialog-overlay" />
-        <Dialog.Content className="provider-dialog-content provider-models-dialog" aria-describedby="provider-models-description">
+        <Dialog.Content {...dismissal} className="provider-dialog-content provider-models-dialog" aria-describedby="provider-models-description">
           <div className="provider-dialog-head">
             <div className="provider-dialog-detail-head">
               <ProviderLogo providerId={providerId} size={22} />

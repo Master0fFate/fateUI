@@ -1,0 +1,183 @@
+{
+  "description": "Linux x64. Two sessions on separate disposable profiles. The 3.0.0 beta came from GitHub Releases. The 3.0.1 beta came from the verified main installer build at 061f256 before the provider dialog keyboard fix.",
+  "commit": "061f256bbb26264b7d3a9d99f6b25a63b48914e5",
+  "source": {
+    "asset": "Fate-UI-3.0.0-beta-Linux-x64.deb",
+    "sha256": "ffeb720a36fe54eade799944823768ae906f7b61619a36b0911a4db6d0a246c4",
+    "url": "https://github.com/Master0fFate/fateUI/releases/download/v3.0.0-beta/Fate-UI-3.0.0-beta-Linux-x64.deb"
+  },
+  "candidate": {
+    "asset": "Fate-UI-3.0.1-beta-Linux-x64.deb",
+    "sha256": "25a657f0787931b8b8d269afc8001a700b176a1ca90e430e6faeea7a4c2ba696",
+    "url": "https://github.com/Master0fFate/fateUI/actions/runs/49466709720"
+  },
+  "procedure": [
+    "Use a non-Git workspace with a real hours.md file. Provision a read-only session with a local scripted model. Keep provider traffic offline.",
+    "On 3.0.0-beta, request a comparison of two closing times with Persistence. The provider returns the same request for a schedule four times, without using tools. Close the app after it blocks.",
+    "Open the same profile in 3.0.1-beta. The first probe waited for the composer on Home. Select the saved conversation from the sidebar and inspect the restored run before sending any input.",
+    "Enter one clarification in chat. The provider reads hours.md, answers, then completes using the criterion and evidence IDs from the application. No separate resume action is used.",
+    "Close and reopen the new beta. Check the same session and run, one final answer and no provider turn. Compare the transcript prefix and file contents to their pre-upgrade bytes."
+  ],
+  "profiles": {
+    "legacy-json": {
+      "before": {
+        "version": "3.0.0-beta",
+        "status": "blocked",
+        "modelRequests": 4,
+        "visibleReplies": 4,
+        "extraControls": 1,
+        "pageErrors": 0,
+        "piDurable": false
+      },
+      "afterOpening": {
+        "version": "3.0.1-beta",
+        "restoredSession": true,
+        "restoredRun": true,
+        "status": "blocked",
+        "modelRequestsOnOpen": 0,
+        "visibleReplies": 1,
+        "extraControls": 0,
+        "finalAnswerCopies": 1,
+        "pageErrors": 0,
+        "piDurable": false,
+        "profileFilesUnchanged": [
+          "settings.json",
+          "models.json",
+          "auth.json",
+          "trusted-projects.json",
+          "recent-project.json"
+        ],
+        "transcriptPrefixPreserved": true
+      },
+      "afterSending": {
+        "usedComposer": true,
+        "manualResumes": 0,
+        "sameRun": true,
+        "status": "completed",
+        "modelRequests": 3,
+        "steps": [
+          "read",
+          "reply",
+          "persistence_complete"
+        ],
+        "priorQuestionAndAnswerInContext": true,
+        "readActualFile": true,
+        "evidenceFromApp": true,
+        "unexpectedDialogs": 0
+      },
+      "afterRestart": {
+        "version": "3.0.1-beta",
+        "restoredSession": true,
+        "restoredRun": true,
+        "status": "completed",
+        "modelRequestsOnOpen": 0,
+        "visibleReplies": 2,
+        "extraControls": 0,
+        "finalAnswerCopies": 1,
+        "pageErrors": 0,
+        "piDurable": false,
+        "profileFilesUnchanged": [
+          "settings.json",
+          "models.json",
+          "auth.json",
+          "trusted-projects.json",
+          "recent-project.json"
+        ],
+        "transcriptPrefixPreserved": true
+      }
+    },
+    "native-durable": {
+      "before": {
+        "version": "3.0.0-beta",
+        "status": "blocked",
+        "modelRequests": 4,
+        "visibleReplies": 4,
+        "extraControls": 1,
+        "pageErrors": 0,
+        "piDurable": true
+      },
+      "afterOpening": {
+        "version": "3.0.1-beta",
+        "restoredSession": true,
+        "restoredRun": true,
+        "status": "blocked",
+        "modelRequestsOnOpen": 0,
+        "visibleReplies": 1,
+        "extraControls": 0,
+        "finalAnswerCopies": 1,
+        "pageErrors": 0,
+        "piDurable": true,
+        "profileFilesUnchanged": [
+          "settings.json",
+          "models.json",
+          "auth.json",
+          "trusted-projects.json",
+          "recent-project.json"
+        ],
+        "transcriptPrefixPreserved": true
+      },
+      "afterSending": {
+        "usedComposer": true,
+        "manualResumes": 0,
+        "sameRun": true,
+        "status": "completed",
+        "modelRequests": 3,
+        "steps": [
+          "read",
+          "reply",
+          "persistence_complete"
+        ],
+        "priorQuestionAndAnswerInContext": true,
+        "readActualFile": true,
+        "evidenceFromApp": true,
+        "unexpectedDialogs": 0
+      },
+      "afterRestart": {
+        "version": "3.0.1-beta",
+        "restoredSession": true,
+        "restoredRun": true,
+        "status": "completed",
+        "modelRequestsOnOpen": 0,
+        "visibleReplies": 2,
+        "extraControls": 0,
+        "finalAnswerCopies": 1,
+        "pageErrors": 0,
+        "piDurable": true,
+        "profileFilesUnchanged": [
+          "settings.json",
+          "models.json",
+          "auth.json",
+          "trusted-projects.json",
+          "recent-project.json"
+        ],
+        "transcriptPrefixPreserved": true
+      }
+    }
+  },
+  "images": {
+    "upgraded-chat-before.png": {
+      "bytes": 70979,
+      "sha256": "6cc03d7bc390177c2a00ecad31f708374857c4fd4fe0453abc70fbe10d8c3923",
+      "width": 1280,
+      "height": 720
+    },
+    "upgraded-chat-after.png": {
+      "bytes": 68929,
+      "sha256": "3c64e482cfec65602002f8be5667a39ad6d62ff684f24e126c2aa8d1b101f834",
+      "width": 1280,
+      "height": 720
+    },
+    "upgraded-chat-completed.png": {
+      "bytes": 105443,
+      "sha256": "023b0ab106218c3cc3c582940f5aa6a0f4f88f38205b6a97b503ec38aea63bfc",
+      "width": 1280,
+      "height": 720
+    },
+    "upgraded-chat-reopened.png": {
+      "bytes": 105614,
+      "sha256": "d10c374bcfd44f2fa666902ffc8d719ff67dbd1357948e5f6cc51bdc632c745d",
+      "width": 1280,
+      "height": 720
+    }
+  }
+}

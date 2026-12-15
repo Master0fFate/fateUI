@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { restoreTriggerFocus } from './AppTooltip';
+import { useDialogEscape } from './panelDismissal';
 import { useSkinComponents } from '../skins/SkinProvider';
 
 interface ConfirmDialogProps {
@@ -19,23 +20,10 @@ interface ConfirmDialogProps {
 
 export function ConfirmDialog({ title, message, confirmLabel, cancelLabel = 'Cancel', onConfirm, onCancel, busy = false, confirmDisabled = false, error, returnFocusTo, fallbackFocusTo }: ConfirmDialogProps) {
   const { ActionContent } = useSkinComponents();
-  const content = useRef<HTMLDivElement>(null);
+  const content = useDialogEscape(busy ? null : onCancel);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const fallbackFocus = useRef<ConfirmDialogProps['fallbackFocusTo']>(null);
-  // The outer Radix dialog can still own document capture when Cancel first
-  // receives focus. Consume Escape from this portal before it reaches that layer.
-  useLayoutEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || !(event.target instanceof Node) || !content.current?.contains(event.target)) return;
-      event.stopPropagation();
-      if (event.isComposing || event.defaultPrevented) return;
-      event.preventDefault();
-      if (!busy) onCancel();
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [busy, onCancel]);
 
   // A disabled confirm button drops focus during the request. Don't put the
   // next Enter back on the destructive action after a failure.

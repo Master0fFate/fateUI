@@ -180,14 +180,27 @@ test('provider search takes keyboard focus inside Settings and one Escape return
   await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('tab', { name: 'AI settings', exact: true }).click();
   const add = page.getByRole('button', { name: 'Add provider', exact: true });
-  await add.press('Enter');
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const search = page.getByRole('textbox', { name: 'Search providers' });
-  await expect(search).toBeFocused();
-  await page.keyboard.type('Anthropic');
-  await expect(search).toHaveValue('Anthropic');
+  // The empty search exercises Escape as soon as the portal has focus,
+  // while the parent dialog can still own the previous keyboard listener.
+  for (const query of ['Anthropic', 'OpenAI', '']) {
+    if (query === 'OpenAI') await add.click();
+    else await add.press('Enter');
+    if (query) {
+      await expect(search).toBeFocused();
+      await page.keyboard.type(query);
+      await expect(search).toHaveValue(query);
+    } else {
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Search providers');
+    }
+    await page.keyboard.press('Escape');
+    await expect(providers(page)).toBeHidden();
+    await expect(settings).toBeVisible();
+    await expect(add).toBeFocused();
+  }
   await page.keyboard.press('Escape');
-  await expect(providers(page)).toBeHidden();
-  await expect(add).toBeFocused();
+  await expect(settings).toBeHidden();
 });
 
 test('cancelling Open project on Home does not reveal the previously active project', async ({ home }) => {

@@ -1,0 +1,94 @@
+{
+  "before": {
+    "commit": "061f256bbb26264b7d3a9d99f6b25a63b48914e5",
+    "linuxDEB": "https://github.com/Master0fFate/fateUI/actions/runs/49466709720/job/152276812865",
+    "stepsBeforeFailure": 11,
+    "expectedFocus": "Add provider",
+    "remainingDialogs": [],
+    "trace": [
+      {
+        "elapsedMs": 0,
+        "event": "focusin",
+        "element": "Search providers",
+        "dialog": "provider-dialog-content"
+      },
+      {
+        "elapsedMs": 11,
+        "event": "Escape",
+        "element": "Search providers",
+        "dialog": "provider-dialog-content"
+      },
+      {
+        "elapsedMs": 81,
+        "event": "focusin",
+        "element": "Message to Pi",
+        "dialog": null
+      }
+    ]
+  },
+  "after": {
+    "method": "Linux x64 production Electron renderer from this checkout. Search, press Escape and check the Add provider keyboard focus while Settings stays open. Three input patterns, four searches including empty input. All provider requests are offline.",
+    "cases": [
+      {
+        "group": "keyboard",
+        "characters": 9,
+        "returnedFocus": true
+      },
+      {
+        "group": "keyboard",
+        "characters": 6,
+        "returnedFocus": true
+      },
+      {
+        "group": "keyboard",
+        "characters": 2,
+        "returnedFocus": true
+      },
+      {
+        "group": "keyboard",
+        "characters": 0,
+        "returnedFocus": true
+      },
+      {
+        "group": "pointer",
+        "characters": 9,
+        "returnedFocus": true
+      },
+      {
+        "group": "pointer",
+        "characters": 6,
+        "returnedFocus": true
+      },
+      {
+        "group": "pointer",
+        "characters": 2,
+        "returnedFocus": true
+      },
+      {
+        "group": "pointer",
+        "characters": 0,
+        "returnedFocus": true
+      },
+      {
+        "group": "fast",
+        "characters": 9,
+        "returnedFocus": true
+      },
+      {
+        "group": "fast",
+        "characters": 6,
+        "returnedFocus": true
+      },
+      {
+        "group": "fast",
+        "characters": 2,
+        "returnedFocus": true
+      },
+      {
+        "group": "fast",
+        "characters": 0,
+        "returnedFocus": true
+      }
+    ]
+  }
+}

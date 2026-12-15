@@ -1,5 +1,5 @@
 {
-  "method": "Linux x64. Local candidate with retries disabled. One entry per Playwright journey. Attempts count only executions of the named journey. A module import failure before network discovery did not run any journeys. The new partial-rerun journey was added after the first pass. The transport profile ran again on an idle host after an insufficient-load result. Windows-only file permissions and the external SSH workspace require their own hosts. The chat journey ran twice more during design work. The final local batch covered the chat controls and Activity on the updated renderer. Screenshot-only captures, separate local model experiments and GitHub jobs are excluded from this count.",
+  "method": "Linux x64. Local candidate with retries disabled. One entry per Playwright journey. Attempts count only executions of the named journey. A module import failure before network discovery did not run any journeys. The new partial-rerun journey was added after the first pass. The transport profile ran again on an idle host after an insufficient-load result. Windows-only file permissions and the external SSH workspace require their own hosts. The chat journey ran twice more during design work. Two local batches covered the chat controls and Activity, then the provider dialogs and keyboard focus. The additional twelve-step provider check is recorded separately. Screenshot-only captures, separate local model experiments and GitHub jobs are excluded from this count.",
   "workflows": {
     "desktop": [
       {
@@ -134,7 +134,8 @@
         "file": "tests/e2e/home-models.spec.ts",
         "workflow": "hidden models can be enabled in Settings before opening any project",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Escape returns focus to the provider after toggling model visibility, even when all models are hidden."
       },
       {
         "file": "tests/e2e/home-models.spec.ts",
@@ -237,7 +238,8 @@
         "file": "tests/e2e/home-workflow.spec.ts",
         "workflow": "provider search takes keyboard focus inside Settings and one Escape returns it",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Keyboard and pointer entry, typed and empty searches, quick Escape and the second Escape to leave Settings."
       },
       {
         "file": "tests/e2e/home-workflow.spec.ts",
@@ -261,7 +263,8 @@
         "file": "tests/e2e/home-workflow.spec.ts",
         "workflow": "Enter in a trusted project without models opens setup and keeps the unsent draft",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Part of the grouped check for nested dialogs, login cancellation and keyboard focus."
       },
       {
         "file": "tests/e2e/home-workflow.spec.ts",
@@ -285,13 +288,15 @@
         "file": "tests/e2e/home-workflow.spec.ts",
         "workflow": "palette handoff gives keyboard input to the provider search on cold and warm opens",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Part of the grouped check for nested dialogs, login cancellation and keyboard focus."
       },
       {
         "file": "tests/e2e/home-workflow.spec.ts",
         "workflow": "a fresh Home without models offers provider setup before choosing a project",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Part of the grouped check for nested dialogs, login cancellation and keyboard focus."
       },
       {
         "file": "tests/e2e/home-workflow.spec.ts",
@@ -315,7 +320,8 @@
         "file": "tests/e2e/home-workflow.spec.ts",
         "workflow": "branch removal restores focus, protects a linked draft and rechecks the reviewed branch",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Part of the grouped check for nested dialogs, login cancellation and keyboard focus."
       },
       {
         "file": "tests/e2e/home-workflow.spec.ts",
@@ -423,7 +429,8 @@
         "file": "tests/e2e/host-settings.spec.ts",
         "workflow": "saved host removal can be cancelled, retried and refreshed independently",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Part of the grouped check for nested dialogs, login cancellation and keyboard focus."
       },
       {
         "file": "tests/e2e/image-browser-overlay.spec.ts",
@@ -639,7 +646,8 @@
         "file": "tests/e2e/settings-editors.spec.ts",
         "workflow": "an unfinished editor survives dismissal until explicitly discarded",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Part of the grouped check for nested dialogs, login cancellation and keyboard focus."
       },
       {
         "file": "tests/e2e/settings-editors.spec.ts",
@@ -718,7 +726,8 @@
         "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",
         "workflow": "production OpenAI OAuth opens the browser safely and keeps its installation ID through cancellation and restart",
         "passed": true,
-        "attempts": 1
+        "attempts": 2,
+        "followUp": "Part of the grouped check for nested dialogs, login cancellation and keyboard focus."
       },
       {
         "file": "tests/e2e/provider-hyp3rc0d3.spec.ts",

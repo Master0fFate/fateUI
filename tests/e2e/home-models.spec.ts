@@ -508,6 +508,7 @@ test('hidden models can be enabled in Settings before opening any project', asyn
   await orchard.click({ timeout: 6_000 });
   await button(home, 'Disable all').click();
   await page.keyboard.press('Escape');
+  await expect(orchard).toBeFocused();
   await expect(page.getByText('All models hidden')).toBeVisible();
   const save = async () => {
     await button(home, 'Save changes').click();
@@ -522,6 +523,7 @@ test('hidden models can be enabled in Settings before opening any project', asyn
   await expect(enable).not.toBeChecked();
   await enable.click();
   await page.keyboard.press('Escape');
+  await expect(orchard).toBeFocused();
   await save();
   await expect(button(home, 'Model: Orchard Small')).toBeVisible();
   await expect(editor(home)).toHaveValue(initialRequest);

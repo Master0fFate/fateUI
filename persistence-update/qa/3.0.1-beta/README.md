@@ -75,6 +75,10 @@ The [Windows job](https://github.com/Master0fFate/fateUI/actions/runs/4946272752
 
 A single local rerun with retries disabled passed the eight affected Electron workflows in 2.9 minutes. It covered all three skins, the single gradient at 100% and 200% zoom, plus automatic Persistence checks and saved Activity targets after restarting.
 
+The first [Intel Mac installer build at 061f256](https://github.com/Master0fFate/fateUI/actions/runs/49466709720/job/152276812826) needed one retry in provider search. An offline check in the Linux package reproduced the problem. Pressing Escape 11 ms after the search input received focus closed Settings too. The provider dialog now handles Escape before the outer dialog can use it. Both provider dialogs restore focus to their opener. A portal inside the dialog, such as a menu, still handles its own Escape key.
+
+All nine affected Electron workflows passed with retries disabled. The [keyboard trace and follow-up](provider-keyboard.json) cover twelve openings of provider search with the keyboard, the pointer and a quick Escape. All twelve returned focus to Add provider. A second Escape closed Settings.
+
 The local desktop batch passed 144 of 146 initially. The two fixes covered empty discovery and a stale release link. Both passed in a focused follow-up alongside the new partial-rerun check. A separate headless run exercised both storage backends. The inventory counts each journey once and records attempts.
 
 During the test migration, a JSON import prevented network discovery and a CLI check tried to parse a Node warning as JSON. The corrected runner keeps diagnostics separate from the machine-readable receipt and checks both streams for accidental disclosure. The transport workload initially missed its minimum event count while browser and inference work were active. It passed on an idle host with the same thresholds.
@@ -90,6 +94,18 @@ The test providers exercise deterministic outcomes without live billing. The rea
 This run used local CPU inference. The project trust prompt appeared once. There were no prompts for the edit, file review or completion.
 
 **The second model answer failed the consistency check.** In the [16K scheduling run](hours.json), Qwen changed only Linden’s Friday closing time, read the file back and preserved the answer and clock on reload. It correctly ended with a 50-minute difference between 19:15 and 20:05. Earlier in the same reply it claimed 85 minutes twice. Fate can verify the file edit and surface the values to the model, but completion cannot certify every calculation in its reply.
+
+### Opening a stalled chat from the previous beta
+
+A real [3.0.0 beta installer](https://github.com/Master0fFate/fateUI/releases/tag/v3.0.0-beta) saved the same stalled conversation in two separate profiles, one with Pi Durable and one with JSON. A scripted provider asked for the schedule four times. The [Linux build at 061f256](https://github.com/Master0fFate/fateUI/actions/runs/49466709720/job/152276812865) showed a single copy of that reply and no separate resume controls. Selecting the existing chat on Home made zero model requests.
+
+In both profiles, one clarification sent from the composer continued the original run. The provider read `hours.md`, compared the closing times and cited evidence returned by Fate. Reopening preserved one final answer and made zero additional model requests. The original transcript bytes remained intact. The settings, models, authentication, trusted projects and recent project files had identical hashes before and after the upgrade.
+
+| Saved in 3.0.0 beta | Opened in 3.0.1 beta |
+| --- | --- |
+| [![Four repeated replies](upgrade/upgraded-chat-before.png)](upgrade/upgraded-chat-before.png) | [![Restored conversation](upgrade/upgraded-chat-after.png)](upgrade/upgraded-chat-after.png) |
+
+[Completion](upgrade/upgraded-chat-completed.png) · [After a second launch](upgrade/upgraded-chat-reopened.png) · [File checks and provider calls](upgrade/upgrade.json)
 
 ### Changing update channels
 

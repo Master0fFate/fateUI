@@ -10,7 +10,7 @@ import type {
 } from '../../shared/contracts/ipc';
 import { useRuntimeStore } from '../stores/runtimeStore';
 import { IconButton } from './IconButton';
-import { restoreTriggerFocus } from './AppTooltip';
+import { useDialogDismissal } from './panelDismissal';
 import { ProviderLogo, prefetchProviderLogos } from './ProviderLogo';
 import { SelectControl } from './SelectControl';
 
@@ -174,10 +174,6 @@ function OpenProviderConnectDialog({ onOpenChange, onNotice, onAdded }: Provider
     { status: 'idle', providers: [], providerId: null, providerName: null, method: null, prompt: null, message: null, deviceCode: null };
   const loginUnavailable = initial === 'failed' || (login.status === 'error' && !login.providerId);
   const loginActive = login.status === 'working' || login.status === 'awaiting-input';
-  const returnFocus = useRef<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -393,6 +389,7 @@ function OpenProviderConnectDialog({ onOpenChange, onNotice, onAdded }: Provider
     onOpenChange(false);
   };
 
+  const dismissal = useDialogDismissal(close);
   const currentLogin = login.providerId === selectedBuiltin?.id;
   const blockingPrompt = currentLogin && login.status === 'awaiting-input' && login.prompt && login.prompt.type !== 'manual_code' ? login.prompt : null;
   const manualPrompt = currentLogin && login.prompt?.type === 'manual_code' ? login.prompt : null;
@@ -403,17 +400,11 @@ function OpenProviderConnectDialog({ onOpenChange, onNotice, onAdded }: Provider
     <Dialog.Root open={ready} onOpenChange={(next) => { if (!next) close(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="provider-dialog-overlay" />
-        <Dialog.Content className="provider-dialog-content" aria-describedby={undefined}
+        <Dialog.Content {...dismissal} className="provider-dialog-content" aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
             if (!search.current) return;
             event.preventDefault();
             search.current.focus({ preventScroll: true });
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            const target = returnFocus.current;
-            returnFocus.current = null;
-            restoreTriggerFocus(target);
           }}>
           <div className="provider-dialog-head">
             {selected ? (
