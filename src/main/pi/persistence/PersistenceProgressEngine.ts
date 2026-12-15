@@ -369,6 +369,31 @@ function shellWords(command: string): string[] | null {
 
 const NO_CHECK_FLAGS = /^--?(?:help|version|(?:list|show|print)[a-z-]*|dry-?run|collect-?only|enumerate|no-?(?:run|tests?|build|check|exec(?:ute)?)|skip-?(?:tests?|build|checks?)|pass-?with-?no-?tests|test-only|if-present|init)$/iu;
 
+// Parse a module invocation, not a substring of a script, argument or echo.
+// Keep launcher options and environment prefixes deliberately narrow.
+function pythonTestModule(words: readonly string[]): 'unittest' | 'pytest' | undefined {
+  let index = words[0] === 'env' ? 1 : 0;
+  while (/^PYTHON(?:DONTWRITEBYTECODE|UTF8|UNBUFFERED|NOUSERSITE)=[01]$/u.test(words[index] ?? '')) index++;
+  const executable = path.win32.basename(words[index++] ?? '');
+  const launcher = /^py(?:\.exe)?$/iu.test(executable);
+  if (!launcher && !/^python(?:3(?:\.\d+)?)?(?:\.exe)?$/iu.test(executable)) return;
+  if (launcher && /^-3(?:\.\d+)?(?:-32|-64)?$/u.test(words[index] ?? '')) index++;
+  while (/^-[BEIOPqsu]+$/u.test(words[index] ?? '')) index++;
+  if (words[index++] !== '-m') return;
+  const name = words[index];
+  return name === 'unittest' || name === 'pytest' ? name : undefined;
+}
+
+function passedUnittest(output: string): boolean {
+  // unittest may exit zero when every test was skipped. Only trust the last
+  // report, including on versions that print a coloured or CRLF summary.
+  const summary = output.slice(output.lastIndexOf('Ran '));
+  const result = /^Ran ([1-9]\d*) tests? in \d+(?:\.\d+)?s[ \t]*\r?\n\s*OK(?: \(([^()\r\n]+)\))?\s*$/u.exec(summary);
+  if (!result) return false;
+  const skipped = /\bskipped=(\d+)/u.exec(result[2] ?? '');
+  return Number(result[1]) > Number(skipped?.[1] ?? 0);
+}
+
 export function persistenceCommandKind(command: string): ToolObservation['kind'] {
   const words = shellWords(command);
   if (!words?.length) return 'command';
@@ -380,6 +405,7 @@ export function persistenceCommandKind(command: string): ToolObservation['kind']
   const packageScript = manager && first !== 'npx' && subcommand !== 'exec';
   const noCheck = (word: string) => NO_CHECK_FLAGS.test(word.split('=', 1)[0]!) || /^-(?:n|N|V|\?|[a-z]*[hH][a-z]*)$/u.test(word);
   if (invocation.slice(1).some(noCheck) || ((runner === 'node' || runner === 'tsc' || runner === 'eslint') && invocation.includes('-v'))) return 'command';
+  if (pythonTestModule(words)) return 'test';
   if ((packageScript && /^test[:\w-]*$/u.test(runner ?? '')) || /^(?:vitest|jest|pytest)$/u.test(runner ?? '')
     || ((runner === 'playwright' || runner === 'go' || runner === 'cargo') && mode === 'test') || (runner === 'node' && mode === '--test')) {
     if ((runner === 'vitest' && /^(?:list|related|init|bench)$/u.test(mode ?? ''))
@@ -396,8 +422,15 @@ export function persistenceCheckRan(command: string, output: string): boolean {
   const cleaned = output.replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, '');
   const executed = /\b[1-9]\d*\s+(?:tests?\s+)?passed\b|^ok[ \t]+(?:(?!\[)[^\n\r])*$/mu.test(cleaned);
   if (/(?:^|\n)\s*Usage:/imu.test(cleaned)) return false;
-  if (!executed && /\bno tests? (?:found|collected|to run|files(?: found)?)\b|\brunning 0 tests?\b|\b0 tests? (?:collected|passed)\b|\b0 passed\b/iu.test(cleaned)) return false;
+  if (!executed && /\bno tests? (?:found|collected|ran|to run|files(?: found)?)\b|\brunning 0 tests?\b|\b0 tests? (?:collected|passed)\b|\b0 passed\b/iu.test(cleaned)) return false;
   const words = shellWords(command) ?? [];
+  const module = pythonTestModule(words);
+  if (module === 'unittest') return passedUnittest(cleaned);
+  if (module === 'pytest' || words[0] === 'pytest') {
+    // At -qq pytest omits the summary. Only dots indicate actual passes.
+    return /\b[1-9]\d* passed\b/u.test(cleaned)
+      || (words.some((word) => /^-q{2,}$/u.test(word)) && /^[sxX]*\.[.sxX]*[ \t]*(?:\[\s*\d+%\])?[ \t]*\r?$/mu.test(cleaned));
+  }
   const node = words.indexOf('node');
   if (node >= 0 && words[node + 1] === '--test') {
     return /^# pass [1-9]\d*\s*$/mu.test(cleaned) || /^ℹ pass [1-9]\d*\s*$/mu.test(cleaned)

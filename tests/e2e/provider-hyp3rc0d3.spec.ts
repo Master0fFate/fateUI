@@ -18,13 +18,13 @@ type RequestRecord = { teamPolicy?: boolean; model: string; reasoning: string | 
   tag?: string; args?: Record<string, unknown>; tools?: string[]; results?: { tool: string; error: boolean; text: string; details?: unknown }[] };
 type SyntheticGlobal = typeof globalThis & { fateE2eSynthetic?: { held: Map<string, () => void>; released: Set<string>; releasedAll: boolean } };
 
-async function projectFixture(prefix: string) {
+async function projectFixture(prefix: string, initializeGit = true) {
   const root = await mkdtemp(path.join(tmpdir(), prefix));
   const data = path.join(root, 'data');
   const agent = path.join(root, 'agent');
   await Promise.all([mkdir(data, { mode: 0o700 }), mkdir(agent), mkdir(path.join(root, 'project'))]);
   const project = await realpath(path.join(root, 'project'));
-  execFileSync('git', ['init', '-q', project]);
+  if (initializeGit) execFileSync('git', ['init', '-q', project]);
   await writeFile(path.join(data, 'trusted-projects.json'), JSON.stringify({ version: 1, paths: [project] }));
   return { root, data, agent, project };
 }
@@ -212,6 +212,86 @@ test('Persistence verifies an edited document before answering and never saves t
   expect(turns.every((turn) => turn.room > 100 && !turn.priorReview)).toBe(true);
 });
 
+// Use a real interpreter in a disposable non-Git project. Only the provider
+// is scripted. Both paths must consume the IDs returned by the running app.
+for (const nested of [false, true]) {
+  test('Persistence accepts the latest 42 Python tests ' + (nested ? 'inside one codemode call' : 'from bash'), async () => {
+    const fixture = await projectFixture('fate-unittest-', false);
+    let application: ElectronApplication | undefined;
+    try {
+      const file = path.join(fixture.project, 'addition.py');
+      await writeFile(file, 'def add(a, b): return a - b\n');
+      await mkdir(path.join(fixture.project, 'tests'));
+      await writeFile(path.join(fixture.project, 'tests', 'test_sum.py'),
+        'import unittest\nfrom addition import add\nclass TestSum(unittest.TestCase):\n' +
+        Array.from({ length: 42 }, (_, i) => '    def test_' + i + '(self): self.assertEqual(add(' + i + ', 2), ' + (i + 2) + ')\n').join(''));
+      const endpoint = await installLocalModel(fixture, 128_000, nested);
+      const launched = await launchProduction(fixture, 'native-durable');
+      application = launched.application;
+      const { page } = launched;
+      await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.status)), READY).toBe('ready');
+      const command = 'PYTHONDONTWRITEBYTECODE=1 ' + (process.platform === 'darwin' ? 'python3' : 'python') + ' -m unittest discover -s tests';
+      const code = [
+        'const result = await tools.bash({command: ' + JSON.stringify(command) + '});',
+        'text(result);',
+        'const status = await tools.persistence_status({});',
+        'const criterionId = status.match(/criterion-[a-f0-9-]{36}/)?.[0];',
+        'const evidenceId = status.match(/(evidence-[a-f0-9-]{36}) · (?:test|command) · current=yes · exit=0/)?.[1];',
+        'text(await tools.persistence_complete({summary: "42 tests passed", criterionEvidence: [{criterionId, evidenceIds: [evidenceId]}]}));',
+      ].join('\n');
+      const trace = await application.evaluateHandle((_, { endpoint, command, nested, code }) => {
+        const history: { tool?: string; text: string }[] = [];
+        const original = globalThis.fetch;
+        globalThis.fetch = async (input, init) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+          if (!url.startsWith(endpoint + '/') || typeof init?.body !== 'string') return original(input, init);
+          const body = JSON.parse(init.body);
+          const main = Boolean(body.tools?.length);
+          let action: { name: string; args: Record<string, unknown> } | undefined;
+          if (main) {
+            const last = body.messages.at(-1).content;
+            const text = typeof last === 'string' ? last : last.map((part: { text?: string }) => part.text ?? '').join('\n');
+            const turn = history.length;
+            if (turn === 0) action = { name: 'edit', args: { path: 'addition.py', edits: [{ oldText: 'a - b', newText: 'a + b' }] } };
+            else if (turn === 1) action = nested ? { name: 'codemode', args: { code } } : { name: 'bash', args: { command } };
+            else if (!nested && turn === 2) action = { name: 'persistence_status', args: {} };
+            else if (!nested && turn === 3) {
+              const criterionId = text.match(/criterion-[a-f0-9-]{36}/u)?.[0];
+              const evidenceId = text.match(/(evidence-[a-f0-9-]{36}) · (?:test|command) · current=yes · exit=0/u)?.[1];
+              action = { name: 'persistence_complete', args: { summary: '42 tests passed', criterionEvidence: [{ criterionId, evidenceIds: [evidenceId] }] } };
+            }
+            history.push({ ...(action && { tool: action.name }), text });
+          }
+          const delta = action ? { role: 'assistant', tool_calls: [{ index: 0, id: 'check_' + history.length, type: 'function',
+            function: { name: action.name, arguments: JSON.stringify(action.args) } }] } : { role: 'assistant', content: main ? '42 tests passed.' : 'Fix addition' };
+          const chunk = { id: 'chatcmpl-' + history.length, created: 1780772403, object: 'chat.completion.chunk', model: body.model,
+            choices: [{ index: 0, delta, finish_reason: action ? 'tool_calls' : 'stop' }] };
+          return new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+        };
+        return history;
+      }, { endpoint, command, nested, code });
+      await page.evaluate(async () => {
+        await window.piDesktop.setModel('local', 'compact');
+        await window.piDesktop.setPermissionLevel('full-access');
+        await window.piDesktop.prompt({ text: 'Fix addition.py and run the test suite.', behavior: 'prompt', persistence: true });
+      });
+      await expect.poll(() => trace.evaluate((history) => history.length), READY).toBeGreaterThanOrEqual(nested ? 3 : 5);
+      const calls = await trace.jsonValue();
+      const last = calls.at(-1)!.text;
+      expect((nested ? last : calls[2]!.text)).toContain('Ran 42 tests');
+      expect(last).toContain('Persistence completed');
+      await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence()), READY).toMatchObject({ status: 'completed' });
+      await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.activeSessionRunning)), READY).toBe(false);
+      expect(await readFile(file, 'utf8')).toBe('def add(a, b): return a + b\n');
+      expect(await trace.evaluate((history) => history.length)).toBe(nested ? 3 : 5);
+      await expect(page.locator('.chat-message--assistant')).toHaveText(['42 tests passed.']);
+    } finally {
+      try { if (application) await closeOrExplain(application); }
+      finally { await rm(fixture.root, { recursive: true, force: true, maxRetries: 8, retryDelay: 125 }); }
+    }
+  });
+}
+
 test('Activity counts automatic summaries after the last reply and survives a process restart', async () => {
   const fixture = await projectFixture('fate-summary-time-');
   let application: ElectronApplication | undefined;
@@ -274,14 +354,14 @@ test('Activity counts automatic summaries after the last reply and survives a pr
   }
 });
 
-async function installLocalModel(fixture: Awaited<ReturnType<typeof projectFixture>>, contextWindow: number) {
+async function installLocalModel(fixture: Awaited<ReturnType<typeof projectFixture>>, contextWindow: number, piCodemode = false) {
   const baseUrl = 'http://127.0.0.1:1/v1';
   await writeFile(path.join(fixture.data, 'models.json'), JSON.stringify({ providers: { local: {
     baseUrl, api: 'openai-completions', apiKey: 'synthetic-offline-only',
     models: [{ id: 'compact', name: 'Small model', reasoning: false, contextWindow, maxTokens: 4000 }],
   } } }));
   await writeFile(path.join(fixture.data, 'settings.json'), JSON.stringify({ themeId: 'graphite', appearance: 'dark', thinkingLevel: 'medium', terminalShell: null,
-    skinId: 'default', defaultModel: 'local/compact', webSearchEnabled: false, reduceMotion: false, confirmRiskyCommands: true }));
+    skinId: 'default', defaultModel: 'local/compact', webSearchEnabled: false, reduceMotion: false, confirmRiskyCommands: true, piCodemode }));
   return baseUrl;
 }
 
