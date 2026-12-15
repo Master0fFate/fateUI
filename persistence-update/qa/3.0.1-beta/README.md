@@ -2,7 +2,7 @@
 
 [Release notes](../../../.github/release-notes/v3.0.1-beta.md) · [Image manifest](screenshots.json) · [Long-session storage](../../benchmarks/checkpoints.md) · [Original 52 comparisons](../../README.md)
 
-[Message gradients at 2×](hd/chat-gradients.png) · [Chat and composer](hd/conversation.png) · [Input controls](hd/composer.png) · [Full Graphite window](hd/graphite.png)
+[Graphite at 2×](hd/chat-gradients.png) · [Forest](hd/forest.png) · [Daylight](hd/daylight.png) · [White text with white accent](hd/white-ink.png) · [Chat and composer](hd/conversation.png) · [Input controls](hd/composer.png) · [Full window](hd/graphite.png)
 
 The 3.0.0 beta could receive a passing Python report, reject it as stale and display the same answer five times. Both Bash and Code Mode now finish the same job with one answer. The separate play and dismiss controls above the editor are gone.
 
@@ -16,6 +16,21 @@ The 3.0.0 beta could receive a passing Python report, reject it as stale and dis
 | Compact session marker | 16 px, center 4 px below the title | 12 px, aligned to the title center |
 | M3 Send and Stop | Rounded rectangles | 34 px circle on Home, 48 px circle in the desktop chat capture |
 | Activity with one source | Repeated root labels and 16 px filter targets | Redundant labels hidden and 26 px targets |
+
+### Chat gradients
+
+Both speakers use the current accent. The gradient starts on the left for a reply and on the right for your message. It peaks at 9% opacity and reaches zero 8 CSS pixels past the text. Each line gets its own background from the browser's inline layout. No script measures words while the model streams.
+
+[Four desktop captures](line-gradients.json) include 32 lines at 2× scale. The wrapped reply includes a 694 px line and an 87 px line. The gradient followed both ends within the same 8 px allowance. The first capture showed a bright pixel where the inline backgrounds overlapped. The current background paints one line high and the new samples show no double tint across the join.
+
+| Palette | Text | Accent | Body text contrast at peak tint |
+| --- | --- | --- | ---: |
+| [Graphite](hd/chat-gradients.png) | #f1f2f4 | #79a7ff | 15.28∶1 |
+| [Forest](hd/forest.png) | #edf5f1 | #62c79a | 15.00∶1 |
+| [Daylight](hd/daylight.png) | #171b26 | #5f50d8 | 14.17∶1 |
+| [White Ink](hd/white-ink.png) | #ffffff | #ffffff | 15.59∶1 |
+
+White Ink is a test palette based on Graphite. The contrast calculation uses each palette’s canvas without a wallpaper. The gradient is disabled in forced colors and when the user requests extra contrast.
 
 ### Why a successful check failed
 
@@ -68,9 +83,9 @@ The agent measurements used a RAM-backed filesystem and scripted children. They 
 
 ## Captures
 
-Each image opens at native size. These are 21 additional pairs from Linux desktop builds. The workspace and Python comparisons use 3.0.0-beta and the recorded [patch build](https://github.com/Master0fFate/fateUI/commit/9dc38b31cc576c30cfb8a46b9c64f09226bd744e). The composer comparison includes the [later retry fix](https://github.com/Master0fFate/fateUI/commit/6f2e7a691c6fc6a95330f320de072959a443468e). Activity uses two adjacent renderer builds with the same main process. Each set has its own build hashes.
+Each image opens at native size. These are 21 additional pairs from Linux desktop builds. The first three pairs show the final chat gradient against 3.0.0-beta. The [layout measurements](line-gradients.json) include the renderer and main build hashes. The other workspace and Python comparisons use 3.0.0-beta and the recorded [patch build](https://github.com/Master0fFate/fateUI/commit/9dc38b31cc576c30cfb8a46b9c64f09226bd744e). The composer comparison includes the [later retry fix](https://github.com/Master0fFate/fateUI/commit/6f2e7a691c6fc6a95330f320de072959a443468e). Activity uses two adjacent renderer builds with the same main process. Each set has its own build hashes.
 
-[Chat and controls](workspace.json) · [Composer behavior](composer.json) · [Activity geometry](activity.json) · [Capture dimensions and SHA-256](screenshots.json)
+[Chat gradients](line-gradients.json) · [Workspace controls](workspace.json) · [Composer behavior](composer.json) · [Activity geometry](activity.json) · [Capture dimensions and SHA-256](screenshots.json)
 
 ### Conversation
 

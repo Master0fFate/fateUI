@@ -11,7 +11,7 @@
       "file": "graphite-chat-after.png",
       "width": 1440,
       "height": 900,
-      "sha256": "11165a47e92b7a4f26feed68affa6fbeed587f416620dd7cbb218e94eefdbfb1"
+      "sha256": "3fef0b706c9bdba1d1a8363da3488018bf697059749748848f5014aa6329b450"
     }
   },
   "daylight-chat": {
@@ -26,7 +26,7 @@
       "file": "daylight-chat-after.png",
       "width": 1440,
       "height": 900,
-      "sha256": "16b55f8675af04c55add41b7bff9380bb4148e152d29abfd189c60dfdb72dc4f"
+      "sha256": "f83e7e6d4babaa2e8536153f99f0d2190008aec053151d245f658d0c0abe53aa"
     }
   },
   "forest-chat": {
@@ -41,7 +41,7 @@
       "file": "forest-chat-after.png",
       "width": 1440,
       "height": 900,
-      "sha256": "8fba89957870fb4923061f047858f25acda3009de950fd7a9d883860cf368a3e"
+      "sha256": "35a65aeee66494fea2467e026b0af7f2279e8a3417bb4ab17dac334cadeaea4b"
     }
   },
   "graphite-compact": {

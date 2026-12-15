@@ -152,7 +152,7 @@ test('default workspace distinguishes speakers and current choices without color
   await configure(home);
   const calls = await installReply(home, [
     'Friday now closes at **18:00** in `hours.md`, one hour later than before. The Saturday hours are unchanged.',
-    'The shop is now open **10:00–18:00, Monday through Friday**. You could combine those weekdays into a single row.',
+    'The shop is now open **10:00–18:00, Monday through Friday**. You could combine those weekdays into a single row in the schedule and keep Saturday on its own.',
   ]);
   await expect.soft(page.locator('html')).toHaveAttribute('data-theme', 'graphite', { timeout: 1_000 });
   await expect(page.locator('.execution-home-heading')).toHaveText('Start a new chat');
@@ -172,7 +172,7 @@ test('default workspace distinguishes speakers and current choices without color
   const target = page.locator('.change-row').filter({ hasText: 'hours.md' });
   await target.click();
   await expect(page.locator('.file-preview .modified .monaco-editor')).toBeVisible();
-  await page.getByRole('textbox', { name: 'Message Pi', exact: true }).fill('What does that mean for the weekday schedule?');
+  await page.getByRole('textbox', { name: 'Message Pi', exact: true }).fill('What does that mean for the weekday schedule?\nKeep it short.');
   await button(home, 'Send message').click();
   await expect(timeline).toContainText('single row');
   await expect(timeline.locator('.message-source')).toHaveText(['You', 'Orchard Spring', 'You', 'Orchard Spring']);
@@ -198,20 +198,41 @@ test('default workspace distinguishes speakers and current choices without color
   await page.mouse.move(900, 20);
   await captureWindow(home, info.outputPath('workbench.png'));
   await expect.soft(timeline).not.toContainText('ƒ', { timeout: 500 });
-  const lighting = await timeline.locator('.chat-message-row > .chat-message').evaluateAll((messages) =>
-    messages.slice(0, 2).map((message) => {
-      const glow = getComputedStyle(message, '::before');
-      return {
-        light: glow.getPropertyValue('--message-light').trim(),
-        directional: glow.backgroundImage.startsWith('radial-gradient('),
-        mirror: glow.transform !== 'none',
-        passive: glow.pointerEvents === 'none',
-      };
-    }));
-  expect(lighting).toEqual([
-    { light: '#79a7ff', directional: true, mirror: true, passive: true },
-    { light: '#66c993', directional: true, mirror: false, passive: true },
-  ]);
+  // A single inline element spans rich text. Its paint must restart on
+  // each rendered row and end just beyond that row's ink, even after reflow.
+  const checkFades = async () => {
+    const messages = await timeline.locator('.chat-message-row > .chat-message').evaluateAll((messages) =>
+      messages.map((message) => {
+        const prose = message.querySelector('.message-prose')!;
+        const style = getComputedStyle(prose);
+        const ink = document.createRange();
+        ink.selectNodeContents(prose);
+        const words = [...ink.getClientRects()].filter((rect) => rect.width > 0);
+        const lines = [...prose.getClientRects()];
+        const fitted = lines.every((line) => {
+          const contents = words.filter((rect) => rect.top + rect.height / 2 >= line.top && rect.top + rect.height / 2 < line.bottom);
+          const left = Math.min(...contents.map((rect) => rect.left)) - line.left;
+          const right = line.right - Math.max(...contents.map((rect) => rect.right));
+          return left >= 6 && left <= 10 && right >= 6 && right <= 10;
+        });
+        return {
+          direction: style.backgroundImage.split(',')[0],
+          accent: style.getPropertyValue('--message-tint').includes(style.getPropertyValue('--theme-accent').trim()),
+          rows: lines.length, fitted,
+          overlay: getComputedStyle(message, '::before').backgroundImage,
+        };
+      }));
+    expect(messages).toHaveLength(4);
+    for (const [index, message] of messages.entries()) {
+      expect(message).toMatchObject({
+        direction: index % 2 ? 'linear-gradient(to right' : 'linear-gradient(to left',
+        accent: true, fitted: true, overlay: 'none',
+      });
+    }
+    expect(messages[2]!.rows).toBeGreaterThan(1);
+    expect(messages[3]!.rows).toBeGreaterThan(1);
+  };
+  await checkFades();
   const chatInput = page.getByLabel('Message Pi', { exact: true });
   await chatInput.fill('Review this');
   const idleColors = (node: Element) => {
@@ -256,6 +277,7 @@ test('default workspace distinguishes speakers and current choices without color
   await expect(current).toBeVisible();
   await checkControlIcons(home, ['Sessions', 'Work', 'Changes']);
   await captureWindow(home, info.outputPath('workbench-zoom.png'));
+  await checkFades();
   const separator = page.getByRole('separator', { name: 'Resize sidebar' });
   for (let step = 0; step < 5; step += 1) await separator.press('ArrowLeft');
   await expect(separator).toHaveAttribute('aria-valuenow', '220');
