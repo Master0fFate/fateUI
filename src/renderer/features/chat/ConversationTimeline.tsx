@@ -214,7 +214,7 @@ export const MessageRow = memo(function MessageRow({ messageId }: { messageId: s
         <MessageHeading role={message.role} label={label} />
         {richContent && !(message.role === 'assistant' && streamingThisMessage && !images?.length && !streamingOpenUI)
           ? <AssistantMarkdown text={message.text} images={images} interpretOpenUI={message.role === 'assistant'} isStreaming={streamingThisMessage} stateKey={JSON.stringify(['desktop', connectionGeneration, projectPath, sessionId, messageId])} onFollowUp={message.role === 'assistant' ? stageFollowUp : undefined} />
-          : <p className="message-plain"><span className="message-prose">{isMonitorReply ? message.text : <MentionText text={message.text} />}</span></p>}
+          : <p className="message-plain">{isMonitorReply ? message.text : <MentionText text={message.text} />}</p>}
       </article>
       <footer className="message-footer">
         <span className="message-footer-meta" title={`${label} · ${timestamp.full}`}>
@@ -433,7 +433,7 @@ export function ConversationTimeline(props: { expansionCommand?: DetailExpansion
           <strong>{item.kind === 'message' ? item.role ?? 'message' : item.name ?? 'tool'}{item.status ? ` · ${item.status}` : ''}</strong>
           {item.kind === 'message' && item.role === 'assistant' && !item.clipped
             ? <AssistantMarkdown text={item.text} interpretOpenUI allowMedia={false} isStreaming={Boolean(snapshot?.header.controls.streaming && item.id === items.at(-1)?.id)} stateKey={JSON.stringify([stateKey, item.id])} />
-            : <p className="message-plain" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.kind === 'message' ? <span className="message-prose">{item.text}</span> : item.text}</p>}
+            : <p className="message-plain" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.text}</p>}
           <small>{item.clipped && 'Text clipped in this display. '}{item.mediaOmitted && 'Media omitted. '}
             {item.historyOmitted !== undefined && `${item.historyOmitted} earlier items omitted.`}</small>
         </article>

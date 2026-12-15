@@ -152,7 +152,7 @@ test('default workspace distinguishes speakers and current choices without color
   await configure(home);
   const calls = await installReply(home, [
     'Friday now closes at **18:00** in `hours.md`, one hour later than before. The Saturday hours are unchanged.',
-    'The shop is now open **10:00–18:00, Monday through Friday**. You could combine those weekdays into a single row in the schedule and keep Saturday on its own.',
+    'The shop is open **10:00–18:00, Monday through Friday**.\n\n1. Combine those days into a single row.\n2. Keep Saturday separate.\n\n- Saturday closes at 15:00.\n- [ ] Review the booking page.',
   ]);
   await expect.soft(page.locator('html')).toHaveAttribute('data-theme', 'graphite', { timeout: 1_000 });
   await expect(page.locator('.execution-home-heading')).toHaveText('Start a new chat');
@@ -198,39 +198,39 @@ test('default workspace distinguishes speakers and current choices without color
   await page.mouse.move(900, 20);
   await captureWindow(home, info.outputPath('workbench.png'));
   await expect.soft(timeline).not.toContainText('ƒ', { timeout: 500 });
-  // A single inline element spans rich text. Its paint must restart on
-  // each rendered row and end just beyond that row's ink, even after reflow.
+  const schedule = timeline.locator('.chat-message--assistant').last();
+  await expect(schedule.locator('ol > li').first()).toHaveCSS('list-style-type', 'decimal');
+  await expect(schedule.locator('ul > li').first()).toHaveCSS('list-style-type', 'disc');
+  await expect(schedule.locator('li.task-list-item')).toHaveCSS('list-style-type', 'none');
+  await expect(schedule.getByRole('checkbox')).not.toBeChecked();
+  // A single gradient covers the message, including soft wraps and
+  // paragraph gaps. The footer, inline text and individual lines stay clear.
   const checkFades = async () => {
-    const messages = await timeline.locator('.chat-message-row > .chat-message').evaluateAll((messages) =>
-      messages.map((message) => {
-        const prose = message.querySelector('.message-prose')!;
-        const style = getComputedStyle(prose);
-        const ink = document.createRange();
-        ink.selectNodeContents(prose);
-        const words = [...ink.getClientRects()].filter((rect) => rect.width > 0);
-        const lines = [...prose.getClientRects()];
-        const fitted = lines.every((line) => {
-          const contents = words.filter((rect) => rect.top + rect.height / 2 >= line.top && rect.top + rect.height / 2 < line.bottom);
-          const left = Math.min(...contents.map((rect) => rect.left)) - line.left;
-          const right = line.right - Math.max(...contents.map((rect) => rect.right));
-          return left >= 6 && left <= 10 && right >= 6 && right <= 10;
-        });
-        return {
-          direction: style.backgroundImage.split(',')[0],
-          accent: style.getPropertyValue('--message-tint').includes(style.getPropertyValue('--theme-accent').trim()),
-          rows: lines.length, fitted,
-          overlay: getComputedStyle(message, '::before').backgroundImage,
-        };
-      }));
+    const messages = await timeline.locator('.chat-message-row > .chat-message').evaluateAll((cards) => cards.map((card) => {
+      const fade = getComputedStyle(card, '::before');
+      const bounds = card.getBoundingClientRect();
+      const body = card.querySelector('.message-plain, .markdown-content')!;
+      const hasInnerBackground = [body, ...body.querySelectorAll('span, p, strong')].some(
+        (element) => getComputedStyle(element).backgroundImage !== 'none',
+      );
+      return {
+        direction: fade.backgroundImage.split(',')[0],
+        accent: fade.getPropertyValue('--message-tint').includes(fade.getPropertyValue('--theme-accent').trim()),
+        passive: fade.pointerEvents === 'none',
+        fitted: Math.abs(parseFloat(fade.width) - bounds.width - 16) < 1 && Math.abs(parseFloat(fade.height) - bounds.height) < 1,
+        multiline: body.getBoundingClientRect().height > parseFloat(getComputedStyle(body).lineHeight) * 1.5,
+        hasInnerBackground,
+      };
+    }));
     expect(messages).toHaveLength(4);
     for (const [index, message] of messages.entries()) {
       expect(message).toMatchObject({
         direction: index % 2 ? 'linear-gradient(to right' : 'linear-gradient(to left',
-        accent: true, fitted: true, overlay: 'none',
+        accent: true, passive: true, fitted: true, hasInnerBackground: false,
       });
     }
-    expect(messages[2]!.rows).toBeGreaterThan(1);
-    expect(messages[3]!.rows).toBeGreaterThan(1);
+    expect(messages[2]!.multiline).toBe(true);
+    expect(messages[3]!.multiline).toBe(true);
   };
   await checkFades();
   const chatInput = page.getByLabel('Message Pi', { exact: true });

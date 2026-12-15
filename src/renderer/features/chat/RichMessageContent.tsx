@@ -444,31 +444,7 @@ function MarkdownImage({ src, alt }: { src?: string | undefined; alt?: string | 
   return allowMedia ? <ChatImage src={src} alt={alt ?? ''} /> : <span>{alt ? `Image omitted: ${alt}` : 'Image omitted'}</span>;
 }
 
-interface MessageNode {
-  type: string;
-  children?: MessageNode[];
-  data?: { hName: string; hProperties: { className: string[] } };
-}
-
-// Keep emphasis, links and inline code in one run. Wrapping the paragraph
-// contents here also covers tight Markdown lists, which omit the <p> tag.
-function remarkMessageProse() {
-  return function visit(node: MessageNode): void {
-    if (!node.children?.length) return;
-    if (node.type === 'paragraph' || node.type === 'heading') {
-      if (node.children.some((item) => item.type === 'image' || item.type === 'imageReference')) return;
-      node.children = [{
-        type: 'messageProse',
-        data: { hName: 'span', hProperties: { className: ['message-prose'] } },
-        children: node.children,
-      }];
-      return;
-    }
-    for (const child of node.children) visit(child);
-  };
-}
-
-const markdownPlugins = [remarkGfm, remarkAgentMentions, remarkMessageProse];
+const markdownPlugins = [remarkGfm, remarkAgentMentions];
 const markdownComponents = { a: AgentMentionLink, img: MarkdownImage, pre: MermaidAwarePre, table: AssistantTable };
 const MarkdownBody = memo(ReactMarkdown);
 
@@ -481,7 +457,7 @@ function isPlainParagraph(text: string): boolean {
 export const AssistantMarkdown = memo(function AssistantMarkdown({ text, images = [], interpretOpenUI = false, allowMedia = true, isStreaming = false, stateKey, onFollowUp }: { text: string; images?: RuntimeImage[] | undefined; interpretOpenUI?: boolean | undefined; allowMedia?: boolean | undefined; isStreaming?: boolean | undefined; stateKey?: string | undefined; onFollowUp?: ((text: string) => void) | undefined }) {
   return (
     <div className="markdown-content">
-      {isPlainParagraph(text) ? <p><span className="message-prose">{text}</span></p> : (
+      {isPlainParagraph(text) ? <p>{text}</p> : (
         <MarkdownContext.Provider value={{ enabled: interpretOpenUI, allowMedia, text, isStreaming, stateKey, onFollowUp }}>
           <MarkdownBody remarkPlugins={markdownPlugins} urlTransform={safeMarkdownUrl} components={markdownComponents}>
             {text}

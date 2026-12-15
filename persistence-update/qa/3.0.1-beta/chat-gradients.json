@@ -1,0 +1,1013 @@
+{
+  "method": "Production Electron, 1600 by 980 CSS pixels at 2×. Each message has one horizontal gradient. We compared its computed box with the article including paragraph gaps and checked body text for extra backgrounds. The two pixel columns start three CSS pixels inside each horizontal edge. They cover the card height except for the nine CSS pixels at each end to avoid sampling curved corners. Channel range is the greatest variation in any 8-bit color channel down one column. Contrast uses WCAG relative luminance at the full 9% accent over the palette canvas and declared body text color. White Ink uses Graphite with both text and accent set to pure white.",
+  "build": {
+    "mainSha256": "23b523bf48049fa7a463d4399bb2aa96873c48057f3571dfc4886e6848586a57",
+    "rendererIndexSha256": "c3c09088e16c9e8467af3a7dec7c3dd3f46440475be73c047021a6ece8ad7beb"
+  },
+  "palettes": {
+    "graphite": {
+      "accent": "#79a7ff",
+      "text": "#f1f2f4",
+      "canvas": "#0d0e10",
+      "messages": [
+        {
+          "role": "user",
+          "card": {
+            "x": 999.7578125,
+            "y": 97,
+            "width": 166.2421875,
+            "height": 34.3984375
+          },
+          "background": "linear-gradient(to left, color(srgb 0.47451 0.654902 1 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 991.7578125,
+            "y": 97,
+            "width": 182.242,
+            "height": 34.3984
+          },
+          "lines": 1,
+          "paragraphs": 0,
+          "innerFades": 0,
+          "footerStarts": 131.3984375,
+          "accentEdge": {
+            "sampleX": 1630,
+            "firstY": 32,
+            "lastY": 63,
+            "pixels": 32,
+            "channelRange": 1,
+            "firstRGB": [
+              22,
+              27,
+              37
+            ],
+            "lastRGB": [
+              23,
+              28,
+              37
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 1278,
+            "firstY": 32,
+            "lastY": 63,
+            "pixels": 32,
+            "channelRange": 0,
+            "firstRGB": [
+              13,
+              14,
+              16
+            ],
+            "lastRGB": [
+              13,
+              14,
+              16
+            ]
+          }
+        },
+        {
+          "role": "assistant",
+          "card": {
+            "x": 366,
+            "y": 178.3984375,
+            "width": 274.625,
+            "height": 34.3984375
+          },
+          "background": "linear-gradient(to right, color(srgb 0.47451 0.654902 1 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 358,
+            "y": 178.3984375,
+            "width": 290.625,
+            "height": 34.3984
+          },
+          "lines": 1,
+          "paragraphs": 1,
+          "innerFades": 0,
+          "footerStarts": 212.796875,
+          "accentEdge": {
+            "sampleX": 10,
+            "firstY": 195,
+            "lastY": 226,
+            "pixels": 32,
+            "channelRange": 1,
+            "firstRGB": [
+              23,
+              28,
+              37
+            ],
+            "lastRGB": [
+              22,
+              27,
+              37
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 579,
+            "firstY": 195,
+            "lastY": 226,
+            "pixels": 32,
+            "channelRange": 0,
+            "firstRGB": [
+              13,
+              14,
+              16
+            ],
+            "lastRGB": [
+              13,
+              14,
+              16
+            ]
+          }
+        },
+        {
+          "role": "user",
+          "card": {
+            "x": 771.4296875,
+            "y": 259.796875,
+            "width": 394.5703125,
+            "height": 56.796875
+          },
+          "background": "linear-gradient(to left, color(srgb 0.47451 0.654902 1 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 763.4296875,
+            "y": 259.796875,
+            "width": 410.57,
+            "height": 56.7969
+          },
+          "lines": 2,
+          "paragraphs": 0,
+          "innerFades": 0,
+          "footerStarts": 316.59375,
+          "accentEdge": {
+            "sampleX": 1630,
+            "firstY": 358,
+            "lastY": 434,
+            "pixels": 77,
+            "channelRange": 1,
+            "firstRGB": [
+              22,
+              27,
+              37
+            ],
+            "lastRGB": [
+              22,
+              27,
+              37
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 821,
+            "firstY": 358,
+            "lastY": 434,
+            "pixels": 77,
+            "channelRange": 0,
+            "firstRGB": [
+              13,
+              14,
+              16
+            ],
+            "lastRGB": [
+              13,
+              14,
+              16
+            ]
+          }
+        },
+        {
+          "role": "assistant",
+          "card": {
+            "x": 366,
+            "y": 363.59375,
+            "width": 704,
+            "height": 289.984375
+          },
+          "background": "linear-gradient(to right, color(srgb 0.47451 0.654902 1 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 358,
+            "y": 363.59375,
+            "width": 720,
+            "height": 289.984
+          },
+          "lines": 10,
+          "paragraphs": 4,
+          "innerFades": 0,
+          "footerStarts": 653.578125,
+          "accentEdge": {
+            "sampleX": 10,
+            "firstY": 566,
+            "lastY": 1108,
+            "pixels": 543,
+            "channelRange": 1,
+            "firstRGB": [
+              22,
+              27,
+              37
+            ],
+            "lastRGB": [
+              22,
+              27,
+              37
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 1438,
+            "firstY": 566,
+            "lastY": 1108,
+            "pixels": 543,
+            "channelRange": 0,
+            "firstRGB": [
+              13,
+              14,
+              16
+            ],
+            "lastRGB": [
+              13,
+              14,
+              16
+            ]
+          }
+        }
+      ],
+      "clip": {
+        "x": 356,
+        "y": 90,
+        "width": 820,
+        "height": 593
+      },
+      "frame": {
+        "ratio": 2,
+        "width": 1600,
+        "height": 980
+      },
+      "contrastAtFullTint": 15.28,
+      "contrastOnCanvas": 17.24,
+      "sha256": "bfa3f70c6b6b7dd6e20bc10273fc5499a96e9a571bdcd2cddc643d310b679281"
+    },
+    "forest": {
+      "accent": "#62c79a",
+      "text": "#edf5f1",
+      "canvas": "#09110f",
+      "messages": [
+        {
+          "role": "user",
+          "card": {
+            "x": 999.7578125,
+            "y": 97,
+            "width": 166.2421875,
+            "height": 34.3984375
+          },
+          "background": "linear-gradient(to left, color(srgb 0.384314 0.780392 0.603922 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 991.7578125,
+            "y": 97,
+            "width": 182.242,
+            "height": 34.3984
+          },
+          "lines": 1,
+          "paragraphs": 0,
+          "innerFades": 0,
+          "footerStarts": 131.3984375,
+          "accentEdge": {
+            "sampleX": 1630,
+            "firstY": 32,
+            "lastY": 63,
+            "pixels": 32,
+            "channelRange": 1,
+            "firstRGB": [
+              16,
+              33,
+              27
+            ],
+            "lastRGB": [
+              17,
+              33,
+              27
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 1278,
+            "firstY": 32,
+            "lastY": 63,
+            "pixels": 32,
+            "channelRange": 0,
+            "firstRGB": [
+              9,
+              17,
+              15
+            ],
+            "lastRGB": [
+              9,
+              17,
+              15
+            ]
+          }
+        },
+        {
+          "role": "assistant",
+          "card": {
+            "x": 366,
+            "y": 178.3984375,
+            "width": 274.625,
+            "height": 34.3984375
+          },
+          "background": "linear-gradient(to right, color(srgb 0.384314 0.780392 0.603922 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 358,
+            "y": 178.3984375,
+            "width": 290.625,
+            "height": 34.3984
+          },
+          "lines": 1,
+          "paragraphs": 1,
+          "innerFades": 0,
+          "footerStarts": 212.796875,
+          "accentEdge": {
+            "sampleX": 10,
+            "firstY": 195,
+            "lastY": 226,
+            "pixels": 32,
+            "channelRange": 1,
+            "firstRGB": [
+              17,
+              33,
+              28
+            ],
+            "lastRGB": [
+              17,
+              33,
+              27
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 579,
+            "firstY": 195,
+            "lastY": 226,
+            "pixels": 32,
+            "channelRange": 0,
+            "firstRGB": [
+              9,
+              17,
+              15
+            ],
+            "lastRGB": [
+              9,
+              17,
+              15
+            ]
+          }
+        },
+        {
+          "role": "user",
+          "card": {
+            "x": 771.4296875,
+            "y": 259.796875,
+            "width": 394.5703125,
+            "height": 56.796875
+          },
+          "background": "linear-gradient(to left, color(srgb 0.384314 0.780392 0.603922 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 763.4296875,
+            "y": 259.796875,
+            "width": 410.57,
+            "height": 56.7969
+          },
+          "lines": 2,
+          "paragraphs": 0,
+          "innerFades": 0,
+          "footerStarts": 316.59375,
+          "accentEdge": {
+            "sampleX": 1630,
+            "firstY": 358,
+            "lastY": 434,
+            "pixels": 77,
+            "channelRange": 1,
+            "firstRGB": [
+              17,
+              33,
+              27
+            ],
+            "lastRGB": [
+              17,
+              33,
+              27
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 821,
+            "firstY": 358,
+            "lastY": 434,
+            "pixels": 77,
+            "channelRange": 0,
+            "firstRGB": [
+              9,
+              17,
+              15
+            ],
+            "lastRGB": [
+              9,
+              17,
+              15
+            ]
+          }
+        },
+        {
+          "role": "assistant",
+          "card": {
+            "x": 366,
+            "y": 363.59375,
+            "width": 704,
+            "height": 289.984375
+          },
+          "background": "linear-gradient(to right, color(srgb 0.384314 0.780392 0.603922 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 358,
+            "y": 363.59375,
+            "width": 720,
+            "height": 289.984
+          },
+          "lines": 10,
+          "paragraphs": 4,
+          "innerFades": 0,
+          "footerStarts": 653.578125,
+          "accentEdge": {
+            "sampleX": 10,
+            "firstY": 566,
+            "lastY": 1108,
+            "pixels": 543,
+            "channelRange": 1,
+            "firstRGB": [
+              17,
+              33,
+              27
+            ],
+            "lastRGB": [
+              17,
+              33,
+              27
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 1438,
+            "firstY": 566,
+            "lastY": 1108,
+            "pixels": 543,
+            "channelRange": 0,
+            "firstRGB": [
+              9,
+              17,
+              15
+            ],
+            "lastRGB": [
+              9,
+              17,
+              15
+            ]
+          }
+        }
+      ],
+      "clip": {
+        "x": 356,
+        "y": 90,
+        "width": 820,
+        "height": 593
+      },
+      "frame": {
+        "ratio": 2,
+        "width": 1600,
+        "height": 980
+      },
+      "contrastAtFullTint": 15.0,
+      "contrastOnCanvas": 17.23,
+      "sha256": "a3782b0584b2b3ab62a5fe7efb67e636f1b26f71f1b02b31da769cd6c659c09e"
+    },
+    "white-ink": {
+      "accent": "#ffffff",
+      "text": "#ffffff",
+      "canvas": "#0d0e10",
+      "messages": [
+        {
+          "role": "user",
+          "card": {
+            "x": 999.7578125,
+            "y": 97,
+            "width": 166.2421875,
+            "height": 34.3984375
+          },
+          "background": "linear-gradient(to left, color(srgb 1 1 1 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 991.7578125,
+            "y": 97,
+            "width": 182.242,
+            "height": 34.3984
+          },
+          "lines": 1,
+          "paragraphs": 0,
+          "innerFades": 0,
+          "footerStarts": 131.3984375,
+          "accentEdge": {
+            "sampleX": 1630,
+            "firstY": 32,
+            "lastY": 63,
+            "pixels": 32,
+            "channelRange": 0,
+            "firstRGB": [
+              34,
+              35,
+              37
+            ],
+            "lastRGB": [
+              34,
+              35,
+              37
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 1278,
+            "firstY": 32,
+            "lastY": 63,
+            "pixels": 32,
+            "channelRange": 0,
+            "firstRGB": [
+              13,
+              14,
+              16
+            ],
+            "lastRGB": [
+              13,
+              14,
+              16
+            ]
+          }
+        },
+        {
+          "role": "assistant",
+          "card": {
+            "x": 366,
+            "y": 178.3984375,
+            "width": 274.625,
+            "height": 34.3984375
+          },
+          "background": "linear-gradient(to right, color(srgb 1 1 1 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 358,
+            "y": 178.3984375,
+            "width": 290.625,
+            "height": 34.3984
+          },
+          "lines": 1,
+          "paragraphs": 1,
+          "innerFades": 0,
+          "footerStarts": 212.796875,
+          "accentEdge": {
+            "sampleX": 10,
+            "firstY": 195,
+            "lastY": 226,
+            "pixels": 32,
+            "channelRange": 1,
+            "firstRGB": [
+              35,
+              35,
+              37
+            ],
+            "lastRGB": [
+              34,
+              35,
+              37
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 579,
+            "firstY": 195,
+            "lastY": 226,
+            "pixels": 32,
+            "channelRange": 0,
+            "firstRGB": [
+              13,
+              14,
+              16
+            ],
+            "lastRGB": [
+              13,
+              14,
+              16
+            ]
+          }
+        },
+        {
+          "role": "user",
+          "card": {
+            "x": 771.4296875,
+            "y": 259.796875,
+            "width": 394.5703125,
+            "height": 56.796875
+          },
+          "background": "linear-gradient(to left, color(srgb 1 1 1 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 763.4296875,
+            "y": 259.796875,
+            "width": 410.57,
+            "height": 56.7969
+          },
+          "lines": 2,
+          "paragraphs": 0,
+          "innerFades": 0,
+          "footerStarts": 316.59375,
+          "accentEdge": {
+            "sampleX": 1630,
+            "firstY": 358,
+            "lastY": 434,
+            "pixels": 77,
+            "channelRange": 1,
+            "firstRGB": [
+              34,
+              35,
+              37
+            ],
+            "lastRGB": [
+              34,
+              35,
+              37
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 821,
+            "firstY": 358,
+            "lastY": 434,
+            "pixels": 77,
+            "channelRange": 0,
+            "firstRGB": [
+              13,
+              14,
+              16
+            ],
+            "lastRGB": [
+              13,
+              14,
+              16
+            ]
+          }
+        },
+        {
+          "role": "assistant",
+          "card": {
+            "x": 366,
+            "y": 363.59375,
+            "width": 704,
+            "height": 289.984375
+          },
+          "background": "linear-gradient(to right, color(srgb 1 1 1 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 358,
+            "y": 363.59375,
+            "width": 720,
+            "height": 289.984
+          },
+          "lines": 10,
+          "paragraphs": 4,
+          "innerFades": 0,
+          "footerStarts": 653.578125,
+          "accentEdge": {
+            "sampleX": 10,
+            "firstY": 566,
+            "lastY": 1108,
+            "pixels": 543,
+            "channelRange": 1,
+            "firstRGB": [
+              34,
+              35,
+              37
+            ],
+            "lastRGB": [
+              34,
+              35,
+              37
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 1438,
+            "firstY": 566,
+            "lastY": 1108,
+            "pixels": 543,
+            "channelRange": 0,
+            "firstRGB": [
+              13,
+              14,
+              16
+            ],
+            "lastRGB": [
+              13,
+              14,
+              16
+            ]
+          }
+        }
+      ],
+      "clip": {
+        "x": 356,
+        "y": 90,
+        "width": 820,
+        "height": 593
+      },
+      "frame": {
+        "ratio": 2,
+        "width": 1600,
+        "height": 980
+      },
+      "contrastAtFullTint": 15.59,
+      "contrastOnCanvas": 19.31,
+      "sha256": "c9e43655c56b91511e3c90fad2f6dcaa9101170be851137840eed17c4afe7f5c"
+    },
+    "daylight": {
+      "accent": "#5f50d8",
+      "text": "#171b26",
+      "canvas": "#f5f7fb",
+      "messages": [
+        {
+          "role": "user",
+          "card": {
+            "x": 999.7578125,
+            "y": 97,
+            "width": 166.2421875,
+            "height": 34.3984375
+          },
+          "background": "linear-gradient(to left, color(srgb 0.372549 0.313726 0.847059 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 991.7578125,
+            "y": 97,
+            "width": 182.242,
+            "height": 34.3984
+          },
+          "lines": 1,
+          "paragraphs": 0,
+          "innerFades": 0,
+          "footerStarts": 131.3984375,
+          "accentEdge": {
+            "sampleX": 1630,
+            "firstY": 32,
+            "lastY": 63,
+            "pixels": 32,
+            "channelRange": 1,
+            "firstRGB": [
+              231,
+              232,
+              247
+            ],
+            "lastRGB": [
+              232,
+              232,
+              248
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 1278,
+            "firstY": 32,
+            "lastY": 63,
+            "pixels": 32,
+            "channelRange": 0,
+            "firstRGB": [
+              245,
+              247,
+              251
+            ],
+            "lastRGB": [
+              245,
+              247,
+              251
+            ]
+          }
+        },
+        {
+          "role": "assistant",
+          "card": {
+            "x": 366,
+            "y": 178.3984375,
+            "width": 274.625,
+            "height": 34.3984375
+          },
+          "background": "linear-gradient(to right, color(srgb 0.372549 0.313726 0.847059 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 358,
+            "y": 178.3984375,
+            "width": 290.625,
+            "height": 34.3984
+          },
+          "lines": 1,
+          "paragraphs": 1,
+          "innerFades": 0,
+          "footerStarts": 212.796875,
+          "accentEdge": {
+            "sampleX": 10,
+            "firstY": 195,
+            "lastY": 226,
+            "pixels": 32,
+            "channelRange": 1,
+            "firstRGB": [
+              232,
+              232,
+              248
+            ],
+            "lastRGB": [
+              231,
+              232,
+              248
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 579,
+            "firstY": 195,
+            "lastY": 226,
+            "pixels": 32,
+            "channelRange": 0,
+            "firstRGB": [
+              245,
+              247,
+              251
+            ],
+            "lastRGB": [
+              245,
+              247,
+              251
+            ]
+          }
+        },
+        {
+          "role": "user",
+          "card": {
+            "x": 771.4296875,
+            "y": 259.796875,
+            "width": 394.5703125,
+            "height": 56.796875
+          },
+          "background": "linear-gradient(to left, color(srgb 0.372549 0.313726 0.847059 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 763.4296875,
+            "y": 259.796875,
+            "width": 410.57,
+            "height": 56.7969
+          },
+          "lines": 2,
+          "paragraphs": 0,
+          "innerFades": 0,
+          "footerStarts": 316.59375,
+          "accentEdge": {
+            "sampleX": 1630,
+            "firstY": 358,
+            "lastY": 434,
+            "pixels": 77,
+            "channelRange": 1,
+            "firstRGB": [
+              231,
+              232,
+              248
+            ],
+            "lastRGB": [
+              231,
+              232,
+              248
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 821,
+            "firstY": 358,
+            "lastY": 434,
+            "pixels": 77,
+            "channelRange": 0,
+            "firstRGB": [
+              245,
+              247,
+              251
+            ],
+            "lastRGB": [
+              245,
+              247,
+              251
+            ]
+          }
+        },
+        {
+          "role": "assistant",
+          "card": {
+            "x": 366,
+            "y": 363.59375,
+            "width": 704,
+            "height": 289.984375
+          },
+          "background": "linear-gradient(to right, color(srgb 0.372549 0.313726 0.847059 / 0.09), rgba(0, 0, 0, 0))",
+          "position": "absolute",
+          "passive": true,
+          "fade": {
+            "x": 358,
+            "y": 363.59375,
+            "width": 720,
+            "height": 289.984
+          },
+          "lines": 10,
+          "paragraphs": 4,
+          "innerFades": 0,
+          "footerStarts": 653.578125,
+          "accentEdge": {
+            "sampleX": 10,
+            "firstY": 566,
+            "lastY": 1108,
+            "pixels": 543,
+            "channelRange": 1,
+            "firstRGB": [
+              231,
+              232,
+              247
+            ],
+            "lastRGB": [
+              231,
+              232,
+              247
+            ]
+          },
+          "transparentEdge": {
+            "sampleX": 1438,
+            "firstY": 566,
+            "lastY": 1108,
+            "pixels": 543,
+            "channelRange": 0,
+            "firstRGB": [
+              245,
+              247,
+              251
+            ],
+            "lastRGB": [
+              245,
+              247,
+              251
+            ]
+          }
+        }
+      ],
+      "clip": {
+        "x": 356,
+        "y": 90,
+        "width": 820,
+        "height": 593
+      },
+      "frame": {
+        "ratio": 2,
+        "width": 1600,
+        "height": 980
+      },
+      "contrastAtFullTint": 14.17,
+      "contrastOnCanvas": 16.03,
+      "sha256": "ca1b019692b361ef8cbb12bc8f0a7342dc51e27f2cc3f0bad3e535c66f48b0e0"
+    }
+  },
+  "listStyles": {
+    "unordered": [
+      "disc",
+      "disc"
+    ],
+    "ordered": [
+      "decimal",
+      "decimal",
+      "decimal"
+    ],
+    "tasks": [
+      "none",
+      "none"
+    ],
+    "checked": [
+      true,
+      false
+    ]
+  },
+  "comparisonBuild": {
+    "mainSha256": "23b523bf48049fa7a463d4399bb2aa96873c48057f3571dfc4886e6848586a57",
+    "rendererIndexSha256": "76b947cc7894dcc53677ffcdf32738d2d4bcede1384907cb0107b63fcb2eedbb",
+    "scope": "Graphite, Forest and Daylight before/after conversation pairs. These omit lists. The later HD captures include numbered and bulleted lists."
+  }
+}

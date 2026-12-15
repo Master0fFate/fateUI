@@ -8,13 +8,13 @@ The [patch](.github/release-notes/v3.0.1-beta.md) stays on the opt-in beta chann
 - The model sees why the check failed, when the result was recorded and what invalidated it. A new task plan returns the current IDs. An incomplete provider response can retry with one short call.
 - Unchanged completion attempts, failed calls and repeated polling stop automatically. A late progress report cannot restart a blocked run. Consecutive identical plain answers appear once in chat and Activity. Corrections stay visible.
 - The extra Persistence controls above chat are gone. Reply in chat to provide missing information, change effort when idle to leave the run or use Stop while work is running.
-- In the default skin, the palette accent fades along each line of chat. Replies start on the left and your messages on the right. Voice and Improve prompt keep their resting appearance on hover. M3 uses round Send and Stop buttons. The dithered slider uses the palette throughout its pulse.
+- The default skin uses one subtle accent gradient per message. It fades from the left for replies and from the right for your messages. Markdown lists show bullets, numbers or task checkboxes. Voice and Improve prompt keep their resting appearance on hover. M3 uses round Send and Stop buttons. The dithered slider uses the palette throughout its pulse.
 - Switching projects keeps working sessions visible. Compact check marks are smaller and centered. Activity gives file details more room and labels the source when several agents are present.
 - Returning to the stable update channel clears the staged beta and its release link. Settings only offers the verified download.
 - The test commands now run end-to-end workflows. They cover real Electron sessions, browser connections, terminal processes, installer download verification, project switching and recovery after a check goes stale. The performance tools run independently.
 
 - Large Persistence runs write fewer full snapshots. Every change still commits immediately. The [storage tests](persistence-update/benchmarks/checkpoints.md) cover abrupt exits, reopening and read compatibility with the beta.
-- The Persistence slider keeps its full-width pulse and uses less CPU on [Default and Angelcore](persistence-update/qa/published-beta.md#the-persistence-slider).
+- The Persistence slider moves two layers across the full rail. The [motion measurements](persistence-update/qa/published-beta.md#the-persistence-slider) cover Default and Angelcore.
 - Activity skips empty assistant rows on turns that only called tools. The tools and their results remain available after reopening chat.
 - Persistence gives the assistant the current evidence IDs when it reports progress after a simple inspection. This avoids an extra lookup and helps smaller models finish without guessing IDs.
 - Persistence can show the model its saved change and the matching file read together before it replies. This helps it check the final values without another status request.

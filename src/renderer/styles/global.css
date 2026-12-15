@@ -1256,7 +1256,10 @@ body .context-picker {
 .markdown-content h1 { font-size: 17px; }
 .markdown-content h2 { font-size: 15px; }
 .markdown-content h3, .markdown-content h4 { font-size: 13px; }
-.markdown-content ul, .markdown-content ol { padding-left: 20px; }
+/* Undo the app-wide list reset for Markdown, including nested lists. */
+.markdown-content ul, .markdown-content ol { list-style: revert; padding-inline-start: 20px; }
+.markdown-content ol { padding-inline-start: 2.25em; }
+.markdown-content li.task-list-item { list-style: none; }
 .markdown-content li + li { margin-top: 3px; }
 .markdown-content li::marker { color: var(--theme-accent); }
 .markdown-content a { color: var(--theme-accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--theme-accent) 45%, transparent); text-underline-offset: 2px; }
@@ -3444,10 +3447,12 @@ margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color
 
 :root[data-skin="default"] .chat-message :is(.markdown-content, .message-plain) { font-size: 14px; line-height: 1.6; }
 :root[data-skin="default"] .chat-message--system .markdown-content { font-size: 13px; }
-/* Let the inline box follow every rendered line, including soft wraps.
-   Equal padding and negative margins keep the original text measure. */
+/* The article sizes to its contents. One layer spans the whole message,
+   including paragraph gaps, without moving the text or the footer. */
 :root[data-skin="default"] .chat-message:is(.chat-message--assistant, .chat-message--user):not(.chat-message--error) {
-  border: 0; border-radius: 0; background: transparent; padding: 4px 0;
+  border: 0; border-radius: 0; background: transparent; padding: 6px 0;
+  position: relative;
+  isolation: isolate;
   --message-tint: color-mix(in srgb, var(--theme-accent) 9%, transparent);
 }
 :root[data-skin="default"] .chat-message.chat-message--user {
@@ -3455,19 +3460,15 @@ margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color
   --message-direction: to left;
 }
 :root[data-skin="default"] .chat-message--user :is(.message-plain, .markdown-content > p) { text-align: right; }
-
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
-  :root[data-skin="default"] .chat-message:is(.chat-message--assistant, .chat-message--user):not(.chat-message--error) .message-prose {
-    -webkit-box-decoration-break: clone;
-    box-decoration-break: clone;
-    margin-inline: -8px;
-    padding: 0.14em 8px;
-    background-image: linear-gradient(var(--message-direction, to right), transparent, var(--message-tint) 8px, transparent 100%);
-    /* The padded font box can straddle two rows. Paint exactly one line
-       and leave an empty pre-wrapped row (only the two 8px gutters) clear. */
-    background-repeat: no-repeat;
-    background-position: center;
-    background-size: min(100%, (100% - 16px) * 16) 1lh;
+  :root[data-skin="default"] .chat-message:is(.chat-message--assistant, .chat-message--user):not(.chat-message--error)::before {
+    content: "";
+    position: absolute;
+    inset: 0 -8px;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: 8px;
+    background: linear-gradient(var(--message-direction, to right), var(--message-tint), transparent);
   }
 }
 :root[data-skin="default"] .timeline-row > .chat-message:is(.chat-message--assistant, .chat-message--user) { max-width: 88%; }
