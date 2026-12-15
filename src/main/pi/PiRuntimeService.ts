@@ -3017,7 +3017,9 @@ export class PiRuntimeService {
 
     if (activeRunState && !options.startingPersistence && !skipCommandExpansion && activeRunState.status !== 'completed' && activeRunState.status !== 'cancelled') {
       try {
-        activeRunState = await this.persistenceRun.prepareUserTurn(session.sessionId);
+        activeRunState = await this.persistenceRun.prepareUserTurn(session.sessionId, {
+          directMessage: startsRun && !queuedBehavior && !preparedPrompt && !replayedMessage && !promptStartsWithCommand,
+        });
         if (!ownsSlot() || !targeted()) throw this.replacementSuperseded();
       } catch (error) {
         if (queuedRecord) slot.queuedMessages = slot.queuedMessages.filter((item) => item.id !== queuedRecord.id);

@@ -179,12 +179,12 @@ const MAX_TRACKED_TOOL_STARTS = 128;
 const WORKSPACE_TOOLS: ReadonlySet<string> = new Set(['write', 'edit', 'pdf_fill', 'pdf_create', 'bash', 'computer']);
 const ARTIFACT_READ_TOOLS = new Set(['read', 'pdf_read']);
 const ARTIFACT_EVIDENCE_PREFIX = 'artifact-readback:';
-const WORKSPACE_VERIFICATION_BLOCKER = 'Persistence could not capture a reliable workspace snapshot. Restore access or reduce the workspace within the capture limits, then resume and rerun any required checks.';
+const WORKSPACE_VERIFICATION_BLOCKER = persistenceIssues.snapshot;
 const UNBOUND_VERIFICATION = 'No reliable before/after workspace snapshot was available. ';
-const SHELL_VERIFICATION_BLOCKER = 'Changes need a current test, build, lint, or typecheck result, but Bash is unavailable at the selected permission. Verification did not run. Review the changes or resume with a user-authorized permission that can run the check.';
+const SHELL_VERIFICATION_BLOCKER = persistenceIssues.shell;
 
 const INTERRUPTED_TURN = persistenceIssues.interrupted;
-const INTERRUPTED_CHILD = 'Delegated work was interrupted. Review the results before resuming.';
+const INTERRUPTED_CHILD = persistenceIssues.child;
 
 function hasUnsettledTurn(run: PersistenceState): boolean {
   return run.executionState !== 'idle' || run.continuation.pending || run.status === 'verifying';
@@ -240,10 +240,10 @@ export class PersistenceCoordinator {
     const run = inhibited?.id === restored.id && inhibited.projectPath === projectPath ? inhibited : restored;
     const view = this.recoveryView(persistenceStateSchema.parse(normalizeRunReferences(run)));
     if (!view.persistence || (view.status !== 'active' && view.status !== 'verifying')) return view;
-    // An unloaded transcript has no live turn, verifier or scheduler. Offer
-    // Resume without claiming work is happening or touching the checkpoint.
+    // An unloaded transcript has no live turn, verifier or scheduler.
+    // Show an idle state without mutating its saved checkpoint.
     const reason = hasUnsettledTurn(view) ? INTERRUPTED_TURN
-      : hasUnsettledChild(view) ? INTERRUPTED_CHILD : 'Work stopped between turns. Resume to continue.';
+      : hasUnsettledChild(view) ? INTERRUPTED_CHILD : persistenceIssues.idle;
     return { ...view, status: 'blocked', executionState: 'idle', blockedReason: reason,
       continuation: { ...view.continuation, pending: false, reason } };
   }
@@ -304,8 +304,8 @@ export class PersistenceCoordinator {
       const changed = workspace.fingerprint !== run.progress.latestWorkspaceFingerprint;
       const review = run.persistence && run.status === 'active' ? (
         !runtime?.projectTrusted || !run.permission.projectTrusted || runtime.permissionLevel !== run.permission.permissionLevel
-          ? 'Project trust or permissions changed. Review access before resuming.'
-          : !workspaceAvailable(workspace) || changed ? 'The workspace changed or could not be verified. Review it before resuming.'
+          ? persistenceIssues.access
+          : !workspaceAvailable(workspace) || changed ? persistenceIssues.workspace
             : hasUnsettledChild(run) ? INTERRUPTED_CHILD : null
       ) : null;
       if (changed || restoredBaseline || review) {
@@ -586,14 +586,18 @@ export class PersistenceCoordinator {
     return this.get(runtime.projectPath, runtime.sessionId) ?? structuredClone(this.requireState(runtime.sessionId));
   }
 
-  async prepareUserTurn(sessionId: string): Promise<PersistenceState | null> {
+  async prepareUserTurn(sessionId: string, options?: { directMessage: boolean }): Promise<PersistenceState | null> {
     const existing = this.stateForSession(sessionId);
     if (!existing || isPersistenceTerminal(existing.status)) return existing ? structuredClone(existing) : null;
     this.invalidateUserInput(sessionId);
     this.scheduler.cancel(existing.id);
     await this.mutate(sessionId, (current, now) => {
       if (current.id !== existing.id || isPersistenceTerminal(current.status)) throw new PersistenceOperationSuperseded();
-      const resumes = current.status === 'blocked' || current.status === 'failed' || current.status === 'verifying';
+      // A fresh message is the user's next turn. No separate resume call:
+      // it would race the incoming prompt and could replay the previous turn.
+      // Saved drafts, commands and queued work must leave an explicit pause intact.
+      const resumes = current.status === 'blocked' || current.status === 'failed' || current.status === 'verifying'
+        || (current.status === 'paused' && options?.directMessage === true && !this.executionInhibited(sessionId));
       const active = resumes ? transitionPersistence(current, 'active', now) : current;
       return appendPersistenceTimeline({
         ...active,

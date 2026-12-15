@@ -198,6 +198,37 @@ test('default workspace distinguishes speakers and current choices without color
   await page.mouse.move(900, 20);
   await captureWindow(home, info.outputPath('workbench.png'));
   await expect.soft(timeline).not.toContainText('ƒ', { timeout: 500 });
+  const lighting = await timeline.locator('.chat-message-row > .chat-message').evaluateAll((messages) =>
+    messages.slice(0, 2).map((message) => {
+      const glow = getComputedStyle(message, '::before');
+      return {
+        light: glow.getPropertyValue('--message-light').trim(),
+        directional: glow.backgroundImage.startsWith('radial-gradient('),
+        mirror: glow.transform !== 'none',
+        passive: glow.pointerEvents === 'none',
+      };
+    }));
+  expect(lighting).toEqual([
+    { light: '#79a7ff', directional: true, mirror: true, passive: true },
+    { light: '#66c993', directional: true, mirror: false, passive: true },
+  ]);
+  const chatInput = page.getByLabel('Message Pi', { exact: true });
+  await chatInput.fill('Review this');
+  const idleColors = (node: Element) => {
+    const style = getComputedStyle(node);
+    return [style.color, style.backgroundColor, style.boxShadow];
+  };
+  for (const selector of ['.voice-button[data-state]', '.prompt-optimize-button', '.send-button']) {
+    const control = page.locator(`.composer ${selector}`);
+    await expect(control).toBeEnabled();
+    await page.mouse.move(900, 20);
+    const normal = await control.evaluate(idleColors);
+    await control.hover();
+    await control.evaluate(async (node) => Promise.allSettled(node.getAnimations().map((effect) => effect.finished)).then(() => undefined));
+    expect(await control.evaluate(idleColors)).toEqual(normal);
+  }
+  await chatInput.fill('');
+  await page.mouse.move(900, 20);
   await checkControlIcons(home, ['Sessions', 'Work', 'Changes', 'Read-only']);
   await expect.soft(timeline.locator('.chat-message--user').first()).toHaveCSS('border-inline-end-width', '0px', { timeout: 500 });
   for (const selector of ['.session-row--current', '.change-row.selected']) {
@@ -234,6 +265,19 @@ test('default workspace distinguishes speakers and current choices without color
   await expect(settings).toHaveCSS('opacity', '1');
   await checkControlIcons(home, ['General', 'Full', 'Minimal']);
   expect(await calls.jsonValue()).toEqual(['spring', 'spring']);
+  await settings.getByRole('checkbox', { name: /^Compact sessions/u }).check();
+  await expect(page.locator('html')).toHaveAttribute('data-compact-sessions', 'true');
+  await button(home, 'Save changes').click();
+  await expect(page.getByText('Settings saved', { exact: true })).toBeVisible();
+  await button(home, 'Close settings').click();
+  await expect(settings).toBeHidden();
+  const active = page.locator('.session-row--current.session-row--preview');
+  await expect(active).toBeVisible();
+  expect(await active.evaluate((row) => {
+    const mark = row.querySelector('.session-current-label svg')!.getBoundingClientRect();
+    const text = row.querySelector('.session-preview-title')!.getBoundingClientRect();
+    return { width: mark.width, height: mark.height, centered: Math.abs(mark.y + mark.height / 2 - text.y - text.height / 2) <= .5 };
+  })).toEqual({ width: 12, height: 12, centered: true });
 });
 
 test('returning to a saved session restores an interrupted run and the draft without a provider turn', async ({ home }) => {
@@ -252,7 +296,7 @@ test('returning to a saved session restores an interrupted run and the draft wit
   await slider.press('End');
   await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
   await page.keyboard.press('Escape');
-  const rail = page.getByRole('group', { name: 'Persistence', exact: true });
+  const meter = page.locator('.model-pill-effort');
   const release = await holdReply(home);
   try {
     await composer.fill('Review shop hours');
@@ -261,7 +305,7 @@ test('returning to a saved session restores an interrupted run and the draft wit
     const run = await page.evaluate(() => window.piDesktop.getPersistence());
     await page.evaluate(runId => window.piDesktop.controlPersistence({ action: 'pause', runId }), run!.id);
   } finally { await release(); }
-  await expect(rail).toContainText('Paused');
+  await expect(meter).toHaveText('Paused');
   await expect.poll(() => page.evaluate(async () => (await window.piDesktop.getRuntimeState()).activeSessionRunning)).toBe(false);
   await composer.fill('Still drafting this');
   const original = await page.evaluate(() => window.piDesktop.getPersistence());
@@ -269,14 +313,14 @@ test('returning to a saved session restores an interrupted run and the draft wit
   await editor(home).fill('Where do we list Saturday?');
   await button(home, 'Send message').click();
   await expect(replyRow).toHaveText(reply, { timeout: 30_000 });
-  await expect(rail).toHaveCount(0);
+  await expect(meter).not.toHaveText('Paused');
   await expect(composer).toHaveValue('');
   const before = await calls.jsonValue();
   await page.locator('.session-open:not([aria-current])').click();
   await expect(composer).toHaveValue('Still drafting this');
-  await expect(rail).toContainText('Paused');
+  await expect(meter).toHaveText('Paused');
   await expect(page.getByRole('region', { name: 'Task list strip' })).toHaveCount(0);
-  await expect(rail.getByRole('button', { name: 'Resume Persistence' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(Resume|Stop) Persistence$/u })).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({
     id: original!.id, sessionId: original!.sessionId, status: 'paused',
@@ -298,12 +342,15 @@ test('Persistence stays on the effort slider and recovery fits at 200 percent zo
   await page.keyboard.press('Escape');
   await expect(editor(home)).toHaveValue(initialRequest);
   await button(home, 'Send message').click();
-  const rail = page.getByRole('group', { name: 'Persistence', exact: true });
-  await expect(rail).toContainText('No progress', { timeout: 25_000 });
+  const meter = page.locator('.model-pill-effort');
+  await expect(meter).toHaveText('No progress', { timeout: 25_000 });
+  await expect(page.locator('.interrupted-run')).toHaveCount(0);
   await expect(page.locator('.chat-message--user')).toHaveText([initialRequest]);
   await button(home, 'Model and reasoning settings').click();
   await expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
-  await expect(slider).toHaveAttribute('aria-disabled', 'true');
+  await expect(slider).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(slider).toHaveAttribute('aria-description', 'No progress');
+  await expect(slider.locator('.effort-pulse')).toHaveCount(0);
   await captureWindow(home, info.outputPath('persistence-interrupted.png'));
   await page.keyboard.press('Escape');
   await expect(button(home, 'Model and reasoning settings')).toBeFocused();
@@ -314,19 +361,18 @@ test('Persistence stays on the effort slider and recovery fits at 200 percent zo
     window.webContents.setZoomFactor(2);
   });
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(320);
-  const resume = rail.getByRole('button', { name: 'Resume Persistence' });
-  const stop = rail.getByRole('button', { name: 'Stop Persistence' });
-  await expect(resume).toBeInViewport({ ratio: 0.99 });
-  await expect(stop).toBeInViewport({ ratio: 0.99 });
-  await expect.poll(() => rail.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(page.getByRole('group', { name: 'Persistence', exact: true })).toHaveCount(0);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
+  const model = button(home, 'Model and reasoning settings');
+  await expect(model).toBeInViewport({ ratio: 0.99 });
+  await expect(model).toHaveAccessibleDescription(/No progress/u);
   await captureWindow(home, info.outputPath('persistence-zoom.png'));
-  await resume.focus();
-  await page.keyboard.press('Tab');
-  await expect(stop).toBeFocused();
-  await stop.press('Enter');
-  await expect(rail).toHaveCount(0);
+  await model.press('Enter');
+  await expect(slider).toBeInViewport({ ratio: 0.99 });
+  await slider.press('ArrowLeft');
   await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({ status: 'cancelled' });
+  await expect(meter).not.toHaveText('No progress');
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await calls.jsonValue()).toHaveLength(4);
 });
@@ -734,7 +780,8 @@ for (const persistent of [true, false]) {
     await editor(home).fill('Check missing.txt. Do not retry endlessly.');
     await button(home, 'Send message').click();
     if (persistent) {
-      await expect(page.locator('.interrupted-run')).toContainText('Tool failed', { timeout: 25_000 });
+      await expect(page.locator('.model-pill-effort')).toHaveText('Tool failed', { timeout: 25_000 });
+      await expect(page.locator('.interrupted-run')).toHaveCount(0);
       expect(await page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({ status: 'blocked' });
     } else {
       await expect(page.locator('.chat-message--assistant').last()).toContainText('No such file.', { timeout: 25_000 });
@@ -769,8 +816,8 @@ test('Persistence starts from Home, stops stalled work and accepts a fresh max-e
   await button(home, 'Choose folder').click();
   await editor(home).fill(initialRequest);
   await button(home, 'Send message').click();
-  const rail = page.locator('.interrupted-run');
-  await expect(rail).toContainText('No progress', { timeout: 20_000 });
+  await expect(page.locator('.model-pill-effort')).toHaveText('No progress', { timeout: 20_000 });
+  await expect(page.locator('.interrupted-run')).toHaveCount(0);
   expect(await calls.jsonValue()).toEqual(['small', 'small', 'small', 'small']);
   await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState())).toMatchObject({
     activeSessionRunning: false, thinkingLevel: 'off', model: { id: 'small' },
@@ -778,8 +825,10 @@ test('Persistence starts from Home, stops stalled work and accepts a fresh max-e
   const first = await page.evaluate(() => window.piDesktop.getPersistence());
   expect(first).toMatchObject({ status: 'blocked' });
   await expect(page.locator('.chat-message--user')).toHaveText([initialRequest]);
-  await rail.getByRole('button', { name: 'Stop Persistence' }).click();
-  await expect(rail).toHaveCount(0);
+  await button(home, 'Model and reasoning settings').click();
+  await slider.press('Home');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Off');
+  await page.keyboard.press('Escape');
   await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence())).toMatchObject({ status: 'cancelled' });
   const release = await holdReply(home);
   await page.evaluate(() => window.piDesktop.setModel('orchard', 'spring'));

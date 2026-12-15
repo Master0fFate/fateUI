@@ -706,6 +706,9 @@ describe('Persistence coordinator', () => {
     await coordinator.control({ runId: coordinator.get('/project', 'session-1')!.id, action: 'pause' });
     const prepared = await coordinator.prepareUserTurn('session-1');
     expect(prepared).toMatchObject({ status: 'paused', steering: [] });
+    expect(await coordinator.prepareUserTurn('session-1', { directMessage: true })).toMatchObject({
+      status: 'active', steering: [], continuation: { pending: false },
+    });
     expect(host.continueRun).not.toHaveBeenCalled();
     await coordinator.dispose();
   });
@@ -717,7 +720,7 @@ describe('Persistence coordinator', () => {
     await coordinator['onRootSettled']('session-1');
     coordinator.reconcileRuntime('session-1');
     await vi.waitFor(async () => expect((await coordinator.statusForModel('session-1')).details.status).toBe('budget-limited'));
-    expect(await coordinator.prepareUserTurn('session-1')).toMatchObject({ status: 'budget-limited', budget: { tokenLimit: 1 } });
+    expect(await coordinator.prepareUserTurn('session-1', { directMessage: true })).toMatchObject({ status: 'budget-limited', budget: { tokenLimit: 1 } });
     expect(host.continueRun).not.toHaveBeenCalled();
     await coordinator.dispose();
   });

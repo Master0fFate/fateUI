@@ -28,7 +28,7 @@ import { useBrowserStore } from '../../stores/browserStore';
 import { isPersisting, canContinuePersistence, type PersistenceView } from '../../../shared/contracts/persistence';
 import { HostReadStatus } from '../../components/HostReadStatus';
 import { loadDesktopPersistence } from '../../stores/desktopSessionRecords';
-import { InterruptedRun } from './InterruptedRun';
+import { idleRunLabel } from './idleRunLabel';
 import { TaskStrip } from '../tasks/TaskStrip';
 import { availableEfforts, type Effort } from '../../../shared/effort';
 import { BranchChip } from './BranchChip';
@@ -469,11 +469,11 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
     }).catch(() => undefined);
     return () => { active = false; };
   }, [confirmedScope, networkGit, web, workspace]);
-  const sameSelection = () => {
+  const sameSelection = (afterRefresh = false) => {
     const current = useWebWorkspaceStore.getState();
     return current.phase === 'observing' && current.selected?.workspaceId === workspace?.workspaceId
       && current.selected?.workspaceGeneration === workspace?.workspaceGeneration
-      && current.snapshot?.header.sessionId === sessionId && current.snapshot?.header.snapshotId === snapshot?.header.snapshotId
+      && current.snapshot?.header.sessionId === sessionId && (afterRefresh || current.snapshot?.header.snapshotId === snapshot?.header.snapshotId)
       && current.snapshot?.header.serverEpoch === epoch
       && current.snapshot?.header.workspaceId === workspace?.workspaceId
       && current.snapshot?.header.workspaceGeneration === workspace?.workspaceGeneration
@@ -703,20 +703,38 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
     || canStartPersistence || hasRun || persistentDraft);
   const selected = controls?.pendingThinkingLevel ?? controls?.thinkingLevel ?? 'off';
   const effort = hasRun || persistentDraft ? 'persistence' : efforts.includes(selected) ? selected : efforts[0]!;
-  const changeEffort = (level: Effort) => {
-    if (!sameSelection() || busy || hasRun || !canMutateNetwork(web, 'runtime.configure') || (level === 'persistence' && !canStartPersistence)) return;
+  const stoppedLabel = idleRunLabel(run);
+  const effortLocked = !controls || !model || busy || !canMutateNetwork(web, 'runtime.configure')
+    || (hasRun && (running || controls.activeSessionRunning || controls.streaming || Boolean(controls.sessionOperation)
+      || !canMutateNetwork(web, 'persistence.control')));
+  const changeEffort = async (level: Effort) => {
+    if (!sameSelection() || effortLocked || (level === 'persistence' && !canStartPersistence)) return;
+    if (run && hasRun) {
+      // The host refreshes the snapshot after cancellation. Recheck the
+      // workspace, session and model before applying a second command.
+      setBusy(true);
+      try {
+        const accepted = await useRuntimeStore.getState().runNetworkMutation(web, 'persistence.control',
+          (scope) => web.controlPersistenceRun(scope, { runId: run.id, action: 'cancel' }));
+        const current = currentNetworkScope()?.header;
+        if (!accepted || !current || !sameSelection(true) || current.selectionRevision !== snapshot?.header.selectionRevision
+          || (current.persistence && (current.persistence.id !== run.id || current.persistence.status !== 'cancelled'))
+          || current.controls?.model?.id !== model.id || current.controls.model.provider !== model.provider
+          || current.controls.streaming || current.controls.activeSessionRunning || current.controls.sessionOperation) return;
+      } finally { setBusy(false); }
+    }
     const current = webDrafts.get(scopeKey);
     cacheWebDraft(scopeKey, { ...current, text: current?.text ?? draft, textRevision: current?.textRevision ?? 0,
       attachments: current?.attachments ?? attachments, projectFiles: current?.projectFiles ?? projectFiles,
       uncertainId, persistence: level === 'persistence' });
-    if (level !== 'persistence' && level !== selected) {
-      void useRuntimeStore.getState().runNetworkMutation(web, 'runtime.configure', (scope) => web.setThinking(scope, level));
+    if (level !== 'persistence' && level !== selected && supported.includes(level)) {
+      await useRuntimeStore.getState().runNetworkMutation(web, 'runtime.configure', (scope) => web.setThinking(scope, level));
     }
   };
   const scopedViews = Boolean(confirmedScope && networkViews.scopeKey === confirmedScope);
   const modelLabel = model && (scopedViews && networkViews.models.status === 'ready'
     ? networkViews.models.value.models.find(({ id, provider }) => id === model.id && provider === model.provider)?.name || model.id : model.id);
-  const effortLabel = model && controls ? thinkingLabel(controls.thinkingLevel) : null;
+  const effortLabel = stoppedLabel ?? (model && controls ? thinkingLabel(effort) : null);
   const branchLabel = !ready ? null : networkGit ? (networkGit.repository ? networkGit.branch || 'HEAD' : null)
     : branchFact && branchFact.key === confirmedScope ? branchFact.branch : null;
   const contextCount = attachments.length + projectFiles.length;
@@ -755,13 +773,6 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   }, [busy, ready]);
   return <>
     {connectionControlsMounted && <NetworkQueue draftOccupied={draftOccupied} onEdit={(id, text) => void editQueued(id, text)} />}
-    {run && canContinuePersistence(run.status) && <InterruptedRun key={run.id} status={run.status} issue={run.issue}
-      disabled={!ready || busy || controls?.activeSessionRunning || !canMutateNetwork(web, 'persistence.control')}
-      onAction={async (action) => {
-        if (!sameSelection()) return;
-        await useRuntimeStore.getState().runNetworkMutation(web, 'persistence.control',
-          (scope) => web.controlPersistenceRun(scope, { runId: run.id, action }));
-      }} />}
     <div className="composer-wrap composer-wrap--network"><ComposerPresentation source="network" formRef={form}
     formProps={{ 'aria-label': 'Browser prompt composer', onKeyDown: (event) => {
       if (event.key !== 'Escape' || !contextOpen || !(contextFieldset.current?.contains(event.target as Node) || event.target === contextToggle.current)) return;
@@ -824,7 +835,7 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
       {networkModelControls ? <div className="host-model-controls">
         {networkModelControls}
         <EffortSlider levels={efforts} value={effort} label="Reasoning level" format={thinkingLabel}
-          paused={hasRun && !running} disabled={!controls || !model || hasRun || busy || !canMutateNetwork(web, 'runtime.configure')} onChange={changeEffort} />
+          paused={Boolean(stoppedLabel)} status={stoppedLabel} disabled={effortLocked} onChange={(level) => void changeEffort(level)} />
       </div> : (modelLabel && <div className="composer-model-fact" title={`Current host session model: ${modelLabel}${effortLabel ? ` · Reasoning: ${effortLabel}` : ''}`}>
         <MiddleEllipsis value={modelLabel} />{effortLabel && <span className="model-pill-effort">{effortLabel}</span>}
       </div>)}
@@ -1051,11 +1062,14 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     : undefined;
   const nextModelName = nextModel?.name ?? 'No model';
   const persistentRun = hasOpenRun;
+  const stoppedLabel = idleRunLabel(activeRunState);
+  const effortLocked = !connected || !nextModel || modelBusy || canStopRun
+    || (persistentRun && (activeSessionRunning || childWorkActive || liveAgentMessageTarget || Boolean(runtime.sessionOperation)));
   const canStartPersistence = !runUnavailable && !hasOpenRun && !activeSessionRunning && !childWorkActive && !liveAgentMessageTarget;
   const efforts = availableEfforts(reasoningCapable, availableThinking)
     .filter((level) => level !== 'persistence' || persistentRun || persistentDraft || canStartPersistence);
   const effort: Effort = persistentRun || persistentDraft ? 'persistence' : reasoningCapable ? nextThinkingLevel : 'off';
-  const effortLabel = reasoningCapable || effort === 'persistence' ? thinkingLabel(effort) : null;
+  const effortLabel = stoppedLabel ?? (reasoningCapable || effort === 'persistence' ? thinkingLabel(effort) : null);
   const modelDetail = `${nextModelName}${effortLabel ? ` · ${effortLabel}` : ''}`;
   const modelTooltip = runtime.pendingModel && currentModelName !== nextModelName
     ? `${currentModelName} → ${modelDetail}` : modelDetail;
@@ -1594,7 +1608,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   };
 
   const submit = async (behavior: PromptInput['behavior']) => {
-    if (voiceStateRef.current !== 'idle') return;
+    if (voiceStateRef.current !== 'idle' || modelBusyRef.current) return;
     const runtimeNow = useRuntimeStore.getState().runtime;
     const originDraftKey = sessionDraftKey(runtimeNow.project?.path ?? null, runtimeNow.sessionId, runtimeNow.sessions);
     const submittedDraft = draftRef.current;
@@ -2627,23 +2641,43 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const changeEffort = async (level: Effort) => {
     const key = activeDraftKey.current;
     if (!key || modelBusyRef.current || useRuntimeStore.getState().pendingSessionSwitch) return;
-    if (persistentRun || (level === 'persistence' && !canStartPersistence)) return;
-    const current = sessionDrafts.current.get(key) ?? emptySessionDraft();
-    cacheSessionDraft(key, { ...current, persistence: level === 'persistence' });
-    setComposerError(null);
-    if (level === 'persistence') return;
+    if (effortLocked || (level === 'persistence' && !canStartPersistence)) return;
     const api = getFateApiOptional();
     const { runtime: origin, sessionSwitchGeneration } = useRuntimeStore.getState();
-    if (!api || modelBusyRef.current || useRuntimeStore.getState().pendingSessionSwitch) return;
-    const selectedModel = origin.pendingModel ?? origin.model;
-    if (!selectedModel?.reasoning || (origin.nextThinkingLevels && !origin.nextThinkingLevels.includes(level))) return;
+    if (!api) return;
     const queue = thinkingQueue.current;
     const active = () => {
       const current = useRuntimeStore.getState();
       return mounted.current && thinkingQueue.current === queue && getFateApiOptional() === api
         && current.source === 'desktop' && sessionSwitchGeneration === current.sessionSwitchGeneration
-        && sameReasoningTarget(current.runtime, origin);
+        && !current.pendingSessionSwitch && sameReasoningTarget(current.runtime, origin);
     };
+    if (persistentRun && activeRunState) {
+      const run = sessionRun(usePersistenceStore.getState().run, origin);
+      if (run?.id !== activeRunState.id || run.revision !== activeRunState.revision || !canContinuePersistence(run.status)
+        || origin.streaming || origin.activeSessionRunning || hasStoppableChildWork(origin) || origin.sessionOperation) return;
+      const accept = captureRunUpdate();
+      modelBusyRef.current = true;
+      setModelBusy(true);
+      try {
+        const next = await api.controlPersistence({ runId: run.id, action: 'cancel' });
+        if (!active() || next.status !== 'cancelled' || !accept(next)) return;
+      } catch (error) {
+        if (active()) setComposerError(error instanceof Error ? error.message : 'Could not leave Persistence.');
+        return;
+      } finally {
+        if (thinkingQueue.current === queue) {
+          modelBusyRef.current = false;
+          if (mounted.current) setModelBusy(false);
+        }
+      }
+    }
+    const current = sessionDrafts.current.get(key) ?? emptySessionDraft();
+    cacheSessionDraft(key, { ...current, persistence: level === 'persistence' });
+    setComposerError(null);
+    if (level === 'persistence') return;
+    const selectedModel = origin.pendingModel ?? origin.model;
+    if (!selectedModel?.reasoning || (origin.nextThinkingLevels && !origin.nextThinkingLevels.includes(level))) return;
     queue.next = level;
     setThinkingDraft(level);
     setComposerError(null);
@@ -2866,22 +2900,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       )}
       <div className="composer-rails">
       {runUnavailable && <HostReadStatus label="Persistence" status="error" retry={loadDesktopPersistence} />}
-      {activeRunState && canContinuePersistence(activeRunState.status) && !liveAgentMessageTarget && (
-        <InterruptedRun key={activeRunState.id} status={activeRunState.status} issue={activeRunState.issue} disabled={!connected || activeSessionRunning || childWorkActive}
-          onAction={async (action) => {
-            const current = useRuntimeStore.getState().runtime;
-            if (sessionRun(usePersistenceStore.getState().run, current)?.id !== activeRunState.id) return;
-            const accept = captureRunUpdate();
-            try {
-              const next = await getFateApi().controlPersistence({ runId: activeRunState.id, action });
-              if (mounted.current && accept(next)) setComposerError(null);
-            } catch (error) {
-              if (mounted.current && sameChat(current, useRuntimeStore.getState().runtime)) {
-                setComposerError(error instanceof Error ? error.message : 'Could not reconnect to Persistence.');
-              }
-            }
-          }} />
-      )}
       <LearningDraftsRail />
       {queuedItems.length > 0 && (
         <section className="queued-messages" aria-label="Queued messages" aria-live="polite">
@@ -2992,7 +3010,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         }}
         action={{
           label: liveAgentMessageTarget ? 'Send message to saved session' : sendButtonStops ? canStopRun ? 'Stop Persistence' : 'Stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Queue follow-up message' : 'Send message',
-          disabled: (voiceState !== 'idle' && !sendButtonStops) || (!connected && runtime.status !== 'auth-required') || liveAgentBusy || (!runtime.streaming && submitting) || (!liveAgentMessageTarget && !runtime.streaming && !activeSessionRunning && !canStopRun && !childWorkActive && !hasPendingPrompt),
+          disabled: ((voiceState !== 'idle' || modelBusy) && !sendButtonStops) || (!connected && runtime.status !== 'auth-required') || liveAgentBusy || (!runtime.streaming && submitting) || (!liveAgentMessageTarget && !runtime.streaming && !activeSessionRunning && !canStopRun && !childWorkActive && !hasPendingPrompt),
           attributes: { className: 'send-button', 'data-mode': sendButtonStops ? 'stop' : 'send',
             'aria-describedby': sendButtonStops ? 'streaming-send-instructions' : voiceState !== 'idle' ? 'voice-send-instructions' : undefined, 'aria-busy': submitting || liveAgentBusy },
           content: <ActionContent text={submitting && !runtime.streaming ? 'sending' : liveAgentMessageTarget ? 'send' : sendButtonStops ? 'stop' : activeSessionRunning ? 'queue' : 'send'} {...(submitting && !runtime.streaming ? { shortText: '…' } : sendButtonStops ? { shortText: '■' } : {})}>{submitting && !runtime.streaming ? <LoaderCircle className="tool-spinner" size={16} /> : sendButtonStops ? <Square size={16} strokeWidth={2.5} aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}</ActionContent>,
@@ -3254,7 +3272,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                         {reasoningMenu ? (
                           <SelectControl
                             label="Reasoning level"
-                            disabled={!connected || !nextModel || modelBusy || persistentRun}
+                            disabled={effortLocked}
                             value={effort}
                             options={efforts.map((level) => ({ value: level, label: thinkingLabel(level) }))}
                             contentClassName="context-picker model-select-content"
@@ -3262,7 +3280,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                           />
                         ) : (
                           <EffortSlider key={reasoningTarget} levels={efforts} value={effort} label="Reasoning level"
-                            paused={persistentRun && !canStopRun} disabled={!connected || !nextModel || modelBusy || persistentRun} format={thinkingLabel} onChange={(level) => void changeEffort(level)} />
+                            paused={Boolean(stoppedLabel)} status={stoppedLabel} disabled={effortLocked} format={thinkingLabel} onChange={(level) => void changeEffort(level)} />
                         )}
                       </div>
                     </Popover.Content>

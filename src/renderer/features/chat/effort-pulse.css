@@ -70,28 +70,45 @@
   80% { opacity: .24; }
 }
 
-/* Angelcore's terminal skin uses an unmoving, pixel-aligned screen. Only
-   luminance changes underneath it, avoiding shimmer on fractional displays. */
+:root[data-skin][data-persistence-pulse="dither"] .effort-slider[data-persistence] :is(.effort-slider-track, .effort-slider-fill) {
+  inset: calc(50% - 1px) 0;
+  clip-path: none;
+  filter: none;
+  background: var(--persistence-rail);
+}
+/* Keep the pixel grid stationary. The middle rows are closely woven, with
+   staggered, more widely spaced dots at the edges. Only the two pools of
+   accent color behind the grid move, so the pixels never smear sideways. */
 :root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview]),
 .effort-pulse[data-preview="dither"] {
-  --core: var(--theme-text);
-  inset: 5px 0;
+  --beam: var(--skin-pulse-color, var(--theme-accent));
+  --dots: linear-gradient(90deg, black 2px, transparent 2px);
+  height: 18px;
+  inset: calc(50% - 9px) 0 auto;
   border-radius: 0;
-  mask: repeating-conic-gradient(#000 0 25%, transparent 0 50%) 0 0 / 4px 4px;
+  mask:
+    var(--dots) 6px top / 16px 2px repeat-x,
+    var(--dots) 0 2px / 8px 2px repeat-x,
+    var(--dots) 2px 4px / 4px 2px repeat-x,
+    repeating-conic-gradient(black 0 25%, transparent 0 50%) 2px 6px / 4px 4px repeat-x,
+    var(--dots) 0 10px / 4px 2px repeat-x,
+    var(--dots) 2px 12px / 4px 2px repeat-x,
+    var(--dots) 4px 14px / 8px 2px repeat-x,
+    var(--dots) 10px bottom / 16px 2px repeat-x;
+}
+:root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview])::before,
+.effort-pulse[data-preview="dither"]::before {
+  background: linear-gradient(transparent 25%, var(--beam) 50%, transparent 75%);
 }
 :root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview]) > i,
 .effort-pulse[data-preview="dither"] > i {
   mask: none;
-  background: var(--beam);
+  background: linear-gradient(transparent 8%, var(--beam) 50%, transparent 92%);
 }
 :root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview]) > i > span,
 .effort-pulse[data-preview="dither"] > i > span {
-  background: linear-gradient(90deg, transparent, var(--theme-canvas) 35%, var(--core) 55%, transparent);
-  animation-timing-function: steps(16);
-}
-:root[data-persistence-pulse="dither"] .effort-pulse:not([data-preview]) > i > span:last-child,
-.effort-pulse[data-preview="dither"] > i > span:last-child {
-  background: linear-gradient(-90deg, transparent, var(--theme-canvas) 35%, var(--core) 55%, transparent);
+  background: radial-gradient(ellipse 49% 62%, var(--beam) 46%, transparent);
+  animation-timing-function: steps(48);
 }
 :root[data-persistence-pulse="static"] .effort-pulse:not([data-preview]), .effort-pulse[data-preview="static"],
 :root:is([data-reduce-motion="true"], [data-performance-mode="true"], [data-holy-shit-mode="true"]) .effort-pulse {

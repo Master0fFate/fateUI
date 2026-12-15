@@ -53,11 +53,16 @@ for (const skinId of ['default', 'dreamcore', 'm3-expressive'] as const) {
       await expect(tools).toBeFocused();
       await expect(stop).toBeEnabled();
       const stopBox = await stop.boundingBox();
+      if (skinId === 'm3-expressive') {
+        await expect(stop).toHaveCSS('border-radius', '50%');
+        expect(stopBox?.width).toBe(stopBox?.height);
+      }
       const draft = 'Keep this draft\nwhile inspecting\nthe composer.';
       await editor.fill(draft);
       const queue = toolbar.getByRole('button', { name: 'Queue follow-up message' });
       await expect(queue).toBeEnabled();
       await expect.poll(() => queue.boundingBox()).toEqual(stopBox);
+      if (skinId === 'm3-expressive') await expect(queue).toHaveCSS('border-radius', '50%');
       await expect.poll(() => toolbar.evaluate((bar) => {
         const centers = [...bar.querySelectorAll('button')].map((button) => {
           const box = button.getBoundingClientRect();

@@ -126,21 +126,20 @@ test('a single browser prompt starts Persistence with no setup and a stale host 
     const saved = await host.inspect();
     expect(saved.persistence).toMatchObject({ objective: 'Review Friday hours', persistence: true, status: 'active' });
     await expect(slider).toHaveAttribute('aria-disabled', 'true');
-    // Losing the refresh which announces the pause must not strand the user without Stop.
+    // A lost refresh must not strand the user in Persistence.
     host.proxy.dropNextResponse('workspace.snapshot');
     await host.rpc({ type: 'persistence', operation: 'pause' });
   } finally { await host.rpc({ type: 'barrier', operation: 'release', name: 'emit' }); }
   const lostSnapshots = () => host.proxy.commands.filter(request => request.method === 'workspace.snapshot' && request.dropped);
   await expect.poll(() => lostSnapshots().length).toBe(1);
-  const rail = page.getByRole('group', { name: 'Persistence', exact: true });
-  await expect(rail).toContainText('Paused');
-  const stop = rail.getByRole('button', { name: 'Stop Persistence' });
-  await expect(stop).toBeEnabled();
+  await expect(slider).toHaveAttribute('aria-description', 'Paused');
+  await expect(slider).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('.interrupted-run')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('host-interrupted.png') });
   host.proxy.dropNextResponse('workspace.snapshot');
-  await stop.click();
+  await slider.press('ArrowLeft');
   await expect.poll(async () => (await host.inspect()).persistence?.status).toBe('cancelled');
-  await expect(rail).toHaveCount(0);
+  await expect(slider).not.toHaveAttribute('aria-valuetext', 'Persistence');
   await expect.poll(() => lostSnapshots().length).toBe(2);
   await expect(editor).toBeEnabled();
   expect(host.proxy.commands.filter(request => request.method === 'persistence.control')).toHaveLength(1);

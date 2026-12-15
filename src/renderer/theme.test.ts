@@ -19,6 +19,20 @@ describe('theme boot persistence', () => {
     }
   });
 
+  it('keeps the two chat tints separate, including after a same-id palette edit', () => {
+    for (const theme of builtInThemes) {
+      applyTheme(theme, { persist: false });
+      const secondary = document.documentElement.style.getPropertyValue('--theme-assistant');
+      expect([theme.colors.success, theme.colors.warning]).toContain(secondary);
+      expect(secondary).not.toBe(theme.colors.accent);
+    }
+    const original = builtInThemes.find((theme) => theme.id === 'graphite')!;
+    applyTheme(original);
+    expect(document.documentElement.style.getPropertyValue('--theme-assistant')).toBe(original.colors.success);
+    applyTheme({ ...original, colors: { ...original.colors, success: original.colors.accent } });
+    expect(document.documentElement.style.getPropertyValue('--theme-assistant')).toBe(original.colors.warning);
+  });
+
   it('persists the applied theme and restores it unchanged', () => {
     const theme = builtInThemes[1]!;
     applyTheme(theme);

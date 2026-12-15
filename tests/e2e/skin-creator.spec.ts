@@ -143,7 +143,10 @@ test('create, preview, and save a personal palette and pulse without opening a f
   for (const crest of await crests.all()) {
     await expect(crest).toHaveCSS('animation-name', 'effort-converge');
     await expect(crest).toHaveCSS('animation-duration', '1.65s');
-    await expect(crest).toHaveCSS('animation-timing-function', 'steps(16)');
+    await expect(crest).toHaveCSS('animation-timing-function', 'steps(48)');
+    const light = await crest.evaluate((node) => getComputedStyle(node).backgroundImage);
+    expect(light).toContain('radial-gradient');
+    expect(light).not.toContain('255, 255, 255');
   }
   await expect(html).toHaveAttribute('data-theme', original!);
   await expect(html).toHaveAttribute('data-persistence-pulse', 'wave');

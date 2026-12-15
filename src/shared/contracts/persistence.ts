@@ -288,6 +288,13 @@ export type PersistenceControlInput = z.infer<typeof persistenceControlInputSche
 // Only known, fixed causes can reach the UI. A provider or tool diagnostic may
 // contain secrets, paths or instructions and must stay in the private record.
 export const persistenceIssues = {
+  shell: 'Changes need a current test, build, lint, or typecheck result, but Bash is unavailable at the selected permission. Verification did not run. Review the changes or resume with a user-authorized permission that can run the check.',
+  snapshot: 'Persistence could not capture a reliable workspace snapshot. Restore access or reduce the workspace within the capture limits, then resume and rerun any required checks.',
+  child: 'Delegated work was interrupted. Review the results before resuming.',
+  access: 'Project trust or permissions changed. Review access before resuming.',
+  workspace: 'The workspace changed or could not be verified. Review it before resuming.',
+  idle: 'Work stopped between turns. Resume to continue.',
+  save: 'The last request to stop or pause could not be saved.',
   interrupted: 'The last turn was interrupted. Check its effects before resuming.',
   aborted: 'Turn interrupted. Review the last action before resuming.',
   provider: 'Provider request failed. Check the connection or switch models before resuming.',
@@ -312,12 +319,13 @@ export const persistenceViewSchema = z.object({
   status: persistenceStatusSchema, issue: persistenceIssueSchema.optional(),
 }).strict();
 export type PersistenceView = z.infer<typeof persistenceViewSchema>;
-export function persistenceActivity(run: Pick<PersistenceView, 'id' | 'revision' | 'status' | 'issue'> & { blockedReason?: string | null | undefined }) {
+export function persistenceActivity(run: Pick<PersistenceView, 'id' | 'revision' | 'status' | 'issue'> & { blockedReason?: string | null | undefined; failure?: { code: string } | null | undefined }) {
   const { id, revision, status } = run;
-  const issue = status === 'blocked' ? run.issue ?? issueByDiagnostic.get(run.blockedReason ?? '') : undefined;
+  const issue = status === 'blocked' ? run.issue ?? issueByDiagnostic.get(run.blockedReason ?? '')
+    ?? (run.failure?.code === 'PERSISTENCE_CONTROL_PERSISTENCE_FAILED' ? 'save' : undefined) : undefined;
   return { id, revision, status, ...(issue && { issue }) };
 }
-export function persistenceView(run: PersistenceView & { blockedReason?: string | null | undefined }): PersistenceView {
+export function persistenceView(run: PersistenceView & { blockedReason?: string | null | undefined; failure?: { code: string } | null | undefined }): PersistenceView {
   return { ...persistenceActivity(run), sessionId: run.sessionId, projectPath: run.projectPath };
 }
 export const persistenceUpdateSchema = z.union([

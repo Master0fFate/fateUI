@@ -6,12 +6,13 @@ const KEY_STEPS: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft
 const DRAG_THRESHOLD = 0.55;
 const SETTLE_TIMEOUT_MS = 1_500;
 
-export function EffortSlider<T extends string>({ levels, value, label, disabled, paused, format, onChange }: {
+export function EffortSlider<T extends string>({ levels, value, label, disabled, paused, status, format, onChange }: {
   levels: readonly T[];
   value: T;
   label: string;
   disabled: boolean;
   paused?: boolean;
+  status?: string | undefined;
   format: (level: T) => string;
   onChange: (level: T) => void;
 }) {
@@ -94,6 +95,7 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
       aria-valuemax={last}
       aria-valuenow={level}
       aria-valuetext={levelText}
+      aria-description={persistent ? status : undefined}
       aria-disabled={locked || undefined}
       data-dragging={drag !== null || undefined}
       data-level={level}
@@ -113,7 +115,7 @@ export function EffortSlider<T extends string>({ levels, value, label, disabled,
         <i className="effort-slider-fill" />
         {persistent && !paused && <PersistencePulse />}
         <i className="effort-slider-thumb" />
-        <span className="effort-slider-value">{levelText}</span>
+        <span className="effort-slider-value">{persistent && status ? status : levelText}</span>
       </div>
     </div>
   );

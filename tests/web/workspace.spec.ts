@@ -324,11 +324,11 @@ test('actual Persistence and task transitions and paged Monitor rows agree with 
   await expect(client.page.getByRole('button', { name: 'Stop Persistence' })).toBeDisabled();
   expect((await host.inspect()).persistence?.status).toBe('active');
   await host.rpc({ type: 'persistence', operation: 'pause' });
-  const rail = client.page.getByRole('group', { name: 'Persistence', exact: true });
-  await expect(rail).toContainText('Paused');
-  await expect(rail.getByRole('button', { name: 'Resume Persistence' })).toBeDisabled();
-  await expect(rail.getByRole('button', { name: 'Stop Persistence' })).toBeDisabled();
-  await expect(rail).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const effort = client.page.getByRole('slider', { name: 'Reasoning level' });
+  await expect(effort).toHaveAttribute('aria-description', 'Paused');
+  await expect(effort).toHaveAttribute('aria-disabled', 'true');
+  await expect(client.page.locator('.interrupted-run')).toHaveCount(0);
+  await expect(client.page.getByRole('button', { name: /^(Resume|Stop) Persistence$/u })).toHaveCount(0);
   await client.page.screenshot({ path: info.outputPath('observer-persistence.png') });
   const paused = await host.inspect();
   expect(paused.persistence?.status).toBe('paused');

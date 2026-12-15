@@ -1518,18 +1518,43 @@ describe('conversation components', () => {
     await waitFor(() => expect(prompt).toHaveBeenLastCalledWith({ text: 'A separate task', behavior: 'prompt' }));
   });
 
-  it('resumes an interrupted run without editing the prompt or asking for verification', async () => {
-    const run = activeRunStateFixture('paused');
-    const controlPersistence = vi.fn(async () => ({ ...run, status: 'active' as const, revision: 2 }));
-    const prompt = vi.fn();
+  it('accepts a normal message on an interrupted run without dispatching a second resume', async () => {
+    const run = { ...activeRunStateFixture('blocked'), issue: 'interrupted' as const };
+    const controlPersistence = vi.fn();
+    const prompt = vi.fn(async () => ({ accepted: true, runId: run.id }));
     usePersistenceStore.setState({ run });
     Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlPersistence, prompt } as unknown as PiDesktopApi });
     render(<Composer onOpenProject={vi.fn()} />);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Resume Persistence' }));
-    await waitFor(() => expect(controlPersistence).toHaveBeenCalledExactlyOnceWith({ runId: run.id, action: 'resume' }));
+    const user = userEvent.setup();
+    expect(screen.getByRole('button', { name: 'Model and reasoning settings' })).toHaveTextContent('Interrupted');
     expect(prompt).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: /edit (goal|persistence)|verify now/iu })).toBeNull();
-    expect(screen.queryByText(/Persistence · Paused/u)).toBeNull();
+    await user.type(screen.getByLabelText('Message Pi'), 'Check the saved file{Enter}');
+    await waitFor(() => expect(prompt).toHaveBeenCalledExactlyOnceWith({ text: 'Check the saved file', behavior: 'prompt' }));
+    expect(controlPersistence).not.toHaveBeenCalled();
+    expect(document.querySelector('.interrupted-run')).toBeNull();
+  });
+
+  it('leaves idle Persistence from the existing slider without sending the draft', async () => {
+    const run = activeRunStateFixture('paused');
+    const controlPersistence = vi.fn(async () => ({ ...run, status: 'cancelled' as const, revision: 2 }));
+    const prompt = vi.fn();
+    const setThinkingLevel = vi.fn(async () => ready({ thinkingLevel: 'low' }));
+    useRuntimeStore.getState().setRuntime(ready({ nextThinkingLevels: ['low', 'medium'] }));
+    usePersistenceStore.setState({ run });
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlPersistence, prompt, setThinkingLevel } as unknown as PiDesktopApi });
+    render(<Composer onOpenProject={vi.fn()} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Message Pi'), 'Draft');
+    await user.click(screen.getByRole('button', { name: 'Model and reasoning settings' }));
+    const slider = screen.getByRole('slider', { name: 'Reasoning level' });
+    expect(slider).toHaveAttribute('aria-valuetext', 'Persistence');
+    expect(slider.querySelector('.effort-pulse')).toBeNull();
+    slider.focus();
+    await user.keyboard('{Home}');
+    await waitFor(() => expect(controlPersistence).toHaveBeenCalledExactlyOnceWith({ runId: run.id, action: 'cancel' }));
+    await waitFor(() => expect(setThinkingLevel).toHaveBeenCalledExactlyOnceWith('low'));
+    expect(screen.getByLabelText('Message Pi')).toHaveValue('Draft');
+    expect(prompt).not.toHaveBeenCalled();
   });
 
   it('queues Enter as a follow-up by default during an active Pi run', async () => {
@@ -1602,14 +1627,14 @@ describe('conversation components', () => {
   });
 
   it.each(['paused', 'blocked', 'budget-limited', 'usage-limited', 'failed'] as const)(
-    'offers Resume instead of sending a message while the %s run is idle', (status) => {
+    'keeps the composer clean when the %s run is idle', (status) => {
       const controlPersistence = vi.fn();
       Object.defineProperty(window, 'piDesktop', { configurable: true, value: { controlPersistence } as unknown as PiDesktopApi });
       usePersistenceStore.setState({ run: activeRunStateFixture(status) });
       useRuntimeStore.setState({ runtime: ready({ streaming: false }), queue: { steering: 0, followUp: 0, items: [] } });
       render(<Composer onOpenProject={vi.fn()} />);
-      expect(screen.getByRole('button', { name: 'Resume Persistence' })).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Stop Persistence' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: /^(Resume|Stop) Persistence$/u })).toBeNull();
+      expect(screen.queryByRole('group', { name: 'Persistence' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
       expect(controlPersistence).not.toHaveBeenCalled();
     });

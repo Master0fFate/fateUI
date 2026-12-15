@@ -1701,12 +1701,9 @@ for (const backend of ['native-durable', 'legacy-json'] as const) {
       });
       const recoveredTasks = await second.page.evaluate(() => window.piDesktop.getTaskList());
       expect(recoveredTasks?.tasks).toContainEqual(reminder);
-      const rail = second.page.getByRole('group', { name: 'Persistence', exact: true });
-      const resume = rail.getByRole('button', { name: 'Resume Persistence' });
-      await expect(resume).toBeEnabled(READY);
-      await expect(rail).toContainText('Interrupted');
+      await expect(second.page.locator('.model-pill-effort')).toHaveText('Interrupted', READY);
+      await expect(second.page.getByRole('button', { name: /^(Resume|Stop) Persistence$/u })).toHaveCount(0);
       await expect(second.page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
-      await expect(rail.getByRole('button', { name: 'Stop Persistence', exact: true })).toBeEnabled();
       const transcript = second.page.getByLabel('Conversation timeline');
       await expect(transcript).toContainText(text);
       const receipt = transcript.getByRole('article', { name: 'write tool succeeded' });
@@ -1720,7 +1717,9 @@ for (const backend of ['native-durable', 'legacy-json'] as const) {
       expect(await requestRecords(records)).toEqual(calls);
       expect(await readFile(note, 'utf8')).toBe(edited);
 
-      await resume.click();
+      const composer = second.page.getByRole('textbox', { name: 'Message Pi', exact: true });
+      await composer.fill('Continue checking the saved meeting.');
+      await composer.press('Enter');
       await expect.poll(async () => (await requestRecords(records)).map((item) => item.tag), READY)
         .toEqual(['meeting:write', 'meeting:ack', 'meeting:ack']);
       expect(await readFile(note, 'utf8')).toBe(edited);

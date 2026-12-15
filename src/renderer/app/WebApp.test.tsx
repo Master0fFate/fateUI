@@ -410,18 +410,51 @@ describe('shared AppShell browser projection', () => {
     f.host.run = { id: 'first', revision: 1, status: 'paused' };
     installWebFateApi(f.api); render(<App />);
     await expectRetainedAlpha();
-    const stop = await screen.findByRole('button', { name: 'Stop Persistence' });
-    await waitFor(() => expect(stop).toBeEnabled());
+    const slider = await screen.findByRole('slider', { name: 'Reasoning level' });
+    await waitFor(() => expect(slider).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(slider).toHaveAttribute('aria-description', 'Paused');
+    expect(slider.querySelector('.effort-pulse')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Persistence' })).toBeNull();
     act(() => useRuntimeStore.getState().invalidate());
-    expect(stop).toBeInTheDocument();
-    expect(stop).toBeDisabled();
-    fireEvent.click(stop);
+    expect(slider).toBeInTheDocument();
+    expect(slider).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.keyDown(slider, { key: 'Home' });
     expect(f.api.controlPersistenceRun).not.toHaveBeenCalled();
     await act(async () => { await useRuntimeStore.getState().refresh(f.api); });
-    expect(screen.getByRole('button', { name: 'Stop Persistence' })).toBe(stop);
-    expect(stop).toBeEnabled();
+    expect(screen.getByRole('slider', { name: 'Reasoning level' })).toBe(slider);
+    expect(slider).not.toHaveAttribute('aria-disabled', 'true');
+    expect(slider).toHaveAttribute('aria-description', 'Paused');
     act(() => f.disconnect());
-    expect(stop).not.toBeInTheDocument();
+    expect(slider).toHaveAttribute('aria-disabled', 'true');
+    expect(slider).not.toHaveAttribute('aria-description');
+    expect(slider).not.toHaveAttribute('aria-valuetext', 'Persistence');
+    fireEvent.keyDown(slider, { key: 'End' });
+    expect(f.api.controlPersistenceRun).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('leaves idle Persistence before changing host effort (selection changed %s)', async (switchSession) => {
+    const f = networkFixture(undefined, true);
+    f.host.running = false;
+    f.host.run = { id: 'first', revision: 1, status: 'blocked' };
+    const accepted = vi.mocked(f.api.controlPersistenceRun).getMockImplementation()!;
+    vi.mocked(f.api.controlPersistenceRun).mockImplementationOnce(async (scope, action) => {
+      f.host.run = { id: 'first', revision: 2, status: 'cancelled' };
+      if (switchSession) f.host.selectionRevision++;
+      return accepted(scope, action);
+    });
+    installWebFateApi(f.api); render(<App />);
+    await expectRetainedAlpha();
+    const slider = await screen.findByRole('slider', { name: 'Reasoning level' });
+    await waitFor(() => expect(slider).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.keyDown(slider, { key: 'Home' });
+    await waitFor(() => expect(f.api.controlPersistenceRun).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(), { runId: 'first', action: 'cancel' },
+    ));
+    await waitFor(() => expect(useRuntimeStore.getState().snapshot?.header.persistence?.status).toBe('cancelled'));
+    await waitFor(() => expect(useRuntimeStore.getState().networkBusy).toBe(false));
+    if (switchSession) expect(f.api.setThinking).not.toHaveBeenCalled();
+    else expect(f.api.setThinking).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'off');
+    expect(f.api.sendPrompt).not.toHaveBeenCalled();
   });
 
   it('does not strand an acknowledged stop when a live snapshot beats the command response', async () => {

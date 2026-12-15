@@ -2,6 +2,7 @@
    moments: navigation capsules and the floating prompt. No native alpha required.
    Native chrome, drag targets and resizer hit regions are intentionally not restyled. */
 :root[data-skin="m3-expressive"] {
+  --skin-composer-action-radius: 50%;
   --m3-control-radius: 12px;
   --m3-action-size: 34px;
 }
@@ -129,6 +130,7 @@
 }
 :root[data-skin="m3-expressive"] .execution-compose { --execution-input-padding: 12px; }
 :root[data-skin="m3-expressive"] .execution-compose:focus-within { border-color: var(--theme-accent); }
+:root[data-skin="m3-expressive"] .execution-compose .execution-send { flex: none; width: auto; aspect-ratio: 1; }
 :root[data-skin="m3-expressive"] .execution-send:enabled { color: var(--theme-on-accent); background: var(--theme-accent); }
 :root[data-skin="m3-expressive"] .execution-send:enabled:hover { background: var(--theme-accent-hover); }
 /* The image viewer is a transparent canvas over the dimmed image backdrop, not a modal card. */

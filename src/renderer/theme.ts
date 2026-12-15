@@ -39,6 +39,15 @@ export function readStoredTheme(): ThemeDefinition | null {
   }
 }
 
+// Green palettes can use nearly the same color for success and accent.
+// Pick a distinct secondary from the selected palette once per theme change.
+function assistantTint({ accent, success, warning }: ThemeDefinition['colors']): string {
+  const distance = (color: string) => Math.hypot(...[1, 3, 5].map((index) =>
+    parseInt(accent.slice(index, index + 2), 16) - parseInt(color.slice(index, index + 2), 16)));
+  const separation = distance(success);
+  return separation < 80 && distance(warning) > separation ? warning : success;
+}
+
 export function applyTheme(theme: ThemeDefinition, options: { persist?: boolean | undefined } = {}): void {
   const root = document.documentElement;
   const paletteChanged = root.dataset.theme !== theme.id
@@ -54,6 +63,7 @@ export function applyTheme(theme: ThemeDefinition, options: { persist?: boolean 
       const value = theme.colors[key as keyof ThemeDefinition['colors']];
       if (root.style.getPropertyValue(variable) !== value) root.style.setProperty(variable, value);
     }
+    root.style.setProperty('--theme-assistant', assistantTint(theme.colors));
     window.dispatchEvent(new CustomEvent('fate-theme-change', { detail: theme }));
   }
   if (options.persist !== false) persistAppliedTheme(theme);

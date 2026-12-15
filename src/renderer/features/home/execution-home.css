@@ -36,7 +36,6 @@
 @container workspace (max-width: 480px) {
   :root[data-skin="default"] .execution-compose textarea { padding: 4px; min-height: 56px; font-size: 14px; line-height: 20px; }
 }
-:root[data-skin="default"] .execution-compose .execution-send:enabled:hover { color: var(--theme-text); }
 :root[data-skin="default"] .execution-compose .execution-send:disabled { color: var(--theme-subtle); cursor: default; }
 .execution-compose textarea {
   width: 100%; min-width: 0; min-height: 80px; max-height: 35vh; padding: 10px 12px 4px;

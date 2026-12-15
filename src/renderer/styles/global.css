@@ -916,7 +916,7 @@ body.is-resizing-composer { cursor: ns-resize; user-select: none; }
 .composer-toolbar button.prompt-optimize-button:disabled { cursor: not-allowed; }
 .composer-toolbar button.prompt-optimize-button[data-advanced="true"]:enabled { color: var(--theme-accent); }
 .send-button { display: grid; place-items: center; width: 34px; height: 34px; color: var(--theme-on-accent); background: var(--theme-accent); cursor: pointer; user-select: none; transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, transform var(--motion-fast) var(--ease-standard); }
-:root .composer .composer-entry-row .send-button[data-composer-action], :root .execution-compose .execution-compose-tools .execution-send[type="submit"] { --composer-action-radius: 10px; border-radius: var(--composer-action-radius); }
+:root .composer .composer-entry-row .send-button[data-composer-action], :root .execution-compose .execution-compose-tools .execution-send[type="submit"] { --composer-action-radius: var(--skin-composer-action-radius, 10px); border-radius: var(--composer-action-radius); }
 .send-button:hover:not(:disabled) { background: var(--theme-accent-hover); box-shadow: 0 5px 16px color-mix(in srgb, var(--theme-accent) 24%, transparent); }
 .send-button:disabled { color: var(--theme-muted); background: var(--theme-border); }
 .send-tooltip-trigger { display: inline-grid; }
@@ -1057,10 +1057,6 @@ body .context-picker {
 .effort-slider[data-dragging] { cursor: grabbing; }
 .effort-slider[aria-disabled="true"] { cursor: default; }
 .effort-slider[aria-disabled="true"]:not([data-persistence]) { opacity: .38; }
-.interrupted-run { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding-inline: 10px; color: var(--theme-muted); font-size: 12px; }
-.interrupted-run > span[role="status"] { margin-inline-end: 4px; }
-.interrupted-run button { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; color: inherit; }
-.interrupted-run button:enabled:hover { color: var(--theme-text); }
 .effort-slider-rail { position: relative; height: 26px; }
 .effort-slider-track, .effort-slider-fill { position: absolute; inset: 7px 0; clip-path: polygon(0 calc(50% - 1px), 100% 0, 100% 100%, 0 calc(50% + 1px)); }
 .effort-slider-track { background: var(--theme-border-strong); opacity: .5; }
@@ -3313,10 +3309,10 @@ margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color
 :root[data-skin="default"] .session-row--current { background: transparent; box-shadow: none; }
 :root[data-skin="default"] .composer .send-button[data-mode="send"] { color: var(--theme-accent); background: transparent; box-shadow: none; }
 :root[data-skin="default"] .composer .send-button[data-mode="send"]:disabled { color: var(--theme-subtle); }
-:root[data-skin="default"] .composer .send-button[data-mode="send"]:enabled:hover { color: var(--theme-text); }
 :root[data-skin="default"] .composer .send-button[data-mode="stop"] { color: var(--theme-danger); background: transparent; box-shadow: none; }
 :root[data-skin="default"] .composer .send-button[data-mode="stop"] .lucide-square { width: 15px; height: 15px; }
-:root[data-skin="default"] .composer .send-button[data-mode="stop"]:enabled:hover { color: var(--theme-text); }
+:root[data-skin="default"] .composer-toolbar button.voice-button:enabled:not(:active, [data-state="recording"], [data-advanced="true"]) { color: var(--theme-muted); background: transparent; }
+:root[data-skin="default"] .composer-toolbar button.voice-button:hover:enabled { background: transparent; }
 .inspector-empty .browse-project-files, .composer-session-context .model-connect {
   display: inline-flex; min-height: 28px; align-items: center; gap: 6px; background: transparent; color: var(--theme-accent); font-size: 12px; cursor: pointer;
 }
@@ -3448,12 +3444,39 @@ margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color
 
 :root[data-skin="default"] .chat-message :is(.markdown-content, .message-plain) { font-size: 14px; line-height: 1.6; }
 :root[data-skin="default"] .chat-message--system .markdown-content { font-size: 13px; }
+/* A short falloff from the speaker's side. No painted layer on tools or
+   error notices. Cap the wash so a long document never tints the whole pane. */
 :root[data-skin="default"] .chat-message:is(.chat-message--assistant, .chat-message--user):not(.chat-message--error) {
   border: 0; border-radius: 0; background: transparent; padding: 4px 0;
+  position: relative;
+  isolation: isolate;
+  --message-light: var(--theme-assistant, var(--theme-success));
 }
-:root[data-skin="default"] .chat-message-row--user > .chat-message.chat-message--user {
-  margin-left: auto;
+:root[data-skin="default"] .chat-message:is(.chat-message--assistant, .chat-message--user):not(.chat-message--error)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  top: -6px;
+  left: -8px;
+  width: clamp(112px, 100% + 16px, 460px);
+  height: min(152px, calc(100% + 14px));
+  background: radial-gradient(ellipse 89% 50% at 11% 50%,
+    color-mix(in srgb, var(--message-light) 18%, transparent),
+    color-mix(in srgb, var(--message-light) 9%, transparent) 44%, transparent);
+  mask-image: linear-gradient(to right, transparent, #0002 5px, #000b 20px, black 42px);
 }
+:root[data-skin="default"] .chat-message.chat-message--user:not(.chat-message--error)::before {
+  --message-light: var(--theme-accent);
+  left: auto;
+  right: -8px;
+  transform: scaleX(-1);
+}
+@media (forced-colors: active) {
+  :root[data-skin="default"] .chat-message:is(.chat-message--assistant, .chat-message--user):not(.chat-message--error)::before { display: none; }
+}
+:root[data-skin="default"] .chat-message.chat-message--user { margin-left: auto; }
+:root[data-skin="default"] .timeline-row > .chat-message:is(.chat-message--assistant, .chat-message--user) { max-width: 88%; }
 :root[data-skin="default"] .chat-message .markdown-content :is(h3, h4):not(.iui-title) { font-size: 14px; }
 :root[data-skin="default"] .chat-message .markdown-content code { font-size: 12px; }
 :root[data-skin="default"] .message-footer { position: static; width: 100%; min-width: 0; min-height: 28px; padding-inline: 0; color: var(--theme-muted); opacity: 1; pointer-events: auto; }

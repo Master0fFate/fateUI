@@ -106,7 +106,7 @@ export function createPersistenceTools(coordinator: PersistenceCoordinator): Too
         'Use only current IDs from the evidence ledger or persistence_status. Prose claims cannot prove work.',
         'If a corrected validation command leaves its earlier failed run current, use resolvedFailures to link the failed ID to a later passing check of the same scope. An unrelated pass cannot clear a failure.',
         'Use persistence_complete, not a prose claim, when all work and checks are finished.',
-        'Report an exact blocker instead of looping on a failed or unavailable action. Never claim a check ran if your permission does not allow it.',
+        'Try another authorized approach before reporting a blocker. If work requires outside input, tell the user what is missing in chat before calling this tool with blocked. That call ends the turn. Never claim a check ran if it could not run.',
       ],
       parameters: Type.Object({
         outcome: enumString(['progress', 'blocked', 'completion-candidate'], 'Control-plane interpretation of this report.'),
