@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { isPersistenceCompletion } from '../../shared/persistenceTasks';
 import type { AppError, HistoryPage, PiEvent, RuntimeMessage, RuntimeState, RuntimeTool, SubagentRun } from '../../shared/contracts/ipc';
 import type { AgentTeam, AgentTeamEnvelope, AgentTeamNode, AgentTeamTask } from '../../shared/contracts/multiAgent';
 import { applySubagentChildEvent, boundSubagentRun, boundSubagentRuns } from '../../shared/subagents';
@@ -143,7 +144,7 @@ export const MAX_LIVE_IMAGE_CHARACTERS = 20_000_000;
 export type ToolExecution = RuntimeTool;
 
 export type TimelineEntity =
-  | { id: string; kind: 'message'; messageId: string; timestamp: number }
+  | { id: string; kind: 'message'; messageId: string; timestamp: number; completionEcho?: true }
   | { id: string; kind: 'reasoning'; messageId: string; timestamp: number }
   | { id: string; kind: 'tool'; toolCallId: string; timestamp: number }
   | { id: string; kind: 'error'; error: AppError; timestamp: number }
@@ -423,6 +424,24 @@ function visibleAfterEviction(timelineOrder: readonly string[], visibleTimelineI
   return { visibleTimelineOrder, visibleTimelineIds: new Set(visibleTimelineOrder) };
 }
 
+// A provider may repeat the already visible answer verbatim after the
+// completion receipt. Keep the saved messages and tool intact. Compare only
+// adjacent plain replies, once at message end or while rebuilding history.
+function completionEcho(message: RuntimeMessage, visible: readonly string[], entries: Record<string, TimelineEntity>,
+  messages: Record<string, RuntimeMessage>, tools: Record<string, RuntimeTool>, reasoning: Record<string, string>) {
+  const offset = visible.at(-1) === 'message:' + message.id ? 2 : 1;
+  const receipt = entries[visible.at(-offset) ?? ''];
+  if (receipt?.kind !== 'tool') return false;
+  const tool = tools[receipt.toolCallId];
+  if (tool?.persistenceStatus !== 'completed' || tool.status !== 'succeeded' || !isPersistenceCompletion(tool.name)) return false;
+  const preceding = entries[visible.at(-offset - 1) ?? ''];
+  if (preceding?.kind !== 'message') return false;
+  const previous = messages[preceding.messageId];
+  const plain = (item: RuntimeMessage) => item.role === 'assistant' && !item.error && !item.images?.length
+    && !item.deferredImages && !reasoning[item.id] && !item.historyOmitted && !item.origin;
+  return Boolean(previous && message.text && previous.text === message.text && plain(previous) && plain(message));
+}
+
 function indexed(messages: RuntimeMessage[], tools: RuntimeTool[] = [], streaming = false) {
   // A snapshot can arrive mid-answer. Once live, message events are more
   // precise than the run status, which also includes time spent in tools.
@@ -463,16 +482,20 @@ function indexed(messages: RuntimeMessage[], tools: RuntimeTool[] = [], streamin
     ({ messageOrder, toolOrder, timelineOrder } = evictOldestTimeline({ messagesById, messageOrder, reasoningByMessageId, toolsById, toolOrder, timelineById, timelineOrder }));
   }
   ({ messagesById, toolsById } = enforceLiveImageBudget(messagesById, toolsById, timelineOrder));
-  const visibleTimelineOrder = timelineOrder.filter((id) => {
+  const visibleTimelineOrder: string[] = [];
+  for (const id of timelineOrder) {
     const entry = timelineById[id];
-    if (!entry) return false;
+    if (!entry || (entry.kind === 'reasoning' && !reasoningByMessageId[entry.messageId])) continue;
     if (entry.kind === 'message') {
       const message = messagesById[entry.messageId];
-      return Boolean(message && (message.role !== 'assistant' || message.text || message.images?.length || message.deferredImages));
+      if (!message || (message.role === 'assistant' && !message.text && !message.images?.length && !message.deferredImages)) continue;
+      if (message.id !== streamingMessageId && completionEcho(message, visibleTimelineOrder, timelineById, messagesById, toolsById, reasoningByMessageId)) {
+        entry.completionEcho = true;
+        continue;
+      }
     }
-    if (entry.kind === 'reasoning') return Boolean(reasoningByMessageId[entry.messageId]);
-    return true;
-  });
+    visibleTimelineOrder.push(id);
+  }
   return { messagesById, messageOrder, streamingMessageId, reasoningByMessageId, toolsById, toolOrder, timelineById, timelineOrder, visibleTimelineOrder, visibleTimelineIds: new Set(visibleTimelineOrder), historyExpanded: false };
 }
 
@@ -1109,7 +1132,14 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => ({
           ...(event.images === undefined ? {} : { images: event.images }),
           ...(event.error === undefined ? {} : { error: event.error }),
         });
-        setTimelineVisibility(`message:${event.messageId}`, event.role !== 'assistant' || Boolean(event.text) || Boolean(event.images?.length));
+        const id = `message:${event.messageId}`;
+        const echo = event.role === 'assistant' && timelineOrder.at(-1) === id
+          && completionEcho(messagesById[event.messageId]!, visibleTimelineOrder, timelineById, messagesById, toolsById, reasoningByMessageId);
+        const entry = timelineById[id];
+        if (entry?.kind === 'message' && Boolean(entry.completionEcho) !== echo) {
+          setTimeline({ id, kind: 'message', messageId: entry.messageId, timestamp: entry.timestamp, ...(echo ? { completionEcho: true } : {}) });
+        }
+        setTimelineVisibility(id, !echo && (event.role !== 'assistant' || Boolean(event.text) || Boolean(event.images?.length)));
       } else if (event.type === 'tool.started') {
         appendTool(event.toolCallId, event.timestamp);
         waitPollChanged ||= isSubagentWaitPoll(event.name, event.input);

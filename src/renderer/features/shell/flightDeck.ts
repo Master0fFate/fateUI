@@ -102,6 +102,7 @@ interface TimelineEntry {
   kind: 'message' | 'reasoning' | 'tool' | 'error' | 'compaction';
   timestamp: number;
   messageId?: string;
+  completionEcho?: true;
   toolCallId?: string;
   error?: { message: string };
   phase?: string;
@@ -140,7 +141,7 @@ function rootRecorderRows(sources: RecorderSources): { rows: FlightRecorderRow[]
   const selectedIds = sources.timelineOrder.slice(-ROOT_SOURCE_LIMIT);
   const rows = selectedIds.flatMap((id, sourceIndex): FlightRecorderRow[] => {
     const entry = sources.timelineById[id];
-    if (!entry || entry.kind === 'compaction') return [];
+    if (!entry || entry.kind === 'compaction' || entry.completionEcho) return [];
     if (entry.kind === 'tool' && entry.toolCallId) {
       const tool = sources.toolsById[entry.toolCallId];
       if (!tool) return [];

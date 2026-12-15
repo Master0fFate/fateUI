@@ -244,6 +244,46 @@ describe('runtimeStore event reducer', () => {
     }).toEqual(batched);
   });
 
+  it('displays the exact same plain answer once across a successful Persistence check, live and on reopen', () => {
+    const answer = { role: 'assistant' as const, text: 'All 42 tests passed.' };
+    useRuntimeStore.getState().applyEvents([
+      { type: 'message.completed', messageId: 'original', ...answer, timestamp: 1 },
+      { type: 'message.completed', messageId: 'tools-only', role: 'assistant', text: '', timestamp: 2 },
+      { type: 'tool.completed', toolCallId: 'check', name: 'persistence_complete', persistenceStatus: 'completed', output: 'Done', error: false, timestamp: 3 },
+      { type: 'message.started', messageId: 'echo', role: 'assistant', timestamp: 4 },
+      { type: 'assistant.text', messageId: 'echo', delta: 'All 42', timestamp: 4 },
+      { type: 'message.completed', messageId: 'echo', ...answer, timestamp: 5 },
+    ]);
+    const visible = ['message:original', 'tool:check'];
+    const live = useRuntimeStore.getState();
+    expect(live.visibleTimelineOrder).toEqual(visible);
+    expect(live.visibleTimelineIds.has('message:echo')).toBe(false);
+    expect(live.messagesById.echo?.text).toBe(answer.text);
+    expect(live.timelineById['message:echo']).toMatchObject({ completionEcho: true });
+    const messages = [
+      { id: 'original', ...answer, timestamp: 1, timelinePosition: 1 },
+      { id: 'tools-only', role: 'assistant' as const, text: '', timestamp: 2, timelinePosition: 2 },
+      { id: 'echo', ...answer, timestamp: 4, timelinePosition: 4 },
+    ];
+    const receipt = { ...live.toolsById.check!, timelinePosition: 3 };
+    live.hydrateRuntime({ ...resetRuntime('reopen'), messages, tools: [receipt] });
+    expect(useRuntimeStore.getState().visibleTimelineOrder).toEqual(visible);
+    expect(useRuntimeStore.getState().timelineById['message:echo']).toMatchObject({ completionEcho: true });
+    const keep = (snapshot: Partial<RuntimeState>) => {
+      live.hydrateRuntime({ ...resetRuntime('reopen'), messages, tools: [receipt], ...snapshot });
+      expect(useRuntimeStore.getState().visibleTimelineOrder).toContain('message:echo');
+    };
+    keep({ streaming: true });
+    keep({ tools: [{ ...receipt, persistenceStatus: 'active' }] });
+    keep({ tools: [{ ...receipt, status: 'error' }] });
+    keep({ tools: [{ ...receipt, name: 'read' }] });
+    keep({ tools: [] });
+    for (const change of [{ text: '41 passed.' }, { error: true }, { deferredImages: 1 }, { reasoning: 'Different reasoning' }]) {
+      keep({ messages: [...messages.slice(0, 2), { ...messages[2]!, ...change }] });
+    }
+    keep({ messages: [...messages, { id: 'user', role: 'user', text: 'Repeat', timestamp: 3, timelinePosition: 3.5 }] });
+  });
+
   it('keeps the visible timeline stable across subsequent deltas in a long session', () => {
     useRuntimeStore.getState().applyEvents([
       { type: 'message.started', messageId: 'stream', role: 'assistant', timestamp: 1 },

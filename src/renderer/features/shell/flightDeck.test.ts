@@ -49,14 +49,16 @@ describe('Flight Deck selectors', () => {
     const assistant = { role: 'assistant', text: '', timestamp: 1 } as const;
     const ids = ['pending', 'thinking', 'image', 'deferred', 'failed'];
     const rows = selectFlightRecorder({
-      timelineOrder: [...ids, 'reasoning', 'edit'],
+      timelineOrder: [...ids, 'reasoning', 'edit', 'echo'],
       timelineById: {
         ...Object.fromEntries(ids.map((id) => [id, { id, kind: 'message' as const, messageId: id, timestamp: 1 }])),
         reasoning: { id: 'reasoning', kind: 'reasoning', messageId: 'thinking', timestamp: 2 },
+        echo: { id: 'echo', kind: 'message', messageId: 'echo', timestamp: 4, completionEcho: true },
         edit: { id: 'edit', kind: 'tool', toolCallId: rootTool.id, timestamp: 3 },
       },
       messagesById: {
         pending: { ...assistant, id: 'pending' },
+        echo: { ...assistant, id: 'echo', text: 'Confirmed' },
         thinking: { ...assistant, id: 'thinking', reasoning: 'Thought' },
         image: { ...assistant, id: 'image', images: [{ data: 'aGVsbG8=', mimeType: 'image/png' }] },
         deferred: { ...assistant, id: 'deferred', deferredImages: 1 },

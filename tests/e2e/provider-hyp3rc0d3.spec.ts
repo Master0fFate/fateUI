@@ -194,6 +194,21 @@ test('Persistence closes an early answer once and keeps it after restarting', as
   expect(Buffer.byteLength(next)).toBeLessThan(1_200);
 });
 
+test('Persistence recovers after a truncated tool batch and redirects unchanged polling without saving the hints', async () => {
+  const turns = await smallModelProbe(16_384, 'read-only', [
+    { name: 'read', args: { path: 'schedule-1.md' } },
+    { name: 'persistence_complete', args: { summary: 'Partial response' }, truncated: 3 },
+    { name: 'persistence_status', args: {} },
+    { name: 'persistence_status', args: {} },
+  ], 'Tamarack closes later, at 19:15 on Friday.', true);
+  expect(turns).toHaveLength(7);
+  expect(turns[2]!.last).toContain('exactly one short tool call');
+  expect(turns[2]!.last).not.toContain('Partial response');
+  expect(turns[3]!.last).not.toContain('Stop polling');
+  expect(turns[4]!.last).toContain('Stop polling');
+  expect(turns.every((turn) => !turn.priorReview)).toBe(true);
+});
+
 test('Persistence verifies an edited document before answering and never saves the temporary review', async () => {
   const file = 'schedule-1.md';
   const turns = await smallModelProbe(8_192, 'edit', [
@@ -228,7 +243,8 @@ for (const mode of ['bash', 'codemode', 'repeated non-test'] as const) {
       // Match the reported 21-file non-Git workspace and 42 passing tests.
       // Bytecode stays disabled, so the check itself cannot add project files.
       const tests = Array.from({ length: 42 }, (_, i) =>
-        `    def test_${i}(self): self.assertEqual(add(${i}, 2), ${i + 2})\n`);
+        `    def test_${i}(self): self.assertEqual(add(${i}, 2), ${i + 2})` +
+        (nested && i === 0 ? '; print("Usage: addition [options]")' : '') + '\n');
       await Promise.all(Array.from({ length: 20 }, (_, suite) =>
         writeFile(path.join(fixture.project, 'tests', `test_sum_${suite}.py`),
           'import unittest\nfrom addition import add\nclass TestSum(unittest.TestCase):\n' +
@@ -300,6 +316,7 @@ for (const mode of ['bash', 'codemode', 'repeated non-test'] as const) {
       const calls = await trace.jsonValue();
       const last = calls.at(-1)!.text;
       expect((nested ? last : calls[2]!.text)).toContain('Ran 42 tests');
+      if (nested) expect(last).toContain('Usage: addition [options]');
       expect(last).toContain('Persistence completed');
       await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence()), READY).toMatchObject({ status: 'completed' });
       await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.activeSessionRunning)), READY).toBe(false);
@@ -387,7 +404,7 @@ async function installLocalModel(fixture: Awaited<ReturnType<typeof projectFixtu
 }
 
 async function smallModelProbe(contextWindow: number, permission: 'read-only' | 'edit' | 'full-access',
-  calls: Array<{ name: string; args: Record<string, unknown> }>, earlyAnswer?: string) {
+  calls: Array<{ name: string; args: Record<string, unknown>; truncated?: number }>, earlyAnswer?: string, repeatOnCompletion = false) {
   const fixture = await projectFixture('fate-context-budget-');
   let application: ElectronApplication | undefined;
   try {
@@ -405,7 +422,7 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
 
     // Inspect Pi's final wire payload, including its provider-side output cap.
     // No real provider, shell or worker is invoked. Omit usage to exercise Pi's estimator.
-    const requests = await application.evaluateHandle((_, { endpoint, actions, answer }) => {
+    const requests = await application.evaluateHandle((_, { endpoint, actions, answer, repeat }) => {
       const seen: Array<{ room: number; names: string[]; last?: string; summaries: number; priorReview: boolean }> = [];
       let summaries = 0;
       const offline = globalThis.fetch;
@@ -417,20 +434,23 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
         if (!main && seen.length) summaries++;
         if (main) seen.push({
           summaries,
-          priorReview: JSON.stringify(body.messages.slice(0, -1)).includes('Persistence check before replying.'),
+          priorReview: /Persistence check before replying\.|exactly one short tool call|Stop polling or reporting progress/u.test(JSON.stringify(body.messages.slice(0, -1))),
           room: body.max_tokens ?? body.max_completion_tokens,
           names: body.tools.map((tool: { function: { name: string } }) => tool.function.name),
           last: typeof body.messages.at(-1).content === 'string' ? body.messages.at(-1).content
             : body.messages.at(-1).content.map((item: { text?: string }) => item.text ?? '').join('\n'),
         });
         let action = main ? actions[seen.length - 1] : undefined;
-        const replying = main && answer && seen.length === actions.length + 1;
+        // Some providers confirm with a different summary and then echo the
+        // earlier answer verbatim. Keep the receipt and only one visible reply.
+        const replying = main && answer && (seen.length === actions.length + 1 || (repeat && seen.length === actions.length + 3));
         if (main && answer && seen.length === actions.length + 2) {
           // Use only the IDs actually sent on the automatic follow-up.
           const last = JSON.stringify(body.messages.at(-1).content);
           const criterionId = last.match(/criterion-[a-f0-9-]{36}/u)?.[0];
           const evidenceId = last.match(/evidence-[a-f0-9-]{36}/u)?.[0];
-          action = { name: 'persistence_complete', args: { summary: answer, criterionEvidence: [{ criterionId, evidenceIds: [evidenceId] }] } };
+          const summary = repeat ? 'Verified the schedule.' : answer;
+          action = { name: 'persistence_complete', args: { summary, criterionEvidence: [{ criterionId, evidenceIds: [evidenceId] }] } };
         }
         if (main && !action && !replying) {
           return new Promise<Response>((_, reject) => {
@@ -439,14 +459,16 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
             else init.signal?.addEventListener('abort', abort, { once: true });
           });
         }
-        const delta = action ? { role: 'assistant', tool_calls: [{ index: 0, id: 'lookup_' + seen.length, type: 'function',
-          function: { name: action.name, arguments: JSON.stringify(action.args) } }] } : { role: 'assistant', content: replying ? answer : 'Check the opening hours' };
+        const delta = action ? { role: 'assistant', tool_calls: Array.from({ length: action.truncated ?? 1 }, (_, index) => ({
+          index, id: 'lookup_' + seen.length + '_' + index, type: 'function',
+          function: { name: action.name, arguments: JSON.stringify(action.args) },
+        })) } : { role: 'assistant', content: replying ? answer : 'Check the opening hours' };
         const chunk = { id: 'chatcmpl-' + seen.length, created: 1780772403, object: 'chat.completion.chunk', model: body.model,
-          choices: [{ index: 0, delta, finish_reason: action ? 'tool_calls' : 'stop' }] };
+          choices: [{ index: 0, delta, finish_reason: action?.truncated ? 'length' : action ? 'tool_calls' : 'stop' }] };
         return new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
       };
       return seen;
-    }, { endpoint: baseUrl, actions: calls, answer: earlyAnswer });
+    }, { endpoint: baseUrl, actions: calls, answer: earlyAnswer, repeat: repeatOnCompletion });
     await page.evaluate(async (level) => {
       await window.piDesktop.setModel('local', 'compact');
       await window.piDesktop.setPermissionLevel(level);
@@ -466,7 +488,7 @@ async function smallModelProbe(contextWindow: number, permission: 'read-only' | 
         await expect(view.locator('.activity-row[data-source="root"][data-kind="message"] strong'))
           .toHaveText(['User message', 'Assistant message']);
         for (const [tool, title] of [['read', 'Read'], ['persistence_complete', 'Check passed']] as const) {
-          await view.getByRole('button', { name: 'Open Root tool: ' + tool, exact: true }).click();
+          await view.getByRole('button', { name: 'Open Root tool: ' + tool, exact: true }).last().click();
           await expect(view.locator('.tool-card:focus .tool-heading strong')).toHaveText(title);
         }
       };
