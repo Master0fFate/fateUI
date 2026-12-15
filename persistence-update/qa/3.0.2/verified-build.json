@@ -1,0 +1,1392 @@
+{
+  "checkedUTC": "2026-12-15T19:42:17+00:00",
+  "commit": "6cf7e048beabde1f79a78fe949209f6d6984eb60",
+  "scope": "Tagged installers and end-to-end jobs. Public release availability is tracked separately in the linked workflow.",
+  "build": {
+    "tag": "v3.0.2-beta",
+    "tagObject": "59dda2a3272a14454cc35fb59f0413729670403b",
+    "url": "https://github.com/Master0fFate/fateUI/actions/runs/49624210453",
+    "artifacts": [
+      {
+        "name": "fate-ui-win32-x64",
+        "id": 16922670314,
+        "digest": "sha256:d3c9a8488c0459b7afaa3ca4b15cad5b8d67c44925401da67ff4f3013e88b223",
+        "size_in_bytes": 438816672,
+        "expires_at": "2026-12-29T19:35:48Z"
+      },
+      {
+        "name": "fate-ui-darwin-x64",
+        "id": 16921778765,
+        "digest": "sha256:4271a645b58441d72aadc25c335327f020c9fd67e28e2eb1c9fa68b13bc320fd",
+        "size_in_bytes": 400161888,
+        "expires_at": "2026-12-29T19:36:56Z"
+      },
+      {
+        "name": "fate-ui-darwin-arm64",
+        "id": 16920558646,
+        "digest": "sha256:8df373c9fba56eab53b8e44d8ed647892245c85fb0577cf755f95f09ae36d188",
+        "size_in_bytes": 393900757,
+        "expires_at": "2026-12-29T19:31:27Z"
+      },
+      {
+        "name": "fate-ui-linux-x64",
+        "id": 16920547947,
+        "digest": "sha256:46f6581053ee26f1811b92780c07f3e3fbd9005b2fa938345a63d9c166951b83",
+        "size_in_bytes": 408904350,
+        "expires_at": "2026-12-29T19:27:07Z"
+      }
+    ],
+    "packages": {
+      "Fate-UI-3.0.2-beta-Windows-x64-Setup.exe": {
+        "sha256": "fa625f52c050d210445461917d17763b95e7ce12c83525f4fbeb92f91cc7b69d",
+        "bytes": 220087731
+      },
+      "Fate-UI-3.0.2-beta-Windows-x64.exe": {
+        "sha256": "fa625f52c050d210445461917d17763b95e7ce12c83525f4fbeb92f91cc7b69d",
+        "bytes": 220087731
+      },
+      "Fate-UI-3.0.2-beta-macOS-x64.dmg": {
+        "sha256": "24626efd41097b307f8ee66cd456304dbcb20137ab0853fcd8c920c9aaef7a2e",
+        "bytes": 200437343
+      },
+      "Fate-UI-3.0.2-beta-macOS-x64.pkg": {
+        "sha256": "07c73f692fce75df4cf2a4d8b077f7b11a64d29fe44d0a997a951d84c35fa235",
+        "bytes": 200450548
+      },
+      "Fate-UI-3.0.2-beta-macOS-arm64.dmg": {
+        "sha256": "6f67ae650257662e5191ef4450f3645cbdaf6898ef8a4456e4d159e46d6e1569",
+        "bytes": 197368472
+      },
+      "Fate-UI-3.0.2-beta-macOS-arm64.pkg": {
+        "sha256": "389dabd34713dc5a702e00219afc34a78f4e4477cbf55433ae622156a76dd62f",
+        "bytes": 197250385
+      },
+      "Fate-UI-3.0.2-beta-Linux-x64.AppImage": {
+        "sha256": "5766d7192625c4d5e7bed55250b9521b29baddfbe386b3307ef5b67af754912a",
+        "bytes": 230025306
+      },
+      "Fate-UI-3.0.2-beta-Linux-x64.deb": {
+        "sha256": "0aa0df44f92205eb8c435aeea0ee525209682ad7c7f73dce3a45608136d66134",
+        "bytes": 179726948
+      }
+    },
+    "checksumFileSha256": "f0893a0780952ae3e0cd713f29554088c7d525c5945901c728f7694912325e1d"
+  },
+  "stable": "v2.6.0",
+  "authentication": "SHA-256 checked against the GitHub Actions artifacts. No detached update signature, Authenticode, Developer ID or notarization.",
+  "workflows": [
+    {
+      "ref": "main",
+      "url": "https://github.com/Master0fFate/fateUI/actions/runs/49615517637",
+      "commit": "6cf7e048beabde1f79a78fe949209f6d6984eb60",
+      "attempt": 1,
+      "jobs": [
+        {
+          "platform": "macOS Apple Silicon / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49615517637/job/152796562011",
+          "status": "success",
+          "attempt": 1,
+          "selectedSteps": [
+            "Verify",
+            "Verify native speech runtime",
+            "Build installers and smoke their unpacked app",
+            "Mount and smoke macOS DMG",
+            "Install and smoke macOS PKG"
+          ],
+          "desktop": {
+            "discovered": 149,
+            "workers": 1,
+            "passed": 149,
+            "failed": 0,
+            "flaky": 0,
+            "skipped": 0,
+            "interrupted": 0,
+            "did not run": 0,
+            "duration": "16.5m"
+          }
+        },
+        {
+          "platform": "macOS Intel / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49615517637/job/152796562722",
+          "status": "success",
+          "attempt": 1,
+          "selectedSteps": [
+            "Verify",
+            "Verify native speech runtime",
+            "Build installers and smoke their unpacked app",
+            "Mount and smoke macOS DMG",
+            "Install and smoke macOS PKG"
+          ],
+          "desktop": {
+            "discovered": 149,
+            "workers": 1,
+            "passed": 149,
+            "failed": 0,
+            "flaky": 0,
+            "skipped": 0,
+            "interrupted": 0,
+            "did not run": 0,
+            "duration": "30.8m"
+          }
+        },
+        {
+          "platform": "Linux x64 / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49615517637/job/152796562782",
+          "status": "success",
+          "attempt": 1,
+          "selectedSteps": [
+            "Verify on Linux display",
+            "Verify native speech runtime",
+            "Build installers and smoke their unpacked app on Linux display",
+            "Verify packaged spoken transcript",
+            "Run, install, and smoke Linux installers"
+          ],
+          "desktop": {
+            "discovered": 149,
+            "workers": 1,
+            "passed": 149,
+            "failed": 0,
+            "flaky": 0,
+            "skipped": 0,
+            "interrupted": 0,
+            "did not run": 0,
+            "duration": "9.7m"
+          }
+        },
+        {
+          "platform": "Windows x64 / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49615517637/job/152796562849",
+          "status": "success",
+          "attempt": 1,
+          "selectedSteps": [
+            "Verify",
+            "Verify native speech runtime",
+            "Build installers and smoke their unpacked app",
+            "Install, upgrade, and smoke Windows installer"
+          ],
+          "desktop": {
+            "discovered": 149,
+            "workers": 1,
+            "passed": 149,
+            "failed": 0,
+            "flaky": 0,
+            "skipped": 0,
+            "interrupted": 0,
+            "did not run": 0,
+            "duration": "16.7m"
+          }
+        }
+      ]
+    },
+    {
+      "ref": "v3.0.2-beta",
+      "url": "https://github.com/Master0fFate/fateUI/actions/runs/49624210453",
+      "commit": "6cf7e048beabde1f79a78fe949209f6d6984eb60",
+      "attempt": 1,
+      "jobs": [
+        {
+          "platform": "macOS Apple Silicon / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49624210453/job/152827440159",
+          "status": "success",
+          "attempt": 1,
+          "selectedSteps": [
+            "Verify",
+            "Verify native speech runtime",
+            "Build installers and smoke their unpacked app",
+            "Mount and smoke macOS DMG",
+            "Install and smoke macOS PKG"
+          ],
+          "desktop": {
+            "discovered": 149,
+            "workers": 1,
+            "passed": 149,
+            "failed": 0,
+            "flaky": 0,
+            "skipped": 0,
+            "interrupted": 0,
+            "did not run": 0,
+            "duration": "15.3m"
+          }
+        },
+        {
+          "platform": "Linux x64 / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49624210453/job/152827440712",
+          "status": "success",
+          "attempt": 1,
+          "selectedSteps": [
+            "Verify on Linux display",
+            "Verify native speech runtime",
+            "Build installers and smoke their unpacked app on Linux display",
+            "Verify packaged spoken transcript",
+            "Run, install, and smoke Linux installers"
+          ],
+          "desktop": {
+            "discovered": 149,
+            "workers": 1,
+            "passed": 149,
+            "failed": 0,
+            "flaky": 0,
+            "skipped": 0,
+            "interrupted": 0,
+            "did not run": 0,
+            "duration": "10.0m"
+          }
+        },
+        {
+          "platform": "Windows x64 / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49624210453/job/152827440816",
+          "status": "success",
+          "attempt": 1,
+          "selectedSteps": [
+            "Verify",
+            "Verify native speech runtime",
+            "Build installers and smoke their unpacked app",
+            "Install, upgrade, and smoke Windows installer"
+          ],
+          "desktop": {
+            "discovered": 149,
+            "workers": 1,
+            "passed": 148,
+            "failed": 0,
+            "flaky": 1,
+            "skipped": 0,
+            "interrupted": 0,
+            "did not run": 0,
+            "duration": "16.7m"
+          },
+          "retryCases": [
+            "provider-hyp3rc0d3.spec.ts:272:3 › Persistence verifies 42 CLI journeys via codemode"
+          ]
+        },
+        {
+          "platform": "macOS Intel / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49624210453/job/152827440894",
+          "status": "success",
+          "attempt": 1,
+          "selectedSteps": [
+            "Verify",
+            "Verify native speech runtime",
+            "Build installers and smoke their unpacked app",
+            "Mount and smoke macOS DMG",
+            "Install and smoke macOS PKG"
+          ],
+          "desktop": {
+            "discovered": 149,
+            "workers": 1,
+            "passed": 149,
+            "failed": 0,
+            "flaky": 0,
+            "skipped": 0,
+            "interrupted": 0,
+            "did not run": 0,
+            "duration": "17.7m"
+          }
+        }
+      ]
+    }
+  ],
+  "installerMetadata": {
+    "source": "https://github.com/Master0fFate/fateUI/actions/runs/49624210453",
+    "method": "Read package metadata from the verified installer archives. For Windows inspect the installer version resource strings, for Mac compare product, package reference and component metadata. The Linux DEB ordering check uses dpkg. These checks cover version display and identity, independent of the installer smoke test.",
+    "windows": {
+      "CompanyName": "Master0fFate",
+      "ProductName": "Fate UI",
+      "FileVersion": "3.0.2-beta",
+      "ProductVersion": "3.0.2-beta"
+    },
+    "linux": {
+      "appImage": "64-bit x86 ELF, type 2 AppImage",
+      "deb": {
+        "Version": "3.0.2~beta",
+        "Architecture": "amd64",
+        "Package": "fateui",
+        "Maintainer": "Master0fFate",
+        "Conflicts": "pi-fategui",
+        "Replaces": "pi-fategui",
+        "Provides": "pi-fategui"
+      },
+      "debVersionOrder": [
+        "2.6.0",
+        "3.0.1~beta",
+        "3.0.2~beta",
+        "3.0.2"
+      ]
+    },
+    "macOS": {
+      "arm64": {
+        "product": "Fate UI",
+        "identifier": "dev.pi.desktop",
+        "productVersion": "3.0.2-beta",
+        "packageVersion": "3.0.2-beta",
+        "installation": "/Applications",
+        "minimumSystemVersion": "12.0"
+      },
+      "x64": {
+        "product": "Fate UI",
+        "identifier": "dev.pi.desktop",
+        "productVersion": "3.0.2-beta",
+        "packageVersion": "3.0.2-beta",
+        "installation": "/Applications",
+        "minimumSystemVersion": "12.0"
+      }
+    }
+  },
+  "verifiedByHash": true,
+  "disk": {
+    "method": "Packaged Linux x64 DEB extracted from the installer workflow, using an offline temporary Electron profile on Xvfb. The shell and terminal ran real commands. The provider was scripted. File groups use traced write calls. Process storage figures are sampled via procfs. Neither measures physical SSD wear.",
+    "source": "https://github.com/Master0fFate/fateUI/tree/v3.0.2-beta/persistence-update/benchmarks/disk",
+    "deb": "Fate-UI-3.0.2-beta-Linux-x64.deb",
+    "sha256": "0aa0df44f92205eb8c435aeea0ee525209682ad7c7f73dce3a45608136d66134",
+    "records": {
+      "idle-legacy": {
+        "backend": "legacy-json",
+        "scenario": "idle",
+        "seconds": 90,
+        "durationMs": 95901,
+        "procWriteBytes": 65536,
+        "procCancelledWriteBytes": 0,
+        "activeStorageSamples": [
+          6,
+          9,
+          88
+        ],
+        "fileGroups": {
+          "Chromium-temp": {
+            "bytes": 1041,
+            "writes": 1
+          },
+          "profile": {
+            "fdatasync": 1
+          },
+          "profile/Local Storage": {
+            "bytes": 19,
+            "writes": 2
+          },
+          "profile/SharedStorage": {
+            "bytes": 4096,
+            "writes": 1,
+            "fdatasync": 1
+          },
+          "profile/SharedStorage-journal": {
+            "bytes": 524,
+            "writes": 2,
+            "fdatasync": 1
+          },
+          "profile/WebStorage": {
+            "fdatasync": 4,
+            "bytes": 20492,
+            "writes": 6,
+            "ftruncate": 1
+          }
+        },
+        "fileWriteSeconds": [
+          6,
+          9,
+          33,
+          93
+        ]
+      },
+      "idle-native": {
+        "backend": "native-durable",
+        "scenario": "idle",
+        "seconds": 90,
+        "durationMs": 97034,
+        "procWriteBytes": 53248,
+        "procCancelledWriteBytes": 0,
+        "activeStorageSamples": [
+          1,
+          5,
+          22,
+          78
+        ],
+        "fileGroups": {
+          "Chromium-temp": {
+            "bytes": 1041,
+            "writes": 1
+          },
+          "profile": {
+            "fdatasync": 1
+          },
+          "profile/Local Storage": {
+            "bytes": 19,
+            "writes": 2
+          },
+          "profile/SharedStorage": {
+            "bytes": 4096,
+            "writes": 1,
+            "fdatasync": 1
+          },
+          "profile/SharedStorage-journal": {
+            "bytes": 524,
+            "writes": 2,
+            "fdatasync": 1
+          },
+          "profile/WebStorage": {
+            "fdatasync": 4,
+            "bytes": 20492,
+            "writes": 6,
+            "ftruncate": 1
+          }
+        },
+        "fileWriteSeconds": [
+          1,
+          4,
+          24,
+          84
+        ],
+        "pageSize": 4096,
+        "wal": true
+      },
+      "large-line-native": {
+        "backend": "native-durable",
+        "scenario": "stream",
+        "seconds": 5,
+        "durationMs": 26304,
+        "procWriteBytes": 16855040,
+        "procCancelledWriteBytes": 4096,
+        "fileGroups": {
+          "Chromium-temp": {
+            "bytes": 1041,
+            "writes": 1
+          },
+          "agent/sessions": {
+            "bytes": 2300,
+            "writes": 4
+          },
+          "data/lifecycle": {
+            "bytes": 699,
+            "writes": 2,
+            "fsync": 2
+          },
+          "data/recovery-slot-1.json.tmp": {
+            "bytes": 650,
+            "writes": 2
+          },
+          "data/usage": {
+            "bytes": 344,
+            "writes": 2
+          },
+          "pi-bash": {
+            "bytes": 16777134,
+            "writes": 16
+          },
+          "profile/Cache": {
+            "bytes": 48,
+            "writes": 1
+          },
+          "profile/WebStorage": {
+            "fdatasync": 4,
+            "bytes": 20492,
+            "writes": 6,
+            "ftruncate": 1
+          }
+        },
+        "fileWriteSeconds": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          7,
+          20,
+          22,
+          23,
+          24
+        ],
+        "initialBytes": 256901120,
+        "generatedBytes": 256901160,
+        "outputWrites": 16,
+        "partial": true,
+        "pageSize": 4096,
+        "wal": true
+      },
+      "large-line": {
+        "backend": "legacy-json",
+        "scenario": "stream",
+        "seconds": 5,
+        "durationMs": 32824,
+        "procWriteBytes": 16830464,
+        "procCancelledWriteBytes": 4096,
+        "fileGroups": {
+          "Chromium-temp": {
+            "bytes": 1041,
+            "writes": 1
+          },
+          "agent/sessions": {
+            "bytes": 2300,
+            "writes": 4
+          },
+          "data/lifecycle": {
+            "bytes": 699,
+            "writes": 2,
+            "fsync": 2
+          },
+          "data/usage": {
+            "bytes": 344,
+            "writes": 2
+          },
+          "pi-bash": {
+            "bytes": 16777134,
+            "writes": 34
+          },
+          "profile/Cache": {
+            "bytes": 48,
+            "writes": 1
+          },
+          "profile/WebStorage": {
+            "fdatasync": 4,
+            "bytes": 20492,
+            "writes": 6,
+            "ftruncate": 1
+          }
+        },
+        "fileWriteSeconds": [
+          2,
+          3,
+          5,
+          6,
+          7,
+          19,
+          21,
+          29,
+          30
+        ],
+        "initialBytes": 256901120,
+        "generatedBytes": 256901160,
+        "outputWrites": 34,
+        "partial": true
+      },
+      "long-legacy": {
+        "backend": "legacy-json",
+        "scenario": "stream",
+        "seconds": 30,
+        "durationMs": 35379,
+        "procWriteBytes": 8437760,
+        "procCancelledWriteBytes": 4096,
+        "fileGroups": {
+          "Chromium-temp": {
+            "bytes": 1041,
+            "writes": 1
+          },
+          "agent/sessions": {
+            "bytes": 2598,
+            "writes": 4
+          },
+          "data/lifecycle": {
+            "bytes": 699,
+            "writes": 2,
+            "fsync": 2
+          },
+          "data/usage": {
+            "bytes": 344,
+            "writes": 2
+          },
+          "pi-bash": {
+            "bytes": 8388848,
+            "writes": 40
+          },
+          "profile/Cache": {
+            "bytes": 48,
+            "writes": 1
+          },
+          "profile/WebStorage": {
+            "fdatasync": 4,
+            "bytes": 20492,
+            "writes": 6,
+            "ftruncate": 1
+          }
+        },
+        "fileWriteSeconds": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33
+        ],
+        "initialBytes": 8388608,
+        "generatedBytes": 8388848,
+        "outputWrites": 40,
+        "partial": false,
+        "lastWrites": [
+          [
+            1248,
+            8
+          ],
+          [
+            2256,
+            8
+          ],
+          [
+            3255,
+            8
+          ],
+          [
+            4259,
+            8
+          ],
+          [
+            5274,
+            8
+          ],
+          [
+            6279,
+            8
+          ],
+          [
+            7277,
+            8
+          ],
+          [
+            8278,
+            8
+          ],
+          [
+            9281,
+            8
+          ],
+          [
+            10295,
+            8
+          ],
+          [
+            11287,
+            8
+          ],
+          [
+            12287,
+            8
+          ],
+          [
+            13290,
+            8
+          ],
+          [
+            14291,
+            8
+          ],
+          [
+            15296,
+            8
+          ],
+          [
+            16314,
+            8
+          ],
+          [
+            17305,
+            8
+          ],
+          [
+            18307,
+            8
+          ],
+          [
+            19308,
+            8
+          ],
+          [
+            20313,
+            8
+          ],
+          [
+            21327,
+            8
+          ],
+          [
+            22322,
+            8
+          ],
+          [
+            23331,
+            8
+          ],
+          [
+            24330,
+            8
+          ],
+          [
+            25332,
+            8
+          ],
+          [
+            26331,
+            8
+          ],
+          [
+            27337,
+            8
+          ],
+          [
+            28344,
+            8
+          ],
+          [
+            29337,
+            8
+          ],
+          [
+            30341,
+            8
+          ]
+        ],
+        "bytesDuringTicks": {
+          "Chromium-temp": 1041,
+          "pi-bash": 240,
+          "profile/Cache": 48,
+          "profile/WebStorage": 20492
+        }
+      },
+      "long-native": {
+        "backend": "native-durable",
+        "scenario": "stream",
+        "seconds": 30,
+        "durationMs": 38163,
+        "procWriteBytes": 8470528,
+        "procCancelledWriteBytes": 0,
+        "fileGroups": {
+          "Chromium-temp": {
+            "bytes": 1041,
+            "writes": 1
+          },
+          "agent/sessions": {
+            "bytes": 2599,
+            "writes": 4
+          },
+          "data/lifecycle": {
+            "bytes": 699,
+            "writes": 2,
+            "fsync": 2
+          },
+          "data/recovery-slot-1.json.tmp": {
+            "bytes": 650,
+            "writes": 2
+          },
+          "data/usage": {
+            "bytes": 344,
+            "writes": 2
+          },
+          "pi-bash": {
+            "bytes": 8388848,
+            "writes": 37
+          },
+          "profile/Cache": {
+            "bytes": 48,
+            "writes": 1
+          },
+          "profile/WebStorage": {
+            "fdatasync": 4,
+            "bytes": 20492,
+            "writes": 6,
+            "ftruncate": 1
+          }
+        },
+        "fileWriteSeconds": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35
+        ],
+        "initialBytes": 8388608,
+        "generatedBytes": 8388848,
+        "outputWrites": 37,
+        "partial": false,
+        "lastWrites": [
+          [
+            1784,
+            8
+          ],
+          [
+            2790,
+            8
+          ],
+          [
+            3793,
+            8
+          ],
+          [
+            4800,
+            8
+          ],
+          [
+            5807,
+            8
+          ],
+          [
+            6804,
+            8
+          ],
+          [
+            7811,
+            8
+          ],
+          [
+            8814,
+            8
+          ],
+          [
+            9813,
+            8
+          ],
+          [
+            10818,
+            8
+          ],
+          [
+            11828,
+            8
+          ],
+          [
+            12826,
+            8
+          ],
+          [
+            13826,
+            8
+          ],
+          [
+            14829,
+            8
+          ],
+          [
+            15830,
+            8
+          ],
+          [
+            16831,
+            8
+          ],
+          [
+            17832,
+            8
+          ],
+          [
+            18834,
+            8
+          ],
+          [
+            19836,
+            8
+          ],
+          [
+            20838,
+            8
+          ],
+          [
+            21839,
+            8
+          ],
+          [
+            22841,
+            8
+          ],
+          [
+            23842,
+            8
+          ],
+          [
+            24846,
+            8
+          ],
+          [
+            25854,
+            8
+          ],
+          [
+            26865,
+            8
+          ],
+          [
+            27859,
+            8
+          ],
+          [
+            28864,
+            8
+          ],
+          [
+            29866,
+            8
+          ],
+          [
+            30871,
+            8
+          ]
+        ],
+        "bytesDuringTicks": {
+          "Chromium-temp": 1041,
+          "pi-bash": 240,
+          "profile/Cache": 48,
+          "profile/WebStorage": 20492
+        },
+        "pageSize": 4096,
+        "wal": true
+      },
+      "stream-legacy": {
+        "backend": "legacy-json",
+        "scenario": "stream",
+        "seconds": 8,
+        "durationMs": 14241,
+        "procWriteBytes": 229376,
+        "procCancelledWriteBytes": 4096,
+        "fileGroups": {
+          "agent/sessions": {
+            "bytes": 2194,
+            "writes": 4
+          },
+          "data/lifecycle": {
+            "bytes": 699,
+            "writes": 2,
+            "fsync": 2
+          },
+          "data/usage": {
+            "bytes": 344,
+            "writes": 2
+          },
+          "pi-bash": {
+            "bytes": 204864,
+            "writes": 9
+          },
+          "profile/Cache": {
+            "bytes": 48,
+            "writes": 1
+          }
+        },
+        "fileWriteSeconds": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          11
+        ],
+        "initialBytes": 204800,
+        "generatedBytes": 204864,
+        "outputWrites": 9,
+        "partial": false,
+        "lastWrites": [
+          [
+            911,
+            8
+          ],
+          [
+            1899,
+            8
+          ],
+          [
+            2899,
+            8
+          ],
+          [
+            3927,
+            8
+          ],
+          [
+            4913,
+            8
+          ],
+          [
+            5917,
+            8
+          ],
+          [
+            6918,
+            8
+          ],
+          [
+            7929,
+            8
+          ]
+        ],
+        "bytesDuringTicks": {
+          "pi-bash": 64,
+          "profile/Cache": 48
+        }
+      },
+      "stream-native": {
+        "backend": "native-durable",
+        "scenario": "stream",
+        "seconds": 10,
+        "durationMs": 15406,
+        "procWriteBytes": 233472,
+        "procCancelledWriteBytes": 4096,
+        "fileGroups": {
+          "agent/sessions": {
+            "bytes": 2234,
+            "writes": 4
+          },
+          "data/lifecycle": {
+            "bytes": 699,
+            "writes": 2,
+            "fsync": 2
+          },
+          "data/recovery-slot-1.json.tmp": {
+            "bytes": 650,
+            "writes": 2
+          },
+          "data/usage": {
+            "bytes": 344,
+            "writes": 2
+          },
+          "pi-bash": {
+            "bytes": 204880,
+            "writes": 11
+          },
+          "profile/Cache": {
+            "bytes": 48,
+            "writes": 1
+          }
+        },
+        "fileWriteSeconds": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13
+        ],
+        "initialBytes": 204800,
+        "generatedBytes": 204880,
+        "outputWrites": 11,
+        "partial": false,
+        "lastWrites": [
+          [
+            992,
+            8
+          ],
+          [
+            2007,
+            8
+          ],
+          [
+            3005,
+            8
+          ],
+          [
+            4014,
+            8
+          ],
+          [
+            5037,
+            8
+          ],
+          [
+            6031,
+            8
+          ],
+          [
+            7047,
+            8
+          ],
+          [
+            8050,
+            8
+          ],
+          [
+            9047,
+            8
+          ],
+          [
+            10054,
+            8
+          ]
+        ],
+        "bytesDuringTicks": {
+          "pi-bash": 80,
+          "profile/Cache": 48
+        },
+        "pageSize": 4096,
+        "wal": true
+      },
+      "terminal-native": {
+        "backend": "native-durable",
+        "scenario": "pty",
+        "seconds": 8,
+        "durationMs": 12700,
+        "procWriteBytes": 0,
+        "procCancelledWriteBytes": 0,
+        "fileGroups": {},
+        "fileWriteSeconds": [],
+        "initialBytes": 204800,
+        "generatedBytes": 204864,
+        "pageSize": 4096,
+        "wal": true
+      },
+      "terminal": {
+        "backend": "legacy-json",
+        "scenario": "pty",
+        "seconds": 8,
+        "durationMs": 12144,
+        "procWriteBytes": 4096,
+        "procCancelledWriteBytes": 4096,
+        "fileGroups": {
+          "profile/Cache": {
+            "bytes": 48,
+            "writes": 1
+          }
+        },
+        "fileWriteSeconds": [
+          2
+        ],
+        "initialBytes": 204800,
+        "generatedBytes": 204864
+      }
+    }
+  },
+  "profileMigration": {
+    "frames": [
+      {
+        "stage": "original",
+        "version": "3.0.1-beta",
+        "packaged": true,
+        "profileRenamed": false,
+        "sameSessionData": true,
+        "override": false,
+        "wallpaper": {
+          "width": 960,
+          "height": 600,
+          "rendering": "pixelated"
+        },
+        "blobSizes": [
+          79463,
+          254432
+        ]
+      },
+      {
+        "stage": "migrated",
+        "version": "3.0.2-beta",
+        "packaged": true,
+        "profileRenamed": true,
+        "sameSessionData": true,
+        "override": false,
+        "wallpaper": {
+          "width": 1821,
+          "height": 1138,
+          "rendering": "auto"
+        },
+        "blobSizes": [
+          254432,
+          948220
+        ]
+      },
+      {
+        "stage": "reopened",
+        "version": "3.0.2-beta",
+        "packaged": true,
+        "profileRenamed": true,
+        "sameSessionData": true,
+        "override": false,
+        "wallpaper": {
+          "width": 1821,
+          "height": 1138,
+          "rendering": "auto"
+        },
+        "blobSizes": [
+          254432,
+          948220
+        ]
+      },
+      {
+        "stage": "confirmed",
+        "version": "3.0.2-beta",
+        "packaged": true,
+        "profileRenamed": true,
+        "sameSessionData": true,
+        "override": false,
+        "wallpaper": {
+          "width": 1821,
+          "height": 1138,
+          "rendering": "auto"
+        },
+        "blobSizes": [
+          254432,
+          948220
+        ]
+      }
+    ],
+    "unchangedActiveInodesSizesTimesAndHashes": true,
+    "supersededDataCollected": true,
+    "localStorageRetained": true,
+    "additionalSlotRetained": true,
+    "installedDownloadRemoved": true,
+    "unrelatedFileRetained": true
+  },
+  "offlineUpgrade": {
+    "source": "Published 3.0.1-beta DEB verified by hash. The packaged Settings UI used an isolated local feed with the real 3.0.2-beta AppImage from the tag workflow, the release script’s checksum file and simulated GitHub release metadata. No installer was launched.",
+    "mode": "staged",
+    "from": "3.0.1-beta",
+    "to": "3.0.2-beta",
+    "stable": {
+      "revision": 4,
+      "status": "idle",
+      "message": "You are running a beta version of Fate UI. Installed version: 3.0.1-beta"
+    },
+    "staged": {
+      "revision": 107,
+      "status": "ready",
+      "version": "3.0.2-beta",
+      "action": "show-appimage"
+    },
+    "asset": "Fate-UI-3.0.2-beta-Linux-x64.AppImage",
+    "sha256": "5766d7192625c4d5e7bed55250b9521b29baddfbe386b3307ef5b67af754912a",
+    "bytes": 230025306,
+    "clearedAfterOptOut": true,
+    "observed": [
+      {
+        "host": "raw.githubusercontent.com",
+        "kind": "PRODVER",
+        "status": 200
+      },
+      {
+        "host": "raw.githubusercontent.com",
+        "kind": "PRODVER",
+        "status": 200
+      },
+      {
+        "host": "api.github.com",
+        "kind": "releases",
+        "status": 200
+      },
+      {
+        "host": "api.github.com",
+        "kind": "v3.0.2-beta",
+        "status": 200
+      },
+      {
+        "host": "github.com",
+        "kind": "SHA256SUMS",
+        "status": 200
+      },
+      {
+        "host": "github.com",
+        "kind": "Fate-UI-3.0.2-beta-Linux-x64.AppImage",
+        "status": 200
+      },
+      {
+        "host": "raw.githubusercontent.com",
+        "kind": "PRODVER",
+        "status": 200
+      }
+    ],
+    "installerLaunched": false
+  },
+  "browser": {
+    "command": "pnpm test:web",
+    "commit": "7d2a5afc19197ade195fb23cc3f0554c4a6da14f",
+    "passed": 42,
+    "failed": 0,
+    "secondsIncludingSetup": 199,
+    "clientAssets": [
+      {
+        "backend": "legacy-json",
+        "first": {
+          "requests": 23,
+          "transfer": 736078,
+          "decoded": 2043976,
+          "cached": 0
+        },
+        "returning": {
+          "requests": 22,
+          "transfer": 0,
+          "decoded": 2003572,
+          "cached": 22
+        }
+      },
+      {
+        "backend": "native-durable",
+        "first": {
+          "requests": 23,
+          "transfer": 736078,
+          "decoded": 2043976,
+          "cached": 0
+        },
+        "returning": {
+          "requests": 23,
+          "transfer": 0,
+          "decoded": 2043976,
+          "cached": 23
+        }
+      }
+    ],
+    "scope": "21 complete sessions per storage backend. Transfer counts are for the built web client resources. The browser still verifies the signed-in session with the host.",
+    "homeRecheck": {
+      "commit": "6cf7e048beabde1f79a78fe949209f6d6984eb60",
+      "passed": 2,
+      "failed": 0,
+      "scope": "Navigating short prompts, rapid End → Page Up → Up, Home at the first pixel and draft retention on both storage backends."
+    }
+  }
+}

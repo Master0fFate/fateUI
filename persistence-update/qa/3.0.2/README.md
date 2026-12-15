@@ -76,6 +76,27 @@ The [Zeron prompt wheel](https://github.com/zeronsh/zeron/pull/1548) and [ordere
 
 The seven effects use the same NASA/CXC/JPL-Caltech/STScI [image of the Small Magellanic Cloud](https://images.nasa.gov/details/PIA16884) at 16% strength. Captures are 1920 × 1080. The sample in Settings uses the actual effect. Click it to inspect the texture at native resolution. In the [storage comparison](../../benchmarks/background-effects.md), the first import was larger and the full sequence wrote 30.4% fewer image bytes to IndexedDB.
 
+## Verified installers
+
+[Release workflow](https://github.com/Master0fFate/fateUI/actions/runs/49624210453) · [Installer hashes, run results and measurements](verified-build.json)
+
+Both [main](https://github.com/Master0fFate/fateUI/actions/runs/49615517637) and the [release tag](https://github.com/Master0fFate/fateUI/actions/runs/49624210453) built commit [`6cf7e04`](https://github.com/Master0fFate/fateUI/commit/6cf7e048beabde1f79a78fe949209f6d6984eb60). All four platforms passed the 149 desktop journeys on main without a retry. On the tag, Windows needed one retry for the Code Mode CLI scenario. The first attempt recorded a successful exit as an ordinary command and kept the task open. The retry recognized the check. No journey was skipped. Windows also passed a native installation and upgrade. The original report did not include a Windows error code, so we could not establish the cause on that PC.
+
+We checked the eight installer files against the tag workflow archives and verified the staged `SHA256SUMS`. The workflow tracks publication separately. The two Windows filenames contain identical bytes. Stable remains at 2.6.0. This beta uses SHA-256 checksums and has no detached signature, Authenticode signature, Apple Developer ID signature or notarization.
+
+The packaged Linux 3.0.1 beta checked an isolated feed using the tagged AppImage. Opting into pre-releases staged the 230,025,306-byte download. Turning them off removed it without launching it. The check used the staged files before publication.
+
+### Disk writes in the packaged Linux app
+
+| Exercise | Pi Durable | Legacy JSON |
+|---|---:|---:|
+| Task log writes after a 200 KiB prefix at 8 B/s | 80 B in 10 s | 64 B in 8 s |
+| Task log writes after an 8 MiB prefix at 8 B/s | 240 B in 30 s | 240 B in 30 s |
+| Task log bytes written for a 245 MiB line | 16,777,134 B | 16,777,134 B |
+| Idle process storage writes over 90 s | 53,248 B | 65,536 B |
+
+Both large-line runs marked the output as partial. Both terminal runs created no task log. The idle traces contained only Chromium profile and temporary-file activity. These Linux measurements cover the sampled workloads. Physical SSD wear and other operating systems require separate measurement. [Reproduction harness](../../benchmarks/disk/)
+
 ## QA before publication
 
 | Workflow | Result |
