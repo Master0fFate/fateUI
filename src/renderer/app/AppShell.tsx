@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../skins/SkinProvider';
 import { useLayoutEffect, useRef } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
@@ -153,7 +154,7 @@ export function AppShell() {
             }}>
             <Dialog.Title ref={drawerTitle} tabIndex={-1} className="visually-hidden">{drawer === 'sidebar' ? 'Navigation' : 'Inspector'}</Dialog.Title>
             {drawer === 'sidebar' ? <Sidebar collapsed={false} onToggle={state.toggleSidebar} /> : <>
-              <Dialog.Close className="icon-button pane-close" aria-label="Close inspector"><X size={16} /></Dialog.Close>
+              <Dialog.Close className="icon-button pane-close" aria-label="Close inspector"><SkinGlyph text="x"><X size={16} /></SkinGlyph></Dialog.Close>
               <Inspector />
             </>}
           </Dialog.Content>

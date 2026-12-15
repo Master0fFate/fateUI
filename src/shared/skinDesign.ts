@@ -38,6 +38,8 @@ export function skinDesign(name: string, skin: SkinDefinition, theme: ThemeDefin
       interfaceFont: ui.data, codeFont: code.data,
       compactMode: visual.compactMode, compactSessions: visual.compactSessions,
       persistence: visual.persistence,
+      promptWheel: visual.promptWheel,
+      transcriptFade: visual.transcriptFade,
     },
   });
 }

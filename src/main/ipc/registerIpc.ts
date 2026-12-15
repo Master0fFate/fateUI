@@ -1930,7 +1930,8 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
         type: 'question',
         title: 'Fate UI update',
         message: `Continue with Fate UI ${version}?`,
-        detail: 'The download matches the SHA-256 checksum published with it. This detects corruption but does not authenticate the publisher.',
+        detail: (action === 'open-installer' ? 'Fate UI will quit when Windows opens Setup. Save your work first.\n\n' : '')
+          + 'The download matches its published SHA-256 checksum. This detects corruption but does not authenticate the publisher.',
         buttons: ['Cancel', label],
         defaultId: 0,
         cancelId: 0,

@@ -2,8 +2,9 @@ import { getDesktopApiOptional, getDesktopConnectionState, getFateApi, getFateAp
 import { Brain, Check, CircleAlert, Copy, FoldVertical, GitFork, History, Plug, RotateCcw } from 'lucide-react';
 import { hasOpenUiFence } from './openUiFence';
 import { ChatFind } from './ChatFind';
+import { PromptWheel, type PromptStop, type WheelDestination } from './PromptWheel';
 import { useLearningStore } from '../learning/learningStore';
-import { memo, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type Ref, type SetStateAction, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useShallow } from 'zustand/react/shallow';
 import { AppTooltip } from '../../components/AppTooltip';
@@ -249,78 +250,14 @@ const ReasoningRow = memo(function ReasoningRow({ messageId, expansionCommand }:
 });
 
 const BOTTOM_THRESHOLD_PX = 4;
-const MIN_SCROLLBAR_THUMB_HEIGHT = 24;
+const timelineSpacers = {
+  Header: () => <div className="conversation-start" aria-hidden="true" />,
+  Footer: () => <div className="conversation-end" aria-hidden="true" />,
+};
 
-interface ScrollbarMetrics {
-  maxScroll: number;
-  scrollTop: number;
-  thumbHeight: number;
-  thumbOffset: number;
+function readingHeight(scroller: HTMLElement) {
+  return Math.max(1, scroller.clientHeight - (scroller.querySelector<HTMLElement>('.conversation-end')?.offsetHeight ?? 0));
 }
-
-const clamp = (value: number, minimum: number, maximum: number) => Math.min(Math.max(value, minimum), maximum);
-
-export function getConversationScrollbarMetrics(
-  scrollHeight: number,
-  clientHeight: number,
-  trackHeight: number,
-  scrollTop: number,
-): ScrollbarMetrics | null {
-  const maxScroll = Math.max(0, scrollHeight - clientHeight);
-  if (maxScroll === 0 || trackHeight <= 0) return null;
-  const thumbHeight = Math.min(trackHeight, Math.max(MIN_SCROLLBAR_THUMB_HEIGHT, trackHeight * clientHeight / scrollHeight));
-  const maxThumbOffset = trackHeight - thumbHeight;
-  const boundedScrollTop = clamp(scrollTop, 0, maxScroll);
-  return {
-    maxScroll,
-    scrollTop: boundedScrollTop,
-    thumbHeight,
-    thumbOffset: maxThumbOffset * boundedScrollTop / maxScroll,
-  };
-}
-
-type ScrollbarMetricsSetter = Dispatch<SetStateAction<ScrollbarMetrics | null>>;
-
-interface ConversationScrollbarProps {
-  scrollerId: string;
-  trackRef: Ref<HTMLDivElement>;
-  thumbRef: Ref<HTMLDivElement>;
-  onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
-  onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
-  onDragEnd: (event: ReactPointerEvent<HTMLDivElement>) => void;
-  onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
-}
-
-const ConversationScrollbar = memo(function ConversationScrollbar({ scrollerId, trackRef, thumbRef, onPointerDown, onPointerMove, onDragEnd, onKeyDown, metricsSetterRef }: ConversationScrollbarProps & { metricsSetterRef: Ref<ScrollbarMetricsSetter> }) {
-  const [metrics, setMetrics] = useState<ScrollbarMetrics | null>(null);
-  useImperativeHandle(metricsSetterRef, () => setMetrics, []);
-  return (
-    <div
-      ref={trackRef}
-      className="conversation-scrollbar"
-      role="scrollbar"
-      aria-label="Conversation scroll position"
-      aria-controls={scrollerId}
-      aria-orientation="vertical"
-      aria-valuemin={0}
-      aria-valuemax={Math.round(metrics?.maxScroll ?? 0)}
-      aria-valuenow={Math.round(metrics?.scrollTop ?? 0)}
-      tabIndex={metrics ? 0 : -1}
-      data-visible={Boolean(metrics)}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onDragEnd}
-      onPointerCancel={onDragEnd}
-      onKeyDown={onKeyDown}
-    >
-      <div
-        ref={thumbRef}
-        className="conversation-scrollbar-thumb"
-        style={metrics ? { height: `${metrics.thumbHeight}px`, transform: `translateY(${metrics.thumbOffset}px)` } : undefined}
-      />
-    </div>
-  );
-});
 
 const timelineItemKey = (_index: number, id: string) => id;
 
@@ -416,18 +353,58 @@ const TimelineRow = memo(function TimelineRow({ id, waitPollCount, expansionComm
   return <div className={`timeline-notice${entry.phase === 'failed' ? ' timeline-notice--error' : ''}`} role={entry.phase === 'failed' ? 'alert' : undefined}><Icon size={15} aria-hidden="true" /><span>{text}{entry.error?.actionable && <small>{entry.error.actionable}</small>}</span></div>;
 });
 
+function seekTranscript(scroller: HTMLElement, virtuoso: VirtuosoHandle, target: WheelDestination, smooth: boolean) {
+  if (target === 'end') {
+    virtuoso.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });
+    scroller.scrollTop = scroller.scrollHeight;
+  } else if (target === 'start') {
+    // Supersede any outstanding virtual jump as well as native smooth scroll.
+    virtuoso.scrollToIndex({ index: 0, align: 'start', behavior: 'auto' });
+    scroller.scrollTop = 0;
+  } else if ('top' in target) {
+    scroller.scrollTo({ top: target.top, behavior: smooth ? 'smooth' : 'auto' });
+  } else {
+    const mounted = scroller.querySelector<HTMLElement>('[data-index="' + target.row + '"]');
+    const distance = mounted && mounted.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 12;
+    // Every prompt seek must supersede Virtuoso's pending initial LAST seek.
+    // Animating only nearby, measured rows avoids mounting the whole history.
+    const animate = smooth && distance != null && Math.abs(distance) < scroller.clientHeight * 1.6;
+    virtuoso.scrollToIndex({ index: target.row, align: 'start', offset: -12, behavior: animate ? 'smooth' : 'auto' });
+  }
+}
+
 /** The same timeline surface accepts reviewed browser excerpts, never fake PiEvents. */
 export function ConversationTimeline(props: { expansionCommand?: DetailExpansionCommand } = {}) {
   const source = useRuntimeStore((state) => state.source);
+  return source === 'desktop' ? <DesktopConversationTimeline {...props} /> : <NetworkConversationTimeline />;
+}
+
+function NetworkConversationTimeline() {
   const snapshot = useRuntimeStore((state) => state.snapshot);
-  if (source === 'desktop') return <DesktopConversationTimeline {...props} />;
+  const scrollerId = useId();
+  const virtuoso = useRef<VirtuosoHandle>(null);
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  const bindScroller = useCallback((element: HTMLElement | Window | null) => setScroller(element instanceof HTMLElement ? element : null), []);
+  const seek = useCallback((target: WheelDestination, smooth: boolean) => {
+    if (scroller && virtuoso.current) seekTranscript(scroller, virtuoso.current, target, smooth);
+  }, [scroller]);
+  const prompts = useMemo(() => {
+    const stops: PromptStop[] = [];
+    snapshot?.items.forEach((item, row) => {
+      if (item.kind === 'message' && item.role === 'user' && item.historyOmitted === undefined) {
+        stops.push({ id: item.id, row, text: item.text });
+      }
+    });
+    return stops;
+  }, [snapshot?.items]);
   const items = snapshot?.items ?? [];
   const web = getWebApiOptional();
   const stateKey = JSON.stringify(['network', web?.origin, web?.hostId, web?.authenticatedSessionId,
     snapshot?.header.serverEpoch, snapshot?.header.workspaceId, snapshot?.header.workspaceGeneration, snapshot?.header.sessionId]);
-  return <section className="conversation" aria-label="Conversation timeline" data-entry-count={items.length}>
+  return <div className="conversation-frame"><section className="conversation conversation--overlay" aria-label="Conversation timeline" data-entry-count={items.length}>
     {snapshot && items.length === 0 && <span className="visually-hidden">No recent messages in this snapshot.</span>}
-    <Virtuoso className="conversation-virtuoso" data={items} computeItemKey={(_index, item) => JSON.stringify([stateKey, item.kind, item.id])}
+    <Virtuoso key={stateKey} ref={virtuoso} id={scrollerId} scrollerRef={bindScroller} components={timelineSpacers}
+      className="conversation-virtuoso" data={items} computeItemKey={(_index, item) => JSON.stringify([stateKey, item.kind, item.id])}
       itemContent={(_index, item) => <div className="timeline-row" data-entry-kind={item.kind}>
         <article className={`chat-message chat-message--${item.kind === 'message' ? item.role : 'tool'}`} aria-label={item.kind === 'tool' ? 'Tool excerpt' : 'Message excerpt'}>
           <strong>{item.kind === 'message' ? item.role ?? 'message' : item.name ?? 'tool'}{item.status ? ` · ${item.status}` : ''}</strong>
@@ -438,7 +415,9 @@ export function ConversationTimeline(props: { expansionCommand?: DetailExpansion
             {item.historyOmitted !== undefined && `${item.historyOmitted} earlier items omitted.`}</small>
         </article>
       </div>} />
-  </section>;
+  </section>
+    <PromptWheel key={stateKey} prompts={prompts} scroller={scroller} scrollerId={scrollerId} seek={seek} />
+  </div>;
 }
 
 const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ expansionCommand: requestedExpansion }: { expansionCommand?: DetailExpansionCommand } = {}) {
@@ -458,6 +437,18 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
   const sessionId = useRuntimeStore((state) => state.runtime.sessionId);
   const hasHistoricalTimeline = useRuntimeStore((state) => state.runtime.messages.length > 0 || Boolean(state.runtime.tools?.length));
   const timelineSessionKey = detailSessionKey(projectPath, sessionId);
+  const prompts = useMemo(() => {
+    const { timelineById, messagesById } = useRuntimeStore.getState();
+    const stops: PromptStop[] = [];
+    displayOrder.forEach((id, row) => {
+      const item = timelineById[id];
+      if (item?.kind !== 'message') return;
+      const message = messagesById[item.messageId];
+      if (message?.role === 'user' && message.origin !== 'monitor' && message.historyOmitted === undefined
+        && (message.timelinePosition ?? 0) >= 0) stops.push({ id, row, text: message.text });
+    });
+    return stops;
+  }, [displayOrder, timelineSessionKey]);
   const expansionCommand = useMemo(() => requestedExpansion?.sessionKey === timelineSessionKey
     ? requestedExpansion
     : { sessionKey: timelineSessionKey, revision: 0, expanded: false }, [requestedExpansion, timelineSessionKey]);
@@ -486,10 +477,6 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
   const matchMeasurement = useRef<MutationObserver | null>(null);
   const searching = useRef(false);
   const scrollerId = useId();
-  const scrollbarTrackRef = useRef<HTMLDivElement>(null);
-  const scrollbarThumbRef = useRef<HTMLDivElement>(null);
-  const draggedPointerIdRef = useRef<number | null>(null);
-  const dragOffsetRef = useRef(0);
   const pinnedToBottomRef = useRef(false);
   const flightDeckJump = useUiStore((state) => state.flightDeckJump);
   const clearFlightDeckJump = useUiStore((state) => state.clearFlightDeckJump);
@@ -497,9 +484,7 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
   const userScrollIntentRef = useRef(false);
   const userScrollIntentFrameRef = useRef<number | null>(null);
   const followFrameRef = useRef<number | null>(null);
-  const scrollbarFrameRef = useRef<number | null>(null);
   const [scrollerElement, setScrollerElement] = useState<HTMLElement | null>(null);
-  const scrollbarMetricsSetterRef = useRef<ScrollbarMetricsSetter>(null);
 
   const cancelScheduledFollow = useCallback(() => {
     if (followFrameRef.current !== null) {
@@ -544,33 +529,6 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     }
     clearFlightDeckJump(flightDeckJump.nonce);
   }, [cancelScheduledFollow, clearFlightDeckJump, displayOrder, flightDeckJump, projectPath, sessionId, showToast]);
-
-  const readScrollbarMetrics = useCallback(() => {
-    const scroller = scrollerRef.current;
-    const track = scrollbarTrackRef.current;
-    if (!scroller || !track) return null;
-    return getConversationScrollbarMetrics(scroller.scrollHeight, scroller.clientHeight, track.clientHeight, scroller.scrollTop);
-  }, []);
-
-  const refreshScrollbar = useCallback(() => {
-    const next = readScrollbarMetrics();
-    scrollbarMetricsSetterRef.current?.((current) => (
-      current?.maxScroll === next?.maxScroll
-      && current?.scrollTop === next?.scrollTop
-      && current?.thumbHeight === next?.thumbHeight
-      && current?.thumbOffset === next?.thumbOffset
-        ? current
-        : next
-    ));
-  }, [readScrollbarMetrics]);
-
-  const scheduleScrollbarRefresh = useCallback(() => {
-    if (scrollbarFrameRef.current !== null) return;
-    scrollbarFrameRef.current = window.requestAnimationFrame(() => {
-      refreshScrollbar();
-      scrollbarFrameRef.current = null;
-    });
-  }, [refreshScrollbar]);
 
   const markUserScrollIntent = useCallback(() => {
     // Cancel our pending frame before the browser applies manual scrolling.
@@ -648,27 +606,17 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
       if (!scroller || !pinnedToBottomRef.current || userScrollIntentRef.current) return;
       const bottom = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
       if (Math.abs(scroller.scrollTop - bottom) > 0.5) scroller.scrollTop = bottom;
-      refreshScrollbar();
     });
-  }, [refreshScrollbar]);
+  }, []);
 
   useLayoutEffect(() => {
     if (!scrollerElement) return;
-    const observer = new ResizeObserver(() => { refreshScrollbar(); scheduleFollow(); });
-    scrollerElement.addEventListener('scroll', scheduleScrollbarRefresh, { passive: true });
+    const observer = new ResizeObserver(scheduleFollow);
     observer.observe(scrollerElement);
-    if (scrollbarTrackRef.current) observer.observe(scrollbarTrackRef.current);
-    refreshScrollbar();
-    return () => {
-      scrollerElement.removeEventListener('scroll', scheduleScrollbarRefresh);
-      observer.disconnect();
-    };
-  }, [refreshScrollbar, scheduleFollow, scheduleScrollbarRefresh, scrollerElement]);
-
-  const handleListHeightChange = useCallback(() => {
-    if (pinnedToBottomRef.current) scheduleFollow();
-    else scheduleScrollbarRefresh();
-  }, [scheduleFollow, scheduleScrollbarRefresh]);
+    const footer = scrollerElement.querySelector('.conversation-end');
+    if (footer) observer.observe(footer);
+    return () => observer.disconnect();
+  }, [scheduleFollow, scrollerElement]);
 
   useEffect(() => {
     const unsubscribe = useRuntimeStore.subscribe((next, previous) => {
@@ -676,7 +624,6 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
         || next.runtime.project?.path !== previous.runtime.project?.path;
       if (sessionChanged) {
         cancelScheduledFollow();
-        scheduleScrollbarRefresh();
         return;
       }
 
@@ -712,88 +659,22 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     return () => {
       unsubscribe();
       cancelScheduledFollow();
-      if (scrollbarFrameRef.current !== null) window.cancelAnimationFrame(scrollbarFrameRef.current);
       if (userScrollIntentFrameRef.current !== null) window.cancelAnimationFrame(userScrollIntentFrameRef.current);
       scrollerRef.current?.removeEventListener('scroll', updatePinnedState);
       scrollerRef.current?.removeEventListener('wheel', markUserScrollIntent);
       scrollerRef.current?.removeEventListener('touchmove', markUserScrollIntent);
       scrollerRef.current?.removeEventListener('keydown', markUserScrollIntent);
     };
-  }, [cancelScheduledFollow, markUserScrollIntent, scheduleFollow, scheduleScrollbarRefresh, updatePinnedState]);
+  }, [cancelScheduledFollow, markUserScrollIntent, scheduleFollow, updatePinnedState]);
 
-  const scrollToThumbOffset = useCallback((offset: number) => {
+  const seek = useCallback((target: WheelDestination, smooth: boolean) => {
     const scroller = scrollerRef.current;
-    const track = scrollbarTrackRef.current;
-    const metrics = readScrollbarMetrics();
-    if (!scroller || !track || !metrics) return;
-    const maxThumbOffset = track.clientHeight - metrics.thumbHeight;
-    const boundedOffset = clamp(offset, 0, maxThumbOffset);
-    scroller.scrollTop = maxThumbOffset > 0 ? boundedOffset / maxThumbOffset * metrics.maxScroll : 0;
-    pinnedToBottomRef.current = scrollerIsAtBottom(scroller);
-    refreshScrollbar();
-  }, [readScrollbarMetrics, refreshScrollbar]);
-
-  const handleScrollbarPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
+    const virtuoso = virtuosoRef.current;
+    if (!scroller || !virtuoso) return;
     markUserScrollIntent();
-    const metrics = readScrollbarMetrics();
-    const track = scrollbarTrackRef.current;
-    if (!metrics || !track) return;
-    event.preventDefault();
-    const thumb = scrollbarThumbRef.current;
-    const thumbRect = thumb?.getBoundingClientRect();
-    dragOffsetRef.current = thumbRect && event.clientY >= thumbRect.top && event.clientY <= thumbRect.bottom
-      ? event.clientY - thumbRect.top
-      : metrics.thumbHeight / 2;
-    draggedPointerIdRef.current = event.pointerId;
-    track.setPointerCapture(event.pointerId);
-    scrollToThumbOffset(event.clientY - track.getBoundingClientRect().top - dragOffsetRef.current);
-  }, [markUserScrollIntent, readScrollbarMetrics, scrollToThumbOffset]);
-
-  const handleScrollbarPointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (draggedPointerIdRef.current !== event.pointerId) return;
-    event.preventDefault();
-    const track = scrollbarTrackRef.current;
-    if (track) scrollToThumbOffset(event.clientY - track.getBoundingClientRect().top - dragOffsetRef.current);
-  }, [scrollToThumbOffset]);
-
-  const finishScrollbarDrag = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (draggedPointerIdRef.current !== event.pointerId) return;
-    draggedPointerIdRef.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-  }, []);
-
-  const handleScrollbarKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const lineStep = Math.max(40, Math.round(scroller.clientHeight / 10));
-    const pageStep = Math.max(lineStep, Math.round(scroller.clientHeight * 0.9));
-    let nextScrollTop: number | null = null;
-    if (event.key === 'Home') nextScrollTop = 0;
-    else if (event.key === 'End') nextScrollTop = scroller.scrollHeight;
-    else if (event.key === 'PageUp') nextScrollTop = scroller.scrollTop - pageStep;
-    else if (event.key === 'PageDown') nextScrollTop = scroller.scrollTop + pageStep;
-    else if (event.key === 'ArrowUp') nextScrollTop = scroller.scrollTop - lineStep;
-    else if (event.key === 'ArrowDown') nextScrollTop = scroller.scrollTop + lineStep;
-    if (nextScrollTop === null) return;
-    event.preventDefault();
-    markUserScrollIntent();
-    if (event.key === 'End' && virtuosoRef.current) {
-      pinnedToBottomRef.current = true;
-      virtuosoRef.current.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });
-    } else {
-      // Virtuoso retries an index jump if streaming rows resize. Supersede
-      // any in-flight End before setting the exact top, or the next
-      // measurement can drag a reader back to the newest answer.
-      if (event.key === 'Home') {
-        pinnedToBottomRef.current = false;
-        virtuosoRef.current?.scrollToIndex({ index: 0, align: 'start', behavior: 'auto' });
-      }
-      scroller.scrollTop = nextScrollTop;
-      pinnedToBottomRef.current = scrollerIsAtBottom(scroller);
-    }
-    refreshScrollbar();
-  }, [markUserScrollIntent, refreshScrollbar]);
+    pinnedToBottomRef.current = target === 'end';
+    seekTranscript(scroller, virtuoso, target, smooth);
+  }, [markUserScrollIntent]);
 
   const find = useCallback((index: number, query: string) => {
     searching.current = Boolean(query);
@@ -835,13 +716,14 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
       const scroller = scrollerRef.current;
       if (!scroller || !row.isConnected || pendingMatch.current !== match) return;
       const viewport = scroller.getBoundingClientRect();
+      const height = readingHeight(scroller);
       const box = row.getBoundingClientRect();
       // Jumping deep into a tall answer while Virtuoso still uses its height
       // estimate can unmount the match. Wait for the list to publish the
       // measured size, even on a slow layout or after changing zoom.
       const item = row.parentElement;
       const known = Number(item?.dataset.knownSize);
-      if (item && box.height > viewport.height && known < box.height - 1) {
+      if (item && box.height > height && known < box.height - 1) {
         const observer = new MutationObserver(() => {
           observer.disconnect();
           if (matchMeasurement.current !== observer) return;
@@ -852,8 +734,8 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
         observer.observe(item, { attributes: true, attributeFilter: ['data-known-size'] });
         return;
       }
-      const target = box.height > viewport.height ? ranges[0]?.getBoundingClientRect() ?? box : box;
-      const offset = target.top - viewport.top - Math.max(0, (viewport.height - target.height) / 2);
+      const target = box.height > height ? ranges[0]?.getBoundingClientRect() ?? box : box;
+      const offset = target.top - viewport.top - Math.max(0, (height - target.height) / 2);
       if (Math.abs(offset) > 1) scroller.scrollTop += offset;
       if (--remaining > 0) requestAnimationFrame(reveal);
       else pendingMatch.current = null;
@@ -877,36 +759,30 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
   return (
     <ConversationImageViewerProvider>
       {timelineSessionKey && <ChatFind key={timelineSessionKey} order={displayOrder} find={find} loadEarlier={loadOlderHistory} canShow={canShowFind} />}
-      <div className="conversation conversation--desktop" aria-label="Conversation timeline" aria-live="polite" data-entry-count={order.length} data-visible-entry-count={displayOrder.length}>
-      <Virtuoso
-        key={timelineSessionKey ?? 'no-session'}
-        ref={virtuosoRef}
-        id={scrollerId}
-        className="conversation-virtuoso"
-        data={displayOrder}
-        firstItemIndex={firstItemIndex}
-        computeItemKey={timelineItemKey}
-        itemContent={renderTimelineItem}
-        scrollerRef={bindScroller}
-        atBottomStateChange={handleAtBottomChange}
-        startReached={loadOlderHistory}
-        totalListHeightChanged={handleListHeightChange}
-        atBottomThreshold={BOTTOM_THRESHOLD_PX}
-        initialTopMostItemIndex={hasHistoricalTimeline && visibleOrder.length > 0 ? { index: 'LAST', align: 'end', behavior: 'auto' } : undefined}
-        followOutput={false}
-        increaseViewportBy={{ top: 560, bottom: 400 }}
-        defaultItemHeight={120}
-      />
-      <ConversationScrollbar
-        scrollerId={scrollerId}
-        trackRef={scrollbarTrackRef}
-        thumbRef={scrollbarThumbRef}
-        onPointerDown={handleScrollbarPointerDown}
-        onPointerMove={handleScrollbarPointerMove}
-        onDragEnd={finishScrollbarDrag}
-        onKeyDown={handleScrollbarKeyDown}
-        metricsSetterRef={scrollbarMetricsSetterRef}
-      />
+      <div className="conversation-frame">
+        <div className="conversation conversation--desktop conversation--overlay" aria-label="Conversation timeline" aria-live="polite" data-entry-count={order.length} data-visible-entry-count={displayOrder.length}>
+          <Virtuoso
+            key={timelineSessionKey ?? 'no-session'}
+            ref={virtuosoRef}
+            id={scrollerId}
+            className="conversation-virtuoso"
+            data={displayOrder}
+            firstItemIndex={firstItemIndex}
+            computeItemKey={timelineItemKey}
+            itemContent={renderTimelineItem}
+            scrollerRef={bindScroller}
+            atBottomStateChange={handleAtBottomChange}
+            startReached={loadOlderHistory}
+            components={timelineSpacers}
+            totalListHeightChanged={scheduleFollow}
+            atBottomThreshold={BOTTOM_THRESHOLD_PX}
+            initialTopMostItemIndex={hasHistoricalTimeline && visibleOrder.length > 0 ? { index: 'LAST', align: 'end', behavior: 'auto' } : undefined}
+            followOutput={false}
+            increaseViewportBy={{ top: 560, bottom: 400 }}
+            defaultItemHeight={120}
+          />
+        </div>
+        <PromptWheel key={timelineSessionKey} prompts={prompts} scroller={scrollerElement} scrollerId={scrollerId} seek={seek} />
       </div>
     </ConversationImageViewerProvider>
   );

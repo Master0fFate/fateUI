@@ -126,7 +126,7 @@
   border-bottom-color: var(--dreamcore-hairline);
 }
 :root[data-skin="dreamcore"] .workspace-header-drag {
-  padding: var(--dreamcore-chrome-inset) 24px 0;
+  padding: 0 18px;
 }
 :root[data-skin="dreamcore"] .workspace-header-identity {
   font-family: var(--font-code);
@@ -137,37 +137,17 @@
   font-weight: 500;
   letter-spacing: 0;
 }
-:root[data-skin="dreamcore"] .app-shell .workspace-status-row {
-  position: relative;
-  inset: auto;
-  width: calc(100% - 48px);
-  height: 20px;
-  flex: 0 0 20px;
-  align-self: flex-end;
-  margin: 8px 24px 0;
-}
-:root[data-skin="dreamcore"] .app-shell :is(.extension-status-rail, .conversation-detail-toggle) {
-  height: 20px;
-  color: var(--theme-muted);
-  font: 10px/1.4 var(--font-code);
-  opacity: 1;
-}
-:root[data-skin="dreamcore"] .extension-status-details-trigger {
-  height: 20px;
-  border-radius: 0;
-  font: 9px var(--font-code);
-}
-:root[data-skin="dreamcore"] .welcome--conversation { padding: 14px var(--dreamcore-thread-inset) 0; }
+:root[data-skin="dreamcore"] .workspace-body { --thread-edge: 18px; --thread-fade: .25; }
 :root[data-skin="dreamcore"] .conversation { width: min(100%, var(--dreamcore-thread-width)); }
 :root[data-skin="dreamcore"] .welcome--conversation .composer-wrap {
-  width: min(calc(100% - 2 * var(--dreamcore-thread-inset)), var(--dreamcore-thread-width));
+  width: min(calc(100% - 2 * max(var(--dreamcore-thread-inset), var(--thread-edge) + var(--thread-button-width, var(--thread-control)))), var(--dreamcore-thread-width));
 }
 :root[data-skin="dreamcore"] .timeline-row { padding-block: 10px; }
 :root[data-skin="dreamcore"] .chat-message--system { border-inline: 0; }
 :root[data-skin="dreamcore"] .timeline-notice,
 :root[data-skin="dreamcore"] .tool-card { border-radius: 0; }
 
-:root[data-skin="dreamcore"] .composer { --composer-surface: var(--theme-canvas); }
+:root[data-skin="dreamcore"] .composer { --composer-surface: color-mix(in srgb, var(--theme-canvas) 82%, transparent); }
 :root[data-skin="dreamcore"] .composer-surface { border-color: var(--dreamcore-hairline); border-inline: 0; border-radius: 0; }
 :root[data-skin="dreamcore"] .composer-surface:focus-within { border-color: var(--theme-text-soft); }
 :root[data-skin="dreamcore"] .composer[data-session-drop="true"] .composer-surface { border-color: var(--theme-accent); }
@@ -286,11 +266,7 @@
 }
 
 :root[data-skin="dreamcore"][data-compact-mode="true"] .workspace-header-drag { padding-inline: 12px; }
-:root[data-skin="dreamcore"][data-compact-mode="true"] .app-shell .workspace-status-row {
-  inset: auto;
-  width: calc(100% - 24px);
-  margin-inline: 12px;
-}
+:root[data-skin="dreamcore"][data-compact-mode="true"] .workspace-body { --thread-edge: 12px; }
 :root[data-skin="dreamcore"][data-compact-mode="true"] .settings-header { flex-basis: 36px; padding: 0 10px 0 14px; }
 :root[data-skin="dreamcore"][data-compact-mode="true"] .settings-layout { grid-template-columns: 156px minmax(0, 1fr); }
 :root[data-skin="dreamcore"][data-compact-mode="true"] .settings-panel { padding: 12px 14px 16px; }

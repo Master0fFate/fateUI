@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../../skins/SkinProvider';
 import { ChartColumn } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { AnswerChart } from './AnswerChart';
@@ -37,7 +38,7 @@ export function InteractiveTable(props: AnswerTableProps) {
     <div hidden={visible}>
       <AnswerTable {...props} headerControl={
         <button type="button" className="iui-icon" aria-label="Show bar chart" title="Show bar chart"
-          disabled={props.disabled} onClick={toggle}><ChartColumn aria-hidden="true" size={15} /></button>
+          disabled={props.disabled} onClick={toggle}><SkinGlyph text="bar"><ChartColumn aria-hidden="true" size={15} /></SkinGlyph></button>
       } />
     </div>
     {visible && <AnswerChart type="bar" {...series} label={props.caption} disabled={props.disabled} onShowTable={toggle} />}

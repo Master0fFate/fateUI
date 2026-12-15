@@ -8,7 +8,7 @@ type AppearanceSettings = {
   skinAppearanceOverrides?: Record<string, SkinAppearance> | undefined;
 };
 
-export function resolveSkinAppearance<T extends AppearanceSettings>(settings: T, catalog: readonly SkinDefinition[]): T & Pick<SkinAppearance, 'persistence'> {
+export function resolveSkinAppearance<T extends AppearanceSettings>(settings: T, catalog: readonly SkinDefinition[]): T & Pick<SkinAppearance, 'persistence' | 'promptWheel' | 'transcriptFade'> {
   const skin = resolveSkinDefinition(settings.skinId, catalog);
   const base = skinBaseDefaults[skin.base];
   const overrides = settings.skinAppearanceOverrides?.[skin.id];
@@ -16,6 +16,7 @@ export function resolveSkinAppearance<T extends AppearanceSettings>(settings: T,
   if (result.persistence) {
     result.persistence = { ...base.appearance?.persistence, ...skin.appearance?.persistence, ...overrides?.persistence };
   }
+  if (result.promptWheel) result.promptWheel = { ...skin.appearance?.promptWheel, ...overrides?.promptWheel };
   const fonts = catalog.flatMap((entry) => entry.fonts ?? []);
   if (!builtInInterfaceFontSchema.safeParse(result.interfaceFont).success && !fonts.some((font) => font.id === result.interfaceFont)) {
     result.interfaceFont = skin.base === 'dreamcore' ? 'jetbrains-mono' : 'noto-sans';
@@ -28,6 +29,7 @@ export function overrideSkinAppearance<T extends AppearanceSettings>(settings: T
   const previous = settings.skinAppearanceOverrides?.[settings.skinId];
   const next = { ...previous, ...override };
   if (override.persistence) next.persistence = { ...previous?.persistence, ...override.persistence };
+  if (override.promptWheel) next.promptWheel = { ...previous?.promptWheel, ...override.promptWheel };
   return { ...settings, skinAppearanceOverrides: { ...settings.skinAppearanceOverrides, [settings.skinId]: next } };
 }
 

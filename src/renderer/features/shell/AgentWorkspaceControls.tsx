@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import type { AgentTeam, AgentTeamNode } from '../../../shared/contracts/multiAgent';
 import { panelDismissal } from '../../components/panelDismissal';
 import { AppTooltip } from '../../components/AppTooltip';
-import { useSkinComponents } from '../../skins/SkinProvider';
+import { SkinGlyph, useSkinComponents } from '../../skins/SkinProvider';
 import { canMutateNetwork, useRuntimeStore, type NetworkTeam, type NetworkTeamNode } from '../../stores/runtimeStore';
 
 export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: AgentTeam | NetworkTeam; node: AgentTeamNode | NetworkTeamNode; iconOnly?: boolean }) {
@@ -56,7 +56,7 @@ export function AgentWorkspaceDetails({ team, node, iconOnly = false }: { team: 
   const trigger = (
     <Dialog.Trigger asChild>
       <button ref={opener} type="button" className={`agent-workspace-trigger${iconOnly ? ' agent-workspace-trigger--icon' : ''}`} aria-label={`Workspace for ${displayName}`}>
-        <GitBranch size={13} aria-hidden="true" />
+        <SkinGlyph text={iconOnly ? 'git' : ''}><GitBranch size={13} aria-hidden="true" /></SkinGlyph>
         {!iconOnly ? <>
           <span>{owned ? removed ? 'Removed worktree' : 'Isolated worktree' : 'Shared workspace'}</span>
           {owned && workspace.branch ? <small title={workspace.branch}>{workspace.branch}</small> : null}

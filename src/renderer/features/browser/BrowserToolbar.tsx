@@ -17,7 +17,7 @@ import { browserOrigin, currentBrowserTab, grantForOrigin, useBrowserStore } fro
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { DEFAULT_DEVICE_EMULATION } from './devicePresets';
-import { useSkinComponents } from '../../skins/SkinProvider';
+import { SkinGlyph, useSkinComponents } from '../../skins/SkinProvider';
 
 export function BrowserToolbar() {
   const { ActionContent, Symbol } = useSkinComponents();
@@ -175,7 +175,7 @@ export function BrowserToolbar() {
           <span><strong>Let Pi use this site?</strong><small>{currentOrigin}</small></span>
           <button type="button" onClick={() => grant(false)}>Read only</button>
           <button type="button" className="browser-grant-primary" onClick={() => grant(true)}>Allow agent</button>
-          <button type="button" aria-label="Close agent access prompt" onClick={() => setAccessOpen(false)}><X size={12} /></button>
+          <button type="button" aria-label="Close agent access prompt" onClick={() => setAccessOpen(false)}><SkinGlyph text="x"><X size={12} /></SkinGlyph></button>
         </div>
       )}
       {error && <div className="browser-error-strip" role="alert"><span>{error}</span><button type="button" onClick={() => useBrowserStore.getState().setError(null)}>Dismiss</button></div>}

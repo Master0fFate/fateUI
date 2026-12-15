@@ -32,7 +32,7 @@ import { permissionLabels } from '../../lib/permissionLabels';
 import { AssistantMarkdown, MessageImages } from '../chat/RichMessageContent';
 import { HorizontalResizeHandle } from '../../components/HorizontalResizeHandle';
 import { usePaneResize } from '../../components/usePaneResize';
-import { useSkinComponents } from '../../skins/SkinProvider';
+import { SkinGlyph, useSkinComponents } from '../../skins/SkinProvider';
 import { currentNetworkScope, useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { AgentWorkspaceDetails } from './AgentWorkspaceControls';
@@ -285,7 +285,7 @@ function SubagentPreviewHeader({ name, detail, status }: { name: string; detail:
         const panel = event.currentTarget.closest('.subagent-sessions');
         panel?.querySelector<HTMLButtonElement>('.subagent-session-open[aria-current="true"]')?.focus();
         close();
-      }}><X size={14} aria-hidden="true" /></button>
+      }}><SkinGlyph text="x"><X size={14} aria-hidden="true" /></SkinGlyph></button>
     </header>
   );
 }

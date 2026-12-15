@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import * as Popover from '@radix-ui/react-popover';
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Folder, FolderOpen, History, Laptop, Search, Server } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -84,7 +85,7 @@ export function WorkInPicker({ label, activeDeviceId, hasRecentFolders, folderLa
           <button type="button" className="execution-chip execution-setting execution-device" disabled={disabled || busy}
             aria-label={`Device: ${label}`} aria-haspopup="dialog" aria-expanded={open && !selectingFolder}
             onClick={(event) => toggle(event.currentTarget, null)}>
-            {local ? <Laptop size={16} aria-hidden="true" /> : <><Server size={15} aria-hidden="true" /><MiddleEllipsis value={label} /></>}
+            {local ? <SkinGlyph text="pc"><Laptop size={16} aria-hidden="true" /></SkinGlyph> : <><SkinGlyph text="ssh"><Server size={15} aria-hidden="true" /></SkinGlyph><MiddleEllipsis value={label} /></>}
           </button>
         </AppTooltip>
         <button type="button" className="execution-chip execution-setting execution-folder" disabled={disabled || busy || !activeDeviceId}
@@ -99,7 +100,7 @@ export function WorkInPicker({ label, activeDeviceId, hasRecentFolders, folderLa
         {direct && hasRecentFolders && <AppTooltip content="Recent folders">
           <button type="button" className="execution-chip execution-setting" aria-label="Recent folders"
             disabled={disabled || busy} aria-haspopup="dialog" aria-expanded={open && selectingFolder}
-            onClick={(event) => toggle(event.currentTarget, 'local')}><History size={15} aria-hidden="true" /></button>
+            onClick={(event) => toggle(event.currentTarget, 'local')}><SkinGlyph text="log"><History size={15} aria-hidden="true" /></SkinGlyph></button>
         </AppTooltip>}
       </div>
     </Popover.Anchor>
@@ -113,7 +114,7 @@ export function WorkInPicker({ label, activeDeviceId, hasRecentFolders, folderLa
         }}>
         {device && <div className="work-in-location">
           <button type="button" className="work-in-back" aria-label="Back to devices" onClick={() => goTo({ deviceId: null })}>
-            <ArrowLeft size={14} aria-hidden="true" />
+            <SkinGlyph text="<"><ArrowLeft size={14} aria-hidden="true" /></SkinGlyph>
           </button>
           <span className="work-in-location-name" title={device.label}><MiddleEllipsis value={device.label} /></span>
         </div>}

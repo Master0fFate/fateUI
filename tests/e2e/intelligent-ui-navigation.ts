@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { appSettingsSchema } from '../../src/shared/contracts/ipc';
 
-export async function launchIntelligentUi(appearance: 'dark' | 'light' = 'dark') {
+export async function launchIntelligentUi(appearance: 'dark' | 'light' | 'angelcore' = 'dark') {
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'fate-intelligent-ui-')));
   const project = path.join(directory, 'project');
   const profile = path.join(directory, 'profile');
@@ -12,7 +12,7 @@ export async function launchIntelligentUi(appearance: 'dark' | 'light' = 'dark')
   await mkdir(project);
   await mkdir(data, { recursive: true });
   await writeFile(path.join(project, 'README.md'), '# Isolated intelligent answer fixture\n');
-  await writeFile(path.join(data, 'settings.json'), JSON.stringify(appSettingsSchema.parse({ appearance: 'dark', defaultModel: 'test/deterministic', thinkingLevel: 'high', confirmRiskyCommands: true, terminalShell: null, reduceMotion: true, skinId: 'default', themeId: appearance === 'light' ? 'daylight' : 'midnight', agentWorkspace: { preferredMode: 'shared', strict: false } })));
+  await writeFile(path.join(data, 'settings.json'), JSON.stringify(appSettingsSchema.parse({ appearance: 'dark', defaultModel: 'test/deterministic', thinkingLevel: 'high', confirmRiskyCommands: true, terminalShell: null, reduceMotion: true, skinId: appearance === 'angelcore' ? 'dreamcore' : 'default', themeId: appearance === 'light' ? 'daylight' : appearance === 'angelcore' ? 'monochrome' : 'midnight', agentWorkspace: { preferredMode: 'shared', strict: false } })));
   try {
     const app = await electron.launch({ args: [path.resolve('.test-dist/main/index.js')], env: { ...process.env, PI_DESKTOP_E2E_PROJECT: project, PI_DESKTOP_E2E_USER_DATA: profile, FATE_GUI_DATA_DIR: data, PI_DESKTOP_E2E_INTELLIGENT_UI: '1', PI_OFFLINE: '1' } });
     const page = await app.firstWindow();

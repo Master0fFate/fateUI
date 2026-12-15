@@ -14,7 +14,7 @@ The hosted macOS Intel runner then exposed an application that did not quit. Qui
 
 A profile or checkout lock left by a crash, a forced quit or a power loss is recovered at the next start; see [ownership and operator recovery](security-and-limits.md#ownership-and-operator-recovery).
 
-Historical presentation evidence below belongs to [`4238ee090e6a2bb06d6447ae54dc0d5bdf25e0af`](https://github.com/Master0fFate/pi-fategui/commit/4238ee090e6a2bb06d6447ae54dc0d5bdf25e0af) and its parents. It does not refresh execution evidence for later working-tree changes.
+Historical presentation evidence below belongs to [`4238ee090e6a2bb06d6447ae54dc0d5bdf25e0af`](https://github.com/Master0fFate/fateUI/commit/4238ee090e6a2bb06d6447ae54dc0d5bdf25e0af) and its parents. It does not refresh execution evidence for later working-tree changes.
 
 The combined presentation increment passed 61 focused tests, full TypeScript checking and a web build; 143 emitted JavaScript files had no unresolved local modules. These local checks cover the repaired presentation scope. No browser/native/application run or hosted check/run result was recorded for that increment, and it does not supply full V2, backend or platform acceptance.
 

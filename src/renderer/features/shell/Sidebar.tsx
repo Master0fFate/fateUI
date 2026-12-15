@@ -38,7 +38,7 @@ import { IconButton } from '../../components/IconButton';
 import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useMinuteNow } from '../../components/useMinuteNow';
-import { useSkinComponents } from '../../skins/SkinProvider';
+import { SkinGlyph, useSkinComponents } from '../../skins/SkinProvider';
 import { SelectControl } from '../../components/SelectControl';
 import { formatRelativeTime } from '../../lib/relativeTime';
 import { useRuntimeStore } from '../../stores/runtimeStore';
@@ -1055,7 +1055,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
           return (
             <AppTooltip key={action.key} content={action.label} wrapTrigger>
               <button type="button" role={inMenu ? 'menuitem' : undefined} className={action.className} aria-label={action.ariaLabel} disabled={action.disabled} onClick={action.onClick}>
-                <Icon size={13} aria-hidden="true" />
+                <SkinGlyph text={action.key.slice(0, 3)}><Icon size={13} aria-hidden="true" /></SkinGlyph>
               </button>
             </AppTooltip>
           );
@@ -1067,7 +1067,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     <div className="session-row-actions session-row-actions--menu" role="menu">
       <AppTooltip content="Delete session" wrapTrigger>
         <button type="button" role="menuitem" className="session-delete-button" aria-label={`Delete ${session.title}`} onClick={() => setConfirmingDeleteId(session.id)}>
-          <Trash2 size={13} aria-hidden="true" />
+          <SkinGlyph text="del"><Trash2 size={13} aria-hidden="true" /></SkinGlyph>
         </button>
       </AppTooltip>
     </div>
@@ -1086,8 +1086,8 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
       return (
         <form className="session-rename" key={session.id} onSubmit={(event) => { event.preventDefault(); saveRename(); }}>
           <input autoFocus aria-label={`Rename ${session.title}`} value={sessionName} maxLength={120} onChange={(event) => setSessionName(event.target.value)} />
-          <AppTooltip content="Save session name" wrapTrigger triggerClassName="session-inline-action"><button type="submit" aria-label="Save session name" disabled={!sessionName.trim()}><Check size={13} /></button></AppTooltip>
-          <AppTooltip content="Cancel rename" wrapTrigger triggerClassName="session-inline-action"><button type="button" aria-label="Cancel rename" onClick={() => setEditingSessionId(null)}><X size={13} /></button></AppTooltip>
+          <AppTooltip content="Save session name" wrapTrigger triggerClassName="session-inline-action"><button type="submit" aria-label="Save session name" disabled={!sessionName.trim()}><SkinGlyph text="ok"><Check size={13} /></SkinGlyph></button></AppTooltip>
+          <AppTooltip content="Cancel rename" wrapTrigger triggerClassName="session-inline-action"><button type="button" aria-label="Cancel rename" onClick={() => setEditingSessionId(null)}><SkinGlyph text="x"><X size={13} /></SkinGlyph></button></AppTooltip>
         </form>
       );
     }
@@ -1152,8 +1152,8 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
       return (
         <form className="session-rename" key={session.id} onSubmit={(event) => { event.preventDefault(); saveRename(); }}>
           <input autoFocus aria-label={`Rename ${session.title}`} value={sessionName} maxLength={120} onChange={(event) => setSessionName(event.target.value)} />
-          <AppTooltip content="Save session name" wrapTrigger triggerClassName="session-inline-action"><button type="submit" aria-label="Save session name" disabled={!sessionName.trim()}><Check size={13} /></button></AppTooltip>
-          <AppTooltip content="Cancel rename" wrapTrigger triggerClassName="session-inline-action"><button type="button" aria-label="Cancel rename" onClick={() => setEditingSessionId(null)}><X size={13} /></button></AppTooltip>
+          <AppTooltip content="Save session name" wrapTrigger triggerClassName="session-inline-action"><button type="submit" aria-label="Save session name" disabled={!sessionName.trim()}><SkinGlyph text="ok"><Check size={13} /></SkinGlyph></button></AppTooltip>
+          <AppTooltip content="Cancel rename" wrapTrigger triggerClassName="session-inline-action"><button type="button" aria-label="Cancel rename" onClick={() => setEditingSessionId(null)}><SkinGlyph text="x"><X size={13} /></SkinGlyph></button></AppTooltip>
         </form>
       );
     }
@@ -1193,7 +1193,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
         <Popover.Root>
           <AppTooltip content="Session actions">
             <Popover.Trigger asChild>
-              <button className="session-menu-trigger" type="button" aria-label={`Actions for ${session.title}`}><MoreHorizontal size={14} /></button>
+              <button className="session-menu-trigger" type="button" aria-label={`Actions for ${session.title}`}><SkinGlyph text="..."><MoreHorizontal size={14} /></SkinGlyph></button>
             </Popover.Trigger>
           </AppTooltip>
           <Popover.Portal>

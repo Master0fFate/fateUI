@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import * as Popover from '@radix-ui/react-popover';
 import { ArrowRightLeft, ArrowUp, Check, ChevronDown, CircleDollarSign, FolderOpen, GitBranch, KeyRound, RefreshCw, Shield, ShieldCheck, SlidersHorizontal, Zap } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
@@ -507,7 +508,7 @@ export function ExecutionHome() {
           <AppTooltip content={sendHint}>
             <button type="submit" className="execution-send send-button" aria-label={nextAction ?? 'Send message'}
               disabled={(!canStart && !nextAction) || !text.trim() || Boolean(attempt || branchBusy || choosing || host?.busy) || archivedText}>
-              <ActionIcon size={19} aria-hidden="true" />
+              <SkinGlyph text={nextAction ? 'go' : '[>]'}><ActionIcon size={19} aria-hidden="true" /></SkinGlyph>
             </button>
           </AppTooltip>
         </div>
@@ -537,7 +538,7 @@ export function ExecutionHome() {
                 return <button type="button" className="work-in-option" key={name} aria-pressed={chosen} disabled={branchBusy || chosen}
                   onClick={() => void chooseBranch(name)}>
                   <GitBranch size={13} aria-hidden="true" /><span className="work-in-option-copy"><strong><MiddleEllipsis value={name} /></strong></span>
-                  {chosen ? <Check size={13} className="work-in-checked" aria-hidden="true" /> : <ArrowRightLeft size={13} aria-hidden="true" />}
+                  {chosen ? <SkinGlyph text="ok"><Check size={13} className="work-in-checked" aria-hidden="true" /></SkinGlyph> : <ArrowRightLeft size={13} aria-hidden="true" />}
                 </button>;
               }) : <p className="work-in-empty">No matching branches</p>}</div>
             </Popover.Content></Popover.Portal>
@@ -556,7 +557,7 @@ export function ExecutionHome() {
                   onClick={() => stageChoices({ level })}>
                   <Icon size={14} aria-hidden="true" /><strong>{permissionLabels[level]}</strong>
                   {level === 'full-access' && <small>Shell · files outside the project</small>}
-                  {permission === level && <Check size={13} className="context-picker-check" aria-hidden="true" />}
+                  {permission === level && <SkinGlyph text="ok"><Check size={13} className="context-picker-check" aria-hidden="true" /></SkinGlyph>}
                 </button>;
               })}</div>
             </Popover.Content></Popover.Portal>
@@ -593,7 +594,7 @@ export function ExecutionHome() {
                   title={modelDetails(model)} aria-description={modelDetails(model)}
                   onClick={() => stageChoices({ model: { provider: model.provider, id: model.id } })}>
                   <span className="work-in-option-copy"><strong><MiddleEllipsis value={model.name} /></strong><small><MiddleEllipsis value={model.provider} /></small></span>
-                  {chosen && <Check size={13} className="work-in-checked" aria-hidden="true" />}
+                  {chosen && <SkinGlyph text="ok"><Check size={13} className="work-in-checked" aria-hidden="true" /></SkinGlyph>}
                 </button>;
               }) : <p className="work-in-empty">No matching models</p>}</div>
             </> : <p className="work-in-empty" role="status">{optionsResult ? 'No models available' : 'Loading models…'}</p>}
@@ -605,15 +606,15 @@ export function ExecutionHome() {
             </div>}
             <div className="execution-model-actions">
               {canConnect && <button type="button" className="execution-chip execution-setting" onClick={connect}><KeyRound size={14} aria-hidden="true" />Connect provider</button>}
-              <AppTooltip content="Manage models"><button type="button" aria-label="Manage models" className="execution-chip execution-setting" onClick={manageModels}><SlidersHorizontal size={14} /></button></AppTooltip>
-              <AppTooltip content="Refresh models"><button type="button" aria-label="Refresh models" className="execution-chip execution-setting" onClick={() => setRetryOptions((value) => value + 1)}><RefreshCw size={14} /></button></AppTooltip>
+              <AppTooltip content="Manage models"><button type="button" aria-label="Manage models" className="execution-chip execution-setting" onClick={manageModels}><SkinGlyph text="set"><SlidersHorizontal size={14} /></SkinGlyph></button></AppTooltip>
+              <AppTooltip content="Refresh models"><button type="button" aria-label="Refresh models" className="execution-chip execution-setting" onClick={() => setRetryOptions((value) => value + 1)}><SkinGlyph text="ref"><RefreshCw size={14} /></SkinGlyph></button></AppTooltip>
             </div>
           </Popover.Content></Popover.Portal>
         </Popover.Root> : <span className="execution-model" title="The remote host chooses the model for new chats">{visibleTarget.modelLabel}</span>}
         {selectedModel && <Popover.Root open={pick === 'pricing' && !picker} onOpenChange={(open) => setPick(open ? 'pricing' : null)}>
           <Popover.Trigger asChild><button type="button" className="execution-chip execution-setting execution-pricing"
             aria-label="Model pricing" title="Model pricing" disabled={modelBusy}>
-            <CircleDollarSign size={15} aria-hidden="true" />
+            <SkinGlyph text="$"><CircleDollarSign size={15} aria-hidden="true" /></SkinGlyph>
           </button></Popover.Trigger>
           <Popover.Portal><Popover.Content className="context-picker execution-settings-picker execution-price-details"
             aria-label="Model pricing" side="bottom" align="end" sideOffset={4} collisionPadding={12}>

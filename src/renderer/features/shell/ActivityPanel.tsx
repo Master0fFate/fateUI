@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import { getDesktopApiOptional, getFateApi } from '../../platform/api';
 import { ipcErrorMessage } from '../../lib/ipcError';
 import { permissionLabels } from '../../lib/permissionLabels';
@@ -355,7 +356,7 @@ function ActivityRowView({ row, onOpen, onRewind }: { row: ActivityRow; onOpen: 
       aria-label={`Rewind to before ${ledgerInfo.operation} ${ledgerInfo.path}`}
       onClick={() => onRewind(ledgerInfo.id)}
     >
-      <Undo2 size={14} aria-hidden="true" />
+      <SkinGlyph text="undo"><Undo2 size={14} aria-hidden="true" /></SkinGlyph>
     </button>
   ) : null;
   const sourceLabel = SOURCE_LABEL[row.source];
@@ -609,13 +610,13 @@ function ActivityHead({ live, ledger, ledgerAvailable, loading, onRefresh }: {
         <div className="activity-actions">
           <button type="button" className="activity-refresh" onClick={() => setShowSources((open) => !open)}
             title="Activity sources" aria-label="Activity sources" aria-expanded={showSources} aria-controls={scopeId}>
-            <Info size={14} aria-hidden="true" />
+            <SkinGlyph text="i"><Info size={14} aria-hidden="true" /></SkinGlyph>
           </button>
           {onRefresh ? (
             <button type="button" className="activity-refresh" onClick={loading ? undefined : onRefresh}
               aria-busy={loading} aria-disabled={loading} title={loading ? 'Loading ledger' : 'Refresh ledger'}
               aria-label={loading ? 'Loading direct-write ledger' : 'Refresh the direct-write ledger'}>
-              {loading ? <Loader2 size={13} className="activity-spinner" aria-hidden="true" /> : <RefreshCw size={13} aria-hidden="true" />}
+              {loading ? <SkinGlyph text="..."><Loader2 size={13} className="activity-spinner" aria-hidden="true" /></SkinGlyph> : <SkinGlyph text="ref"><RefreshCw size={13} aria-hidden="true" /></SkinGlyph>}
             </button>
           ) : null}
         </div>

@@ -24,11 +24,11 @@ export function useAppUpdate() {
     if (!readyKey || !next.action) return;
     let notified = readyNotices.get(desktop);
     if (!notified) readyNotices.set(desktop, notified = new Set());
-    if (notified.has(readyKey)) return;
+    if (!next.message && notified.has(readyKey)) return;
     notified.add(readyKey);
     ui.showToast({
-      kind: 'info',
-      title: readyUpdateTitle(next.version),
+      kind: next.message ? 'warning' : 'info',
+      title: next.message ? 'Could not open the update' : readyUpdateTitle(next.version),
       message: next.message ?? updateActions[next.action].ready,
       updateKey: readyKey,
     });

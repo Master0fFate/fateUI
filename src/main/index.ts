@@ -658,11 +658,6 @@ app.whenReady().then(async () => {
   if (hostStopping) return;
   windows.installMenu();
   const initialWindow = windows.createWindow({ initial: true });
-  if (app.isPackaged && process.env.PI_DESKTOP_SMOKE !== '1') {
-    void settings.load().then((saved) => updates.setChannel(saved.betaUpdates)).catch((error: unknown) => {
-      logs.write('warn', 'updates', error instanceof Error ? error.message : String(error));
-    });
-  }
   let initialRendererReady = false;
   let initialWindowShown = false;
   const confirmUpdateStartup = () => {
@@ -671,6 +666,11 @@ app.whenReady().then(async () => {
     confirmUpdateRecovery?.();
     confirmUpdateRecovery = null;
     acknowledgeLinuxUpdate(app.isPackaged, instancePrimaryApp);
+    if (app.isPackaged && process.env.PI_DESKTOP_SMOKE !== '1') {
+      void updates.confirmStartup().then(() => settings.load()).then((saved) => updates.setChannel(saved.betaUpdates)).catch((error: unknown) => {
+        logs.write('warn', 'updates', error instanceof Error ? error.message : String(error));
+      });
+    }
   };
   const onRendererReady = (event: IpcMainEvent) => {
     if (event.sender !== initialWindow.webContents || event.senderFrame !== initialWindow.webContents.mainFrame

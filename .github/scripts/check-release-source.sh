@@ -11,7 +11,7 @@ git diff --exit-code "$tag_head" HEAD -- package.json build/APPVER PRODVER "$not
 
 # Only these protected Persistence tag pushes use the same checksum
 # contract as the shipped updater. Promotions and other tags still need a pin.
-if [[ ( "$tag" == v3.0.0-beta || "$tag" == v3.0.1-beta ) && "${GITHUB_EVENT_NAME:-}" == push &&
+if [[ ( "$tag" == v3.0.0-beta || "$tag" == v3.0.1-beta || "$tag" == v3.0.2-beta ) && "${GITHUB_EVENT_NAME:-}" == push &&
       "${GITHUB_REF:-}" == "refs/tags/$tag" && "${GITHUB_REPOSITORY:-}" == Master0fFate/fateUI ]]; then
   test "$tag_head" = "$(git rev-parse HEAD)"
   test "$(node scripts/release-artifacts.mjs metadata --field is-prerelease)" = true

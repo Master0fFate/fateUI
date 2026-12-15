@@ -8,7 +8,7 @@ import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 const SAFE_FETCH_MAX_BYTES = 2 * 1024 * 1024;
 const SAFE_FETCH_TIMEOUT_MS = 20_000;
 const SAFE_FETCH_MAX_REDIRECTS = 5;
-const USER_AGENT = 'Mozilla/5.0 (compatible; fateUI web_fetch; +https://github.com/Master0fFate/pi-fategui)';
+const USER_AGENT = 'Mozilla/5.0 (compatible; fateUI web_fetch; +https://github.com/Master0fFate/fateUI)';
 
 export interface SafeFetchOptions {
   accept?: string;

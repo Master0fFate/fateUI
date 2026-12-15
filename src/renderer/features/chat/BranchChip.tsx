@@ -9,7 +9,7 @@ import { HostReadStatus } from '../../components/HostReadStatus';
 import { AppTooltip } from '../../components/AppTooltip';
 import { MiddleEllipsis } from '../../components/MiddleEllipsis';
 import { getDesktopApiOptional, getFateApi } from '../../platform/api';
-import { useSkinComponents } from '../../skins/SkinProvider';
+import { SkinGlyph, useSkinComponents } from '../../skins/SkinProvider';
 import { useRuntimeStore } from '../../stores/runtimeStore';
 import { useUiStore } from '../../stores/uiStore';
 import { messageOf, useWorkspaceStore } from '../../stores/workspaceStore';
@@ -134,7 +134,7 @@ export function BranchChip({ locked }: { locked: boolean }) {
               <button className="branch-pick" type="button" aria-current={ref.current || undefined} disabled={locked || busyOrLoading || ref.current} onClick={() => void pick(ref)}>
                 <GitBranch size={13} aria-hidden="true" />
                 <span><strong title={ref.name}><MiddleEllipsis value={ref.name} />{ref.kind === 'remote' && <em>remote</em>}{ref.worktreePath && <em>open worktree</em>}</strong>{(ref.worktreePath || ref.upstream) && <small title={ref.worktreePath ?? ref.upstream ?? undefined}><MiddleEllipsis value={ref.worktreePath ?? ref.upstream ?? ''} /></small>}</span>
-                {ref.current && <Check size={13} className="context-picker-check" aria-hidden="true" />}
+                {ref.current && <SkinGlyph text="ok"><Check size={13} className="context-picker-check" aria-hidden="true" /></SkinGlyph>}
               </button>
               {ref.kind === 'local' && !ref.primaryWorktree && ref.reviewId && !locked && (
                 <button className="branch-delete" type="button" aria-label={`Delete ${ref.name}`} disabled={busyOrLoading} onClick={(event) => {
@@ -142,7 +142,7 @@ export function BranchChip({ locked }: { locked: boolean }) {
                   setDeleteError(null);
                   setConfirmingDelete(ref);
                 }}>
-                  <Trash2 size={12} aria-hidden="true" />
+                  <SkinGlyph text="del"><Trash2 size={12} aria-hidden="true" /></SkinGlyph>
                 </button>
               )}
             </div>

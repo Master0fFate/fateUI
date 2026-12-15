@@ -42,7 +42,7 @@ import { gitCounts } from './gitCounts';
 import { useReviewDraft } from './useReviewDraft';
 import { HostReadStatus } from '../../components/HostReadStatus';
 import { AppTooltip } from '../../components/AppTooltip';
-import { useSkinComponents } from '../../skins/SkinProvider';
+import { SkinGlyph, useSkinComponents } from '../../skins/SkinProvider';
 import { HorizontalResizeHandle } from '../../components/HorizontalResizeHandle';
 import { usePaneResize } from '../../components/usePaneResize';
 import { writeClipboardText } from '../../lib/clipboard';
@@ -182,7 +182,7 @@ export function ChangeRow({ change, selected, reviewed = false, disabled = false
       <AppTooltip content={change.path}><span className="change-path icon-label">{change.oldPath && <small>{change.oldPath} → </small>}{change.path}</span></AppTooltip>
       {draft && <AppTooltip content="Unsaved local note"><MessageSquareDashed size={13} role="img" aria-label="Unsaved local note" /></AppTooltip>}
       {reviewed ? <Check size={11} className="change-reviewed-mark" aria-label="Reviewed" /> : null}
-      {selected && <ChevronRight className="open-file-mark" size={16} aria-hidden="true" />}
+      {selected && <SkinGlyph text=">"><ChevronRight className="open-file-mark" size={16} aria-hidden="true" /></SkinGlyph>}
     </button>
   );
 }
@@ -222,7 +222,7 @@ function CommitCard({ commit, details, loading }: { commit: GitCommitSummary; de
       )}
       {(details?.refs ?? commit.refs).length > 0 && <div className="commit-ref-list">{(details?.refs ?? commit.refs).map((ref) => <span key={`${ref.kind}:${ref.name}`} data-kind={ref.kind}>{ref.name}</span>)}</div>}
       <div className="commit-card-actions">
-        <button type="button" aria-label={`Copy commit hash ${commit.hash.slice(0, 12)}`} onClick={() => void copyHash()}>{copied ? <Check size={12} /> : <Copy size={12} />}<span className="icon-label">{commit.hash.slice(0, 12)}</span></button>
+        <button type="button" aria-label={`Copy commit hash ${commit.hash.slice(0, 12)}`} onClick={() => void copyHash()}>{copied ? <SkinGlyph text="ok"><Check size={12} /></SkinGlyph> : <SkinGlyph text="cp"><Copy size={12} /></SkinGlyph>}<span className="icon-label">{commit.hash.slice(0, 12)}</span></button>
         {details?.githubUrl ? <button type="button" onClick={() => window.open(details.githubUrl!, '_blank', 'noopener,noreferrer')}><ExternalLink size={14} aria-hidden="true" /><span className="icon-label">Open on GitHub</span></button> : <span className="commit-card-no-remote">No GitHub remote</span>}
       </div>
     </div>
@@ -315,7 +315,7 @@ function DiffPreview({ origins, onOrigin, localProject }: { origins: readonly Ch
   return (
     <div className="file-preview">
       <FileDiffReview key={JSON.stringify([localProject, diff.path])} diff={diff} git={git} noteState={noteState} refreshing={gitLoading || loading}>
-        {!deleted && diff.state === 'text' && diff.openable && <AppTooltip content="Open in the system editor"><button type="button" aria-label="Open in the system editor" onClick={() => void openPath(diff.path)}><ExternalLink size={13} aria-hidden="true" /></button></AppTooltip>}
+        {!deleted && diff.state === 'text' && diff.openable && <AppTooltip content="Open in the system editor"><button type="button" aria-label="Open in the system editor" onClick={() => void openPath(diff.path)}><SkinGlyph text="go"><ExternalLink size={13} aria-hidden="true" /></SkinGlyph></button></AppTooltip>}
         {origins.length ? <div className="change-origins" aria-label="Related activity">
           {writerConflictState(origins) === 'ambiguous' ? <span className="change-origin-conflict">Multiple agents may have edited this file.</span> : null}
           {origins.slice(0, 4).map((origin) => <button type="button" key={origin.id} aria-label={`Open related activity from ${origin.actorLabel}`} onClick={() => onOrigin(origin)} title={`${origin.actorLabel} · ${origin.toolName}`}>{origin.actorLabel}</button>)}

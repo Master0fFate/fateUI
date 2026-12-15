@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { useId, useLayoutEffect, useRef } from 'react';
 import { AppTooltip, restoreTriggerFocus } from '../../components/AppTooltip';
@@ -42,7 +43,7 @@ export function PreviewSizeButton() {
   return <AppTooltip content={expanded ? 'Restore preview · Esc' : label}>
     <button className="preview-size" type="button" ref={trigger} aria-label={label} aria-pressed={expanded}
       onClick={() => useUiStore.setState({ expandedPreview: expanded ? null : id })}>
-      <Icon aria-hidden="true" size={14} />
+      <SkinGlyph text={expanded ? 'min' : 'max'}><Icon aria-hidden="true" size={14} /></SkinGlyph>
     </button>
   </AppTooltip>;
 }

@@ -104,6 +104,51 @@ test('interactive answers retain their state within each session', async () => {
   }
 });
 
+test('Angelcore keeps interactive content, source and the composer square and legible', async () => {
+  const { page, cleanup } = await launchIntelligentUi('angelcore');
+  try {
+    await expect(page.locator('html')).toHaveAttribute('data-skin', 'dreamcore');
+    await sendFixture(page);
+    await expectStreamingIsHidden(page);
+    await showRelease(page);
+    const answer = page.locator('.intelligent-answer').first();
+    await expect(answer).toHaveCSS('border-radius', '0px');
+    await expect(answer).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const mask = await answer.evaluate(async (panel) => {
+      const css = getComputedStyle(panel, '::before');
+      const source = css.maskImage.match(/^url\("(.+)"\)$/u)?.[1];
+      if (!source) return null;
+      const image = new Image();
+      image.src = source;
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight, css.opacity, css.pointerEvents];
+    });
+    expect(mask).toEqual([1024, 16, '0.095', 'none']);
+    const source = answer.locator('.iui-source');
+    await source.locator('summary').click();
+    await expect(source.locator('pre')).toBeVisible();
+    await expect(source.locator('pre')).toHaveCSS('border-radius', '0px');
+    await expect(source.locator('code')).toContainText('Release readiness');
+    await source.locator('summary').click();
+    const send = page.locator('.composer .send-button');
+    await page.getByLabel('Message Pi').fill('Review the result');
+    await expect(send).toBeEnabled();
+    await expect(send).toHaveCSS('border-radius', '0px');
+    await expect(send).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(send).toHaveCSS('box-shadow', 'none');
+    await expect(send.locator('.terminal-action-short')).toHaveText('>');
+    expect(await send.evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      const text = button.querySelector('.terminal-action')!.getBoundingClientRect();
+      return Math.max(Math.abs(text.top + text.bottom - rect.top - rect.bottom),
+        Math.abs(text.left + text.right - rect.left - rect.right)) / 2;
+    })).toBeLessThan(1);
+    await expect(page.locator('.app-shell svg.lucide:visible')).toHaveCount(0);
+    await showRelease(page);
+    await captureEvidence(page, 'angelcore-dither.png');
+  } finally { await cleanup(); }
+});
+
 test('interactive answers render in light appearance', async () => {
   test.setTimeout(120_000);
   const { page, cleanup } = await launchIntelligentUi('light');

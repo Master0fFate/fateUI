@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import * as Popover from '@radix-ui/react-popover';
 import { Check, MessageSquare, Undo2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
@@ -29,7 +30,7 @@ function HunkNoteMenu({ hunk, active, ranges, open }: HunkNotes & { hunk: GitHun
   return <Popover.Root open={show} onOpenChange={setShow}>
     <AppTooltip content={editing ? 'Edit local note' : 'Add local note'}>
     <Popover.Trigger className="hunk-action diff-hunk-note" type="button" aria-label={`${editing ? 'Edit local note on' : 'Add local note to'} hunk ${hunk.index + 1}`} disabled={hunk.truncated}>
-      <MessageSquare size={14} aria-hidden="true" />
+      <SkinGlyph text="add"><MessageSquare size={14} aria-hidden="true" /></SkinGlyph>
     </Popover.Trigger>
     </AppTooltip>
     <Popover.Portal>
@@ -92,7 +93,7 @@ export function HunkStrip({ path, ranges, staged, mixed, notes }: {
             <code className="hunk-header" title={hunk.text.split('\n').slice(0, 12).join('\n')}>{hunk.header}</code>
             <AppTooltip content={keptHunk ? 'Unmark reviewed' : 'Keep hunk'}>
               <button type="button" className="hunk-action" aria-pressed={keptHunk} aria-label={`Keep hunk ${hunk.index + 1}`} onClick={() => toggleKept(hunk.text)}>
-                <Check size={14} aria-hidden="true" />
+                <SkinGlyph text="ok"><Check size={14} aria-hidden="true" /></SkinGlyph>
               </button>
             </AppTooltip>
             <RevertAction hunk path={path} label={`Reject hunk ${hunk.index + 1}`} disabled={busy !== null || hunk.truncated}
@@ -101,7 +102,7 @@ export function HunkStrip({ path, ranges, staged, mixed, notes }: {
                   : mixed ? 'Revert this hunk in the working file and draft feedback. Staged edits stay in the index.'
                     : `Revert hunk ${hunk.index + 1} and draft feedback for the agent.`}
               onRevert={() => void reject(hunk)}>
-              <Undo2 size={14} aria-hidden="true" />
+              <SkinGlyph text="undo"><Undo2 size={14} aria-hidden="true" /></SkinGlyph>
             </RevertAction>
             {notes && <HunkNoteMenu hunk={hunk} ranges={ranges} {...notes} />}
           </div>

@@ -1,7 +1,7 @@
 {
-  "name": "pi-fategui",
+  "name": "fateui",
   "desktopName": "io.github.master0ffate.fateui.desktop",
-  "version": "3.0.1-beta",
+  "version": "3.0.2-beta",
   "releaseName": "Persistence",
   "description": "A local-first desktop interface for the Pi coding agent",
   "type": "module",
@@ -258,6 +258,9 @@
     "deb": {
       "maintainer": "Master0fFate <Master0fFate@users.noreply.github.com>",
       "fpm": [
+        "--provides", "pi-fategui",
+        "--replaces", "pi-fategui",
+        "--conflicts", "pi-fategui",
         "build/cli/fate-linux=/usr/bin/fate"
       ]
     }

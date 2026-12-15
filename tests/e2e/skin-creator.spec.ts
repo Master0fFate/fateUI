@@ -48,6 +48,11 @@ test('a saved skin inherits the current workspace, can change the whole pulse an
   // Edit the portable file as a user would. Confirm it overrides the
   // component base, survives Save, and clears when the pack is deselected.
   manifest.appearance.persistence = { pulse: 'wave', color: '#47c8ba', periodMs: 3700 };
+  manifest.appearance.promptWheel = { color: '#b5c5c6', spacing: 20, thickness: 1 };
+  manifest.appearance.transcriptFade = 0.18;
+  const wheelStyles = () => html.evaluate((el) =>
+    ['--skin-wheel-color', '--skin-wheel-spacing', '--skin-wheel-thickness', '--skin-thread-fade']
+      .map((key) => el.style.getPropertyValue(key)));
   await writeFile(file, JSON.stringify(manifest));
   await button('Import skin folder').click();
   await button('Preview Quiet Orbit').click();
@@ -74,12 +79,14 @@ test('a saved skin inherits the current workspace, can change the whole pulse an
   await page.reload();
   await expect(html).toHaveAttribute('data-skin-id', 'pack:quiet-orbit');
   expect(await html.evaluate((el) => el.style.getPropertyValue('--skin-pulse-period'))).toBe('3700ms');
+  expect(await wheelStyles()).toEqual(['#b5c5c6', '20px', '1px', '0.18']);
   await button('Settings').click();
   await dialog.getByRole('tab', { name: 'Skins' }).click();
   await dialog.getByRole('combobox', { name: 'Interface skin' }).click();
   await page.getByRole('option', { name: /^Default/u }).click();
   await expect(html).toHaveAttribute('data-persistence-pulse', 'dither');
   expect(await html.evaluate((el) => el.style.getPropertyValue('--skin-pulse-color'))).toBe('');
+  expect(await wheelStyles()).toEqual(['', '', '', '']);
 });
 
 test('create, preview, and save a personal palette and pulse without opening a folder picker', async ({ home }, info) => {

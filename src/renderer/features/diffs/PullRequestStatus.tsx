@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import { GitPullRequest, LoaderCircle, X } from 'lucide-react';
 import { AppTooltip, restoreTriggerFocus } from '../../components/AppTooltip';
 import { useRef, useState } from 'react';
@@ -79,7 +80,7 @@ export function PullRequestStatus({ project, head, branch, busy }: { project: st
     <AppTooltip content={head ? 'Check pull request status' : 'A committed HEAD is required'}>
       <button ref={trigger} className="git-remote-button git-pr-check" type="button" aria-disabled={blocked} aria-busy={loading}
         aria-label="Check pull request status" onClick={() => void requestStatus()}>
-        {loading ? <LoaderCircle size={14} className="tool-spinner" aria-hidden="true" /> : <GitPullRequest size={14} aria-hidden="true" />}
+        {loading ? <SkinGlyph text="..."><LoaderCircle size={14} className="tool-spinner" aria-hidden="true" /></SkinGlyph> : <SkinGlyph text="pr"><GitPullRequest size={14} aria-hidden="true" /></SkinGlyph>}
       </button>
     </AppTooltip>
     {lookup && <div className="diff-pr-status" role="group" aria-label="GitHub pull request status">
@@ -90,7 +91,7 @@ export function PullRequestStatus({ project, head, branch, busy }: { project: st
         <span title={checkedAt ? `Checked ${checkedAt.toLocaleString()}` : undefined}>{statusText || summary}{checkedAt && <> · <time dateTime={checkedAt.toISOString()}>{checkedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time></>}</span>
       </div>
       {!loading && <AppTooltip content="Dismiss pull request status"><button type="button" className="git-remote-button" aria-label="Dismiss pull request status"
-        onClick={() => { recentResults.delete(project); setLookup(null); restoreTriggerFocus(trigger.current); }}><X size={14} aria-hidden="true" /></button></AppTooltip>}
+        onClick={() => { recentResults.delete(project); setLookup(null); restoreTriggerFocus(trigger.current); }}><SkinGlyph text="x"><X size={14} aria-hidden="true" /></SkinGlyph></button></AppTooltip>}
     </div>}
   </>;
 }

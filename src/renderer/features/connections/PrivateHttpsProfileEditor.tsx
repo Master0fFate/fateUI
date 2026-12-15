@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Plus, Replace } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -35,7 +36,7 @@ export function PrivateHttpsProfileEditor({ api, onSaved, replace, displayName }
     <Dialog.Trigger asChild><button type="button" className={replace ? 'icon-button' : 'settings-inline-action'}
       title={replace ? `Replace ${displayName ?? replace.label}` : undefined}
       aria-label={replace ? `Replace ${displayName ?? replace.label}` : 'Add private HTTPS host'}>
-      {replace ? <Replace size={15} aria-hidden="true" /> : <><Plus size={13} aria-hidden="true" />Add private HTTPS host</>}
+      {replace ? <SkinGlyph text="set"><Replace size={15} aria-hidden="true" /></SkinGlyph> : <><SkinGlyph text="+"><Plus size={13} aria-hidden="true" /></SkinGlyph>Add private HTTPS host</>}
     </button></Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="dialog-overlay ssh-profile-overlay" />

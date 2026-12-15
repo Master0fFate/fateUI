@@ -639,7 +639,7 @@ jobs:
         if: steps.release_source.outputs.checksum_only == 'true'
         run: |
           set -euo pipefail
-          [[ "$tag" == v3.0.0-beta || "$tag" == v3.0.1-beta ]]
+          [[ "$tag" == v3.0.0-beta || "$tag" == v3.0.1-beta || "$tag" == v3.0.2-beta ]]
           test "$expected_prerelease" = true
           test "$latest_flag" = --latest=false
           cd "$RUNNER_TEMP/downloaded-assets"

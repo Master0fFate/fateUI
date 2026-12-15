@@ -3,9 +3,9 @@ import type { UpdateAction, UpdateState } from '../../../shared/contracts/ipc';
 export const updateActions = {
   'open-installer': {
     label: 'Open installer',
-    reopenLabel: 'Open installer again',
-    ready: 'Open Windows Setup, then quit Fate UI so Setup can upgrade your installation.',
-    handedOff: 'Windows was asked to open Setup. Quit Fate UI, then follow the prompts to upgrade your installation.',
+    reopenLabel: null,
+    ready: 'Fate UI will quit when Windows opens Setup.',
+    handedOff: 'Windows accepted Setup. Fate UI is closing to finish the upgrade.',
   },
   'open-dmg': {
     label: 'Open disk image',
@@ -39,7 +39,7 @@ export function presentUpdateState(state: UpdateState | null) {
     case 'idle': return { title: state.message };
     case 'checking': return { title: 'Checking for updates…', detail: state.message };
     case 'downloading': return { title: `Downloading ${version}…`, detail: state.message };
-    case 'ready': return { title: readyUpdateTitle(state.version), detail: state.message ?? action?.ready };
+    case 'ready': return { title: state.message ? 'Could not open the update' : readyUpdateTitle(state.version), detail: state.message ?? action?.ready };
     case 'installing': return { title: 'Preparing to hand off the update…', detail: state.message };
     case 'handed-off': return { title: 'Update handed off', detail: state.message ?? action?.handedOff ?? 'Follow any prompts to finish updating.' };
     case 'error': return { title: 'Update could not continue', detail: state.message ?? 'Check for updates again or visit GitHub Releases.' };

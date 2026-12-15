@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.0.2-beta — Persistence
+
+The [beta release](.github/release-notes/v3.0.2-beta.md) keeps stable clients on 2.6.0. Browse the [before and after screenshots](persistence-update/qa/3.0.2/README.md) or the [installer retry measurements](persistence-update/benchmarks/update-retry.md).
+
+- Jump between prompts with the floating wheel on the left. Hover for a preview, drag to scrub or use the keyboard. The wheel follows the accent and respects reduced motion. [Skin authors can change its color, spacing, thickness and the transcript fade.](docs/skins.md#prompt-wheel-and-transcript)
+- New-chat wallpaper reaches the window controls and both pane edges. Active sessions keep their own header. Expand and collapse controls float on the right, and messages fade behind the composer as you scroll.
+- All skins get finer Mono and Color dither, smoother Halftone and Diamond screens, area-sampled ASCII and fixed-pitch Scanlines. Preview the image in Settings and click it to inspect the texture. Changing strength only writes the new number.
+- Angelcore uses text controls, square edges and a centered Send action. Interactive answers have a single low-contrast dither behind their contents, including the source view.
+- A refused installer launch can reuse the verified file. On Windows, a successful Setup launch now closes Fate UI. Each retry checks the file again, and the next successful startup removes installed downloads. See [update storage and recovery](docs/signed-updates.md#local-installer-files).
+- The desktop package and default Chromium profile use `fateui`. A cold start moves the previous profile if the destination is empty. Existing project data and authentication paths stay in place.
+
 ## 3.0.1-beta — Persistence
 
 The [patch](.github/release-notes/v3.0.1-beta.md) stays on the opt-in beta channel. Stable stays at 2.6.0. See the [reproduction and screenshots](persistence-update/qa/3.0.1-beta/README.md).

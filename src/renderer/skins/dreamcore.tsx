@@ -6,7 +6,7 @@ function ActionContent({ text, shortText }: SymbolProps) {
   return <span className="terminal-action"><span aria-hidden="true">[</span>{short ? <><span className="terminal-action-long">{text}</span><span className="terminal-action-short" aria-hidden="true">{short}</span></> : text}<span aria-hidden="true">]</span></span>;
 }
 function Symbol({ text }: SymbolProps) {
-  return <span className="terminal-symbol" aria-hidden="true">{text}</span>;
+  return text ? <span className="terminal-symbol" aria-hidden="true">{text}</span> : null;
 }
 function TabContent({ label, shortLabel, active, labelClassName }: TabProps) {
   return <span className="terminal-tab" data-active={active}><span className="terminal-tab-marker" aria-hidden="true">{active ? '>' : ' '}</span><span className={labelClassName}>{label}</span>{shortLabel ? <span className="terminal-tab-short" aria-hidden="true">{shortLabel}</span> : null}</span>;

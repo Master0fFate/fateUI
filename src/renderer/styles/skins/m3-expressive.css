@@ -24,10 +24,8 @@
 :root[data-skin="m3-expressive"] .activity-pulse { font-size: 10px; }
 :root[data-skin="m3-expressive"] .browser-thread-layout { margin: 0 10px 10px; border-radius: 24px; background: transparent; }
 :root[data-skin="m3-expressive"] .workspace::before { position: absolute; z-index: -2; inset: 82px 10px 10px; border-radius: 24px; background: var(--theme-canvas); content: ''; pointer-events: none; }
-:root[data-skin="m3-expressive"] .workspace-backdrop { inset: 82px 10px 10px; border-radius: 24px; }
-:root[data-skin="m3-expressive"] .workspace-status-row { top: 94px; right: 24px; }
-:root[data-skin="m3-expressive"] :is(.extension-status-rail, .conversation-detail-toggle) { font-size: 10px; }
-:root[data-skin="m3-expressive"] .welcome--conversation { padding-inline: 22px; }
+:root[data-skin="m3-expressive"] .workspace-body { --thread-control: 40px; --thread-fade: .22; }
+:root[data-skin="m3-expressive"] .workspace-body:has(> .workspace-backdrop) .browser-thread-layout { margin: 0; border-radius: 0; }
 :root[data-skin="m3-expressive"] :where(button:not(.window-control):not(.resize-handle):not(.composer-resize-handle), .custom-select-trigger, input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), select) { border-radius: var(--scoped-control-radius, var(--m3-control-radius)); }
 :root[data-skin="m3-expressive"] :is(.primary-button, .new-session) { border-radius: 24px; box-shadow: none; }
 :root[data-skin="m3-expressive"] .icon-button { border-radius: 50%; }
@@ -100,7 +98,7 @@
 :root[data-skin="m3-expressive"] .inspector-secondary-trigger { height: 34px; padding-inline: 5px; gap: 5px; border-radius: 18px; font-size: 11px; }
 :root[data-skin="m3-expressive"] .inspector-secondary-trigger[data-state="active"] { background: var(--theme-accent-soft); color: var(--theme-text); }
 :root[data-skin="m3-expressive"] .welcome--conversation .composer-wrap { bottom: 24px; width: min(calc(100% - 64px), var(--skin-content-width, 800px)); }
-:root[data-skin="m3-expressive"] .composer { --composer-surface: var(--theme-panel); }
+:root[data-skin="m3-expressive"] .composer { --composer-surface: color-mix(in srgb, var(--theme-panel) 85%, transparent); }
 :root[data-skin="m3-expressive"] .composer-surface { padding-inline: 12px; border-color: color-mix(in srgb, var(--theme-accent) 48%, var(--theme-border)); border-radius: 36px; }
 :root[data-skin="m3-expressive"] .composer-surface:focus-within { border-color: var(--theme-accent); }
 :root[data-skin="m3-expressive"] .composer-rails { --surface-surface-radius: 16px; --surface-control-radius: 12px; }
@@ -210,10 +208,10 @@
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .sidebar-toolbar-action > button { flex: 0 0 32px; width: 32px; min-width: 32px; height: 32px; border-radius: 50%; }
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .sidebar-tab-toolbar { align-items: center; }
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .workspace-header { flex-basis: 58px; }
-:root[data-skin="m3-expressive"][data-compact-mode="true"] .workspace::before,
-:root[data-skin="m3-expressive"][data-compact-mode="true"] .workspace-backdrop { top: 58px; }
+:root[data-skin="m3-expressive"][data-compact-mode="true"] .workspace::before { top: 58px; }
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .workspace-header strong { font-size: 13px; }
-:root[data-skin="m3-expressive"][data-compact-mode="true"] .workspace-status-row { top: 64px; }
+:root[data-skin="m3-expressive"][data-compact-mode="true"] .workspace-body { --thread-edge: 12px; --thread-control: 30px; }
+:root[data-skin="m3-expressive"][data-compact-mode="true"] .workspace-header-drag { padding-inline: 12px; }
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .session-controls .icon-button { width: 30px; height: 30px; flex-basis: 30px; border-radius: 12px; }
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .session-controls .icon-button > svg { width: 18px; height: 18px; }
 :root[data-skin="m3-expressive"][data-compact-mode="true"] .composer-surface { border-radius: 28px; }
@@ -224,6 +222,7 @@
 /* Retain platform safe areas even when the shell's own inset is reduced. */
 :root[data-skin="m3-expressive"][data-platform="darwin"] .sidebar { padding-top: 40px; }
 @container workspace (max-width: 600px) {
+  :root[data-skin="m3-expressive"] .workspace-body { --thread-control: 30px; }
   :root[data-skin="m3-expressive"] .workspace-header .workspace-header-identity { flex-direction: column; align-items: flex-start; gap: 3px; }
   :root[data-skin="m3-expressive"] .activity-pulse { max-width: 100%; }
   :root[data-skin="m3-expressive"] .session-controls { gap: 4px; }

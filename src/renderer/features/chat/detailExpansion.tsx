@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import { ChevronsDownUp, ChevronsUpDown } from 'lucide-react';
 import { useState } from 'react';
 import { AppTooltip } from '../../components/AppTooltip';
@@ -17,7 +18,7 @@ export function DetailExpansionToggle({ command, onToggle }: { command: DetailEx
   const Icon = command.expanded ? ChevronsDownUp : ChevronsUpDown;
   return <AppTooltip content={label}>
     <button className="conversation-detail-toggle" type="button" aria-label={label} onClick={onToggle}>
-      <Icon size={15} aria-hidden="true" />
+      <SkinGlyph text={command.expanded ? '[-]' : '[+]'}><Icon size={15} aria-hidden="true" /></SkinGlyph>
     </button>
   </AppTooltip>;
 }

@@ -86,6 +86,17 @@ Allowed layout values:
 
 Add `palette: { "tone": "dark", "colors": { ... } }`, using the color tokens in [Themes](themes.md). It appears separately in the color picker as the pack's name, with ID `pack-<id>`. Importing or selecting a skin never forces its palette. Existing Fate/Pi/custom colors remain independent.
 
+### Personal wallpaper
+
+In **Settings → Skins**, choose a PNG, JPEG or WebP up to 128 MB. Select the preview to inspect the center at actual pixel size. Choose it again to return to the scaled view. The wallpaper and strength save immediately on this device. They stay independent of the selected skin.
+
+- **Mono** uses the palette text color. **Color** uses 64 RGB colors. Both use a precomputed blue-noise pattern to keep gradients free of a regular grid.
+- **Halftone** uses staggered round dots. **Diamond** uses a rhombus lattice. **ASCII** chooses characters from the average brightness in each cell.
+- **Scanlines** follows the screen at three CSS pixels per period. **Original** displays the resized image with smooth scaling. Both read the same stored source.
+- **Subtle**, **Balanced** and **Visible** use 6%, 10% and 16% opacity.
+
+A short-lived worker prepares a still PNG of up to 2,073,600 pixels and 2,560 pixels on the longest side. Only the source and the selected effect are retained. Changing strength stores a number. The first launch after this upgrade refreshes a saved effect once if the source is available. To restore detail lost to the previous 960-pixel limit, choose the original file again. Older masks with no source continue to display.
+
 ### Optional background
 
 Add a PNG named `background.png` and:
@@ -122,7 +133,7 @@ A pack can contain two WOFF/WOFF2 files, up to **256 KB each**, with a maximum d
 
 All installed pack fonts appear in Interface font; those marked `monospace` also appear in Code & terminal. Internally they are namespaced as `skin-font:<pack-id>:<font-id>`. Defaults refer to a pack-bundled font with `local:<font-id>` or use a built-in font ID. For example, `"appearance": { "interfaceFont": "roboto-flex" }` uses the app's offline Roboto Flex without embedding a font file. Angelcore's `jetbrains-mono` is also bundled. Creators supplying their own fonts still declare `fonts` plus `local:` references as above; the same size, type, namespace, and licensing rules apply. Fonts load locally through the browser's font parser, are cached for reuse, and fall back with a visible warning if loading fails. Removing a pack removes references to its fonts without changing operational settings.
 
-The only supported `appearance` keys are `interfaceFont`, `codeFont`, `compactMode`, `compactSessions`, `reduceMotion`, `performanceMode`, `holyShitMode`, and `persistence`. Unknown keys are rejected.
+The only supported `appearance` keys are `interfaceFont`, `codeFont`, `compactMode`, `compactSessions`, `reduceMotion`, `performanceMode`, `holyShitMode`, `persistence`, `promptWheel`, and `transcriptFade`. Unknown keys are rejected.
 
 ### Surface styles
 
@@ -185,9 +196,24 @@ Add these entries to a version 2 manifest. They work with each component base; t
 }
 ```
 
-- `home` styles `.execution-compose` (fill, outline, corner radius and padding), its prompt text (`fontSize`), and the recovery buttons in `.execution-notice` (`controlRadius`). `layout.contentWidth` sets the column cap. The Start mark, notices, review copy, backdrop, and round Send keep their own presentation. `rowHeight` does not apply to the prompt.
+- `home` styles `.execution-compose` (fill, outline, corner radius and padding), its prompt text (`fontSize`), and the recovery buttons in `.execution-notice` (`controlRadius`). `layout.contentWidth` sets the column cap. The Start mark, notices, review copy, backdrop, and Send keep their own presentation. `rowHeight` does not apply to the prompt.
 - `contextRail` covers `.execution-rail` on Start and `.composer-session-context` in chat, including Work in, folder/branch, model, and access controls. Use `fontSize`, `rowHeight` (control minimum), `padding` (horizontal spacing, capped at narrow widths), and `controlRadius`. The rail has no separate background, border, or outer radius. Status colors and access warnings still come from the palette.
 - `contextPicker` styles the shared `.context-picker` used by Work in (`.work-in-picker`), Start access/model (`.execution-settings-picker`), and chat branch, permission, and model/reasoning popovers. `padding` controls the row/search gutters, `rowHeight` the option minimums, and `controlRadius` the options and controls. `surface`, `border`, `surfaceRadius`, and `fontSize` apply to the popover. The pickers are portaled outside the rail; setting `contextRail` does not style them. Explicit `contextPicker` properties take precedence over `modelPicker` on shared model popovers. `modelPicker` still applies independently to the provider dialog.
+
+### Prompt wheel and transcript
+
+The floating wheel on the left follows the selected accent in every built-in skin. Hover a mark to preview a prompt, click to jump, or scrub with a drag or the mouse wheel. With keyboard focus, the arrow keys move one stop, Page Up and Page Down move five, and Home and End reach the ends of the conversation. A long reply with fewer than two prompts uses page stops. Reduced motion disables coasting and smooth jumps.
+
+Version 2 packs can set these optional values inside `appearance`.
+
+```json
+{
+  "promptWheel": { "color": "#b5c5c6", "spacing": 17, "thickness": 2 },
+  "transcriptFade": 0.25
+}
+```
+
+Omit `color` to follow the current accent. A fixed color takes six hex digits with a leading `#`. Spacing accepts 14–22 pixels, and thickness accepts 1–3 pixels, both whole numbers. `transcriptFade` sets the remaining message opacity behind the input, from 0.1 to 0.5. The transcript fades to zero at the bottom. The editor, session controls and wallpaper keep their own opacity.
 
 ### Effort and Persistence
 

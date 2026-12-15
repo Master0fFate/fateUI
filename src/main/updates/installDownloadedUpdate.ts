@@ -1,11 +1,11 @@
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { constants, lstatSync } from 'node:fs';
-import { chmod, lstat, open, realpath, writeFile } from 'node:fs/promises';
+import { lstatSync } from 'node:fs';
+import { chmod, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { UpdateAction } from '../../shared/contracts/ipc';
 import { platformAssetName } from './UpdateService';
+import { InstallerError, matchesStagedDigest, stagedFileInfo } from './updateStage';
 import { assertLinuxProductTarget, assertLinuxUpdateHelper, assertSafeUpdateDirectory, assertUnprivilegedUpdate, installLinuxAppImage } from './linuxAppImageHandoff';
 
 const run = promisify(execFile);
@@ -44,25 +44,43 @@ export function createProductionUpdateInstaller(options: ProductionInstallerOpti
   }
 
   async function install(filePath: string, version: string, digest: string, action: UpdateAction, stillAuthorized = () => true): Promise<void> {
-    if (resolveAction() !== action) throw new Error('The available update action changed. Check for updates again.');
+    if (resolveAction() !== action) throw new InstallerError('The available update action changed. Check for updates again.');
     await verifyStage(filePath, version, digest);
-    if (action === 'open-installer') {
-      await writeFile(`${filePath}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n', { flag: 'w' });
-    } else if (action === 'open-dmg') {
-      await run('/usr/bin/xattr', ['-w', 'com.apple.quarantine', `0081;${Math.floor(Date.now() / 1000).toString(16)};Fate UI;`, filePath], { timeout: 5000 });
-    } else if (action === 'show-appimage') {
-      await chmod(filePath, 0o700);
+    if (!stillAuthorized()) throw new InstallerError('The update approval is no longer active.');
+    try {
+      if (action === 'open-installer') {
+        await writeFile(filePath + ':Zone.Identifier', '[ZoneTransfer]\r\nZoneId=3\r\n', { flag: 'w' });
+      } else if (action === 'open-dmg') {
+        await run('/usr/bin/xattr', ['-w', 'com.apple.quarantine', '0081;' + Math.floor(Date.now() / 1000).toString(16) + ';Fate UI;', filePath], { timeout: 5000 });
+      } else if (action === 'show-appimage') {
+        await chmod(filePath, 0o700);
+      }
+    } catch (error) {
+      throw new InstallerError('The operating system could not set the installer’s download permissions. Check folder permissions and try again.', true, error);
     }
-    if (!stillAuthorized()) throw new Error('The update approval is no longer active.');
+    if (!stillAuthorized()) throw new InstallerError('The update approval is no longer active.');
     switch (action) {
       case 'open-installer':
       case 'open-dmg': {
-        const error = await options.openPath(filePath);
-        if (error) throw new Error(error);
+        try {
+          const error = await options.openPath(filePath);
+          if (error) throw new Error(error);
+        } catch (error) {
+          if (!stillAuthorized()) throw new InstallerError('The update approval is no longer active.');
+          const target = action === 'open-installer' ? 'Windows Setup' : 'the disk image';
+          let revealed = false;
+          try { options.showItemInFolder(filePath); revealed = true; } catch { /* Retry remains available. */ }
+          throw new InstallerError('Could not open ' + target + '. ' + (revealed
+            ? 'Use the downloaded file in its folder or retry here.' : 'Retry using the downloaded file.'), true, error);
+        }
+        // ShellExecute accepted Setup. Release the installed files through the
+        // normal shutdown coordinator, after the handoff reply has been sent.
+        if (action === 'open-installer') setTimeout(options.quit, 800);
         break;
       }
       case 'show-appimage':
-        options.showItemInFolder(filePath);
+        try { options.showItemInFolder(filePath); }
+        catch (error) { throw new InstallerError('The file manager could not show the AppImage. Retry using the downloaded file.', true, error); }
         break;
       case 'restart-appimage': {
         const verifyTarget = () => {
@@ -85,26 +103,14 @@ async function verifyStage(filePath: string, version: string, digest: string): P
     throw new Error('The update stage is invalid.');
   }
   const directory = path.dirname(filePath);
-  const info = await lstat(filePath);
-  if (!info.isFile() || info.nlink !== 1 || await realpath(filePath) !== filePath || !/^fate-ui-update-[0-9A-Za-z]+$/u.test(path.basename(directory))) {
-    throw new Error('The update stage is not private.');
+  const info = await stagedFileInfo(filePath);
+  if (process.platform === 'win32') await assertWindowsStage(directory, filePath);
+  else if (assertSafeUpdateDirectory(directory, assertUnprivilegedUpdate(), true) !== directory) {
+    throw new InstallerError('The update folder is not private. Check for updates again.');
   }
-  const windows = process.platform === 'win32';
-  if (windows) await assertWindowsStage(directory, filePath);
-  else {
-    const uid = assertUnprivilegedUpdate();
-    if (assertSafeUpdateDirectory(directory, uid, true) !== directory || info.uid !== uid || (info.mode & 0o077) !== 0) {
-      throw new Error('The update stage is not private.');
-    }
+  if (!await matchesStagedDigest(filePath, info, digest)) {
+    throw new InstallerError('The installer changed after download. Check for updates again.');
   }
-  const handle = await open(filePath, constants.O_RDONLY | (windows ? 0 : constants.O_NOFOLLOW));
-  try {
-    const opened = await handle.stat();
-    if (!opened.isFile() || opened.dev !== info.dev || opened.ino !== info.ino || opened.nlink !== 1) throw new Error('The update file changed.');
-    const hash = createHash('sha256');
-    for await (const chunk of handle.createReadStream({ autoClose: false })) hash.update(chunk);
-    if (hash.digest('hex') !== digest) throw new Error('The staged file failed checksum verification.');
-  } finally { await handle.close(); }
 }
 
 async function assertWindowsStage(directory: string, filePath: string): Promise<void> {
@@ -113,17 +119,24 @@ async function assertWindowsStage(directory: string, filePath: string): Promise<
   const powershell = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const script = `$ErrorActionPreference='Stop'; $env:PSModulePath="$PSHOME\\Modules";
     $i=[Security.Principal.WindowsIdentity]::GetCurrent(); $p=[Security.Principal.WindowsPrincipal]::new($i);
-    if ($i.IsSystem -or $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Close the elevated copy of Fate UI and run it without administrator rights to update.' }
+    if ($i.IsSystem -or $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 21 }
     $trusted=@($i.User.Value,'S-1-5-18','S-1-5-32-544');
     foreach($path in @($env:FATE_UPDATE_DIR, $env:FATE_UPDATE_FILE, [IO.Path]::GetDirectoryName($env:FATE_UPDATE_DIR))) {
       $acl=Get-Acl -LiteralPath $path;
-      if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $i.User.Value) { throw 'The update stage is not user-owned.' }
+      if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $i.User.Value) { exit 22 }
       foreach($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
-        if ($rule.AccessControlType -eq 'Allow' -and ($rule.FileSystemRights -band 0x500d0156) -and $trusted -notcontains $rule.IdentityReference.Value) { throw 'The update stage is writable by other users.' }
+        if ($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and ([int64]$rule.FileSystemRights -band 0x500d0156) -and $trusted -notcontains $rule.IdentityReference.Value) { exit 23 }
       }
     }`;
-  await run(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
-    timeout: 10000, windowsHide: true,
-    env: { ...process.env, FATE_UPDATE_DIR: directory, FATE_UPDATE_FILE: filePath },
-  });
+  try {
+    await run(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
+      timeout: 10000, windowsHide: true,
+      env: { ...process.env, FATE_UPDATE_DIR: directory, FATE_UPDATE_FILE: filePath },
+    });
+  } catch (error) {
+    const code = (error as { code?: string | number }).code;
+    if (code === 21) throw new InstallerError('Reopen Fate UI without administrator rights to run Setup. Turn off elevated computer use if enabled.', true, error);
+    if (code === 22 || code === 23) throw new InstallerError('Setup needs a private update folder owned by your Windows account. Check its permissions.', false, error);
+    throw new InstallerError('Windows could not verify the update folder. Check that Windows PowerShell is available and retry.', true, error);
+  }
 }

@@ -37,11 +37,60 @@ test('local image backgrounds are really dithered, palette-independent, persiste
     await expect(settings.getByRole('button', { name: 'Choose image', exact: true })).toBeEnabled();
     await settings.getByLabel('Background image file').setInputFiles({ name: 'test-lightmap.png', mimeType: 'image/png', buffer: Buffer.from(source, 'base64') });
     await expect(settings.getByText('test-lightmap.png', { exact: true })).toBeVisible();
-    await settings.getByRole('combobox', { name: 'Background effect' }).click();
-    await page.getByRole('option', { name: /Mono dither/u }).click();
+    const backdrop = page.locator('.workspace-backdrop');
+    const sample = settings.locator('.background-sample');
+    const detail = settings.getByRole('button', { name: 'Background detail' });
+    await expect(detail).toBeVisible();
+    await expect(sample).toHaveAttribute('data-effect', 'color');
+    await detail.click();
+    await expect(detail).toHaveAttribute('aria-pressed', 'true');
+    await expect(sample).toHaveCSS('background-size', 'auto');
+    await expect(backdrop).toHaveCSS('background-size', 'cover');
+    const modes = new Map<string, string>();
+    for (const [effect, label] of [['color', 'Color dither'], ['halftone', 'Halftone'], ['diamond', 'Diamond'],
+      ['ascii', 'ASCII'], ['original', 'Original'], ['scanlines', 'Scanlines'], ['mono', 'Mono dither']] as const) {
+      if (effect !== 'color') {
+        await settings.getByRole('combobox', { name: 'Background effect' }).click();
+        await page.getByRole('option', { name: new RegExp('^' + label) }).click();
+      }
+      await expect(backdrop).toHaveAttribute('data-effect', effect);
+      await expect(sample).toHaveAttribute('data-effect', effect);
+      await expect(backdrop).toHaveCSS('image-rendering', 'auto');
+      if (effect === 'scanlines') await expect(backdrop).toHaveCSS('mask-size', '100% 3px');
+      const signature = await backdrop.evaluate(async element => {
+        const style = (element as HTMLElement).style;
+        const image = new Image();
+        image.src = (style.backgroundImage || style.maskImage).split('"')[1]!;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 96;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(image, 48 - image.naturalWidth / 2, 48 - image.naturalHeight / 2);
+        const data = context.getImageData(0, 0, 96, 96).data;
+        return data.reduce((hash, value) => Math.imul(hash ^ value, 16777619) >>> 0, 2166136261).toString(16);
+      });
+      modes.set(effect, signature);
+    }
+    // Scanlines share the original bitmap and apply their screen in CSS.
+    expect(modes.get('original')).toBe(modes.get('scanlines'));
+    expect(new Set(modes.values()).size).toBe(6);
     await expect(page.locator('.workspace-backdrop[data-mode="mono"]')).toBeVisible();
     await expect(page.locator('.workspace-backdrop')).toHaveCSS('opacity', '0.1');
     await expect(page.locator('.workspace-backdrop')).toHaveCSS('pointer-events', 'none');
+    await expect.poll(() => page.evaluate(() => {
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      const wallpaper = box('.workspace-backdrop');
+      const header = box('.workspace-header');
+      const actions = box('.session-controls');
+      const sidebar = box('.sidebar');
+      const inspector = box('.inspector');
+      return {
+        flush: Math.abs(wallpaper.left - sidebar.right) < 1 && Math.abs(wallpaper.right - inspector.left) < 1,
+        belowHeader: Math.abs(wallpaper.top - header.bottom) < 1,
+        centered: Math.abs((header.top + header.bottom - actions.top - actions.bottom) / 2) <= 1,
+        cover: getComputedStyle(document.querySelector('.workspace-backdrop')!).maskSize,
+      };
+    })).toEqual({ flush: true, belowHeader: true, centered: true, cover: 'cover' });
     const cachedMask = await page.locator('.workspace-backdrop').evaluate((element) => (element as HTMLElement).style.maskImage);
     const processed = await page.locator('.workspace-backdrop').evaluate(async (element) => {
       const url = (element as HTMLElement).style.maskImage.match(/url\(["']?(.*?)["']?\)/)![1]!;
@@ -56,9 +105,24 @@ test('local image backgrounds are really dithered, palette-independent, persiste
       const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
       const values = new Set<number>();
       for (let index = 3; index < pixels.length; index += 4) values.add(pixels[index]!);
-      return { width: canvas.width, height: canvas.height, alpha: [...values].sort() };
+      let total = 0, repeated = 0, ink = 0;
+      for (let y = 0; y < canvas.height; y++) {
+        for (let x = (canvas.width >> 1) - 48; x < (canvas.width >> 1) + 48; x++) {
+          const i = (y * canvas.width + x) * 4 + 3;
+          if (pixels[i] === pixels[i + 8 * 4]) repeated++;
+          if (pixels[i]) ink++;
+          total++;
+        }
+      }
+      return { width: canvas.width, height: canvas.height, alpha: [...values].sort(), repeat: repeated / total, coverage: ink / total };
     });
-    expect(processed).toEqual({ width: 960, height: 480, alpha: [0, 255] });
+    expect(processed.width).toBeGreaterThanOrEqual(1920);
+    expect(processed.width * processed.height).toBeLessThanOrEqual(1920 * 1080);
+    expect(processed.width / processed.height).toBeCloseTo(2, 2);
+    expect(processed.alpha).toEqual([0, 255]);
+    expect(processed.coverage).toBeCloseTo(0.5, 1);
+    expect(processed.repeat).toBeLessThan(0.6);
+    await test.info().attach('wallpaper', { body: JSON.stringify(processed), contentType: 'application/json' });
     await settings.getByRole('combobox', { name: 'Background strength' }).click();
     await page.getByRole('option', { name: /Visible/ }).click();
     await expect(page.locator('.workspace-backdrop')).toHaveCSS('opacity', '0.16');
@@ -72,12 +136,26 @@ test('local image backgrounds are really dithered, palette-independent, persiste
     await expect(settings.getByRole('status')).toContainText('Settings saved');
     await application.close();
     application = await launch();
-    const restored = await application.firstWindow();
+    let restored = await application.firstWindow();
     await expect(restored.locator('.workspace-backdrop')).toHaveCSS('opacity', '0.16');
+    await expect(restored.locator('.workspace-backdrop')).toHaveAttribute('data-effect', 'mono');
     await restored.getByRole('button', { name: 'Settings', exact: true }).click();
-    const restoredSettings = restored.getByRole('dialog', { name: 'Settings', exact: true });
+    let restoredSettings = restored.getByRole('dialog', { name: 'Settings', exact: true });
     await restoredSettings.getByRole('tab', { name: /Skins/ }).click();
     await expect(restoredSettings.getByText('test-lightmap.png', { exact: true })).toBeVisible();
+    await expect(restoredSettings.getByRole('combobox', { name: 'Background effect' })).toBeEnabled();
+    await restoredSettings.getByRole('combobox', { name: 'Background effect' }).click();
+    await restored.getByRole('option', { name: 'Scanlines' }).click();
+    await expect(restored.locator('.workspace-backdrop')).toHaveCSS('mask-size', '100% 3px');
+    await application.close();
+    application = await launch();
+    restored = await application.firstWindow();
+    await expect(restored.locator('.workspace-backdrop')).toHaveAttribute('data-effect', 'scanlines');
+    await expect(restored.locator('.workspace-backdrop')).toHaveCSS('opacity', '0.16');
+    await restored.getByRole('button', { name: 'Settings', exact: true }).click();
+    restoredSettings = restored.getByRole('dialog', { name: 'Settings', exact: true });
+    await restoredSettings.getByRole('tab', { name: /Skins/ }).click();
+    await expect(restoredSettings.getByRole('combobox', { name: 'Background effect' })).toBeEnabled();
     await restoredSettings.getByLabel('Background image file').setInputFiles({ name: 'unsafe.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
     await expect(restoredSettings.getByRole('alert')).toContainText('PNG, JPEG, or WebP');
     await expect(restored.locator('.workspace-backdrop')).toBeAttached();

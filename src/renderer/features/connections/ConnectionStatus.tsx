@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import { useId, type ReactNode } from 'react';
 import { Radio, SlidersHorizontal, WifiOff } from 'lucide-react';
 import type { PermissionLevel } from '../../../shared/contracts/ipc';
@@ -53,7 +54,7 @@ export function ConnectionStatus({ hostName, connected, statusLabel, workspaceNa
       <div className="connection-actions">
         {controlAction}
         <button id={`${panelId}-trigger`} type="button" aria-label={action} title={action} aria-expanded={panelOpen} aria-controls={panelId} onClick={() => onOpenChange(!panelOpen)}>
-          <SlidersHorizontal size={16} aria-hidden="true" />
+          <SkinGlyph text="set"><SlidersHorizontal size={16} aria-hidden="true" /></SkinGlyph>
         </button>
       </div>
       {warnAboutHostWork && <p id={descriptionId} className="connection-warning">{!connected ? 'Host state is unconfirmed. ' : ''}Work, including paid work, may continue on the host. Disconnecting does not mean it stopped or completed.</p>}

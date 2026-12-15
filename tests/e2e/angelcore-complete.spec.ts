@@ -96,6 +96,10 @@ test('Angelcore styles populated surfaces and never wraps the composer toolbar w
       await window.piDesktop.createTask({ title: 'Check every visible Angelcore surface', detail: 'A populated ordinary task, not an empty-state screenshot.' });
     });
     await expect(page.getByText('I inspected the project. Everything is ready.')).toBeVisible();
+    const currentSession = page.locator('.sidebar .session-row[aria-current="page"]');
+    await expect(currentSession).toHaveCSS('border-left-width', '3px');
+    await expect(currentSession).toHaveCSS('border-left-color', await currentSession.evaluate(row => getComputedStyle(row).color));
+    await expect(page.locator('.sidebar .session-row:not([aria-current])').first()).toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)');
     await page.getByLabel('Message Pi').fill('Keep this draft while inspecting the UI');
     await page.getByRole('button', { name: 'Expand task list' }).click();
     await squareSurface(page, '.queued-message');

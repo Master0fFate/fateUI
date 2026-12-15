@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../skins/SkinProvider';
 import { getDesktopApiOptional } from '../platform/api';
 import { Copy, Minus, Square, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -66,9 +67,9 @@ export function WindowChrome() {
     return (
       <>
         <div className="window-controls window-controls--darwin" aria-label="Window controls" data-bridge-status={bridgeStatus} data-minimized={windowState.minimized} data-fullscreen={windowState.fullScreen}>
-          <button className="window-control window-control--close" type="button" aria-label="Close window" onClick={() => void control('close')}><X size={8} /></button>
-          <button className="window-control window-control--minimize" type="button" aria-label="Minimize window" onClick={() => void control('minimize')}><Minus size={8} /></button>
-          <button className="window-control window-control--maximize" type="button" aria-label={maximizeLabel} onClick={() => void control(maximizeAction)}>{windowState.maximized ? <Copy size={7} /> : <span aria-hidden="true" />}</button>
+          <button className="window-control window-control--close" type="button" aria-label="Close window" onClick={() => void control('close')}><SkinGlyph text="x"><X size={8} /></SkinGlyph></button>
+          <button className="window-control window-control--minimize" type="button" aria-label="Minimize window" onClick={() => void control('minimize')}><SkinGlyph text="-"><Minus size={8} /></SkinGlyph></button>
+          <button className="window-control window-control--maximize" type="button" aria-label={maximizeLabel} onClick={() => void control(maximizeAction)}>{windowState.maximized ? <SkinGlyph text="="><Copy size={7} /></SkinGlyph> : <span aria-hidden="true" />}</button>
         </div>
         {status}
       </>
@@ -78,9 +79,9 @@ export function WindowChrome() {
   return (
     <>
       <div className={`window-controls window-controls--${platform}`} aria-label="Window controls" data-bridge-status={bridgeStatus} data-minimized={windowState.minimized} data-fullscreen={windowState.fullScreen}>
-        <button className="window-control window-control--minimize" type="button" aria-label="Minimize window" onClick={() => void control('minimize')}><Minus size={14} /></button>
-        <button className="window-control window-control--maximize" type="button" aria-label={maximizeLabel} onClick={() => void control(maximizeAction)}>{windowState.maximized ? <Copy size={12} /> : <Square size={11} />}</button>
-        <button className="window-control window-control--close" type="button" aria-label="Close window" onClick={() => void control('close')}><X size={15} /></button>
+        <button className="window-control window-control--minimize" type="button" aria-label="Minimize window" onClick={() => void control('minimize')}><SkinGlyph text="-"><Minus size={14} /></SkinGlyph></button>
+        <button className="window-control window-control--maximize" type="button" aria-label={maximizeLabel} onClick={() => void control(maximizeAction)}>{windowState.maximized ? <SkinGlyph text="="><Copy size={12} /></SkinGlyph> : <SkinGlyph text="+"><Square size={11} /></SkinGlyph>}</button>
+        <button className="window-control window-control--close" type="button" aria-label="Close window" onClick={() => void control('close')}><SkinGlyph text="x"><X size={15} /></SkinGlyph></button>
       </div>
       {status}
     </>

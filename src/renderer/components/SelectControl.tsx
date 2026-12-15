@@ -1,7 +1,7 @@
 import * as Select from '@radix-ui/react-select';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useSkinComponents } from '../skins/SkinProvider';
+import { SkinGlyph, useSkinComponents } from '../skins/SkinProvider';
 
 export interface SelectOption {
   readonly value: string;
@@ -240,7 +240,7 @@ export function SelectControl({
                     searchRef.current?.focus();
                   }}
                 >
-                  <X size={11} aria-hidden="true" />
+                  <SkinGlyph text="x"><X size={11} aria-hidden="true" /></SkinGlyph>
                 </button>
               )}
             </div>

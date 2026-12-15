@@ -16,7 +16,7 @@ Stable clients compare their installed version with `main/PRODVER`, then require
 
 ## Verify a download
 
-**Persistence 3.0.0-beta and 3.0.1-beta** use `SHA256SUMS` without a detached manifest. The beta channel reads public GitHub releases. The stable channel still reads `main/PRODVER`. A checksum verifies the bytes against the list on GitHub. It cannot authenticate a replacement of both files. Historical clients that require a signature will refuse these releases.
+**Persistence 3.0.0-beta, 3.0.1-beta and 3.0.2-beta** use `SHA256SUMS` without a detached manifest. The beta channel reads public GitHub releases. The stable channel still reads `main/PRODVER`. A checksum verifies the bytes against the list on GitHub. It cannot authenticate a replacement of both files. Historical clients that require a signature will refuse these releases.
 
 For checksum verification, download `SHA256SUMS` from the same tag and compare the line for the **exact filename** with `Get-FileHash -Algorithm SHA256 -LiteralPath 'DOWNLOADED_FILENAME'` (Windows), `shasum -a 256 'DOWNLOADED_FILENAME'` (macOS), or `sha256sum 'DOWNLOADED_FILENAME'` (Linux). Stop on a missing or mismatched entry.
 
@@ -28,9 +28,23 @@ node scripts/release-artifacts.mjs verify-manifest --source artifacts
 
 This command needs **no private key**. It verifies the signature, version, channel, filenames, hashes of every installer (including the Windows alias), and the checksum list. It does not execute any installer.
 
+## Local installer files
+
+Fate UI streams the platform installer to a private folder while checking its size and SHA-256. Windows Setup and macOS Finder need a file path. Fate UI rechecks the digest immediately before handing the file to the operating system. If the OS refuses to open it, use **Retry** in Settings. An installer that fails verification cannot be launched.
+
+| Platform | Default update folder in 3.0.2-beta |
+|---|---|
+| Windows | `%APPDATA%\fateui\updates` |
+| macOS | `~/Library/Application Support/fateui/updates` |
+| Linux | `$XDG_CONFIG_HOME/fateui/updates` or `~/.config/fateui/updates` |
+
+On the first cold start, Fate UI moves its previous default Chromium profile into the new location if the destination is empty. A live profile stays in its current location. Explicit user data directories keep their existing paths. Additional instance slots use `instances/<slot>/updates` below the primary profile. The separate `~/.pi/fateGUI` project data and Pi credentials stay in their existing locations.
+
+After a successful startup, the app removes staged installers for its current version and older versions, even offline. It also clears abandoned downloads older than seven days. A pending upgrade can reuse a matching file after a fresh release and checksum check. **Discard download** removes a pending file immediately. Cleanup leaves unrelated files, links, an AppImage currently in use, and recovery backups alone. Files saved manually from GitHub Releases remain under your control.
+
 ## Installation and recovery
 
-- **Windows:** Quit Fate UI from the tray, then run `Fate-UI-<version>-Windows-x64.exe`. Setup upgrades the registered installation in its existing folder. All-users upgrades can require administrator approval. If Setup finds multiple copies, use Installed Apps to remove extra entries before retrying.
+- **Windows** — Save unsent work. Starting in 3.0.2-beta, Fate UI quits when Windows accepts the request to open Setup. For a manual upgrade or an earlier client, quit Fate UI from the tray, then run `Fate-UI-<version>-Windows-x64.exe`. Setup upgrades the registered installation in its existing folder. All-users upgrades can require administrator approval. If Setup finds multiple copies, use Installed Apps to remove extra entries before retrying.
 - **macOS:** Open the DMG and use Finder to copy the new app separately. If Finder asks to replace the existing app, cancel and use a separate location or name.
 - **Linux:** Protected replacement requires an eligible packaged AppImage running from its own FUSE mount, a user-owned writable installation with safe ancestors, and supported helper tools. Otherwise the checksum updater reveals the downloaded AppImage. Move it next to the existing one under a different name, mark it executable and launch it manually. Update DEB installs using the package manager.
 
@@ -38,7 +52,7 @@ If a protected AppImage update is interrupted, keep the backup, journal and reco
 
 ## Release operator: custody and publication
 
-Only the `v3.0.0-beta` and `v3.0.1-beta` tag pushes in `Master0fFate/fateUI` at the exact `main` commit use checksum-only publication. The four installed smoke tests, protected environment approval, exact asset list, draft byte comparison and checksum verification still apply. The following key custody steps apply to all other releases and to verified-run promotion.
+Only the `v3.0.0-beta`, `v3.0.1-beta` and `v3.0.2-beta` tag pushes in `Master0fFate/fateUI` at the exact `main` commit use checksum-only publication. The four installed smoke tests, protected environment approval, exact asset list, draft byte comparison and checksum verification still apply. The following key custody steps apply to all other releases and to verified-run promotion.
 
 1. Authenticate the **original** public key using an independently trusted custody record or known-good signed-client package and verify its provenance. The historical workflow used the SHA-256 of DER-encoded SubjectPublicKeyInfo, not a hash of the PEM text. For an authenticated `public.pem`, use `openssl pkey -pubin -in public.pem -outform DER | openssl dgst -sha256` (with `pipefail`). Review and commit only the 64 lowercase hex digits and a newline in `build/update-signing-key.sha256`. There is deliberately no substitute pin in the recovery patch.
 2. Restore the matching public PEM in the repository variable `FATE_UPDATE_PUBLIC_KEY`. The custodian must restore the matching private key **only** to `FATE_UPDATE_PRIVATE_KEY` in the protected `update-signing` environment, never at repository scope, in a worktree, in a chat or in logs. The signer checks the public pin and the private/public match. If the original anchor cannot be authenticated, or the private key is lost or compromised, **stop**. A new key requires an explicitly authorized, independently distributed trust bootstrap; it cannot repair an existing signed client.

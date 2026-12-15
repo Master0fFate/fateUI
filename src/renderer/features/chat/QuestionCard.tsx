@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, SendHorizontal } from 'lucide-react';
 import type { PendingQuestionnaire, QuestionnaireAnswerInput, QuestionnaireBackInput } from '../../../shared/contracts/ipc';
@@ -107,15 +108,15 @@ function CurrentQuestion({ questionnaire, onAnswer, onBack }: QuestionCardProps)
         <div className="question-card-nav">
           {!collapsed && <>
             <button className="question-card-nav-button" type="button" aria-label="Previous question" title="Previous question" disabled={busy || isFirst} onClick={goBack}>
-              <ChevronLeft size={14} aria-hidden="true" />
+              <SkinGlyph text="<"><ChevronLeft size={14} aria-hidden="true" /></SkinGlyph>
             </button>
             <button className="question-card-nav-button" type="button" aria-label={forwardLabel} title={forwardLabel} disabled={busy || !forward} onClick={goForward}>
-              {isLast ? <SendHorizontal size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+              {isLast ? <SkinGlyph text=">"><SendHorizontal size={14} aria-hidden="true" /></SkinGlyph> : <SkinGlyph text=">"><ChevronRight size={14} aria-hidden="true" /></SkinGlyph>}
             </button>
           </>}
           <button className="question-card-nav-button question-card-toggle" type="button" aria-expanded={!collapsed} aria-controls={bodyId}
             aria-label={collapsed ? 'Expand question' : 'Collapse question'} title={collapsed ? 'Expand question' : 'Collapse question'} onClick={() => setCollapsed(!collapsed)}>
-            {collapsed ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+            {collapsed ? <SkinGlyph text="^"><ChevronUp size={14} aria-hidden="true" /></SkinGlyph> : <SkinGlyph text="v"><ChevronDown size={14} aria-hidden="true" /></SkinGlyph>}
             <span>{collapsed ? 'Expand' : 'Collapse'}</span>
           </button>
         </div>

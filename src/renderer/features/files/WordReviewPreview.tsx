@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import { PreviewSizeButton } from './PreviewSizeButton';
 import { FileText, MessageSquare, Pencil, Plus, RotateCw } from 'lucide-react';
 import { memo, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -63,7 +64,7 @@ const Paragraph = memo(function Paragraph({ paragraph, editing, editDisabled, on
             setDraft(note ?? '');
             setError('');
             onEdit(id);
-          }}>{note === null ? <><Plus size={14} aria-hidden="true" />Add note</> : <><Pencil size={13} aria-hidden="true" />Edit note</>}</button>
+          }}>{note === null ? <><SkinGlyph text="+"><Plus size={14} aria-hidden="true" /></SkinGlyph>Add note</> : <><SkinGlyph text="ed"><Pencil size={13} aria-hidden="true" /></SkinGlyph>Edit note</>}</button>
       </>}
       {editing && <form className="word-review-editor" onSubmit={(event) => void save(event)} aria-busy={saving}>
         <label htmlFor={labelId}>Note for paragraph {id}</label>

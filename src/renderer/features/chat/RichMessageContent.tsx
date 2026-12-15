@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import { getFateApiOptional, getDesktopApi, getDesktopApiOptional } from '../../platform/api';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Check, Copy, Download, Expand, Image as ImageIcon, ImageOff, X } from 'lucide-react';
@@ -202,7 +203,7 @@ function CinematicImageViewer({ image, onClose }: { image: OpenImage | null; onC
             <img src={image.src} alt={image.label} referrerPolicy="no-referrer" />
             <footer><span>{image.label}</span><small>Click outside or press Esc to close</small></footer>
             {/* Focus Close first; auto-focusing Save opens a tooltip that consumes Escape. */}
-            <Dialog.Close className="cinematic-image-close" type="button" aria-label="Close image viewer" onClick={onClose}><X size={18} /></Dialog.Close>
+            <Dialog.Close className="cinematic-image-close" type="button" aria-label="Close image viewer" onClick={onClose}><SkinGlyph text="x"><X size={18} /></SkinGlyph></Dialog.Close>
             {downloadable ? (
               <AppTooltip content={saved ? 'Image saved' : 'Save image as…'}>
                 <button
@@ -212,7 +213,7 @@ function CinematicImageViewer({ image, onClose }: { image: OpenImage | null; onC
                   aria-label={saving ? 'Saving image' : saved ? 'Image saved' : 'Save image as'}
                   onClick={() => { void saveImage(); }}
                 >
-                  {saved ? <Check size={18} /> : <Download size={18} />}
+                  {saved ? <SkinGlyph text="ok"><Check size={18} /></SkinGlyph> : <SkinGlyph text="save"><Download size={18} /></SkinGlyph>}
                 </button>
               </AppTooltip>
             ) : null}
@@ -348,7 +349,7 @@ function CodeBlock({ child }: { child: ReactElement<{ className?: string; childr
       <pre className="code-block">{child}</pre>
       <AppTooltip content={copied ? 'Copied' : 'Copy code'}>
         <button className="code-block-copy" type="button" aria-label={copied ? 'Code copied' : 'Copy code'} onClick={() => { void copy(); }}>
-          {copied ? <Check size={14} /> : <Copy size={14} />}
+          {copied ? <SkinGlyph text="ok"><Check size={14} /></SkinGlyph> : <SkinGlyph text="cp"><Copy size={14} /></SkinGlyph>}
         </button>
       </AppTooltip>
     </div>

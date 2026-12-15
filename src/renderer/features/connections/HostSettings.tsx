@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import { RefreshCw, Trash2 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { restoreTriggerFocus } from '../../components/AppTooltip';
@@ -92,7 +93,7 @@ export function HostSettings() {
         Couldn’t refresh saved hosts
         <button type="button" className="icon-button settings-host-retry" aria-label="Retry saved hosts" title="Retry saved hosts"
           disabled={refreshing} aria-busy={refreshing} onClick={() => void retry()}>
-          <RefreshCw size={14} aria-hidden="true" />
+          <SkinGlyph text="ref"><RefreshCw size={14} aria-hidden="true" /></SkinGlyph>
         </button>
       </div>}
       <div className="settings-group">
@@ -106,7 +107,7 @@ export function HostSettings() {
               {host.api.deleteSshConnectionProfile && <button type="button" className="icon-button remove-host"
                 aria-label={`Remove ${name}`} title={`Remove ${name}`} disabled={busy || deletePending}
                 onClick={(event) => { setDeleteError(null); setDeleting({ id: profile.id, name, index, button: event.currentTarget }); }}>
-                <Trash2 size={14} aria-hidden="true" />
+                <SkinGlyph text="del"><Trash2 size={14} aria-hidden="true" /></SkinGlyph>
               </button>}
             </>}
           </div>

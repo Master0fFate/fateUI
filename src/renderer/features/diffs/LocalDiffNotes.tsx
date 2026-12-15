@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import { PreviewSizeButton } from '../files/PreviewSizeButton';
 import { Columns2, MessageSquarePlus, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -65,7 +66,7 @@ function DeleteNote({ note, onRemoved }: { note: LocalDiffNote; onRemoved: () =>
   };
   return <AppTooltip content="Delete note">
     <button type="button" className="diff-review-button delete-note" aria-label="Delete note" disabled={saving}
-      onClick={() => void remove()}><Trash2 size={13} aria-hidden="true" /></button>
+      onClick={() => void remove()}><SkinGlyph text="del"><Trash2 size={13} aria-hidden="true" /></SkinGlyph></button>
   </AppTooltip>;
 }
 
@@ -175,12 +176,12 @@ export function FileDiffReview({ diff, git, noteState, refreshing, children }: {
         <button ref={actionRef} type="button" className="diff-review-button" aria-label={noteLabel}
           disabled={!canWrite} aria-keyshortcuts="Control+Alt+N Meta+Alt+N"
           onClick={() => { if (note) open(note); else if (requestRef.current) requestRef.current(); else open(null); }}>
-          {note ? <Pencil size={14} aria-hidden="true" /> : <MessageSquarePlus size={14} aria-hidden="true" />}
+          {note ? <SkinGlyph text="ed"><Pencil size={14} aria-hidden="true" /></SkinGlyph> : <SkinGlyph text="add"><MessageSquarePlus size={14} aria-hidden="true" /></SkinGlyph>}
         </button>
       </AppTooltip>}
       {project && textDiff && <AppTooltip content={splitLabel}>
         <button type="button" className="diff-review-button" aria-label={splitLabel} aria-pressed={split} onClick={() => setSplit(!split)}>
-          <Columns2 size={14} aria-hidden="true" />
+          <SkinGlyph text="dif"><Columns2 size={14} aria-hidden="true" /></SkinGlyph>
         </button>
       </AppTooltip>}
       {(textDiff || diff.state === 'image') && <PreviewSizeButton />}

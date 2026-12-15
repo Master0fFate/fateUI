@@ -3,7 +3,7 @@ import { Check, FolderClosed, KeyRound, LoaderCircle, Plus, Replace, Server, Shi
 import { useId, useRef, useState } from 'react';
 import { saveSshProfileSchema } from '../../../shared/contracts/connectionEditor';
 import type { ConnectionProfile, DesktopConnectionApi } from '../../../shared/contracts/connections';
-import { useSkinComponents } from '../../skins/SkinProvider';
+import { SkinGlyph, useSkinComponents } from '../../skins/SkinProvider';
 
 type ProfileEditorApi = Pick<DesktopConnectionApi, 'pickConnectionCredential' | 'saveSshConnectionProfile'>;
 type Pending = 'pick' | 'save' | 'refresh' | null;
@@ -57,7 +57,7 @@ export function ConnectionProfileEditor({ api, onSaved, triggerClassName = 'sett
       <button ref={trigger} className={replace ? 'icon-button' : triggerClassName} type="button" disabled={busy}
         title={replace ? `Replace ${displayName ?? replace.label}` : undefined}
         aria-label={replace ? `Replace ${displayName ?? replace.label}` : 'Add SSH host'}>
-        {replace ? <Replace size={15} aria-hidden="true" /> : <><Plus size={13} aria-hidden="true" /><ActionContent text="add ssh host">Add SSH host</ActionContent></>}
+        {replace ? <SkinGlyph text="set"><Replace size={15} aria-hidden="true" /></SkinGlyph> : <><SkinGlyph text="+"><Plus size={13} aria-hidden="true" /></SkinGlyph><ActionContent text="add ssh host">Add SSH host</ActionContent></>}
       </button>
     </Dialog.Trigger>
     <Dialog.Portal>
@@ -149,7 +149,7 @@ export function ConnectionProfileEditor({ api, onSaved, triggerClassName = 'sett
                 <p>This is a <strong>Fate client credential</strong>, not your SSH private key or the server owner credential. Its contents and path stay in native main, never in this form.</p>
                 <button className="ssh-profile-secondary" type="button" aria-label="Choose private client credential" disabled={locked} aria-busy={pending === 'pick'}
                   onClick={() => void act('pick', async () => { const choice = await api.pickConnectionCredential!(); setSelectionId(choice?.selectionId ?? null); })}>
-                  {pending === 'pick' ? <LoaderCircle className="tool-spinner" size={14} aria-hidden="true" /> : <FolderClosed size={14} aria-hidden="true" />}
+                  {pending === 'pick' ? <SkinGlyph text="..."><LoaderCircle className="tool-spinner" size={14} aria-hidden="true" /></SkinGlyph> : <SkinGlyph text="dir"><FolderClosed size={14} aria-hidden="true" /></SkinGlyph>}
                   <ActionContent text="choose client file">{pending === 'pick' ? 'Choosing private file…' : 'Choose private client credential'}</ActionContent>
                 </button>
               </div>

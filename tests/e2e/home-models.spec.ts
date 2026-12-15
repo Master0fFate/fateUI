@@ -635,7 +635,50 @@ test('find in chat reaches a saved message across 5000 entries without touching 
     const thread = document.querySelector('.conversation-virtuoso')!.getBoundingClientRect();
     return Math.round(thread.bottom - composer.top);
   });
-  await expect.soft.poll(overlap, { timeout: 500 }).toBeLessThanOrEqual(0);
+  await expect.poll(overlap).toBeGreaterThan(50);
+  await expect.poll(() => page.getByText('Shop report #5000', { exact: true }).evaluate(row =>
+    row.getBoundingClientRect().bottom <= document.querySelector('.welcome--conversation .composer-wrap')!.getBoundingClientRect().top)).toBe(true);
+  const wheel = page.getByRole('scrollbar', { name: 'Conversation scroll position' });
+  await expect(wheel).toHaveAttribute('aria-roledescription', 'Prompt wheel');
+  await expect(wheel).toHaveAttribute('aria-valuetext', /Shop report #4999/u);
+  const position = async () => Number(await wheel.getAttribute('aria-valuenow'));
+  const last = await position();
+  expect(last).toBeGreaterThan(15);
+  expect(await wheel.locator('.prompt-wheel-mark').count()).toBeLessThanOrEqual(17);
+  await wheel.press('PageUp');
+  await expect.poll(position).toBe(last - 5);
+  await expect(wheel.locator('.prompt-wheel-preview')).toContainText('Shop report #4989');
+  await expect(page.getByText('Shop report #4989', { exact: true })).toBeInViewport();
+  await wheel.press('ArrowUp');
+  await expect.poll(position).toBe(last - 6);
+  await wheel.press('Escape');
+  await expect(wheel.locator('.prompt-wheel-preview')).toHaveCount(0);
+  const center = async () => {
+    const rect = (await wheel.boundingBox())!;
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  };
+  const at = await center();
+  const previous = wheel.locator('.prompt-wheel-mark:has(+ [data-active])');
+  const tick = (await previous.boundingBox())!;
+  await page.mouse.move(at.x, tick.y + tick.height / 2);
+  await expect(wheel.locator('.prompt-wheel-preview')).toContainText('Shop report #4985');
+  await captureWindow(home, info.outputPath('prompt-wheel.png'));
+  await page.mouse.click(at.x, tick.y + tick.height / 2);
+  await expect.poll(position).toBe(last - 7);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.wheel(0, -100);
+  await expect.poll(position).toBeLessThan(last - 7);
+  const beforeDrag = await position();
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y - 52, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(position).toBeGreaterThan(beforeDrag);
+  await page.mouse.move(at.x + 100, at.y);
+  await expect(wheel.locator('.prompt-wheel-preview')).toHaveCount(0);
+  await wheel.press('End');
+  await expect(page.getByText('Shop report #5000', { exact: true })).toBeInViewport();
+  expect(await page.locator('.timeline-row').count()).toBeLessThan(150);
+  await expect(draft).toHaveValue('Keep this pending question');
   await draft.press('ControlOrMeta+f');
   const find = page.getByRole('searchbox', { name: 'Find in chat' });
   await expect(find).toBeFocused({ timeout: 1_800 });
@@ -695,11 +738,12 @@ test('find in chat reaches a saved message across 5000 entries without touching 
     const start = CSS.highlights.get('fate-chat-match')?.values().next().value;
     const target = start instanceof Range && start.getBoundingClientRect();
     const thread = document.querySelector('.conversation-virtuoso')!.getBoundingClientRect();
-    return !!target && target.top >= thread.top && target.bottom <= thread.bottom
+    const composer = document.querySelector('.welcome--conversation .composer-wrap')!.getBoundingClientRect();
+    return !!target && target.top >= thread.top && target.bottom <= Math.min(composer.top, thread.bottom)
       && target.left >= thread.left && target.right <= thread.right;
   });
   await expect.poll(visible, { timeout: 2_500 }).toBe(true);
-  await expect.poll(overlap).toBeLessThanOrEqual(0);
+  await expect.poll(overlap).toBeGreaterThan(50);
   await expect(button(home, 'Close find')).toBeInViewport({ ratio: 0.99 });
   await captureWindow(home, info.outputPath('find-chat-zoom.png'));
   expect(await retained.evaluate(check => check())).toBe(true);

@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../../skins/SkinProvider';
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
@@ -66,7 +67,7 @@ export function AnswerTable({ headers, rows, caption, renderCell, disabled, head
             <button type="button" disabled={disabled} onClick={() => setSort(
               sorted && !active.ascending ? null : { column, ascending: !sorted },
             )}>
-              {header}<Icon size={12} aria-hidden="true" />
+              {header}<SkinGlyph text={sorted ? active.ascending ? '^' : 'v' : ''}><Icon size={12} aria-hidden="true" /></SkinGlyph>
             </button>
           ) : header}
           {column === 0 && headerControl}

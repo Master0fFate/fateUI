@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import { ChevronDown, ChevronUp, History, LoaderCircle, Search, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppTooltip, restoreTriggerFocus } from '../../components/AppTooltip';
@@ -124,11 +125,11 @@ function SearchBar({ order, find, loadEarlier, field, close }: Props & {
       field.current?.focus();
       setLoading(true);
       void loadEarlier().finally(() => setLoading(false));
-    }}>{loading ? <LoaderCircle size={15} className="tool-spinner" /> : <History size={15} />}
+    }}>{loading ? <SkinGlyph text="..."><LoaderCircle size={15} className="tool-spinner" /></SkinGlyph> : <SkinGlyph text="log"><History size={15} /></SkinGlyph>}
       {query && !matches.length && <span>Earlier</span>}
     </button></AppTooltip>}
-    <AppTooltip content={previous}><button type="button" aria-label={previous} disabled={!matches.length} onClick={() => step(-1)}><ChevronUp size={16} /></button></AppTooltip>
-    <AppTooltip content={next}><button type="button" aria-label={next} disabled={!matches.length} onClick={() => step(1)}><ChevronDown size={16} /></button></AppTooltip>
-    <AppTooltip content="Close find"><button type="button" aria-label="Close find" onClick={close}><X size={15} /></button></AppTooltip>
+    <AppTooltip content={previous}><button type="button" aria-label={previous} disabled={!matches.length} onClick={() => step(-1)}><SkinGlyph text="^"><ChevronUp size={16} /></SkinGlyph></button></AppTooltip>
+    <AppTooltip content={next}><button type="button" aria-label={next} disabled={!matches.length} onClick={() => step(1)}><SkinGlyph text="v"><ChevronDown size={16} /></SkinGlyph></button></AppTooltip>
+    <AppTooltip content="Close find"><button type="button" aria-label="Close find" onClick={close}><SkinGlyph text="x"><X size={15} /></SkinGlyph></button></AppTooltip>
   </div>;
 }

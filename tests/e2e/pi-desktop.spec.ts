@@ -918,6 +918,8 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
         detailColor: getComputedStyle(trigger).color,
         rail: rect(rail),
         trigger: rect(trigger),
+        float: rect(row),
+        inspector: rect(document.querySelector<HTMLElement>('.workspace-inspector-toggle')!),
         workspace: rect(workspace),
         header: rect(header),
         welcome: rect(welcome),
@@ -926,10 +928,12 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     });
     const railBeforeHover = await readExtensionRailLayout();
     expect(railBeforeHover.position).toBe('absolute');
-    expect(railBeforeHover.rail.top - railBeforeHover.header.bottom).toBeGreaterThanOrEqual(4);
-    expect(railBeforeHover.rail.top - railBeforeHover.header.bottom).toBeLessThanOrEqual(6);
-    expect(railBeforeHover.workspace.right - railBeforeHover.rail.right).toBeGreaterThanOrEqual(20);
-    expect(railBeforeHover.workspace.right - railBeforeHover.rail.right).toBeLessThanOrEqual(24);
+    const outerGap = railBeforeHover.workspace.right - railBeforeHover.float.right;
+    expect(outerGap).toBeGreaterThanOrEqual(8);
+    expect(railBeforeHover.float.top - railBeforeHover.header.bottom).toBeCloseTo(outerGap, 0);
+    expect(railBeforeHover.rail.left + railBeforeHover.rail.width / 2)
+      .toBeCloseTo(railBeforeHover.inspector.left + railBeforeHover.inspector.width / 2, 0);
+    expect(railBeforeHover.welcome.top).toBeCloseTo(railBeforeHover.header.bottom, 0);
 
     await extensionDetails.hover();
     await expect.poll(async () => (await readExtensionRailLayout()).detailColor).not.toBe(railBeforeHover.detailColor);
@@ -1591,13 +1595,16 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     }), { timeout: 5_000 }).toBeGreaterThan(0);
     const conversationScrollLayers = await page.evaluate(() => {
       const scroller = document.querySelector<HTMLElement>('.conversation-virtuoso');
-      const scrollbar = document.querySelector<HTMLElement>('.conversation-scrollbar');
+      const scrollbar = document.querySelector<HTMLElement>('.prompt-wheel');
       const composer = document.querySelector<HTMLElement>('.composer-wrap');
       const lastRow = [...document.querySelectorAll<HTMLElement>('.timeline-row')].at(-1);
       if (!scroller || !scrollbar || !composer || !lastRow) return null;
       return {
         nativeScrollbar: getComputedStyle(scroller).scrollbarWidth,
         scrollbarVisible: getComputedStyle(scrollbar).visibility,
+        wheelLeftOfChat: scrollbar.getBoundingClientRect().right <= scroller.getBoundingClientRect().left + 1,
+        transcriptMask: getComputedStyle(scroller.closest('.conversation')!).maskImage,
+        extendsToBottom: Math.abs(scroller.getBoundingClientRect().bottom - composer.closest('.welcome')!.getBoundingClientRect().bottom) <= 1,
         scrollbarBottom: scrollbar.getBoundingClientRect().bottom,
         composerTop: composer.getBoundingClientRect().top,
         lastRowBottom: lastRow.getBoundingClientRect().bottom,
@@ -1606,6 +1613,9 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     expect(conversationScrollLayers).not.toBeNull();
     expect(conversationScrollLayers!.nativeScrollbar).toBe('none');
     expect(conversationScrollLayers!.scrollbarVisible).toBe('visible');
+    expect(conversationScrollLayers!.wheelLeftOfChat).toBe(true);
+    expect(conversationScrollLayers!.extendsToBottom).toBe(true);
+    expect(conversationScrollLayers!.transcriptMask).toContain('linear-gradient');
     expect(conversationScrollLayers!.scrollbarBottom).toBeLessThanOrEqual(conversationScrollLayers!.composerTop - 12);
     expect(conversationScrollLayers!.lastRowBottom).toBeGreaterThan(conversationScrollLayers!.composerTop);
     const diagram = page.getByRole('img', { name: 'Mermaid diagram' });
@@ -1624,17 +1634,20 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     const detailPlacement = await page.evaluate(() => {
       const button = document.querySelector<HTMLElement>('.conversation-detail-toggle')!;
       const rail = document.querySelector<HTMLElement>('.extension-status-rail')!;
-      const left = button.getBoundingClientRect();
-      const right = rail.getBoundingClientRect();
+      const toggle = button.getBoundingClientRect();
+      const extension = rail.getBoundingClientRect();
+      const thread = document.querySelector('.conversation-virtuoso')!.getBoundingClientRect();
+      const header = document.querySelector('.workspace-header')!.getBoundingClientRect();
       const style = getComputedStyle(button);
       return {
-        sameRow: Math.abs((left.top + left.bottom) / 2 - (right.top + right.bottom) / 2) < 1,
-        leftOfRail: left.right < right.left,
+        aligned: Math.abs(toggle.left + toggle.width / 2 - (extension.left + extension.width / 2)) < 1,
+        clearOfChat: toggle.bottom < extension.top && toggle.left >= thread.right - 1,
+        fullHeight: Math.abs(thread.top - header.bottom) < 1,
         noBox: style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderWidth === '0px',
         sharedParent: button.parentElement === rail.parentElement,
       };
     });
-    expect(detailPlacement).toEqual({ sameRow: true, leftOfRail: true, noBox: true, sharedParent: true });
+    expect(detailPlacement).toEqual({ aligned: true, clearOfChat: true, fullHeight: true, noBox: true, sharedParent: true });
     await expandDetails.click();
     await expect(detailToggle).toHaveAttribute('aria-expanded', 'true');
     await page.getByRole('button', { name: 'Collapse all reasoning and tools' }).click();

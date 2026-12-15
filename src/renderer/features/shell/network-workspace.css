@@ -27,14 +27,14 @@
 }
 .network-workspace > [role="alert"] { color: var(--theme-danger); }
 .network-workspace .browser-thread-layout { min-height: min(230px, 42vh); }
-.network-workspace .welcome--conversation { padding: 10px clamp(10px, 4cqi, 32px) 12px; overflow: auto; }
+.network-workspace .welcome--conversation { --thread-edge: 10px; --thread-control: 24px; padding: 0; overflow: hidden; }
 .network-workspace .conversation { min-height: 32px; }
 .network-workspace .composer-accepted { color: var(--theme-success); }
 .network-workspace .chat-message > strong { display: block; margin-bottom: 5px; color: var(--theme-muted); font-size: 12px; font-weight: 500; text-transform: capitalize; }
 .network-workspace .chat-message--user { max-width: 88%; margin-left: auto; }
 .network-workspace .chat-message small { color: var(--theme-muted); }
 .network-workspace .welcome--conversation .composer-wrap--network {
-  position: static; transform: none; width: min(100%, 820px); max-height: max(112px, 54vh); margin: 0 auto; overflow: auto;
+  bottom: 12px; width: min(calc(100% - 24px), 820px); max-height: min(calc(100% - 72px), 54vh); overflow: auto;
 }
 .network-workspace .composer-session-context { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .network-workspace .composer-location { grid-auto-columns: minmax(0, max-content); }

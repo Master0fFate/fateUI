@@ -32,6 +32,7 @@ import type { TerminalService } from '../../src/main/terminal/TerminalService';
 import { installWindowZoomShortcuts } from '../../src/main/windowZoom';
 import { MINIMUM_WINDOW_SIZE } from '../../src/main/windowState';
 import { UpdateService } from '../../src/main/updates/UpdateService';
+import { createProductionUpdateInstaller } from '../../src/main/updates/installDownloadedUpdate';
 import { FakePiRuntimeService } from './FakePiRuntimeService';
 
 if (process.platform === 'win32') app.disableHardwareAcceleration();
@@ -159,14 +160,30 @@ const speech: Parameters<typeof registerIpc>[0]['speech'] = {
     streamDraft = null;
   },
 };
-// Only the update journey has a virtual release feed. It uses the production
-// downloader and checksum verifier. Never hand a test payload to the OS.
+// The update journey exercises the real verifier, IPC and installer path up
+// to the OS boundary. The first file manager or Setup request is refused.
 const releaseRoot = process.env.PI_DESKTOP_E2E_USER_DATA;
+let refused = false;
+const fixtureInstaller = createProductionUpdateInstaller({
+  isPackaged: true, resourcesPath: process.resourcesPath,
+  openPath: async () => {
+    if (refused) return '';
+    refused = true;
+    return 'Simulated shell refusal';
+  },
+  showItemInFolder: () => {
+    if (refused) return;
+    refused = true;
+    throw new Error('Simulated file manager refusal');
+  },
+  onLinuxHandoff: () => { throw new Error('No AppImage replacements in the fixture'); },
+  quit: () => writeFileSync(path.join(releaseRoot!, 'setup-accepted'), 'yes'),
+});
 const updateService = process.env.PI_DESKTOP_E2E_UPDATES === '1' && releaseRoot
   ? new UpdateService(path.join(releaseRoot, 'APPVER'), {
     downloadDir: path.join(releaseRoot, 'updates'),
     resolveAction: () => process.platform === 'win32' ? 'open-installer' : process.platform === 'darwin' ? 'open-dmg' : 'show-appimage',
-    launchInstaller: async () => { throw new Error('Installing a fixture is forbidden.'); },
+    launchInstaller: fixtureInstaller.install,
     reportState: (state) => {
       for (const owner of BrowserWindow.getAllWindows()) {
         if (!owner.webContents.isDestroyed()) owner.webContents.send(ipcChannels.updatesState, state);
@@ -254,7 +271,10 @@ app.whenReady().then(() => {
     webPreferences: { ...secureWebPreferences, preload: path.resolve(directory, '../../dist/preload/index.cjs') },
   });
   installWindowZoomShortcuts(window);
-  window.once('ready-to-show', () => window?.show());
+  window.once('ready-to-show', () => {
+    window?.show();
+    void updateService?.confirmStartup();
+  });
   void window.loadFile(rendererPath);
 });
 app.on('before-quit', (event) => {

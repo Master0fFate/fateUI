@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import { getFateApi, getFateApiOptional, getDesktopApi, getDesktopApiOptional } from '../../platform/api';
 import * as Dialog from '@radix-ui/react-dialog';
 import { homeSeedFromRuntime, toggleWorkspaceInspector, toggleWorkspaceTerminal, useDesktopHomeStore, useDesktopHomeView } from '../../platform/desktopHome';
@@ -343,7 +344,7 @@ export function CommandPalette() {
                 }
               }}
             />
-            <Dialog.Close aria-label="Close command center"><X size={15} /></Dialog.Close>
+            <Dialog.Close aria-label="Close command center"><SkinGlyph text="x"><X size={15} /></SkinGlyph></Dialog.Close>
           </div>
           <div id="command-palette-results" className="palette-list" role="listbox" aria-label="Commands and resources">
             {filteredCommands.length > 0 && <div className="palette-group-label">Commands</div>}

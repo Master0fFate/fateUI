@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import { Copy, GitBranchPlus, GitFork, LoaderCircle, MoreHorizontal, Pencil, Shrink, Trash2 } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { AppTooltip } from '../../components/AppTooltip';
@@ -112,7 +113,7 @@ function SessionPathMenu({ branch, name, disabled, onAction }: { branch: Session
     <Popover.Root>
       <AppTooltip content="Session actions">
         <Popover.Trigger asChild>
-          <button className="session-menu-trigger" type="button" aria-label={`Actions for ${name}`} disabled={disabled}><MoreHorizontal size={14} /></button>
+          <button className="session-menu-trigger" type="button" aria-label={`Actions for ${name}`} disabled={disabled}><SkinGlyph text="..."><MoreHorizontal size={14} /></SkinGlyph></button>
         </Popover.Trigger>
       </AppTooltip>
       <Popover.Portal>
@@ -122,7 +123,7 @@ function SessionPathMenu({ branch, name, disabled, onAction }: { branch: Session
               const Icon = action.icon;
               return (
                 <AppTooltip key={action.key} content={action.label} wrapTrigger>
-                  <button type="button" role="menuitem" className={action.danger ? 'session-delete-button' : undefined} aria-label={`${action.label} for ${name}`} disabled={disabled} onClick={() => onAction(branch, action.key)}><Icon size={12} /></button>
+                  <button type="button" role="menuitem" className={action.danger ? 'session-delete-button' : undefined} aria-label={`${action.label} for ${name}`} disabled={disabled} onClick={() => onAction(branch, action.key)}><SkinGlyph text={action.key.slice(0, 3)}><Icon size={12} /></SkinGlyph></button>
                 </AppTooltip>
               );
             })}

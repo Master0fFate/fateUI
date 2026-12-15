@@ -23,3 +23,9 @@ export function SkinProvider({ children }: { children: ReactNode }) {
 }
 
 export const useSkinComponents = () => useContext(SkinContext);
+
+/** Controls outside IconButton still need a working label in a text-only skin. */
+export function SkinGlyph({ text, children }: { text: string; children: ReactNode }) {
+  const { Symbol } = useSkinComponents();
+  return <Symbol text={text}>{children}</Symbol>;
+}

@@ -26,7 +26,9 @@ const TerminalPanel = lazy(() => import('../terminal/TerminalPanel').then((modul
 const ConversationTimeline = lazy(() => import('../chat/ConversationTimeline').then((module) => ({ default: module.ConversationTimeline })));
 
 function ConversationTimelineFallback() {
-  return <section className="conversation" aria-label="Conversation timeline" aria-busy="true" />;
+  return <div className="conversation-frame">
+    <section className="conversation" aria-label="Conversation timeline" aria-busy="true" />
+  </div>;
 }
 
 const welcomeIntents = {
@@ -325,14 +327,17 @@ function DesktopWorkspace({ inspectorCollapsed, onToggleInspector }: WorkspacePr
             <button className="action-card" type="button" disabled={projectPending} onClick={() => openProject('ship')}><span className="action-icon"><GitPullRequest size={19} /></span><strong>Ship a change</strong></button>
           </div>
         </>
-      ) : entryCount > 0 ? <Suspense fallback={<ConversationTimelineFallback />}><ConversationTimeline expansionCommand={expansionCommand} /></Suspense> : <div className="conversation conversation--empty" aria-hidden="true" />}
+      ) : entryCount > 0 ? (
+        <Suspense fallback={<ConversationTimelineFallback />}><ConversationTimeline expansionCommand={expansionCommand} /></Suspense>
+      ) : (
+        <div className="conversation-frame"><div className="conversation conversation--empty" aria-hidden="true" /></div>
+      )}
       <Composer onOpenProject={() => openProject()} connectRequest={connectRequest} />
     </section>
   );
 
   return (
     <main className="workspace">
-      <WorkspaceBackground />
       <header className="workspace-header">
         <div className="workspace-header-drag">
           <div className="workspace-header-identity">
@@ -377,42 +382,45 @@ function DesktopWorkspace({ inspectorCollapsed, onToggleInspector }: WorkspacePr
         </div>
         <div className="workspace-header-drag-tail" aria-hidden="true" />
       </header>
-      {!showBrowser && <div className="workspace-status-row">
-        {hasConversationDetails && <DetailExpansionToggle command={expansionCommand} onToggle={toggleDetails} />}
-        <ExtensionStatusRail />
-      </div>}
-      {!hasCapability('nativeBrowser') || !hasCapability('manualTerminal') || !hasCapability('localFileOpen')
-        ? <div className="project-reveal-error" role="status">Native features unavailable: {[
-          !hasCapability('nativeBrowser') && 'browser', !hasCapability('manualTerminal') && 'terminal',
-          !hasCapability('localFileOpen') && 'local file opening',
-        ].filter(Boolean).join(', ')}. This host does not support them.</div> : null}
-      {revealError && <div className="project-reveal-error" role="alert">{revealError}</div>}
-      {projectError && <div className="project-reveal-error" role="alert">{projectError}</div>}
+      <div className="workspace-body">
+        <WorkspaceBackground />
+        {!showBrowser && <div className="workspace-status-row">
+          {hasConversationDetails && <DetailExpansionToggle command={expansionCommand} onToggle={toggleDetails} />}
+          <ExtensionStatusRail />
+        </div>}
+        {!hasCapability('nativeBrowser') || !hasCapability('manualTerminal') || !hasCapability('localFileOpen')
+          ? <div className="project-reveal-error" role="status">Native features unavailable: {[
+            !hasCapability('nativeBrowser') && 'browser', !hasCapability('manualTerminal') && 'terminal',
+            !hasCapability('localFileOpen') && 'local file opening',
+          ].filter(Boolean).join(', ')}. This host does not support them.</div> : null}
+        {revealError && <div className="project-reveal-error" role="alert">{revealError}</div>}
+        {projectError && <div className="project-reveal-error" role="alert">{projectError}</div>}
 
-      {/* The thread column keeps a stable mount here: the browser pane is
-          added and removed as siblings. Swapping the wrapper instead would
-          remount the conversation and reset its scroll position. */}
-      <div
-        className={`browser-thread-layout${showBrowser ? '' : ' browser-thread-layout--idle'}`}
-        data-testid={showBrowser ? 'browser-thread-layout' : undefined}
-      >
-        <div className="browser-thread-conversation">{conversationSurface}</div>
-        {showBrowser && (
-          <>
-            <ResizeHandle
-              label="Resize chat and browser"
-              value={browserPaneWidth}
-              minimum={BROWSER_PANE_MIN}
-              maximum={BROWSER_PANE_MAX}
-              direction={-1}
-              onChange={setBrowserPaneWidth}
-              onReset={() => setBrowserPaneWidth(520)}
-            />
-            <div className="browser-thread-preview" style={{ flexBasis: `${browserPaneWidth}px` }}><BrowserWorkspace visible={!previewExpanded} /></div>
-          </>
-        )}
+        {/* The thread column keeps a stable mount here: the browser pane is
+            added and removed as siblings. Swapping the wrapper instead would
+            remount the conversation and reset its scroll position. */}
+        <div
+          className={`browser-thread-layout${showBrowser ? '' : ' browser-thread-layout--idle'}`}
+          data-testid={showBrowser ? 'browser-thread-layout' : undefined}
+        >
+          <div className="browser-thread-conversation">{conversationSurface}</div>
+          {showBrowser && (
+            <>
+              <ResizeHandle
+                label="Resize chat and browser"
+                value={browserPaneWidth}
+                minimum={BROWSER_PANE_MIN}
+                maximum={BROWSER_PANE_MAX}
+                direction={-1}
+                onChange={setBrowserPaneWidth}
+                onReset={() => setBrowserPaneWidth(520)}
+              />
+              <div className="browser-thread-preview" style={{ flexBasis: `${browserPaneWidth}px` }}><BrowserWorkspace visible={!previewExpanded} /></div>
+            </>
+          )}
+        </div>
+        {terminalOpen && projectTrusted && hasCapability('manualTerminal') && <Suspense fallback={<div className="terminal-panel terminal-loading">Starting terminal…</div>}><TerminalPanel /></Suspense>}
       </div>
-      {terminalOpen && projectTrusted && hasCapability('manualTerminal') && <Suspense fallback={<div className="terminal-panel terminal-loading">Starting terminal…</div>}><TerminalPanel /></Suspense>}
     </main>
   );
 }

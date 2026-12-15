@@ -1,16 +1,12 @@
-export const MAX_BACKGROUND_PIXELS = 960 * 960;
-/** Quantization steps per RGB channel in color mode: 4^3 = 64 retro colors. */
-export const COLOR_DITHER_LEVELS = 4;
+import { blueNoise, grainAt } from './blueNoise';
 
-/**
- * `mono` is a theme-inked alpha mask; every other effect paints its own colors.
- * Dark source areas become transparent gaps so the effects sit on any theme.
- */
+// One full HD frame, including portrait and ultrawide crops. Even an
+// incompressible RGBA PNG fits the existing 8 MiB per-image storage budget.
+export const MAX_BACKGROUND_PIXELS = 1920 * 1080;
+export const COLOR_DITHER_LEVELS = 4;
 export const BACKGROUND_EFFECTS = ['mono', 'color', 'halftone', 'diamond', 'ascii', 'scanlines', 'original'] as const;
 export type BackgroundEffect = typeof BACKGROUND_EFFECTS[number];
 export const isBackgroundEffect = (value: unknown): value is BackgroundEffect => BACKGROUND_EFFECTS.includes(value as BackgroundEffect);
-
-const bayer = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
 
 function assertBudget(source: Uint8ClampedArray, width: number, height: number): void {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width * height > MAX_BACKGROUND_PIXELS || source.length !== width * height * 4) {
@@ -18,129 +14,128 @@ function assertBudget(source: Uint8ClampedArray, width: number, height: number):
   }
 }
 
-/** Alpha-weighted perceptual luminance, 0-1. */
+/** Perceptual brightness including source transparency, in byte units. */
 function luma(source: Uint8ClampedArray, offset: number): number {
-  return (54 * source[offset]! + 183 * source[offset + 1]! + 19 * source[offset + 2]!) / (256 * 255) * source[offset + 3]! / 255;
+  return (54 * source[offset]! + 183 * source[offset + 1]! + 19 * source[offset + 2]!) * source[offset + 3]! / (256 * 255);
 }
 
-/** Monochrome alpha mask; the theme supplies the ink color. */
+/** A palette-independent, binary alpha mask. Transparent pixels also have
+ * zero color channels, as required by Electron's premultiplied bitmaps. */
 export function ditherMask(source: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
   assertBudget(source, width, height);
   const output = new Uint8ClampedArray(source.length);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const offset = (y * width + x) * 4;
-      const threshold = (bayer[(y % 8) * 8 + x % 8]! + 0.5) / 64;
-      output[offset] = 255;
-      output[offset + 1] = 255;
-      output[offset + 2] = 255;
-      output[offset + 3] = luma(source, offset) > threshold ? 255 : 0;
+  const pixels = new Uint32Array(output.buffer);
+  const screen = blueNoise();
+  for (let y = 0, i = 0; y < height; y++) {
+    for (let x = 0; x < width; x++, i++) {
+      if (luma(source, i * 4) * (256 / 255) > grainAt(screen, x, y) + 0.5) pixels[i] = 0xffffffff;
     }
   }
   return output;
 }
 
-/** Ordered per-channel dither to a fixed RGB palette; pure black becomes transparent. */
+/** All channels use one threshold so grays stay neutral. Preserve partial
+ * transparency at cutouts rather than tinting their edges black. */
 export function ditherColor(source: Uint8ClampedArray, width: number, height: number, levels = COLOR_DITHER_LEVELS): Uint8ClampedArray {
   assertBudget(source, width, height);
   if (!Number.isInteger(levels) || levels < 2 || levels > 256) throw new Error('Color dither levels must be 2-256.');
-  const steps = levels - 1;
-  const scale = 255 / steps;
+  const scale = 255 / (levels - 1);
+  const screen = blueNoise();
   const output = new Uint8ClampedArray(source.length);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const offset = (y * width + x) * 4;
-      const threshold = (bayer[(y % 8) * 8 + x % 8]! + 0.5) / 64;
-      const alpha = source[offset + 3]! / 255;
-      let lit = false;
-      for (let channel = 0; channel < 3; channel += 1) {
-        const value = source[offset + channel]! * alpha / 255 * steps;
-        const base = Math.floor(value);
-        const level = Math.min(steps, base + (value - base > threshold ? 1 : 0));
-        if (level > 0) lit = true;
-        output[offset + channel] = Math.round(level * scale);
-      }
-      output[offset + 3] = lit ? 255 : 0;
+  for (let y = 0, i = 0; y < height; y++) {
+    for (let x = 0; x < width; x++, i += 4) {
+      if (!source[i + 3]) continue;
+      const threshold = (grainAt(screen, x, y) + 0.5) / 256;
+      for (let c = i; c < i + 3; c++) output[c] = Math.floor(source[c]! / scale + threshold) * scale;
+      if (output[i] || output[i + 1] || output[i + 2]) output[i + 3] = source[i + 3]!;
     }
   }
   return output;
 }
 
-/**
- * Cell screen shared by halftone and diamond: one dot per cell, sized by the
- * cell-center luminance and colored with that pixel. `distance` picks the dot
- * shape (Euclidean = round, Manhattan = diamond).
- */
-function cellScreen(source: Uint8ClampedArray, width: number, height: number, cell: number, maxRadius: number,
-  distance: (dx: number, dy: number) => number): Uint8ClampedArray {
+// Ink coverage carries brightness. Limit the gain in shadows to keep near-black
+// JPEG or sensor noise from becoming saturated flecks.
+function ink(out: Uint8ClampedArray, src: Uint8ClampedArray, i: number, coverage: number) {
+  const gain = 255 / Math.max(48, src[i]!, src[i + 1]!, src[i + 2]!);
+  out[i] = src[i]! * gain;
+  out[i + 1] = src[i + 1]! * gain;
+  out[i + 2] = src[i + 2]! * gain;
+  out[i + 3] = 255 * coverage;
+}
+
+/** A staggered print screen for round dots, a continuous rhombus lattice
+ * for diamonds. Sample the artwork at every pixel so fine features survive
+ * across dot boundaries. The edge ramp is one pixel wide. */
+function printScreen(source: Uint8ClampedArray, width: number, height: number, diamond: boolean) {
   assertBudget(source, width, height);
   const output = new Uint8ClampedArray(source.length);
-  const center = (cell - 1) / 2;
-  for (let cy = 0; cy < height; cy += cell) {
-    for (let cx = 0; cx < width; cx += cell) {
-      const sample = (Math.min(height - 1, cy + Math.floor(cell / 2)) * width + Math.min(width - 1, cx + Math.floor(cell / 2))) * 4;
-      const level = luma(source, sample);
-      if (level <= 0.02) continue;
-      const radius = maxRadius * Math.sqrt(level);
-      // Hue at full strength: the dot size already carries brightness.
-      const peak = Math.max(1, source[sample]!, source[sample + 1]!, source[sample + 2]!);
-      const gain = 255 / peak;
-      for (let dy = 0; dy < cell && cy + dy < height; dy += 1) {
-        for (let dx = 0; dx < cell && cx + dx < width; dx += 1) {
-          const coverage = Math.min(1, Math.max(0, radius + 0.5 - distance(dx - center, dy - center)));
-          if (coverage <= 0) continue;
-          const offset = ((cy + dy) * width + cx + dx) * 4;
-          output[offset] = source[sample]! * gain;
-          output[offset + 1] = source[sample + 1]! * gain;
-          output[offset + 2] = source[sample + 2]! * gain;
-          output[offset + 3] = coverage * 255;
-        }
+  const pitch = diamond ? 7 : 6;
+  const step = diamond ? pitch : pitch * Math.sqrt(3) / 2;
+  for (let y = 0, i = 0; y < height; y++) {
+    const row = Math.round((y + 0.5) / step);
+    const dy = Math.abs(y + 0.5 - row * step);
+    const shift = !diamond && (row & 1) ? pitch / 2 : 0;
+    for (let x = 0; x < width; x++, i += 4) {
+      const t = luma(source, i) / 255;
+      if (!t) continue;
+      const u = x + 0.5 + shift;
+      const dx = Math.abs(u - Math.round(u / pitch) * pitch);
+      let coverage: number;
+      if (diamond) {
+        // At half tone the diamonds touch. Brighter tones fill the gaps.
+        const radius = pitch * (t < 0.5 ? Math.sqrt(t / 2) : 1 - Math.sqrt((1 - t) / 2));
+        coverage = 0.5 + (radius - dx - dy) / Math.SQRT2;
+      } else {
+        const adjacentX = pitch / 2 - dx;
+        const adjacentY = step - dy;
+        const distance = Math.sqrt(Math.min(dx * dx + dy * dy, adjacentX * adjacentX + adjacentY * adjacentY));
+        const radius = Math.sqrt(t * pitch * step / Math.PI);
+        coverage = 0.5 + radius - distance;
       }
+      if (coverage > 0) ink(output, source, i, coverage);
     }
   }
   return output;
 }
 
-export const halftone = (source: Uint8ClampedArray, width: number, height: number) =>
-  cellScreen(source, width, height, 6, 3.2, (dx, dy) => Math.hypot(dx, dy));
+export const halftone = (source: Uint8ClampedArray, width: number, height: number) => printScreen(source, width, height, false);
+export const diamond = (source: Uint8ClampedArray, width: number, height: number) => printScreen(source, width, height, true);
 
-/** Rhombus screen: full brightness tiles into a seamless diamond lattice. */
-export const diamond = (source: Uint8ClampedArray, width: number, height: number) =>
-  cellScreen(source, width, height, 8, 4, (dx, dy) => Math.abs(dx) + Math.abs(dy));
-
-// 5x7 bitmap glyphs by density: space . : - = + * # % @ (from Zeron).
+// 5 × 7 glyphs in increasing ink density, adapted from Zeron.
 const GLYPHS = [
-  [0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 4, 0], [0, 4, 0, 0, 4, 0, 0], [0, 0, 0, 14, 0, 0, 0], [0, 0, 14, 0, 14, 0, 0],
-  [0, 4, 4, 31, 4, 4, 0], [0, 21, 14, 31, 14, 21, 0], [10, 10, 31, 10, 31, 10, 10], [17, 2, 4, 4, 8, 16, 17], [14, 17, 23, 21, 23, 16, 14],
+  [0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 4, 0], [0, 4, 0, 0, 4, 0, 0], [0, 0, 0, 14, 0, 0, 0],
+  [0, 0, 14, 0, 14, 0, 0], [17, 2, 4, 4, 8, 16, 17], [0, 4, 4, 31, 4, 4, 0],
+  [0, 21, 14, 31, 14, 21, 0], [14, 17, 23, 21, 23, 16, 14], [10, 10, 31, 10, 31, 10, 10],
 ] as const;
 
-/** Glyph field: 6x8 cells, glyph density from luminance, ink from the cell color. */
+/** Average the whole cell and dither between neighboring glyphs to avoid
+ * large bands of identical characters across a gradient. */
 export function ascii(source: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
   assertBudget(source, width, height);
   const output = new Uint8ClampedArray(source.length);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      if (x % 6 === 5 || y % 8 === 7) continue;
-      const sample = (Math.min(height - 1, y - y % 8 + 4) * width + Math.min(width - 1, x - x % 6 + 3)) * 4;
-      const glyph = GLYPHS[Math.min(9, Math.floor(Math.sqrt(luma(source, sample)) * 10))]!;
-      if (!(glyph[y % 8]! & (1 << (4 - x % 6)))) continue;
-      const offset = (y * width + x) * 4;
-      const peak = Math.max(1, source[sample]!, source[sample + 1]!, source[sample + 2]!);
-      output[offset] = source[sample]! * 255 / peak;
-      output[offset + 1] = source[sample + 1]! * 255 / peak;
-      output[offset + 2] = source[sample + 2]! * 255 / peak;
-      output[offset + 3] = 255;
+  const screen = blueNoise();
+  for (let y = 0; y < height; y += 8) {
+    const h = Math.min(8, height - y);
+    for (let x = 0; x < width; x += 6) {
+      const w = Math.min(6, width - x);
+      let sum = 0;
+      for (let dy = 0; dy < h; dy++) {
+        const start = ((y + dy) * width + x) * 4;
+        for (let i = start; i < start + w * 4; i += 4) sum += luma(source, i);
+      }
+      const level = Math.sqrt(sum / (w * h * 255));
+      const index = Math.floor(level * (GLYPHS.length - 1) + grainAt(screen, x / 6, y / 8) / 256);
+      if (!index) continue;
+      const glyph = GLYPHS[index]!;
+      for (let dy = 0; dy < Math.min(h, 7); dy++) {
+        const bits = glyph[dy]!;
+        for (let dx = 0; dx < Math.min(w, 5); dx++) {
+          if (!(bits & (16 >>> dx))) continue;
+          const i = ((y + dy) * width + x + dx) * 4;
+          ink(output, source, i, (0.45 + 0.55 * level) * source[i + 3]! / 255);
+        }
+      }
     }
-  }
-  return output;
-}
-
-/** CRT rows: every third line drops to half strength. */
-export function scanlines(source: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
-  assertBudget(source, width, height);
-  const output = new Uint8ClampedArray(source);
-  for (let y = 0; y < height; y += 3) {
-    for (let offset = y * width * 4; offset < (y + 1) * width * 4; offset += 4) output[offset + 3] = output[offset + 3]! * 0.4;
   }
   return output;
 }
@@ -152,7 +147,8 @@ export function applyBackgroundEffect(effect: BackgroundEffect, source: Uint8Cla
     case 'halftone': return halftone(source, width, height);
     case 'diamond': return diamond(source, width, height);
     case 'ascii': return ascii(source, width, height);
-    case 'scanlines': return scanlines(source, width, height);
-    case 'original': assertBudget(source, width, height); return new Uint8ClampedArray(source);
+    // Scanlines are a display-space mask, independent of the image scale.
+    case 'scanlines':
+    case 'original': assertBudget(source, width, height); return source;
   }
 }

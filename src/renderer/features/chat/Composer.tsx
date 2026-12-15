@@ -18,7 +18,7 @@ import { thinkingLabel } from '../../lib/thinkingLabel';
 import { AppTooltip } from '../../components/AppTooltip';
 import { panelDismissal } from '../../components/panelDismissal';
 import { MiddleEllipsis } from '../../components/MiddleEllipsis';
-import { useSkinComponents } from '../../skins/SkinProvider';
+import { SkinGlyph, useSkinComponents } from '../../skins/SkinProvider';
 import { SelectControl } from '../../components/SelectControl';
 import { canMutateNetwork, currentNetworkScope, useRuntimeStore } from '../../stores/runtimeStore';
 import { selectGitStatusView, useWorkspaceStore } from '../../stores/workspaceStore';
@@ -393,6 +393,7 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
   const [projectReference, setProjectReference] = useState('');
   const [contextOpen, setContextOpen] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  useComposerOverlay(form);
   const contextFieldset = useRef<HTMLFieldSetElement>(null);
   const contextToggle = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -771,9 +772,9 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
       form.current?.querySelector('textarea')?.focus({ preventScroll: true });
     }
   }, [busy, ready]);
-  return <>
+  return <div className="composer-wrap composer-wrap--network">
     {connectionControlsMounted && <NetworkQueue draftOccupied={draftOccupied} onEdit={(id, text) => void editQueued(id, text)} />}
-    <div className="composer-wrap composer-wrap--network"><ComposerPresentation source="network" formRef={form}
+    <ComposerPresentation source="network" formRef={form}
     formProps={{ 'aria-label': 'Browser prompt composer', onKeyDown: (event) => {
       if (event.key !== 'Escape' || !contextOpen || !(contextFieldset.current?.contains(event.target as Node) || event.target === contextToggle.current)) return;
       event.preventDefault();
@@ -784,8 +785,8 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
       onChange: (event) => { setAdmitted(false); save(event.target.value, uncertainId); },
       disabled: !showingSession || busy || Boolean(uncertainId) || recoveryBlocked }}
     action={{ label: 'Send prompt', content: admitted && !draft
-      ? <Check className="composer-accepted" size={18} aria-hidden="true" />
-      : <ArrowUp size={18} aria-hidden="true" />, attributes: { 'data-mode': 'send' },
+      ? <SkinGlyph text="ok"><Check className="composer-accepted" size={18} aria-hidden="true" /></SkinGlyph>
+      : <SkinGlyph text=">"><ArrowUp size={18} aria-hidden="true" /></SkinGlyph>, attributes: { 'data-mode': 'send' },
       disabled: !controlling || recoveryBlocked || busy || !draft.trim() || Boolean(uncertainId) || !web.supports('runtime.prompt') }}
     submitKey={sendMessageWithModifier ? 'modifier-enter' : 'enter'} onAction={() => void send()}>
     {({ input, sendAction }) => <>
@@ -817,7 +818,7 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
       <div className="composer-toolbar composer-entry-row">
         <AppTooltip content="Text attachments and project files">
           <button ref={contextToggle} className="composer-tools-toggle" type="button" aria-label="Text context" aria-controls="web-prompt-context" aria-expanded={contextOpen}
-            onClick={() => setContextOpen((open) => !open)}><Plus size={18} aria-hidden="true" /></button>
+            onClick={() => setContextOpen((open) => !open)}><SkinGlyph text="+"><Plus size={18} aria-hidden="true" /></SkinGlyph></button>
         </AppTooltip>
         {input}
         <div className="composer-entry-actions">{sendAction}</div>
@@ -853,7 +854,7 @@ function BoundedComposer({ scopeKey, workspace, sessionId, connectionControlsMou
     {message && <p role="status" className="composer-network-note">{message}</p>}
     <span className="visually-hidden" role="status">{admitted && 'Prompt admitted for this session.'}</span>
     </>}
-  </ComposerPresentation></div></>;
+  </ComposerPresentation></div>;
 }
 
 function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject: () => void; connectRequest?: number }) {
@@ -2773,7 +2774,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
           if (improveInTools) closeToolsAndFocusEditor();
           void (optimizingPrompt ? cancelOptimizePrompt() : optimizePrompt());
         }}>
-        {improveInTools ? <><Sparkles size={14} aria-hidden="true" /><span>Improve prompt</span></> : (
+        {improveInTools ? <><SkinGlyph text="fix"><Sparkles size={14} aria-hidden="true" /></SkinGlyph><span>Improve prompt</span></> : (
           <ActionContent text={optimizingPrompt ? 'stop' : 'tune'} shortText={optimizingPrompt ? 'x' : 'fx'}>
             {optimizingPrompt ? <X size={16} aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
           </ActionContent>
@@ -2798,7 +2799,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         }}
         aria-busy={voiceState === 'preparing' || voiceState === 'downloading' || voiceState === 'transcribing'}
       >
-        {voiceInTools ? <><Mic size={14} aria-hidden="true" /><span>Start voice recording</span></> : (
+        {voiceInTools ? <><SkinGlyph text="mic"><Mic size={14} aria-hidden="true" /></SkinGlyph><span>Start voice recording</span></> : (
           <ActionContent text={voiceState === 'recording' ? 'stop mic' : voiceState === 'idle' ? 'mic' : 'mic...'}><Mic size={17} aria-hidden="true" /></ActionContent>
         )}
       </button>
@@ -3013,7 +3014,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
           disabled: ((voiceState !== 'idle' || modelBusy) && !sendButtonStops) || (!connected && runtime.status !== 'auth-required') || liveAgentBusy || (!runtime.streaming && submitting) || (!liveAgentMessageTarget && !runtime.streaming && !activeSessionRunning && !canStopRun && !childWorkActive && !hasPendingPrompt),
           attributes: { className: 'send-button', 'data-mode': sendButtonStops ? 'stop' : 'send',
             'aria-describedby': sendButtonStops ? 'streaming-send-instructions' : voiceState !== 'idle' ? 'voice-send-instructions' : undefined, 'aria-busy': submitting || liveAgentBusy },
-          content: <ActionContent text={submitting && !runtime.streaming ? 'sending' : liveAgentMessageTarget ? 'send' : sendButtonStops ? 'stop' : activeSessionRunning ? 'queue' : 'send'} {...(submitting && !runtime.streaming ? { shortText: '…' } : sendButtonStops ? { shortText: '■' } : {})}>{submitting && !runtime.streaming ? <LoaderCircle className="tool-spinner" size={16} /> : sendButtonStops ? <Square size={16} strokeWidth={2.5} aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}</ActionContent>,
+          content: <ActionContent text={submitting && !runtime.streaming ? 'sending' : liveAgentMessageTarget ? 'send' : sendButtonStops ? 'stop' : activeSessionRunning ? 'queue' : 'send'} {...(submitting && !runtime.streaming ? { shortText: '…' } : sendButtonStops ? { shortText: 'x' } : {})}>{submitting && !runtime.streaming ? <LoaderCircle className="tool-spinner" size={16} /> : sendButtonStops ? <Square size={16} strokeWidth={2.5} aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}</ActionContent>,
         }}
         submitKey={sendMessageWithModifier ? 'modifier-enter' : 'enter'}
         onAction={() => {
@@ -3049,14 +3050,14 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                 {liveAgentDelivery === 'steer' ? 'Steer' : 'Queue'}
               </button>
             ) : null}
-            <button type="button" aria-label={`Clear saved session target: ~${liveAgentTarget.handle}`} onClick={() => setLiveAgentTarget(null)}><X size={12} /></button>
+            <button type="button" aria-label={`Clear saved session target: ~${liveAgentTarget.handle}`} onClick={() => setLiveAgentTarget(null)}><SkinGlyph text="x"><X size={12} /></SkinGlyph></button>
           </div>
         )}
         {forkNotice && (
           <div className="composer-fork-notice" role="status">
             <GitFork size={14} aria-hidden="true" />
             <span><strong>Fork ready</strong><small>{forkNotice}</small></span>
-            <button type="button" aria-label="Dismiss fork instructions" onClick={() => updateForkNotice(null)}><X size={12} /></button>
+            <button type="button" aria-label="Dismiss fork instructions" onClick={() => updateForkNotice(null)}><SkinGlyph text="x"><X size={12} /></SkinGlyph></button>
           </div>
         )}
         {attachedBrowserAnnotations.length > 0 && (
@@ -3077,13 +3078,13 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
               <span key={`${reference.projectPath}\u0000${reference.id}`}>
                 <History size={13} aria-hidden="true" />
                 <span><strong>{reference.title}</strong><small>{reference.projectPath === runtime.project?.path ? 'Current project' : 'Trusted project'}</small></span>
-                <button type="button" aria-label={`Remove session reference: ${reference.title}`} onClick={() => updateSessionReferences((current) => current.filter((item) => item.id !== reference.id || item.projectPath !== reference.projectPath))}><X size={12} /></button>
+                <button type="button" aria-label={`Remove session reference: ${reference.title}`} onClick={() => updateSessionReferences((current) => current.filter((item) => item.id !== reference.id || item.projectPath !== reference.projectPath))}><SkinGlyph text="x"><X size={12} /></SkinGlyph></button>
               </span>
             ))}
           </div>
         )}
         {images.length > 0 && <div className="composer-attachments">{images.map((image, index) => (
-          <span key={`${image.name}-${index}`}><button type="button" className="composer-attachment-preview" aria-label={`Expand image: ${image.name}`} onClick={() => setPreviewImage(image)}><img alt="" src={`data:${image.mimeType};base64,${image.data}`} /></button><em>{image.name}</em><button type="button" aria-label={`Remove ${image.name}`} onClick={() => updateImages((current) => current.filter((_item, itemIndex) => itemIndex !== index))}><X size={12} /></button></span>
+          <span key={`${image.name}-${index}`}><button type="button" className="composer-attachment-preview" aria-label={`Expand image: ${image.name}`} onClick={() => setPreviewImage(image)}><img alt="" src={`data:${image.mimeType};base64,${image.data}`} /></button><em>{image.name}</em><button type="button" aria-label={`Remove ${image.name}`} onClick={() => updateImages((current) => current.filter((_item, itemIndex) => itemIndex !== index))}><SkinGlyph text="x"><X size={12} /></SkinGlyph></button></span>
         ))}</div>}
         <PromptHeading target={liveAgentTarget ? `~${liveAgentTarget.handle}` : 'Pi'} hint={sendMessageWithModifier ? 'Ctrl/⌘ Enter to send' : 'Enter to send'} />
         <div className="composer-toolbar composer-entry-row">
@@ -3119,7 +3120,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                   </details>
                   {runtime.sessionCapabilities?.fork && forkPoint && (
                     <button type="button" aria-label="Create new session from latest prompt" title={forkTooltip} disabled={!canFork || forking} onClick={() => { closeToolsAndFocusEditor(); void forkConversation(); }}>
-                      {forking ? <LoaderCircle className="tool-spinner" size={14} /> : <GitFork size={14} aria-hidden="true" />}<span>New session from prompt</span>
+                      {forking ? <SkinGlyph text="..."><LoaderCircle className="tool-spinner" size={14} /></SkinGlyph> : <SkinGlyph text="fork"><GitFork size={14} aria-hidden="true" /></SkinGlyph>}<span>New session from prompt</span>
                     </button>
                   )}
                   {improveInTools && improveAction}
@@ -3267,7 +3268,9 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                               Hyp3rc0d3
                             </button>
                           </AppTooltip>
-                          <button type="button" className="model-setting-toggle" aria-label={reasoningMenu ? 'Show reasoning slider' : 'Show reasoning menu'} aria-expanded={reasoningMenu} onClick={() => setReasoningMenu(!reasoningMenu)}><ChevronRight size={13} aria-hidden="true" /></button>
+                          <button type="button" className="model-setting-toggle" aria-label={reasoningMenu ? 'Show reasoning slider' : 'Show reasoning menu'} aria-expanded={reasoningMenu} onClick={() => setReasoningMenu(!reasoningMenu)}>
+                            <Symbol text={reasoningMenu ? '[-]' : '[+]'}><ChevronRight size={13} aria-hidden="true" /></Symbol>
+                          </button>
                         </div>
                         {reasoningMenu ? (
                           <SelectControl
@@ -3300,7 +3303,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             <Dialog.Title className="visually-hidden">{previewImage.name}</Dialog.Title>
             <img src={`data:${previewImage.mimeType};base64,${previewImage.data}`} alt={previewImage.name} />
             <footer><span>{previewImage.name}</span><small>Click outside or press Esc to close</small></footer>
-            <Dialog.Close className="cinematic-image-close" aria-label="Close image viewer"><X size={18} /></Dialog.Close>
+            <Dialog.Close className="cinematic-image-close" aria-label="Close image viewer"><SkinGlyph text="x"><X size={18} /></SkinGlyph></Dialog.Close>
           </Dialog.Content>}
         </Dialog.Portal>
       </Dialog.Root>
@@ -3382,7 +3385,7 @@ function BrowserAnnotationAttachment({
             if (event.key === 'Escape') { setComment(annotation.comment); event.currentTarget.blur(); }
           }}
         />
-        <button type="button" aria-label={`Remove browser annotation ${index}`} onClick={() => void remove()}><X size={12} /></button>
+        <button type="button" aria-label={`Remove browser annotation ${index}`} onClick={() => void remove()}><SkinGlyph text="x"><X size={12} /></SkinGlyph></button>
       </div>
     </article>
   );

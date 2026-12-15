@@ -28,6 +28,10 @@ export function applyNonThemeVisualSettings(
   const pulse = resolved.persistence;
   setDatasetValue(root, 'persistencePulse', pulse?.pulse ?? 'wave');
   for (const [name, value] of Object.entries({
+    '--skin-wheel-color': resolved.promptWheel?.color ?? '',
+    '--skin-wheel-spacing': resolved.promptWheel?.spacing ? String(resolved.promptWheel.spacing) + 'px' : '',
+    '--skin-wheel-thickness': resolved.promptWheel?.thickness ? String(resolved.promptWheel.thickness) + 'px' : '',
+    '--skin-thread-fade': resolved.transcriptFade?.toString() ?? '',
     '--skin-pulse-color': pulse?.color ?? '',
     '--skin-pulse-period': pulse?.periodMs ? `${pulse.periodMs}ms` : '',
   })) {

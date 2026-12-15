@@ -10,7 +10,7 @@ import { useRuntimeStore } from '../../stores/runtimeStore';
 import { LazyFileViewer } from './LazyMonaco';
 import { RasterImagePreview } from './RasterImagePreview';
 import { WordReviewPreview } from './WordReviewPreview';
-import { useSkinComponents } from '../../skins/SkinProvider';
+import { SkinGlyph, useSkinComponents } from '../../skins/SkinProvider';
 import { getWebApiOptional, getWordReviewApiOptional } from '../../platform/api';
 import { isWordReviewPath } from '../../../shared/contracts/wordReview';
 
@@ -28,7 +28,7 @@ function FileRow({ entry, selected, expanded, loading, disabled, onActivate }: {
         ? (expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />) : <span className="file-row-spacer" />}</Symbol>
       <Symbol text={loading ? '...' : entry.kind === 'directory' ? '/' : ':'}><Icon size={14} className={loading ? 'file-row-loading' : ''} /></Symbol>
       <span className="icon-label">{entry.name}</span>{entry.symlink && <em className="icon-label">link</em>}
-      {selected && <ChevronRight className="open-file-mark" size={16} aria-hidden="true" />}
+      {selected && <SkinGlyph text=">"><ChevronRight className="open-file-mark" size={16} aria-hidden="true" /></SkinGlyph>}
     </button>
   </AppTooltip>;
 }

@@ -104,8 +104,8 @@ for (const skin of ['default', 'dreamcore'] as const) {
             });
           });
           expect.soft(layout).toEqual([true, true]);
-          const extension = page.locator('.extension-status-primary');
-          await expect.soft.poll(() => extension.evaluate((line) => line.scrollWidth - line.clientWidth), { timeout: 500 }).toBeLessThanOrEqual(1);
+          await expect(details).toHaveAttribute('title', /\S/u);
+          expect(await details.evaluate((button) => button.scrollWidth - button.clientWidth)).toBeLessThanOrEqual(1);
           await details.focus();
           await details.press('Enter');
           await expect(page.getByRole('dialog', { name: 'Extension details' })).toBeVisible();

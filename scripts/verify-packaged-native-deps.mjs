@@ -392,7 +392,7 @@ export function verifyPackagedNativeDeps({ appOutDir, platform, arch }) {
     if (index.under('node_modules/' + name).length) errors.push('Duplicate renderer package: ' + name);
   }
   const appPackage = readJson(index, errors, 'package.json');
-  validatePackageMetadata(errors, appPackage, 'pi-fategui', 'package.json');
+  validatePackageMetadata(errors, appPackage, 'fateui', 'package.json');
   if (targetPlatform === 'linux' && appPackage?.desktopName !== 'io.github.master0ffate.fateui.desktop') {
     errors.push('package.json (missing or incorrect Linux desktop entry for window grouping)');
   }

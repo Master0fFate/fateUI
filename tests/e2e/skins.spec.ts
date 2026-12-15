@@ -22,7 +22,8 @@ async function expectDreamcoreGeometry(page: Page) {
     return {
       headerAligned: Math.abs(header.bottom - bounds('.inspector-primary-nav').bottom) < 0.5,
       railClearOfHeader: rail.top - header.bottom >= 8,
-      contentBelowRail: bounds('.browser-thread-layout').top >= rail.bottom,
+      wheelGutter: bounds('.prompt-wheel-slot').right <= conversation.left + 1,
+      contentBesideRail: Math.abs(bounds('.browser-thread-layout').top - header.bottom) < 1 && conversation.right <= rail.left + 1,
       sidebarBorder: style('.sidebar').borderRightWidth,
       workspaceImage: style('.workspace').backgroundImage,
       inspectorBorder: style('.inspector').borderLeftWidth,
@@ -38,7 +39,8 @@ async function expectDreamcoreGeometry(page: Page) {
   })).toEqual({
     headerAligned: true,
     railClearOfHeader: true,
-    contentBelowRail: true,
+    wheelGutter: true,
+    contentBesideRail: true,
     sidebarBorder: '0px',
     workspaceImage: 'none',
     inspectorBorder: '0px',
@@ -136,8 +138,8 @@ test('Skins previews independently, preserves live work, and restores after rest
       };
     });
     expect(messageEdges).toEqual({
-      assistant: ['none', '1px', '0px'],
-      user: ['none', '1px', '0px'],
+      assistant: ['none', '0px', '0px'],
+      user: ['none', '0px', '0px'],
     });
 
     await palette.click();

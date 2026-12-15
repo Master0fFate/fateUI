@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { getAppliedSkin, subscribeSkinChanges } from '../skin';
+import { BACKGROUND_RENDER_VERSION, renderBackgroundEffect } from './dither';
 import { loadBackground, saveBackground, type BackgroundImage } from './storage';
 
 interface BackgroundState {
@@ -11,42 +12,75 @@ interface BackgroundState {
 }
 const BackgroundContext = createContext<BackgroundState>({ record: null, url: null, ready: false, error: null, save: async () => { throw new Error('Background storage is unavailable.'); } });
 
+type Artwork = Pick<BackgroundState, 'record' | 'url'>;
+const empty: Artwork = { record: null, url: null };
+
 export function BackgroundProvider({ children }: { children: ReactNode }) {
-  const [record, setRecord] = useState<BackgroundImage | null>(null);
-  const [url, setUrl] = useState<string | null>(null);
+  const [art, setArt] = useState<Artwork>(empty);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    void loadBackground().then((saved) => { if (active) setRecord(saved); }).catch((reason: unknown) => {
-      if (active) setError(reason instanceof Error ? reason.message : 'Background storage is unavailable.');
-    }).finally(() => { if (active) setReady(true); });
-    return () => { active = false; };
+  const active = useRef(false);
+
+  const display = useCallback((record: BackgroundImage | null) => {
+    if (!active.current) return;
+    if (!record) { setArt(empty); return; }
+    // Swap the URL and effect together so a mono mask never flashes white
+    // when the user switches to a color effect.
+    const url = URL.createObjectURL(record.image);
+    setArt({ record, url });
   }, []);
-  const image = record?.image;
+
   useEffect(() => {
-    if (!image) { setUrl(null); return; }
-    const next = URL.createObjectURL(image);
-    setUrl(next);
-    return () => URL.revokeObjectURL(next);
-  }, [image]);
-  const save = useCallback(async (next: BackgroundImage | null) => {
-    await saveBackground(next);
-    setRecord(next);
+    active.current = true;
+    let cancelled = false;
+    async function restore() {
+      const saved = await loadBackground();
+      if (cancelled) return;
+      display(saved);
+      // The old image can be used immediately. Upgrade once from its source,
+      // never from the dithered output and never on repeated cold starts.
+      if (!saved?.source || saved.renderVersion === BACKGROUND_RENDER_VERSION) return;
+      const effect = saved.effect ?? 'mono';
+      const image = await renderBackgroundEffect(saved.source, effect);
+      if (cancelled) return;
+      const next = { ...saved, effect, image, renderVersion: BACKGROUND_RENDER_VERSION };
+      await saveBackground(next, saved);
+      if (!cancelled) display(next);
+    }
+    void restore().catch((reason: unknown) => {
+      if (!cancelled) setError(reason instanceof Error ? reason.message : 'Background storage is unavailable.');
+    }).finally(() => { if (!cancelled) setReady(true); });
+    return () => { cancelled = true; active.current = false; };
+  }, [display]);
+
+  useEffect(() => {
+    const url = art.url;
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [art.url]);
+
+  const save = useCallback(async (value: BackgroundImage | null) => {
+    const next = value && { ...value, renderVersion: BACKGROUND_RENDER_VERSION };
+    await saveBackground(next, art.record);
+    if (next && art.record?.image === next.image) setArt({ ...art, record: next });
+    else display(next);
     setError(null);
-  }, []);
-  return <BackgroundContext.Provider value={{ record, url, ready, error, save }}>{children}</BackgroundContext.Provider>;
+  }, [art, display]);
+  return <BackgroundContext.Provider value={{ ...art, ready, error, save }}>{children}</BackgroundContext.Provider>;
 }
 
 export const useBackground = () => useContext(BackgroundContext);
 
-export function WorkspaceBackground() {
+export function WorkspaceBackground({ sample = false }: { sample?: boolean }) {
   const { record, url } = useBackground();
   const skin = useSyncExternalStore(subscribeSkinChanges, getAppliedSkin, getAppliedSkin);
-  // Only mono is a theme-inked mask; every other effect paints its own pixels.
-  const color = record?.effect !== undefined && record.effect !== 'mono';
-  // Color mode paints the dithered palette image itself; mono stays a theme-inked mask.
-  const background = record && url ? (color ? { backgroundImage: `url("${url}")`, opacity: record.opacity } : { maskImage: `url("${url}")`, opacity: record.opacity })
-    : skin.background ? { maskImage: `url("data:image/png;base64,${skin.background.data}")`, opacity: skin.background.opacity } : null;
-  return background ? <div className="workspace-backdrop" aria-hidden="true" data-source={record && url ? 'personal' : 'skin-pack'} data-mode={record && url && color ? 'color' : 'mono'} style={background} /> : null;
+  const className = sample ? 'background-sample' : 'workspace-backdrop';
+  if (record && url) {
+    const effect = record.effect ?? 'mono';
+    const mono = effect === 'mono';
+    const style = { [mono ? 'maskImage' : 'backgroundImage']: 'url("' + url + '")', opacity: record.opacity };
+    return <span className={className} aria-hidden="true" data-source="personal" data-mode={mono ? 'mono' : 'color'}
+      data-effect={record.renderVersion === BACKGROUND_RENDER_VERSION ? effect : undefined} style={style} />;
+  }
+  return skin.background ? <span className={className} aria-hidden="true" data-source="skin-pack" data-mode="mono"
+    style={{ maskImage: 'url("data:image/png;base64,' + skin.background.data + '")', opacity: skin.background.opacity }} /> : null;
 }

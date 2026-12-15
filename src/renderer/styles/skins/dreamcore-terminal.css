@@ -81,17 +81,15 @@
   :root[data-skin="dreamcore"] .inspector-secondary-trigger .terminal-tab-short { display: inline; }
 }
 
-:root[data-skin="dreamcore"] .welcome--conversation { padding-top: 8px; }
 :root[data-skin="dreamcore"] .chat-message-row { width: 100%; max-width: 100%; }
 :root[data-skin="dreamcore"] .chat-message-row--user { margin-left: 0; }
 :root[data-skin="dreamcore"] .chat-message {
-  width: 100%; padding: 10px 0 10px 12px; border: 0; border-inline-start: 1px solid var(--dreamcore-hairline);
+  width: 100%; padding: 10px 0; border: 0;
   border-radius: 0; background: transparent; box-shadow: none;
 }
-:root[data-skin="dreamcore"] .chat-message--user { border-inline-end: 0; border-inline-start-color: var(--theme-accent); }
 .terminal-message-heading { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; color: var(--theme-muted); font: 11px/1.5 var(--font-code); }
 .terminal-message-heading > span:first-child { color: var(--theme-accent); }
-:root[data-skin="dreamcore"] .message-footer { right: auto; left: 12px; }
+:root[data-skin="dreamcore"] .message-footer { right: auto; left: 0; }
 :root[data-skin="dreamcore"] .message-footer-meta { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-skin="dreamcore"] .message-footer-actions { gap: 4px; }
 :root[data-skin="dreamcore"] .message-action { width: auto; height: 24px; padding: 0 3px; border-radius: 0; font: 10px var(--font-code); }
@@ -111,11 +109,20 @@
   width: auto; min-width: 28px; height: 28px; flex: none; padding: 0 3px; border: 0; border-radius: 0;
   background: transparent; font: 11px/1.4 var(--font-code); box-shadow: none; transform: none;
 }
-:root[data-skin="dreamcore"] .composer-entry-row .send-button[data-composer-action] { width: 28px; padding: 0; border: 1px solid var(--dreamcore-hairline); color: var(--theme-accent); }
-:root[data-skin="dreamcore"] .composer-entry-row .send-button .terminal-action { font-size: 10px; gap: 0; }
+:root[data-skin="dreamcore"] { --skin-composer-action-radius: 0px; }
+:root[data-skin="dreamcore"] :is(.composer-entry-row, .execution-compose-tools) .send-button {
+  display: inline-grid; place-items: center; padding: 0; width: 28px; height: 28px; flex: 0 0 28px;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--theme-accent);
+  font: 11px/1 var(--font-code); transform: none;
+}
+:root[data-skin="dreamcore"] .composer-entry-row .send-button .terminal-action { align-items: center; font-size: 11px; gap: 0; line-height: 1; }
 :root[data-skin="dreamcore"] .composer-entry-row .send-button .terminal-action-long { display: none; }
 :root[data-skin="dreamcore"] .composer-entry-row .send-button .terminal-action-short { display: inline; color: inherit; }
-:root[data-skin="dreamcore"] .composer-entry-row .send-button:disabled { color: var(--theme-subtle); }
+:root[data-skin="dreamcore"] :is(.composer-entry-row, .execution-compose-tools) .send-button:disabled { color: var(--theme-subtle); background: transparent; }
+:root[data-skin="dreamcore"] :is(.composer-entry-row, .execution-compose-tools) .send-button:enabled:hover {
+  color: var(--theme-text); background: transparent; box-shadow: none;
+}
+:root[data-skin="dreamcore"] .composer-entry-row .send-button[data-mode="stop"] { color: var(--theme-danger); }
 :root[data-skin="dreamcore"] .composer-session-context .learning-indicator { flex: none; width: 24px; height: 24px; padding: 0; }
 @container composer (max-width: 640px) {
   .composer-entry-row .terminal-action-long { display: none; }
@@ -200,3 +207,98 @@
 :root[data-skin="dreamcore"] .composer-attachments { --attachment-base-radius: 0px; }
 
 :root[data-skin="dreamcore"] :is(.permission-cu-row, .permission-cu-row > span:last-child, .permission-cu-row > span:last-child::after) { border-radius: 0; }
+
+/* Angelcore chrome uses text and hard edges. Keep authored media, chart
+   geometry and the independent appearance settings of imported packs intact. */
+:root[data-skin="dreamcore"] svg.lucide { display: none !important; }
+:root[data-skin="dreamcore"]:not([data-skin-pack]) body
+  :where(div, section, article, aside, main, nav, header, footer, form, button, summary, details, span, i, b, small, output,
+         input, select, textarea, label, pre, code, kbd, mark, table, th, td, blockquote, li, ul, a, progress):not(.iui-donut, .iui-donut > span, .iui-chart-crosshair i, .mermaid-diagram *) {
+  border-radius: 0 !important;
+}
+:root[data-skin="dreamcore"]:not([data-skin-pack]) :is(button, input, .iui-surface, .execution-compose, .prompt-wheel-preview) {
+  box-shadow: none;
+}
+:root[data-skin="dreamcore"] .terminal-symbol {
+  flex: none; font-family: var(--font-code); font-size: 11px; line-height: 1;
+  white-space: pre; letter-spacing: 0; text-align: center;
+}
+:root[data-skin="dreamcore"] .window-controls--darwin .window-control { border-radius: 0; }
+:root[data-skin="dreamcore"] .window-controls--darwin .window-control .terminal-symbol { font-size: 9px; }
+:root[data-skin="dreamcore"] .window-controls--darwin .window-control--maximize .terminal-symbol { width: auto; height: auto; border: 0; }
+:root[data-skin="dreamcore"] .voice-download-cancel:not(:hover, :focus-visible) .terminal-symbol { display: none; }
+:root[data-skin="dreamcore"] .voice-download-cancel:is(:hover, :focus-visible) .terminal-symbol { position: absolute; inset-inline: 0; color: var(--theme-danger); }
+:root[data-skin="dreamcore"] .workspace-status-row button { font: 11px var(--font-code); }
+:root[data-skin="dreamcore"] .workspace { --thread-button-width: 54px; }
+:root[data-skin="dreamcore"] .workspace-header-drag .session-controls .workspace-inspector-toggle.icon-button {
+  flex-basis: var(--thread-button-width); width: var(--thread-button-width);
+}
+@container workspace (max-width: 540px) {
+  :root[data-skin="dreamcore"] .workspace-body { --thread-edge: 12px; }
+  :root[data-skin="dreamcore"] .workspace-body, :root[data-skin="dreamcore"] .workspace-header-drag { --thread-button-width: 46px; }
+}
+:root[data-skin="dreamcore"] .execution-compose {
+  grid-template-columns: minmax(0, 1fr) auto; align-items: end;
+  --execution-input-radius: 0px;
+}
+:root[data-skin="dreamcore"] .execution-home-heading h1 {
+  font: 500 clamp(18px, 3cqi, 25px)/1.3 var(--font-code); letter-spacing: -.025em;
+}
+:root[data-skin="dreamcore"] .execution-rail,
+:root[data-skin="dreamcore"] .composer-session-context { font-family: var(--font-code); }
+:root[data-skin="dreamcore"] .execution-rail .execution-chip { padding-inline: 5px; }
+:root[data-skin="dreamcore"] .iui-surface .iui-icon { min-width: max-content; padding-inline: 3px; }
+:root[data-skin="dreamcore"] .iui-surface .iui-source > summary.iui-icon { min-width: 32px; }
+/* The 1024 × 16 mask is a single row of 8 × 8 Bayer tiles at 2px per
+   sample. The threshold falls from 52% to zero across the answer. */
+:root[data-skin="dreamcore"] .intelligent-answer {
+  position: relative;
+  isolation: isolate;
+  --iui-radius: 0px;
+  padding: 18px clamp(10px, 3cqi, 22px) 10px;
+  background: color-mix(in srgb, var(--theme-raised) 63%, var(--theme-canvas));
+  font: 13px/1.5 var(--font-code);
+}
+:root[data-skin="dreamcore"] .intelligent-answer::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0;
+  background: var(--theme-accent);
+  opacity: .095;
+  mask: url('./angelcore-dither.png') left top / 100% 16px repeat-y;
+  image-rendering: pixelated;
+}
+:root[data-skin="dreamcore"] .intelligent-answer .iui-card-soft { background: transparent; }
+:root[data-skin="dreamcore"] .iui-range::-webkit-slider-runnable-track { border-radius: 0; }
+:root[data-skin="dreamcore"] .iui-range::-webkit-slider-thumb { border-radius: 0; width: 8px; }
+:root[data-skin="dreamcore"] .iui-range::-moz-range-thumb { border-radius: 0; width: 8px; }
+@media (forced-colors: active) {
+  :root[data-skin="dreamcore"] .intelligent-answer { border: 1px solid CanvasText; }
+  :root[data-skin="dreamcore"] .intelligent-answer::before { content: none; }
+}
+:root[data-skin="dreamcore"] :is(.iui-surface, .markdown-content) :is(pre, code, kbd) {
+  font-family: var(--font-code);
+  border-radius: 0;
+}
+:root[data-skin="dreamcore"] :is(.session-action-menu, .session-row-actions, .hunk-action, .diff-review-button, .activity-refresh) .terminal-symbol {
+  font-size: 10px;
+}
+:root[data-skin="dreamcore"] .action-card .action-icon { display: none; }
+:root[data-skin="dreamcore"] .chat-find .terminal-symbol { font-size: 11px; }
+
+/* Stationary phosphor texture behind the content, never across glyphs. */
+:root[data-skin="dreamcore"][data-theme-tone="dark"]:not([data-skin-pack], [data-performance-mode="true"])
+  :is(.execution-home, .workspace-body):not(:has(> .workspace-backdrop))::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: -1;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 2px, rgb(0 0 0 / 13%) 2px 3px),
+    radial-gradient(circle at 1px 1px, rgb(222 230 255 / 5%) .6px, transparent .85px) 0 0 / 4px 4px,
+    radial-gradient(ellipse at 68% 0, color-mix(in srgb, var(--theme-accent) 6%, transparent), transparent 58%),
+    linear-gradient(132deg, rgb(5 8 20 / 30%), transparent 58%, rgb(33 35 64 / 12%));
+}
+:root[data-skin="dreamcore"][data-theme-tone="dark"]:not([data-skin-pack], [data-performance-mode="true"])
+  :is(.execution-home-heading h1, .workspace-header-identity > strong) {
+  text-shadow: 0 0 12px color-mix(in srgb, var(--theme-text) 16%, transparent);
+}

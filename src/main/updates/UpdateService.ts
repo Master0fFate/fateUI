@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { promises as fs } from 'node:fs';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { UpdateAction, UpdateCheckInput, UpdateCheckResult, UpdateState } from '../../shared/contracts/ipc';
+import { createStage, InstallerError, matchesStagedDigest, removeStagedFile, stagedDownloads } from './updateStage';
 
 export const REMOTE_VERSION_URL = 'https://raw.githubusercontent.com/Master0fFate/fateUI/main/PRODVER';
 export const RELEASES_URL = 'https://github.com/Master0fFate/fateUI/releases';
@@ -16,6 +16,7 @@ export const UPDATE_CHECK_TIMEOUT_MS = 10_000;
 export const UPDATE_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 const maxInstallerBytes = 2 ** 31;
 const maxMetadataBytes = 2 ** 20;
+const abandonedStageAge = 7 * 24 * 60 * 60 * 1_000;
 const updateHeaders = { 'cache-control': 'no-cache', 'user-agent': 'Fate-UI-update-check' };
 const updateHosts = new Set(['raw.githubusercontent.com', 'api.github.com', 'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
 const cancelledResult = { status: 'cancelled', message: 'The update was cancelled.' } as const;
@@ -41,11 +42,11 @@ export const updateMessages = {
   unavailable: 'Background updates are unavailable for this build. You can update from GitHub Releases.',
   downloadFailed: 'The update could not be downloaded. Check your connection and free disk space, then try again.',
   downloadTimeout: 'The update download timed out. Check your connection and try again.',
-  installFailed: 'Fate UI could not hand off the update. Check for updates again to retry, or use GitHub Releases.',
+  installFailed: 'Fate UI could not prepare the installer. Check for updates again.',
 } as const;
 
 const handoffMessages: Record<UpdateAction, string> = {
-  'open-installer': 'Windows was asked to open Setup. Quit Fate UI, then follow the prompts to upgrade your installation.',
+  'open-installer': 'Windows accepted Setup. Fate UI is closing to finish the upgrade.',
   'open-dmg': 'macOS was asked to open the disk image. In Finder, copy Fate UI to a different folder or use Keep Both, then quit this version before opening the new one. Do not select Replace if you want to keep this installation.',
   'restart-appimage': 'The update helper is ready. Fate UI will close so it can apply the update and try to reopen the app.',
   'show-appimage': 'The downloaded AppImage was revealed. Move it to a folder you own without overwriting the old version, then quit Fate UI before launching it.',
@@ -271,6 +272,26 @@ export class UpdateService {
 
   getState(): UpdateState { return this.state; }
 
+  /** Called after the packaged renderer is visible and ready, even offline.
+   * No recurring sweeps or progress files. Only an installed version or an
+   * abandoned stage qualifies for automatic deletion. */
+  async confirmStartup(): Promise<void> {
+    const root = this.options.downloadDir;
+    if (!root || this.closed) return;
+    try {
+      const current = parseSemanticVersion(await this.readVersionFile(this.localVersionPath));
+      if (!current) return;
+      for await (const { file, version, info } of stagedDownloads(root, this.options.warn)) {
+        if (this.closed || this.run || this.installing) return;
+        const staged = parseSemanticVersion(version);
+        if (!staged || staged.normalized !== version || this.staged?.path === file) continue;
+        if (compareSemanticVersions(staged, current) <= 0 || Date.now() - info.mtimeMs > abandonedStageAge) {
+          await this.removeStage(file);
+        }
+      }
+    } catch (error) { this.options.warn?.(error); }
+  }
+
   check({ beta = false }: UpdateCheckInput = {}): Promise<UpdateCheckResult> {
     if (this.closed) return Promise.resolve(cancelledResult);
     if (this.beta !== beta) {
@@ -325,6 +346,9 @@ export class UpdateService {
   close(): Promise<UpdateState> {
     this.closed = true;
     if (this.dispatching && this.installing) return this.installing;
+    // Keep an uninstalled download for the next launch. Cancel and channel
+    // changes still discard it immediately. Only app-owned roots are reusable.
+    if (this.options.downloadDir && this.staged && !this.run) return Promise.resolve(this.state);
     if (this.installing && this.staged) {
       return this.discardStage().then(() => { this.publish(cancelledResult); return this.state; });
     }
@@ -370,15 +394,20 @@ export class UpdateService {
       this.publish({ status: 'handed-off', version: staged.version, action: staged.action, message: handoffMessages[staged.action] });
     } catch (error) {
       this.options.warn?.(error);
-      await this.discardStage(previous.status === 'handed-off');
-      this.publish({ status: 'error', version: staged.version, message: error instanceof UpdateFailure ? error.message : updateMessages.installFailed });
+      const message = error instanceof UpdateFailure || error instanceof InstallerError ? error.message : updateMessages.installFailed;
+      if (error instanceof InstallerError && error.retryable && authorized() && staged.beta === this.beta) {
+        this.publish({ status: previous.status, version: staged.version, action: staged.action, message });
+      } else {
+        await this.discardStage(previous.status === 'handed-off');
+        this.publish({ status: 'error', version: staged.version, message });
+      }
     }
     return this.state;
   }
 
   private async discardStage(retainFile = false): Promise<void> {
     if (this.staged) {
-      if (!retainFile) this.disposal = this.removeStage(path.dirname(this.staged.path));
+      if (!retainFile) this.disposal = this.removeStage(this.staged.path);
       this.staged = undefined;
     }
     const disposal = this.disposal;
@@ -386,9 +415,28 @@ export class UpdateService {
     if (this.disposal === disposal) this.disposal = undefined;
   }
 
-  private async removeStage(directory: string): Promise<void> {
-    try { await fs.rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
+  private async removeStage(file: string): Promise<void> {
+    try { await removeStagedFile(file); }
     catch (error) { this.options.warn?.(error); }
+  }
+
+  /** Cache entries carry no authority. Match the fresh release manifest, size
+   * and SHA-256, then check again immediately before opening the installer. */
+  private async findPending(candidate: ReleaseCandidate, signal: AbortSignal): Promise<string | undefined> {
+    const root = this.options.downloadDir;
+    if (!root) return undefined;
+    let pending: string | undefined;
+    for await (const { file, info } of stagedDownloads(root, this.options.warn)) {
+      signal.throwIfAborted();
+      if (path.basename(file) !== candidate.asset) continue;
+      if (!pending && info.size === candidate.size && await matchesStagedDigest(file, info, candidate.digest, signal)) {
+        pending = file;
+      } else {
+        signal.throwIfAborted();
+        await this.removeStage(file);
+      }
+    }
+    return pending;
   }
 
   private publish(snapshot: UpdateSnapshot): void {
@@ -399,7 +447,7 @@ export class UpdateService {
   private async runCheck(beta: boolean, controller: AbortController, resolve: (value: UpdateCheckResult) => void): Promise<void> {
     const signal = controller.signal;
     let candidate: ReleaseCandidate | undefined;
-    let directory: string | undefined;
+    let filePath: string | undefined;
     let publishedResult: UpdateCheckResult | undefined;
     let updateStatus: UpdateSnapshot | undefined;
     try {
@@ -423,14 +471,15 @@ export class UpdateService {
       this.publish({ status: 'downloading', version: candidate.version, progress: 0 });
       resolve(result);
       const downloadSignal = AbortSignal.any([signal, AbortSignal.timeout(this.options.downloadTimeoutMs ?? UPDATE_DOWNLOAD_TIMEOUT_MS)]);
-      const root = this.options.downloadDir ?? tmpdir();
-      await fs.mkdir(root, { recursive: true, mode: 0o700 });
-      directory = await fs.mkdtemp(path.join(await fs.realpath(root), 'fate-ui-update-'));
-      const filePath = path.join(directory, candidate.asset);
-      await this.download(candidate, filePath, downloadSignal);
+      filePath = await this.findPending(candidate, downloadSignal);
+      downloadSignal.throwIfAborted();
+      if (!filePath) {
+        filePath = await createStage(this.options.downloadDir, candidate.asset);
+        await this.download(candidate, filePath, downloadSignal);
+      }
       signal.throwIfAborted();
       this.staged = { ...candidate, beta, path: filePath, action };
-      directory = undefined;
+      filePath = undefined;
       updateStatus = { status: 'ready', version: candidate.version, action };
     } catch (error) {
       if (!signal.aborted) {
@@ -441,7 +490,7 @@ export class UpdateService {
         updateStatus = { status, message, ...(candidate ? { version: candidate.version } : {}) };
       }
     } finally {
-      if (directory) await this.removeStage(directory);
+      if (filePath) await this.removeStage(filePath);
       if (signal.aborted) {
         if (this.state.status !== 'cancelled') this.publish(cancelledResult);
         resolve(cancelledResult);

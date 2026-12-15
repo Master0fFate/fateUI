@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../../skins/SkinProvider';
 import { ChartNoAxesCombined, Table2 } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { AnswerTable } from './AnswerTable';
@@ -187,7 +188,7 @@ export function AnswerChart({ type, data, x, series, format, label, disabled, on
   return <figure className="iui-chart" aria-label={title}>
     <figcaption>{title}
       <button className="iui-icon" type="button" aria-label={button} title={button} disabled={disabled}
-        onClick={onShowTable ?? (() => setTable(!table))}><Icon aria-hidden="true" size={15} /></button>
+        onClick={onShowTable ?? (() => setTable(!table))}><SkinGlyph text={table ? 'plot' : 'data'}><Icon aria-hidden="true" size={15} /></SkinGlyph></button>
     </figcaption>
     {table ? (
       <AnswerTable headers={[x, ...keys.map((key) => columnLabel(key, format))]} disabled={disabled}

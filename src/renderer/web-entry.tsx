@@ -6,7 +6,7 @@ import ReactDOM from 'react-dom/client';
 import { ArrowRight, LogOut } from 'lucide-react';
 import { exchangeBrowserCode, recoverBrowserSession, WebFateApi, type BrowserSession } from '../client/WebFateApi';
 import { installWebFateApi } from './platform/api';
-import { SkinProvider } from './skins/SkinProvider';
+import { SkinGlyph, SkinProvider } from './skins/SkinProvider';
 import './styles/global.css';
 import './styles/skins/angelcore-surfaces.css';
 import './styles/action-surfaces.css';
@@ -104,7 +104,7 @@ function WebGateway() {
     } finally { active.uninstall(); }
   };
 
-  if (view.phase === 'workspace' && AppComponent) return <><button className="web-signout" type="button" aria-label="Sign out" title="Sign out" onClick={() => void signOut()}><LogOut size={17} /></button><AppComponent /></>;
+  if (view.phase === 'workspace' && AppComponent) return <><button className="web-signout" type="button" aria-label="Sign out" title="Sign out" onClick={() => void signOut()}><SkinGlyph text="out"><LogOut size={17} /></SkinGlyph></button><AppComponent /></>;
   return <main className="web-gateway" aria-label="Fate browser login">
     <h1><span aria-hidden="true">ƒ</span> Fate UI</h1>
     <p>{window.location.host}</p>
@@ -113,7 +113,7 @@ function WebGateway() {
       <label htmlFor="fate-bootstrap-code">One-time code</label>
       <input id="fate-bootstrap-code" placeholder="Code from host" autoFocus type="password" value={code} onChange={(event) => setCode(event.target.value)}
         autoComplete="off" spellCheck={false} required />
-      <button type="submit" aria-label="Sign in" title="Sign in" disabled={!code.trim()}><ArrowRight size={22} /></button>
+      <button type="submit" aria-label="Sign in" title="Sign in" disabled={!code.trim()}><SkinGlyph text=">"><ArrowRight size={22} /></SkinGlyph></button>
     </form> : null}
     {view.phase === 'error' || view.phase === 'incompatible' || view.phase === 'logout-uncertain'
       ? <button type="button" onClick={() => void recover()}>Reconnect to check the server session</button> : null}

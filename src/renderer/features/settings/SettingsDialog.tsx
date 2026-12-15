@@ -54,7 +54,7 @@ import { HostSettings } from '../connections/HostSettings';
 import { useExecutionHost } from '../../platform/executionHost';
 import { DEFAULT_THEME_ID, type ThemeDefinition } from '../../../shared/themes';
 import { applyVisualSettings } from '../../appearance';
-import { useSkinComponents } from '../../skins/SkinProvider';
+import { SkinGlyph, useSkinComponents } from '../../skins/SkinProvider';
 import { BackgroundSettings } from '../../background/BackgroundSettings';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { AppTooltip, restoreTriggerFocus } from '../../components/AppTooltip';
@@ -298,7 +298,8 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   const checkBusy = checkingForUpdates || backgroundChecking;
   const downloadingUpdate = updateStatus === 'downloading';
   const updateAction = updateState?.action && updateActions[updateState.action];
-  const installLabel = updateStatus === 'ready' ? updateAction?.label : updateStatus === 'handed-off' ? updateAction?.reopenLabel : null;
+  const installLabel = updateStatus === 'ready' ? (updateState?.message ? 'Retry' : updateAction?.label)
+    : updateStatus === 'handed-off' ? updateAction?.reopenLabel : null;
   const canCancelUpdate = updaterAvailable && Boolean(receiveUpdateState) && typeof desktop?.cancelUpdate === 'function' && (backgroundChecking || downloadingUpdate || updateStatus === 'ready');
   const canInstallUpdate = updaterAvailable && Boolean(installLabel && receiveUpdateState) && typeof desktop?.installUpdate === 'function';
   const showCheckButton = !downloadingUpdate && updateStatus !== 'ready' && updateStatus !== 'installing' && updateStatus !== 'handed-off';
@@ -891,7 +892,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                             checked={effects === value} onChange={() => setSettings(overrideSkinAppearance(settings, {
                               performanceMode: value === 'reduced', reduceMotion: value === 'reduced', holyShitMode: value === 'minimal',
                             }))} />
-                          {effects === value ? <CheckCircle2 size={16} aria-hidden="true" /> : <Circle size={16} aria-hidden="true" />}{label}
+                          {effects === value ? <SkinGlyph text="[x]"><CheckCircle2 size={16} aria-hidden="true" /></SkinGlyph> : <SkinGlyph text="[ ]"><Circle size={16} aria-hidden="true" /></SkinGlyph>}{label}
                         </label>
                       </AppTooltip>
                     ))}
@@ -962,7 +963,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                               <span className="settings-provider-count">{enabledCount === group.models.length ? group.models.length : `${enabledCount}/${group.models.length}`}</span>
                             </button>
                             {managed && (
-                              <button type="button" className="settings-provider-remove" aria-label={`Remove ${group.title} from Fate UI`} title="Remove this managed provider" onClick={() => removeManagedProvider(group.provider)}><X size={12} aria-hidden="true" /></button>
+                              <button type="button" className="settings-provider-remove" aria-label={`Remove ${group.title} from Fate UI`} title="Remove this managed provider" onClick={() => removeManagedProvider(group.provider)}><SkinGlyph text="x"><X size={12} aria-hidden="true" /></SkinGlyph></button>
                             )}
                           </div>
                         );
@@ -972,7 +973,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                           <button type="button" className="settings-provider-pick" aria-label={`Show or hide ${managed.name} models`} onClick={() => setModelsProviderId(managed.id)}>
                             <ProviderLogo providerId={managed.id} size={14} /><span className="settings-provider-name">{managed.name}</span><em className="settings-provider-flag">{managed.credentialConfigured ? 'no models' : 'key needed'}</em>
                           </button>
-                          <button type="button" className="settings-provider-remove" aria-label={`Remove ${managed.name} from Fate UI`} title="Remove this managed provider" onClick={() => removeManagedProvider(managed.id)}><X size={12} aria-hidden="true" /></button>
+                          <button type="button" className="settings-provider-remove" aria-label={`Remove ${managed.name} from Fate UI`} title="Remove this managed provider" onClick={() => removeManagedProvider(managed.id)}><SkinGlyph text="x"><X size={12} aria-hidden="true" /></SkinGlyph></button>
                         </div>
                       ))}
                       {catalogState === 'ready' && providerGroups.length === 0 && managedProviders.length === 0 && <div className="settings-provider-empty">No connected providers</div>}
@@ -1032,7 +1033,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                         <AppTooltip key={mode} content={description}>
                           <label>
                             <input type="radio" name="agent-workspace-preference" aria-description={description} checked={workspacePolicy.preferredMode === mode} onChange={() => setSettings({ ...settings, agentWorkspace: { ...workspacePolicy, preferredMode: mode } })} />
-                            {workspacePolicy.preferredMode === mode ? <CheckCircle2 size={16} aria-hidden="true" /> : <Circle size={16} aria-hidden="true" />}{title}
+                            {workspacePolicy.preferredMode === mode ? <SkinGlyph text="[x]"><CheckCircle2 size={16} aria-hidden="true" /></SkinGlyph> : <SkinGlyph text="[ ]"><Circle size={16} aria-hidden="true" /></SkinGlyph>}{title}
                           </label>
                         </AppTooltip>
                       ))}
@@ -1113,7 +1114,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                             {model.streaming && <em className="voice-model-live">live</em>}
                             <span className="voice-model-tier">{model.name}</span>
                             <div className="voice-model-action">
-                              {speechBusy === model.id ? <AppTooltip content={activeProgress?.state === 'verifying' ? 'Verifying' : 'Cancel download'} sideOffset={7}><button type="button" className="voice-download-cancel" aria-label={`Cancel ${model.name} voice model download`} onClick={() => void cancelSpeechDownload(model.id)}><LoaderCircle className="voice-download-spinner" size={13} /><X className="voice-download-x" size={13} /><span className="voice-download-pct">{activeProgress?.state === 'verifying' ? '…' : `${percent}%`}</span></button></AppTooltip> : model.installed ? <AppTooltip content="Remove downloaded model"><button type="button" aria-label={`Remove ${model.name} voice model`} onClick={() => void removeSpeechModel(model.id)}><Trash2 size={13} /></button></AppTooltip> : <AppTooltip content="Download"><button type="button" aria-label={`Download ${model.name} voice model`} onClick={() => void downloadSpeechModel(model.id)}><Download size={13} /></button></AppTooltip>}
+                              {speechBusy === model.id ? <AppTooltip content={activeProgress?.state === 'verifying' ? 'Verifying' : 'Cancel download'} sideOffset={7}><button type="button" className="voice-download-cancel" aria-label={`Cancel ${model.name} voice model download`} onClick={() => void cancelSpeechDownload(model.id)}><LoaderCircle className="voice-download-spinner" size={13} /><SkinGlyph text="x"><X className="voice-download-x" size={13} /></SkinGlyph><span className="voice-download-pct">{activeProgress?.state === 'verifying' ? '…' : `${percent}%`}</span></button></AppTooltip> : model.installed ? <AppTooltip content="Remove downloaded model"><button type="button" aria-label={`Remove ${model.name} voice model`} onClick={() => void removeSpeechModel(model.id)}><SkinGlyph text="del"><Trash2 size={13} /></SkinGlyph></button></AppTooltip> : <AppTooltip content="Download"><button type="button" aria-label={`Download ${model.name} voice model`} onClick={() => void downloadSpeechModel(model.id)}><SkinGlyph text="get"><Download size={13} /></SkinGlyph></button></AppTooltip>}
                             </div>
                           </div>
                           {activeProgress && speechBusy === model.id && <progress aria-label={`${model.name} model download`} max={activeProgress.totalBytes} value={activeProgress.downloadedBytes} />}
@@ -1137,7 +1138,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                       <div><strong>Global voice hotkey</strong></div>
                       <div className="voice-hotkey-controls">
                         <button type="button" className="voice-hotkey-capture" data-active={capturingHotkey || undefined} aria-pressed={capturingHotkey} onClick={() => setCapturingHotkey((value) => !value)}>{capturingHotkey ? 'Press keys…' : (settings.speech.voiceHotkey ?? 'Record')}</button>
-                        {settings.speech.voiceHotkey && <button type="button" className="voice-hotkey-clear" aria-label="Clear voice hotkey" onClick={() => setSettings({ ...settings, speech: { ...settings.speech, voiceHotkey: null } })}><X size={14} /></button>}
+                        {settings.speech.voiceHotkey && <button type="button" className="voice-hotkey-clear" aria-label="Clear voice hotkey" onClick={() => setSettings({ ...settings, speech: { ...settings.speech, voiceHotkey: null } })}><SkinGlyph text="x"><X size={14} /></SkinGlyph></button>}
                         <SelectControl compact={appearance.compactMode} label="Voice hotkey mode" value={settings.speech.voiceHotkeyMode} options={[{ value: 'toggle', label: 'Toggle' }, { value: 'push-to-talk', label: 'Push to talk' }]} onValueChange={(value) => setSettings({ ...settings, speech: { ...settings.speech, voiceHotkeyMode: value as VoiceHotkeyMode } })} />
                       </div>
                     </div>
@@ -1209,7 +1210,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
             <div className={`settings-toast settings-toast--${toast.kind}`} role={toast.kind === 'error' ? 'alert' : 'status'}>
               {toast.kind === 'success' ? <CheckCircle2 size={17} aria-hidden="true" /> : <CircleAlert size={17} aria-hidden="true" />}
               <div><strong>{toast.title}</strong>{toast.message && <span>{toast.message}</span>}</div>
-              <button type="button" aria-label="Dismiss settings notification" onClick={() => setToast(null)}><X size={13} /></button>
+              <button type="button" aria-label="Dismiss settings notification" onClick={() => setToast(null)}><SkinGlyph text="x"><X size={13} /></SkinGlyph></button>
             </div>
           )}
           {discardTarget && <ConfirmDialog title="Discard unsaved changes?"

@@ -659,6 +659,10 @@ body.is-resizing .app-shell, body.is-resizing .music-dock { transition: none; }
 body.is-resizing-composer { cursor: ns-resize; user-select: none; }
 
 .workspace { position: relative; grid-column: 3; display: flex; min-width: 0; flex-direction: column; container-name: workspace; container-type: inline-size; overflow: hidden; }
+.workspace-body {
+  position: relative; isolation: isolate; display: flex; flex: 1; flex-direction: column; min-height: 0;
+  --thread-edge: 18px; --thread-control: 30px;
+}
 .workspace-header {
   position: relative; flex: 0 0 72px; min-width: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 68%, transparent); user-select: none;
@@ -667,7 +671,7 @@ body.is-resizing-composer { cursor: ns-resize; user-select: none; }
    layer instead of the header itself so the drag rectangle can stop short of the
    custom window-control strip without cutting the visual header short. */
 .workspace-header-drag {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; min-width: 0; padding: 12px 22px 7px;
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; min-width: 0; padding: 0 18px;
   app-region: drag; -webkit-app-region: drag;
 }
 /* A draggable box cannot overlap custom controls: padding reserves content space but not Electron's native hit-test region. */
@@ -844,18 +848,22 @@ body.is-resizing-composer { cursor: ns-resize; user-select: none; }
 @media (forced-colors: active) {
   .composer-surface:focus-within, .composer[data-session-drop="true"] .composer-surface { outline: 2px solid Highlight; }
 }
-.workspace-status-row { position: absolute; z-index: 12; top: 76px; right: 22px; left: 22px; display: flex; height: 18px; align-items: center; justify-content: space-between; gap: 12px; pointer-events: none; }
-.extension-status-rail { display: flex; width: max-content; max-width: min(260px, 65%); height: 18px; align-items: center; gap: 5px; margin-left: auto; color: var(--theme-subtle); font-size: 9px; line-height: 1; opacity: .88; pointer-events: none; }
-/* Keep the row clear of OS window controls when the inspector is closed. */
-:root:not([data-platform="darwin"]) .app-shell--inspector-collapsed .workspace-status-row { right: calc(var(--window-controls-reserve) + 22px); }
-.conversation-detail-toggle { display: inline-flex; height: 18px; flex: none; align-items: center; gap: 5px; padding: 0; border: 0; border-radius: 0; color: var(--theme-subtle); background: transparent; cursor: pointer; font-size: 9px; line-height: 1; opacity: .88; pointer-events: auto; }
-.conversation-detail-toggle:hover, .conversation-detail-toggle:focus-visible { color: var(--theme-text-soft); background: transparent; }
-.conversation-detail-toggle, .extension-status-details-trigger { min-width: 24px; justify-content: center; }
-.extension-status-details-trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
-.extension-status-mark { flex: none; color: var(--theme-accent); }
-.extension-status-primary { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.extension-status-details-trigger { display: inline-flex; flex: none; height: 18px; align-items: center; gap: 2px; padding: 0 2px; border-radius: 4px; color: var(--theme-muted); background: transparent; cursor: pointer; font-size: 8px; pointer-events: auto; }
-.extension-status-details-trigger:hover, .extension-status-details-trigger:focus-visible { color: var(--theme-text-soft); background: var(--theme-border); }
+.workspace-status-row {
+  position: absolute; z-index: 12; top: var(--thread-edge); right: var(--thread-edge);
+  display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none;
+}
+.conversation-detail-toggle, .extension-status-details-trigger {
+  display: inline-flex; width: var(--thread-button-width, var(--thread-control)); height: var(--thread-control);
+  align-items: center; justify-content: center; flex: none; gap: 2px; padding: 0;
+  color: var(--theme-text-soft); background: transparent; border: 0; cursor: pointer; pointer-events: auto;
+}
+.conversation-detail-toggle svg { width: 17px; height: 17px; }
+.extension-status-rail { display: flex; }
+.extension-status-details-trigger { font-size: 10px; font-variant-numeric: tabular-nums; color: var(--theme-muted); }
+.extension-status-details-trigger span { max-width: 3ch; overflow: hidden; }
+:is(.conversation-detail-toggle, .extension-status-details-trigger):is(:hover, :focus-visible, [aria-expanded="true"]) {
+  color: var(--theme-accent);
+}
 .extension-status-popover { z-index: 62; width: min(330px, calc(100vw - 24px)); max-width: var(--radix-popover-content-available-width); max-height: min(280px, var(--radix-popover-content-available-height)); padding: 8px; overflow: auto; border: 1px solid var(--theme-border-strong); border-radius: 9px; outline: 0; color: var(--theme-text-soft); background: var(--theme-raised); box-shadow: 0 14px 36px color-mix(in srgb, var(--theme-shadow) 46%, transparent); }
 .extension-status-popover-heading { padding: 1px 3px 7px; border-bottom: 1px solid var(--theme-border); color: var(--theme-muted); font-size: 9px; font-weight: 650; }
 .extension-status-popover dl { display: flex; margin: 0; padding-top: 4px; flex-direction: column; }
@@ -1216,12 +1224,24 @@ body .context-picker {
 .project-access-off button:hover:enabled { color: var(--theme-text); cursor: pointer; }
 .conversation-virtuoso { height: 100%; scrollbar-width: none; }
 .conversation-virtuoso::-webkit-scrollbar { display: none; width: 0; height: 0; }
-.welcome--conversation .conversation--desktop { min-height: 0; margin-bottom: var(--composer-overlay-space, 188px); }
-.conversation-scrollbar { position: absolute; z-index: 10; top: 0; right: 0; bottom: 0; width: 10px; touch-action: none; }
-.conversation-scrollbar[data-visible="false"] { visibility: hidden; pointer-events: none; }
-.conversation-scrollbar:focus-visible { outline: 1px solid var(--theme-accent); outline-offset: 1px; }
-.conversation-scrollbar-thumb { position: absolute; top: 0; right: 2px; left: 2px; min-height: 24px; border-radius: 999px; background: color-mix(in srgb, var(--theme-text-soft) 28%, var(--theme-panel)); cursor: grab; }
-.conversation-scrollbar:active .conversation-scrollbar-thumb { cursor: grabbing; background: color-mix(in srgb, var(--theme-accent) 58%, var(--theme-panel)); }
+:root[data-skin] .workspace-body .browser-thread-conversation > .welcome--conversation { padding: 0; }
+.conversation-frame {
+  position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
+  --thread-gutter: max(var(--pack-content-padding, 0px), var(--dreamcore-thread-inset, 0px), var(--thread-edge) + var(--thread-button-width, var(--thread-control)));
+  padding-inline: var(--thread-gutter);
+}
+.workspace-body .chat-find { max-width: calc(100% - 2 * (var(--thread-edge) + var(--thread-button-width, var(--thread-control)))); }
+.welcome--conversation .conversation--overlay {
+  min-height: 0;
+  --fade-start: calc(100% - var(--composer-overlay-space, 188px));
+  /* The mask stays fixed as messages pass under the editor. Its footer keeps
+     the final answer fully visible when the transcript is pinned. */
+  mask-image: linear-gradient(to bottom, #000 var(--fade-start),
+    rgb(0 0 0 / var(--skin-thread-fade, var(--thread-fade, .13))) calc(var(--fade-start) + 30px), transparent 100%);
+}
+.conversation--overlay .conversation-virtuoso { scroll-padding-bottom: var(--composer-overlay-space, 188px); }
+.conversation-start { height: min(12px, var(--thread-edge)); }
+.conversation-end { height: var(--composer-overlay-space, 188px); pointer-events: none; }
 .timeline-row { width: 100%; padding: 7px 10px; }
 /* Message actions float; the following timeline entry supplies their clearance. */
 .timeline-row[data-follows-message="true"] { padding-top: 18px; }
@@ -3080,12 +3100,7 @@ body .context-picker.update-details { z-index: 110; padding: 12px; overflow-wrap
 :root[data-compact-mode="true"] .composer-surface { padding-block: 4px; border-radius: 16px; }
 :root[data-compact-mode="true"] .composer textarea { font-size: 12px; line-height: 1.4; }
 :root[data-compact-mode="true"] .execution-compose textarea { font-size: var(--skin-home-font-size, 12px); line-height: 1.4; }
-@container workspace (width > 395px) {
-  :root[data-compact-mode="true"]:not([data-platform="darwin"]) .app-shell--inspector-collapsed .workspace-status-row { right: calc(var(--window-controls-reserve) + 12px); }
-}
-:root[data-compact-mode="true"] .workspace-status-row { top: 40px; right: 12px; left: 12px; height: 16px; }
-:root[data-compact-mode="true"] .extension-status-rail { max-width: min(220px, 65%); height: 16px; font-size: 8px; }
-:root[data-compact-mode="true"] .conversation-detail-toggle { height: 16px; font-size: 8px; }
+:root[data-compact-mode="true"] .workspace-body { --thread-edge: 8px; --thread-control: 24px; }
 :root[data-compact-mode="true"] :is(.composer-session-context, .execution-rail) { font-size: var(--skin-contextRail-font-size, 11px); }
 :root[data-compact-mode="true"] .send-button,
 :root[data-compact-mode="true"] .composer-toolbar :is(button.voice-button, button.composer-tools-toggle) { width: 28px; min-width: 28px; height: 28px; flex-basis: 28px; }
@@ -3348,16 +3363,8 @@ margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color
 :root[data-skin="default"] .activity-pulse { color: var(--theme-muted); font-size: 10px; }
 :root[data-skin="default"] .activity-pulse-state { min-width: 0; flex: 0 1 auto; }
 :root[data-skin="default"] .activity-pulse-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:root[data-skin="default"] :is(.workspace-status-row, .extension-status-rail, .conversation-detail-toggle, .extension-status-details-trigger) {
-  height: 24px; color: var(--theme-muted); font-size: 11px; opacity: 1;
-}
-:root[data-skin="default"] .extension-status-rail { min-width: 0; max-width: min(260px, 100%); }
-:root[data-skin="default"] :is(.conversation-detail-toggle, .extension-status-details-trigger):is(:hover, :focus-visible, [aria-expanded="true"]) {
-  color: var(--theme-accent); background: transparent;
-}
 :root[data-skin="default"] .extension-status-popover :is(dt, dd, .extension-status-popover-heading) { font-size: 12px; }
 :root[data-skin="default"] .extension-status-popover dt { color: var(--theme-muted); }
-:root[data-skin="default"] .workspace-status-row:not(:empty) ~ .browser-thread-layout .welcome--conversation { padding-top: 30px; }
 :root[data-skin="default"] .hyp3rc0d3-toggle { font-size: 11px; }
 :root[data-skin="default"] .hyp3rc0d3-toggle[data-active] { color: var(--theme-accent); -webkit-text-fill-color: currentColor; background-image: none; }
 :root[data-skin="default"] .effort-slider { transition: --effort 160ms ease; }
@@ -3395,9 +3402,9 @@ margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color
 /* Keep the title and window drag strip above the action row on a narrow thread. */
 @container workspace (max-width: 395px) {
   :root[data-skin] .app-shell:not(.app-shell--web) .workspace-header { flex: 0 0 78px; }
-  :root[data-skin] .app-shell .workspace-status-row { top: 82px; left: 10px; right: 10px; }
+  :root[data-skin] .app-shell .workspace-body { --thread-edge: 6px; --thread-control: 28px; }
   :root[data-skin] .app-shell .workspace-header-drag {
-    right: 0; padding: 5px 10px 4px; flex-direction: column; align-items: stretch; gap: 2px;
+    right: 0; padding: 5px 6px; flex-direction: column; align-items: stretch; gap: 2px;
   }
   :root[data-skin] .app-shell .workspace-header .workspace-header-identity {
     flex-direction: column; align-items: stretch; max-width: 100%; gap: 0;

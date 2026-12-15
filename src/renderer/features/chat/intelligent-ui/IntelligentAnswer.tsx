@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../../skins/SkinProvider';
 import { Renderer, type ActionEvent, type OpenUIError, type ParseResult } from '@fate-ui/openui/react';
 import { CodeXml } from 'lucide-react';
 import { Component, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -15,7 +16,7 @@ export interface IntelligentAnswerProps {
 function Source({ source, compact }: { source: string; compact?: boolean }) {
   return <details className="iui-source">
     {compact
-      ? <summary className="iui-icon" aria-label="View source" title="View source"><CodeXml size={15} aria-hidden="true" /></summary>
+      ? <summary className="iui-icon" aria-label="View source" title="View source"><SkinGlyph text="src"><CodeXml size={15} aria-hidden="true" /></SkinGlyph></summary>
       : <summary>View source</summary>}
     <pre><code>{source.slice(0, MAX_PROGRAM_LENGTH)}{source.length > MAX_PROGRAM_LENGTH ? '\n… source truncated …' : ''}</code></pre>
   </details>;

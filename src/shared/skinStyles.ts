@@ -29,7 +29,18 @@ export const persistenceAppearanceSchema = z.object({
   color: z.string().regex(/^#[0-9a-f]{6}$/iu).optional(),
   periodMs: z.number().int().min(1600).max(9000).optional(),
 }).strict();
-const visualFlags = { persistence: persistenceAppearanceSchema.optional(), compactMode: z.boolean().optional(), compactSessions: z.boolean().optional(), performanceMode: z.boolean().optional(), reduceMotion: z.boolean().optional(), holyShitMode: z.boolean().optional() };
+const promptWheelAppearanceSchema = z.object({
+  color: z.string().regex(/^#[0-9a-f]{6}$/iu).optional(),
+  spacing: z.number().int().min(14).max(22).optional(),
+  thickness: z.number().int().min(1).max(3).optional(),
+}).strict();
+const visualFlags = {
+  persistence: persistenceAppearanceSchema.optional(),
+  promptWheel: promptWheelAppearanceSchema.optional(),
+  transcriptFade: z.number().min(0.1).max(0.5).optional(),
+  compactMode: z.boolean().optional(), compactSessions: z.boolean().optional(),
+  performanceMode: z.boolean().optional(), reduceMotion: z.boolean().optional(), holyShitMode: z.boolean().optional(),
+};
 export const skinAppearanceSchema = z.object({ interfaceFont: interfaceFontSchema.optional(), codeFont: codeFontSchema.optional(), ...visualFlags }).strict();
 export const bundledSkinAppearanceSchema = z.object({ interfaceFont: builtInInterfaceFontSchema.optional(), codeFont: builtInCodeFontSchema.optional(), ...visualFlags }).strict();
 export const skinAppearanceManifestSchema = z.object({

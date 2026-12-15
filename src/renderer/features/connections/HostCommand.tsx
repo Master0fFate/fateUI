@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import * as Popover from '@radix-ui/react-popover';
 import { Check, Copy, SquareTerminal } from 'lucide-react';
 import { useState } from 'react';
@@ -8,7 +9,7 @@ export function HostCommand({ name, profile }: { name: string; profile: Connecti
   const label = `Connection command for ${name}`;
   return <Popover.Root>
     <Popover.Trigger type="button" className="icon-button" aria-label={label} title={label}>
-      <SquareTerminal size={15} aria-hidden="true" />
+      <SkinGlyph text="cmd"><SquareTerminal size={15} aria-hidden="true" /></SkinGlyph>
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content className="context-picker host-command" aria-label="Connection command"
@@ -33,7 +34,7 @@ function CommandDetails({ profile }: { profile: ConnectionProfile }) {
     <code>{command}</code>
     <button type="button" className="icon-button" aria-label="Copy connection command" title="Copy connection command"
       aria-busy={result === 'pending'} onClick={() => void copy()}>
-      {result === 'copied' ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+      {result === 'copied' ? <SkinGlyph text="ok"><Check size={15} aria-hidden="true" /></SkinGlyph> : <SkinGlyph text="cp"><Copy size={15} aria-hidden="true" /></SkinGlyph>}
     </button>
     {result === 'copied' && <span role="status" className="visually-hidden">Copied</span>}
     {result === 'failed' && <span role="alert">Copy failed. Select the command to copy it manually.</span>}

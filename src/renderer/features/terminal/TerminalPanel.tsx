@@ -1,3 +1,4 @@
+import { SkinGlyph } from '../../skins/SkinProvider';
 import { getTerminalApiOptional, getWebApiOptional, hasCapability } from '../../platform/api';
 import type { PermissionLevel } from '../../../shared/contracts/ipc';
 import { MANUAL_TERMINAL_WARNING, type ManualTerminalApi } from '../../../shared/contracts/terminal';
@@ -149,7 +150,7 @@ export function TerminalPanel({ networkPermission }: {
 
   return (
     <section className="terminal-panel" aria-label="Manual integrated terminal">
-      <header><span><TerminalSquare size={14} /><span className="icon-label">Terminal</span></span><em title={executionHost}>Unsandboxed · {web?.hostName ?? 'This computer'}</em><button type="button" aria-label="Close terminal" onClick={() => setOpen(false)}><X size={14} /></button></header>
+      <header><span><TerminalSquare size={14} /><span className="icon-label">Terminal</span></span><em title={executionHost}>Unsandboxed · {web?.hostName ?? 'This computer'}</em><button type="button" aria-label="Close terminal" onClick={() => setOpen(false)}><SkinGlyph text="x"><X size={14} /></SkinGlyph></button></header>
       {!hasCapability('manualTerminal') || !api ? <div className="terminal-error">{unavailableExplanation.manualTerminal}</div>
         : !approved ? <div className="terminal-consent">
           <strong>Manual shell · {executionHost}</strong>
