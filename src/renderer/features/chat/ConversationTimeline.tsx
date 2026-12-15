@@ -2,7 +2,7 @@ import { getDesktopApiOptional, getDesktopConnectionState, getFateApi, getFateAp
 import { Brain, Check, CircleAlert, Copy, FoldVertical, GitFork, History, Plug, RotateCcw } from 'lucide-react';
 import { hasOpenUiFence } from './openUiFence';
 import { ChatFind } from './ChatFind';
-import { PromptWheel, type PromptStop, type WheelDestination } from './PromptWheel';
+import { PromptWheel, promptAnchor, promptInset, promptOverscan, type PromptStop, type WheelDestination } from './PromptWheel';
 import { useLearningStore } from '../learning/learningStore';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
@@ -363,22 +363,39 @@ function seekTranscript(scroller: HTMLElement, virtuoso: VirtuosoHandle, target:
   } else if ('top' in target) {
     scroller.scrollTo({ top: target.top, behavior: smooth ? 'smooth' : 'auto' });
   } else {
-    const land = () => virtuoso.scrollToIndex({ index: target.row, align: 'start', offset: -12, behavior: 'auto' });
-    const mounted = smooth && scroller.querySelector<HTMLElement>('[data-index="' + target.row + '"]');
-    if (!mounted) return land();
-    const distance = mounted.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 12;
-    if (Math.abs(distance) < 2 || Math.abs(distance) > scroller.clientHeight * 1.6) return land();
+    const row = () => scroller.querySelector<HTMLElement>('[data-index="' + target.row + '"]');
+    const land = (inset: number) => virtuoso.scrollToIndex({ index: target.row, align: 'start', offset: -inset, behavior: 'auto' });
+    const mounted = row();
+    const inset = mounted ? promptAnchor(scroller, target.lastRow, mounted) : promptInset;
+    const finish = () => {
+      land(inset);
+      if (inset !== promptInset || target.row === target.lastRow) return;
+      frame = requestAnimationFrame(() => {
+        if (scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop >= promptOverscan) return;
+        const aligned = row();
+        if (!aligned) return;
+        const measured = promptAnchor(scroller, target.lastRow, aligned);
+        if (measured > promptInset) land(measured);
+      });
+    };
+    let frame = 0;
+    const cancel = () => cancelAnimationFrame(frame);
+    const distance = mounted && mounted.getBoundingClientRect().top - scroller.getBoundingClientRect().top - inset;
+    if (!smooth || !mounted || distance == null || Math.abs(distance) < 2 || Math.abs(distance) > scroller.clientHeight * 1.6) {
+      finish();
+      return cancel;
+    }
     const start = performance.now();
     const duration = Math.min(210, 105 + Math.abs(distance) * .17);
     const top = scroller.scrollTop;
     const step = (now: number) => {
       const progress = Math.max(0, (now - start) / duration);
-      if (progress >= 1 || !mounted.isConnected) return land();
+      if (progress >= 1 || !mounted.isConnected) return finish();
       scroller.scrollTop = top + distance * (1 - (1 - progress) ** 3);
       frame = requestAnimationFrame(step);
     };
-    let frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(step);
+    return cancel;
   }
 }
 
@@ -413,7 +430,8 @@ function NetworkConversationTimeline() {
   return <div className="conversation-frame"><section className="conversation conversation--overlay" aria-label="Conversation timeline" data-entry-count={items.length}>
     {snapshot && items.length === 0 && <span className="visually-hidden">No recent messages in this snapshot.</span>}
     <Virtuoso key={stateKey} ref={virtuoso} id={scrollerId} scrollerRef={bindScroller} components={timelineSpacers}
-      className="conversation-virtuoso" data={items} computeItemKey={(_index, item) => JSON.stringify([stateKey, item.kind, item.id])}
+      className="conversation-virtuoso" data={items} increaseViewportBy={{ top: 0, bottom: promptOverscan }}
+      computeItemKey={(_index, item) => JSON.stringify([stateKey, item.kind, item.id])}
       itemContent={(_index, item) => <div className="timeline-row" data-entry-kind={item.kind}>
         <article className={`chat-message chat-message--${item.kind === 'message' ? item.role : 'tool'}`} aria-label={item.kind === 'tool' ? 'Tool excerpt' : 'Message excerpt'}>
           <strong>{item.kind === 'message' ? item.role ?? 'message' : item.name ?? 'tool'}{item.status ? ` · ${item.status}` : ''}</strong>
@@ -523,19 +541,48 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
         : flightDeckJump.target.kind === 'error' ? flightDeckJump.target.timelineId : null;
     if (!targetId) return;
     const index = displayOrder.indexOf(targetId);
-    if (index >= 0) {
-      if (index < displayOrder.length - 1) {
-        pinnedToBottomRef.current = false;
-        cancelScheduledFollow();
-      }
-      virtuosoRef.current?.scrollToIndex({ index, align: 'center', behavior: 'auto' });
-      if (flightDeckJump.target.kind === 'tool') return;
-    } else {
+    if (index < 0) {
       showToast({ kind: 'info', title: 'Activity not retained', message: flightDeckJump.target.kind === 'tool'
         ? 'That tool execution is not shown in the conversation.' : 'That conversation activity is no longer kept.' });
+      clearFlightDeckJump(flightDeckJump.nonce);
+      return;
     }
-    clearFlightDeckJump(flightDeckJump.nonce);
-  }, [cancelScheduledFollow, clearFlightDeckJump, displayOrder, flightDeckJump, projectPath, sessionId, showToast]);
+    const list = scrollerElement?.querySelector<HTMLElement>('[data-testid="virtuoso-item-list"]');
+    const virtuoso = virtuosoRef.current;
+    if (!list || !virtuoso) return;
+    if (index < displayOrder.length - 1) {
+      pinnedToBottomRef.current = false;
+      cancelScheduledFollow();
+    }
+    const { target, nonce } = flightDeckJump;
+    const finish = () => clearFlightDeckJump(nonce);
+    let positioned = false;
+    const reveal = () => {
+      if (!list.isConnected || list.style.visibility === 'hidden' || useUiStore.getState().flightDeckJump?.nonce !== nonce) return;
+      if (!positioned) {
+        positioned = true;
+        virtuoso.scrollToIndex({ index, align: 'center', behavior: 'auto' });
+      }
+      if (target.kind === 'tool') {
+        const card = list.querySelector<HTMLElement>('[data-tool-call-id="' + CSS.escape(target.toolCallId) + '"]');
+        if (!card) return;
+        card.focus({ preventScroll: true });
+        if (document.activeElement !== card) return;
+      }
+      finish();
+      return true;
+    };
+    if (reveal()) return;
+    const observer = new MutationObserver(reveal);
+    observer.observe(list, { attributes: true, attributeFilter: ['style'], childList: true, subtree: true });
+    document.addEventListener('pointerdown', finish, true);
+    document.addEventListener('keydown', finish, true);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('pointerdown', finish, true);
+      document.removeEventListener('keydown', finish, true);
+    };
+  }, [cancelScheduledFollow, clearFlightDeckJump, displayOrder, flightDeckJump, projectPath, scrollerElement, sessionId, showToast]);
 
   const markUserScrollIntent = useCallback(() => {
     // Cancel our pending frame before the browser applies manual scrolling.

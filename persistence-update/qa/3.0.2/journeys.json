@@ -164,5 +164,79 @@
       "failed": 0,
       "failedCases": []
     }
+  },
+  "shortPromptsDesktop": {
+    "types": {
+      "exitCode": 0,
+      "seconds": 46
+    },
+    "boundaries": {
+      "exitCode": 0,
+      "seconds": 3
+    },
+    "build": {
+      "exitCode": 0,
+      "seconds": 13
+    },
+    "desktop": {
+      "exitCode": 0,
+      "seconds": 55,
+      "passed": 6,
+      "failed": 0,
+      "failedCases": []
+    }
+  },
+  "browserWithoutSavedTurns": {
+    "web": {
+      "exitCode": 1,
+      "seconds": 89,
+      "passed": 4,
+      "failed": 2,
+      "failedCases": [
+        "[legacy-json] the browser wheel can reach each short prompt on the last screen without sending the draft (21.0s)",
+        "[native-durable] the browser wheel can reach each short prompt on the last screen without sending the draft (14.2s)"
+      ]
+    }
+  },
+  "browserBeforeRenderedReply": {
+    "web": {
+      "exitCode": 1,
+      "seconds": 47,
+      "passed": 1,
+      "failed": 1,
+      "failedCases": [
+        "[native-durable] the browser wheel can reach each short prompt on the last screen without sending the draft (16.5s)"
+      ]
+    }
+  },
+  "browserNavigationAndDrafts": {
+    "web": {
+      "exitCode": 0,
+      "seconds": 48,
+      "passed": 6,
+      "failed": 0,
+      "failedCases": []
+    }
+  },
+  "activityAfterRestart": {
+    "types": {
+      "exitCode": 0,
+      "seconds": 51
+    },
+    "boundaries": {
+      "exitCode": 0,
+      "seconds": 4
+    },
+    "build": {
+      "exitCode": 0,
+      "seconds": 15
+    },
+    "desktop": {
+      "exitCode": 0,
+      "seconds": 38,
+      "passed": 5,
+      "failed": 0,
+      "failedCases": []
+    }
   }
 }

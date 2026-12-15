@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, useRef, useState } from 'react';
 import './promptWheel.css';
 
 export interface PromptStop { id: string; row: number; text: string }
-export type WheelDestination = { row: number } | { top: number } | 'start' | 'end';
+export type WheelDestination = { row: number; lastRow: number } | { top: number } | 'start' | 'end';
 interface Props {
   prompts: readonly PromptStop[];
   scroller: HTMLElement | null;
@@ -14,12 +14,31 @@ const clamp = (value: number, max: number) => Math.min(max, Math.max(0, value));
 const reduced = () => document.documentElement.dataset.reduceMotion === 'true'
   || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+export const promptInset = 12;
+export const promptOverscan = 360;
+
+export function promptAnchor(scroller: HTMLElement, lastRow: number, target?: HTMLElement): number {
+  const max = scroller.scrollHeight - scroller.clientHeight;
+  const span = Math.min(max, promptOverscan);
+  const remaining = max - scroller.scrollTop;
+  if (span <= 0 || (!target && remaining >= span)) return promptInset;
+  const last = scroller.querySelector<HTMLElement>('[data-index="' + lastRow + '"]');
+  if (!last) return promptInset;
+  const origin = scroller.getBoundingClientRect().top + promptInset;
+  const overflow = last.getBoundingClientRect().top - origin - remaining;
+  if (overflow <= 0) return promptInset;
+  const progress = target
+    ? (span - remaining + target.getBoundingClientRect().top - origin) / (span + overflow)
+    : (span - remaining) / span;
+  return promptInset + overflow * clamp(progress, 1);
+}
+
 function readPosition(scroller: HTMLElement, prompts: readonly PromptStop[], max: number): number {
-  if (scroller.scrollTop <= 1) return 0;
-  if (scroller.scrollTop >= max - 3) return prompts.length - 1;
+  if (scroller.scrollTop <= .5) return 0;
+  if (scroller.scrollTop >= max - .5) return prompts.length - 1;
   const rows = scroller.querySelector('[data-testid="virtuoso-item-list"]')?.children;
   if (!rows?.length) return 0;
-  const top = scroller.getBoundingClientRect().top + 12;
+  const top = scroller.getBoundingClientRect().top + promptAnchor(scroller, prompts[prompts.length - 1]!.row);
   let low = 0, high = rows.length - 1;
   while (low < high) {
     const mid = (low + high) >>> 1;
@@ -125,7 +144,8 @@ export const PromptWheel = memo(function PromptWheel({ prompts, scroller, scroll
     const jump = (index: number, smooth = true) => {
       if (!count) return;
       lastTarget = clamp(Math.round(index), count - 1);
-      const target = byPrompt ? { row: prompts[lastTarget]!.row } : { top: max * lastTarget / (count - 1) };
+      const target = byPrompt ? { row: prompts[lastTarget]!.row, lastRow: prompts[count - 1]!.row }
+        : { top: max * lastTarget / (count - 1) };
       cancelSeek?.();
       cancelSeek = seek(target, smooth && !reduced());
       queueRead();

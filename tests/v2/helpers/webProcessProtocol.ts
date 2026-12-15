@@ -13,6 +13,7 @@ export type WebFixtureAction =
   | { type: 'barrier'; operation: 'hold' | 'release' | 'reached'; name: 'accept' | 'emit' | 'settle' | 'acknowledge' }
   | { type: 'planEdit'; after: string; text?: string }
   | { type: 'seedHistory'; count: number }
+  | { type: 'retainTranscript' }
   | { type: 'seedTasks'; count: number }
   | { type: 'taskStatus'; id: string; status: 'todo' | 'in-progress' | 'done' | 'blocked' }
   | { type: 'persistence'; operation: 'start'; text: string }

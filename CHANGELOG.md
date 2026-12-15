@@ -5,6 +5,7 @@
 The [beta release](.github/release-notes/v3.0.2-beta.md) keeps stable clients on 2.6.0. Browse the [before and after screenshots](persistence-update/qa/3.0.2/README.md) or the [installer retry measurements](persistence-update/benchmarks/update-retry.md).
 
 - Jump between prompts with the floating wheel on the left. Hover for a preview, drag to scrub or use the keyboard. The wheel follows the accent and respects reduced motion. [Skin authors can change its color, spacing, thickness and the transcript fade.](docs/skins.md#prompt-wheel-and-transcript)
+- Reach consecutive short prompts near the end of a conversation on desktop and in the browser. Activity waits for a restored transcript to become visible before focusing a tool.
 - New-chat wallpaper reaches the window controls and both pane edges. Active sessions keep their own header. Expand and collapse controls float on the right, and messages fade behind the composer as you scroll.
 - Adjust wallpaper **Density** and **Strength** in Settings. Each effect remembers its own spacing. Preview changes directly over your workspace. Color and Mono use an ordered pattern, Halftone uses separated circles, and Scanlines start nine pixels apart. Changing strength only writes the new number.
 - Angelcore uses text controls, square edges and a centered Send action. Interactive answers have a single low-contrast dither behind their contents, including the source view.

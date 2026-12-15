@@ -6,6 +6,10 @@ These 21 pairs compare the shipped 3.0.1 beta with 3.0.2-beta on Linux x64. Open
 
 [![Angelcore with Orbit, a chart and code changes](detail/orbit-session.png)](detail/orbit-session.png)
 
+[Watch the 37-second screen recording](https://raw.githubusercontent.com/Master0fFate/fateUI/refs/heads/persistence/persistence-update/qa/3.0.2/motion.mp4) · 1080p60 · Silent
+
+The recording opens with prompt navigation. The Angelcore chart appears at 0:11 and the wallpaper controls at 0:21. All three scenes use local demo data.
+
 For the look above, download [Orbit](../../../examples/wallpapers/Orbit.png), choose Angelcore and Monochrome, then set Mono dither to 34% density and 18% strength. The RX-7 conversation and change to the gearing are a local demonstration.
 
 ## Chat
@@ -86,6 +90,10 @@ The seven effects use the same NASA/CXC/JPL-Caltech/STScI [image of the Small Ma
 The initial Electron run passed 147 of 149 journeys. The two failures involved the chat width and Page Up. After corrections, 20 affected journeys passed and the versioned candidate passed four checks covering background storage, long history and two update paths from 3.0.1-beta. The web run passed all 40 journeys across the JSON and Pi Durable backends. Chromium passed the authenticated bundle smoke check.
 
 After the wallpaper redesign, 66 desktop journeys passed. A later check of the new workspace preview expected four writes where the trace showed three. It now verifies the exact keys before, during and after each drag. That check passed. The same run reproduced the long-history failure under load. All eight final journeys passed, covering the revised navigation, streamed output in three performance modes, background persistence and all built-in skins. Counts overlap. [Local run results including failures](journeys.json)
+
+Recording the wheel revealed that several short prompts shared the same final scroll position. Three mouse notches now select prompts 13, 12 and 11 in order from prompt 14. Six desktop journeys passed. The first browser fixture omitted the previous turns. After enabling transcript retention, it sent a prompt before the next reply rendered. The browser check now waits for each visible reply and the Send action to become available. All six browser journeys passed across both storage backends.
+
+[The first cross-platform run of this redesign](https://github.com/Master0fFate/fateUI/actions/runs/49602512343) caught an Activity focus failure on Linux and Windows after restoring a compacted chat. Focus now waits for the transcript and the requested card. Five local journeys passed at 1280 × 1024, including that exact edit, restart and keyboard-focus check.
 
 The Linux upgrade opened the **packaged** 3.0.1 beta and 3.0.2 beta with an isolated home directory and no user-data override. The new build moved the default profile, preserved local storage, the wallpaper and another instance slot, and removed the staged installer while keeping the neighboring text file. Chromium collected superseded images. The active files retained identical hashes, inodes, sizes and timestamps across cold starts. The home draft is memory-only in both builds. Save unsent text before quitting. [Upgrade measurements](profile.json)
 

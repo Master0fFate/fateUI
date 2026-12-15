@@ -1666,7 +1666,7 @@ body .context-picker {
 }
 .subagent-session-row:is(:hover, :focus-within) { background: color-mix(in srgb, var(--theme-raised-hover) 65%, transparent); }
 .subagent-session-row[data-selected="true"] { background: var(--agent-selected-fill, color-mix(in srgb, var(--theme-accent) 12%, transparent)); }
-.subagent-session-row[data-flight-focus="true"], .tool-card[data-flight-focus="true"] { box-shadow: 0 0 0 2px color-mix(in srgb, var(--theme-accent) 24%, transparent); }
+.subagent-session-row[data-flight-focus="true"], .tool-card:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--theme-accent) 24%, transparent); }
 .subagent-session-open {
   display: flex; min-width: 0; align-items: center; gap: 6px;
   padding-block: 0; padding-inline: 6px 7px; border-radius: inherit; color: inherit; background: transparent; text-align: start; cursor: pointer;

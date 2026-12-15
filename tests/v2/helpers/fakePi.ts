@@ -63,7 +63,7 @@ export class FakePiSdkAdapter implements PiSdkAdapter {
   readonly supportsClone = false;
   readonly supportsDirectSessionRuntime = false;
   readonly invocations: FakeInvocation[] = [];
-  readonly controls = new Map<string, { barriers: NamedBarriers; refuseCancellation: boolean; text: string }>();
+  readonly controls = new Map<string, { barriers: NamedBarriers; refuseCancellation: boolean; text: string; retainTranscript: boolean }>();
   /** Test-only deterministic file operation, never selected from the prompt text. */
   readonly plannedEdits = new Map<string, { path: string; before: string; after: string }>();
   private sessionSequence = 0;
@@ -144,7 +144,7 @@ export class FakePiSdkAdapter implements PiSdkAdapter {
 
   private installSession(session: AgentSession): void {
     const sessionId = session.sessionId;
-    const control = { barriers: new NamedBarriers(), refuseCancellation: false, text: 'deterministic response' };
+    const control = { barriers: new NamedBarriers(), refuseCancellation: false, text: 'deterministic response', retainTranscript: false };
     this.controls.set(sessionId, control);
     const listeners = new Set<Parameters<AgentSession['subscribe']>[0]>();
     let streaming = false;
@@ -164,6 +164,7 @@ export class FakePiSdkAdapter implements PiSdkAdapter {
         streaming = true;
         this.record({ kind: 'accepted', sessionId, turnId });
         options?.preflightResult?.('started');
+        if (control.retainTranscript) session.sessionManager.appendMessage({ role: 'user', content: text, timestamp: Date.now() });
         emit({ type: 'agent_start' });
         await control.barriers.wait('emit');
         if (!cancelled) {
@@ -180,12 +181,13 @@ export class FakePiSdkAdapter implements PiSdkAdapter {
           }
           const message: AssistantMessage = {
             role: 'assistant', api: model.api, provider: model.provider, model: model.id,
-            content: [{ type: 'text', text: control.text }], stopReason: 'stop', timestamp: 0,
+            content: [{ type: 'text', text: control.text }], stopReason: 'stop', timestamp: control.retainTranscript ? Date.now() : 0,
             usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
               cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
           };
           this.record({ kind: 'emit', sessionId, turnId });
           emit({ type: 'message_start', message });
+          if (control.retainTranscript) session.sessionManager.appendMessage(message);
           emit({ type: 'message_end', message });
         }
         await control.barriers.wait('settle');

@@ -98,6 +98,7 @@ async function dispatch(action: WebFixtureAction): Promise<unknown> {
       return server.auth.createBootstrapCode(owner);
     }
     case 'inspect': return inspect(action);
+    case 'retainTranscript': control!.retainTranscript = true; return null;
     case 'barrier': {
       if (action.operation === 'hold') control!.barriers.hold(action.name);
       else if (action.operation === 'release') control!.barriers.release(action.name);

@@ -163,6 +163,34 @@ test('keyboard users can write the next message after admission without clicking
   expect((await host.inspect()).invocations.filter((item) => item.kind === 'prompt')).toHaveLength(1);
 });
 
+test('the browser wheel can reach each short prompt on the last screen without sending the draft', async ({ host }) => {
+  await host.rpc({ type: 'retainTranscript' });
+  const { page } = await host.login();
+  await host.claim(page);
+  const editor = page.getByLabel('Message to selected host session');
+  const send = page.getByRole('button', { name: 'Send prompt', exact: true });
+  const timeline = page.locator('.conversation');
+  for (let i = 1; i <= 10; i++) {
+    await editor.fill('Review store ' + i);
+    await expect(send).toBeEnabled();
+    await editor.press('Enter');
+    await expect(editor).toHaveValue('');
+    await expect(timeline).toHaveAttribute('data-entry-count', String(i * 2));
+  }
+  await editor.fill('Check Sunday too');
+  const wheel = page.getByRole('scrollbar', { name: 'Conversation scroll position' });
+  await expect(wheel).toHaveAttribute('aria-valuemax', '10');
+  await wheel.press('End');
+  await expect(wheel).toHaveAttribute('aria-valuenow', '10');
+  for (const index of [9, 8, 7]) {
+    await wheel.press('ArrowUp');
+    await expect(wheel).toHaveAttribute('aria-valuenow', String(index));
+    await expect(page.getByText('Review store ' + index, { exact: true })).toBeInViewport();
+  }
+  await expect(editor).toHaveValue('Check Sunday too');
+  expect(host.proxy.commands.filter(command => command.method === 'runtime.prompt')).toHaveLength(10);
+});
+
 test('session, control and draft remain reachable at narrow widths and after restoring the desktop', async ({ host }, info) => {
   const { page } = await host.login();
   const button = (name: string) => page.getByRole('button', { name, exact: true });

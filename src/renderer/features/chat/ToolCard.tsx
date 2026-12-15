@@ -1,5 +1,5 @@
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, CircleAlert, CircleDashed, CircleStop, LoaderCircle, RotateCcw } from 'lucide-react';
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useMemo } from 'react';
 import type { RuntimeTool, SubagentRun, SubagentWorkflow } from '../../../shared/contracts/ipc';
 import { useShallow } from 'zustand/react/shallow';
 import { isPersistenceCompletion } from '../../../shared/persistenceTasks';
@@ -90,20 +90,8 @@ export const ToolCard = memo(function ToolCard({ toolCallId, waitPollCount = 1, 
       || state.runtime.subagentWorkflows?.some(batch => batch.nodes.some(node => showScheduledChild(batch, node)));
     return hasRoster ? [] : null;
   }));
-  const jump = useUiStore((state) => state.flightDeckJump);
-  const clearFlightDeckJump = useUiStore((state) => state.clearFlightDeckJump);
-  const projectPath = useRuntimeStore((state) => state.runtime.project?.path);
   const sessionId = useRuntimeStore((state) => state.runtime.sessionId);
-  const focused = Boolean(jump && jump.projectPath === projectPath && jump.sessionId === sessionId && jump.target.kind === 'tool' && jump.target.toolCallId === toolCallId);
-  const cardRef = useRef<HTMLElement>(null);
   const { expanded, toggle } = useDetailExpansion(expansionCommand);
-  useEffect(() => {
-    const card = cardRef.current;
-    if (!focused || !jump || !card) return;
-    if (typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'nearest' });
-    card.focus({ preventScroll: true });
-    if (document.activeElement === card) clearFlightDeckJump(jump.nonce);
-  }, [clearFlightDeckJump, focused, jump]);
   const showImages = expanded || tool?.name === 'generate_image';
   const loadedImages = useHistoryImages(sessionId, 'tool', toolCallId, tool?.images, tool?.deferredImages, showImages);
   const { title: heading, summary } = useMemo(() => toolHeading(tool?.name ?? '', tool?.input ?? ''), [tool?.name, tool?.input]);
@@ -124,7 +112,7 @@ export const ToolCard = memo(function ToolCard({ toolCallId, waitPollCount = 1, 
   const images = showImages && loadedImages?.length ? loadedImages : null;
 
   return (
-    <article ref={cardRef} tabIndex={-1} data-flight-focus={focused || undefined} className={`tool-card tool-card--${presentedStatus}${images ? ' tool-card--with-images' : ''}`} aria-label={completion ? check?.title ?? `Completion check ${ariaStatus}` : `${tool.name} tool ${ariaStatus}`}>
+    <article tabIndex={-1} data-tool-call-id={toolCallId} className={`tool-card tool-card--${presentedStatus}${images ? ' tool-card--with-images' : ''}`} aria-label={completion ? check?.title ?? `Completion check ${ariaStatus}` : `${tool.name} tool ${ariaStatus}`}>
       <button className="tool-card-header" type="button" aria-expanded={expanded} onClick={toggle}>
         <Symbol text={symbol}><Icon size={13} className={`tool-status-icon${presentedStatus === 'running' ? ' tool-spinner' : ''}`} aria-hidden="true" /></Symbol>
         <span className="tool-heading icon-label"><strong>{title}</strong>{summary && <small>{summary}</small>}</span>
