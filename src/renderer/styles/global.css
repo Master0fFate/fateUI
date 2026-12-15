@@ -3293,7 +3293,7 @@ margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color
 :root[data-skin="default"] .composer-fork-notice :is(strong, small) { font-size: 12px; }
 .session-current-label > svg { display: none; }
 :root[data-skin="default"] .session-current-label { position: static; align-self: flex-start; margin: 8px 4px 0 0; }
-:root[data-skin="default"] .session-row--compact .session-current-label { align-self: center; margin-block: 0; }
+:root[data-skin="default"] :is(.session-row--compact, .session-row--preview) .session-current-label { align-self: center; margin-block: 0; }
 :root[data-skin="default"] .session-current-label > span { display: none; }
 :root[data-skin="default"] .session-current-label > svg { display: block; }
 :root[data-skin="default"] .folder-children { margin-inline-start: 16px; }

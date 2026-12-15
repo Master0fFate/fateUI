@@ -733,6 +733,32 @@ describe('Sidebar sessions', () => {
     expect(screen.getByRole('button', { name: /^First/u })).toBeVisible();
   });
 
+  it.each([
+    ['C:\\Projects\\Shop\\', 'c:/projects/shop'],
+    ['\\\\Server\\Share\\Shop\\', '//server/share/shop'],
+    ['/home/me/shop/', '/home/me/shop'],
+  ])('keeps running sessions in the outgoing folder for equivalent paths like %s', async (path, storedPath) => {
+    const project = { path, name: 'Shop', trusted: true };
+    const other = { path: '/other', name: 'Other', trusted: true };
+    useUiStore.setState({ compactSessions: true });
+    useProjectStore.setState({ projects: [{ ...project, path: storedPath }, other], expandedByPath: { [storedPath]: true, '/other': true } });
+    useRuntimeStore.getState().setRuntime(ready({
+      project, sessionId: 'running', activeSessionRunning: true, streaming: true, runningSessionCount: 1,
+      sessions: [session('running', 'Inventory sync', true), session('old', 'Review', false)],
+    }));
+    const listProjectSessions = vi.fn(async () => [session('other', 'Delivery', false)]);
+    Object.defineProperty(window, 'piDesktop', { configurable: true, value: { listProjectSessions } as unknown as PiDesktopApi });
+    render(<Sidebar collapsed={false} onToggle={vi.fn()} />);
+    expect(await screen.findByText('Delivery')).toBeVisible();
+    act(() => useRuntimeStore.getState().setRuntime(ready({ project: other, sessionId: 'other', sessions: [session('other', 'Delivery', true)] })));
+    expect(screen.queryByText('Scanning sessions…')).toBeNull();
+    expect(screen.getByText('Inventory sync')).toBeVisible();
+    expect(screen.getByText('Review')).toBeVisible();
+    expect(screen.getByRole('img', { name: 'Session running' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Shop 2' })).toBeEnabled();
+    expect(listProjectSessions).toHaveBeenCalledTimes(1);
+  });
+
   it('uses the latest edited session title when returning a previously previewed folder to the background', async () => {
     const project = { path: '/project', name: 'project', trusted: true };
     const other = { path: '/other', name: 'other', trusted: true };

@@ -568,8 +568,8 @@ export class MultiProjectPiRuntime {
 
   async listSessionsForPath(projectPath: string, query = ''): Promise<SessionSummary[]> {
     const live = this.manager.get(projectPath);
-    if (live && live.getState(false).project?.path === projectPath) {
-      const state = live.getState(false);
+    const state = live?.getState(false);
+    if (live && state?.project?.path === projectPath) {
       // Prefer the runtime's own session list (which merges live attention
       // dots: running / completed / error) so background folders keep their
       // colored status dots. Fall back to a disk-only listing only when the
@@ -581,10 +581,16 @@ export class MultiProjectPiRuntime {
       } else {
         sessions = await live.listSessionsForPath(projectPath, query);
       }
-      const remembered = this.attentionByProject.get(projectPath);
-      const selectedId = state.sessionId;
-      const merged = this.manager.focusedProjectPath !== projectPath && selectedId && remembered?.has(selectedId)
-        ? sessions.map((session) => session.id === selectedId && !session.attention ? { ...session, attention: remembered.get(selectedId)! } : session)
+      // Session summaries omit attention for a runtime's own selected row.
+      // Its turn may have started while this project still had focus, before
+      // background notifications were being tracked. Recheck after the read.
+      const current = live.getState(false);
+      const selectedId = current.sessionId;
+      const remembered = selectedId ? this.attentionByProject.get(projectPath)?.get(selectedId) : undefined;
+      const attention = current.activeSessionRunning || current.streaming ? 'running' as const
+        : remembered === 'running' ? undefined : remembered;
+      const merged = this.manager.focusedProjectPath !== projectPath && selectedId && attention
+        ? sessions.map((session) => session.id === selectedId && !session.attention ? { ...session, attention } : session)
         : sessions;
       this.rememberAttention(projectPath, merged);
       return merged;

@@ -178,6 +178,30 @@ describe('MultiProjectPiRuntime multi-folder', () => {
     } finally { await multi.dispose(); }
   });
 
+  it('keeps the active row marked running after switching folders before the next provider event', async () => {
+    const { multi } = makeMulti();
+    const a = { path: '/proj-A', name: 'A', trusted: true };
+    const b = { path: '/proj-B', name: 'B', trusted: true };
+    try {
+      await multi.openProject(a);
+      const live = multi.getFocused();
+      const sessionId = live.selectedSessionId!;
+      expect(sessionId).toBeTruthy();
+      await multi.openProject(b);
+      const state = live.getState(false);
+      const snapshot = vi.spyOn(live, 'getState').mockReturnValue({ ...state, streaming: true, activeSessionRunning: true });
+      const row = { id: sessionId, title: 'In progress', active: true, path: '/session.jsonl', firstMessage: 'Inspect the build', messageCount: 1,
+        createdAt: new Date().toISOString(), modifiedAt: new Date().toISOString(), attention: null };
+      vi.spyOn(live, 'listSessions').mockResolvedValue([row]);
+      expect(await multi.listSessionsForPath(a.path)).toMatchObject([{ id: sessionId, attention: 'running' }]);
+      snapshot.mockReturnValue(state);
+      expect(await multi.listSessionsForPath(a.path)).toMatchObject([{ id: sessionId, attention: null }]);
+      multi.focus(a.path);
+      snapshot.mockReturnValue({ ...state, streaming: true, activeSessionRunning: true });
+      expect(await multi.listSessionsForPath(a.path)).toMatchObject([{ id: sessionId, attention: null }]);
+    } finally { await multi.dispose(); }
+  });
+
   it('threads the immutable host cap into boot, focused and background runtime owners', async () => {
     const { multi, sessionPermissions } = makeMulti(undefined, { maximumLevel: 'read-only' });
     try {

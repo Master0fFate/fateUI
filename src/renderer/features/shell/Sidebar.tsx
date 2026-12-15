@@ -27,7 +27,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { type DragEvent as ReactDragEvent, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type DragEvent as ReactDragEvent, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import { useShallow } from 'zustand/react/shallow';
 import { shallow } from 'zustand/vanilla/shallow';
@@ -64,7 +64,7 @@ interface FolderPreview {
 // The count and rows must change together, including when the last chat goes away.
 function updatePreview(
   previews: Record<string, FolderPreview | null>,
-  path: string,
+  key: string,
   sessions: SessionSummary[],
 ): Record<string, FolderPreview | null> {
   let items = sessions;
@@ -73,10 +73,10 @@ function updatePreview(
     const rest = MAX_CACHED_PROJECT_SESSIONS - priority.length;
     items = rest <= 0 ? priority : priority.concat(sessions.filter((session) => !session.active && !session.attention).slice(0, rest));
   }
-  const previous = previews[path];
+  const previous = previews[key];
   if (previous?.total === sessions.length && previous.items.length === items.length
     && items.every((item, index) => shallow(item, previous.items[index]))) return previews;
-  return { ...previews, [path]: { items, total: sessions.length } };
+  return { ...previews, [key]: { items, total: sessions.length } };
 }
 
 function navigateFolderMenu(event: KeyboardEvent<HTMLDivElement>): void {
@@ -825,8 +825,10 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     }
   }, [activeProjectKey, activeProjectPath, runtime.sessionId]);
   const isActiveProject = (path: string) => projectPathKey(path) === activeProjectKey;
+  // Match request tokens and cached rows by the same key. Desktop paths
+  // can use backslashes while saved project paths use forward slashes.
   // Missing means loading, null means a failed initial load.
-  const [previewsByPath, setPreviewsByPath] = useState<Record<string, FolderPreview | null>>({});
+  const [previewsByKey, setPreviewsByKey] = useState<Record<string, FolderPreview | null>>({});
   const [draggingFolderPath, setDraggingFolderPath] = useState<string | null>(null);
   const [dragOverFolderPath, setDragOverFolderPath] = useState<string | null>(null);
   const [folderScrollParent, setFolderScrollParent] = useState<HTMLDivElement | null>(null);
@@ -847,25 +849,26 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
       .then((items) => {
         if (!current()) return;
         previewRequests.current.set(key, 'loaded');
-        setPreviewsByPath((state) => updatePreview(state, path, items));
+        setPreviewsByKey((state) => updatePreview(state, key, items));
       })
       .catch(() => {
         if (!current()) return;
         previewRequests.current.delete(key);
-        setPreviewsByPath((state) => state[path] !== undefined ? state : { ...state, [path]: null });
+        setPreviewsByKey((state) => state[key] !== undefined ? state : { ...state, [key]: null });
       });
   };
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const folderMatchesQuery = (project: KnownProject) => Boolean(normalizedQuery) && project.name.toLocaleLowerCase().includes(normalizedQuery);
   const visibleProjects = normalizedQuery ? projects.filter((project) => isActiveProject(project.path) || folderMatchesQuery(project)) : projects;
+  const previewFor = (path: string) => previewsByKey[projectPathKey(path)];
   const folderSessionCount = (path: string): number | undefined => {
     if (isActiveProject(path)) {
       if (!normalizedQuery && !sessions.length && (runtime.status === 'disconnected' || runtime.status === 'initializing')) {
-        return previewsByPath[path]?.total ?? 0;
+        return previewFor(path)?.total ?? 0;
       }
       return sessions.length;
     }
-    return previewsByPath[path]?.total;
+    return previewFor(path)?.total;
   };
 
   useEffect(() => {
@@ -880,21 +883,23 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
 
   // Keep one live snapshot, then seed the outgoing preview with the same
   // bounded history used for disk reads. A late listing must not replace it.
-  const liveFolder = useRef<{ path: string; items: SessionSummary[] } | null>(null);
-  useEffect(() => {
+  const liveFolder = useRef<{ key: string; items: SessionSummary[]; running: boolean } | null>(null);
+  useLayoutEffect(() => {
     const previous = liveFolder.current;
-    if (previous && previous.path !== activeProjectPath) {
+    if (previous && previous.key !== activeProjectKey) {
       liveFolder.current = null;
-      const key = projectPathKey(previous.path);
+      const { key } = previous;
       if (useProjectStore.getState().projects.some((project) => projectPathKey(project.path) === key)) {
+        const rows = previous.running ? previous.items.map((session) =>
+          session.active ? { ...session, attention: 'running' as const } : session) : previous.items;
         previewRequests.current.set(key, 'loaded');
-        setPreviewsByPath((state) => updatePreview(state, previous.path, previous.items));
+        setPreviewsByKey((state) => updatePreview(state, key, rows));
       }
     }
-    if (activeProjectPath && runtime.sessions && (runtime.sessions.length > 0 || runtime.status === 'ready' || runtime.status === 'auth-required')) {
-      liveFolder.current = { path: activeProjectPath, items: runtime.sessions };
+    if (activeProjectKey && runtime.sessions && (runtime.sessions.length > 0 || runtime.status === 'ready' || runtime.status === 'auth-required')) {
+      liveFolder.current = { key: activeProjectKey, items: runtime.sessions, running: activeSessionRunning };
     }
-  }, [activeProjectPath, runtime.sessions, runtime.status]);
+  }, [activeProjectKey, activeSessionRunning, runtime.sessions, runtime.status]);
 
   useEffect(() => {
     const hidden = collapsed || sidebarTab !== 'sessions';
@@ -910,8 +915,8 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
 
   useEffect(() => {
     const knownKeys = new Set(projects.map((project) => projectPathKey(project.path)));
-    setPreviewsByPath((state) => {
-      const entries = Object.entries(state).filter(([path]) => knownKeys.has(projectPathKey(path)));
+    setPreviewsByKey((state) => {
+      const entries = Object.entries(state).filter(([key]) => knownKeys.has(key));
       return entries.length === Object.keys(state).length ? state : Object.fromEntries(entries);
     });
     for (const key of previewRequests.current.keys()) {
@@ -949,7 +954,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
   };
   const toggleFolder = (project: KnownProject, expanded: boolean) => {
     toggleFolderExpanded(project.path);
-    if (!expanded && previewsByPath[project.path] === null) loadPreview(project.path, 'refresh');
+    if (!expanded && previewFor(project.path) === null) loadPreview(project.path, 'refresh');
   };
   const openFolder = (project: KnownProject, expanded: boolean) => {
     if (!expanded) toggleFolder(project, expanded);
@@ -1179,7 +1184,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
             <small>{session.messageCount} {session.messageCount === 1 ? 'message' : 'messages'} · {formatRelativeTime(session.modifiedAt, relativeNow)}</small>
           </button>
         </AppTooltip>
-        {asActiveFolder && session.active && !atHome && <span className="session-current-label"><Check size={16} aria-hidden="true" /><span>Current</span></span>}
+        {asActiveFolder && session.active && !atHome && <span className="session-current-label"><Check size={12} aria-hidden="true" /><span>Current</span></span>}
         {!(asActiveFolder && session.active) && session.attention && (
           <AppTooltip content={attentionLabels[session.attention]} side="right" sideOffset={6}>
             <span className="session-attention-dot session-attention-dot--preview session-status-label" data-attention={session.attention} role="img" aria-label={attentionLabels[session.attention]}>{attentionShortLabels[session.attention]}</span>
@@ -1221,7 +1226,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     );
   };
   const renderPreviewRows = (project: KnownProject, suppliedItems?: SessionSummary[]) => {
-    const preview = previewsByPath[project.path];
+    const preview = previewFor(project.path);
     const items = suppliedItems ?? preview?.items;
     if (!items && preview === null) return <div key="state" className="folder-preview-state folder-preview-state--error">Couldn’t read sessions for this folder.</div>;
     if (!items) return <div key="state" className="folder-preview-state">Scanning sessions…</div>;
@@ -1310,7 +1315,7 @@ function DesktopSidebar({ collapsed, onToggle }: SidebarProps) {
     const items = matchingFolder ? [...(runtime.sessions ?? sessions)].sort(compareSessions) : sortedSessions;
     if (runtime.status === 'disconnected' || runtime.status === 'initializing') {
       // Keep the last preview while the focused folder's agent starts again.
-      const cached = previewsByPath[project.path]?.items;
+      const cached = previewFor(project.path)?.items;
       const preview = (matchingFolder || !normalizedQuery) && !items.length && cached?.length ? cached : items;
       return <div className="folder-children folder-preview-list">{renderPreviewRows(project, preview)}</div>;
     }
