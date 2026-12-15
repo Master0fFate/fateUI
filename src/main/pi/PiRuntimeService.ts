@@ -6024,9 +6024,10 @@ export class PiRuntimeService {
     const transform: NonNullable<typeof agent.transformContext> = async (messages, signal) => {
       const projected = await originalTransform?.(messages, signal) ?? messages;
       const last = projected.at(-1);
-      if (last?.role !== 'toolResult' || last.isError || (last.toolName !== 'read' && last.toolName !== 'pdf_read')
-        || signal?.aborted || !ownsSession()) return projected;
-      const review = await this.persistenceRun.documentReview(session.sessionId, last.toolCallId);
+      if (last?.role !== 'toolResult' || signal?.aborted || !ownsSession()) return projected;
+      const review = !last.isError && (last.toolName === 'read' || last.toolName === 'pdf_read')
+        ? await this.persistenceRun.documentReview(session.sessionId, last.toolCallId)
+        : this.persistenceRun.controlRecovery(session.sessionId, last.toolCallId);
       if (!review || signal?.aborted || !ownsSession()) return projected;
       return [...projected, { role: 'custom', customType: 'fate-persistence-review', content: review,
         display: false, timestamp: last.timestamp, details: undefined }];

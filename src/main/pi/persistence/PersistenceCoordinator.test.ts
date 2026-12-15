@@ -170,6 +170,8 @@ describe('Persistence coordinator', () => {
     expect(batch()).toBe(false);
     const outcome = await attempt();
     expect(outcome.details).toMatchObject({ status: 'blocked', blockedReason: expect.stringContaining('passing check') });
+    const late = await coordinator.report(id, { outcome: 'progress', summary: 'Late progress in the same Code Mode call' });
+    expect(late.details).toMatchObject({ status: 'blocked', blockedReason: outcome.details.blockedReason });
     expect(batch()).toBe(true);
     await coordinator['onRootSettled'](id);
     expect(host.continueRun).not.toHaveBeenCalled();
@@ -201,6 +203,78 @@ describe('Persistence coordinator', () => {
     expect((await check()).text).not.toContain('Change approach');
     await addCompletionEvidence(coordinator);
     expect((await check()).details.status).toBe('completed');
+    await coordinator.dispose();
+  });
+
+  it('recovers once per request from clipped Persistence calls and bounds batches with different lengths', async () => {
+    const { coordinator, runtime, host } = fixture();
+    const id = runtime.sessionId;
+    await startTestRun(coordinator, {
+      objective: 'Check the file', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null,
+    });
+    coordinator.observeSessionEvent(id, { type: 'agent_start' });
+    let count = 0;
+    const clipped = (n: number, name = 'persistence_complete') => {
+      const calls = Array.from({ length: n }, () => ({
+        type: 'toolCall' as const, id: String(++count), name, arguments: { summary: 'clipped secret ' + count },
+      }));
+      return coordinator.endRepeatingToolLoop(id, {
+        message: { provider: 'openai', model: 'fixture', stopReason: 'length', content: calls },
+        toolResults: calls.map((call) => ({ toolName: name, toolCallId: call.id, isError: true, content: [] })),
+      });
+    };
+    expect(clipped(4)).toBe(false);
+    expect(coordinator.controlRecovery(id, '4')).toContain('exactly one');
+    expect(coordinator.controlRecovery(id, '4')).not.toContain('clipped secret');
+    expect(coordinator.controlRecovery(id, '3')).toBeUndefined();
+    expect(clipped(2)).toBe(false);
+    expect(clipped(1, 'edit')).toBe(false);
+    expect(coordinator.controlRecovery(id, '7')).toBeUndefined();
+    expect([clipped(5), clipped(2)]).toEqual([false, false]);
+    coordinator.observeSessionEvent(id, { type: 'message_start', message: { role: 'user', content: 'Use the new file', timestamp: 0 } });
+    expect(coordinator.controlRecovery(id, String(count))).toBeUndefined();
+    expect([clipped(3), clipped(1), clipped(4)]).toEqual([false, false, true]);
+    await coordinator['onRootSettled'](id);
+    expect((await coordinator.statusForModel(id)).details).toMatchObject({
+      status: 'blocked', blockedReason: expect.stringContaining('output limit'),
+    });
+    expect(host.continueRun).not.toHaveBeenCalled();
+    await coordinator.dispose();
+  });
+
+  it('bounds unchanged status polling and progress-only reports without interrupting paging or pending work', async () => {
+    const { coordinator, runtime, host } = fixture();
+    const id = runtime.sessionId;
+    await startTestRun(coordinator, {
+      objective: 'Check the file', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null,
+    });
+    coordinator.observeSessionEvent(id, { type: 'agent_start' });
+    let count = 0;
+    const batch = (args: Record<string, number | string> = {}, name = 'persistence_status') => {
+      const key = String(++count);
+      return coordinator.endRepeatingToolLoop(id, {
+        message: { provider: 'openai', model: 'fixture', content: [{ type: 'toolCall', id: key, name, arguments: args }] },
+        toolResults: [{ toolName: name, toolCallId: key, isError: false, content: [] }],
+      });
+    };
+    for (let i = 0; i < 6; i++) expect(batch({ briefOffset: i * 8192 })).toBe(false);
+    for (const field of ['queuedUserMessages', 'activeChildren', 'activeWorkflows'] as const) {
+      runtime[field] = 1;
+      for (let i = 0; i < 5; i++) expect(batch()).toBe(false);
+      expect(coordinator.controlRecovery(id, String(count))).toBeUndefined();
+      runtime[field] = 0;
+    }
+    expect([batch(), batch()]).toEqual([false, false]);
+    expect(coordinator.controlRecovery(id, String(count))).toContain('unchanged');
+    expect(batch({ path: 'report.md' }, 'read')).toBe(false);
+    expect(coordinator.controlRecovery(id, String(count))).toBeUndefined();
+    const progress = () => batch({ outcome: 'progress', summary: 'Still working ' + count }, 'persistence_report');
+    expect([progress(), batch(), progress(), batch()]).toEqual([false, false, false, true]);
+    await coordinator['onRootSettled'](id);
+    expect((await coordinator.statusForModel(id)).details).toMatchObject({
+      status: 'blocked', blockedReason: expect.stringContaining('polling'),
+    });
+    expect(host.continueRun).not.toHaveBeenCalled();
     await coordinator.dispose();
   });
 

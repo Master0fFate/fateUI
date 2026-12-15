@@ -33,7 +33,7 @@ import { persistenceCapsule, persistenceDocumentReview, persistenceReferenceUpda
 import { InMemoryPersistenceRepository, type PersistenceStorage, type PersistencePublicationGuard } from './PersistenceRepository';
 import { PersistenceScheduler } from './PersistenceScheduler';
 import type { TaskService } from '../tasks/TaskService';
-import { completionAttemptKey, continuationBlocker, failedBatchFingerprint, persistenceResearchProgress, persistenceScopeOverlap, restartProgress, type ToolBatch } from './PersistenceStallDetector';
+import { completionAttemptKey, continuationBlocker, stalledBatch, type BatchStall, persistenceResearchProgress, persistenceScopeOverlap, restartProgress, type ToolBatch } from './PersistenceStallDetector';
 import {
   appendPersistenceTimeline,
   createPersistenceCriterion,
@@ -137,8 +137,8 @@ type TurnMarker = {
   answered?: boolean;
   documentRead?: { callId: string; evidenceId: string };
   usedTool?: boolean;
-  failedBatch?: { hash: string; count: number };
-  repeatedToolFailure?: boolean;
+  failedBatch?: BatchStall & { count: number; callId: string };
+  stalledIssue?: BatchStall['kind'];
   interruption?: 'aborted' | 'provider' | 'usage' | undefined;
 };
 interface PersistenceCommitGuard extends PersistencePublicationGuard {
@@ -846,12 +846,12 @@ export class PersistenceCoordinator {
     await this.flushObservations(sessionId);
     const run = this.requireState(sessionId);
     if (isPersistenceTerminal(run.status)) throw new Error('The current run is already terminal.');
-    // The admitted turn can still send a report after the user presses Pause.
+    // A report may arrive after Pause or a blocker in the same Code Mode batch.
     // Retain its observations without letting it resume work or start a verifier.
     const record = (operation: (current: PersistenceState, now: number) => PersistenceState) => this.mutate(sessionId, (current, now) => {
       if (current.id !== run.id || isPersistenceTerminal(current.status)) throw new PersistenceOperationSuperseded();
       const next = operation(current, now);
-      if (current.status !== 'paused') return next;
+      if (current.status !== 'paused' && current.status !== 'blocked') return next;
       return { ...next, status: current.status, executionState: current.executionState, blockedReason: current.blockedReason,
         continuation: current.continuation, failure: current.failure };
     });
@@ -1140,19 +1140,35 @@ export class PersistenceCoordinator {
     // A nested tool cannot always terminate its outer Code Mode batch.
     if (run.status === 'blocked' && (run.blockedReason === persistenceIssues.check || run.blockedReason === persistenceIssues.evidence)) return true;
     if (run.status !== 'active' && run.status !== 'verifying') return false;
-    const hash = failedBatchFingerprint(turn);
-    if (!hash) { delete marker.failedBatch; return false; }
-    const previous = marker.failedBatch;
-    const count = previous?.hash === hash ? previous.count + 1 : 1;
-    marker.failedBatch = { hash, count };
-    if (count < 3) return false;
+    const candidate = stalledBatch(turn, run);
     const runtime = this.host.runtime(sessionId);
-    if (runtime?.queuedUserMessages || runtimeHasDelegatedWork(runtime)) {
+    if (!candidate || !runtime || runtime.queuedUserMessages || runtimeHasDelegatedWork(runtime)) {
       delete marker.failedBatch;
       return false;
     }
-    marker.repeatedToolFailure = true;
+    const previous = marker.failedBatch;
+    const count = previous?.hash === candidate.hash && previous.kind === candidate.kind ? previous.count + 1 : 1;
+    marker.failedBatch = { ...candidate, count, callId: turn.toolResults.at(-1)!.toolCallId };
+    if (count < (candidate.kind === 'poll' ? 4 : 3)) return false;
+    marker.stalledIssue = candidate.kind;
     return true;
+  }
+
+  /** Only prompt on the matching last tool result. Never put recovery
+   * instructions into the stored transcript, or copy a partial tool call. */
+  controlRecovery(sessionId: string, callId: string): string | undefined {
+    const marker = this.turnMarkers.get(sessionId);
+    const batch = marker?.failedBatch;
+    if (!batch || batch.callId !== callId || marker?.stalledIssue || batch.kind === 'tool'
+      || (batch.kind === 'poll' && batch.count < 2)) return;
+    const run = this.stateForSession(sessionId);
+    const runtime = this.host.runtime(sessionId);
+    if (run?.status !== 'active' || !run.persistence || !runtime || runtime.queuedUserMessages || runtimeHasDelegatedWork(runtime)) return;
+    if (batch.kind === 'limit') {
+      return 'Output limit. No tools ran in that batch. Send exactly one short tool call, then wait. Do not copy the failed batch.'
+        + persistenceReferenceUpdate(run);
+    }
+    return 'The evidence is unchanged. Stop polling or reporting progress. Do the missing work, finish with current supporting IDs, or explain a concrete blocker.';
   }
 
   observeSessionEvent(sessionId: string, event: AgentSessionEvent): void {
@@ -1464,8 +1480,8 @@ export class PersistenceCoordinator {
         updatedAt: now,
       };
       next = appendPersistenceTimeline(next, 'continuation.settled', meaningful ? 'Root turn settled with observable progress.' : 'Root turn settled without observable progress.', now);
-      if ((marker.interruption || marker.repeatedToolFailure) && (next.status === 'active' || next.status === 'verifying')) {
-        const reason = marker.repeatedToolFailure ? persistenceIssues.tool
+      if ((marker.interruption || marker.stalledIssue) && (next.status === 'active' || next.status === 'verifying')) {
+        const reason = marker.stalledIssue ? persistenceIssues[marker.stalledIssue]
           : marker.interruption === 'aborted' ? persistenceIssues.aborted
           : marker.interruption === 'usage' ? 'Provider usage limit reached. Resume when capacity is available.'
           : persistenceIssues.provider;

@@ -298,6 +298,8 @@ export const persistenceIssues = {
   interrupted: 'The last turn was interrupted. Check its effects before resuming.',
   aborted: 'Turn interrupted. Review the last action before resuming.',
   provider: 'Provider request failed. Check the connection or switch models before resuming.',
+  limit: 'The model repeatedly reached its output limit before any Persistence calls could run.',
+  poll: 'The model kept polling or reporting the same progress without doing new work.',
   tool: 'The same tool calls failed three times. Review the error or change the approach before resuming.',
   retry: 'The same tool failed repeatedly. Resolve the failure or change the approach before resuming.',
   stalled: 'Four turns without new evidence or changes. Review the last attempt before resuming.',

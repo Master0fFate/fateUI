@@ -4,6 +4,7 @@ import { canContinuePersistence, type PersistenceIssue, type PersistenceView } f
 // errors can contain private paths, credentials or instructions.
 const labels: Record<PersistenceIssue, string> = {
   interrupted: 'Interrupted', aborted: 'Interrupted', provider: 'Provider error', tool: 'Tool failed',
+  limit: 'Output limit', poll: 'No progress',
   check: 'Check incomplete', evidence: 'Evidence missing', retry: 'Tool failed', stalled: 'No progress',
   empty: 'Empty reply', shell: 'Shell unavailable', snapshot: 'Files unavailable', access: 'Access changed',
   workspace: 'Files changed', child: 'Agent interrupted', idle: 'Interrupted', save: 'Save failed',
