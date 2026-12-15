@@ -1,0 +1,1443 @@
+{
+  "source": "ffeb6df0f70a6997881fa40aea5f5c3a7c0e8b3f",
+  "metricPlatform": "Linux x64, Node 24.22.3, Pi Durable 1.10.0",
+  "method": "Diagnostic before changing the store. Two independent lengths of 127 and 128 saves. Each tested both large profiles in three rotations of strides 32/64/128, 64/128/32 and 128/32/64. Same rolling histories as checkpoints.test.ts.inc, with an in-test override of the count provided to the previous checkpoint policy. The original 64 KiB operation ceiling and synchronous commits stayed active. No changes to the SDK. Load three times with fresh stores after each trial and check the full state. Timings for each length come from separate runs. No other activity is controlled. Reported first-load statistics pool all nine reads. These fixed thresholds are experimental.",
+  "comparison": "Summaries are medians. CPU is in microseconds. All elapsed times are milliseconds. wchar counts successful bytes submitted to writes. writeBytes reports Linux process storage accounting. Both stop before the final load tests. A 127-save run ends before the last full checkpoint. A 128-save run includes it and is the basis for comparing write volume.",
+  "observations": "Every small change in the final retained tails was under one KiB. The test does not establish that all future changes will be small. The branch only extends beyond 31 changes with operations under two KiB on documents of at least 64 KiB. It caps replay at 63 changes.",
+  "summaries": [
+    {
+      "turns": 127,
+      "kind": "history",
+      "stride": 32,
+      "elapsedMs": 5091.352,
+      "cpuUs": 5377646,
+      "wchar": 3111208,
+      "writeBytes": 3612672,
+      "loadMs": 8.57,
+      "loadUs": 9993
+    },
+    {
+      "turns": 127,
+      "kind": "history",
+      "stride": 64,
+      "elapsedMs": 5317.488,
+      "cpuUs": 5648975,
+      "wchar": 2655688,
+      "writeBytes": 3153920,
+      "loadMs": 8.237,
+      "loadUs": 8744
+    },
+    {
+      "turns": 127,
+      "kind": "history",
+      "stride": 128,
+      "elapsedMs": 4946.63,
+      "cpuUs": 5297479,
+      "wchar": 2384152,
+      "writeBytes": 2883584,
+      "loadMs": 9.104,
+      "loadUs": 9901
+    },
+    {
+      "turns": 127,
+      "kind": "inventory",
+      "stride": 32,
+      "elapsedMs": 9806.042,
+      "cpuUs": 10048074,
+      "wchar": 7667896,
+      "writeBytes": 8167424,
+      "loadMs": 23.402,
+      "loadUs": 23149
+    },
+    {
+      "turns": 127,
+      "kind": "inventory",
+      "stride": 64,
+      "elapsedMs": 10515.874,
+      "cpuUs": 10693432,
+      "wchar": 3729880,
+      "writeBytes": 4239360,
+      "loadMs": 31.834,
+      "loadUs": 31455
+    },
+    {
+      "turns": 127,
+      "kind": "inventory",
+      "stride": 128,
+      "elapsedMs": 11775.586,
+      "cpuUs": 11944168,
+      "wchar": 2377552,
+      "writeBytes": 2883584,
+      "loadMs": 37.33,
+      "loadUs": 34936
+    },
+    {
+      "turns": 128,
+      "kind": "history",
+      "stride": 32,
+      "elapsedMs": 5051.619,
+      "cpuUs": 5558640,
+      "wchar": 3340544,
+      "writeBytes": 3842048,
+      "loadMs": 7.5,
+      "loadUs": 7221
+    },
+    {
+      "turns": 128,
+      "kind": "history",
+      "stride": 64,
+      "elapsedMs": 5396.194,
+      "cpuUs": 5885402,
+      "wchar": 2888568,
+      "writeBytes": 3387392,
+      "loadMs": 7.614,
+      "loadUs": 7394
+    },
+    {
+      "turns": 128,
+      "kind": "history",
+      "stride": 128,
+      "elapsedMs": 5425.41,
+      "cpuUs": 5832070,
+      "wchar": 2613784,
+      "writeBytes": 3112960,
+      "loadMs": 8.272,
+      "loadUs": 8413
+    },
+    {
+      "turns": 128,
+      "kind": "inventory",
+      "stride": 32,
+      "elapsedMs": 10223.874,
+      "cpuUs": 10510219,
+      "wchar": 8963608,
+      "writeBytes": 9469952,
+      "loadMs": 21.919,
+      "loadUs": 21720
+    },
+    {
+      "turns": 128,
+      "kind": "inventory",
+      "stride": 64,
+      "elapsedMs": 11401.434,
+      "cpuUs": 11922849,
+      "wchar": 6406496,
+      "writeBytes": 6897664,
+      "loadMs": 21.831,
+      "loadUs": 21136
+    },
+    {
+      "turns": 128,
+      "kind": "inventory",
+      "stride": 128,
+      "elapsedMs": 10250.375,
+      "cpuUs": 10689374,
+      "wchar": 3682032,
+      "writeBytes": 4190208,
+      "loadMs": 23.61,
+      "loadUs": 23063
+    }
+  ],
+  "samples": {
+    "127": [
+      {
+        "kind": "history",
+        "stride": 32,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 3,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 199082,
+            "peak": 199082
+          },
+          {
+            "kind": "delta",
+            "n": 31,
+            "bytes": 26319,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 6950.615420999999,
+        "cpuUs": 7926193,
+        "wchar": 3111072,
+        "writeBytes": 3612672,
+        "reopen": [
+          {
+            "elapsedMs": 11.61165500000061,
+            "cpuUs": 11764
+          },
+          {
+            "elapsedMs": 10.326739999998608,
+            "cpuUs": 10337
+          },
+          {
+            "elapsedMs": 8.570319000000381,
+            "cpuUs": 9993
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 64,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 1,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 198762,
+            "peak": 198762
+          },
+          {
+            "kind": "delta",
+            "n": 63,
+            "bytes": 53455,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 6131.480713999999,
+        "cpuUs": 6515711,
+        "wchar": 2659240,
+        "writeBytes": 3158016,
+        "reopen": [
+          {
+            "elapsedMs": 8.236673999999766,
+            "cpuUs": 7540
+          },
+          {
+            "elapsedMs": 9.75228000000061,
+            "cpuUs": 11292
+          },
+          {
+            "elapsedMs": 10.067268000000695,
+            "cpuUs": 9541
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 128,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 0,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 198103,
+            "peak": 198103
+          },
+          {
+            "kind": "delta",
+            "n": 127,
+            "bytes": 107705,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 4952.761929,
+        "cpuUs": 5297479,
+        "wchar": 2394856,
+        "writeBytes": 2883584,
+        "reopen": [
+          {
+            "elapsedMs": 11.759965000001102,
+            "cpuUs": 14820
+          },
+          {
+            "elapsedMs": 9.371221000001242,
+            "cpuUs": 21489
+          },
+          {
+            "elapsedMs": 8.11557299999913,
+            "cpuUs": 13992
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 64,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 1,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 198762,
+            "peak": 198762
+          },
+          {
+            "kind": "delta",
+            "n": 63,
+            "bytes": 53455,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 4814.656289999999,
+        "cpuUs": 5112046,
+        "wchar": 2652456,
+        "writeBytes": 3153920,
+        "reopen": [
+          {
+            "elapsedMs": 6.866441999998642,
+            "cpuUs": 11095
+          },
+          {
+            "elapsedMs": 6.431572999998025,
+            "cpuUs": 6374
+          },
+          {
+            "elapsedMs": 7.2855839999974705,
+            "cpuUs": 7160
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 128,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 0,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 198103,
+            "peak": 198103
+          },
+          {
+            "kind": "delta",
+            "n": 127,
+            "bytes": 107705,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 4899.758529000002,
+        "cpuUs": 5218071,
+        "wchar": 2377416,
+        "writeBytes": 2883584,
+        "reopen": [
+          {
+            "elapsedMs": 8.254801999999472,
+            "cpuUs": 8056
+          },
+          {
+            "elapsedMs": 11.34258299999783,
+            "cpuUs": 10039
+          },
+          {
+            "elapsedMs": 8.846223999997164,
+            "cpuUs": 8435
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 32,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 3,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 199082,
+            "peak": 199082
+          },
+          {
+            "kind": "delta",
+            "n": 31,
+            "bytes": 26319,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 5091.351884000003,
+        "cpuUs": 5377646,
+        "wchar": 3111376,
+        "writeBytes": 3612672,
+        "reopen": [
+          {
+            "elapsedMs": 7.560733000005712,
+            "cpuUs": 7388
+          },
+          {
+            "elapsedMs": 51.75681800000166,
+            "cpuUs": 50474
+          },
+          {
+            "elapsedMs": 23.55385400000523,
+            "cpuUs": 21758
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 128,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 0,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 198103,
+            "peak": 198103
+          },
+          {
+            "kind": "delta",
+            "n": 127,
+            "bytes": 107705,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 4946.629871999998,
+        "cpuUs": 5390627,
+        "wchar": 2384152,
+        "writeBytes": 2883584,
+        "reopen": [
+          {
+            "elapsedMs": 9.034632000002603,
+            "cpuUs": 8843
+          },
+          {
+            "elapsedMs": 9.103592999999819,
+            "cpuUs": 8698
+          },
+          {
+            "elapsedMs": 10.050301000002946,
+            "cpuUs": 9901
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 32,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 3,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 199082,
+            "peak": 199082
+          },
+          {
+            "kind": "delta",
+            "n": 31,
+            "bytes": 26319,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 4775.302109999997,
+        "cpuUs": 5052520,
+        "wchar": 3111208,
+        "writeBytes": 3612672,
+        "reopen": [
+          {
+            "elapsedMs": 7.637103000000934,
+            "cpuUs": 7565
+          },
+          {
+            "elapsedMs": 7.521600000000035,
+            "cpuUs": 7219
+          },
+          {
+            "elapsedMs": 6.828680999999051,
+            "cpuUs": 6769
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 64,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 1,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 198762,
+            "peak": 198762
+          },
+          {
+            "kind": "delta",
+            "n": 63,
+            "bytes": 53455,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 5317.488140000001,
+        "cpuUs": 5648975,
+        "wchar": 2655688,
+        "writeBytes": 3153920,
+        "reopen": [
+          {
+            "elapsedMs": 9.216918999998597,
+            "cpuUs": 8864
+          },
+          {
+            "elapsedMs": 8.646473000000697,
+            "cpuUs": 8744
+          },
+          {
+            "elapsedMs": 8.103845999998157,
+            "cpuUs": 7693
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 32,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 3,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1267133,
+            "peak": 1267133
+          },
+          {
+            "kind": "delta",
+            "n": 31,
+            "bytes": 26319,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 9806.042300000001,
+        "cpuUs": 10048074,
+        "wchar": 7672000,
+        "writeBytes": 8167424,
+        "reopen": [
+          {
+            "elapsedMs": 25.176503999995475,
+            "cpuUs": 24035
+          },
+          {
+            "elapsedMs": 23.40204999999696,
+            "cpuUs": 23149
+          },
+          {
+            "elapsedMs": 21.669377999998687,
+            "cpuUs": 20830
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 64,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 1,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1266813,
+            "peak": 1266813
+          },
+          {
+            "kind": "delta",
+            "n": 63,
+            "bytes": 53455,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 9861.512386000002,
+        "cpuUs": 10074847,
+        "wchar": 3729880,
+        "writeBytes": 4243456,
+        "reopen": [
+          {
+            "elapsedMs": 36.86216699999932,
+            "cpuUs": 36621
+          },
+          {
+            "elapsedMs": 27.480435999998008,
+            "cpuUs": 27330
+          },
+          {
+            "elapsedMs": 24.35339400000521,
+            "cpuUs": 24191
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 128,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 0,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1266154,
+            "peak": 1266154
+          },
+          {
+            "kind": "delta",
+            "n": 127,
+            "bytes": 107705,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 11775.585827000003,
+        "cpuUs": 11944168,
+        "wchar": 2377552,
+        "writeBytes": 2883584,
+        "reopen": [
+          {
+            "elapsedMs": 26.069733999989694,
+            "cpuUs": 25631
+          },
+          {
+            "elapsedMs": 30.23943600000348,
+            "cpuUs": 32626
+          },
+          {
+            "elapsedMs": 92.29970499999763,
+            "cpuUs": 91461
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 64,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 1,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1266813,
+            "peak": 1266813
+          },
+          {
+            "kind": "delta",
+            "n": 63,
+            "bytes": 53455,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 10515.874141000008,
+        "cpuUs": 10693432,
+        "wchar": 3732528,
+        "writeBytes": 4235264,
+        "reopen": [
+          {
+            "elapsedMs": 31.834679000006872,
+            "cpuUs": 31455
+          },
+          {
+            "elapsedMs": 36.329851000002236,
+            "cpuUs": 36184
+          },
+          {
+            "elapsedMs": 40.23738199999207,
+            "cpuUs": 39914
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 128,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 0,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1266154,
+            "peak": 1266154
+          },
+          {
+            "kind": "delta",
+            "n": 127,
+            "bytes": 107705,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 10903.138242999994,
+        "cpuUs": 11055174,
+        "wchar": 2377392,
+        "writeBytes": 2883584,
+        "reopen": [
+          {
+            "elapsedMs": 37.32965099999274,
+            "cpuUs": 34936
+          },
+          {
+            "elapsedMs": 55.29069300000265,
+            "cpuUs": 57111
+          },
+          {
+            "elapsedMs": 51.181846999999834,
+            "cpuUs": 48673
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 32,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 3,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1267133,
+            "peak": 1267133
+          },
+          {
+            "kind": "delta",
+            "n": 31,
+            "bytes": 26319,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 15216.169201000012,
+        "cpuUs": 15539231,
+        "wchar": 7660120,
+        "writeBytes": 8167424,
+        "reopen": [
+          {
+            "elapsedMs": 25.18004400000791,
+            "cpuUs": 24544
+          },
+          {
+            "elapsedMs": 94.968360999992,
+            "cpuUs": 82125
+          },
+          {
+            "elapsedMs": 163.77327299999888,
+            "cpuUs": 161183
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 128,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 0,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1266154,
+            "peak": 1266154
+          },
+          {
+            "kind": "delta",
+            "n": 127,
+            "bytes": 107705,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 15168.960600000006,
+        "cpuUs": 15528934,
+        "wchar": 2378528,
+        "writeBytes": 2887680,
+        "reopen": [
+          {
+            "elapsedMs": 20.808925999997882,
+            "cpuUs": 20566
+          },
+          {
+            "elapsedMs": 33.41488599998411,
+            "cpuUs": 25512
+          },
+          {
+            "elapsedMs": 43.63407699999516,
+            "cpuUs": 42086
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 32,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 3,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1267133,
+            "peak": 1267133
+          },
+          {
+            "kind": "delta",
+            "n": 31,
+            "bytes": 26319,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 9769.051735999994,
+        "cpuUs": 9953681,
+        "wchar": 7667896,
+        "writeBytes": 8171520,
+        "reopen": [
+          {
+            "elapsedMs": 23.309022000001278,
+            "cpuUs": 22844
+          },
+          {
+            "elapsedMs": 23.186240000010002,
+            "cpuUs": 22763
+          },
+          {
+            "elapsedMs": 21.37615399999777,
+            "cpuUs": 21333
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 64,
+        "turns": 127,
+        "steps": 127,
+        "checkpoints": 1,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1266813,
+            "peak": 1266813
+          },
+          {
+            "kind": "delta",
+            "n": 63,
+            "bytes": 53455,
+            "peak": 850
+          }
+        ],
+        "elapsedMs": 11171.562177000014,
+        "cpuUs": 11538782,
+        "wchar": 3729320,
+        "writeBytes": 4239360,
+        "reopen": [
+          {
+            "elapsedMs": 24.544549999991432,
+            "cpuUs": 21617
+          },
+          {
+            "elapsedMs": 22.58538299999782,
+            "cpuUs": 21673
+          },
+          {
+            "elapsedMs": 31.833821000007447,
+            "cpuUs": 31783
+          }
+        ]
+      }
+    ],
+    "128": [
+      {
+        "kind": "history",
+        "stride": 32,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 4,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 199344,
+            "peak": 199344
+          }
+        ],
+        "elapsedMs": 5925.352292,
+        "cpuUs": 6919014,
+        "wchar": 3343536,
+        "writeBytes": 3842048,
+        "reopen": [
+          {
+            "elapsedMs": 7.557200999999623,
+            "cpuUs": 7477
+          },
+          {
+            "elapsedMs": 7.259885999999824,
+            "cpuUs": 7041
+          },
+          {
+            "elapsedMs": 7.5576259999998,
+            "cpuUs": 7523
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 64,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 2,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 199344,
+            "peak": 199344
+          }
+        ],
+        "elapsedMs": 5396.194151,
+        "cpuUs": 5885402,
+        "wchar": 2888568,
+        "writeBytes": 3387392,
+        "reopen": [
+          {
+            "elapsedMs": 7.6325939999987895,
+            "cpuUs": 7394
+          },
+          {
+            "elapsedMs": 6.585209999999279,
+            "cpuUs": 6385
+          },
+          {
+            "elapsedMs": 6.925693000001047,
+            "cpuUs": 6954
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 128,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 1,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 199344,
+            "peak": 199344
+          }
+        ],
+        "elapsedMs": 5983.137265000001,
+        "cpuUs": 6469348,
+        "wchar": 2616032,
+        "writeBytes": 3112960,
+        "reopen": [
+          {
+            "elapsedMs": 9.06753000000026,
+            "cpuUs": 8619
+          },
+          {
+            "elapsedMs": 8.272116000000096,
+            "cpuUs": 15993
+          },
+          {
+            "elapsedMs": 9.583457000000635,
+            "cpuUs": 10381
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 64,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 2,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 199344,
+            "peak": 199344
+          }
+        ],
+        "elapsedMs": 6220.619150999999,
+        "cpuUs": 6626191,
+        "wchar": 2889392,
+        "writeBytes": 3411968,
+        "reopen": [
+          {
+            "elapsedMs": 7.3927560000011,
+            "cpuUs": 7388
+          },
+          {
+            "elapsedMs": 8.916083000000071,
+            "cpuUs": 8597
+          },
+          {
+            "elapsedMs": 8.962326000000758,
+            "cpuUs": 10184
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 128,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 1,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 199344,
+            "peak": 199344
+          }
+        ],
+        "elapsedMs": 5234.8240860000005,
+        "cpuUs": 5741929,
+        "wchar": 2603736,
+        "writeBytes": 3112960,
+        "reopen": [
+          {
+            "elapsedMs": 6.545032000001811,
+            "cpuUs": 6506
+          },
+          {
+            "elapsedMs": 7.881377000001521,
+            "cpuUs": 7277
+          },
+          {
+            "elapsedMs": 8.683202000000165,
+            "cpuUs": 8490
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 32,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 4,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 199344,
+            "peak": 199344
+          }
+        ],
+        "elapsedMs": 5051.618543999997,
+        "cpuUs": 5558640,
+        "wchar": 3340544,
+        "writeBytes": 3846144,
+        "reopen": [
+          {
+            "elapsedMs": 7.703621000000567,
+            "cpuUs": 7221
+          },
+          {
+            "elapsedMs": 6.722867000004044,
+            "cpuUs": 6616
+          },
+          {
+            "elapsedMs": 7.500065000000177,
+            "cpuUs": 7239
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 128,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 1,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 199344,
+            "peak": 199344
+          }
+        ],
+        "elapsedMs": 5425.409642999999,
+        "cpuUs": 5832070,
+        "wchar": 2613784,
+        "writeBytes": 3121152,
+        "reopen": [
+          {
+            "elapsedMs": 6.655859000005876,
+            "cpuUs": 6557
+          },
+          {
+            "elapsedMs": 6.934580000001006,
+            "cpuUs": 6836
+          },
+          {
+            "elapsedMs": 9.803555999998935,
+            "cpuUs": 8413
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 32,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 4,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 199344,
+            "peak": 199344
+          }
+        ],
+        "elapsedMs": 4931.489671999996,
+        "cpuUs": 5474896,
+        "wchar": 3336224,
+        "writeBytes": 3842048,
+        "reopen": [
+          {
+            "elapsedMs": 8.878921999996237,
+            "cpuUs": 8862
+          },
+          {
+            "elapsedMs": 7.037335999993957,
+            "cpuUs": 7022
+          },
+          {
+            "elapsedMs": 6.420699999995122,
+            "cpuUs": 6409
+          }
+        ]
+      },
+      {
+        "kind": "history",
+        "stride": 64,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 2,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 199344,
+            "peak": 199344
+          }
+        ],
+        "elapsedMs": 4976.662269,
+        "cpuUs": 5399525,
+        "wchar": 2880352,
+        "writeBytes": 3387392,
+        "reopen": [
+          {
+            "elapsedMs": 8.004570999997668,
+            "cpuUs": 7669
+          },
+          {
+            "elapsedMs": 6.265469999998459,
+            "cpuUs": 6180
+          },
+          {
+            "elapsedMs": 7.613887000006798,
+            "cpuUs": 7510
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 32,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 4,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1267395,
+            "peak": 1267395
+          }
+        ],
+        "elapsedMs": 11405.109528,
+        "cpuUs": 11821950,
+        "wchar": 8963600,
+        "writeBytes": 9469952,
+        "reopen": [
+          {
+            "elapsedMs": 23.179307999998855,
+            "cpuUs": 22745
+          },
+          {
+            "elapsedMs": 22.375223999995796,
+            "cpuUs": 22011
+          },
+          {
+            "elapsedMs": 51.42063399999461,
+            "cpuUs": 50176
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 64,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 2,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1267395,
+            "peak": 1267395
+          }
+        ],
+        "elapsedMs": 11842.689326999993,
+        "cpuUs": 12407849,
+        "wchar": 6406496,
+        "writeBytes": 6897664,
+        "reopen": [
+          {
+            "elapsedMs": 22.784757000001264,
+            "cpuUs": 22538
+          },
+          {
+            "elapsedMs": 24.07293199999549,
+            "cpuUs": 21136
+          },
+          {
+            "elapsedMs": 19.688576000000467,
+            "cpuUs": 19530
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 128,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 1,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1267395,
+            "peak": 1267395
+          }
+        ],
+        "elapsedMs": 10250.374527000007,
+        "cpuUs": 10689374,
+        "wchar": 3681320,
+        "writeBytes": 4194304,
+        "reopen": [
+          {
+            "elapsedMs": 27.545232999997097,
+            "cpuUs": 25643
+          },
+          {
+            "elapsedMs": 23.60989600000903,
+            "cpuUs": 23063
+          },
+          {
+            "elapsedMs": 26.742138999994495,
+            "cpuUs": 26631
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 64,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 2,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1267395,
+            "peak": 1267395
+          }
+        ],
+        "elapsedMs": 11196.997025000004,
+        "cpuUs": 11619943,
+        "wchar": 6421032,
+        "writeBytes": 6897664,
+        "reopen": [
+          {
+            "elapsedMs": 20.342815999989398,
+            "cpuUs": 20135
+          },
+          {
+            "elapsedMs": 19.815008000005037,
+            "cpuUs": 20638
+          },
+          {
+            "elapsedMs": 21.83136999999988,
+            "cpuUs": 21590
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 128,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 1,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1267395,
+            "peak": 1267395
+          }
+        ],
+        "elapsedMs": 11210.924056000003,
+        "cpuUs": 11655025,
+        "wchar": 3728456,
+        "writeBytes": 4190208,
+        "reopen": [
+          {
+            "elapsedMs": 21.465754999997444,
+            "cpuUs": 20984
+          },
+          {
+            "elapsedMs": 22.24978500000725,
+            "cpuUs": 22098
+          },
+          {
+            "elapsedMs": 19.85519600000407,
+            "cpuUs": 19805
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 32,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 4,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1267395,
+            "peak": 1267395
+          }
+        ],
+        "elapsedMs": 9991.47703200001,
+        "cpuUs": 10318430,
+        "wchar": 8963608,
+        "writeBytes": 9469952,
+        "reopen": [
+          {
+            "elapsedMs": 21.55529000000388,
+            "cpuUs": 21448
+          },
+          {
+            "elapsedMs": 19.157430999999633,
+            "cpuUs": 19114
+          },
+          {
+            "elapsedMs": 20.722492999993847,
+            "cpuUs": 20594
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 128,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 1,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1267395,
+            "peak": 1267395
+          }
+        ],
+        "elapsedMs": 9149.28637100001,
+        "cpuUs": 9712232,
+        "wchar": 3682032,
+        "writeBytes": 4190208,
+        "reopen": [
+          {
+            "elapsedMs": 28.558313999994425,
+            "cpuUs": 25492
+          },
+          {
+            "elapsedMs": 23.46968900000502,
+            "cpuUs": 22156
+          },
+          {
+            "elapsedMs": 24.512061000001268,
+            "cpuUs": 23540
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 32,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 4,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1267395,
+            "peak": 1267395
+          }
+        ],
+        "elapsedMs": 10223.87365399998,
+        "cpuUs": 10510219,
+        "wchar": 8991760,
+        "writeBytes": 9469952,
+        "reopen": [
+          {
+            "elapsedMs": 23.215724000008777,
+            "cpuUs": 22455
+          },
+          {
+            "elapsedMs": 21.918662999989465,
+            "cpuUs": 21720
+          },
+          {
+            "elapsedMs": 19.17319000000134,
+            "cpuUs": 18973
+          }
+        ]
+      },
+      {
+        "kind": "inventory",
+        "stride": 64,
+        "turns": 128,
+        "steps": 128,
+        "checkpoints": 2,
+        "values": [
+          {
+            "kind": "base",
+            "n": 1,
+            "bytes": 1267395,
+            "peak": 1267395
+          }
+        ],
+        "elapsedMs": 11401.434096000012,
+        "cpuUs": 11922849,
+        "wchar": 6391104,
+        "writeBytes": 6934528,
+        "reopen": [
+          {
+            "elapsedMs": 22.563787000020966,
+            "cpuUs": 22585
+          },
+          {
+            "elapsedMs": 24.027071000018623,
+            "cpuUs": 23841
+          },
+          {
+            "elapsedMs": 20.208886999986134,
+            "cpuUs": 19956
+          }
+        ]
+      }
+    ]
+  }
+}

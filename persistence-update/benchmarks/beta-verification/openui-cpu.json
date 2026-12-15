@@ -1,0 +1,1224 @@
+{
+  "baseline": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "beforeSourceSha256": "903e806458b03ffc4adc6420deaefefff6c15291aebc5ff3a8f0eb5836fa512f",
+  "afterSourceSha256": "df79c6341697e3e81fb4adfe2fceff8a18961710ae7b0b8c6b8f45d787d157a8",
+  "runtime": "v24.22.3",
+  "platform": "linux",
+  "arch": "x64",
+  "method": "CPU time and wall time per program preparation, excluding display and model inference. Four warm-up pairs then 11 measured pairs with alternating order within one Node process. Checked identical outputs for the existing valid programs and partial streams on both builds. The original stage parsed twice. This machine ran concurrent tests. CPU time includes GC and process background work. Results describe a microbenchmark only.",
+  "cases": [
+    {
+      "name": "recipes",
+      "inputs": 12,
+      "rejected": 0,
+      "streaming": false,
+      "reps": 28,
+      "summary": {
+        "cpuUsPerCall": {
+          "before": 64.92559523809524,
+          "after": 56.62797619047619,
+          "medianPercentChange": -12.572109837704781,
+          "pairsFaster": 10
+        },
+        "wallUsPerCall": {
+          "before": 65.18433035714312,
+          "after": 59.53054464285672,
+          "medianPercentChange": 1.3838649715639972,
+          "pairsFaster": 5
+        }
+      },
+      "samples": [
+        {
+          "before": {
+            "cpuUsPerCall": 61.220238095238095,
+            "wallUsPerCall": 52.30856547619026
+          },
+          "after": {
+            "cpuUsPerCall": 60.57440476190476,
+            "wallUsPerCall": 51.488014880952115
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 123.49107142857143,
+            "wallUsPerCall": 116.1502053571426
+          },
+          "before": {
+            "cpuUsPerCall": 176.08630952380952,
+            "wallUsPerCall": 84.26980357142862
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 100.80059523809524,
+            "wallUsPerCall": 89.25634523809562
+          },
+          "after": {
+            "cpuUsPerCall": 55.464285714285715,
+            "wallUsPerCall": 108.90626785714274
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 46.07738095238095,
+            "wallUsPerCall": 45.637586309523286
+          },
+          "before": {
+            "cpuUsPerCall": 64.92559523809524,
+            "wallUsPerCall": 66.88666666666639
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 61.919642857142854,
+            "wallUsPerCall": 63.007053571428706
+          },
+          "after": {
+            "cpuUsPerCall": 50.288690476190474,
+            "wallUsPerCall": 120.32888392857156
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 59.375,
+            "wallUsPerCall": 58.007044642857466
+          },
+          "before": {
+            "cpuUsPerCall": 62.848214285714285,
+            "wallUsPerCall": 65.18433035714312
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 77.38690476190476,
+            "wallUsPerCall": 59.02356547619006
+          },
+          "after": {
+            "cpuUsPerCall": 67.6577380952381,
+            "wallUsPerCall": 39.48682440476215
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 102.95833333333333,
+            "wallUsPerCall": 110.72494047619078
+          },
+          "before": {
+            "cpuUsPerCall": 92.83928571428571,
+            "wallUsPerCall": 67.89489880952377
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 49.43452380952381,
+            "wallUsPerCall": 49.46689583333285
+          },
+          "after": {
+            "cpuUsPerCall": 48.31547619047619,
+            "wallUsPerCall": 45.587401785713915
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 53.67857142857143,
+            "wallUsPerCall": 110.96976190476124
+          },
+          "before": {
+            "cpuUsPerCall": 66.4077380952381,
+            "wallUsPerCall": 66.5366874999999
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 58.70238095238095,
+            "wallUsPerCall": 58.717967261904796
+          },
+          "after": {
+            "cpuUsPerCall": 56.62797619047619,
+            "wallUsPerCall": 59.53054464285672
+          }
+        }
+      ]
+    },
+    {
+      "name": "streaming prefixes",
+      "inputs": 216,
+      "rejected": 0,
+      "streaming": true,
+      "reps": 2,
+      "summary": {
+        "cpuUsPerCall": {
+          "before": 48.63194444444444,
+          "after": 41.90277777777778,
+          "medianPercentChange": -13.836927031272307,
+          "pairsFaster": 7
+        },
+        "wallUsPerCall": {
+          "before": 59.052458333333654,
+          "after": 45.20573379629569,
+          "medianPercentChange": -23.44817629585766,
+          "pairsFaster": 8
+        }
+      },
+      "samples": [
+        {
+          "before": {
+            "cpuUsPerCall": 41.66898148148148,
+            "wallUsPerCall": 40.939923611111446
+          },
+          "after": {
+            "cpuUsPerCall": 57.22453703703704,
+            "wallUsPerCall": 40.90787962962955
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 46.932870370370374,
+            "wallUsPerCall": 50.571960648148384
+          },
+          "before": {
+            "cpuUsPerCall": 42.236111111111114,
+            "wallUsPerCall": 45.27502777777828
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 48.58796296296296,
+            "wallUsPerCall": 68.51679398148168
+          },
+          "after": {
+            "cpuUsPerCall": 41.182870370370374,
+            "wallUsPerCall": 50.55161574074103
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 41.90277777777778,
+            "wallUsPerCall": 45.20573379629569
+          },
+          "before": {
+            "cpuUsPerCall": 48.63194444444444,
+            "wallUsPerCall": 59.052458333333654
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 43.43981481481482,
+            "wallUsPerCall": 93.73763194444489
+          },
+          "after": {
+            "cpuUsPerCall": 37.270833333333336,
+            "wallUsPerCall": 38.48393055555469
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 39.032407407407405,
+            "wallUsPerCall": 40.55119675925943
+          },
+          "before": {
+            "cpuUsPerCall": 54.34027777777778,
+            "wallUsPerCall": 57.28908796296263
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 72.88657407407408,
+            "wallUsPerCall": 70.07723148148177
+          },
+          "after": {
+            "cpuUsPerCall": 38.835648148148145,
+            "wallUsPerCall": 41.0096990740743
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 64.52314814814815,
+            "wallUsPerCall": 67.38486805555563
+          },
+          "before": {
+            "cpuUsPerCall": 48.511574074074076,
+            "wallUsPerCall": 49.20154166666706
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 92.73148148148148,
+            "wallUsPerCall": 184.9646759259258
+          },
+          "after": {
+            "cpuUsPerCall": 181.09027777777777,
+            "wallUsPerCall": 196.2609421296301
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 49.24074074074074,
+            "wallUsPerCall": 50.67521759259345
+          },
+          "before": {
+            "cpuUsPerCall": 52.101851851851855,
+            "wallUsPerCall": 96.60227314814755
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 50.219907407407405,
+            "wallUsPerCall": 52.28551157407495
+          },
+          "after": {
+            "cpuUsPerCall": 39.773148148148145,
+            "wallUsPerCall": 41.29891203703761
+          }
+        }
+      ]
+    },
+    {
+      "name": "128 row table",
+      "inputs": 1,
+      "rejected": 0,
+      "streaming": false,
+      "reps": 24,
+      "summary": {
+        "cpuUsPerCall": {
+          "before": 1210.5833333333333,
+          "after": 854.9166666666666,
+          "medianPercentChange": -27.428338540959107,
+          "pairsFaster": 11
+        },
+        "wallUsPerCall": {
+          "before": 1292.4964166666655,
+          "after": 1004.001125000002,
+          "medianPercentChange": -23.62247216055613,
+          "pairsFaster": 7
+        }
+      },
+      "samples": [
+        {
+          "before": {
+            "cpuUsPerCall": 1210.5833333333333,
+            "wallUsPerCall": 1910.4402083333414
+          },
+          "after": {
+            "cpuUsPerCall": 931.4583333333334,
+            "wallUsPerCall": 960.2815833333315
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 827,
+            "wallUsPerCall": 860.0356250000042
+          },
+          "before": {
+            "cpuUsPerCall": 1221.6666666666667,
+            "wallUsPerCall": 2248.353416666665
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 1211.4166666666667,
+            "wallUsPerCall": 1292.4964166666655
+          },
+          "after": {
+            "cpuUsPerCall": 851.4166666666666,
+            "wallUsPerCall": 999.3722916666646
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 835.5833333333334,
+            "wallUsPerCall": 1718.742958333337
+          },
+          "before": {
+            "cpuUsPerCall": 1157.7916666666667,
+            "wallUsPerCall": 1206.2864583333333
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 1174.0416666666667,
+            "wallUsPerCall": 1214.6434166666609
+          },
+          "after": {
+            "cpuUsPerCall": 854.9166666666666,
+            "wallUsPerCall": 897.6967500000038
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 761.6666666666666,
+            "wallUsPerCall": 1414.378083333342
+          },
+          "before": {
+            "cpuUsPerCall": 1203.75,
+            "wallUsPerCall": 1221.4182499999993
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 1136.8333333333333,
+            "wallUsPerCall": 1182.0500833333465
+          },
+          "after": {
+            "cpuUsPerCall": 821.4583333333334,
+            "wallUsPerCall": 1514.3952916666688
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 961.375,
+            "wallUsPerCall": 1004.001125000002
+          },
+          "before": {
+            "cpuUsPerCall": 1270.0833333333333,
+            "wallUsPerCall": 1314.5242500000147
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 1533.5416666666667,
+            "wallUsPerCall": 2529.9117499999966
+          },
+          "after": {
+            "cpuUsPerCall": 1112.9166666666667,
+            "wallUsPerCall": 1223.4710833333413
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 1013.2916666666666,
+            "wallUsPerCall": 948.948875000004
+          },
+          "before": {
+            "cpuUsPerCall": 1276.25,
+            "wallUsPerCall": 1982.7991250000043
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 1172.9583333333333,
+            "wallUsPerCall": 1216.732000000017
+          },
+          "after": {
+            "cpuUsPerCall": 988.625,
+            "wallUsPerCall": 2046.7072083333353
+          }
+        }
+      ]
+    }
+  ],
+  "followUp": "1dcfdeb4b5ad4e2f04c0fc525657866f3df02d33",
+  "reproduction": "persistence-update/benchmarks/openui-programs.mjs",
+  "scriptSha256": "6602b1e50ae90f8d161ba12cb83fec5edf77f6d85c2e029fb5572eaa9a87a4fe",
+  "repeat": [
+    {
+      "name": "recipes",
+      "inputs": 12,
+      "rejected": 0,
+      "streaming": false,
+      "reps": 28,
+      "summary": {
+        "cpuUsPerCall": {
+          "before": 104.70238095238095,
+          "after": 58.54761904761905,
+          "medianPercentChange": -21.10602363392099,
+          "pairsFaster": 9
+        },
+        "wallUsPerCall": {
+          "before": 105.8119880952377,
+          "after": 71.89267857142819,
+          "medianPercentChange": -37.620450210725224,
+          "pairsFaster": 8
+        }
+      },
+      "samples": [
+        {
+          "before": {
+            "cpuUsPerCall": 171.89285714285714,
+            "wallUsPerCall": 171.87731547619072
+          },
+          "after": {
+            "cpuUsPerCall": 54.51190476190476,
+            "wallUsPerCall": 110.12412797619085
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 173.3720238095238,
+            "wallUsPerCall": 143.40929166666663
+          },
+          "before": {
+            "cpuUsPerCall": 119.92261904761905,
+            "wallUsPerCall": 63.63840476190522
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 127.49702380952381,
+            "wallUsPerCall": 159.33970833333296
+          },
+          "after": {
+            "cpuUsPerCall": 53.229166666666664,
+            "wallUsPerCall": 51.89861607142835
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 44.907738095238095,
+            "wallUsPerCall": 46.734750000000176
+          },
+          "before": {
+            "cpuUsPerCall": 51.99404761904762,
+            "wallUsPerCall": 53.762235119047354
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 57.5,
+            "wallUsPerCall": 105.8119880952377
+          },
+          "after": {
+            "cpuUsPerCall": 41.99107142857143,
+            "wallUsPerCall": 41.86648809523774
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 44.901785714285715,
+            "wallUsPerCall": 44.38076190476181
+          },
+          "before": {
+            "cpuUsPerCall": 68.4702380952381,
+            "wallUsPerCall": 83.72683333333325
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 108.55059523809524,
+            "wallUsPerCall": 169.31844047619006
+          },
+          "after": {
+            "cpuUsPerCall": 85.63988095238095,
+            "wallUsPerCall": 67.02023809523759
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 72.57440476190476,
+            "wallUsPerCall": 71.89267857142819
+          },
+          "before": {
+            "cpuUsPerCall": 110.82440476190476,
+            "wallUsPerCall": 180.15474404761886
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 64.89880952380952,
+            "wallUsPerCall": 67.8890416666672
+          },
+          "after": {
+            "cpuUsPerCall": 58.54761904761905,
+            "wallUsPerCall": 140.93571726190493
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 93.00297619047619,
+            "wallUsPerCall": 111.82535714285703
+          },
+          "before": {
+            "cpuUsPerCall": 104.70238095238095,
+            "wallUsPerCall": 179.26605357142816
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 59.895833333333336,
+            "wallUsPerCall": 89.19166071428565
+          },
+          "after": {
+            "cpuUsPerCall": 319.44940476190476,
+            "wallUsPerCall": 550.8587916666665
+          }
+        }
+      ]
+    },
+    {
+      "name": "streaming prefixes",
+      "inputs": 216,
+      "rejected": 0,
+      "streaming": true,
+      "reps": 2,
+      "summary": {
+        "cpuUsPerCall": {
+          "before": 79.51620370370371,
+          "after": 55.93055555555556,
+          "medianPercentChange": -27.287243077968405,
+          "pairsFaster": 8
+        },
+        "wallUsPerCall": {
+          "before": 150.23424768518393,
+          "after": 88.40089120370412,
+          "medianPercentChange": -17.18906547682967,
+          "pairsFaster": 6
+        }
+      },
+      "samples": [
+        {
+          "before": {
+            "cpuUsPerCall": 183.56944444444446,
+            "wallUsPerCall": 246.0386319444444
+          },
+          "after": {
+            "cpuUsPerCall": 67.20138888888889,
+            "wallUsPerCall": 77.5094999999992
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 86.92361111111111,
+            "wallUsPerCall": 89.74828703703699
+          },
+          "before": {
+            "cpuUsPerCall": 204.69444444444446,
+            "wallUsPerCall": 387.0884189814816
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 124.03472222222223,
+            "wallUsPerCall": 241.52279166666645
+          },
+          "after": {
+            "cpuUsPerCall": 44.067129629629626,
+            "wallUsPerCall": 67.08350231481627
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 55.93055555555556,
+            "wallUsPerCall": 137.275124999999
+          },
+          "before": {
+            "cpuUsPerCall": 56.567129629629626,
+            "wallUsPerCall": 84.4511273148151
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 56.300925925925924,
+            "wallUsPerCall": 81.80362962962852
+          },
+          "after": {
+            "cpuUsPerCall": 45.986111111111114,
+            "wallUsPerCall": 121.57219212962934
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 115.99305555555556,
+            "wallUsPerCall": 248.11888194444606
+          },
+          "before": {
+            "cpuUsPerCall": 79.51620370370371,
+            "wallUsPerCall": 159.29010185185336
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 73.77314814814815,
+            "wallUsPerCall": 73.93873148148107
+          },
+          "after": {
+            "cpuUsPerCall": 76.46064814814815,
+            "wallUsPerCall": 88.40089120370412
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 71.43287037037037,
+            "wallUsPerCall": 82.65334027777902
+          },
+          "before": {
+            "cpuUsPerCall": 59.826388888888886,
+            "wallUsPerCall": 62.429831018518044
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 68.13657407407408,
+            "wallUsPerCall": 150.23424768518393
+          },
+          "after": {
+            "cpuUsPerCall": 49.54398148148148,
+            "wallUsPerCall": 46.07663657407312
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 35.31018518518518,
+            "wallUsPerCall": 36.296895833332755
+          },
+          "before": {
+            "cpuUsPerCall": 121.30555555555556,
+            "wallUsPerCall": 158.9222569444444
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 80.05324074074075,
+            "wallUsPerCall": 133.67125925925959
+          },
+          "after": {
+            "cpuUsPerCall": 48.120370370370374,
+            "wallUsPerCall": 110.69441898148271
+          }
+        }
+      ]
+    },
+    {
+      "name": "128 row table",
+      "inputs": 1,
+      "rejected": 0,
+      "streaming": false,
+      "reps": 24,
+      "summary": {
+        "cpuUsPerCall": {
+          "before": 1334.0416666666667,
+          "after": 891.25,
+          "medianPercentChange": -21.786401271221866,
+          "pairsFaster": 7
+        },
+        "wallUsPerCall": {
+          "before": 2110.0206250000233,
+          "after": 2090.0023333333215,
+          "medianPercentChange": -1.7047991875550839,
+          "pairsFaster": 6
+        }
+      },
+      "samples": [
+        {
+          "before": {
+            "cpuUsPerCall": 1915.4166666666667,
+            "wallUsPerCall": 3490.120250000018
+          },
+          "after": {
+            "cpuUsPerCall": 1718.5416666666667,
+            "wallUsPerCall": 3430.6207083333225
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 1457.2916666666667,
+            "wallUsPerCall": 1797.3089583333224
+          },
+          "before": {
+            "cpuUsPerCall": 1224.2916666666667,
+            "wallUsPerCall": 2110.0206250000233
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 1143.3333333333333,
+            "wallUsPerCall": 1395.605916666644
+          },
+          "after": {
+            "cpuUsPerCall": 891.25,
+            "wallUsPerCall": 2090.0023333333215
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 779.3333333333334,
+            "wallUsPerCall": 1110.9961666666852
+          },
+          "before": {
+            "cpuUsPerCall": 996.4166666666666,
+            "wallUsPerCall": 1567.0928333333147
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 4848.166666666667,
+            "wallUsPerCall": 6639.558250000012
+          },
+          "after": {
+            "cpuUsPerCall": 557.2916666666666,
+            "wallUsPerCall": 801.5012083333204
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 849.25,
+            "wallUsPerCall": 3257.7479583333493
+          },
+          "before": {
+            "cpuUsPerCall": 1160.9166666666667,
+            "wallUsPerCall": 1900.8490833333174
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 1898.0833333333333,
+            "wallUsPerCall": 3507.2737500000053
+          },
+          "after": {
+            "cpuUsPerCall": 787.4583333333334,
+            "wallUsPerCall": 914.697791666678
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 7120.791666666667,
+            "wallUsPerCall": 15859.12191666667
+          },
+          "before": {
+            "cpuUsPerCall": 3106.5416666666665,
+            "wallUsPerCall": 6210.985000000012
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 1526.9583333333333,
+            "wallUsPerCall": 1635.1174583333357
+          },
+          "after": {
+            "cpuUsPerCall": 841.3333333333334,
+            "wallUsPerCall": 1027.6773333333342
+          }
+        },
+        {
+          "after": {
+            "cpuUsPerCall": 1422.5416666666667,
+            "wallUsPerCall": 5640.455624999996
+          },
+          "before": {
+            "cpuUsPerCall": 1334.0416666666667,
+            "wallUsPerCall": 1849.8575416666654
+          }
+        },
+        {
+          "before": {
+            "cpuUsPerCall": 1157.8333333333333,
+            "wallUsPerCall": 2131.1364166667013
+          },
+          "after": {
+            "cpuUsPerCall": 2505.9166666666665,
+            "wallUsPerCall": 4613.282708333335
+          }
+        }
+      ]
+    }
+  ],
+  "withRepeatedDefaults": {
+    "baseline": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+    "beforeSourceSha256": "903e806458b03ffc4adc6420deaefefff6c15291aebc5ff3a8f0eb5836fa512f",
+    "afterSourceSha256": "897c6be98ff398f5de140c60f14a00b21c8a1262e5a96fba2cadd7669afaa1c9",
+    "runtime": "v24.22.3",
+    "platform": "linux",
+    "arch": "x64",
+    "cases": [
+      {
+        "name": "recipes",
+        "inputs": 12,
+        "rejected": 0,
+        "streaming": false,
+        "reps": 28,
+        "summary": {
+          "cpuUsPerCall": {
+            "before": 54.49107142857143,
+            "after": 47.00595238095238,
+            "medianPercentChange": -26.45027844073189,
+            "pairsFaster": 10
+          },
+          "wallUsPerCall": {
+            "before": 50.59640178571439,
+            "after": 43.80549107142834,
+            "medianPercentChange": -22.359210482282656,
+            "pairsFaster": 9
+          }
+        },
+        "samples": [
+          {
+            "before": {
+              "cpuUsPerCall": 93.52678571428571,
+              "wallUsPerCall": 71.32533928571405
+            },
+            "after": {
+              "cpuUsPerCall": 68.78869047619048,
+              "wallUsPerCall": 55.37755654761901
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 123.55952380952381,
+              "wallUsPerCall": 54.15125297619028
+            },
+            "before": {
+              "cpuUsPerCall": 201.8095238095238,
+              "wallUsPerCall": 82.44724702380948
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 54.49107142857143,
+              "wallUsPerCall": 50.59640178571439
+            },
+            "after": {
+              "cpuUsPerCall": 47.276785714285715,
+              "wallUsPerCall": 69.97620535714299
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 39.57738095238095,
+              "wallUsPerCall": 40.774193452381134
+            },
+            "before": {
+              "cpuUsPerCall": 44.37797619047619,
+              "wallUsPerCall": 44.08188988095234
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 40.86607142857143,
+              "wallUsPerCall": 40.39449404761932
+            },
+            "after": {
+              "cpuUsPerCall": 33.73511904761905,
+              "wallUsPerCall": 34.032276785714274
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 47.00595238095238,
+              "wallUsPerCall": 43.80549107142834
+            },
+            "before": {
+              "cpuUsPerCall": 77.91666666666667,
+              "wallUsPerCall": 77.8576785714288
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 405.7232142857143,
+              "wallUsPerCall": 380.43877380952364
+            },
+            "after": {
+              "cpuUsPerCall": 120.5922619047619,
+              "wallUsPerCall": 51.80902083333329
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 85.77678571428571,
+              "wallUsPerCall": 52.11719345238106
+            },
+            "before": {
+              "cpuUsPerCall": 55.104166666666664,
+              "wallUsPerCall": 51.23479166666658
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 47.30654761904762,
+              "wallUsPerCall": 46.83399404761904
+            },
+            "after": {
+              "cpuUsPerCall": 40.092261904761905,
+              "wallUsPerCall": 39.5010178571428
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 31.654761904761905,
+              "wallUsPerCall": 30.91350892857138
+            },
+            "before": {
+              "cpuUsPerCall": 44.36011904761905,
+              "wallUsPerCall": 44.11291071428585
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 37.50595238095238,
+              "wallUsPerCall": 37.173270833333405
+            },
+            "after": {
+              "cpuUsPerCall": 26.413690476190474,
+              "wallUsPerCall": 26.180526785713894
+            }
+          }
+        ]
+      },
+      {
+        "name": "streaming prefixes",
+        "inputs": 216,
+        "rejected": 0,
+        "streaming": true,
+        "reps": 2,
+        "summary": {
+          "cpuUsPerCall": {
+            "before": 47.326388888888886,
+            "after": 37.067129629629626,
+            "medianPercentChange": -14.111621335217228,
+            "pairsFaster": 7
+          },
+          "wallUsPerCall": {
+            "before": 42.752965277778095,
+            "after": 33.54176620370374,
+            "medianPercentChange": -22.57924250973844,
+            "pairsFaster": 9
+          }
+        },
+        "samples": [
+          {
+            "before": {
+              "cpuUsPerCall": 54.45601851851852,
+              "wallUsPerCall": 48.36413888888873
+            },
+            "after": {
+              "cpuUsPerCall": 84.07870370370371,
+              "wallUsPerCall": 50.117754629629495
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 51.648148148148145,
+              "wallUsPerCall": 33.53063425925924
+            },
+            "before": {
+              "cpuUsPerCall": 48.09027777777778,
+              "wallUsPerCall": 45.07443749999983
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 43.300925925925924,
+              "wallUsPerCall": 42.752965277778095
+            },
+            "after": {
+              "cpuUsPerCall": 32.02546296296296,
+              "wallUsPerCall": 31.863835648148136
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 30.310185185185187,
+              "wallUsPerCall": 29.926851851851875
+            },
+            "before": {
+              "cpuUsPerCall": 35.166666666666664,
+              "wallUsPerCall": 34.94293287037025
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 104.55324074074075,
+              "wallUsPerCall": 104.2678726851852
+            },
+            "after": {
+              "cpuUsPerCall": 80.91666666666667,
+              "wallUsPerCall": 80.7249768518519
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 33.770833333333336,
+              "wallUsPerCall": 33.54176620370374
+            },
+            "before": {
+              "cpuUsPerCall": 39.31944444444444,
+              "wallUsPerCall": 39.249037037036615
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 71.55787037037037,
+              "wallUsPerCall": 51.66645138888902
+            },
+            "after": {
+              "cpuUsPerCall": 37.067129629629626,
+              "wallUsPerCall": 33.65937500000021
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 73.04861111111111,
+              "wallUsPerCall": 49.50303009259261
+            },
+            "before": {
+              "cpuUsPerCall": 42.13194444444444,
+              "wallUsPerCall": 41.70662037037055
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 47.326388888888886,
+              "wallUsPerCall": 38.82628240740747
+            },
+            "after": {
+              "cpuUsPerCall": 55.06018518518518,
+              "wallUsPerCall": 31.198624999999705
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 28.537037037037038,
+              "wallUsPerCall": 28.13248148148175
+            },
+            "before": {
+              "cpuUsPerCall": 43.729166666666664,
+              "wallUsPerCall": 42.02292129629633
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 47.49074074074074,
+              "wallUsPerCall": 47.23059953703688
+            },
+            "after": {
+              "cpuUsPerCall": 34.62731481481482,
+              "wallUsPerCall": 34.374923611111356
+            }
+          }
+        ]
+      },
+      {
+        "name": "128 row table",
+        "inputs": 1,
+        "rejected": 0,
+        "streaming": false,
+        "reps": 24,
+        "summary": {
+          "cpuUsPerCall": {
+            "before": 1083.5416666666667,
+            "after": 774.4583333333334,
+            "medianPercentChange": -31.444995595938995,
+            "pairsFaster": 11
+          },
+          "wallUsPerCall": {
+            "before": 1080.1087083333225,
+            "after": 773.532833333339,
+            "medianPercentChange": -31.17970567614805,
+            "pairsFaster": 10
+          }
+        },
+        "samples": [
+          {
+            "before": {
+              "cpuUsPerCall": 898.7916666666666,
+              "wallUsPerCall": 886.4357916666659
+            },
+            "after": {
+              "cpuUsPerCall": 616.1666666666666,
+              "wallUsPerCall": 612.394375000008
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 585.8333333333334,
+              "wallUsPerCall": 580.0104999999954
+            },
+            "before": {
+              "cpuUsPerCall": 1083.5416666666667,
+              "wallUsPerCall": 1080.1087083333225
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 1053.9583333333333,
+              "wallUsPerCall": 1052.041291666664
+            },
+            "after": {
+              "cpuUsPerCall": 626.5,
+              "wallUsPerCall": 624.6766666666682
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 737.5416666666666,
+              "wallUsPerCall": 739.3197916666546
+            },
+            "before": {
+              "cpuUsPerCall": 866.7083333333334,
+              "wallUsPerCall": 861.8880416666647
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 976.375,
+              "wallUsPerCall": 974.1075000000023
+            },
+            "after": {
+              "cpuUsPerCall": 774.4583333333334,
+              "wallUsPerCall": 773.532833333339
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 1042.875,
+              "wallUsPerCall": 1824.0950833333425
+            },
+            "before": {
+              "cpuUsPerCall": 1539.5833333333333,
+              "wallUsPerCall": 1551.3380416666678
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 1620.4166666666667,
+              "wallUsPerCall": 1802.4240416666732
+            },
+            "after": {
+              "cpuUsPerCall": 1136.5416666666667,
+              "wallUsPerCall": 1145.1691666666761
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 872.4583333333334,
+              "wallUsPerCall": 871.347083333338
+            },
+            "before": {
+              "cpuUsPerCall": 1347.5416666666667,
+              "wallUsPerCall": 1337.3816249999966
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 1831.2083333333333,
+              "wallUsPerCall": 1856.4171250000072
+            },
+            "after": {
+              "cpuUsPerCall": 953.0416666666666,
+              "wallUsPerCall": 949.6995833333509
+            }
+          },
+          {
+            "after": {
+              "cpuUsPerCall": 894.5833333333334,
+              "wallUsPerCall": 883.440083333331
+            },
+            "before": {
+              "cpuUsPerCall": 1014.3333333333334,
+              "wallUsPerCall": 999.6271666666606
+            }
+          },
+          {
+            "before": {
+              "cpuUsPerCall": 1085.8333333333333,
+              "wallUsPerCall": 1083.9024166666604
+            },
+            "after": {
+              "cpuUsPerCall": 749.1666666666666,
+              "wallUsPerCall": 745.9448333333398
+            }
+          }
+        ]
+      }
+    ],
+    "commit": "ffeb6df0f70a6997881fa40aea5f5c3a7c0e8b3f"
+  }
+}

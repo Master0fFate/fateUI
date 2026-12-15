@@ -3,9 +3,10 @@
 The verifier is a source-check orchestrator. It does not accept a release or certify
 another machine. Use the repository's pinned pnpm version and frozen dependencies.
 Run `pnpm verify:v2 --scope core --plan` to inspect the exact command list without
-starting checks. Run `pnpm verify:v2 --scope core` for type, boundary, V2, contract,
-main/renderer unit, JavaScript bundle, headless smoke and numeric-loopback network
-checks. Unit workers install their network guard before application imports.
+starting checks. The core scope checks types and import boundaries, builds the
+application and runs a journaled edit through the server. It then exercises
+the compiled CLI, authenticated HTTP and WebSocket traffic and real native
+terminals. Network workers load the loopback restriction before application code.
 Guards and private test homes are defense in depth, not a hostile-code sandbox.
 
 `--scope browser` adds actual browser workflows and requires the matching already
@@ -41,8 +42,8 @@ Cold OS PowerShell/C# startup has a separate bounded 90-second deadline. The
 optional execution timeout begins after the suspended child is acknowledged and
 resumed; it does not charge compilation time to the test's execution budget.
 
-The helper's dependency-free synthetic suite is
-`node --test scripts/windows-verification-process.node-test.mjs`. Windows runtime cases
+The helper’s real process-tree suite is
+`node --test scripts/windows-verification-process.e2e.mjs`. Windows runtime cases
 are skipped on other systems; a Linux source/test pass is not Windows evidence.
 The exact candidate still requires a real native Windows test run and the user's
 separate final platform acceptance. These checks do not change release readiness.
@@ -86,12 +87,11 @@ restart omits the initial selector. Host fixture setup/teardown has its own
 the individual Windows boot limit remains 60 seconds. This accommodates two
 real cold boots in the restart scenario without weakening its assertions.
 
-`pnpm test:contract` includes the common positive/negative IPC/HTTP table, not
-only the earlier IPC characterization. These fixtures exercise real adapters
-and journals, but are not a replacement for actual Electron and HTTP/WebSocket
-runs.
+The desktop suite drives the renderer, preload bridge and host. The network
+suite drives actual listeners, credentials, sockets, CLI processes and storage.
+Both use temporary profiles and controlled provider responses.
 
-`tests/v2/realTransportLoad.test.ts` measures real loopback pressure and native
+[Real transport load](../../tests/network/realTransportLoad.spec.ts) measures loopback pressure and native
 PTY output. Windows ConPTY requires local pipes that the application test guard
 intentionally rejects. A separate, credential-free native-I/O driver therefore
 owns the real PTY; the Fate host keeps the unchanged network guard. The tests
@@ -115,7 +115,7 @@ The private test home contains `AppData\Local` and `AppData\Roaming`. Windows
 resolves known folders from `USERPROFILE`; when they were missing the lookup
 returned an empty path, and Windows PowerShell wrote its module cache into the
 working directory. On a clean checkout that changed the verified source during
-the run. `tests/v2/testInfrastructure.test.ts` now checks this.
+the run. The shared profile setup now creates both directories before launch.
 
 The physical-pointer Electron case needs an unlocked interactive Windows
 desktop. A locked session refuses the click and fails that case; no synthetic

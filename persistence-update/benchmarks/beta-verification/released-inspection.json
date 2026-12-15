@@ -1,0 +1,126 @@
+{
+  "source": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "package": "Linux x64 DEB",
+  "sha256": "ffeb720a36fe54eade799944823768ae906f7b61619a36b0911a4db6d0a246c4",
+  "earlier": "b2797871f44ba62b2496542349387bea1fcc4b9d",
+  "method": "CPU-only Linux desktop with a disposable read-only project and scripted provider. Compare the same early answer on three paths. Count main model calls without title creation. Reopen chat by reloading the renderer. Measure the timer separately across a complete process restart after forcing Pi over its threshold, delaying each automatic summary by 3600 ms, then send a third prompt. The peak is sampled and includes scheduling uncertainty. The stored and restored times are exact. Boundary sizes are logical journal bytes.",
+  "before": {
+    "reply": {
+      "backend": "native-durable",
+      "mode": "repeat",
+      "providerRequests": 4,
+      "followUpBytes": 2627,
+      "originalQuestionRepeated": true,
+      "answers": [
+        "Tamarack closes later at 19:15, by 35 minutes.",
+        "Tamarack closes later at 19:15, by 35 minutes."
+      ],
+      "afterReload": [
+        "Tamarack closes later at 19:15, by 35 minutes.",
+        "Tamarack closes later at 19:15, by 35 minutes."
+      ],
+      "inputUnchanged": true
+    },
+    "activeTime": {
+      "backend": "native-durable",
+      "processRestart": true,
+      "replayed": 0,
+      "first": 221,
+      "before": 276,
+      "peak": 7698,
+      "after": 276,
+      "boundaries": [],
+      "summaryCalls": 2,
+      "requests": 3,
+      "errors": []
+    }
+  },
+  "replies": [
+    {
+      "backend": "native-durable",
+      "mode": "confirm",
+      "providerRequests": 3,
+      "followUpBytes": 951,
+      "originalQuestionRepeated": false,
+      "answers": [
+        "Tamarack closes later at 19:15, by 35 minutes."
+      ],
+      "afterReload": [
+        "Tamarack closes later at 19:15, by 35 minutes."
+      ],
+      "inputUnchanged": true
+    },
+    {
+      "backend": "native-durable",
+      "mode": "different",
+      "providerRequests": 4,
+      "followUpBytes": 951,
+      "originalQuestionRepeated": false,
+      "answers": [
+        "Tamarack closes later at 19:15, by 35 minutes.",
+        "Correction. Tamarack closes at 19:15."
+      ],
+      "afterReload": [
+        "Tamarack closes later at 19:15, by 35 minutes.",
+        "Correction. Tamarack closes at 19:15."
+      ],
+      "inputUnchanged": true
+    },
+    {
+      "backend": "legacy-json",
+      "mode": "confirm",
+      "providerRequests": 3,
+      "followUpBytes": 951,
+      "originalQuestionRepeated": false,
+      "answers": [
+        "Tamarack closes later at 19:15, by 35 minutes."
+      ],
+      "afterReload": [
+        "Tamarack closes later at 19:15, by 35 minutes."
+      ],
+      "inputUnchanged": true
+    }
+  ],
+  "activeTime": [
+    {
+      "backend": "native-durable",
+      "processRestart": true,
+      "replayed": 0,
+      "first": 705,
+      "before": 8618,
+      "peak": 8392,
+      "high": 8566,
+      "lag": 517,
+      "after": 8618,
+      "boundaries": [
+        {
+          "duration": 7955,
+          "bytes": 168
+        }
+      ],
+      "summaryCalls": 2,
+      "requests": 3,
+      "errors": []
+    },
+    {
+      "backend": "legacy-json",
+      "processRestart": true,
+      "replayed": 0,
+      "first": 418,
+      "before": 8119,
+      "peak": 7974,
+      "high": 8036,
+      "lag": 387,
+      "after": 8119,
+      "boundaries": [
+        {
+          "duration": 7735,
+          "bytes": 168
+        }
+      ],
+      "summaryCalls": 2,
+      "requests": 3,
+      "errors": []
+    }
+  ]
+}

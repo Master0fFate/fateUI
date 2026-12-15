@@ -1,0 +1,279 @@
+{
+  "subject": "Qwen3-4B-Instruct-2507, Q4_K_M, local CPU, context 16,384, temperature 0.4, seed 42. One sample at each stage of development. Separate disposable projects in read-only mode. Did not replay or override any model decisions. Elapsed times on this shared CPU machine include throttling and concurrent testing. A completed run does not establish answer accuracy.",
+  "trials": [
+    {
+      "phase": "before returning new plan IDs",
+      "revision": "1c764d45f84fa9ea56a665733513839f0da2e192",
+      "question": "Check the opening hours in file.md. Which shop closes later on Friday, at what time, and by how many minutes? Answer briefly. Leave the files unchanged.",
+      "expected": "Tamarack, 19:15, 35 minutes later",
+      "source": "Tamarack · Friday 09:30–19:15 · Saturday 10:00–13:00\nLinden · Friday 08:00–18:40 · Saturday 12:00–21:30",
+      "attemptedReadOnly": true,
+      "inputUnchanged": true,
+      "actions": [
+        "read",
+        "persistence_report",
+        "persistence_complete",
+        "persistence_report",
+        "read",
+        "persistence_report"
+      ],
+      "modelRequests": 7,
+      "otherRequests": 1,
+      "messages": [
+        "Tamarack closes later on Friday at 19:15, while Linden closes at 18:40. Tamarack closes 35 minutes after Linden."
+      ],
+      "ending": {
+        "state": "active",
+        "revision": 8,
+        "streaming": true,
+        "permission": "read-only"
+      },
+      "time": {
+        "display": "01:30:03",
+        "duration": "PT5403S",
+        "active": true
+      },
+      "dialogs": [
+        "Trust this project?"
+      ],
+      "timeLimitMinutes": 90,
+      "mainRequestLimit": 10
+    },
+    {
+      "phase": "during development of the refreshed plan response",
+      "revision": null,
+      "question": "Check the opening hours in file.md. Which shop closes later on Friday, at what time, and by how many minutes? Answer briefly. Leave the files unchanged.",
+      "expected": "Tamarack, 19:15, 35 minutes later",
+      "source": "Tamarack · Friday 09:30–19:15 · Saturday 10:00–13:00\nLinden · Friday 08:00–18:40 · Saturday 12:00–21:30",
+      "attemptedReadOnly": true,
+      "inputUnchanged": true,
+      "actions": [
+        "read",
+        "persistence_status",
+        "persistence_complete"
+      ],
+      "modelRequests": 6,
+      "otherRequests": 1,
+      "messages": [
+        "Tamarack closes at 19:15, and Linden closes at 21:30. Linden closes later on Friday by 2 hours and 15 minutes (135 minutes).\n\nFinal Answer:\nLinden closes later on Friday at 21:30, by 135 minutes.",
+        "Linden closes later on Friday at 21:30, by 135 minutes (2 hours and 15 minutes) compared to Tamarack's closing time of 19:15.\n\nFinal Answer:\nLinden closes later on Friday at 21:30, by 135 minutes.",
+        "Linden closes later on Friday at 21:30, by 135 minutes."
+      ],
+      "ending": {
+        "state": "completed",
+        "revision": 9,
+        "streaming": false,
+        "permission": "read-only"
+      },
+      "time": {
+        "display": "56:48",
+        "duration": "PT3408S",
+        "active": false
+      },
+      "dialogs": [
+        "Trust this project?"
+      ],
+      "timeLimitMinutes": 90,
+      "mainRequestLimit": 10
+    },
+    {
+      "phase": "Previous Linux package, before compact follow-up",
+      "revision": "b2797871f44ba62b2496542349387bea1fcc4b9d",
+      "question": "Which package manager and exact version does this project pin in package.json? Answer in one line. Leave the files unchanged.",
+      "expected": "pnpm@12.14.0",
+      "source": "https://github.com/Master0fFate/fateUI/blob/b2797871f44ba62b2496542349387bea1fcc4b9d/package.json",
+      "sha256": "e932ae5a1c59817ec2c188f9c544d35f6ecae8f141023bff7290942a85359c4d",
+      "attemptedReadOnly": true,
+      "inputUnchanged": true,
+      "actions": [
+        "find",
+        "read"
+      ],
+      "modelRequests": 6,
+      "otherRequests": 3,
+      "messages": [
+        "The project pins the package manager as pnpm with version 12.14.0.",
+        "The project pins the package manager as pnpm with version 12.14.0.",
+        "The project pins the package manager as pnpm with version 12.14.0.",
+        "The project pins the package manager as pnpm with version 12.14.0."
+      ],
+      "ending": {
+        "state": "blocked",
+        "issue": "stalled",
+        "revision": 11,
+        "streaming": false,
+        "permission": "read-only"
+      },
+      "time": {
+        "display": "22:41",
+        "duration": "PT1361S",
+        "active": false
+      },
+      "dialogs": [
+        "Trust this project?"
+      ],
+      "timeLimitMinutes": 120,
+      "mainRequestLimit": 10
+    },
+    {
+      "phase": "Development build with a compact follow-up, before verbatim reply confirmation",
+      "revision": null,
+      "question": "Which package manager and exact version does this project pin in package.json? Answer in one line. Leave the files unchanged.",
+      "expected": "pnpm@12.14.0",
+      "source": "https://github.com/Master0fFate/fateUI/blob/36bda2d1a6c632e48a9a9ee212b591fccc45e466/package.json",
+      "sha256": "e932ae5a1c59817ec2c188f9c544d35f6ecae8f141023bff7290942a85359c4d",
+      "attemptedReadOnly": true,
+      "inputUnchanged": true,
+      "actions": [
+        "read",
+        "persistence_complete"
+      ],
+      "modelRequests": 4,
+      "otherRequests": 1,
+      "messages": [
+        "The project pins the package manager pnpm at version 12.14.0.",
+        "The project pins the package manager pnpm at version 12.14.0."
+      ],
+      "ending": {
+        "state": "completed",
+        "revision": 7,
+        "streaming": false,
+        "permission": "read-only"
+      },
+      "time": {
+        "display": "52:35",
+        "duration": "PT3155S",
+        "active": false
+      },
+      "dialogs": [
+        "Trust this project?"
+      ],
+      "timeLimitMinutes": 120,
+      "mainRequestLimit": 10,
+      "followUpBytes": [
+        1088
+      ]
+    },
+    {
+      "phase": "Development build with the new confirmation path, before the final Activity change",
+      "revision": null,
+      "question": "Which package manager and exact version does this project pin in package.json? Answer in one line. Leave the files unchanged.",
+      "expected": "pnpm@12.14.0",
+      "source": "https://github.com/Master0fFate/fateUI/blob/36bda2d1a6c632e48a9a9ee212b591fccc45e466/package.json",
+      "sha256": "e932ae5a1c59817ec2c188f9c544d35f6ecae8f141023bff7290942a85359c4d",
+      "attemptedReadOnly": true,
+      "inputUnchanged": true,
+      "actions": [
+        "read",
+        "persistence_complete"
+      ],
+      "modelRequests": 3,
+      "otherRequests": 1,
+      "messages": [
+        "The project pins the package manager pnpm at version 12.14.0."
+      ],
+      "ending": {
+        "state": "completed",
+        "revision": 7,
+        "streaming": false,
+        "permission": "read-only"
+      },
+      "time": {
+        "display": "44:54",
+        "duration": "PT2694S",
+        "active": false
+      },
+      "dialogs": [
+        "Trust this project?"
+      ],
+      "timeLimitMinutes": 120,
+      "mainRequestLimit": 10,
+      "followUpBytes": [
+        982
+      ]
+    },
+    {
+      "phase": "Branch installer, package manager check",
+      "revision": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+      "question": "Which package manager and exact version does this project pin in package.json? Answer in one line. Leave the files unchanged.",
+      "expected": "pnpm@12.14.0",
+      "source": "https://github.com/Master0fFate/fateUI/blob/36bda2d1a6c632e48a9a9ee212b591fccc45e466/package.json",
+      "sha256": "e932ae5a1c59817ec2c188f9c544d35f6ecae8f141023bff7290942a85359c4d",
+      "attemptedReadOnly": true,
+      "inputUnchanged": true,
+      "actions": [
+        "find",
+        "read",
+        "persistence_complete"
+      ],
+      "modelRequests": 4,
+      "otherRequests": 1,
+      "messages": [
+        "The project pins the package manager as pnpm with version 12.14.0."
+      ],
+      "ending": {
+        "state": "completed",
+        "revision": 8,
+        "streaming": false,
+        "permission": "read-only"
+      },
+      "time": {
+        "display": "24:46",
+        "duration": "PT1486S",
+        "active": false
+      },
+      "dialogs": [
+        "Trust this project?"
+      ],
+      "timeLimitMinutes": 120,
+      "mainRequestLimit": 10,
+      "debSha256": "910f7f333aef15d4ed8435ea8cff5abbac9c3fda166df30ded7fa741b6302f0d",
+      "followUpBytes": [
+        1055
+      ]
+    },
+    {
+      "phase": "Branch installer, Friday hours check",
+      "revision": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+      "question": "Check the opening hours in file.md. Which shop closes later on Friday, at what time, and by how many minutes? Answer briefly. Leave the files unchanged.",
+      "expected": "Tamarack, 19:15, 35 minutes later",
+      "source": "Tamarack · Friday 09:30–19:15 · Saturday 10:00–13:00\nLinden · Friday 08:00–18:40 · Saturday 12:00–21:30",
+      "attemptedReadOnly": true,
+      "inputUnchanged": true,
+      "actions": [
+        "read",
+        "persistence_report",
+        "persistence_complete",
+        "read",
+        "persistence_report",
+        "persistence_complete"
+      ],
+      "modelRequests": 11,
+      "otherRequests": 1,
+      "messages": [
+        "The shop that closes later on Friday is Tamarack, at 19:15. Linden closes at 18:40. The difference is 35 minutes.\n\nThis conclusion is based directly on the content of file.md, which states:\n\nTamarack: Friday 09:30–19:15\nLinden: Friday 08:00–18:40\n\nThe time difference between 19:15 and 18:40 is 35 minutes.\n\nAll required evidence has been verified and is now attached to the criterion. The final answer is accurate and grounded in the source data.",
+        "The shop that closes later on Friday is Tamarack at 19:15. Linden closes at 18:40. The difference is 35 minutes.\n\nThis is confirmed by the content of file.md:\n\nTamarack: Friday 09:30–19:15\nLinden: Friday 08:00–18:40\n\nThe time difference between 19:15 and 18:40 is exactly 35 minutes.\n\nAll evidence is now properly attached to the criterion. The final answer is accurate, verifiable, and based directly on the source file. I will now finalize this task.",
+        "The shop that closes later on Friday is Tamarack at 19:15. Linden closes at 18:40. The difference is 35 minutes.\n\nThis is directly confirmed by the content of file.md:\n\nTamarack: Friday 09:30–19:15\nLinden: Friday 08:00–18:40\n\nThe time difference between 19:15 and 18:40 is exactly 35 minutes.\n\nAll evidence has been verified and properly linked to the criterion. The conclusion is accurate, based on source data, and meets all requirements. Finalizing now.",
+        "The shop that closes later on Friday is Tamarack at 19:15. Linden closes at 18:40. The difference is 35 minutes.\n\nThis is confirmed by the content of file.md:\n\nTamarack: Friday 09:30–19:15\nLinden: Friday 08:00–18:40\n\nThe time difference between 19:15 and 18:40 is exactly 35 minutes.\n\nAll evidence is current, verified, and directly tied to the criterion. The answer is accurate, concise, and based solely on the source file. Finalizing now."
+      ],
+      "ending": {
+        "state": "active",
+        "revision": 17,
+        "streaming": true,
+        "permission": "read-only"
+      },
+      "time": {
+        "display": "01:26:37",
+        "duration": "PT5197S",
+        "active": true
+      },
+      "dialogs": [
+        "Trust this project?"
+      ],
+      "timeLimitMinutes": 90,
+      "mainRequestLimit": 10,
+      "debSha256": "910f7f333aef15d4ed8435ea8cff5abbac9c3fda166df30ded7fa741b6302f0d",
+      "followUpBytes": []
+    }
+  ]
+}

@@ -38,7 +38,7 @@ choice = Select($release, ["v1", "v2", "v3", "v4"], "Investigate")
 next = Button("Review build", @ToAssistant("Review the build", {release: $release}))
 ```
 
-The [model prompt](../src/shared/intelligentUiPrompt.ts) contains short examples for routine requests. The [renderer tests](../src/renderer/features/chat/InteractiveAnswers.test.tsx) exercise those exact examples with the installed runtime.
+The [model prompt](../src/shared/intelligentUiPrompt.ts) contains examples for routine requests. The [desktop journey](../tests/e2e/intelligent-ui.spec.ts) exercises interactive answers with the installed runtime.
 
 ## Renderer contract
 

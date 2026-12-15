@@ -1,6 +1,6 @@
 # Searching 640 sessions after a quick edit
 
-[Timing samples](session-refresh.json) · [Workload](../../scripts/session-workload.test.mjs) · [Regression test](../../src/main/pi/PiSessionRepository.test.ts) · [Original speed comparison](performance.html)
+[Timing samples](session-refresh.json) · [Workload](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/scripts/session-workload.test.mjs) · [Regression test](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/src/main/pi/PiSessionRepository.test.ts) · [Original speed comparison](performance.html)
 
 A Linux runner exposed a stale project entry. A file changed twice within the same filesystem timestamp tick, kept its length and now belonged to a different project. The sidebar could still show the old preview. The test holds the timestamps and identity constant while changing the message and then the project. It runs with and without a search query.
 
@@ -22,16 +22,11 @@ Checking the changed session cost about one additional transcript read in this w
 
 The rejected trial used the simulated cache clock to judge the age of real files. Its clock was behind the file timestamps. Repeating the search read a median of 47,412,955 bytes. The final implementation uses elapsed process time anchored to the process start for the short check, and caps future timestamps at observation time.
 
-## Reproduce
+## Compare with a running desktop
 
-Linux x64, Node 24.22.3 and the locked dependencies. Run the [fixture](../../scripts/session-workload.test.mjs) in each checkout. The quieter series used the order revised, earlier, earlier, revised, earlier, revised, revised, earlier. The concurrent series reversed that order of builds.
+The timings above used the linked fixture at its recorded revision. For the current browser-to-host workflow, build the production desktop once and run the [sidebar profiler](../../scripts/profile-sidebar.mjs) on Linux. This includes IPC, rendering and actual folder switches, so compare new samples only with runs of the same profiler.
 
 ```sh
-test_home=$(mktemp -d)
-HOME="$test_home" NODE_ENV=test PI_OFFLINE=1 FATE_V2_TEST_ROOT="$test_home" FATE_PROFILE_SESSIONS=1 \
-  node --import "file://$PWD/tests/v2/helpers/nodeGuard.mjs" node_modules/vitest/vitest.mjs \
-  run --configLoader runner --config vitest.verify.config.ts scripts/session-workload.test.mjs \
-  -t 'refreshes a project catalog' --maxWorkers=1
+pnpm build
+xvfb-run -a node scripts/profile-sidebar.mjs 24 64 8
 ```
-
-The fixture creates disposable JSONL transcripts with 32 messages each. It expires the short cache by advancing its clock, appends seven turns and checks five additional edits to other sessions. Every run asserts the active session, order, counts and search results. The raw trials include the first search and all 26 observations. CPU time sums process user and system time. Linux `rchar` counts data returned to the process, including cached reads, the test harness and the counter read itself. These are logical bytes. The operating system can satisfy many of them from cache.

@@ -1,0 +1,293 @@
+{
+  "archive": "Fate-UI-3.0.0-beta-Linux-x64.deb",
+  "sha256": "ffeb720a36fe54eade799944823768ae906f7b61619a36b0911a4db6d0a246c4",
+  "method": "Electron on Linux x64, Xvfb, requestAnimationFrame intervals in milliseconds. Active 20 s, each control 10 s. Layout and style counters come from the Chromium Performance domain. Process writes include browser profile activity. Times from a cloud desktop do not estimate GPU utilization.",
+  "results": {
+    "default": {
+      "active": {
+        "data": {
+          "label": "active",
+          "seconds": 20,
+          "callbacks": 1080,
+          "p50": 16.7,
+          "p95": 33.2,
+          "over50": 19,
+          "writes": 16384,
+          "changes": {
+            "LayoutCount": 0,
+            "RecalcStyleCount": 1082,
+            "LayoutDuration": 0,
+            "RecalcStyleDuration": 2.0743,
+            "ScriptDuration": 0.13386,
+            "TaskDuration": 4.52847,
+            "JSHeapUsedSize": -284732
+          }
+        },
+        "elements": {
+          "skin": "default",
+          "kind": "wave",
+          "rail": 274,
+          "beam": 294,
+          "mask": "linear-gradient(90deg, rgb",
+          "active": [
+            "effort-converge",
+            "effort-converge",
+            "effort-discharge"
+          ],
+          "beamActive": [
+            [
+              "effort-discharge",
+              2850
+            ],
+            [
+              "effort-converge",
+              2850
+            ],
+            [
+              "effort-converge",
+              2850
+            ]
+          ]
+        },
+        "p99": 66.7,
+        "max": 166.7
+      },
+      "reduced": {
+        "data": {
+          "label": "reduced",
+          "seconds": 10,
+          "callbacks": 601,
+          "p50": 16.7,
+          "p95": 16.7,
+          "over50": 0,
+          "writes": 28672,
+          "changes": {
+            "LayoutCount": 0,
+            "RecalcStyleCount": 0,
+            "LayoutDuration": 0,
+            "RecalcStyleDuration": 0,
+            "ScriptDuration": 0.02662,
+            "TaskDuration": 0.19193,
+            "JSHeapUsedSize": 99632
+          }
+        },
+        "elements": {
+          "skin": "default",
+          "kind": "wave",
+          "rail": 274,
+          "beam": 0,
+          "mask": "linear-gradient(90deg, rgb",
+          "active": [],
+          "beamActive": []
+        },
+        "p99": 16.8,
+        "max": 16.8
+      },
+      "ordinary": {
+        "data": {
+          "label": "ordinary",
+          "seconds": 10,
+          "callbacks": 600,
+          "p50": 16.7,
+          "p95": 16.8,
+          "over50": 0,
+          "writes": 0,
+          "changes": {
+            "LayoutCount": 0,
+            "RecalcStyleCount": 0,
+            "LayoutDuration": 0,
+            "RecalcStyleDuration": 0,
+            "ScriptDuration": 0.0237,
+            "TaskDuration": 0.25197,
+            "JSHeapUsedSize": -1715460
+          }
+        },
+        "elements": {
+          "skin": "default",
+          "kind": "wave",
+          "rail": 274,
+          "beam": null,
+          "mask": null,
+          "active": [],
+          "beamActive": []
+        },
+        "p99": 16.8,
+        "max": 33.3
+      },
+      "closed": {
+        "data": {
+          "label": "closed",
+          "seconds": 10,
+          "callbacks": 595,
+          "p50": 16.7,
+          "p95": 16.7,
+          "over50": 1,
+          "writes": 0,
+          "changes": {
+            "LayoutCount": 0,
+            "RecalcStyleCount": 0,
+            "LayoutDuration": 0,
+            "RecalcStyleDuration": 0,
+            "ScriptDuration": 0.05455,
+            "TaskDuration": 0.26891,
+            "JSHeapUsedSize": -887592
+          }
+        },
+        "elements": {
+          "skin": "default",
+          "kind": "wave",
+          "rail": null,
+          "beam": null,
+          "mask": null,
+          "active": [],
+          "beamActive": []
+        },
+        "p99": 16.8,
+        "max": 66.7
+      }
+    },
+    "dreamcore": {
+      "active": {
+        "data": {
+          "label": "active",
+          "seconds": 20,
+          "callbacks": 1189,
+          "p50": 16.7,
+          "p95": 16.8,
+          "over50": 1,
+          "writes": 45056,
+          "changes": {
+            "LayoutCount": 0,
+            "RecalcStyleCount": 1191,
+            "LayoutDuration": 0,
+            "RecalcStyleDuration": 0.82527,
+            "ScriptDuration": 0.12699,
+            "TaskDuration": 1.48572,
+            "JSHeapUsedSize": 255656
+          }
+        },
+        "elements": {
+          "skin": "dreamcore",
+          "kind": "dither",
+          "rail": 274,
+          "beam": 274,
+          "mask": "repeating-conic-gradient(r",
+          "active": [
+            "effort-converge",
+            "effort-converge",
+            "effort-discharge"
+          ],
+          "beamActive": [
+            [
+              "effort-discharge",
+              2850
+            ],
+            [
+              "effort-converge",
+              2850
+            ],
+            [
+              "effort-converge",
+              2850
+            ]
+          ]
+        },
+        "p99": 16.8,
+        "max": 66.8
+      },
+      "reduced": {
+        "data": {
+          "label": "reduced",
+          "seconds": 10,
+          "callbacks": 592,
+          "p50": 16.7,
+          "p95": 16.8,
+          "over50": 1,
+          "writes": 40960,
+          "changes": {
+            "LayoutCount": 0,
+            "RecalcStyleCount": 0,
+            "LayoutDuration": 0,
+            "RecalcStyleDuration": 0,
+            "ScriptDuration": 0.10769,
+            "TaskDuration": 0.4571,
+            "JSHeapUsedSize": -2451352
+          }
+        },
+        "elements": {
+          "skin": "dreamcore",
+          "kind": "dither",
+          "rail": 274,
+          "beam": 0,
+          "mask": "repeating-conic-gradient(r",
+          "active": [],
+          "beamActive": []
+        },
+        "p99": 16.8,
+        "max": 83.3
+      },
+      "ordinary": {
+        "data": {
+          "label": "ordinary",
+          "seconds": 10,
+          "callbacks": 598,
+          "p50": 16.7,
+          "p95": 16.8,
+          "over50": 0,
+          "writes": 0,
+          "changes": {
+            "LayoutCount": 0,
+            "RecalcStyleCount": 0,
+            "LayoutDuration": 0,
+            "RecalcStyleDuration": 0,
+            "ScriptDuration": 0.03219,
+            "TaskDuration": 0.1502,
+            "JSHeapUsedSize": 105420
+          }
+        },
+        "elements": {
+          "skin": "dreamcore",
+          "kind": "dither",
+          "rail": 274,
+          "beam": null,
+          "mask": null,
+          "active": [],
+          "beamActive": []
+        },
+        "p99": 16.8,
+        "max": 50
+      },
+      "closed": {
+        "data": {
+          "label": "closed",
+          "seconds": 10,
+          "callbacks": 599,
+          "p50": 16.7,
+          "p95": 16.8,
+          "over50": 0,
+          "writes": 0,
+          "changes": {
+            "LayoutCount": 0,
+            "RecalcStyleCount": 0,
+            "LayoutDuration": 0,
+            "RecalcStyleDuration": 0,
+            "ScriptDuration": 0.02059,
+            "TaskDuration": 0.14646,
+            "JSHeapUsedSize": 103772
+          }
+        },
+        "elements": {
+          "skin": "dreamcore",
+          "kind": "dither",
+          "rail": null,
+          "beam": null,
+          "mask": null,
+          "active": [],
+          "beamActive": []
+        },
+        "p99": 16.8,
+        "max": 50
+      }
+    }
+  }
+}

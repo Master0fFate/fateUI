@@ -1,0 +1,248 @@
+{
+  "commit": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "method": "Linux x64 DEB under Xvfb with the real Pi SDK, Git and a scripted provider. Temporary full-access projects using Pi Durable. Each session starts at project trust. The provider asks the child to change a single file. Root and child can respond in a different order. Steps include a separate title request.",
+  "staged": {
+    "sha256": "910f7f333aef15d4ed8435ea8cff5abbac9c3fda166df30ded7fa741b6302f0d",
+    "shared": {
+      "mode": "shared",
+      "sequence": [
+        [
+          "title",
+          "reply"
+        ],
+        [
+          "root",
+          "tool_search"
+        ],
+        [
+          "root",
+          "spawn_agent"
+        ],
+        [
+          "child",
+          "write"
+        ],
+        [
+          "root",
+          "tool_search"
+        ],
+        [
+          "root",
+          "wait_agent"
+        ],
+        [
+          "child",
+          "reply"
+        ],
+        [
+          "root",
+          "reply"
+        ]
+      ],
+      "dialogs": [
+        "Trust this project?"
+      ],
+      "worktreesAfter": 1,
+      "after": "Friday closes at 18:30.",
+      "initialSetting": "shared",
+      "checkoutsCreated": 0,
+      "activeChildren": 0,
+      "privateNotesPreserved": true
+    },
+    "isolated": {
+      "mode": "isolated",
+      "sequence": [
+        [
+          "title",
+          "reply"
+        ],
+        [
+          "root",
+          "tool_search"
+        ],
+        [
+          "root",
+          "spawn_agent"
+        ],
+        [
+          "child",
+          "write"
+        ],
+        [
+          "root",
+          "tool_search"
+        ],
+        [
+          "root",
+          "wait_agent"
+        ],
+        [
+          "child",
+          "reply"
+        ],
+        [
+          "root",
+          "tool_search"
+        ],
+        [
+          "root",
+          "agent_workspace"
+        ],
+        [
+          "root",
+          "agent_workspace"
+        ],
+        [
+          "root",
+          "agent_workspace"
+        ],
+        [
+          "root",
+          "agent_workspace"
+        ],
+        [
+          "root",
+          "tool_search"
+        ],
+        [
+          "root",
+          "agent_workflow"
+        ],
+        [
+          "root",
+          "reply"
+        ]
+      ],
+      "dialogs": [
+        "Trust this project?"
+      ],
+      "worktreesAfter": 1,
+      "after": "Friday closes at 18:30.",
+      "initialSetting": "isolated",
+      "checkoutsCreated": 1,
+      "parentHeadChanged": true
+    }
+  },
+  "published": {
+    "sha256": "ffeb720a36fe54eade799944823768ae906f7b61619a36b0911a4db6d0a246c4",
+    "shared": {
+      "mode": "shared",
+      "sequence": [
+        [
+          "title",
+          "reply"
+        ],
+        [
+          "root",
+          "tool_search"
+        ],
+        [
+          "root",
+          "spawn_agent"
+        ],
+        [
+          "child",
+          "write"
+        ],
+        [
+          "root",
+          "tool_search"
+        ],
+        [
+          "root",
+          "wait_agent"
+        ],
+        [
+          "child",
+          "reply"
+        ],
+        [
+          "root",
+          "reply"
+        ]
+      ],
+      "dialogs": [
+        "Trust this project?"
+      ],
+      "worktreesAfter": 1,
+      "after": "Friday closes at 18:30.",
+      "initialSetting": "shared",
+      "checkoutsCreated": 0,
+      "activeChildren": 0,
+      "privateNotesPreserved": true
+    },
+    "isolated": {
+      "mode": "isolated",
+      "sequence": [
+        [
+          "title",
+          "reply"
+        ],
+        [
+          "root",
+          "tool_search"
+        ],
+        [
+          "root",
+          "spawn_agent"
+        ],
+        [
+          "child",
+          "write"
+        ],
+        [
+          "root",
+          "tool_search"
+        ],
+        [
+          "root",
+          "wait_agent"
+        ],
+        [
+          "child",
+          "reply"
+        ],
+        [
+          "root",
+          "tool_search"
+        ],
+        [
+          "root",
+          "agent_workspace"
+        ],
+        [
+          "root",
+          "agent_workspace"
+        ],
+        [
+          "root",
+          "agent_workspace"
+        ],
+        [
+          "root",
+          "agent_workspace"
+        ],
+        [
+          "root",
+          "tool_search"
+        ],
+        [
+          "root",
+          "agent_workflow"
+        ],
+        [
+          "root",
+          "reply"
+        ]
+      ],
+      "dialogs": [
+        "Trust this project?"
+      ],
+      "worktreesAfter": 1,
+      "after": "Friday closes at 18:30.",
+      "initialSetting": "isolated",
+      "checkoutsCreated": 1,
+      "parentHeadChanged": true
+    }
+  }
+}

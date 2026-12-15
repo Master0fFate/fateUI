@@ -79,6 +79,6 @@ Invalid JSON, unsupported versions, mismatched identity and unsafe file targets 
 
 ## Evaluation and limits
 
-See [implementation and verification](project-learning-implementation.md) and the [offline evaluation guide](../scripts/agent-evals/README.md). Deterministic tests establish engineering behavior, not model benefit. Live benefit and provider-specific smoke results are currently **unmeasured**; no provider was called during implementation checks.
+See [implementation and verification](project-learning-implementation.md) and the [workflow evidence](../scripts/agent-evals/README.md). Deterministic tests establish engineering behavior, not model benefit. Live benefit and provider-specific smoke results are currently **unmeasured**; no provider was called during implementation checks.
 
 Managed procedures render readable Markdown, but are not native Pi skills. Export, native `SKILL.md` installation, cross-store migration, vector search, autonomous approvals, training, cloud sync, and automatic command execution are not included. The `remember` tool only creates drafts.

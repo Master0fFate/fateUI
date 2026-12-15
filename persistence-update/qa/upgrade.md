@@ -66,7 +66,7 @@ Task and agent navigation now transfers focus before painting the selection. The
 
 The [first verification on main](https://github.com/Master0fFate/fateUI/actions/runs/49217870074) timed out on both storage backends. Chrome Headless Shell 151.0.7922.34 reproduced the failure in three of 12 local trials. A late status update could take the deliberately interrupted response before Stop reached the host. The paused controls disappeared and the browser stayed in an error state.
 
-The browser now keeps the controls visible and disabled during a same-session refresh. It can repeat one interrupted page read per snapshot. A newer selection, lost connection, invalid payload or second failure prevents further retries. The [adapter tests](../../tests/v2/webAdapter.test.ts) cover recovery, superseded reads, malformed data and the retry limit.
+The browser now keeps the controls visible and disabled during a same-session refresh. It can repeat one interrupted page read per snapshot. A newer selection, lost connection, invalid payload or second failure prevents further retries. The [adapter tests](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/tests/v2/webAdapter.test.ts) cover recovery, superseded reads, malformed data and the retry limit.
 
 The original browser test passed 18 consecutive trials with the read fix. The [stronger test](../../tests/web/layout.spec.ts#L100) interrupts a refresh as the host pauses and another around Stop. With the controls kept in place it passed six times on each backend. Each trial confirmed one prompt, one Stop and a cancelled run. No mutation was replayed.
 
@@ -87,7 +87,7 @@ Two retries in the [Linux installer run](https://github.com/Master0fFate/fateUI/
 | Hover the model, enter the filter and press Escape | The picker stayed open in 14 of 15 trials | All 100 checks passed across keyboard, hover, early focus and outside clicks |
 | Press Escape as soon as the workspace close button gains focus | One miss in 40 rapid opens | 40 of 40 returned focus to the opener |
 
-[Picker test](../../tests/e2e/home-models.spec.ts#L360) · [Workspace test](../../tests/e2e/agent-workspaces.spec.ts) · [Input method test](../../src/renderer/features/shell/AgentWorkspaceControls.test.tsx)
+[Picker test](../../tests/e2e/home-models.spec.ts#L360) · [Workspace test](../../tests/e2e/agent-workspaces.spec.ts) · [Input method test](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/src/renderer/features/shell/AgentWorkspaceControls.test.tsx)
 
 ## Does the clock agree after reopening?
 
@@ -103,7 +103,7 @@ A controlled desktop replay delayed each of two summary requests by 3.6 seconds.
 
 The log holds 256 records. In a run with two required tasks, the last verification receipt could evict the only evidence for one task just as the run finished. That left a verified run active. Finalization now keeps one current, successful result for every required task it satisfies. Older duplicates still expire. The log stays bounded.
 
-The [regression cases](../../src/main/pi/persistence/PersistenceCoordinator.test.ts#L805) cover direct completion with and without newer evidence, plus independent review when the oldest result is the only proof. [Transition tests](../../src/main/pi/persistence/PersistenceStateMachine.test.ts#L52) reject failed checks and the verifier’s own report as proof of user work.
+The [regression cases](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/src/main/pi/persistence/PersistenceCoordinator.test.ts#L805) cover direct completion with and without newer evidence, plus independent review when the oldest result is the only proof. [Transition tests](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/src/main/pi/persistence/PersistenceStateMachine.test.ts#L52) reject failed checks and the verifier’s own report as proof of user work.
 
 ## What happens if the assistant uses an old task ID?
 

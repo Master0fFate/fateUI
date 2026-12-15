@@ -1,0 +1,40 @@
+{
+  "stagedFrom": "https://github.com/Master0fFate/fateUI/actions/runs/49280535741",
+  "commit": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "archive": "sha256:d0602439ac2e95d2c32ed7c9572f6f550292784cca849bf7c0d6c2879ab6079b",
+  "purpose": "Installer set from the branch. These builds were used for pre-publication checks. The release workflow rebuilt the tag from the same commit. For downloads use the hashes in the release.",
+  "files": {
+    "Fate-UI-3.0.0-beta-Linux-x64.AppImage": {
+      "sha256": "ffded6dd042b6b9326df3601e7c9db34d9ddba863f3cd961cfdd0004aee0f685",
+      "bytes": 230005009
+    },
+    "Fate-UI-3.0.0-beta-Linux-x64.deb": {
+      "sha256": "910f7f333aef15d4ed8435ea8cff5abbac9c3fda166df30ded7fa741b6302f0d",
+      "bytes": 179707288
+    },
+    "Fate-UI-3.0.0-beta-Windows-x64-Setup.exe": {
+      "sha256": "51dbc2ef3a17cbacb7669640718d6f8295a879e827a932ce30c09e456d8eb19c",
+      "bytes": 220064337
+    },
+    "Fate-UI-3.0.0-beta-Windows-x64.exe": {
+      "sha256": "51dbc2ef3a17cbacb7669640718d6f8295a879e827a932ce30c09e456d8eb19c",
+      "bytes": 220064337
+    },
+    "Fate-UI-3.0.0-beta-macOS-arm64.dmg": {
+      "sha256": "f2bdc9ded839d38836c34d4a65438669d66c3050575f66d8aad7b0d5d9fdce83",
+      "bytes": 197362815
+    },
+    "Fate-UI-3.0.0-beta-macOS-arm64.pkg": {
+      "sha256": "0ff1097e5454582c9dcd4ef33d8f41cebb39da97b576baf27e7ce8b82b5b921c",
+      "bytes": 197227383
+    },
+    "Fate-UI-3.0.0-beta-macOS-x64.dmg": {
+      "sha256": "4460df7945147d44460b95d14ed26097ab792c6774fb6626028d3814073bf6e5",
+      "bytes": 200452670
+    },
+    "Fate-UI-3.0.0-beta-macOS-x64.pkg": {
+      "sha256": "55e6eb41645b8fb789b018b4c46464a5c1fb91093851dde46e8f995beceecb4c",
+      "bytes": 200428646
+    }
+  }
+}

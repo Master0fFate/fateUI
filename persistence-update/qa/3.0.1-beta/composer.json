@@ -1,0 +1,23 @@
+{
+  "before": {
+    "build": {
+      "source": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+      "mainSha256": "b1dfbb494063e7376bddceb62881d97dcf41a3b474b610b0e816f0eb39d73c50",
+      "rendererSha256": "8370f17c789d0f46d226aa971d7fa491b8249ae3c2e4159dcfa191ed1db76fbb"
+    },
+    "rail": 1,
+    "turns": 4,
+    "label": "Persistence"
+  },
+  "after": {
+    "build": {
+      "source": "6f2e7a691c6fc6a95330f320de072959a443468e",
+      "mainSha256": "3f6f08330edc42920bd26b001d09197ccd73406158cfb13efa4ee8109b198458",
+      "rendererSha256": "73e38ae958ee4a10ea10f37a949b793b8a63cfd54734980b218c597917536327"
+    },
+    "answers": 1,
+    "rail": 0,
+    "turns": 4,
+    "label": "No progress"
+  }
+}

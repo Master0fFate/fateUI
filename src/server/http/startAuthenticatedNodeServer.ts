@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
-import packageMetadata from '../../../package.json';
+import packageMetadata from '../../../package.json' with { type: 'json' };
 import { uuidSchema } from '../../shared/protocol/requestIds';
 import { TextAttachmentStore } from '../../core/attachments/TextAttachmentStore';
 import { assertPrivateWindowsAcl } from '../../core/storage/WindowsPrivateAcl';

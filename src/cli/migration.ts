@@ -2,7 +2,7 @@ import { constants, promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
-import packageMetadata from '../../package.json';
+import packageMetadata from '../../package.json' with { type: 'json' };
 import { createDesktopFatePaths, type FatePaths } from '../core/FatePaths';
 import { MigrationService, type MigrationPlan } from '../core/storage/MigrationService';
 import { assertPrivateMigrationPath, overlapsPlanStorage } from '../core/storage/MigrationFiles';

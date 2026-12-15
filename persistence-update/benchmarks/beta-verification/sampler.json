@@ -1,0 +1,274 @@
+{
+  "application": "b2797871f44ba62b2496542349387bea1fcc4b9d",
+  "platform": "Linux x64, Xvfb, production desktop with a synthetic provider and disposable local projects",
+  "method": "The first delayed run lost a Playwright memory observation. The QA probe can repeat that observation once. To reproduce that error in the short recovery case, the test harness rejected sample 1 with the same error before measuring it. Application behavior and the request sequence were unchanged.",
+  "interruptedRun": {
+    "lastSampledTurn": 64,
+    "lastClock": {
+      "shown": "23:41",
+      "seconds": "PT1421S",
+      "active": true
+    },
+    "completed": false
+  },
+  "cases": {
+    "normal": {
+      "backend": "native-durable",
+      "turns": 18,
+      "requests": 39,
+      "revision": 58,
+      "measuredMs": 36972,
+      "mainHeapBytesAfterGC": [
+        {
+          "turn": 0,
+          "bytes": 46516864
+        },
+        {
+          "turn": 18,
+          "bytes": 50544452
+        }
+      ],
+      "intervals": [
+        {
+          "throughTurn": 4,
+          "elapsedMs": 8774,
+          "stateBytes": 191,
+          "dbBytes": 267800,
+          "totalBytes": 345916
+        },
+        {
+          "throughTurn": 9,
+          "elapsedMs": 18470,
+          "stateBytes": 191,
+          "dbBytes": 288400,
+          "totalBytes": 316942
+        },
+        {
+          "throughTurn": 14,
+          "elapsedMs": 26508,
+          "stateBytes": 191,
+          "dbBytes": 292520,
+          "totalBytes": 321919
+        },
+        {
+          "throughTurn": 18,
+          "elapsedMs": 36972,
+          "stateBytes": 194,
+          "dbBytes": 354320,
+          "totalBytes": 398339
+        }
+      ],
+      "observer": "events",
+      "liveEvents": {
+        "events": 58,
+        "snapshots": 58,
+        "bytes": 11188
+      },
+      "mainProcessIO": {
+        "wchar": 1591612,
+        "write_bytes": 2174976,
+        "cancelled_write_bytes": 40960
+      },
+      "files": {
+        "lifecycle": {
+          "bytes": 2059,
+          "writes": 6,
+          "syncs": 6
+        },
+        "recovery": {
+          "bytes": 7815,
+          "writes": 25,
+          "syncs": 0
+        },
+        "transcript": {
+          "bytes": 163104,
+          "writes": 84,
+          "syncs": 0
+        },
+        "usage": {
+          "bytes": 7098,
+          "writes": 39,
+          "syncs": 0
+        },
+        "wal": {
+          "bytes": 1203040,
+          "writes": 584,
+          "syncs": 61
+        }
+      },
+      "trackedBytes": 1383116
+    },
+    "measurementInterrupted": {
+      "clock": {
+        "replyDelayMs": 250,
+        "atRestMs": 18623,
+        "afterRestartMs": 18623,
+        "displayed": "PT18S"
+      },
+      "memorySamplesRetried": [
+        1
+      ],
+      "backend": "native-durable",
+      "turns": 9,
+      "requests": 21,
+      "revision": 31,
+      "measuredMs": 28519,
+      "mainHeapBytesAfterGC": [
+        {
+          "turn": 0,
+          "bytes": 46499488
+        }
+      ],
+      "intervals": [
+        {
+          "throughTurn": 4,
+          "elapsedMs": 9984,
+          "stateBytes": 191,
+          "dbBytes": 267800,
+          "totalBytes": 345927,
+          "activeSeconds": 6
+        },
+        {
+          "throughTurn": 9,
+          "elapsedMs": 24773,
+          "stateBytes": 191,
+          "dbBytes": 271920,
+          "totalBytes": 300789,
+          "activeSeconds": 16
+        },
+        {
+          "throughTurn": 9,
+          "elapsedMs": 28519,
+          "stateBytes": 194,
+          "dbBytes": 140080,
+          "totalBytes": 159382,
+          "activeSeconds": 18
+        }
+      ],
+      "observer": "events",
+      "liveEvents": {
+        "events": 31,
+        "snapshots": 31,
+        "bytes": 5977
+      },
+      "mainProcessIO": {
+        "wchar": 925967,
+        "write_bytes": 1437696,
+        "cancelled_write_bytes": 0
+      },
+      "files": {
+        "lifecycle": {
+          "bytes": 2059,
+          "writes": 6,
+          "syncs": 6
+        },
+        "recovery": {
+          "bytes": 5623,
+          "writes": 18,
+          "syncs": 0
+        },
+        "transcript": {
+          "bytes": 114794,
+          "writes": 48,
+          "syncs": 0
+        },
+        "usage": {
+          "bytes": 3822,
+          "writes": 21,
+          "syncs": 0
+        },
+        "wal": {
+          "bytes": 679800,
+          "writes": 330,
+          "syncs": 34
+        }
+      },
+      "trackedBytes": 806098
+    },
+    "oldStorage": {
+      "clock": {
+        "replyDelayMs": 300,
+        "atRestMs": 15862,
+        "afterRestartMs": 15862,
+        "displayed": "PT15S"
+      },
+      "backend": "legacy-json",
+      "migration": {
+        "version": "3.0.0-beta",
+        "sourceFiles": 3,
+        "imported": 1,
+        "resumed": false,
+        "status": "paused",
+        "taskCount": 4,
+        "transcriptUnchanged": true
+      },
+      "turns": 6,
+      "requests": 15,
+      "revision": 22,
+      "measuredMs": 28701,
+      "mainHeapBytesAfterGC": [
+        {
+          "turn": 0,
+          "bytes": 46062992
+        }
+      ],
+      "intervals": [
+        {
+          "throughTurn": 4,
+          "elapsedMs": 17888,
+          "stateBytes": 191,
+          "dbBytes": 0,
+          "totalBytes": 127443,
+          "activeSeconds": 9
+        },
+        {
+          "throughTurn": 6,
+          "elapsedMs": 28701,
+          "stateBytes": 194,
+          "dbBytes": 0,
+          "totalBytes": 111924,
+          "activeSeconds": 15
+        }
+      ],
+      "observer": "poll",
+      "mainProcessIO": {
+        "wchar": 329296,
+        "write_bytes": 684032,
+        "cancelled_write_bytes": 0
+      },
+      "files": {
+        "journal": {
+          "bytes": 2833,
+          "writes": 22,
+          "syncs": 0
+        },
+        "lifecycle": {
+          "bytes": 2059,
+          "writes": 6,
+          "syncs": 6
+        },
+        "snapshotsAndBriefs": {
+          "bytes": 129002,
+          "writes": 22,
+          "syncs": 22
+        },
+        "taskSnapshots": {
+          "bytes": 3622,
+          "writes": 3,
+          "syncs": 3
+        },
+        "transcript": {
+          "bytes": 99121,
+          "writes": 36,
+          "syncs": 0
+        },
+        "usage": {
+          "bytes": 2730,
+          "writes": 15,
+          "syncs": 0
+        }
+      },
+      "trackedBytes": 239367
+    }
+  }
+}

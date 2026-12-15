@@ -18,10 +18,8 @@ The published Popover and FocusScope artifacts contain complete MIT licenses wit
 
 ## Verification boundaries
 
-- `FixedViewportScroll.test.tsx` exercises the actual installed Radix components: dialog content shards, background blocking, nested Select and modal Popover, allowed internal wheel/touch scrolling, pinch zoom, Escape/focus restoration, repeated opening and unmount cleanup
-- `scrollbarDependency.test.ts` verifies removal from the lock and reachable dependency graph, one shared focus/scroll owner, public class-name compatibility, unchanged published event-handler bytes in all three module variants, and exact retained licenses
-- `serverWebNotices.test.ts` continues to require complete notices and reject unknown or missing terms
-- The native E2E regression checks real viewport geometry and scrolling. A jsdom event test is not evidence of native scrolling, layout, touch hardware or visual correctness
+- The [Electron journey](../../tests/e2e/fixed-viewport-scroll.spec.ts) checks real viewport geometry, nested controls and scrolling.
+- Package builds collect dependency notices and verify the web bundle before distribution. Inspect touch hardware and platform-specific appearance separately.
 
 An old package directory can remain in pnpm's local content/virtual-store cache after removal. It must not be reachable in the selected graph or contribute to shipped output. Clean-install and actual emitted-module capture checks, rather than a text-only notice edit, establish removal from a candidate.
 

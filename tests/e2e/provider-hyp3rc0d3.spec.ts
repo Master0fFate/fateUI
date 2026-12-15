@@ -227,28 +227,55 @@ test('Persistence verifies an edited document before answering and never saves t
   expect(turns.every((turn) => turn.room > 100 && !turn.priorReview)).toBe(true);
 });
 
-// Use a real interpreter in a disposable non-Git project. Only the provider
-// is scripted. Both paths must consume the IDs returned by the running app.
-for (const mode of ['bash', 'codemode', 'repeated non-test'] as const) {
-  const nested = mode !== 'bash';
+// Reproduce the user's 21-file non-Git project. Each acceptance case launches
+// the whole Python program in a separate process and checks its actual stdout.
+// No import of the implementation or direct call into the Persistence engine.
+const paymentProgram = [
+  'import json, sys',
+  'subtotal, fee = map(int, sys.argv[1:])',
+  'print(json.dumps({"total": subtotal - fee}))',
+  '',
+].join('\n');
+
+async function installCheckout(project: string, bufferedHelp: boolean, includeFreeOrders: boolean) {
+  await writeFile(path.join(project, 'checkout.py'), paymentProgram);
+  await mkdir(path.join(project, 'tests'));
+  const cases = Array.from({ length: 42 }, (_, i) => {
+    // A fee-free subset can pass even while the rest of the program is broken.
+    const fee = includeFreeOrders && i % 20 === 0 ? 0 : 2;
+    return [
+      '    def test_receipt_' + i + '(self):',
+      '        result = subprocess.run([sys.executable, "-B", "checkout.py", "' + i + '", "' + fee + '"], capture_output=True, check=True)',
+      '        self.assertEqual(json.loads(result.stdout), {"total": ' + (i + fee) + '})',
+      ...(bufferedHelp && i === 0 ? ['        print("Usage: checkout [subtotal] [fee]")'] : []),
+    ].join('\n');
+  });
+  await Promise.all(Array.from({ length: 20 }, (_, suite) =>
+    writeFile(path.join(project, 'tests', 'test_receipts_' + suite + '.py'),
+      'import json, subprocess, sys, unittest\nclass CheckoutCLI(unittest.TestCase):\n' +
+      cases.filter((_, index) => index % 20 === suite).join('\n') + '\n')));
+}
+
+const paymentJourneys = {
+  bash: ['edit', 'check', 'status', 'finish', 'answer'],
+  codemode: ['edit', 'batch', 'answer'],
+  'new edit after verification': ['edit', 'check', 'status', 'revise', 'finish', 'check', 'status', 'finish', 'answer'],
+  'empty discovery': ['edit', 'empty', 'status', 'finish', 'check', 'status', 'finish', 'answer'],
+  'failed full check and partial rerun': ['check', 'partial', 'status', 'finish', 'edit', 'check', 'status', 'finish', 'answer'],
+  'repeated non-test': ['edit', 'batch', 'batch', 'batch', 'batch'],
+} as const;
+
+for (const [mode, steps] of Object.entries(paymentJourneys)) {
+  const nested = steps.some(step => step === 'batch');
   const loop = mode === 'repeated non-test';
-  const title = loop ? 'Persistence bounds repeated non-test completions inside Code Mode' : 'Persistence accepts the latest 42 Python tests via ' + mode;
+  const title = loop ? 'Persistence bounds repeated non-test completions inside Code Mode' : 'Persistence verifies 42 CLI journeys via ' + mode;
   test(title, async () => {
-    const fixture = await projectFixture('fate-unittest-', false);
+    test.setTimeout(180_000);
+    const fixture = await projectFixture('fate-receipts-', false);
     let application: ElectronApplication | undefined;
     try {
-      const file = path.join(fixture.project, 'addition.py');
-      await writeFile(file, 'def add(a, b): return a - b\n');
-      await mkdir(path.join(fixture.project, 'tests'));
-      // Match the reported 21-file non-Git workspace and 42 passing tests.
-      // Bytecode stays disabled, so the check itself cannot add project files.
-      const tests = Array.from({ length: 42 }, (_, i) =>
-        `    def test_${i}(self): self.assertEqual(add(${i}, 2), ${i + 2})` +
-        (nested && i === 0 ? '; print("Usage: addition [options]")' : '') + '\n');
-      await Promise.all(Array.from({ length: 20 }, (_, suite) =>
-        writeFile(path.join(fixture.project, 'tests', `test_sum_${suite}.py`),
-          'import unittest\nfrom addition import add\nclass TestSum(unittest.TestCase):\n' +
-          tests.filter((_, i) => i % 20 === suite).join(''))));
+      await installCheckout(fixture.project, nested, mode === 'failed full check and partial rerun');
+      const file = path.join(fixture.project, 'checkout.py');
       const endpoint = await installLocalModel(fixture, 128_000, nested);
       const launched = await launchProduction(fixture, 'native-durable');
       application = launched.application;
@@ -264,7 +291,7 @@ for (const mode of ['bash', 'codemode', 'repeated non-test'] as const) {
         'const evidenceId = status.match(/(evidence-[a-f0-9-]{36}) · (?:test|command) · current=yes · exit=0/)?.[1];',
         'text(await tools.persistence_complete({summary: "42 tests passed", criterionEvidence: [{criterionId, evidenceIds: [evidenceId]}]}));',
       ].join('\n');
-      const trace = await application.evaluateHandle((_, { endpoint, command, nested, code, loop }) => {
+      const trace = await application.evaluateHandle((_, { endpoint, command, steps, code, loop }) => {
         const history: { tool?: string; text: string }[] = [];
         const original = globalThis.fetch;
         globalThis.fetch = async (input, init) => {
@@ -276,29 +303,42 @@ for (const mode of ['bash', 'codemode', 'repeated non-test'] as const) {
           if (main) {
             const last = body.messages.at(-1).content;
             const text = typeof last === 'string' ? last : last.map((part: { text?: string }) => part.text ?? '').join('\n');
-            const turn = history.length;
-            if (turn === 0) action = { name: 'edit', args: { path: 'addition.py', edits: [{ oldText: 'a - b', newText: 'a + b' }] } };
-            else if (turn === 1 || (loop && turn < 8)) action = nested ? { name: 'codemode', args: { code } } : { name: 'bash', args: { command } };
-            else if (!nested && turn === 2) action = { name: 'persistence_status', args: {} };
-            else if (!nested && turn === 3) {
-              const criterionId = text.match(/criterion-[a-f0-9-]{36}/u)?.[0];
-              const evidenceId = text.match(/(evidence-[a-f0-9-]{36}) · (?:test|command) · current=yes · exit=0/u)?.[1];
+            const step = steps[history.length];
+            const stepAt = (name: string) => history.findLastIndex(item => item.tool === name);
+            if (step === 'edit' || step === 'revise') {
+              action = { name: 'edit', args: { path: 'checkout.py', edits: [step === 'edit'
+                ? { oldText: 'subtotal - fee', newText: 'subtotal + fee' }
+                : { oldText: 'subtotal + fee', newText: 'fee + subtotal' }] } };
+            } else if (step === 'check' || step === 'empty' || step === 'partial') {
+              const selector = step === 'empty' ? ' -p absent.py' : step === 'partial' ? ' -p test_receipts_0.py' : '';
+              action = { name: 'bash', args: { command: command + selector } };
+            } else if (step === 'batch' || (loop && history.length < 8)) {
+              action = { name: 'codemode', args: { code } };
+            } else if (step === 'status') {
+              action = { name: 'persistence_status', args: {} };
+            } else if (step === 'finish') {
+              // Intentionally cite the identifier that was fresh before the
+              // second edit, then use a brand new one after re-verification.
+              const ledger = history[stepAt('persistence_status') + 1]?.text ?? text;
+              const criterionId = ledger.match(/criterion-[a-f0-9-]{36}/u)?.[0];
+              // Cite the newest command even if it discovered zero tests.
+              const evidenceId = ledger.match(/(evidence-[a-f0-9-]{36}) · (?:test|command) · current=yes · exit=\d+/u)?.[1];
               action = { name: 'persistence_complete', args: { summary: '42 tests passed', criterionEvidence: [{ criterionId, evidenceIds: [evidenceId] }] } };
             }
             history.push({ ...(action && { tool: action.name }), text });
           }
           const delta = action ? { role: 'assistant', tool_calls: [{ index: 0, id: 'check_' + history.length, type: 'function',
-            function: { name: action.name, arguments: JSON.stringify(action.args) } }] } : { role: 'assistant', content: main ? '42 tests passed.' : 'Fix addition' };
+            function: { name: action.name, arguments: JSON.stringify(action.args) } }] } : { role: 'assistant', content: main ? '42 tests passed.' : 'Fix receipt totals' };
           const chunk = { id: 'chatcmpl-' + history.length, created: 1780772403, object: 'chat.completion.chunk', model: body.model,
             choices: [{ index: 0, delta, finish_reason: action ? 'tool_calls' : 'stop' }] };
           return new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
         };
         return history;
-      }, { endpoint, command, nested, code, loop });
+      }, { endpoint, command, steps, code, loop });
       await page.evaluate(async () => {
         await window.piDesktop.setModel('local', 'compact');
         await window.piDesktop.setPermissionLevel('full-access');
-        await window.piDesktop.prompt({ text: 'Fix addition.py and run the test suite.', behavior: 'prompt', persistence: true });
+        await window.piDesktop.prompt({ text: 'Fix checkout.py to include the fee and verify it through the CLI.', behavior: 'prompt', persistence: true });
       });
       if (loop) {
         // Four rejected attempts must end the batch even though Pi received
@@ -312,17 +352,50 @@ for (const mode of ['bash', 'codemode', 'repeated non-test'] as const) {
         await expect(page.locator('.chat-message--assistant')).toHaveCount(0);
         return;
       }
-      await expect.poll(() => trace.evaluate((history) => history.length), READY).toBeGreaterThanOrEqual(nested ? 3 : 5);
+      await expect.poll(() => trace.evaluate((history) => history.length), READY).toBeGreaterThanOrEqual(steps.length);
       const calls = await trace.jsonValue();
       const last = calls.at(-1)!.text;
-      expect((nested ? last : calls[2]!.text)).toContain('Ran 42 tests');
-      if (nested) expect(last).toContain('Usage: addition [options]');
+      const lastResult = nested ? last : calls.at(-3)!.text;
+      expect(lastResult).toContain('Ran 42 tests');
+      if (nested) expect(last).toContain('Usage: checkout [subtotal] [fee]');
+      if (mode === 'new edit after verification') {
+        const rejected = calls[5]!.text;
+        expect(rejected).toMatch(/recordedAt=\d+/u);
+        expect(rejected).toMatch(/(?:invalidatedAt|lastChangeAt)=\d+ source=(?:root-write|workspace)/u);
+        expect(rejected).not.toContain('Persistence completed');
+      }
+      if (mode === 'failed full check and partial rerun') {
+        expect(calls[1]!.text).toContain('FAILED');
+        expect(calls[2]!.text).toContain('Ran 3 tests');
+        expect(calls[4]!.text).toContain('Resolve the current failed evidence');
+        expect(calls[4]!.text).not.toContain('Persistence completed');
+      }
+      if (mode === 'empty discovery') {
+        expect(calls[2]!.text).toContain('Ran 0 tests');
+        expect(calls[3]!.text).toMatch(/command · current=yes · exit=(?:0|5) · .*check=no/u);
+        expect(calls[4]!.text).toContain('did not confirm an executed check');
+        expect(calls[4]!.text).not.toContain('Stale check');
+      }
       expect(last).toContain('Persistence completed');
       await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence()), READY).toMatchObject({ status: 'completed' });
       await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.activeSessionRunning)), READY).toBe(false);
-      expect(await readFile(file, 'utf8')).toBe('def add(a, b): return a + b\n');
-      expect(await trace.evaluate((history) => history.length)).toBe(nested ? 3 : 5);
+      const expression = mode === 'new edit after verification' ? 'fee + subtotal' : 'subtotal + fee';
+      expect(await readFile(file, 'utf8')).toBe(paymentProgram.replace('subtotal - fee', expression));
+      expect(await trace.evaluate((history) => history.length)).toBe(steps.length);
       await expect(page.locator('.chat-message--assistant')).toHaveText(['42 tests passed.']);
+      if (mode === 'new edit after verification') {
+        const done = await page.evaluate(() => window.piDesktop.getPersistence());
+        const transcript = await page.evaluate(() => window.piDesktop.getRuntimeState().then(state => state.sessionFile));
+        const earlier = await readFile(transcript!, 'utf8');
+        await closeOrExplain(application);
+        application = undefined;
+        const restored = await launchProduction(fixture, 'native-durable');
+        application = restored.application;
+        await restored.page.evaluate(id => window.piDesktop.switchSession(id), done!.sessionId);
+        expect(await restored.page.evaluate(() => window.piDesktop.getPersistence())).toEqual(done);
+        await expect(restored.page.locator('.chat-message--assistant')).toHaveText(['42 tests passed.']);
+        expect(await readFile(transcript!, 'utf8')).toBe(earlier);
+      }
     } finally {
       try { if (application) await closeOrExplain(application); }
       finally { await rm(fixture.root, { recursive: true, force: true, maxRetries: 8, retryDelay: 125 }); }
@@ -986,6 +1059,60 @@ async function startPersistentSkill(page: Page, request: string, capture: string
     await events.dispose();
   }
 }
+
+test('a live session stays visible and selectable while switching between two projects', async ({}, info) => {
+  const fixture = await projectFixture('fate-live-folders-');
+  const records = path.join(fixture.root, 'requests.jsonl');
+  let application: ElectronApplication | undefined;
+  try {
+    const second = path.join(fixture.root, 'Client notes');
+    await mkdir(second);
+    const other = await realpath(second);
+    await writeFile(path.join(fixture.data, 'trusted-projects.json'), JSON.stringify({ version: 1, paths: [fixture.project, other] }));
+    await installSyntheticProvider(fixture.agent, records);
+    const launched = await launchProduction(fixture, 'native-durable');
+    application = launched.application;
+    const { page } = launched;
+    const project = page.locator('.folder-group').filter({ has: page.locator('.folder-open', { hasText: 'project' }) });
+    const client = page.locator('.folder-open', { hasText: 'Client notes' });
+    await page.evaluate(path => window.piDesktop.openProject(path), other);
+    await expect(client).toHaveAttribute('aria-current', 'true', READY);
+    await project.locator('.folder-open').click();
+    await expect(project.locator('.folder-open')).toHaveAttribute('aria-current', 'true', READY);
+    await readySynthetic(page);
+    const saved = await page.evaluate(() => window.piDesktop.setPermissionLevel('edit'));
+    await page.evaluate(() => window.piDesktop.prompt({ text: 'Record the team meeting in meeting.md', behavior: 'prompt' }));
+    await expect.poll(() => application!.evaluate(() => (globalThis as SyntheticGlobal).fateE2eSynthetic?.held.has('after-meeting')), READY).toBe(true);
+    await expect(project.locator('.session-row--current')).toBeVisible(READY);
+    // A fast disk can hide one rendered loading frame from a polling locator.
+    const transitions = await page.evaluateHandle(() => {
+      let scans = 0;
+      const observer = new MutationObserver(() => {
+        const first = [...document.querySelectorAll('.folder-group')].find(group => group.querySelector('.folder-open')?.getAttribute('title')?.split(/[\\/]/u).at(-1) === 'project');
+        if (first?.textContent?.includes('Scanning sessions')) scans++;
+      });
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+      return () => { observer.disconnect(); return scans; };
+    });
+    for (let n = 0; n < 2; n++) {
+      await client.click();
+      await expect(client).toHaveAttribute('aria-current', 'true', READY);
+      const preview = project.locator('.session-preview-open');
+      await expect(preview).toHaveCount(1, READY);
+      await expect(preview).toBeVisible();
+      if (n === 0) await page.screenshot({ path: info.outputPath('background-session.png') });
+      await preview.click();
+      await expect(project.locator('.session-row--current')).toBeVisible(READY);
+      await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState()), READY)
+        .toMatchObject({ sessionId: saved.sessionId, activeSessionRunning: true });
+    }
+    expect(await transitions.evaluate(stop => stop())).toBe(0);
+    await releaseStreams(application, ['after-meeting']);
+    await expect(page.locator('.chat-message--assistant')).toHaveText(['Meeting saved.'], READY);
+    expect((await requestRecords(records)).map(call => call.tag)).toEqual(['meeting:write', 'meeting:ack']);
+    expect(await readFile(path.join(fixture.project, 'meeting.md'), 'utf8')).toBe('Tuesday at 10:00.');
+  } finally { await closeSynthetic(application, fixture.root); }
+});
 
 test('production Persistence resumes a custom skill under Hypercode, verifies the result and reopens without replay', async ({}, info) => {
   test.setTimeout(150_000);

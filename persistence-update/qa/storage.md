@@ -40,7 +40,7 @@ From a trusted checkout with the dependencies and desktop smoke prerequisites in
 
 ```sh
 pnpm verify:v2 --scope core
-ACTIVITY_MERGE_BENCH=1 pnpm test src/renderer/features/shell/ActivityPanel.test.tsx
+pnpm test
 export FATE_WEB_CHROMIUM_EXECUTABLE=/usr/bin/chromium
 pnpm test:browser-smoke
 pnpm test:web

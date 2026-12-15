@@ -1,0 +1,371 @@
+{
+  "commit": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "tag": "v3.0.0-beta",
+  "method": "Compared the local Git blobs and file sizes against the release commit tree returned by GitHub. Compared SHA-256 of the three MP4 downloads against the source files. Decoded each stream to a null sink. Compared the showcase AAC stream with the original from the earlier README.",
+  "original": "https://github.com/user-attachments/assets/d72c03b5-6162-41fd-b8f9-7a11fe950bb1",
+  "originalAacSha256": "4a792b9282d3aca67bb6066bd0302919df885d65b4683777e6fbf67d2016d556",
+  "media": [
+    {
+      "path": "persistence-update/fateUI-showcase-1080p60.mp4",
+      "url": "https://raw.githubusercontent.com/Master0fFate/fateUI/refs/tags/v3.0.0-beta/persistence-update/fateUI-showcase-1080p60.mp4",
+      "bytes": 21447896,
+      "sha256": "44db77a5a25844da82c09050a6a4606514cadcece01bd114cd4f0614f0bcf816",
+      "streams": [
+        {
+          "codec_name": "h264",
+          "codec_type": "video",
+          "width": 1920,
+          "height": 1080,
+          "avg_frame_rate": "60/1",
+          "duration": "39.066667",
+          "nb_frames": "2344"
+        },
+        {
+          "codec_name": "aac",
+          "codec_type": "audio",
+          "sample_rate": "48000",
+          "channels": 2,
+          "avg_frame_rate": "0/0",
+          "duration": "39.066000",
+          "nb_frames": "1833"
+        }
+      ],
+      "chapters": 0,
+      "aacSha256": "4a792b9282d3aca67bb6066bd0302919df885d65b4683777e6fbf67d2016d556",
+      "decoded": true
+    },
+    {
+      "path": "persistence-update/FateUI-Persistence.mp4",
+      "url": "https://raw.githubusercontent.com/Master0fFate/fateUI/refs/tags/v3.0.0-beta/persistence-update/FateUI-Persistence.mp4",
+      "bytes": 52072926,
+      "sha256": "20f51c569c9131f41dee65cd5f2e896146d7e965d1618425b6037567315b3b59",
+      "streams": [
+        {
+          "codec_name": "h264",
+          "codec_type": "video",
+          "width": 1920,
+          "height": 1080,
+          "avg_frame_rate": "60/1",
+          "duration": "162.000000",
+          "nb_frames": "9720"
+        },
+        {
+          "codec_name": "aac",
+          "codec_type": "audio",
+          "sample_rate": "48000",
+          "channels": 2,
+          "avg_frame_rate": "0/0",
+          "duration": "162.000000",
+          "nb_frames": "7595"
+        },
+        {
+          "codec_name": "bin_data",
+          "codec_type": "data",
+          "avg_frame_rate": "0/0",
+          "duration": "162.000000",
+          "nb_frames": "54"
+        }
+      ],
+      "chapters": 54,
+      "aacSha256": "abdc7c54306886c144d14091050a301d06095e2c1b730e9f23c8e19ee1da62d4",
+      "decoded": true
+    },
+    {
+      "path": "persistence-update/qa/persistence/effort.mp4",
+      "url": "https://raw.githubusercontent.com/Master0fFate/fateUI/refs/tags/v3.0.0-beta/persistence-update/qa/persistence/effort.mp4",
+      "bytes": 836798,
+      "sha256": "c9ac0458c4b1c27644efc007ebcc8100c2921bec5042c6e027854158c65f914a",
+      "streams": [
+        {
+          "codec_name": "h264",
+          "codec_type": "video",
+          "width": 1920,
+          "height": 828,
+          "avg_frame_rate": "60/1",
+          "duration": "8.550000",
+          "nb_frames": "513"
+        }
+      ],
+      "chapters": 0,
+      "decoded": true
+    }
+  ],
+  "screenshotPairSizes": {
+    "1280x760": 18,
+    "1400x900": 1,
+    "2240x1440": 1,
+    "1280x720": 8,
+    "640x760": 10,
+    "784x284": 1,
+    "900x700": 1,
+    "1480x950": 1,
+    "320x568": 1,
+    "1440x1000": 3,
+    "1600x960": 3,
+    "600x620": 1,
+    "980x820": 2,
+    "1440x820": 1
+  },
+  "screenshotSha256": [
+    {
+      "component": "new-chat",
+      "before": "acb64465dc428d5958f62cb220b33eff0019fe665392d491fb616a16c49a3a14",
+      "after": "efc10cdb849676fc83a1b06a26e4408f11049aaec38329c943423b5e54333bfc"
+    },
+    {
+      "component": "draft",
+      "before": "7ebd0f191cf08c7560bb640c170ad0eda046367b7882d2cab7e3ffe34f2a97eb",
+      "after": "358be04fb23388f592b13502ffaa58439a9a0c4d8224e502cadb3d05f4fe8ded"
+    },
+    {
+      "component": "providers",
+      "before": "fa81b42cd3630414ee9d9296a14a0279e8183fff9d4be528c730989641c7f88a",
+      "after": "970d35f473e26910fed6d9ef27b20cbeb51296a8833143e97d5791fc3a2b6470"
+    },
+    {
+      "component": "models",
+      "before": "8b09e8d7c7dbf1abe97b708933b7f7e4688048ea14489f1f6f7dd51d62e8230e",
+      "after": "ceb4278dee2dcec7b58dddaaf69241b7f68585285f515ac55356a5fb5d600f22"
+    },
+    {
+      "component": "pricing",
+      "before": "f3a8e279800ebbe655f41172a43a6c86e5e21516399ea3999bb74db381f41951",
+      "after": "614119dc26ea8193532b2f2f2fc724627406b30f459ec1baf6a5f8c64e6d5449"
+    },
+    {
+      "component": "access",
+      "before": "268cac65ed7790bab49141077883004ff5657f7ee2482787f7485b787df6bec7",
+      "after": "9c751730efaa43f5608c91e6003619312c7cd015b2fa80ad80b7ff20f8595e4d"
+    },
+    {
+      "component": "branch",
+      "before": "2c958ae84a695520a39ba2a6102b89f4202c416b2d2fa56e7fc88344f15e63c1",
+      "after": "1bbb7df98a9bf34f85494273558abebb241b82a95037b91ac8efebde894d1cc8"
+    },
+    {
+      "component": "branch-conflict",
+      "before": "3110444c2384cd2c7176377f5225aa58122d789636e055a531c0c759f6228801",
+      "after": "a79734c8e0f4f6f45d5124521618e397ecc820e4af2834966178c80f860edd0c"
+    },
+    {
+      "component": "workbench",
+      "before": "c2bcaf3bf25d3766196eaa5c47367cd8b5fa20ce67b44b94a95729055b8f69df",
+      "after": "cb1d90ec79767609d150ca0a89d99d708709d92a102c486d79af890c0a2dc84f"
+    },
+    {
+      "component": "workbench-zoom",
+      "before": "989b62edcc43c2418a2e24b3f80e8d17625c1c512b0d32cb1155db5bf37ac072",
+      "after": "ffaa0c7f886a1de264e8d8f8787af1d0b693e1fb3418d54275f61cb5bb4b37a3"
+    },
+    {
+      "component": "chat",
+      "before": "612eb26e4324e4e7c29e1a2eb0cb709fb619421e876da00bfa0a410d1438d886",
+      "after": "b8d935c0e57503c2c5014d560e60d2d8dc5836df6192c2d28b095f5c300d9640"
+    },
+    {
+      "component": "chat-context",
+      "before": "7faa78caea238d8a119480db38cabedd2ec28b114882d197a0edb49016d309a1",
+      "after": "33d5919f283a0087cfa801e4140bd0c5dff94290100c881e4cb1e2166dd868fc"
+    },
+    {
+      "component": "chat-daylight",
+      "before": "d94f966036862f86b589e3a402d0580465066c9d218d61f34ae98d27a206cccf",
+      "after": "6c0f75de21659831e3e81fef8b419652af8d3813a56a3974afa232168cae5aff"
+    },
+    {
+      "component": "chat-search",
+      "before": "56717980a3d26226f03148788d92e5eb340d21d8d123da2b625abc33511bc225",
+      "after": "a461ae04dde03d3801bd96d07b3c5eb74ade14ef507949f786a9b88cbdf86329"
+    },
+    {
+      "component": "chat-search-zoom",
+      "before": "6a7b0754d2f9c94612289a2fda1ed7639e1f9917734bf54ab45f9b07a727eff9",
+      "after": "dada60184141d1fd8a147a80983544fd92f9d787442e276875f68591dde83249"
+    },
+    {
+      "component": "questionnaire",
+      "before": "3c7360328a7dfcac675aefcf50d3a992569af8c2e8899e3e5e7e738cb5a90e23",
+      "after": "6d3b1233a23a98cdb1242e85b23f3ce07d24d6b6975ba25636b61dfffc31a105"
+    },
+    {
+      "component": "message-queue",
+      "before": "c225aedbe2d547dc253f37c0e97608410ebadaf6c45c8dcad6e926b3c2062d44",
+      "after": "d892e838cf06a7fded7797250d02e48f1e49493950e4dd5364464ce17e42a115"
+    },
+    {
+      "component": "message-queue-zoom",
+      "before": "e118a503cf62b620159342574b0007b5e1a230d7ee38ea6962f0471540b3f976",
+      "after": "5bb6b4747619a442eaa5774cb2b190a93a8a189800c482b2a33fb35bc27d037b"
+    },
+    {
+      "component": "commands",
+      "before": "49e9744eb62834365b070a862241bc49cbe3ef589b3536aa4914d781b5581674",
+      "after": "484a22d0bd70db03569cc4f74b8d564abbbce2ecbea5ec91979754d0cb1144ab"
+    },
+    {
+      "component": "terminal",
+      "before": "1280fe2cc1d9342dfb124c24cfd0f7f8b2026cfb929a7e22bf74308d13f0b657",
+      "after": "364f062527cc1b4d8ad8303934c721036290452eac655caa02eb49ad67855556"
+    },
+    {
+      "component": "diff-note",
+      "before": "bdcca0705a0ed5a6403e6f2c924861858f440ccfd9b9c8427aa8374797921c03",
+      "after": "113371eddf13f1f7de391b448859df62310fbd85166779ccbe298958b9d8a993"
+    },
+    {
+      "component": "diff-zoom",
+      "before": "905e509fcedb0846d5d84af34a980c9d247d1afd09e0de76d3bd57abdefa462a",
+      "after": "1666dcb73524f18abff1046ac5389f0debf1a8035b30bd7b7fe9c9585b30eafc"
+    },
+    {
+      "component": "diff-expanded",
+      "before": "58133e26900af1c82034e37fe40b6caba2f496b334fffdc256da895ca300aae2",
+      "after": "4a8fffd3984e1d2d649d42519eb18cdffe6267e3bb1240343dc5592208eb6981"
+    },
+    {
+      "component": "changed-files",
+      "before": "16cf1d14c80053eb257750ce71be179172084de720580d018ef0e7db1485f3bb",
+      "after": "e8f5eb2792c1272d3673d06d41f93d969c286f3b0c3555afe9df0b057ee2cb4f"
+    },
+    {
+      "component": "discard-hunk",
+      "before": "417b1c4b26bd542a8dd6febd2c57470964bb7698f6a09cbec8069924ecf96465",
+      "after": "518b1d88356e2dfac5f3730b5cb8488cddda613296ccacd977841cd0b40f4f52"
+    },
+    {
+      "component": "remote-branches",
+      "before": "8f82191042b556d9ecc74c36a336a76709cb2c7b965c8e6be11edd2f6bda0a87",
+      "after": "59fa3da0339ca47964bf9d1c1becb298bda5102e1c5a0526aa1607836e6f4bf7"
+    },
+    {
+      "component": "worktree-edits",
+      "before": "4aeea748d8c33e7f6967a67e382b422fc22b42b2338acf77a716d0ecb508185e",
+      "after": "d968864e3a4f7b6352e5f7753c0784e300fd74bdee460846d37147af30949365"
+    },
+    {
+      "component": "persistence-effort",
+      "before": "5097a48bff8acfeb7387ada6c65a992fbdbc4095fe5f17c15a1dc6a87f85c693",
+      "after": "4b58ae1adf5a5abbd844ffcafed01d5964a0ebd9ca51356c99367e0b748154df"
+    },
+    {
+      "component": "persistence-active",
+      "before": "c300efa34d2a14a4b04874cc4bd1f1287f6e7cbae7c6997c3f5ec9bc7eb490a0",
+      "after": "d8a90d493eac3c313da98e4bcbac54e7e3eb45075bfdc2d3f44eaae5f7fd0a7f"
+    },
+    {
+      "component": "persistence-zoom",
+      "before": "549a691fce87482e1bb95d58b2ae85019dc995cce72471aad186757863d72698",
+      "after": "9c2f79c46e173ded7981b330245bb63d3c8eae64470f960a7cc581c187dac8c5"
+    },
+    {
+      "component": "persistence-recovery",
+      "before": "12e16c86d402a22701957fa0a9eb2528cd59d049de059e271991346764ab5dc4",
+      "after": "6a4caf6c60db41799ad740c8afa86b97eaba64e8436717739b6e04ddd3b30492"
+    },
+    {
+      "component": "browser-workspace",
+      "before": "60f1acd0cf3a1236b5befe259e024e92b474366a33351482af04570ae5bbda1d",
+      "after": "e20ca7bd8e17db19cfb4ca683e212b6970e459fec60567a6bdf9d3be2d710ab5"
+    },
+    {
+      "component": "browser-narrow",
+      "before": "a149f39f26e338662dbfb2fbf85e2de89ab50f5feac5b9ac351eb0b64c2ad258",
+      "after": "80e6ac4af7f3f04888bcb3c8b256036b770084bbb42ed2c88ae5151301cf190d"
+    },
+    {
+      "component": "browser-tasks",
+      "before": "4a74092d91d8f0913bd44f67f568cd62e0b54be030f7b464a00c91623122b232",
+      "after": "c8797f919fbe991df94446606c60f7e627b37ef15913e03c1cff75de5bfe71bf"
+    },
+    {
+      "component": "browser-edit-task",
+      "before": "105d3ef642e1d78fcccbda5fe1adc9824f51958214476c5624cda8eaf05d629b",
+      "after": "7ac1cac46ea7df2b927428883d49ad0455ea97e371c0206d32a5454223a6f06b"
+    },
+    {
+      "component": "browser-persistence",
+      "before": "e3e95abe64f8bf67cd146c3d005c5383c41e4c42fdefc4bc7302e1b41992b039",
+      "after": "0c9aed4a2aae21f481be19a059d6c6718b583d20149f75a05d7eee97ed42916d"
+    },
+    {
+      "component": "settings-general",
+      "before": "b8880630e4fabadede3fa3120de18215ea9b2df6195c2f7a6a531af94de0bd11",
+      "after": "3ba7cdbd58386371035fd934e3481f82dbeca62f8ef15b242a9b4443b3926366"
+    },
+    {
+      "component": "settings-ai",
+      "before": "97ababa60a31fc30d5f8bddff80470ae025fef9af70260e2f2b0d9afec0c1205",
+      "after": "7008e6c63748d564f4c2e015a3dcd8038566ba1118d4c49cbd23dd7a26023578"
+    },
+    {
+      "component": "settings-mcp",
+      "before": "c19f9d8b041851b2fc61ecd20a43b1ffc55f4cc7b755cdf784adb0e9fd1193e9",
+      "after": "8fcb7353ffd5bb2e04b4b2a64a149813e9c476b4a5179fdc4097d17f4d02ae64"
+    },
+    {
+      "component": "settings-voice",
+      "before": "ebede4a8b733e446eca4411db794b86b4b60477103c2f611c6e90f454836811b",
+      "after": "c936b2d4570c99210b467dc0acadd5ce48d37bc13f0953f44b1d876ed6bc83af"
+    },
+    {
+      "component": "settings-updates",
+      "before": "3209844d85b0cf1a067897cffbf74d9558f1c64ff0248d48f4ac8161524ed34c",
+      "after": "908e98e515145e897a18d193ba48bd12b13f31ce8adc1bbd0b60e8af3d43c7ce"
+    },
+    {
+      "component": "settings-update-details",
+      "before": "a86428e8b37b54b47bea76428b18c1b4684a818c903a1254f92fc6afdc2baa94",
+      "after": "c6002a39d979d064dfa30af7bae18778543fe5b2a43af5379a61d727174a4c60"
+    },
+    {
+      "component": "settings-hosts",
+      "before": "34893db5531d4115c37e16db3098b1eed251ed3221c590a00b5f53c57b00590d",
+      "after": "6bd228036a6c1cb2bcf700fbfeb5181f5a52f1ae6e55b19566ff7396a2be451a"
+    },
+    {
+      "component": "settings-host-command",
+      "before": "7d9350774aefb2981ca877e5cdddb3f5f0ec7c78f32cdec9f95753fb86ad0687",
+      "after": "9c6a3bace2e60555f7e691287d889ec77fbcf78241619a1eb82c3bd112e1aaa9"
+    },
+    {
+      "component": "settings-code",
+      "before": "45a74cd52ec6279536e47bbe0bf553ff56f8a226837123280f2037061b001bd2",
+      "after": "7156c676dd1f74ea75669ae736df1e7b7714b88cfd629588d57832baf369321a"
+    },
+    {
+      "component": "theme-graphite",
+      "before": "e00c8f451dd3f8820f1d256504da21e9ca9cde198d2a47e59507117040f008a2",
+      "after": "f808f7101a1a1d709c87525fa1df18fe764c272b9492821b96ed53617f810230"
+    },
+    {
+      "component": "theme-daylight",
+      "before": "af422d162dcab6c6a2af236dbe2f8311fee7ebda10695cffc1a70cfb0ff801bb",
+      "after": "864a1aab14b220b9248c1bf08a4da4720399ee8643273699df6c24a571c1286b"
+    },
+    {
+      "component": "theme-angelcore",
+      "before": "93706910529e9b0b1fb444531b6b756460c1cee9ded71b576b75b2f932f19f48",
+      "after": "1e4c1881ece337a0cf7cc4c1abebb3699143ddc5614b5f01555ed3a923f2e2d2"
+    },
+    {
+      "component": "layout-narrow",
+      "before": "4f3dcabc59d5bace4a1ecfdc57cc5f8d14fdac82ba20032b4ea4458091e85622",
+      "after": "fce405c85089ed830b8d15dd1f055556e135dd4dc0ba2e5d115071d2fe224e6c"
+    },
+    {
+      "component": "layout-compact",
+      "before": "10d7dae5e7b59281e4f3b99fb7320234dd5dc3b463551ecd745c69a064a63085",
+      "after": "217881b287951b6dd67d53a114bb9cfc76b789f1e8e79b48638082a89efafa35"
+    },
+    {
+      "component": "layout-angelcore",
+      "before": "a672c74e86f38dddd35afcd341811a2efca8554beed013adc4d4939847bb93a6",
+      "after": "95536b40b15f2cee4fd5d2df081bfe6abfa7166c5fe404a380f588b08283913c"
+    },
+    {
+      "component": "layout-m3-expressive",
+      "before": "967332aed347cf6a669bca3d7caf7db8aa85f911a20ebcd3f0b4b634714adda6",
+      "after": "dca4d3e852312c4addc46fecfa8a81e7ec236c8ccc5fd61e88a727ca737a8bd1"
+    }
+  ]
+}

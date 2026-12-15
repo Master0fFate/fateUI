@@ -1,0 +1,842 @@
+{
+  "commit": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "os": "Linux x64",
+  "source": "Detached GitHub checkout with the restored cloud toolchain. Frozen offline install. Separate temporary profile, Xvfb, software rendering.",
+  "pnpm": "12.14.0",
+  "nodePtyAndElectron": true,
+  "typecheck": true,
+  "files": 257,
+  "unit": {
+    "passed": 2906,
+    "skipped": 2
+  },
+  "desktop": {
+    "passedOnFirstAttempt": 137,
+    "passedOnRetry": 0,
+    "results": [
+      {
+        "status": "✓",
+        "index": "1",
+        "test": "tests/e2e/agent-workspaces.spec.ts:11:1 › Settings owns workspace policy while Run Agents reviews and retains work",
+        "duration": "20.2s"
+      },
+      {
+        "status": "✓",
+        "index": "2",
+        "test": "tests/e2e/angelcore-complete.spec.ts:83:1 › Angelcore styles populated surfaces and never wraps the composer toolbar with Memory on",
+        "duration": "38.1s"
+      },
+      {
+        "status": "✓",
+        "index": "3",
+        "test": "tests/e2e/angelcore-complete.spec.ts:273:1 › v2 pack fonts, embedded image, density styles and user font overrides survive restart",
+        "duration": "31.3s"
+      },
+      {
+        "status": "✓",
+        "index": "4",
+        "test": "tests/e2e/background.spec.ts:6:1 › local image backgrounds are really dithered, palette-independent, persistent, and removable",
+        "duration": "37.4s"
+      },
+      {
+        "status": "✓",
+        "index": "5",
+        "test": "tests/e2e/composer-toolbar.spec.ts:9:3 › default keeps the composer actions reachable as the editor grows and panes narrow",
+        "duration": "9.5s"
+      },
+      {
+        "status": "✓",
+        "index": "6",
+        "test": "tests/e2e/composer-toolbar.spec.ts:9:3 › dreamcore keeps the composer actions reachable as the editor grows and panes narrow",
+        "duration": "9.1s"
+      },
+      {
+        "status": "✓",
+        "index": "7",
+        "test": "tests/e2e/composer-toolbar.spec.ts:9:3 › m3-expressive keeps the composer actions reachable as the editor grows and panes narrow",
+        "duration": "10.9s"
+      },
+      {
+        "status": "✓",
+        "index": "8",
+        "test": "tests/e2e/control-cohesion.spec.ts:21:3 › default keeps confirmations, folder actions and composer rails coherent",
+        "duration": "24.4s"
+      },
+      {
+        "status": "✓",
+        "index": "9",
+        "test": "tests/e2e/control-cohesion.spec.ts:21:3 › dreamcore keeps confirmations, folder actions and composer rails coherent",
+        "duration": "14.1s"
+      },
+      {
+        "status": "✓",
+        "index": "10",
+        "test": "tests/e2e/core-ipc-window.spec.ts:22:1 › [legacy-json] production core opens a second trusted window without another runtime owner and restarts",
+        "duration": "11.4s"
+      },
+      {
+        "status": "✓",
+        "index": "11",
+        "test": "tests/e2e/core-ipc-window.spec.ts:68:1 › [legacy-json] production IPC captures the trusted project for files, Git, Monitor and a project switch",
+        "duration": "8.2s"
+      },
+      {
+        "status": "✓",
+        "index": "12",
+        "test": "tests/e2e/core-ipc-window.spec.ts:22:1 › [native-durable] production core opens a second trusted window without another runtime owner and restarts",
+        "duration": "15.0s"
+      },
+      {
+        "status": "✓",
+        "index": "13",
+        "test": "tests/e2e/core-ipc-window.spec.ts:68:1 › [native-durable] production IPC captures the trusted project for files, Git, Monitor and a project switch",
+        "duration": "9.9s"
+      },
+      {
+        "status": "✓",
+        "index": "14",
+        "test": "tests/e2e/core-ipc-window.spec.ts:119:1 › a read that arrives while a project is still opening is answered for that project",
+        "duration": "9.0s"
+      },
+      {
+        "status": "✓",
+        "index": "15",
+        "test": "tests/e2e/fixed-viewport-scroll.spec.ts:8:1 › fixed viewport preserves real dialog/select scrolling, geometry and focus",
+        "duration": "8.6s"
+      },
+      {
+        "status": "✓",
+        "index": "16",
+        "test": "tests/e2e/home-models.spec.ts:30:3 › startup catalog › refreshes an open Home picker without losing the draft, model, or search",
+        "duration": "10.2s"
+      },
+      {
+        "status": "✓",
+        "index": "17",
+        "test": "tests/e2e/home-models.spec.ts:142:1 › default workspace distinguishes speakers and current choices without colored rules",
+        "duration": "24.5s"
+      },
+      {
+        "status": "✓",
+        "index": "18",
+        "test": "tests/e2e/home-models.spec.ts:239:1 › returning to a saved session restores an interrupted run and the draft without a provider turn",
+        "duration": "14.7s"
+      },
+      {
+        "status": "✓",
+        "index": "19",
+        "test": "tests/e2e/home-models.spec.ts:287:1 › Persistence stays on the effort slider and recovery fits at 200 percent zoom",
+        "duration": "12.1s"
+      },
+      {
+        "status": "✓",
+        "index": "20",
+        "test": "tests/e2e/home-models.spec.ts:334:1 › searching for the active session on Home opens it without sending or losing either draft",
+        "duration": "8.0s"
+      },
+      {
+        "status": "✓",
+        "index": "21",
+        "test": "tests/e2e/home-models.spec.ts:360:1 › Home promotes the first request and streamed reply exactly once and keeps them through the next turn",
+        "duration": "10.3s"
+      },
+      {
+        "status": "✓",
+        "index": "22",
+        "test": "tests/e2e/home-models.spec.ts:429:1 › hidden models can be enabled in Settings before opening any project",
+        "duration": "8.5s"
+      },
+      {
+        "status": "✓",
+        "index": "23",
+        "test": "tests/e2e/home-models.spec.ts:461:1 › a failed local catalog load offers a retry and keeps the unsent draft",
+        "duration": "5.8s"
+      },
+      {
+        "status": "✓",
+        "index": "24",
+        "test": "tests/e2e/home-models.spec.ts:475:1 › a checkout changed before Send clears the stale target and keeps a recoverable draft",
+        "duration": "6.3s"
+      },
+      {
+        "status": "✓",
+        "index": "25",
+        "test": "tests/e2e/home-models.spec.ts:499:1 › cancelling native trust keeps the chosen permission, folder and draft without calling the provider",
+        "duration": "6.6s"
+      },
+      {
+        "status": "✓",
+        "index": "26",
+        "test": "tests/e2e/home-models.spec.ts:528:1 › find in chat reaches a saved message across 5000 entries without touching the draft or sending",
+        "duration": "11.8s"
+      },
+      {
+        "status": "✓",
+        "index": "27",
+        "test": "tests/e2e/home-models.spec.ts:660:1 › preferences and palette respect the same available reasoning levels as the model picker",
+        "duration": "17.1s"
+      },
+      {
+        "status": "✓",
+        "index": "28",
+        "test": "tests/e2e/home-models.spec.ts:708:1 › Persistence has no extra setup or per-run form in AI settings",
+        "duration": "6.2s"
+      },
+      {
+        "status": "✓",
+        "index": "29",
+        "test": "tests/e2e/home-models.spec.ts:722:3 › Persistence stops three identical tool failures on the first Home turn",
+        "duration": "7.1s"
+      },
+      {
+        "status": "✓",
+        "index": "30",
+        "test": "tests/e2e/home-models.spec.ts:722:3 › ordinary chats can recover from tool failures on the first Home turn",
+        "duration": "7.7s"
+      },
+      {
+        "status": "✓",
+        "index": "31",
+        "test": "tests/e2e/home-models.spec.ts:749:1 › Persistence starts from Home, stops stalled work and accepts a fresh max-effort brief in chat",
+        "duration": "11.3s"
+      },
+      {
+        "status": "✓",
+        "index": "32",
+        "test": "tests/e2e/home-models.spec.ts:821:1 › the reasoning slider supports consecutive keys and retains a choice across models without reasoning",
+        "duration": "9.9s"
+      },
+      {
+        "status": "✓",
+        "index": "33",
+        "test": "tests/e2e/home-workflow.spec.ts:36:3 › Home setup via click chooses a folder then requests a provider without starting a chat",
+        "duration": "5.9s"
+      },
+      {
+        "status": "✓",
+        "index": "34",
+        "test": "tests/e2e/home-workflow.spec.ts:36:3 › Home setup via Enter chooses a folder then requests a provider without starting a chat",
+        "duration": "5.1s"
+      },
+      {
+        "status": "✓",
+        "index": "35",
+        "test": "tests/e2e/home-workflow.spec.ts:78:1 › zoom to 320 CSS pixels preserves keyboard controls, drawers, draft and desktop layout",
+        "duration": "6.0s"
+      },
+      {
+        "status": "✓",
+        "index": "36",
+        "test": "tests/e2e/home-workflow.spec.ts:133:1 › one Escape dismisses the navigation drawer with a keyboard tooltip open",
+        "duration": "3.7s"
+      },
+      {
+        "status": "✓",
+        "index": "37",
+        "test": "tests/e2e/home-workflow.spec.ts:150:1 › switching between a local session and Home preserves both drafts",
+        "duration": "5.5s"
+      },
+      {
+        "status": "✓",
+        "index": "38",
+        "test": "tests/e2e/home-workflow.spec.ts:168:1 › opening a project by shortcut takes the first keystroke into the composer",
+        "duration": "4.4s"
+      },
+      {
+        "status": "✓",
+        "index": "39",
+        "test": "tests/e2e/home-workflow.spec.ts:178:1 › provider search takes keyboard focus inside Settings and one Escape returns it",
+        "duration": "5.1s"
+      },
+      {
+        "status": "✓",
+        "index": "40",
+        "test": "tests/e2e/home-workflow.spec.ts:193:1 › cancelling Open project on Home does not reveal the previously active project",
+        "duration": "5.9s"
+      },
+      {
+        "status": "✓",
+        "index": "41",
+        "test": "tests/e2e/home-workflow.spec.ts:209:1 › new chat keeps a staged folder and never targets hidden session commands",
+        "duration": "5.2s"
+      },
+      {
+        "status": "✓",
+        "index": "42",
+        "test": "tests/e2e/home-workflow.spec.ts:240:1 › Home keyboard and palette actions reveal the intended input or workspace",
+        "duration": "6.3s"
+      },
+      {
+        "status": "✓",
+        "index": "43",
+        "test": "tests/e2e/home-workflow.spec.ts:258:1 › Enter in a trusted project without models opens setup and keeps the unsent draft",
+        "duration": "4.8s"
+      },
+      {
+        "status": "✓",
+        "index": "44",
+        "test": "tests/e2e/home-workflow.spec.ts:275:1 › typing /login on Home works before folder setup and leaves the next project empty",
+        "duration": "4.5s"
+      },
+      {
+        "status": "✓",
+        "index": "45",
+        "test": "tests/e2e/home-workflow.spec.ts:289:1 › Home rejects chat commands before folder setup without forwarding them to a project",
+        "duration": "5.0s"
+      },
+      {
+        "status": "✓",
+        "index": "46",
+        "test": "tests/e2e/home-workflow.spec.ts:304:1 › Home /login opens providers, restores the caret and leaves the next project empty",
+        "duration": "4.8s"
+      },
+      {
+        "status": "✓",
+        "index": "47",
+        "test": "tests/e2e/home-workflow.spec.ts:333:1 › palette handoff gives keyboard input to the provider search on cold and warm opens",
+        "duration": "6.1s"
+      },
+      {
+        "status": "✓",
+        "index": "48",
+        "test": "tests/e2e/home-workflow.spec.ts:356:1 › a fresh Home without models offers provider setup before choosing a project",
+        "duration": "4.4s"
+      },
+      {
+        "status": "✓",
+        "index": "49",
+        "test": "tests/e2e/home-workflow.spec.ts:367:1 › in a project the same palette action inserts /login into the session draft",
+        "duration": "4.8s"
+      },
+      {
+        "status": "✓",
+        "index": "50",
+        "test": "tests/e2e/home-workflow.spec.ts:375:1 › Choose folder opens the native picker directly and cancellation keeps the Home draft",
+        "duration": "3.7s"
+      },
+      {
+        "status": "✓",
+        "index": "51",
+        "test": "tests/e2e/home-workflow.spec.ts:406:1 › session branches distinguish a switch, a new worktree and a new branch",
+        "duration": "9.4s"
+      },
+      {
+        "status": "✓",
+        "index": "52",
+        "test": "tests/e2e/home-workflow.spec.ts:459:1 › branch removal restores focus, protects a linked draft and rechecks the reviewed branch",
+        "duration": "7.6s"
+      },
+      {
+        "status": "✓",
+        "index": "53",
+        "test": "tests/e2e/home-workflow.spec.ts:504:1 › Switch branch now changes the checkout and protects conflicting local edits",
+        "duration": "5.9s"
+      },
+      {
+        "status": "✓",
+        "index": "54",
+        "test": "tests/e2e/home-workflow.spec.ts:539:1 › an external branch switch at the same commit requires selecting the folder again",
+        "duration": "5.3s"
+      },
+      {
+        "status": "✓",
+        "index": "55",
+        "test": "tests/e2e/home-workflow.spec.ts:580:1 › hundreds of changed files keep keyboard focus and distinguish partial line totals",
+        "duration": "6.7s"
+      },
+      {
+        "status": "✓",
+        "index": "56",
+        "test": "tests/e2e/home-workflow.spec.ts:615:1 › reviewing a short diff uses the available space and preserves the existing prompt",
+        "duration": "6.5s"
+      },
+      {
+        "status": "✓",
+        "index": "57",
+        "test": "tests/e2e/home-workflow.spec.ts:630:1 › one click reverts a file or hunk and Undo restores the file and original draft",
+        "duration": "10.0s"
+      },
+      {
+        "status": "✓",
+        "index": "58",
+        "test": "tests/e2e/home-workflow.spec.ts:670:1 › discard rejects newer work and restores only the newly reviewed version",
+        "duration": "15.2s"
+      },
+      {
+        "status": "✓",
+        "index": "59",
+        "test": "tests/e2e/home-workflow.spec.ts:692:52 › rejecting a hunk staged before Changes loads updates both file and index",
+        "duration": "6.4s"
+      },
+      {
+        "status": "✓",
+        "index": "60",
+        "test": "tests/e2e/home-workflow.spec.ts:692:52 › rejecting a hunk staged after Changes loads updates both file and index",
+        "duration": "5.7s"
+      },
+      {
+        "status": "✓",
+        "index": "61",
+        "test": "tests/e2e/home-workflow.spec.ts:705:1 › reviewing a line keeps notes local and shows pull request information only on demand",
+        "duration": "7.5s"
+      },
+      {
+        "status": "✓",
+        "index": "62",
+        "test": "tests/e2e/home-workflow.spec.ts:746:28 › expanding a diff at 100% keeps review edits, layout, and keyboard focus",
+        "duration": "6.6s"
+      },
+      {
+        "status": "✓",
+        "index": "63",
+        "test": "tests/e2e/home-workflow.spec.ts:746:28 › expanding a diff at 200% keeps review edits, layout, and keyboard focus",
+        "duration": "8.3s"
+      },
+      {
+        "status": "✓",
+        "index": "64",
+        "test": "tests/e2e/home-workflow.spec.ts:796:1 › switching files keeps the local review draft with its original file",
+        "duration": "10.6s"
+      },
+      {
+        "status": "✓",
+        "index": "65",
+        "test": "tests/e2e/home-workflow.spec.ts:824:41 › restoring Files at 200% keeps the search match in view",
+        "duration": "6.5s"
+      },
+      {
+        "status": "✓",
+        "index": "66",
+        "test": "tests/e2e/home-workflow.spec.ts:824:41 › restoring Changes at 200% keeps the search match in view",
+        "duration": "7.2s"
+      },
+      {
+        "status": "✓",
+        "index": "67",
+        "test": "tests/e2e/home-workflow.spec.ts:868:1 › a linked checkout changed during trust keeps the original chat and draft",
+        "duration": "6.6s"
+      },
+      {
+        "status": "✓",
+        "index": "68",
+        "test": "tests/e2e/home-workflow.spec.ts:916:1 › the session picker distinguishes remotes with identical branch names",
+        "duration": "4.9s"
+      },
+      {
+        "status": "✓",
+        "index": "69",
+        "test": "tests/e2e/host-settings.spec.ts:44:1 › a saved host exposes its exact launch command without switching profiles",
+        "duration": "7.7s"
+      },
+      {
+        "status": "✓",
+        "index": "70",
+        "test": "tests/e2e/host-settings.spec.ts:102:1 › saved host removal can be cancelled, retried and refreshed independently",
+        "duration": "10.2s"
+      },
+      {
+        "status": "✓",
+        "index": "71",
+        "test": "tests/e2e/image-browser-overlay.spec.ts:20:1 › cinematic images hide the native browser without losing access or restoring through another modal",
+        "duration": "14.9s"
+      },
+      {
+        "status": "✓",
+        "index": "72",
+        "test": "tests/e2e/inspector-navigation.spec.ts:8:3 › default Run navigation survives an absent network scope and preserves its selected view",
+        "duration": "4.1s"
+      },
+      {
+        "status": "✓",
+        "index": "73",
+        "test": "tests/e2e/inspector-navigation.spec.ts:8:3 › dreamcore Run navigation survives an absent network scope and preserves its selected view",
+        "duration": "4.3s"
+      },
+      {
+        "status": "✓",
+        "index": "74",
+        "test": "tests/e2e/inspector-navigation.spec.ts:8:3 › m3-expressive Run navigation survives an absent network scope and preserves its selected view",
+        "duration": "3.9s"
+      },
+      {
+        "status": "✓",
+        "index": "75",
+        "test": "tests/e2e/intelligent-ui.spec.ts:67:1 › interactive answers retain their state within each session",
+        "duration": "12.2s"
+      },
+      {
+        "status": "✓",
+        "index": "76",
+        "test": "tests/e2e/intelligent-ui.spec.ts:107:1 › interactive answers render in light appearance",
+        "duration": "5.7s"
+      },
+      {
+        "status": "✓",
+        "index": "77",
+        "test": "tests/e2e/intelligent-ui.spec.ts:121:1 › unsafe and oversized programs expose source without executing",
+        "duration": "6.7s"
+      },
+      {
+        "status": "✓",
+        "index": "78",
+        "test": "tests/e2e/learning.spec.ts:7:1 › off-by-default scoped learning supports manual approval and an actual different-session manifest",
+        "duration": "19.2s"
+      },
+      {
+        "status": "✓",
+        "index": "79",
+        "test": "tests/e2e/m3-browser.spec.ts:64:1 › M3 browser capsules preserve real tabs, navigation and website styling in both densities and palettes",
+        "duration": "27.1s"
+      },
+      {
+        "status": "✓",
+        "index": "80",
+        "test": "tests/e2e/m3-compact-branches.spec.ts:7:1 › M3 compact conversation forks match cross-skin density without changing normal rows",
+        "duration": "17.8s"
+      },
+      {
+        "status": "✓",
+        "index": "81",
+        "test": "tests/e2e/m3-compact-brand.spec.ts:8:1 › M3 compact expanded sidebar keeps a single-line Fate UI brand",
+        "duration": "4.9s"
+      },
+      {
+        "status": "✓",
+        "index": "82",
+        "test": "tests/e2e/m3-compact-row-rhythm.spec.ts:7:1 › M3 compact session rows center text and show a current badge",
+        "duration": "3.9s"
+      },
+      {
+        "status": "✓",
+        "index": "83",
+        "test": "tests/e2e/m3-icon-controls.spec.ts:30:3 › M3 live icon controls centered (compact=false)",
+        "duration": "9.0s"
+      },
+      {
+        "status": "✓",
+        "index": "84",
+        "test": "tests/e2e/m3-icon-controls.spec.ts:30:3 › M3 live icon controls centered (compact=true)",
+        "duration": "4.5s"
+      },
+      {
+        "status": "✓",
+        "index": "85",
+        "test": "tests/e2e/m3-inspector-tabs.spec.ts:7:1 › M3 resized Run tabs keep full labels and icons at the responsive boundary",
+        "duration": "4.7s"
+      },
+      {
+        "status": "✓",
+        "index": "86",
+        "test": "tests/e2e/m3-settings-close.spec.ts:12:1 › M3 noncompact Settings close owns its visible pointer target and supports keyboard",
+        "duration": "4.3s"
+      },
+      {
+        "status": "✓",
+        "index": "87",
+        "test": "tests/e2e/mcp-settings.spec.ts:7:1 › MCP settings save an opt-in global server and persist across restart",
+        "duration": "11.2s"
+      },
+      {
+        "status": "✓",
+        "index": "88",
+        "test": "tests/e2e/performance-modes.spec.ts:7:3 › normal preserves streamed output, prompt following, and virtual Home/End navigation",
+        "duration": "4.5s"
+      },
+      {
+        "status": "✓",
+        "index": "89",
+        "test": "tests/e2e/performance-modes.spec.ts:7:3 › performance preserves streamed output, prompt following, and virtual Home/End navigation",
+        "duration": "6.0s"
+      },
+      {
+        "status": "✓",
+        "index": "90",
+        "test": "tests/e2e/performance-modes.spec.ts:7:3 › holy preserves streamed output, prompt following, and virtual Home/End navigation",
+        "duration": "5.9s"
+      },
+      {
+        "status": "✓",
+        "index": "91",
+        "test": "tests/e2e/pi-desktop.spec.ts:197:1 › left sidebar navigates between Sessions and Resources",
+        "duration": "6.5s"
+      },
+      {
+        "status": "✓",
+        "index": "92",
+        "test": "tests/e2e/pi-desktop.spec.ts:277:1 › the Monitor tab reads the same compact dashboard through desktop IPC",
+        "duration": "4.7s"
+      },
+      {
+        "status": "✓",
+        "index": "93",
+        "test": "tests/e2e/pi-desktop.spec.ts:302:1 › expanding the bottom project keeps its sessions contained, indented, and below its header",
+        "duration": "7.6s"
+      },
+      {
+        "status": "✓",
+        "index": "94",
+        "test": "tests/e2e/pi-desktop.spec.ts:447:1 › built-in Chromium opens local HTML and attaches DevTools-style element annotations to chat",
+        "duration": "7.9s"
+      },
+      {
+        "status": "✓",
+        "index": "95",
+        "test": "tests/e2e/pi-desktop.spec.ts:724:1 › first launch, project, prompt, tool, diff, Git graph, worktrees, and session switching",
+        "duration": "46.7s"
+      },
+      {
+        "status": "✓",
+        "index": "96",
+        "test": "tests/e2e/pi-migration.spec.ts:7:1 › an existing Fate profile imports missing Pi providers and a local MCP server without the Pi CLI",
+        "duration": "5.9s"
+      },
+      {
+        "status": "✓",
+        "index": "97",
+        "test": "tests/e2e/questionnaire-screenshot.spec.ts:44:1 › revisiting an answer shows the actual choice and a pointer action on the last question",
+        "duration": "3.7s"
+      },
+      {
+        "status": "✓",
+        "index": "98",
+        "test": "tests/e2e/questionnaire-screenshot.spec.ts:116:3 › questionnaire uses the Default skin above the composer",
+        "duration": "3.3s"
+      },
+      {
+        "status": "✓",
+        "index": "99",
+        "test": "tests/e2e/questionnaire-screenshot.spec.ts:116:3 › questionnaire uses the Angelcore skin above the composer",
+        "duration": "3.6s"
+      },
+      {
+        "status": "✓",
+        "index": "100",
+        "test": "tests/e2e/questionnaire-screenshot.spec.ts:116:3 › questionnaire uses the M3 Expressive skin above the composer",
+        "duration": "3.5s"
+      },
+      {
+        "status": "✓",
+        "index": "101",
+        "test": "tests/e2e/questionnaire-screenshot.spec.ts:133:3 › long questions and options wrap without clipping in Default",
+        "duration": "3.4s"
+      },
+      {
+        "status": "✓",
+        "index": "102",
+        "test": "tests/e2e/questionnaire-screenshot.spec.ts:133:3 › long questions and options wrap without clipping in Angelcore",
+        "duration": "3.8s"
+      },
+      {
+        "status": "✓",
+        "index": "103",
+        "test": "tests/e2e/questionnaire-screenshot.spec.ts:133:3 › long questions and options wrap without clipping in M3 Expressive",
+        "duration": "3.5s"
+      },
+      {
+        "status": "✓",
+        "index": "104",
+        "test": "tests/e2e/settings-editors.spec.ts:5:1 › a background update failure leaves the settings editor usable at 200%",
+        "duration": "5.0s"
+      },
+      {
+        "status": "✓",
+        "index": "105",
+        "test": "tests/e2e/settings-editors.spec.ts:45:1 › switches between integration drafts and saves each explicitly from the footer",
+        "duration": "8.4s"
+      },
+      {
+        "status": "✓",
+        "index": "106",
+        "test": "tests/e2e/settings-editors.spec.ts:83:1 › an unfinished editor survives dismissal until explicitly discarded",
+        "duration": "6.4s"
+      },
+      {
+        "status": "✓",
+        "index": "107",
+        "test": "tests/e2e/settings-editors.spec.ts:115:1 › shows a validation error at the first incorrect field, even on a collapsed row at 200%",
+        "duration": "5.3s"
+      },
+      {
+        "status": "✓",
+        "index": "108",
+        "test": "tests/e2e/skin-creator.spec.ts:6:1 › a saved skin inherits the current workspace, can change the whole pulse and keeps overrides local",
+        "duration": "10.7s"
+      },
+      {
+        "status": "✓",
+        "index": "109",
+        "test": "tests/e2e/skin-creator.spec.ts:85:1 › create, preview, and save a personal palette and pulse without opening a folder picker",
+        "duration": "15.7s"
+      },
+      {
+        "status": "✓",
+        "index": "110",
+        "test": "tests/e2e/skin-packs.spec.ts:7:1 › a folder skin imports into user data, previews, exports, survives restart, and uninstalls safely",
+        "duration": "12.8s"
+      },
+      {
+        "status": "✓",
+        "index": "111",
+        "test": "tests/e2e/skins.spec.ts:56:1 › Skins previews independently, preserves live work, and restores after restart",
+        "duration": "21.8s"
+      },
+      {
+        "status": "✓",
+        "index": "112",
+        "test": "tests/e2e/startup.spec.ts:14:1 › real application restarts with the Resources inspector saved before discovery",
+        "duration": "10.6s"
+      },
+      {
+        "status": "✓",
+        "index": "113",
+        "test": "tests/e2e/workspace-focus.spec.ts:4:1 › reopening a project restores the selected range in its own draft",
+        "duration": "7.0s"
+      },
+      {
+        "status": "✓",
+        "index": "114",
+        "test": "tests/e2e/workspace-focus.spec.ts:30:1 › Open without Pi keeps Git and files idle and makes trust a separate, cancellable choice",
+        "duration": "6.3s"
+      },
+      {
+        "status": "✓",
+        "index": "115",
+        "test": "tests/e2e/workspace-focus.spec.ts:72:1 › one Escape from a focused inspector destination returns to its opener",
+        "duration": "6.1s"
+      },
+      {
+        "status": "✓",
+        "index": "116",
+        "test": "tests/e2e/workspace-focus.spec.ts:98:1 › closing Settings focuses the current composer after the original editor was unmounted",
+        "duration": "5.5s"
+      },
+      {
+        "status": "✓",
+        "index": "117",
+        "test": "tests/e2e/m3-expressive.spec.ts:266:1 › M3 Expressive independent preview, save, compact layout and restart",
+        "duration": "1.3m"
+      },
+      {
+        "status": "✓",
+        "index": "118",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:97:1 › production OpenAI OAuth opens the browser safely and keeps its installation ID through cancellation and restart",
+        "duration": "12.2s"
+      },
+      {
+        "status": "✓",
+        "index": "119",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:144:1 › production Persistence leaves reply space on a 12K model and only discovers permitted tools",
+        "duration": "6.3s"
+      },
+      {
+        "status": "✓",
+        "index": "120",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:162:1 › 8K Persistence keeps reply space through twelve reads without provider usage counts",
+        "duration": "9.4s"
+      },
+      {
+        "status": "✓",
+        "index": "121",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:178:1 › 8K Persistence discovers the authorized shell and keeps file tools direct",
+        "duration": "5.7s"
+      },
+      {
+        "status": "✓",
+        "index": "122",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:187:1 › Persistence closes an early answer once and keeps it after restarting",
+        "duration": "9.6s"
+      },
+      {
+        "status": "✓",
+        "index": "123",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:197:1 › Activity counts automatic summaries after the last reply and survives a process restart",
+        "duration": "9.6s"
+      },
+      {
+        "status": "✓",
+        "index": "124",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:756:58 › production independent Persistence verification respects strict worktrees under read-only",
+        "duration": "6.2s"
+      },
+      {
+        "status": "✓",
+        "index": "125",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:756:58 › production independent Persistence verification respects strict worktrees under edit",
+        "duration": "7.3s"
+      },
+      {
+        "status": "✓",
+        "index": "126",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:824:1 › production Persistence resumes a custom skill under Hypercode, verifies the result and reopens without replay",
+        "duration": "12.9s"
+      },
+      {
+        "status": "✓",
+        "index": "127",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:888:1 › production skill creation keeps manual content out of discovery and preserves an existing file",
+        "duration": "12.3s"
+      },
+      {
+        "status": "✓",
+        "index": "128",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:980:1 › production workflow applies a custom agent profile with only its selected skills and tools",
+        "duration": "18.5s"
+      },
+      {
+        "status": "✓",
+        "index": "129",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:1067:1 › production team skill orders two reviewers and carries tighter Persistence defaults across restart",
+        "duration": "30.4s"
+      },
+      {
+        "status": "✓",
+        "index": "130",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:1172:1 › production OpenUI recipes reach the provider and render back through chat",
+        "duration": "7.0s"
+      },
+      {
+        "status": "✓",
+        "index": "131",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:1206:1 › production plain-model Hypercode persists cold session mode and accepts both keyword aliases without forcing effort",
+        "duration": "23.4s"
+      },
+      {
+        "status": "✓",
+        "index": "132",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:1285:1 › production Hypercode runs seventeen children concurrently and respects a lower explicit workflow limit",
+        "duration": "10.7s"
+      },
+      {
+        "status": "✓",
+        "index": "133",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:1325:1 › production workflow descendants join for synthesis and omitted node permission inherits actual write authority",
+        "duration": "11.3s"
+      },
+      {
+        "status": "✓",
+        "index": "134",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:1378:1 › production workflow results retain full large outcomes and errors across ranges and restart without reexecuting children",
+        "duration": "22.1s"
+      },
+      {
+        "status": "✓",
+        "index": "135",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:1464:1 › production Hyp3rc0d3 sends through the SDK, preserves effort and receives a real workflow completion",
+        "duration": "6.1s"
+      },
+      {
+        "status": "✓",
+        "index": "136",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:1516:3 › production Persistence recovers a confirmed write after an unexpected exit on native-durable",
+        "duration": "11.4s"
+      },
+      {
+        "status": "✓",
+        "index": "137",
+        "test": "tests/e2e/provider-hyp3rc0d3.spec.ts:1516:3 › production Persistence recovers a confirmed write after an unexpected exit on legacy-json",
+        "duration": "10.7s"
+      }
+    ]
+  },
+  "workingTreeClean": true
+}

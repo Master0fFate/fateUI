@@ -1,5 +1,7 @@
 # Persistence write benchmark
 
+These numbers cover the first version with bounded changes in 3.0.0-beta. The [follow-up measurements](checkpoints.md) cover the new policy on the persistence branch, including CPU time, save latency, recovery and a repeat of this 200 KiB task.
+
 Saving a new event used to checkpoint the entire run document. With Pi Durable deltas, the same 120 commits requested **90.85% fewer bytes** at the process boundary. Each acknowledged update still committed synchronously. All six profiles reopened with the expected objective, counters, evidence and timeline.
 
 | Linux median of three trials | Full checkpoints | Bounded deltas | Reduction |
@@ -8,7 +10,7 @@ Saving a new event used to checkpoint the entire run document. With Pi Durable d
 | Kernel storage writes, bytes | 31,244,288 | 3,289,088 | 89.47% |
 | Elapsed, ms | 1,839 | 1,502 | 18.33% |
 
-[Raw trials](persistence.json) · [Test body](persistence.test.ts.inc) · [Runner](persistence.sh)
+[Raw trials](persistence.json) · [Workload](persistence.ts) · [Runner](persistence.sh)
 
 ## Workload
 
@@ -18,11 +20,11 @@ The counters come from `/proc/self/io` in the test worker. `wchar` includes syst
 
 ## Bound
 
-The initial state and clears use full checkpoints. A new base replaces up to 31 small deltas, or appears earlier if the next operations reach 64 KiB. At the end of the fixture, the live document had one base and 24 deltas. Atomic SQLite transactions and revision guards remain in force. Legacy JSON profiles continue to write a snapshot when a run changes.
+The initial state and clears use full checkpoints. In the beta a new base replaces up to 31 small deltas, or appears earlier if the next operations reach 64 KiB. At the end of the fixture, the beta held one base and 24 deltas. The branch held one base and 56 deltas on this task. The extra changes must each fit under 2 KiB, and replay ends at 63 changes. Atomic SQLite transactions and revision guards remain in force. Legacy JSON profiles continue to write a snapshot when a run changes.
 
 ## Reproduce
 
-On Linux with the frozen dependencies installed, run the following in the candidate checkout.
+On Linux, install the frozen dependencies in each checkout. Run the current script by absolute path from the checkout under measurement.
 
 ```sh
 bash persistence-update/benchmarks/persistence.sh

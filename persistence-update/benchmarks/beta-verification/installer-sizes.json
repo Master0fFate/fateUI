@@ -1,0 +1,75 @@
+{
+  "source": "https://github.com/Master0fFate/fateUI/releases/tag/v2.6.0",
+  "release": "https://github.com/Master0fFate/fateUI/releases/tag/v3.0.0-beta",
+  "method": "GitHub asset sizes for each distinct download. Windows Setup alias omitted. Linux installed size comes from the DEB control field in KiB. File counts and lengths are from fresh extracted DEBs and exclude symlinks, directories, later downloads and user data.",
+  "downloadsBytes": {
+    "Linux-x64.AppImage": {
+      "stable": 323181175,
+      "beta": 230005007,
+      "difference": -93176168,
+      "reductionPct": 28.83
+    },
+    "Linux-x64.deb": {
+      "stable": 247662716,
+      "beta": 179707136,
+      "difference": -67955580,
+      "reductionPct": 27.44
+    },
+    "macOS-arm64.dmg": {
+      "stable": 286051826,
+      "beta": 197362704,
+      "difference": -88689122,
+      "reductionPct": 31.0
+    },
+    "macOS-arm64.pkg": {
+      "stable": 286405889,
+      "beta": 197226935,
+      "difference": -89178954,
+      "reductionPct": 31.14
+    },
+    "macOS-x64.dmg": {
+      "stable": 289976654,
+      "beta": 200453074,
+      "difference": -89523580,
+      "reductionPct": 30.87
+    },
+    "macOS-x64.pkg": {
+      "stable": 290461114,
+      "beta": 200428695,
+      "difference": -90032419,
+      "reductionPct": 31.0
+    },
+    "Windows-x64.exe": {
+      "stable": 308984797,
+      "beta": 220064337,
+      "difference": -88920460,
+      "reductionPct": 28.78
+    }
+  },
+  "linuxDeb": {
+    "installedKiB": {
+      "stable": 922435,
+      "beta": 558658,
+      "difference": -363777,
+      "reductionPct": 39.44
+    },
+    "ordinaryFiles": {
+      "stable": 573,
+      "beta": 454,
+      "difference": -119,
+      "reductionPct": 20.77
+    },
+    "ordinaryFileBytes": {
+      "stable": 944573688,
+      "beta": 572066415,
+      "difference": -372507273,
+      "reductionPct": 39.44
+    },
+    "size": {
+      "stable": 247662716,
+      "beta": 179707136,
+      "difference": -67955580,
+      "reductionPct": 27.44
+    }
+  }
+}

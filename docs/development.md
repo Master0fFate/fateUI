@@ -30,13 +30,12 @@ Before opening an existing native Durable profile with Pi 1.10, stop its owners 
 
 ```bash
 pnpm typecheck       # strict TypeScript
-pnpm test            # Vitest unit/integration suite
-pnpm test:e2e        # Playwright Electron suite
-pnpm test:v2         # portable host and adapters
+pnpm test            # build once and exercise Electron end to end
+pnpm verify:v2 --scope core   # type and boundary checks, builds, server and network workflows
 pnpm test:network    # isolated loopback host and CLI
 pnpm test:web        # Chromium with both host storage modes
 pnpm test:browser-smoke  # built browser bundle against a temporary host
-pnpm verify          # typecheck + tests + E2E
+pnpm verify          # strict typecheck and desktop E2E
 pnpm build           # production main/preload/renderer bundles
 pnpm smoke           # production-entry smoke test
 pnpm package         # target-native unpacked package + packaged smoke
@@ -47,7 +46,7 @@ Both browser commands use an installed Chromium from the Playwright cache. For a
 
 The production smoke test also checks the music player. For `pnpm smoke`, install `yt-dlp` on `PATH` or set `YT_DLP_PATH` to the absolute path of a verified executable outside the checkout. Installer builds prepare a pinned copy automatically.
 
-The `test` and `test:watch` scripts resolve Electron before starting Vitest workers. Electron 43 installs its binary on first use; doing this once prevents parallel test imports from extracting into the same directory on a fresh checkout.
+Use one command per scope. `pnpm test:e2e` is the same desktop journey as `pnpm test`. For one combined run with an installed Chromium and display, use `pnpm verify:v2 --scope desktop`. The release matrix separately verifies installed packages on native operating systems.
 
 `node-pty`, transcription libraries, and other native dependencies are built or selected on the target operating system. Do not treat cross-compilation as equivalent to a native build.
 
@@ -58,16 +57,17 @@ To refresh the README examples, run `pnpm build:e2e` followed by `node scripts/c
 Run these fixtures on the same machine, one at a time, and compare medians. They use synthetic sessions and local browser traffic.
 
 ```bash
-FATE_PROFILE_SESSIONS=1 pnpm exec vitest run scripts/session-workload.test.mjs --maxWorkers=1
-FATE_PROFILE_PREVIEWS=1 pnpm exec vitest run scripts/session-workload.test.mjs --maxWorkers=1
-FATE_PROFILE_RUNTIME=1 pnpm exec vitest run scripts/runtime-workload.test.mjs --maxWorkers=1
-pnpm test:web assetDelivery.spec.ts --repeat-each=3
+node scripts/profile-v2-transport.mjs --runs 1
+node scripts/run-benchmark.mjs subagents
+bash persistence-update/benchmarks/persistence.sh reads
+bash persistence-update/benchmarks/persistence.sh writes
+bash persistence-update/benchmarks/persistence.sh checkpoints
 pnpm profile:live
 ```
 
 On Linux, run `pnpm build` once, then `xvfb-run -a node scripts/profile-sidebar.mjs 24 64 8`. The arguments set the folder count, chats in the active folder and open/close repetitions. The fixture creates a temporary offline profile. It toggles a second folder with the active folder first collapsed and then expanded. Divide `scriptMs` or `taskMs` by `operations` for the work per toggle. Each value in `times` measures milliseconds from a simulated click to the second animation frame. For comparisons, run the same script from each checkout after building it.
 
-The session fixture uses 640 JSONL files. Its Linux read counter includes cached reads. The preview check measures retained JavaScript heap after collection with 320 large pasted logs. The runtime fixture measures the event buffer and store. The live profile adds Electron, IPC and rendering. The browser test counts built assets on first and repeat visits.
+Run the storage workloads on Linux. The transport profiler measures a real loopback server, a stalled connection, native terminal output and process cleanup. The desktop profiler records timings from a running renderer. Use the saved request and process counts to compare equivalent workloads.
 
 ## Independent Node server package
 

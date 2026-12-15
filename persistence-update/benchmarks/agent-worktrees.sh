@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run from a full, dependency-installed clone. Source extraction and test
+# Run from a full, dependency-installed clone. Source extraction and workload
 # setup are outside the measured interval. Checkout data must use RAM.
 set -euo pipefail
 export LC_ALL=C
@@ -7,7 +7,7 @@ root=$(git rev-parse --show-toplevel)
 cd "$root"
 evidence="$root/persistence-update/benchmarks"
 ref=$(git rev-parse --verify --end-of-options "${1:-HEAD}^{commit}")
-test -f node_modules/vitest/vitest.mjs || { echo "Install the pinned dependencies first." >&2; exit 1; }
+test -f node_modules/vite/package.json || { echo "Install the pinned dependencies first." >&2; exit 1; }
 test "$(stat -f -c %T /dev/shm)" = tmpfs || { echo "Use a Linux tmpfs at /dev/shm." >&2; exit 1; }
 # Each tracked file consumes a block, a directory entry and an inode per
 # checkout. Reserve headroom for the project, Git indexes and session files.
@@ -22,16 +22,14 @@ work=$(mktemp -d /dev/shm/fate-worktree-bench.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 # Load code from a trusted local revision only. Never check out a different
 # ref in the user's working copy. Both heads use the installed lockfile.
-git archive "$ref" package.json packages scripts src tests tsconfig.json vitest.config.ts vitest.setup.ts | tar -xf - -C "$work"
+git archive "$ref" package.json packages scripts src tsconfig.json | tar -xf - -C "$work"
 ln -s "$root/node_modules" "$work/node_modules"
 ln -s "$root/packages/openui/node_modules" "$work/packages/openui/node_modules"
 cd "$work"
-suite=src/main/pi/multi-agent/StorageBench.test.ts
-# Vitest workspace projects reset CLI hook timeouts. Give teardown time
-# to unlink the half-million-file baseline after the measured phase.
-sed -e '/^describe(/,$d' -e '/^afterEach(/,/^});$/s/^});$/}, 300_000);/' src/main/pi/multi-agent/AgentTeamCoordinator.test.ts > "$suite"
-cat "$evidence/agent-worktrees.test.ts.inc" >> "$suite"
+mkdir -p persistence-update/benchmarks
+cp "$root/scripts/run-benchmark.mjs" "$root/scripts/isolated-environment.mjs" scripts/
+cp "$evidence/agent-worktrees.ts" persistence-update/benchmarks/
 export TMPDIR="$work" HOME="$work" XDG_CONFIG_HOME="$work/config" PI_OFFLINE=1
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
 echo "Revision $ref"
-node node_modules/vitest/vitest.mjs run "$suite" --reporter=default --maxWorkers=1 --hookTimeout=300000
+node scripts/run-benchmark.mjs agent-worktrees

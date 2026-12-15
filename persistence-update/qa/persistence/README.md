@@ -1,6 +1,6 @@
 # Persistence in the desktop app
 
-[Watch both slider treatments at 60 fps](effort.mp4) · [Activity during a run](activity.png) · [Usage and recovery](../../../docs/persistence.md) · [Write measurements](../../benchmarks/persistence.md)
+[Watch both slider treatments at 60 fps](effort.mp4) · [CPU and frame timing](../published-beta.md#the-persistence-slider) · [Activity during a run](activity.png) · [Usage and recovery](../../../docs/persistence.md) · [Write measurements](../../benchmarks/persistence.md)
 
 ## Skills and teams
 
@@ -27,6 +27,7 @@ The production Electron build used the real Pi SDK, an isolated profile, native 
 | --- | --- |
 | First project, keyboard only | End selected Persistence. Two steps back selected Max and X High. Selecting a model without reasoning preserved the objective and sent native effort off. |
 | A reply before the check | [Before](inspection-reply-before.png), the model sent a second copy of its answer. [After](inspection-reply-after.png), the same scripted answer appears once and stays that way on restart. The completion result remains visible. See the [request comparison](../upgrade.md#what-if-a-model-answers-before-checking-its-work). |
+| Reopening a small session | An [8K desktop test](../published-beta.md#reopening-a-compacted-session) changed a document and checked its contents. A full restart preserved one answer and one context notice. The temporary review stayed out of later model requests. |
 | Stalled provider | The fixture deliberately returned the same answer four times. Exactly four requests, one user message and a visible **No progress** state. The Activity capture uses a second fixture with different replies and a follow-up. |
 | A missing file on the first Home turn | In a capped replay, the old build made 14 provider requests, including all 12 failed reads. The same fixture now stops after three, with the errors visible and the run awaiting input. The regression test caps reads at five. An ordinary chat reached its sixth request and finished normally. |
 | Fresh request in the same chat | After Stop, switching to Orchard Spring and choosing Persistence started a new run at Max. The test stopped that run and confirmed the model’s native effort stayed at Max. |
@@ -82,7 +83,7 @@ A second desktop flow built **Field Notes** in Settings. It checked the wrong-le
 
 [Reduced motion before](static-rail-before.png) · [After](static-rail-after.png) · [Stale label before](effort-label-before.png) · [After](effort-label-after.png)
 
-The **Field Notes** palette uses gold for ordinary effort and teal for Persistence. With motion off, the real model picker initially lost the teal. Both rail and thumb now keep the custom color until you step down. Inspecting the new capture showed the visible label could still read Medium with Persistence selected. A [regression test](../../../src/renderer/features/chat/EffortSlider.test.tsx) reproduced it from High. Keyboard selection previously waited on an animation or a 400 ms fallback. The label and accessible value now use the same render, including while a selection is pending or rolls back.
+The **Field Notes** palette uses gold for ordinary effort and teal for Persistence. With motion off, the real model picker initially lost the teal. Both rail and thumb now keep the custom color until you step down. Inspecting the new capture showed the visible label could still read Medium with Persistence selected. A [regression test](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/src/renderer/features/chat/EffortSlider.test.tsx) reproduced it from High. Keyboard selection previously waited on an animation or a 400 ms fallback. The label and accessible value now use the same render, including while a selection is pending or rolls back.
 
 The filesystem test exports a design to a new folder, refuses to overwrite it and imports it into a clean profile. It also checks that no personal assets or operational settings enter the exported file. Both official presets and version 1 and 2 packs were exercised in Electron.
 
@@ -90,7 +91,7 @@ The filesystem test exports a design to a new folder, refuses to overwrite it an
 
 Run the [Home and chat suite](../../../tests/e2e/home-models.spec.ts) and [provider suite](../../../tests/e2e/provider-hyp3rc0d3.spec.ts) against the production Electron build with the repository's Playwright setup. Focus with `-g 'Persistence|returning to a saved session'`. The tests use isolated application data. The provider test registers a local reply sequence and uses Pi's tool loop.
 
-The [coordinator tests](../../../src/main/pi/persistence/PersistenceCoordinator.test.ts) exercise progress, interruption, evidence, completion and explicit controls. The [state](../../../tests/v2/durableState.test.ts), [startup](../../../tests/v2/nativeStateComposition.test.ts) and [process termination](../../../tests/v2/durableStorage.test.ts) cases exercise live SQLite.
+The [coordinator tests](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/src/main/pi/persistence/PersistenceCoordinator.test.ts) exercise progress, interruption, evidence, completion and explicit controls. The [state](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/tests/v2/durableState.test.ts), [startup](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/tests/v2/nativeStateComposition.test.ts) and [process termination](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/tests/v2/durableStorage.test.ts) cases exercise live SQLite.
 
 ## Design references and limits
 

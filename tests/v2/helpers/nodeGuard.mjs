@@ -5,9 +5,9 @@ import net from 'node:net';
 import tls from 'node:tls';
 import dgram from 'node:dgram';
 
-if (!process.env.FATE_V2_TEST_ROOT) throw new Error('v2 tests require scripts/run-v2-tests.mjs');
+if (!process.env.FATE_V2_TEST_ROOT) throw new Error('Use a private profile from scripts/isolated-environment.mjs');
 const blocked = () => { throw new Error('V2_OUTBOUND_BLOCKED: use the deterministic PiSdkAdapter fake'); };
-// Defense in depth, not a hostile-code sandbox. Install before Vitest or Pi.
+// Defense in depth, not a hostile-code sandbox. Install before the application or Pi.
 http.request = blocked;
 http.get = blocked;
 https.request = blocked;

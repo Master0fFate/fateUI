@@ -118,7 +118,7 @@ async function observeCli(value: unknown): Promise<void> {
   const record = JSON.stringify(value);
   console.log(record);
   // Raw output belongs to synthetic PRIVATE evidence, not an operator log.
-  // The owning runner emits these receipts after Vitest can hide passing output.
+  // The owning runner emits these receipts even when the reporter suppresses passing output.
   await fs.appendFile(path.join(root, 'actual-cli-observations.jsonl'), record + '\n', { mode: 0o600 });
 }
 export interface NativeReceipt {
@@ -190,7 +190,7 @@ export async function runTerminalCli(home: string, argv: readonly string[], inpu
   }
 }
 
-export async function runNoninteractiveCli(home: string, argv: readonly string[]): Promise<CliProcessResult> {
+export async function runNoninteractiveCli(home: string, argv: readonly string[]): Promise<CliProcessResult & { readonly stdout: string }> {
   const compiled = await productionCliEntry();
   const ownership = await acquireCliFixtureOwnership(home, compiled);
   let child: ReturnType<typeof spawn> | undefined, released = false;
@@ -199,10 +199,22 @@ export async function runNoninteractiveCli(home: string, argv: readonly string[]
       cwd: sourceRoot, env: fixtureEnvironment(home), shell: false, stdio: ['ignore', 'pipe', 'pipe'],
     });
     const actual = child;
-    let output = '', failure: Error | undefined;
-    const append = (bytes: string) => { output += bytes; if (Buffer.byteLength(output) > 512 * 1024) { failure ??= new Error('Oversized CLI output.'); stopOwned(actual); } };
-    actual.stdout!.setEncoding('utf8'); actual.stderr!.setEncoding('utf8');
-    actual.stdout!.on('data', append); actual.stderr!.on('data', append);
+    // Receipts are JSON on stdout. Runtime warnings belong to stderr.
+    // Keep both under one byte limit and in the disclosure checks below.
+    let stdout = '', stderr = '', bytes = 0, failure: Error | undefined;
+    const append = (channel: 'stdout' | 'stderr', chunk: string) => {
+      if (failure) return;
+      bytes += Buffer.byteLength(chunk);
+      if (bytes > 512 * 1024) {
+        failure = new Error('Oversized CLI output.');
+        stopOwned(actual);
+        return;
+      }
+      if (channel === 'stdout') stdout += chunk;
+      else stderr += chunk;
+    };
+    actual.stdout!.setEncoding('utf8').on('data', (chunk: string) => append('stdout', chunk));
+    actual.stderr!.setEncoding('utf8').on('data', (chunk: string) => append('stderr', chunk));
     const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
       const deadline = setTimeout(() => { failure ??= new Error('Owned CLI exceeded its 30-second bound.'); stopOwned(actual); }, 30_000);
       const retained = setTimeout(() => { stopOwned(actual); reject(new Error(`CLI PID ${actual.pid} exit unconfirmed; fixture retained.`)); }, 35_000);
@@ -212,12 +224,13 @@ export async function runNoninteractiveCli(home: string, argv: readonly string[]
     void closed.catch(() => undefined);
     await ownership.update({ actualCliPid: actual.pid ?? null });
     const { code, signal } = await closed;
+    const output = stdout + stderr;
     await observeCli({ cliProcessObservation: { pid: actual.pid, code, signal, output, entrySha256: compiled.sha256 }, failure: failure?.message ?? null });
     if (actual.pid === undefined || code === null && signal === null) throw new Error('Actual CLI exit unconfirmed; fixture retained.');
     await ownership.release(); released = true;
     if (failure) throw failure;
     if (code === null || signal !== null) throw new Error('Actual CLI terminated by signal, not a normal exit.');
-    return { pid: actual.pid, exitCode: code, signal, output, entrySha256: compiled.sha256, nativeTerminal: false };
+    return { pid: actual.pid, exitCode: code, signal, stdout, output, entrySha256: compiled.sha256, nativeTerminal: false };
   } catch (error) {
     if (!released) retainFixture(home);
     if (child && child.exitCode === null && child.signalCode === null) stopOwned(child);
@@ -229,6 +242,7 @@ export function plainTerminalOutput(output: string): string {
 }
 export function recordCliResult(name: string, result: CliProcessResult, secrets: readonly string[]): void {
   if (secrets.some(secret => secret && plainTerminalOutput(result.output).includes(secret))) throw new Error('Synthetic private input escaped into terminal output.');
-  console.log(JSON.stringify({ nativeCliCase: name, ...result, outputBytes: Buffer.byteLength(result.output), fixtureOnly: true,
+  const { pid, exitCode, signal, output, entrySha256, nativeTerminal } = result;
+  console.log(JSON.stringify({ nativeCliCase: name, pid, exitCode, signal, output, entrySha256, nativeTerminal, outputBytes: Buffer.byteLength(output), fixtureOnly: true,
     scope: 'Real CLI/HTTP/ACL/terminal; deterministic test-only SDK login, no provider network or SSH acceptance.' }));
 }

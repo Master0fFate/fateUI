@@ -67,7 +67,7 @@ The independent server closure explicitly lists native Durable/Chord roots. Both
 2. Review sessions, prompt admission, queues, cancellation, reasoning, provider payloads, and tool schemas
 3. Install with the pinned pnpm version and exact lockfile integrity; verify a frozen install
 4. Port only necessary patches and verify both positive and negative behavior
-5. Run `PiSdkCompatibility.test.ts`, runtime/session/agent tests, `sdkHomeSkills.test.ts`, typechecking, and source builds
+5. Run `pnpm verify:v2 --scope desktop` with Chromium and a display. Include provider, session, agent, resource and model-picker journeys in the release evidence.
 6. Keep native packaging and real-provider/target-OS validation separate. Offline tests establish integration contracts, not live-provider quality or release readiness
 
 The full platform release gates remain those in [Development and release](development.md).

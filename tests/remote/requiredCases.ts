@@ -3,7 +3,7 @@
  * Implementations: workflow.mjs (real SSH/HTTP cases), host.ts (separate typed
  * test-only Fate/Pi composition), production-proof.mjs (packaged boundary/idle),
  * controller.mjs (independent actual-PID host supervision and durable evidence).
- * remoteWorkspace.test.mjs executes the runner; absent fixture fails, not skips.
+ * remoteWorkspace.spec.mjs executes the runner; absent fixture fails, not skips.
  * Static helper tests never stand in for these still-unexecuted remote cases.
  */
 export const requiredRemoteCases = Object.freeze([

@@ -22,7 +22,7 @@ import { McpService } from '../pi/McpService';
 import { PiMigrationService } from '../pi/PiMigrationService';
 import type { DesktopMonitorWatches } from '../pi/DesktopMonitorWatches';
 import { monitorWatchRequestSchema, monitorWatchScopeSchema, monitorWatchStopSchema } from '../../shared/contracts/monitorWatches';
-import packageManifest from '../../../package.json';
+import packageManifest from '../../../package.json' with { type: 'json' };
 import { lstatSync, promises as fs, realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';

@@ -1,6 +1,6 @@
 # Reading live Persistence status
 
-[Raw batches](persistence-reads.json) · [Reproduction test](persistenceReadCost.test.ts.inc) · [180-schedule event replay](sustained.md#live-status-transport)
+[Raw batches](persistence-reads.json) · [Workload](persistence-reads.ts) · [180-schedule event replay](sustained.md#live-status-transport)
 
 A user watching a run only needs the current state. Copying every file path, full verification history and original request into that update made the cost grow with project size. The coordinator now reads a small set of fields. The browser receives an even smaller projection.
 
@@ -20,15 +20,8 @@ After warming each path, the test alternates which path goes first. Each row rep
 
 ## Reproduce
 
-Run in an installed checkout with the normal test dependencies. The subshell creates a unique temporary spec and deletes only that file on exit.
-
+Use a checkout with frozen dependencies. The standalone runner compiles the workload outside the measurement window and removes its private output afterward.
 
 ```sh
-(
-  set -eu
-  spec=$(mktemp tests/v2/persistenceReadCost-XXXXXXXX.test.ts)
-  trap 'rm -f -- "$spec"' EXIT
-  cp persistence-update/benchmarks/persistenceReadCost.test.ts.inc "$spec"
-  node scripts/run-v2-tests.mjs "$spec"
-)
+bash persistence-update/benchmarks/persistence.sh reads
 ```

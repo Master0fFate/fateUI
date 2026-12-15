@@ -1,0 +1,128 @@
+{
+  "method": "Two local production Electron builds on Linux. The same scripted 8,192-token provider used Edit files to change one time and read the document, then gave an early answer. Only the IDs in the ensuing follow-up could be used to finish. The harness checked the saved file and a single reply, opened Activity, jumped to both read and completion results, quit the process, reopened the session and checked it again. No provider connection or authentication was needed. Counts exclude the title and internal context summary. The SDK omitted usage. Each reply allowance is the maximum number of output tokens for that request.",
+  "before": {
+    "mainSha256": "5be27f4478f7833fd52cfbf8da1493c03ec0a4ba077562d78992a1599a0b5cc7",
+    "rendererIndexSha256": "2f07d3c015c3abc51cfef07347c49d51e93ad05f4136080be8e76cdbd8baa89d",
+    "initial": {
+      "notices": [
+        "Conversation context compacted."
+      ],
+      "activityMessages": [
+        "User message",
+        "Assistant message"
+      ],
+      "systemBubbles": [],
+      "assistantReplies": 1,
+      "state": "completed"
+    },
+    "afterRestart": {
+      "notices": [],
+      "activityMessages": [
+        "User message",
+        "Assistant message",
+        "System message"
+      ],
+      "systemBubbles": [
+        "Context compacted"
+      ],
+      "assistantReplies": 1,
+      "state": "completed"
+    },
+    "replyAllowanceTokens": [
+      926,
+      889,
+      441,
+      415
+    ],
+    "commit": "ad8b827eff1fbf258aa0ae527b9d9341cadbc91a"
+  },
+  "after": {
+    "mainSha256": "32560fa378fe5e6901cdc0e536dffe23b6615d77de81d44e99ab5c7e2b5e922a",
+    "rendererIndexSha256": "1b54c39f3820ecdf6de7f94e25ea0edd73ac91abe53e997dc2c83338dcfffe6f",
+    "initial": {
+      "notices": [
+        "Context compacted"
+      ],
+      "activityMessages": [
+        "User message",
+        "Assistant message"
+      ],
+      "systemBubbles": [],
+      "assistantReplies": 1,
+      "state": "completed"
+    },
+    "afterRestart": {
+      "notices": [
+        "Context compacted"
+      ],
+      "activityMessages": [
+        "User message",
+        "Assistant message"
+      ],
+      "systemBubbles": [],
+      "assistantReplies": 1,
+      "state": "completed"
+    },
+    "replyAllowanceTokens": [
+      926,
+      889,
+      441,
+      415
+    ],
+    "narrowWindow": {
+      "beforeRestart": {
+        "width": 1190,
+        "height": 790,
+        "background": "rgba(0, 0, 0, 0)",
+        "border": "0px",
+        "iconFill": "none",
+        "iconStroke": "rgb(146, 153, 163)",
+        "label": "Context compacted",
+        "textColor": "rgb(146, 153, 163)",
+        "deltaPx": 0,
+        "gapPx": 6,
+        "textHeight": 16,
+        "iconWidth": 15,
+        "iconHeight": 15
+      },
+      "afterRestart": {
+        "width": 1190,
+        "height": 790,
+        "background": "rgba(0, 0, 0, 0)",
+        "border": "0px",
+        "iconFill": "none",
+        "iconStroke": "rgb(146, 153, 163)",
+        "label": "Context compacted",
+        "textColor": "rgb(146, 153, 163)",
+        "deltaPx": 0,
+        "gapPx": 6,
+        "textHeight": 16,
+        "iconWidth": 15,
+        "iconHeight": 15
+      }
+    },
+    "commit": "6a348866d5eecd4b31203270751c94a5fa551409"
+  },
+  "images": {
+    "compact-live-before.png": {
+      "sha256": "d5ef28674553d3a88c8db97042bd0c496185750c04137fcd3da41fdbb240f4eb",
+      "width": 1280,
+      "height": 970
+    },
+    "compact-restart-before.png": {
+      "sha256": "fb3b2e5ceb8ff197d58f6d74df4dbab7f8f6e52c1356e7a7c314ca38879fdfd2",
+      "width": 1280,
+      "height": 970
+    },
+    "compact-live-after.png": {
+      "sha256": "b4c9d14e89ed80129b5499b15f7ceff8a58c807fc23ac83b3ace4423126d2853",
+      "width": 1280,
+      "height": 970
+    },
+    "compact-restart-after.png": {
+      "sha256": "dcaad6b7457381184eb6bd940886cff95d0c765f09aab19c83fd6ce80929da39",
+      "width": 1280,
+      "height": 970
+    }
+  }
+}

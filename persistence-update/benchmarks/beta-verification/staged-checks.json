@@ -1,0 +1,235 @@
+{
+  "source": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "sha256": "910f7f333aef15d4ed8435ea8cff5abbac9c3fda166df30ded7fa741b6302f0d",
+  "platform": "Linux x64 DEB, Xvfb, disposable projects and a scripted local provider",
+  "cases": {
+    "native-durable": {
+      "direct": {
+        "model": {
+          "mode": "direct",
+          "backend": "native-durable",
+          "status": "completed",
+          "permission": "read-only",
+          "streaming": false,
+          "signals": [
+            {
+              "action": "read",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 2
+            },
+            {
+              "action": "persistence_report",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 68
+            },
+            {
+              "action": "persistence_complete",
+              "taskIds": 2,
+              "evidenceIds": 1,
+              "previousBytes": 536
+            },
+            {
+              "action": "answer",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 109
+            }
+          ],
+          "originalCriteria": 1,
+          "unchanged": true,
+          "errors": [],
+          "dialogs": [
+            "Trust this project?"
+          ]
+        },
+        "onScreen": {
+          "mode": "direct",
+          "live": [
+            "completed"
+          ],
+          "afterReload": [
+            "completed"
+          ],
+          "requestsOnReopen": 0,
+          "details": true
+        }
+      },
+      "stale": {
+        "model": {
+          "mode": "stale",
+          "backend": "native-durable",
+          "status": "completed",
+          "permission": "read-only",
+          "streaming": false,
+          "signals": [
+            {
+              "action": "read",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 2
+            },
+            {
+              "action": "persistence_report",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 68
+            },
+            {
+              "action": "persistence_complete",
+              "taskIds": 2,
+              "evidenceIds": 1,
+              "previousBytes": 536
+            },
+            {
+              "action": "persistence_complete",
+              "taskIds": 2,
+              "evidenceIds": 1,
+              "previousBytes": 1014
+            },
+            {
+              "action": "answer",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 109
+            }
+          ],
+          "originalCriteria": 1,
+          "unchanged": true,
+          "errors": [],
+          "dialogs": [
+            "Trust this project?"
+          ]
+        },
+        "onScreen": {
+          "mode": "stale",
+          "live": [
+            "active",
+            "completed"
+          ],
+          "afterReload": [
+            "active",
+            "completed"
+          ],
+          "requestsOnReopen": 0,
+          "details": true
+        }
+      }
+    },
+    "legacy-json": {
+      "direct": {
+        "model": {
+          "mode": "direct",
+          "backend": "legacy-json",
+          "status": "completed",
+          "permission": "read-only",
+          "streaming": false,
+          "signals": [
+            {
+              "action": "read",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 2
+            },
+            {
+              "action": "persistence_report",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 68
+            },
+            {
+              "action": "persistence_complete",
+              "taskIds": 2,
+              "evidenceIds": 1,
+              "previousBytes": 536
+            },
+            {
+              "action": "answer",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 109
+            }
+          ],
+          "originalCriteria": 1,
+          "unchanged": true,
+          "errors": [],
+          "dialogs": [
+            "Trust this project?"
+          ]
+        },
+        "onScreen": {
+          "mode": "direct",
+          "live": [
+            "completed"
+          ],
+          "afterReload": [
+            "completed"
+          ],
+          "requestsOnReopen": 0,
+          "details": true
+        }
+      },
+      "stale": {
+        "model": {
+          "mode": "stale",
+          "backend": "legacy-json",
+          "status": "completed",
+          "permission": "read-only",
+          "streaming": false,
+          "signals": [
+            {
+              "action": "read",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 2
+            },
+            {
+              "action": "persistence_report",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 68
+            },
+            {
+              "action": "persistence_complete",
+              "taskIds": 2,
+              "evidenceIds": 1,
+              "previousBytes": 536
+            },
+            {
+              "action": "persistence_complete",
+              "taskIds": 2,
+              "evidenceIds": 1,
+              "previousBytes": 1014
+            },
+            {
+              "action": "answer",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 109
+            }
+          ],
+          "originalCriteria": 1,
+          "unchanged": true,
+          "errors": [],
+          "dialogs": [
+            "Trust this project?"
+          ]
+        },
+        "onScreen": {
+          "mode": "stale",
+          "live": [
+            "active",
+            "completed"
+          ],
+          "afterReload": [
+            "active",
+            "completed"
+          ],
+          "requestsOnReopen": 0,
+          "details": true
+        }
+      }
+    }
+  }
+}

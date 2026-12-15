@@ -1,0 +1,51 @@
+{
+  "url": "https://github.com/Master0fFate/fateUI/releases/tag/v3.0.0-beta",
+  "published": "2026-12-14T13:37:53Z",
+  "assets": {
+    "Fate-UI-3.0.0-beta-Linux-x64.AppImage": {
+      "size": 230005007,
+      "sha256": "sha256:70eb3fcb403109efd26773215429dc8a2c038804562c72fac04d5da5236c1fe4",
+      "url": "https://github.com/Master0fFate/fateUI/releases/download/v3.0.0-beta/Fate-UI-3.0.0-beta-Linux-x64.AppImage"
+    },
+    "Fate-UI-3.0.0-beta-Linux-x64.deb": {
+      "size": 179707136,
+      "sha256": "sha256:ffeb720a36fe54eade799944823768ae906f7b61619a36b0911a4db6d0a246c4",
+      "url": "https://github.com/Master0fFate/fateUI/releases/download/v3.0.0-beta/Fate-UI-3.0.0-beta-Linux-x64.deb"
+    },
+    "Fate-UI-3.0.0-beta-macOS-arm64.dmg": {
+      "size": 197362704,
+      "sha256": "sha256:320b4dbb100b2aa26af49f84032bcf3d4e6eb0f22b5b447dc485f3d9b0721326",
+      "url": "https://github.com/Master0fFate/fateUI/releases/download/v3.0.0-beta/Fate-UI-3.0.0-beta-macOS-arm64.dmg"
+    },
+    "Fate-UI-3.0.0-beta-macOS-arm64.pkg": {
+      "size": 197226935,
+      "sha256": "sha256:1b19401c113ffa94e32b7000b905240422cb39c1e654f72fd9e92a8cf74bf4de",
+      "url": "https://github.com/Master0fFate/fateUI/releases/download/v3.0.0-beta/Fate-UI-3.0.0-beta-macOS-arm64.pkg"
+    },
+    "Fate-UI-3.0.0-beta-macOS-x64.dmg": {
+      "size": 200453074,
+      "sha256": "sha256:a6a89f670b716f69e4b9f000ebd63e46c18015792a0355cbf1770683d2ac4282",
+      "url": "https://github.com/Master0fFate/fateUI/releases/download/v3.0.0-beta/Fate-UI-3.0.0-beta-macOS-x64.dmg"
+    },
+    "Fate-UI-3.0.0-beta-macOS-x64.pkg": {
+      "size": 200428695,
+      "sha256": "sha256:4ca3692047122e61126c4e79b66fb53a85dca23f5b7e2313eeb3f0b198ea7f64",
+      "url": "https://github.com/Master0fFate/fateUI/releases/download/v3.0.0-beta/Fate-UI-3.0.0-beta-macOS-x64.pkg"
+    },
+    "Fate-UI-3.0.0-beta-Windows-x64-Setup.exe": {
+      "size": 220064337,
+      "sha256": "sha256:e9c7d5a2020341a83acfaad949fb5c809fc89372949236b74b14ad9af512d257",
+      "url": "https://github.com/Master0fFate/fateUI/releases/download/v3.0.0-beta/Fate-UI-3.0.0-beta-Windows-x64-Setup.exe"
+    },
+    "Fate-UI-3.0.0-beta-Windows-x64.exe": {
+      "size": 220064337,
+      "sha256": "sha256:e9c7d5a2020341a83acfaad949fb5c809fc89372949236b74b14ad9af512d257",
+      "url": "https://github.com/Master0fFate/fateUI/releases/download/v3.0.0-beta/Fate-UI-3.0.0-beta-Windows-x64.exe"
+    },
+    "SHA256SUMS": {
+      "size": 811,
+      "sha256": "sha256:b474b59e7bc56f1a264a1785badddde62083bd93e5f52221982ad12d45363f20",
+      "url": "https://github.com/Master0fFate/fateUI/releases/download/v3.0.0-beta/SHA256SUMS"
+    }
+  }
+}

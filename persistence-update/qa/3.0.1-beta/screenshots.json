@@ -1,0 +1,317 @@
+{
+  "graphite-chat": {
+    "check": "workspace",
+    "before": {
+      "file": "graphite-chat-before.png",
+      "width": 1440,
+      "height": 900,
+      "sha256": "ca6108ff2654180dbccdef8e5389b98e063935901e9b5856bf7f40da655cb331"
+    },
+    "after": {
+      "file": "graphite-chat-after.png",
+      "width": 1440,
+      "height": 900,
+      "sha256": "11165a47e92b7a4f26feed68affa6fbeed587f416620dd7cbb218e94eefdbfb1"
+    }
+  },
+  "daylight-chat": {
+    "check": "workspace",
+    "before": {
+      "file": "daylight-chat-before.png",
+      "width": 1440,
+      "height": 900,
+      "sha256": "9b9135f729470921ef8c2ee138467dacd514068942b481883d8a6f1130eb3758"
+    },
+    "after": {
+      "file": "daylight-chat-after.png",
+      "width": 1440,
+      "height": 900,
+      "sha256": "16b55f8675af04c55add41b7bff9380bb4148e152d29abfd189c60dfdb72dc4f"
+    }
+  },
+  "forest-chat": {
+    "check": "workspace",
+    "before": {
+      "file": "forest-chat-before.png",
+      "width": 1440,
+      "height": 900,
+      "sha256": "e7ad1088562549cec974522538c6cf00c825a500d03d6578853bbe564d9eb573"
+    },
+    "after": {
+      "file": "forest-chat-after.png",
+      "width": 1440,
+      "height": 900,
+      "sha256": "8fba89957870fb4923061f047858f25acda3009de950fd7a9d883860cf368a3e"
+    }
+  },
+  "graphite-compact": {
+    "check": "workspace",
+    "before": {
+      "file": "graphite-compact-before.png",
+      "width": 215,
+      "height": 66,
+      "sha256": "42d7d23f04cac3baacac5714fd62cbeb273c0e4be89d67147ba5c012b62138f5"
+    },
+    "after": {
+      "file": "graphite-compact-after.png",
+      "width": 215,
+      "height": 62,
+      "sha256": "fdede051c1e48ac4c8fb3c332a7a67b4a42294a4dcd8866885c080b5ea0e92ad"
+    }
+  },
+  "daylight-compact": {
+    "check": "workspace",
+    "before": {
+      "file": "daylight-compact-before.png",
+      "width": 215,
+      "height": 66,
+      "sha256": "9b64015550cadc30f0cd982aa4a68a616ad3a1eba38466526b2104f59f6ea753"
+    },
+    "after": {
+      "file": "daylight-compact-after.png",
+      "width": 215,
+      "height": 62,
+      "sha256": "9dde4bd967376116fa2a09f590529c34b9b46d626dd9e94bbee5ab63f495f243"
+    }
+  },
+  "forest-compact": {
+    "check": "workspace",
+    "before": {
+      "file": "forest-compact-before.png",
+      "width": 215,
+      "height": 66,
+      "sha256": "25f18a68f5a6dbb149836901d6767b9f0ce59a427e8c8166214d6e91f149a1d5"
+    },
+    "after": {
+      "file": "forest-compact-after.png",
+      "width": 215,
+      "height": 62,
+      "sha256": "4e3c3dfd8161961e319e9c8da3d3b14294fb1654bd64cd050430c83d1686195c"
+    }
+  },
+  "graphite-voice-hover": {
+    "check": "workspace",
+    "before": {
+      "file": "graphite-voice-hover-before.png",
+      "width": 784,
+      "height": 77,
+      "sha256": "de3c69f65fc4022385a130706cad2bd8b1177b32e3a75bbb181a28f20dd9fc6a"
+    },
+    "after": {
+      "file": "graphite-voice-hover-after.png",
+      "width": 784,
+      "height": 77,
+      "sha256": "a4f90584ec736cfb226cf4237dd3306fc59550ea84ce48541801f9db9ac76c42"
+    }
+  },
+  "graphite-improve-hover": {
+    "check": "workspace",
+    "before": {
+      "file": "graphite-improve-hover-before.png",
+      "width": 784,
+      "height": 77,
+      "sha256": "289bbf83f42c3941040a4b9d564bf69497a317efb91270c3d05569091a6ed748"
+    },
+    "after": {
+      "file": "graphite-improve-hover-after.png",
+      "width": 784,
+      "height": 77,
+      "sha256": "f8d12e290034537fc6875b5c4786fa22393384fb40d22911539f47700be89a2b"
+    }
+  },
+  "m3-expressive-home": {
+    "check": "workspace",
+    "before": {
+      "file": "m3-expressive-home-before.png",
+      "width": 1440,
+      "height": 900,
+      "sha256": "1477e2888f8a0a2bd7cfc9e90370a8c44565331a5dd75a699ebb3e94854abbd7"
+    },
+    "after": {
+      "file": "m3-expressive-home-after.png",
+      "width": 1440,
+      "height": 900,
+      "sha256": "1a1ea9b71964740adf50abe60a8a5c4005e1b33e4b2aef0b7d81f62cab81a5de"
+    }
+  },
+  "m3-expressive-chat": {
+    "check": "workspace",
+    "before": {
+      "file": "m3-expressive-chat-before.png",
+      "width": 1440,
+      "height": 900,
+      "sha256": "943147c7480fd46cdf71b5f144d7f46e91b760c7548680b20bfb106836a58349"
+    },
+    "after": {
+      "file": "m3-expressive-chat-after.png",
+      "width": 1440,
+      "height": 900,
+      "sha256": "b0cf7a8b9111aee7ea8cede51b43b87e697eaa0a6c66a82e74049c234a0648ad"
+    }
+  },
+  "m3-expressive-stop": {
+    "check": "workspace",
+    "before": {
+      "file": "m3-expressive-stop-before.png",
+      "width": 1440,
+      "height": 900,
+      "sha256": "6c1674b8f23d5c6762895f1b1d1978c8c20fd2bf5b19c9e7a05bdbd90a861be3"
+    },
+    "after": {
+      "file": "m3-expressive-stop-after.png",
+      "width": 1440,
+      "height": 900,
+      "sha256": "6842cc109882496c18711f7da2203404a0c949ae3e0af82110d61529c39768cc"
+    }
+  },
+  "dreamcore-pulse-5": {
+    "check": "workspace",
+    "before": {
+      "file": "dreamcore-pulse-5-before.png",
+      "width": 320,
+      "height": 149,
+      "sha256": "f0495b71d92f68e2664414c3f4970230d484f391ff86b0271f9ec9f5c4ea7876"
+    },
+    "after": {
+      "file": "dreamcore-pulse-5-after.png",
+      "width": 320,
+      "height": 149,
+      "sha256": "26e1c108d556a7fd08596661b29ab503964b9fd9174faf1c19232dd1c5ad2b2b"
+    }
+  },
+  "dreamcore-pulse-25": {
+    "check": "workspace",
+    "before": {
+      "file": "dreamcore-pulse-25-before.png",
+      "width": 320,
+      "height": 149,
+      "sha256": "dc5f88b5fb760950f53f5edb1e7490aaf59df8b8025275232d67bd455c82a733"
+    },
+    "after": {
+      "file": "dreamcore-pulse-25-after.png",
+      "width": 320,
+      "height": 149,
+      "sha256": "2c716af6f672c698cd3c17d8a789cb3a571259849a9554a80dde2e07532625d5"
+    }
+  },
+  "dreamcore-pulse-43": {
+    "check": "workspace",
+    "before": {
+      "file": "dreamcore-pulse-43-before.png",
+      "width": 320,
+      "height": 149,
+      "sha256": "74834b8a156c1534d70d5279dc522f1b6860c6a0479810099f2d35d4203d596d"
+    },
+    "after": {
+      "file": "dreamcore-pulse-43-after.png",
+      "width": 320,
+      "height": 149,
+      "sha256": "72c6c72e4405928bc799ff88ef2fece4231b481865ff87e5d4e578bc42124e70"
+    }
+  },
+  "dreamcore-pulse-58": {
+    "check": "workspace",
+    "before": {
+      "file": "dreamcore-pulse-58-before.png",
+      "width": 320,
+      "height": 149,
+      "sha256": "9007fbfe44ceda3189d3ca52529a195a2d790e33447be241766dceb85d680a11"
+    },
+    "after": {
+      "file": "dreamcore-pulse-58-after.png",
+      "width": 320,
+      "height": 149,
+      "sha256": "c6489e337f71a200193373540b2a6eb8704f77d36f65dd2e0d5621a766ce406b"
+    }
+  },
+  "dreamcore-pulse-75": {
+    "check": "workspace",
+    "before": {
+      "file": "dreamcore-pulse-75-before.png",
+      "width": 320,
+      "height": 149,
+      "sha256": "98ad8e96f539aac4339d75c660660fd477affc9d519fb336d30595658a66b831"
+    },
+    "after": {
+      "file": "dreamcore-pulse-75-after.png",
+      "width": 320,
+      "height": 149,
+      "sha256": "c96fb3e2772b5a97de5ff2ae2d2ea6a20c4b04d32b1349c42f3549c54f4ecd2f"
+    }
+  },
+  "python-bash": {
+    "check": "unittest",
+    "before": {
+      "file": "python-bash-before.png",
+      "width": 1280,
+      "height": 720,
+      "sha256": "e302388f2f5073aef02f94a1058208bcc31e15937b44a73430b26f0b4162db93"
+    },
+    "after": {
+      "file": "python-bash-after.png",
+      "width": 1280,
+      "height": 720,
+      "sha256": "7ddf6751bc24b46a40145d10b8e0b7c05f1607f4e59f0586a46055c631808ad8"
+    }
+  },
+  "python-codemode": {
+    "check": "unittest",
+    "before": {
+      "file": "python-codemode-before.png",
+      "width": 1280,
+      "height": 720,
+      "sha256": "1a21853b3afd4bfc610d28b70191997e15b709c67b6d0ff79632cdc86fe10df5"
+    },
+    "after": {
+      "file": "python-codemode-after.png",
+      "width": 1280,
+      "height": 720,
+      "sha256": "ead396d9bd343482c6bde71a900c00a2a9d68d0c2b4ff4b7105dbdb76fd15c36"
+    }
+  },
+  "activity": {
+    "check": "activity",
+    "before": {
+      "file": "activity-before.png",
+      "width": 1190,
+      "height": 790,
+      "sha256": "a811c8bfc24bfb4c84cb19a83c7f279b0fb1d972965fc0bd575970dcdf383f45"
+    },
+    "after": {
+      "file": "activity-after.png",
+      "width": 1190,
+      "height": 790,
+      "sha256": "da6396b971b991f23d6eb50a515a1b0f1a7435f698b898ef34ccc7ee2e788820"
+    }
+  },
+  "activity-filter": {
+    "check": "activity",
+    "before": {
+      "file": "activity-filter-before.png",
+      "width": 1190,
+      "height": 790,
+      "sha256": "50f9dac8c5d294ee37a96456c43b2b8a9d1b6c0e4d91abbe63a9869331a79169"
+    },
+    "after": {
+      "file": "activity-filter-after.png",
+      "width": 1190,
+      "height": 790,
+      "sha256": "841fa530e22e929e35d0c86322545b2f87ff3450dca1f16f5d2cfb43ec4bb05c"
+    }
+  },
+  "persistence-composer": {
+    "check": "composer",
+    "before": {
+      "file": "persistence-composer-before.png",
+      "width": 1280,
+      "height": 720,
+      "sha256": "b3a3c69ece6f0e51505457cf2ccff5b8ae0eed77361c30fe0b28a1ae02e7f415"
+    },
+    "after": {
+      "file": "persistence-composer-after.png",
+      "width": 1280,
+      "height": 720,
+      "sha256": "6966132cb746787557ac3294a9b0924f783aead043ea96cff0ce26eb96ed3c17"
+    }
+  }
+}

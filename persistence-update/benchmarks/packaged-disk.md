@@ -30,7 +30,7 @@ Both oversized tests returned partial results with the last update and the numbe
 
 In a browser, each storage backend saved a single complete 204,880-byte reply. The host wrote no files while the ten fragments arrived. The traces include writes for dispatch and completion outside that interval.
 
-The [Windows job](https://github.com/Master0fFate/fateUI/actions/runs/49212327481/job/151394671110) also passed the [installed SDK stream test](../../src/main/pi/BashOutputCapture.test.ts). It fed the 200 KiB burst and ten small chunks into the tool and checked that one stream wrote exactly 204,880 bytes. The table above uses timed Linux process traces. Windows did not run strace.
+The [Windows job](https://github.com/Master0fFate/fateUI/actions/runs/49212327481/job/151394671110) also passed the [installed SDK stream test](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/src/main/pi/BashOutputCapture.test.ts). It fed the 200 KiB burst and ten small chunks into the tool and checked that one stream wrote exactly 204,880 bytes. The table above uses timed Linux process traces. Windows did not run strace.
 
 ## Idle
 

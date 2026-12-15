@@ -2,7 +2,7 @@
 
 A local model with a 12,288-token window could receive a request that allowed **one token** for its entire answer. With Persistence active, that first request now allows **3,466 tokens** in read-only and **2,558** in full access. Pi still enforces its 4,096-token safety margin.
 
-[20 first requests](model-context.json) · [12 long sessions](model-history.json) · [Linux probe](model-context.cjs) · [Permission and tool test](../../tests/e2e/provider-hyp3rc0d3.spec.ts#L144) · [Pi search tests](../../src/main/pi/context/ToolBudget.test.ts)
+[20 first requests](model-context.json) · [12 long sessions](model-history.json) · [Linux probe](model-context.cjs) · [Permission and tool test](../../tests/e2e/provider-hyp3rc0d3.spec.ts#L144) · [Pi search tests](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/src/main/pi/context/ToolBudget.test.ts)
 
 ## Persistence
 

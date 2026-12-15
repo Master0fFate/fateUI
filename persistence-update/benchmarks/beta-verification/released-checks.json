@@ -1,0 +1,281 @@
+{
+  "source": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "sha256": "ffeb720a36fe54eade799944823768ae906f7b61619a36b0911a4db6d0a246c4",
+  "platform": "Linux x64 DEB, Xvfb, disposable projects and a scripted local provider",
+  "cases": {
+    "native-durable": {
+      "direct": {
+        "model": {
+          "mode": "direct",
+          "backend": "native-durable",
+          "status": "completed",
+          "permission": "read-only",
+          "streaming": false,
+          "signals": [
+            {
+              "action": "read",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 2
+            },
+            {
+              "action": "persistence_report",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 68
+            },
+            {
+              "action": "persistence_complete",
+              "taskIds": 2,
+              "evidenceIds": 1,
+              "previousBytes": 536
+            },
+            {
+              "action": "answer",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 109
+            }
+          ],
+          "originalCriteria": 1,
+          "unchanged": true,
+          "errors": [],
+          "dialogs": [
+            "Trust this project?"
+          ]
+        },
+        "onScreen": {
+          "mode": "direct",
+          "live": [
+            "completed"
+          ],
+          "afterReload": [
+            "completed"
+          ],
+          "requestsOnReopen": 0,
+          "details": true
+        }
+      },
+      "stale": {
+        "model": {
+          "mode": "stale",
+          "backend": "native-durable",
+          "status": "completed",
+          "permission": "read-only",
+          "streaming": false,
+          "signals": [
+            {
+              "action": "read",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 2
+            },
+            {
+              "action": "persistence_report",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 68
+            },
+            {
+              "action": "persistence_complete",
+              "taskIds": 2,
+              "evidenceIds": 1,
+              "previousBytes": 536
+            },
+            {
+              "action": "persistence_complete",
+              "taskIds": 2,
+              "evidenceIds": 1,
+              "previousBytes": 1014
+            },
+            {
+              "action": "answer",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 109
+            }
+          ],
+          "originalCriteria": 1,
+          "unchanged": true,
+          "errors": [],
+          "dialogs": [
+            "Trust this project?"
+          ]
+        },
+        "onScreen": {
+          "mode": "stale",
+          "live": [
+            "active",
+            "completed"
+          ],
+          "afterReload": [
+            "active",
+            "completed"
+          ],
+          "requestsOnReopen": 0,
+          "details": true
+        }
+      }
+    },
+    "legacy-json": {
+      "direct": {
+        "model": {
+          "mode": "direct",
+          "backend": "legacy-json",
+          "status": "completed",
+          "permission": "read-only",
+          "streaming": false,
+          "signals": [
+            {
+              "action": "read",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 2
+            },
+            {
+              "action": "persistence_report",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 68
+            },
+            {
+              "action": "persistence_complete",
+              "taskIds": 2,
+              "evidenceIds": 1,
+              "previousBytes": 536
+            },
+            {
+              "action": "answer",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 109
+            }
+          ],
+          "originalCriteria": 1,
+          "unchanged": true,
+          "errors": [],
+          "dialogs": [
+            "Trust this project?"
+          ]
+        },
+        "onScreen": {
+          "mode": "direct",
+          "live": [
+            "completed"
+          ],
+          "afterReload": [
+            "completed"
+          ],
+          "requestsOnReopen": 0,
+          "details": true
+        }
+      },
+      "stale": {
+        "model": {
+          "mode": "stale",
+          "backend": "legacy-json",
+          "status": "completed",
+          "permission": "read-only",
+          "streaming": false,
+          "signals": [
+            {
+              "action": "read",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 2
+            },
+            {
+              "action": "persistence_report",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 68
+            },
+            {
+              "action": "persistence_complete",
+              "taskIds": 2,
+              "evidenceIds": 1,
+              "previousBytes": 536
+            },
+            {
+              "action": "persistence_complete",
+              "taskIds": 2,
+              "evidenceIds": 1,
+              "previousBytes": 1014
+            },
+            {
+              "action": "answer",
+              "taskIds": 0,
+              "evidenceIds": 0,
+              "previousBytes": 109
+            }
+          ],
+          "originalCriteria": 1,
+          "unchanged": true,
+          "errors": [],
+          "dialogs": [
+            "Trust this project?"
+          ]
+        },
+        "onScreen": {
+          "mode": "stale",
+          "live": [
+            "active",
+            "completed"
+          ],
+          "afterReload": [
+            "active",
+            "completed"
+          ],
+          "requestsOnReopen": 0,
+          "details": true
+        }
+      }
+    }
+  },
+  "recovery": [
+    {
+      "backend": "native-durable",
+      "appVersion": "3.0.0-beta",
+      "scenario": "SIGKILL following a confirmed write while the next request was pending",
+      "firstRequestSequence": [
+        "write",
+        "ack"
+      ],
+      "reopened": "Interrupted",
+      "receiptVisible": true,
+      "manualTaskPreserved": true,
+      "requestsOnReopen": [],
+      "requestsAfterResume": [
+        "ack"
+      ],
+      "editPreserved": true,
+      "finalState": "paused",
+      "dialogs": [
+        "Trust this project?"
+      ],
+      "errors": []
+    },
+    {
+      "backend": "legacy-json",
+      "appVersion": "3.0.0-beta",
+      "scenario": "SIGKILL following a confirmed write while the next request was pending",
+      "firstRequestSequence": [
+        "write",
+        "ack"
+      ],
+      "reopened": "Interrupted",
+      "receiptVisible": true,
+      "manualTaskPreserved": true,
+      "requestsOnReopen": [],
+      "requestsAfterResume": [
+        "ack"
+      ],
+      "editPreserved": true,
+      "finalState": "paused",
+      "dialogs": [
+        "Trust this project?"
+      ],
+      "errors": []
+    }
+  ]
+}

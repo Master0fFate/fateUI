@@ -27,7 +27,7 @@ on:
         default: false
         type: boolean
       windows:
-        description: Exercise Windows profiles, durable saves, recovery, migration and shell output on Windows x64
+        description: Exercise Windows profiles, journaled writes, CLI, disconnects and shell output on Windows x64
         required: false
         default: false
         type: boolean
@@ -66,7 +66,7 @@ jobs:
         run: echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/fate-chromium" >> "$GITHUB_ENV"
       - name: Install frozen test dependencies
         run: pnpm install --frozen-lockfile
-      - name: Run isolated source, contract, unit and local-network gates
+      - name: Build the application and exercise the server, CLI and network end to end
         run: pnpm verify:v2 --scope core
       - name: Install pinned test browser
         if: github.event_name == 'pull_request' || inputs.browser
@@ -88,7 +88,7 @@ jobs:
 
   windows-profile:
     if: github.event_name == 'workflow_dispatch' && inputs.windows
-    name: Windows x64 / Profile and migration checks
+    name: Windows x64 / Profiles, storage and terminals
     runs-on: windows-2025
     timeout-minutes: 35
     env:
@@ -107,24 +107,10 @@ jobs:
         run: node -e "if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('Expected native Windows x64')"
       - name: Install frozen test dependencies
         run: pnpm install --frozen-lockfile
-      - name: Check shell log writes and session metadata
-        run: pnpm exec vitest run src/main/pi/BashOutputCapture.test.ts src/main/pi/PiSessionRepository.test.ts
-      - name: Exercise private profiles, ACL changes, durable saves, recovery, migration and terminal ownership
-        run: >-
-          pnpm test:v2
-          tests/v2/testInfrastructure.test.ts
-          tests/v2/windowsAcl.test.ts
-          tests/v2/windowsAclScope.test.ts
-          tests/v2/workflowReview.test.ts
-          tests/v2/durableState.test.ts
-          tests/v2/durableStorage.test.ts
-          tests/v2/durableWorkflowRecovery.test.ts
-          tests/v2/migration.test.ts
-          tests/v2/sessionProjectIsolation.test.ts
-          tests/v2/nativePtyPort.test.ts
-          tests/v2/terminalOwnership.test.ts
-      - name: Reject unsafe provider permissions before listening
-        run: pnpm test:network tests/network/windowsProfileAcl.test.ts
+      - name: Exercise Windows ACLs, compiled CLI, durable shutdown, terminal and profile ownership
+        run: pnpm test:network
+      - name: Exercise a journaled edit, disconnect and restart on both storage backends
+        run: pnpm smoke:server
 
   linux-packages:
     name: Linux x64 / Node package / terminal=${{ matrix.terminal }}

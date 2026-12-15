@@ -1,0 +1,667 @@
+{
+  "method": "Adjacent development builds, same main bundle. Renderer measurements in a single-source session, also checked with mixed sources in component tests.",
+  "before": {
+    "build": {
+      "mainSha256": "958e6be5f97bca5c24f69c2f0a9953684d68e57429df140f53cc2f98bb469c53",
+      "rendererSha256": "9a620a59d0f2ff6b7025e327722b072f79f1ce5de95d298a57f3d73f6ab78566"
+    },
+    "panels": [
+      {
+        "reopened": false,
+        "stage": "rest",
+        "data": {
+          "labels": [
+            "Root",
+            "Root",
+            "Root",
+            "Root",
+            "Root"
+          ],
+          "filters": [
+            {
+              "width": 44.96875,
+              "x": 869,
+              "height": 16,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 37.75,
+              "x": 926.96875,
+              "height": 16,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 57.734375,
+              "x": 968.71875,
+              "height": 16,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 40.921875,
+              "x": 1030.453125,
+              "height": 16,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            }
+          ],
+          "filterClipped": false,
+          "width": 331,
+          "titles": [
+            "User message",
+            "edit schedule-1.md",
+            "read",
+            "Assistant message",
+            "persistence_complete"
+          ],
+          "textLeft": 72,
+          "detailWidth": 127,
+          "detailLength": 308,
+          "rewindWidth": 62,
+          "icons": [
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": -0.0078125,
+              "fill": "none"
+            },
+            {
+              "dy": -0.0078125,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": -0.0078125,
+              "fill": "none"
+            }
+          ],
+          "times": [
+            0,
+            -0.0078125,
+            -0.0078125,
+            0,
+            -0.0078125
+          ]
+        }
+      },
+      {
+        "reopened": false,
+        "stage": "writes",
+        "data": {
+          "labels": [
+            "Root"
+          ],
+          "filters": [
+            {
+              "width": 46.734375,
+              "x": 869,
+              "height": 16,
+              "bg": "rgb(32, 45, 67)",
+              "check": false,
+              "pressed": true
+            },
+            {
+              "width": 37.75,
+              "x": 928.734375,
+              "height": 16,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 57.734375,
+              "x": 970.484375,
+              "height": 16,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 40.921875,
+              "x": 1032.21875,
+              "height": 16,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            }
+          ],
+          "filterClipped": false,
+          "width": 331,
+          "titles": [
+            "edit schedule-1.md"
+          ],
+          "textLeft": 72,
+          "detailWidth": 127,
+          "detailLength": 308,
+          "rewindWidth": 62,
+          "icons": [
+            {
+              "dy": -0.0078125,
+              "fill": "none"
+            }
+          ],
+          "times": [
+            -0.0078125
+          ]
+        }
+      },
+      {
+        "reopened": false,
+        "stage": "source",
+        "data": {
+          "labels": [
+            "Root",
+            "Root",
+            "Root",
+            "Root",
+            "Root"
+          ],
+          "filters": [
+            {
+              "width": 44.96875,
+              "x": 869,
+              "height": 16,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 38.8125,
+              "x": 926.96875,
+              "height": 16,
+              "bg": "rgb(32, 45, 67)",
+              "check": false,
+              "pressed": true
+            },
+            {
+              "width": 57.734375,
+              "x": 969.78125,
+              "height": 16,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 40.921875,
+              "x": 1031.515625,
+              "height": 16,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            }
+          ],
+          "filterClipped": false,
+          "width": 331,
+          "titles": [
+            "User message",
+            "edit schedule-1.md",
+            "read",
+            "Assistant message",
+            "persistence_complete"
+          ],
+          "textLeft": 72,
+          "detailWidth": 127,
+          "detailLength": 308,
+          "rewindWidth": 62,
+          "icons": [
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": -0.0078125,
+              "fill": "none"
+            },
+            {
+              "dy": -0.0078125,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": -0.0078125,
+              "fill": "none"
+            }
+          ],
+          "times": [
+            0,
+            -0.0078125,
+            -0.0078125,
+            0,
+            -0.0078125
+          ]
+        }
+      },
+      {
+        "reopened": true,
+        "stage": "rest",
+        "data": {
+          "labels": [
+            "Root",
+            "Root",
+            "Root",
+            "Root",
+            "Root"
+          ],
+          "filters": [
+            {
+              "width": 44.96875,
+              "x": 869,
+              "height": 16,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 37.75,
+              "x": 926.96875,
+              "height": 16,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 57.734375,
+              "x": 968.71875,
+              "height": 16,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 40.921875,
+              "x": 1030.453125,
+              "height": 16,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            }
+          ],
+          "filterClipped": false,
+          "width": 331,
+          "titles": [
+            "User message",
+            "edit schedule-1.md",
+            "read",
+            "Assistant message",
+            "persistence_complete"
+          ],
+          "textLeft": 72,
+          "detailWidth": 127,
+          "detailLength": 308,
+          "rewindWidth": 62,
+          "icons": [
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": -0.0078125,
+              "fill": "none"
+            },
+            {
+              "dy": -0.0078125,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": -0.0078125,
+              "fill": "none"
+            }
+          ],
+          "times": [
+            0,
+            -0.0078125,
+            -0.0078125,
+            0,
+            -0.0078125
+          ]
+        }
+      }
+    ],
+    "monitor": []
+  },
+  "after": {
+    "build": {
+      "mainSha256": "958e6be5f97bca5c24f69c2f0a9953684d68e57429df140f53cc2f98bb469c53",
+      "rendererSha256": "1b54c39f3820ecdf6de7f94e25ea0edd73ac91abe53e997dc2c83338dcfffe6f"
+    },
+    "panels": [
+      {
+        "reopened": false,
+        "stage": "rest",
+        "data": {
+          "labels": [],
+          "filters": [
+            {
+              "width": 55.953125,
+              "x": 866,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 47.125,
+              "x": 934.953125,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 71.5625,
+              "x": 986.078125,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 51.015625,
+              "x": 1061.640625,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            }
+          ],
+          "filterClipped": false,
+          "width": 331,
+          "titles": [
+            "User message",
+            "edit schedule-1.md",
+            "read",
+            "Assistant message",
+            "persistence_complete"
+          ],
+          "textLeft": 32,
+          "detailHeight": 27,
+          "detailWidth": 203,
+          "detailLength": 203,
+          "rewindWidth": 26,
+          "icons": [
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            }
+          ],
+          "times": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      {
+        "reopened": false,
+        "stage": "writes",
+        "data": {
+          "labels": [],
+          "filters": [
+            {
+              "width": 55.953125,
+              "x": 866,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": true,
+              "pressed": true
+            },
+            {
+              "width": 47.125,
+              "x": 934.953125,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 71.5625,
+              "x": 986.078125,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 51.015625,
+              "x": 1061.640625,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            }
+          ],
+          "filterClipped": false,
+          "width": 331,
+          "titles": [
+            "edit schedule-1.md"
+          ],
+          "textLeft": 32,
+          "detailHeight": 27,
+          "detailWidth": 203,
+          "detailLength": 203,
+          "rewindWidth": 26,
+          "icons": [
+            {
+              "dy": 0,
+              "fill": "none"
+            }
+          ],
+          "times": [
+            0
+          ]
+        }
+      },
+      {
+        "reopened": false,
+        "stage": "source",
+        "data": {
+          "labels": [],
+          "filters": [
+            {
+              "width": 55.953125,
+              "x": 866,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 47.125,
+              "x": 934.953125,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": true,
+              "pressed": true
+            },
+            {
+              "width": 71.5625,
+              "x": 986.078125,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 51.015625,
+              "x": 1061.640625,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            }
+          ],
+          "filterClipped": false,
+          "width": 331,
+          "titles": [
+            "User message",
+            "edit schedule-1.md",
+            "read",
+            "Assistant message",
+            "persistence_complete"
+          ],
+          "textLeft": 32,
+          "detailHeight": 27,
+          "detailWidth": 203,
+          "detailLength": 203,
+          "rewindWidth": 26,
+          "icons": [
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            }
+          ],
+          "times": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      {
+        "reopened": true,
+        "stage": "rest",
+        "data": {
+          "labels": [],
+          "filters": [
+            {
+              "width": 55.953125,
+              "x": 866,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 47.125,
+              "x": 934.953125,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 71.5625,
+              "x": 986.078125,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            },
+            {
+              "width": 51.015625,
+              "x": 1061.640625,
+              "height": 26,
+              "bg": "rgba(0, 0, 0, 0)",
+              "check": false,
+              "pressed": false
+            }
+          ],
+          "filterClipped": false,
+          "width": 331,
+          "titles": [
+            "User message",
+            "edit schedule-1.md",
+            "read",
+            "Assistant message",
+            "persistence_complete"
+          ],
+          "textLeft": 32,
+          "detailHeight": 27,
+          "detailWidth": 203,
+          "detailLength": 203,
+          "rewindWidth": 26,
+          "icons": [
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            },
+            {
+              "dy": 0,
+              "fill": "none"
+            }
+          ],
+          "times": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    ],
+    "monitor": [
+      {
+        "total": 5,
+        "visible": 5,
+        "clips": false
+      }
+    ]
+  }
+}

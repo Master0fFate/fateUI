@@ -64,8 +64,8 @@ Added opt-in Memory Learning with an off-by-default master switch, explicit GLOB
 
 ## Offline evaluation workflow
 
-Two new synthetic cases (`learning-process-boundary`, `learning-scope-isolation`) extend the existing external grader. They check actual bridge behavior, structural imports and eligibility rather than whether an agent repeats a lesson. Defective seeds must fail; deterministic corrected fixtures prove the harness can accept valid output. These are harness fixtures, not a representative set of real project corrections.
+The [desktop learning workflow](../tests/e2e/learning.spec.ts) exercises consent, manual approval, project scope and delivery to a different session. It uses a controlled provider. Verify model benefit separately.
 
 Before a benefit study, collect 10–20 authorized real corrections across at least two projects, freeze the lessons and baseline notes, create related held-out tasks, and predeclare success criteria and a total provider-cost ceiling. Compare A (normal context), B (manual notes) and C (managed learning), holding model, permissions, code state, task and stopping rules fixed. Use fresh sessions, repeated trials, randomized condition order and comparable additional-context budgets. Do not let a condition learn during the batch.
 
-Prepare/grade with `scripts/agent-evals/run.mjs`. Record provenance, context hashes, condition/repeat, exact model/settings, attached revisions, independent acceptance and nullable metrics with `learning-report.mjs`. No command in this workflow invokes a provider. Human time and cost must be actually measured or left null. The grader is not a sandbox, candidate output is not evidence of acceptance, and live spending requires separate authorization.
+Record provenance, context hashes, condition and repeat, exact model and settings, attached revisions, independent acceptance and nullable metrics. Preserve existing version 1 grades with [the historical importer](../scripts/agent-evals/README.md). Report unmeasured time and cost as unknown.

@@ -1,0 +1,40 @@
+{
+  "test": "tests/e2e/m3-expressive.spec.ts:266",
+  "sha": "1c764d45f84fa9ea56a665733513839f0da2e192",
+  "timeoutMs": 120000,
+  "load": "Two local CPU language models and two separate strace runs on a four-core quota during the full-suite check",
+  "overlappingTimeouts": [
+    {
+      "attempt": 1,
+      "reachedScreens": 30,
+      "actions": 715,
+      "longestActionMs": 3226,
+      "clickActionMs": 71087,
+      "screenshotMs": 12214
+    },
+    {
+      "attempt": 2,
+      "reachedScreens": 27,
+      "actions": 644,
+      "longestActionMs": 5433,
+      "clickActionMs": 70254,
+      "screenshotMs": 10939
+    },
+    {
+      "attempt": 3,
+      "reachedScreens": 32,
+      "actions": 735,
+      "longestActionMs": 3872,
+      "clickActionMs": 73035,
+      "screenshotMs": 10391
+    }
+  ],
+  "candidateInstallersSeconds": {
+    "Windows x64 / Node 22": 44.8,
+    "macOS Apple Silicon / Node 22": 49.3,
+    "Linux x64 / Node 22": 32.2,
+    "macOS Intel / Node 22": 53.5
+  },
+  "standaloneDisplayed": "1.8m",
+  "screensExpectedAndFound": 32
+}

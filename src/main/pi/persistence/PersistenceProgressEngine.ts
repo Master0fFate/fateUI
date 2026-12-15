@@ -306,13 +306,17 @@ export function classifyPersistenceTool(name: string, input: string, output: str
     const checkKind = kind === 'test' || kind === 'build' || kind === 'lint';
     const report = !error && checkKind ? successfulCheckSummary(command, output) : undefined;
     const verification = report !== undefined;
-    const evidenceKind = !error && !verification ? 'command' : kind;
+    // Python 3.12+ exits with 5 for empty discovery. Like the older
+    // zero-exit form, it proves nothing. A real failure must still be
+    // rerun, but an empty selector can never pass under that exact name.
+    const emptyDiscovery = error && kind === 'test' && exitedWithoutPythonTests(command, output);
+    const evidenceKind = emptyDiscovery || (!error && !verification) ? 'command' : kind;
     return {
       kind: evidenceKind,
-      title: `${error ? 'Failed' : verification ? 'Passed' : 'Ran'} ${commandTitle(command, evidenceKind)}`,
+      title: `${emptyDiscovery ? 'No tests discovered by' : error ? 'Failed' : verification ? 'Passed' : 'Ran'} ${commandTitle(command, evidenceKind)}`,
       summary: report ?? output.slice(-8_000),
       command: command.slice(0, 8_000),
-      exitCode: error ? 1 : 0,
+      exitCode: emptyDiscovery ? 5 : error ? 1 : 0,
       output: output.slice(-8_000),
       meaningful: verification,
       investigation: !error && kind === 'command' && readOnlyInvestigationCommand(command),
@@ -385,6 +389,18 @@ function pythonTestModule(words: readonly string[]): 'unittest' | 'pytest' | und
   return name === 'unittest' || name === 'pytest' ? name : undefined;
 }
 
+function stripTerminalColors(output: string): string {
+  return output.replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, '');
+}
+
+function exitedWithoutPythonTests(command: string, output: string): boolean {
+  if (pythonTestModule(shellWords(command) ?? []) !== 'unittest') return false;
+  const text = stripTerminalColors(output).trimEnd();
+  // Require the runner's empty report and Pi's actual exit status. A
+  // traceback, a failed assertion or a process abort remains a failure.
+  return /(?:^|\n)Ran 0 tests in \d+(?:\.\d+)?s[ \t]*\r?\n\s*NO TESTS RAN[ \t]*\r?\n\s*Command exited with code 5$/u.test(text);
+}
+
 function passingUnittestSummary(output: string): string | undefined {
   // unittest writes to stderr. Captured stdout can flush *after* OK, even
   // thousands of bytes later. Keep the actual report in the bounded ledger
@@ -427,7 +443,7 @@ export function persistenceCheckRan(command: string, output: string): boolean {
 }
 
 function successfulCheckSummary(command: string, output: string): string | undefined {
-  const cleaned = output.replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, '');
+  const cleaned = stripTerminalColors(output);
   const words = shellWords(command) ?? [];
   const module = pythonTestModule(words);
   if (module === 'unittest') return passingUnittestSummary(cleaned);

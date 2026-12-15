@@ -16,7 +16,7 @@ Stable clients compare their installed version with `main/PRODVER`, then require
 
 ## Verify a download
 
-**Persistence 3.0.0-beta** uses `SHA256SUMS` without a detached manifest. The beta channel reads public GitHub releases. The stable channel still reads `main/PRODVER`. A checksum verifies the bytes against the list on GitHub. It cannot authenticate a replacement of both files. Historical clients that require a signature will refuse this release.
+**Persistence 3.0.0-beta and 3.0.1-beta** use `SHA256SUMS` without a detached manifest. The beta channel reads public GitHub releases. The stable channel still reads `main/PRODVER`. A checksum verifies the bytes against the list on GitHub. It cannot authenticate a replacement of both files. Historical clients that require a signature will refuse these releases.
 
 For checksum verification, download `SHA256SUMS` from the same tag and compare the line for the **exact filename** with `Get-FileHash -Algorithm SHA256 -LiteralPath 'DOWNLOADED_FILENAME'` (Windows), `shasum -a 256 'DOWNLOADED_FILENAME'` (macOS), or `sha256sum 'DOWNLOADED_FILENAME'` (Linux). Stop on a missing or mismatched entry.
 
@@ -38,7 +38,7 @@ If a protected AppImage update is interrupted, keep the backup, journal and reco
 
 ## Release operator: custody and publication
 
-Only the `v3.0.0-beta` tag push in `Master0fFate/fateUI` at the exact `main` commit uses checksum-only publication. The four installed smoke tests, protected environment approval, exact asset list, draft byte comparison and checksum verification still apply. The following key custody steps apply to all other releases and to verified-run promotion.
+Only the `v3.0.0-beta` and `v3.0.1-beta` tag pushes in `Master0fFate/fateUI` at the exact `main` commit use checksum-only publication. The four installed smoke tests, protected environment approval, exact asset list, draft byte comparison and checksum verification still apply. The following key custody steps apply to all other releases and to verified-run promotion.
 
 1. Authenticate the **original** public key using an independently trusted custody record or known-good signed-client package and verify its provenance. The historical workflow used the SHA-256 of DER-encoded SubjectPublicKeyInfo, not a hash of the PEM text. For an authenticated `public.pem`, use `openssl pkey -pubin -in public.pem -outform DER | openssl dgst -sha256` (with `pipefail`). Review and commit only the 64 lowercase hex digits and a newline in `build/update-signing-key.sha256`. There is deliberately no substitute pin in the recovery patch.
 2. Restore the matching public PEM in the repository variable `FATE_UPDATE_PUBLIC_KEY`. The custodian must restore the matching private key **only** to `FATE_UPDATE_PRIVATE_KEY` in the protected `update-signing` environment, never at repository scope, in a worktree, in a chat or in logs. The signer checks the public pin and the private/public match. If the original anchor cannot be authenticated, or the private key is lost or compromised, **stop**. A new key requires an explicitly authorized, independently distributed trust bootstrap; it cannot repair an existing signed client.

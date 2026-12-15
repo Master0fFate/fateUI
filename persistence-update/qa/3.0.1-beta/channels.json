@@ -1,0 +1,72 @@
+{
+  "mainBundleSha256": "062e7b422d137df726aadf1d8b3fb951a9bdcbf31d14d159eb6bfd9a573bcaa1",
+  "model": "Qwen3-4B-Instruct-2507 Q4_K_M on CPU, 8192 context, temperature 0.4, seed 55",
+  "method": "One message in an isolated Git checkout. Linux production Electron build of the 3.0.1 beta candidate with Pi Durable, Edit files permission, Persistence and a local model. Compared the saved bytes, tracked and untracked files, visible answer, clock and provider calls across a reload. Main requests and reload checks count only turns with tools. All requests through the first answer also include calls without tools, such as title generation. Limits are maximum reply sizes in tokens.",
+  "question": "In rollout.md, switch Linux to Stable. Keep the other rows as they are. Check the saved file and tell me which platform is still on Preview.",
+  "original": "# Test environments\n\n| Platform | Channel |\n| --- | --- |\n| Linux | Preview |\n| Windows | Preview |\n| macOS | Stable |\n",
+  "written": "# Test environments\n\n| Platform | Channel |\n| --- | --- |\n| Linux | Stable |\n| Windows | Preview |\n| macOS | Stable |\n",
+  "response": [
+    "After updating rollout.md to switch Linux from Preview to Stable, the final file shows that Windows is still on Preview. All other platforms are correctly set to Stable. No other platforms remain on Preview after the change."
+  ],
+  "expected": "Windows is the only platform on Preview.",
+  "allRequestsBeforeReload": 7,
+  "mainRequests": 5,
+  "requests": [
+    {
+      "outputLimit": 917,
+      "transientReview": false,
+      "priorReviews": 0,
+      "canComplete": true
+    },
+    {
+      "outputLimit": 1100,
+      "transientReview": false,
+      "priorReviews": 0,
+      "canComplete": true
+    },
+    {
+      "outputLimit": 1024,
+      "transientReview": false,
+      "priorReviews": 0,
+      "canComplete": true
+    },
+    {
+      "outputLimit": 760,
+      "transientReview": true,
+      "priorReviews": 0,
+      "canComplete": true
+    },
+    {
+      "outputLimit": 711,
+      "transientReview": false,
+      "priorReviews": 0,
+      "canComplete": false
+    }
+  ],
+  "actions": [
+    "read",
+    "edit",
+    "read",
+    "persistence_complete"
+  ],
+  "dialogs": [
+    "Trust this project?"
+  ],
+  "changed": [
+    " M rollout.md"
+  ],
+  "end": "completed",
+  "elapsedMs": 1138952,
+  "clock": {
+    "display": "18:58",
+    "duration": "PT1138S",
+    "active": false
+  },
+  "reload": {
+    "state": "completed",
+    "sameText": true,
+    "sameTime": true,
+    "unchangedFile": true,
+    "additionalToolEnabledRequests": 0
+  }
+}

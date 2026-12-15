@@ -39,7 +39,7 @@ The skin CSS contains no fixed palette colors or font-family overrides: surfaces
 
 The Electron journey now checks **Midnight**, **Daylight**, **Monochrome**, a copper custom Fate palette loaded from a real fixture `themes.json` through the production `SettingsService`, and the existing deterministic Pi-theme fixture. For each, computed panel/canvas/primary/on-accent/text colors must match that palette while M3 identity, geometry, interface font, density, and the live draft remain unchanged. Saving the custom palette then cancelling a different preview restores the custom palette, not the companion M3 palette. The journey restores the M3 palette before final compact screenshots and restart.
 
-Pi discovery is deterministic in this harness, not an externally installed Pi theme. The production shared palette contract and `SettingsService`/`PiThemeService` unit tests cover mapped Pi loading and the explicit project-trust boundary. Every built-in palette, including M3 Expressive, is also checked against the complete `themeDefinitionSchema`.
+The harness uses a controlled Pi theme catalog. [Skin import](../tests/e2e/skin-packs.spec.ts) and [the M3 journey](../tests/e2e/m3-expressive.spec.ts) cover desktop appearance changes.
 
 Theme-compliance follow-up verification: typecheck and E2E build passed; four focused unit files / 29 tests passed; the expanded M3 journey passed, and existing skin/pack Electron journeys passed with the production theme loader enabled in the harness. This follow-up changes tests/harness only, not the accepted skin design.
 
@@ -70,7 +70,7 @@ Browser/header follow-up verification: typecheck and full production/E2E build p
 
 Browser captures are `browser-m3-{dark,light,custom}[-compact].png` and matching `-chrome.png` crops. Window/page capture APIs do not composite the separate native website view into these shell captures; `browser-website-unchanged.png` is captured directly from that real WebContents, without image compositing or DOM styling.
 
-Native screenshots are captured on Windows only. Parameterized WindowChrome unit tests cover Windows/macOS/Linux branch behavior; they are not native macOS/Linux visual verification.
+Native screenshots here were captured on Windows. Verify window controls on each target operating system before claiming cross-platform visual coverage.
 
 ## Sources
 

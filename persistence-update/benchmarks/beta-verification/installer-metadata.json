@@ -1,0 +1,42 @@
+{
+  "source": "https://github.com/Master0fFate/fateUI/actions/runs/49287494877",
+  "method": "Read package metadata from the verified installer archives. For Windows inspect the installer version resource strings, for Mac compare product, package reference and component metadata. The Linux DEB ordering check uses dpkg. These checks cover version display and identity, independent of the installer smoke test.",
+  "windows": {
+    "CompanyName": "Master0fFate",
+    "ProductName": "Fate UI",
+    "FileVersion": "3.0.0-beta",
+    "ProductVersion": "3.0.0-beta"
+  },
+  "linux": {
+    "appImage": "64-bit x86 ELF, type 2 AppImage",
+    "deb": {
+      "Version": "3.0.0~beta",
+      "Architecture": "amd64",
+      "Package": "pi-fategui",
+      "Maintainer": "Master0fFate"
+    },
+    "debVersionOrder": [
+      "2.6.0",
+      "3.0.0~beta",
+      "3.0.0"
+    ]
+  },
+  "macOS": {
+    "arm64": {
+      "product": "Fate UI",
+      "identifier": "dev.pi.desktop",
+      "productVersion": "3.0.0-beta",
+      "packageVersion": "3.0.0-beta",
+      "installation": "/Applications",
+      "minimumSystemVersion": "12.0"
+    },
+    "x64": {
+      "product": "Fate UI",
+      "identifier": "dev.pi.desktop",
+      "productVersion": "3.0.0-beta",
+      "packageVersion": "3.0.0-beta",
+      "installation": "/Applications",
+      "minimumSystemVersion": "12.0"
+    }
+  }
+}

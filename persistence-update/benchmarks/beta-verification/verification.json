@@ -1,0 +1,458 @@
+{
+  "commit": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "runs": {
+    "src34": {
+      "id": 49280542081,
+      "attempt": 1,
+      "name": "V2 candidate verification",
+      "ref": "persistence",
+      "event": "workflow_dispatch",
+      "url": "https://github.com/Master0fFate/fateUI/actions/runs/49280542081",
+      "result": "success",
+      "jobs": [
+        {
+          "name": "Linux x64 / Node source checks",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49280542081/job/151621913218",
+          "result": "success",
+          "elapsedSeconds": 509,
+          "vitest": [
+            {
+              "passed": 1076,
+              "skipped": 36
+            },
+            {
+              "passed": 41,
+              "skipped": 0
+            },
+            {
+              "passed": 2906,
+              "skipped": 2
+            },
+            {
+              "passed": 48,
+              "skipped": 2
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 40,
+              "elapsed": "2.4m"
+            }
+          ],
+          "passedOnRetry": 0
+        },
+        {
+          "name": "Windows x64 / Profile and migration checks",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49280542081/job/151621913642",
+          "result": "success",
+          "elapsedSeconds": 213,
+          "vitest": [
+            {
+              "passed": 38,
+              "skipped": 0
+            },
+            {
+              "passed": 129,
+              "skipped": 0
+            },
+            {
+              "passed": 1,
+              "skipped": 0
+            }
+          ]
+        },
+        {
+          "name": "Linux x64 / Node package / terminal=true",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49280542081/job/151626971663",
+          "result": "success",
+          "elapsedSeconds": 98
+        },
+        {
+          "name": "Linux x64 / Node package / terminal=false",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49280542081/job/151626971828",
+          "result": "success",
+          "elapsedSeconds": 101
+        }
+      ]
+    },
+    "installer34": {
+      "id": 49280535741,
+      "attempt": 1,
+      "name": "Cross-platform installers",
+      "ref": "persistence",
+      "event": "workflow_dispatch",
+      "url": "https://github.com/Master0fFate/fateUI/actions/runs/49280535741",
+      "result": "success",
+      "jobs": [
+        {
+          "name": "Windows x64 / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49280535741/job/151621892170",
+          "result": "success",
+          "elapsedSeconds": 1250,
+          "vitest": [
+            {
+              "passed": 2901,
+              "skipped": 7
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "12.2m"
+            }
+          ],
+          "passedOnRetry": 0,
+          "windowsUninstall": {
+            "temporaryLockSeconds": 6.5,
+            "temporaryLockReleased": true,
+            "persistentLockPreservedInstallation": true
+          }
+        },
+        {
+          "name": "Linux x64 / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49280535741/job/151621892388",
+          "result": "success",
+          "elapsedSeconds": 679,
+          "vitest": [
+            {
+              "passed": 2905,
+              "skipped": 3
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "6.5m"
+            }
+          ],
+          "passedOnRetry": 0
+        },
+        {
+          "name": "macOS Apple Silicon / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49280535741/job/151621892436",
+          "result": "success",
+          "elapsedSeconds": 1308,
+          "vitest": [
+            {
+              "passed": 2905,
+              "skipped": 3
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "13.6m"
+            }
+          ],
+          "passedOnRetry": 0
+        },
+        {
+          "name": "macOS Intel / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49280535741/job/151621892548",
+          "result": "success",
+          "elapsedSeconds": 2020,
+          "vitest": [
+            {
+              "passed": 2905,
+              "skipped": 3
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "19.2m"
+            }
+          ],
+          "passedOnRetry": 0
+        },
+        {
+          "name": "Stage verified installers without publishing",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49280535741/job/151642503215",
+          "result": "success",
+          "elapsedSeconds": 104
+        }
+      ]
+    },
+    "mainWeb34": {
+      "id": 49287428649,
+      "attempt": 1,
+      "name": "V2 candidate verification",
+      "ref": "main",
+      "event": "workflow_dispatch",
+      "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287428649",
+      "result": "success",
+      "jobs": [
+        {
+          "name": "Linux x64 / Node source checks",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287428649/job/151645730817",
+          "result": "success",
+          "elapsedSeconds": 545,
+          "vitest": [
+            {
+              "passed": 1076,
+              "skipped": 36
+            },
+            {
+              "passed": 41,
+              "skipped": 0
+            },
+            {
+              "passed": 2906,
+              "skipped": 2
+            },
+            {
+              "passed": 48,
+              "skipped": 2
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 40,
+              "elapsed": "2.5m"
+            }
+          ],
+          "passedOnRetry": 0
+        },
+        {
+          "name": "Windows x64 / Profile and migration checks",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287428649/job/151645731311",
+          "result": "success",
+          "elapsedSeconds": 224,
+          "vitest": [
+            {
+              "passed": 38,
+              "skipped": 0
+            },
+            {
+              "passed": 129,
+              "skipped": 0
+            },
+            {
+              "passed": 1,
+              "skipped": 0
+            }
+          ]
+        },
+        {
+          "name": "Linux x64 / Node package / terminal=true",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287428649/job/151651336691",
+          "result": "success",
+          "elapsedSeconds": 97
+        },
+        {
+          "name": "Linux x64 / Node package / terminal=false",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287428649/job/151651336832",
+          "result": "success",
+          "elapsedSeconds": 83
+        }
+      ]
+    },
+    "mainHelper34": {
+      "id": 49287434572,
+      "attempt": 1,
+      "name": "Windows verification supervisor",
+      "ref": "main",
+      "event": "workflow_dispatch",
+      "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287434572",
+      "result": "success",
+      "jobs": [
+        {
+          "name": "synthetic-windows-job",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287434572/job/151645751477",
+          "result": "success",
+          "elapsedSeconds": 479
+        }
+      ]
+    },
+    "mainInst34": {
+      "id": 49287410120,
+      "attempt": 1,
+      "name": "Cross-platform installers",
+      "ref": "main",
+      "event": "push",
+      "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287410120",
+      "result": "success",
+      "jobs": [
+        {
+          "name": "Linux x64 / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287410120/job/151645655196",
+          "result": "success",
+          "elapsedSeconds": 1112,
+          "vitest": [
+            {
+              "passed": 2905,
+              "skipped": 3
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "10.3m"
+            }
+          ],
+          "passedOnRetry": 0
+        },
+        {
+          "name": "macOS Apple Silicon / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287410120/job/151645655642",
+          "result": "success",
+          "elapsedSeconds": 1249,
+          "vitest": [
+            {
+              "passed": 2905,
+              "skipped": 3
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "12.6m"
+            }
+          ],
+          "passedOnRetry": 0
+        },
+        {
+          "name": "Windows x64 / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287410120/job/151645655672",
+          "result": "success",
+          "elapsedSeconds": 1186,
+          "vitest": [
+            {
+              "passed": 2901,
+              "skipped": 7
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "11.6m"
+            }
+          ],
+          "passedOnRetry": 0,
+          "windowsUninstall": {
+            "temporaryLockSeconds": 6.5,
+            "temporaryLockReleased": true,
+            "persistentLockPreservedInstallation": true
+          }
+        },
+        {
+          "name": "macOS Intel / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287410120/job/151645656133",
+          "result": "success",
+          "elapsedSeconds": 1699,
+          "vitest": [
+            {
+              "passed": 2905,
+              "skipped": 3
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "17.3m"
+            }
+          ],
+          "passedOnRetry": 0
+        }
+      ]
+    },
+    "tagInst34": {
+      "id": 49287494877,
+      "attempt": 1,
+      "name": "Cross-platform installers",
+      "ref": "v3.0.0-beta",
+      "event": "push",
+      "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287494877",
+      "result": "success",
+      "jobs": [
+        {
+          "name": "macOS Apple Silicon / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287494877/job/151645942555",
+          "result": "success",
+          "elapsedSeconds": 1253,
+          "vitest": [
+            {
+              "passed": 2905,
+              "skipped": 3
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "12.9m"
+            }
+          ],
+          "passedOnRetry": 0
+        },
+        {
+          "name": "Linux x64 / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287494877/job/151645942771",
+          "result": "success",
+          "elapsedSeconds": 999,
+          "vitest": [
+            {
+              "passed": 2905,
+              "skipped": 3
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "8.9m"
+            }
+          ],
+          "passedOnRetry": 0
+        },
+        {
+          "name": "Windows x64 / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287494877/job/151645942946",
+          "result": "success",
+          "elapsedSeconds": 1783,
+          "vitest": [
+            {
+              "passed": 2901,
+              "skipped": 7
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "16.1m"
+            }
+          ],
+          "passedOnRetry": 0,
+          "windowsUninstall": {
+            "temporaryLockSeconds": 6.5,
+            "temporaryLockReleased": true,
+            "persistentLockPreservedInstallation": true
+          }
+        },
+        {
+          "name": "macOS Intel / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287494877/job/151645942959",
+          "result": "success",
+          "elapsedSeconds": 3190,
+          "vitest": [
+            {
+              "passed": 2905,
+              "skipped": 3
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "26.5m"
+            }
+          ],
+          "passedOnRetry": 0
+        },
+        {
+          "name": "Publish GitHub release",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49287494877/job/151680116045",
+          "result": "success",
+          "elapsedSeconds": 188
+        }
+      ]
+    }
+  }
+}

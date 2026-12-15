@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
-import { createIsolatedEnvironment } from './run-v2-tests.mjs';
+import { createIsolatedEnvironment } from './isolated-environment.mjs';
 
 // Argument/installed-shim proof only. This does not replace product E2E,
 // native primary-instance/picker proof, or a production server-package gate.

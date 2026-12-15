@@ -1,0 +1,503 @@
+{
+  "method": "Linux x64. Concurrent browser and model work makes the clock readings descriptive only. The catalog requests used public metadata and temporary profiles with synthetic authentication. No paid inference. Agent runs used real Git worktrees on tmpfs, a controlled child and the normal session manager. The two runs exercised automatic retirement and deleting a session before the answer. The file counts refer to child worktrees. Storage recovery stopped disposable writers on either side of a checkpoint and reopened their databases. The comparison build was 3.0.0-beta. Linux write counters do not measure physical drive wear.",
+  "agentSources": "6f2e7a691c6fc6a95330f320de072959a443468e",
+  "pi": {
+    "date": "2026-12-15T03:30:47.213Z",
+    "node": "v24.22.3",
+    "sdk": "1.10.0",
+    "requests": [
+      {
+        "phase": "current",
+        "provider": "openai",
+        "ua": "pi/1.10.0",
+        "version": null,
+        "conditional": false,
+        "status": 200,
+        "minimum": "1.7.1",
+        "revision": "sha256-bbdd9cfa8572e737105c8d1a625ec8009aa8a2da2b0b667a0694377b9a088f83",
+        "modified": "Mon, 14 Dec 2026 13:54:41 GMT",
+        "etag": "W/\"2770180b16550ce8eb63a895cc0ef190\""
+      },
+      {
+        "phase": "current",
+        "provider": "openai-codex",
+        "ua": "pi/1.10.0",
+        "version": null,
+        "conditional": false,
+        "status": 200,
+        "minimum": "1.7.1",
+        "revision": "sha256-bbdd9cfa8572e737105c8d1a625ec8009aa8a2da2b0b667a0694377b9a088f83",
+        "modified": "Mon, 14 Dec 2026 13:54:44 GMT",
+        "etag": "W/\"f3b3e210e277e03f509c584e1dfa8308\""
+      },
+      {
+        "phase": "current",
+        "provider": "openai-codex",
+        "ua": "Fate-UI",
+        "version": null,
+        "conditional": true,
+        "status": 304,
+        "minimum": "1.7.1",
+        "revision": "sha256-bbdd9cfa8572e737105c8d1a625ec8009aa8a2da2b0b667a0694377b9a088f83",
+        "modified": "Mon, 14 Dec 2026 13:54:44 GMT",
+        "etag": "\"f3b3e210e277e03f509c584e1dfa8308\""
+      },
+      {
+        "phase": "current",
+        "provider": "openai",
+        "ua": "Fate-UI",
+        "version": null,
+        "conditional": true,
+        "status": 304,
+        "minimum": "1.7.1",
+        "revision": "sha256-bbdd9cfa8572e737105c8d1a625ec8009aa8a2da2b0b667a0694377b9a088f83",
+        "modified": "Mon, 14 Dec 2026 13:54:41 GMT",
+        "etag": "\"2770180b16550ce8eb63a895cc0ef190\""
+      },
+      {
+        "phase": "relaunch",
+        "provider": "openai",
+        "ua": "pi/1.10.0",
+        "version": null,
+        "conditional": true,
+        "status": 304,
+        "minimum": "1.7.1",
+        "revision": "sha256-bbdd9cfa8572e737105c8d1a625ec8009aa8a2da2b0b667a0694377b9a088f83",
+        "modified": "Mon, 14 Dec 2026 13:54:41 GMT",
+        "etag": "\"2770180b16550ce8eb63a895cc0ef190\""
+      },
+      {
+        "phase": "relaunch",
+        "provider": "openai-codex",
+        "ua": "pi/1.10.0",
+        "version": null,
+        "conditional": true,
+        "status": 304,
+        "minimum": "1.7.1",
+        "revision": "sha256-bbdd9cfa8572e737105c8d1a625ec8009aa8a2da2b0b667a0694377b9a088f83",
+        "modified": "Mon, 14 Dec 2026 13:54:44 GMT",
+        "etag": "\"f3b3e210e277e03f509c584e1dfa8308\""
+      },
+      {
+        "phase": "relaunch",
+        "provider": "openai-codex",
+        "ua": "Fate-UI",
+        "version": null,
+        "conditional": true,
+        "status": 304,
+        "minimum": "1.7.1",
+        "revision": "sha256-bbdd9cfa8572e737105c8d1a625ec8009aa8a2da2b0b667a0694377b9a088f83",
+        "modified": "Mon, 14 Dec 2026 13:54:44 GMT",
+        "etag": "\"f3b3e210e277e03f509c584e1dfa8308\""
+      },
+      {
+        "phase": "relaunch",
+        "provider": "openai",
+        "ua": "Fate-UI",
+        "version": null,
+        "conditional": true,
+        "status": 304,
+        "minimum": "1.7.1",
+        "revision": "sha256-bbdd9cfa8572e737105c8d1a625ec8009aa8a2da2b0b667a0694377b9a088f83",
+        "modified": "Mon, 14 Dec 2026 13:54:41 GMT",
+        "etag": "\"2770180b16550ce8eb63a895cc0ef190\""
+      },
+      {
+        "phase": "gated",
+        "provider": "openai",
+        "ua": "Fate-UI",
+        "version": "1.5.0",
+        "conditional": false,
+        "status": 200,
+        "minimum": "1.2.1",
+        "revision": "sha256-db3ccd4e76a67e5cf90f2a3b30d50382765e336391545f02a061655019df7511",
+        "modified": "Thu, 19 Nov 2026 13:23:01 GMT",
+        "etag": "W/\"6d1b2ad5e8c7164e80977dfdc6b64c93\""
+      },
+      {
+        "phase": "gated",
+        "provider": "openai",
+        "ua": "Fate-UI",
+        "version": null,
+        "conditional": true,
+        "status": 200,
+        "minimum": "1.7.1",
+        "revision": "sha256-bbdd9cfa8572e737105c8d1a625ec8009aa8a2da2b0b667a0694377b9a088f83",
+        "modified": "Mon, 14 Dec 2026 13:54:41 GMT",
+        "etag": "W/\"2770180b16550ce8eb63a895cc0ef190\""
+      },
+      {
+        "phase": "gated",
+        "provider": "openai-codex",
+        "ua": "Fate-UI",
+        "version": "1.5.0",
+        "conditional": false,
+        "status": 200,
+        "minimum": "1.2.1",
+        "revision": "sha256-db3ccd4e76a67e5cf90f2a3b30d50382765e336391545f02a061655019df7511",
+        "modified": "Thu, 19 Nov 2026 13:23:04 GMT",
+        "etag": "W/\"bc72228a49ed5d1ac5b67e6233c3c4f7\""
+      },
+      {
+        "phase": "gated",
+        "provider": "openai-codex",
+        "ua": "Fate-UI",
+        "version": null,
+        "conditional": true,
+        "status": 200,
+        "minimum": "1.7.1",
+        "revision": "sha256-bbdd9cfa8572e737105c8d1a625ec8009aa8a2da2b0b667a0694377b9a088f83",
+        "modified": "Mon, 14 Dec 2026 13:54:44 GMT",
+        "etag": "W/\"f3b3e210e277e03f509c584e1dfa8308\""
+      }
+    ],
+    "picker": {
+      "before": 53,
+      "after": 56,
+      "added": [
+        "openai/gpt-6-luna-healthcare",
+        "openai/gpt-6.1-terra-healthcare",
+        "openai/gpt-6.3-astra-healthcare"
+      ],
+      "sample": {
+        "provider": "openai-codex",
+        "id": "gpt-6.3-astra",
+        "name": "GPT-6.3 Astra",
+        "reasoning": true,
+        "thinkingLevel": "max",
+        "thinkingLevels": [
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "contextWindow": 272000,
+        "pricing": {
+          "input": 8,
+          "output": 40
+        }
+      },
+      "coldRefreshMs": 496,
+      "warmRefreshMs": 304,
+      "cacheBytes": 68013,
+      "relaunchUnchanged": true,
+      "authBytesUnchanged": true,
+      "offlineVerified": true
+    },
+    "legacyFeedReplay": [
+      {
+        "provider": "openai",
+        "before": 47,
+        "after": 51,
+        "focus": "gpt-6.3-astra",
+        "includedBefore": false,
+        "includedAfter": true,
+        "matchesBundledSibling": true,
+        "api": "openai-responses",
+        "effort": {
+          "off": null,
+          "minimal": null,
+          "low": "low",
+          "medium": "medium",
+          "high": "high",
+          "xhigh": "xhigh",
+          "max": "max"
+        }
+      },
+      {
+        "provider": "openai-codex",
+        "before": 10,
+        "after": 11,
+        "focus": "gpt-6.3-astra",
+        "includedBefore": false,
+        "includedAfter": true,
+        "matchesBundledSibling": true,
+        "api": "openai-codex-responses",
+        "effort": {
+          "off": null,
+          "minimal": "low",
+          "low": "low",
+          "medium": "medium",
+          "high": "high",
+          "xhigh": "xhigh",
+          "max": "max"
+        }
+      }
+    ]
+  },
+  "modelsDev": {
+    "at": "2026-12-15T03:30:58.744Z",
+    "node": "v24.22.3",
+    "requests": [
+      {
+        "status": 200,
+        "bytes": 6971965,
+        "conditional": false,
+        "etag": "W/\"eb1e11ce7adbf35fef2eb436c50dbca7\""
+      },
+      {
+        "status": 304,
+        "bytes": 0,
+        "conditional": true,
+        "etag": "\"eb1e11ce7adbf35fef2eb436c50dbca7\""
+      }
+    ],
+    "cold": {
+      "longestPhase": "receiving body",
+      "readyMs": 2256,
+      "pickerMs": 7,
+      "maxTickIntervalMs": 193,
+      "providers": 304,
+      "models": 8437,
+      "sampleProvider": "openrouter",
+      "sampleCount": 368
+    },
+    "next": {
+      "longestPhase": "opening picker",
+      "readyMs": 207,
+      "pickerMs": 18,
+      "maxTickIntervalMs": 18,
+      "providers": 304,
+      "models": 8437,
+      "sampleProvider": "openrouter",
+      "sampleCount": 368
+    },
+    "cacheBytes": 255087,
+    "cacheUnchanged": true,
+    "baselineParseMs": [
+      267,
+      124,
+      525,
+      78,
+      53
+    ],
+    "local304ms": [
+      62,
+      113,
+      110,
+      21,
+      22
+    ],
+    "local304maxTickMs": [
+      14,
+      30,
+      17,
+      5,
+      6
+    ]
+  },
+  "agentWorktrees": {
+    "worktrees": {
+      "count": 9,
+      "files": 500,
+      "strict": false,
+      "skipAnswer": false,
+      "deliveries": 9,
+      "launchMs": 597,
+      "retireMs": 41,
+      "deleteMs": 26,
+      "full": {
+        "directories": 0,
+        "registered": 0,
+        "files": 0,
+        "logicalBytes": 0,
+        "agents": 9,
+        "checkpoints": 46,
+        "checkpointBytes": 1310856,
+        "persistedWriteBytes": 318488,
+        "sessionBytes": 318861
+      },
+      "afterAnswer": {
+        "directories": 0,
+        "registered": 0,
+        "files": 0,
+        "logicalBytes": 0,
+        "agents": 0,
+        "checkpoints": 47,
+        "checkpointBytes": 1312686,
+        "persistedWriteBytes": 320458,
+        "sessionBytes": 320831
+      },
+      "afterDeletion": {
+        "directories": 0,
+        "registered": 0,
+        "files": 0,
+        "logicalBytes": 0,
+        "agents": 0,
+        "checkpoints": 49,
+        "checkpointBytes": 1316726,
+        "persistedWriteBytes": 324778,
+        "sessionBytes": 325151
+      }
+    },
+    "sessiondelete": {
+      "count": 6,
+      "files": 500,
+      "strict": true,
+      "skipAnswer": true,
+      "deliveries": 6,
+      "launchMs": 3836,
+      "retireMs": 0,
+      "deleteMs": 3383,
+      "full": {
+        "directories": 6,
+        "registered": 6,
+        "files": 3006,
+        "logicalBytes": 1536828,
+        "agents": 6,
+        "checkpoints": 31,
+        "checkpointBytes": 642129,
+        "persistedWriteBytes": 186795,
+        "sessionBytes": 187168
+      },
+      "afterAnswer": {
+        "directories": 6,
+        "registered": 6,
+        "files": 3006,
+        "logicalBytes": 1536828,
+        "agents": 6,
+        "checkpoints": 31,
+        "checkpointBytes": 642129,
+        "persistedWriteBytes": 186795,
+        "sessionBytes": 187168
+      },
+      "afterDeletion": {
+        "directories": 0,
+        "registered": 0,
+        "files": 0,
+        "logicalBytes": 0,
+        "agents": 0,
+        "checkpoints": 33,
+        "checkpointBytes": 721599,
+        "persistedWriteBytes": 204390,
+        "sessionBytes": 204763
+      }
+    }
+  },
+  "checkpointRecovery": {
+    "node": "v24.22.3",
+    "platform": "linux",
+    "arch": "x64",
+    "cases": [
+      {
+        "from": "after",
+        "to": "after",
+        "revision": 64,
+        "interrupted": false,
+        "deltas": 63,
+        "after": 0,
+        "quickCheck": "ok",
+        "exact": true
+      },
+      {
+        "from": "after",
+        "to": "after",
+        "revision": 64,
+        "interrupted": true,
+        "deltas": 63,
+        "after": 0,
+        "quickCheck": "ok",
+        "exact": true
+      },
+      {
+        "from": "after",
+        "to": "after",
+        "revision": 65,
+        "interrupted": false,
+        "deltas": 0,
+        "after": 1,
+        "quickCheck": "ok",
+        "exact": true
+      },
+      {
+        "from": "before",
+        "to": "after",
+        "revision": 32,
+        "interrupted": false,
+        "deltas": 31,
+        "after": 32,
+        "quickCheck": "ok",
+        "exact": true
+      },
+      {
+        "from": "after",
+        "to": "before",
+        "revision": 64,
+        "interrupted": false,
+        "deltas": 63,
+        "after": 0,
+        "quickCheck": "ok",
+        "exact": true
+      }
+    ],
+    "limit": {
+      "briefBytes": 33400000,
+      "rejectedStateBytes": 1069282,
+      "limitBytes": 33554432,
+      "previousStatePreserved": true,
+      "reopened": true,
+      "acceptedSmallerChange": true
+    }
+  },
+  "storage": [
+    {
+      "trial": 0,
+      "turns": 120,
+      "wchar": 2341376,
+      "writeBytes": 2822144,
+      "elapsedMs": 6747,
+      "revisions": [
+        {
+          "kind": "base",
+          "n": 1,
+          "bytes": 222762
+        },
+        {
+          "kind": "delta",
+          "n": 56,
+          "bytes": 20127
+        }
+      ]
+    },
+    {
+      "trial": 1,
+      "turns": 120,
+      "wchar": 2341320,
+      "writeBytes": 2822144,
+      "elapsedMs": 3668,
+      "revisions": [
+        {
+          "kind": "base",
+          "n": 1,
+          "bytes": 222762
+        },
+        {
+          "kind": "delta",
+          "n": 56,
+          "bytes": 20127
+        }
+      ]
+    },
+    {
+      "trial": 2,
+      "turns": 120,
+      "wchar": 2341320,
+      "writeBytes": 2822144,
+      "elapsedMs": 1286,
+      "revisions": [
+        {
+          "kind": "base",
+          "n": 1,
+          "bytes": 222762
+        },
+        {
+          "kind": "delta",
+          "n": 56,
+          "bytes": 20127
+        }
+      ]
+    }
+  ]
+}

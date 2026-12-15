@@ -1,0 +1,38 @@
+{
+  "commit": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "run": "49287494877",
+  "packages": {
+    "Fate-UI-3.0.0-beta-macOS-x64.dmg": {
+      "sha256": "a6a89f670b716f69e4b9f000ebd63e46c18015792a0355cbf1770683d2ac4282",
+      "bytes": 200453074
+    },
+    "Fate-UI-3.0.0-beta-macOS-x64.pkg": {
+      "sha256": "4ca3692047122e61126c4e79b66fb53a85dca23f5b7e2313eeb3f0b198ea7f64",
+      "bytes": 200428695
+    },
+    "Fate-UI-3.0.0-beta-Windows-x64-Setup.exe": {
+      "sha256": "e9c7d5a2020341a83acfaad949fb5c809fc89372949236b74b14ad9af512d257",
+      "bytes": 220064337
+    },
+    "Fate-UI-3.0.0-beta-Windows-x64.exe": {
+      "sha256": "e9c7d5a2020341a83acfaad949fb5c809fc89372949236b74b14ad9af512d257",
+      "bytes": 220064337
+    },
+    "Fate-UI-3.0.0-beta-macOS-arm64.dmg": {
+      "sha256": "320b4dbb100b2aa26af49f84032bcf3d4e6eb0f22b5b447dc485f3d9b0721326",
+      "bytes": 197362704
+    },
+    "Fate-UI-3.0.0-beta-macOS-arm64.pkg": {
+      "sha256": "1b19401c113ffa94e32b7000b905240422cb39c1e654f72fd9e92a8cf74bf4de",
+      "bytes": 197226935
+    },
+    "Fate-UI-3.0.0-beta-Linux-x64.AppImage": {
+      "sha256": "70eb3fcb403109efd26773215429dc8a2c038804562c72fac04d5da5236c1fe4",
+      "bytes": 230005007
+    },
+    "Fate-UI-3.0.0-beta-Linux-x64.deb": {
+      "sha256": "ffeb720a36fe54eade799944823768ae906f7b61619a36b0911a4db6d0a246c4",
+      "bytes": 179707136
+    }
+  }
+}

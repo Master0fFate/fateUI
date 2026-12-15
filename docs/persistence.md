@@ -24,19 +24,25 @@ Use a [skill or a saved team](agent-orchestration.md) to define repeatable work.
 
 ## Completion
 
-If the model answers a simple lookup before the check, Persistence asks it to verify the answer using the current results. When the check passes and the model confirms the exact answer, that message stands. A correction can still follow. An answer alone never closes the run.
+If the model answers a simple lookup or document edit before the check, Persistence asks it to verify the answer using the current results. When the check passes and the model confirms the exact answer, that message stands. If a provider repeats the identical plain answer immediately after a successful check, chat shows it once. Corrections stay visible. An answer alone never closes the run.
 
-The assistant uses `persistence_status`, `persistence_report` and `persistence_complete` internally. The runtime checks whether the requested work has current evidence. A checked box or a statement that the job is done cannot complete a run on its own. A model can still misinterpret a file it read or draw the wrong conclusion from a passing check.
+For a simple edit to a Markdown file or text-only PDF, Fate can show the assistant the edit and the final read together before it answers. This requires a complete read of the saved document. The reminder applies to that request only. It adds no step for you.
+
+The assistant uses `persistence_status`, `persistence_report` and `persistence_complete` internally. After a simple inspection, the next progress reply can include the current evidence IDs. The assistant can use them directly, without a separate status request. The runtime checks whether the requested work has current evidence. A checked box or a statement that the job is done cannot complete a run on its own. A model can still misinterpret a file it read or draw the wrong conclusion from a passing check.
 
 Outstanding workers, unseen results, pending user input and changes to verified files can require more work. The assistant can rerun a check and link its result to an earlier failure. A delivery made entirely of text documents can be verified by reading the final files with an appropriate tool. Scans and visual changes can require other checks.
 
 A team configured for stricter verification can require an independent reviewer. With strict worktree isolation that reviewer needs a clean, committed project. Checks reduce mistakes. Review important outcomes before deployment.
 
+A test must cover the current workspace. For example, `PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests` can verify a Python change even outside Git. This works directly and inside Code Mode. A zero exit from a print command, a run with no tests or an entirely skipped suite cannot verify that change. If the check fails, the assistant can see which evidence is missing, invalidated or the wrong kind, including the recorded time and source of a known invalidation.
+
 ## Interruptions
 
-If a provider fails, a tool repeatedly fails or the model stops making progress, automatic turns stop. The composer shows the reason when available. Send missing information in chat, or use **Resume** to retry after the issue is resolved. Use **Stop** to end the run.
+There is no separate play control. Persistence continues across ordinary tool calls and checks. If it needs information or the provider cannot continue, the model control shows a short status. Supply the missing detail or retry in chat. To leave an idle run, change the effort level. Use **Stop** to cancel active work.
 
-Fate stops after two empty replies or four turns without progress. Repeated identical tool failures can stop work within one turn. A stop request can take time to reach a provider. Fate holds the writer lease until the previous worker settles.
+Pi discards partial calls when a response hits its output limit. Fate asks for a shorter retry without executing the incomplete arguments. Repeated failures, unchanged completion attempts and polling without progress can end automatic retries inside a single turn. Two empty replies or four turns without progress can also end retries. New instructions, changes to the files and active workers are taken into account.
+
+A stop request can take time to reach a provider. Fate holds the writer lease until the previous worker settles.
 
 ## Restart and recovery
 

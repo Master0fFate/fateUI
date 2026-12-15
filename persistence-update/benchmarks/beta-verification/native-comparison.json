@@ -1,0 +1,1839 @@
+{
+  "baseline": "2f0ba8360bb6236bf1603fcac19c322f808b946c",
+  "candidate": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "runIds": [
+    "49280550340",
+    "49281664724",
+    "49283002621"
+  ],
+  "workload": {
+    "historyMessages": 600,
+    "assistantDeltas": 6000,
+    "toolUpdateUpperBound": 600,
+    "settleMs": 500,
+    "idleMs": 2000,
+    "viewport": "historical rows during streaming; final output verified after measurement",
+    "transport": "Electron main \u2192 validated IPC \u2192 preload \u2192 Zustand \u2192 React/Virtuoso"
+  },
+  "method": "On each runner take the median of three samples per version. Compute relative change within each paired job. Aggregate the changes by their median across all included jobs. Frame gap is the 95th percentile for each individual stream.",
+  "comparisons": [
+    {
+      "run": "49280550340",
+      "host": "windows-x64",
+      "mode": "normal",
+      "before": {
+        "wallMs": 1144.95,
+        "frameGapP95Ms": 62.4,
+        "taskDurationMs": 757.22,
+        "scriptDurationMs": 297.05,
+        "workingSetBytes": 526737408,
+        "retainedHeapBytes": 19060788,
+        "recalcStyleDurationMs": 48.87,
+        "layoutDurationMs": 48.26,
+        "timerLagP95Ms": 69,
+        "frames": 184,
+        "gapsOver50": 12
+      },
+      "after": {
+        "wallMs": 969.81,
+        "frameGapP95Ms": 31.3,
+        "taskDurationMs": 557.83,
+        "scriptDurationMs": 181.36,
+        "workingSetBytes": 525455360,
+        "retainedHeapBytes": 18010140,
+        "recalcStyleDurationMs": 39.78,
+        "layoutDurationMs": 35.45,
+        "timerLagP95Ms": 47.7,
+        "frames": 179,
+        "gapsOver50": 9
+      },
+      "deltaPct": {
+        "wallMs": -15.296737848814368,
+        "frameGapP95Ms": -49.83974358974359,
+        "taskDurationMs": -26.331845434616096,
+        "scriptDurationMs": -38.94630533580206,
+        "workingSetBytes": -0.24339414298822915,
+        "retainedHeapBytes": -5.5120911055723365,
+        "recalcStyleDurationMs": -18.600368324125228,
+        "layoutDurationMs": -26.543721508495643,
+        "timerLagP95Ms": -30.869565217391305
+      }
+    },
+    {
+      "run": "49280550340",
+      "host": "windows-x64",
+      "mode": "performance",
+      "before": {
+        "wallMs": 1169.46,
+        "frameGapP95Ms": 31.3,
+        "taskDurationMs": 776.64,
+        "scriptDurationMs": 306.83,
+        "workingSetBytes": 518606848,
+        "retainedHeapBytes": 19026420,
+        "recalcStyleDurationMs": 55.64,
+        "layoutDurationMs": 60.43,
+        "timerLagP95Ms": 68.5,
+        "frames": 197,
+        "gapsOver50": 13
+      },
+      "after": {
+        "wallMs": 960.38,
+        "frameGapP95Ms": 46.8,
+        "taskDurationMs": 545.9,
+        "scriptDurationMs": 177.98,
+        "workingSetBytes": 522678272,
+        "retainedHeapBytes": 18004756,
+        "recalcStyleDurationMs": 40.28,
+        "layoutDurationMs": 34.82,
+        "timerLagP95Ms": 44,
+        "frames": 178,
+        "gapsOver50": 7
+      },
+      "deltaPct": {
+        "wallMs": -17.87833701024405,
+        "frameGapP95Ms": 49.520766773162926,
+        "taskDurationMs": -29.71003296250515,
+        "scriptDurationMs": -41.9939380112766,
+        "workingSetBytes": 0.7850694636411637,
+        "retainedHeapBytes": -5.369712221216605,
+        "recalcStyleDurationMs": -27.606038820992097,
+        "layoutDurationMs": -42.379612775111696,
+        "timerLagP95Ms": -35.76642335766424
+      }
+    },
+    {
+      "run": "49280550340",
+      "host": "windows-x64",
+      "mode": "holy",
+      "before": {
+        "wallMs": 1138.01,
+        "frameGapP95Ms": 62.6,
+        "taskDurationMs": 752.79,
+        "scriptDurationMs": 289.73,
+        "workingSetBytes": 523833344,
+        "retainedHeapBytes": 19052164,
+        "recalcStyleDurationMs": 61.03,
+        "layoutDurationMs": 61.7,
+        "timerLagP95Ms": 64.6,
+        "frames": 186,
+        "gapsOver50": 14
+      },
+      "after": {
+        "wallMs": 965.47,
+        "frameGapP95Ms": 46.9,
+        "taskDurationMs": 542.92,
+        "scriptDurationMs": 178.36,
+        "workingSetBytes": 527106048,
+        "retainedHeapBytes": 18013948,
+        "recalcStyleDurationMs": 38.21,
+        "layoutDurationMs": 34.27,
+        "timerLagP95Ms": 59,
+        "frames": 175,
+        "gapsOver50": 8
+      },
+      "deltaPct": {
+        "wallMs": -15.161553940650785,
+        "frameGapP95Ms": -25.079872204472853,
+        "taskDurationMs": -27.878956946824484,
+        "scriptDurationMs": -38.43923653056294,
+        "workingSetBytes": 0.6247605345260254,
+        "retainedHeapBytes": -5.449333734477612,
+        "recalcStyleDurationMs": -37.391446829428155,
+        "layoutDurationMs": -44.45705024311183,
+        "timerLagP95Ms": -8.668730650154789
+      }
+    },
+    {
+      "run": "49280550340",
+      "host": "macos-arm64",
+      "mode": "normal",
+      "before": {
+        "wallMs": 1650.92,
+        "frameGapP95Ms": 233.6,
+        "taskDurationMs": 1053.82,
+        "scriptDurationMs": 417.31,
+        "workingSetBytes": 554090496,
+        "retainedHeapBytes": 19146344,
+        "recalcStyleDurationMs": 54.71,
+        "layoutDurationMs": 22.35,
+        "timerLagP95Ms": 71.7,
+        "frames": 98,
+        "gapsOver50": 17
+      },
+      "after": {
+        "wallMs": 1179.6,
+        "frameGapP95Ms": 50.1,
+        "taskDurationMs": 780.67,
+        "scriptDurationMs": 308.88,
+        "workingSetBytes": 575930368,
+        "retainedHeapBytes": 18288892,
+        "recalcStyleDurationMs": 56.13,
+        "layoutDurationMs": 36.12,
+        "timerLagP95Ms": 60.8,
+        "frames": 151,
+        "gapsOver50": 9
+      },
+      "deltaPct": {
+        "wallMs": -28.548930293412166,
+        "frameGapP95Ms": -78.55308219178082,
+        "taskDurationMs": -25.919986335427303,
+        "scriptDurationMs": -25.98308212120486,
+        "workingSetBytes": 3.941571306070557,
+        "retainedHeapBytes": -4.478411126427062,
+        "recalcStyleDurationMs": 2.5955035642478475,
+        "layoutDurationMs": 61.61073825503354,
+        "timerLagP95Ms": -15.202231520223163
+      }
+    },
+    {
+      "run": "49280550340",
+      "host": "macos-arm64",
+      "mode": "performance",
+      "before": {
+        "wallMs": 1259.07,
+        "frameGapP95Ms": 67.6,
+        "taskDurationMs": 702.03,
+        "scriptDurationMs": 306.98,
+        "workingSetBytes": 573014016,
+        "retainedHeapBytes": 19319248,
+        "recalcStyleDurationMs": 42.12,
+        "layoutDurationMs": 29.91,
+        "timerLagP95Ms": 68.6,
+        "frames": 142,
+        "gapsOver50": 17
+      },
+      "after": {
+        "wallMs": 1228.97,
+        "frameGapP95Ms": 66.7,
+        "taskDurationMs": 827.48,
+        "scriptDurationMs": 289.77,
+        "workingSetBytes": 574341120,
+        "retainedHeapBytes": 18286456,
+        "recalcStyleDurationMs": 66.82,
+        "layoutDurationMs": 45.88,
+        "timerLagP95Ms": 66.4,
+        "frames": 159,
+        "gapsOver50": 13
+      },
+      "deltaPct": {
+        "wallMs": -2.3906534187932316,
+        "frameGapP95Ms": -1.3313609467455523,
+        "taskDurationMs": 17.869606711963893,
+        "scriptDurationMs": -5.606228418789505,
+        "workingSetBytes": 0.23160061760165718,
+        "retainedHeapBytes": -5.345922367164602,
+        "recalcStyleDurationMs": 58.64197530864197,
+        "layoutDurationMs": 53.39351387495821,
+        "timerLagP95Ms": -3.206997084548091
+      }
+    },
+    {
+      "run": "49280550340",
+      "host": "macos-arm64",
+      "mode": "holy",
+      "before": {
+        "wallMs": 1171.98,
+        "frameGapP95Ms": 83.3,
+        "taskDurationMs": 755.39,
+        "scriptDurationMs": 316.84,
+        "workingSetBytes": 570884096,
+        "retainedHeapBytes": 19325468,
+        "recalcStyleDurationMs": 41.52,
+        "layoutDurationMs": 45.84,
+        "timerLagP95Ms": 77.3,
+        "frames": 144,
+        "gapsOver50": 13
+      },
+      "after": {
+        "wallMs": 1199.22,
+        "frameGapP95Ms": 67.9,
+        "taskDurationMs": 770.89,
+        "scriptDurationMs": 268.71,
+        "workingSetBytes": 575619072,
+        "retainedHeapBytes": 18284512,
+        "recalcStyleDurationMs": 56.99,
+        "layoutDurationMs": 65.92,
+        "timerLagP95Ms": 71.6,
+        "frames": 152,
+        "gapsOver50": 17
+      },
+      "deltaPct": {
+        "wallMs": 2.324271745251627,
+        "frameGapP95Ms": -18.487394957983184,
+        "taskDurationMs": 2.0519202001615167,
+        "scriptDurationMs": -15.190632495896983,
+        "workingSetBytes": 0.8294110894271567,
+        "retainedHeapBytes": -5.386446527452793,
+        "recalcStyleDurationMs": 37.25915221579961,
+        "layoutDurationMs": 43.804537521815014,
+        "timerLagP95Ms": -7.373868046571808
+      }
+    },
+    {
+      "run": "49280550340",
+      "host": "macos-x64",
+      "mode": "normal",
+      "before": {
+        "wallMs": 1752.88,
+        "frameGapP95Ms": 133.9,
+        "taskDurationMs": 1430.88,
+        "scriptDurationMs": 471.13,
+        "workingSetBytes": 484265984,
+        "retainedHeapBytes": 19208436,
+        "recalcStyleDurationMs": 68.84,
+        "layoutDurationMs": 17.96,
+        "timerLagP95Ms": 111.1,
+        "frames": 120,
+        "gapsOver50": 38
+      },
+      "after": {
+        "wallMs": 1373.34,
+        "frameGapP95Ms": 99.6,
+        "taskDurationMs": 968.04,
+        "scriptDurationMs": 369.38,
+        "workingSetBytes": 477835264,
+        "retainedHeapBytes": 18173024,
+        "recalcStyleDurationMs": 66.59,
+        "layoutDurationMs": 17.84,
+        "timerLagP95Ms": 60.6,
+        "frames": 105,
+        "gapsOver50": 21
+      },
+      "deltaPct": {
+        "wallMs": -21.652366391310306,
+        "frameGapP95Ms": -25.61613144137417,
+        "taskDurationMs": -32.346528010734666,
+        "scriptDurationMs": -21.597011440579028,
+        "workingSetBytes": -1.3279313873922671,
+        "retainedHeapBytes": -5.390402425267727,
+        "recalcStyleDurationMs": -3.2684485764090665,
+        "layoutDurationMs": -0.6681514476614803,
+        "timerLagP95Ms": -45.454545454545446
+      }
+    },
+    {
+      "run": "49280550340",
+      "host": "macos-x64",
+      "mode": "performance",
+      "before": {
+        "wallMs": 1455.54,
+        "frameGapP95Ms": 102.9,
+        "taskDurationMs": 1038.63,
+        "scriptDurationMs": 430.7,
+        "workingSetBytes": 475516928,
+        "retainedHeapBytes": 19242956,
+        "recalcStyleDurationMs": 64.83,
+        "layoutDurationMs": 19.24,
+        "timerLagP95Ms": 89.2,
+        "frames": 111,
+        "gapsOver50": 27
+      },
+      "after": {
+        "wallMs": 1395.12,
+        "frameGapP95Ms": 67.6,
+        "taskDurationMs": 1062.13,
+        "scriptDurationMs": 423.17,
+        "workingSetBytes": 476901376,
+        "retainedHeapBytes": 18185540,
+        "recalcStyleDurationMs": 69.06,
+        "layoutDurationMs": 21.39,
+        "timerLagP95Ms": 92.1,
+        "frames": 104,
+        "gapsOver50": 20
+      },
+      "deltaPct": {
+        "wallMs": -4.151036728636804,
+        "frameGapP95Ms": -34.30515063168126,
+        "taskDurationMs": 2.262595919624899,
+        "scriptDurationMs": -1.7483166937543482,
+        "workingSetBytes": 0.2911458916558196,
+        "retainedHeapBytes": -5.495080901291882,
+        "recalcStyleDurationMs": 6.524757056918107,
+        "layoutDurationMs": 11.174636174636188,
+        "timerLagP95Ms": 3.2511210762331766
+      }
+    },
+    {
+      "run": "49280550340",
+      "host": "macos-x64",
+      "mode": "holy",
+      "before": {
+        "wallMs": 1335.08,
+        "frameGapP95Ms": 67.6,
+        "taskDurationMs": 937.84,
+        "scriptDurationMs": 385.96,
+        "workingSetBytes": 485388288,
+        "retainedHeapBytes": 19253776,
+        "recalcStyleDurationMs": 63.6,
+        "layoutDurationMs": 24.46,
+        "timerLagP95Ms": 64.4,
+        "frames": 104,
+        "gapsOver50": 27
+      },
+      "after": {
+        "wallMs": 1170.93,
+        "frameGapP95Ms": 67.8,
+        "taskDurationMs": 719.14,
+        "scriptDurationMs": 240.84,
+        "workingSetBytes": 488628224,
+        "retainedHeapBytes": 18204284,
+        "recalcStyleDurationMs": 51.66,
+        "layoutDurationMs": 45.2,
+        "timerLagP95Ms": 55.1,
+        "frames": 99,
+        "gapsOver50": 21
+      },
+      "deltaPct": {
+        "wallMs": -12.295143362195516,
+        "frameGapP95Ms": 0.2958579881656931,
+        "taskDurationMs": -23.3195427791521,
+        "scriptDurationMs": -37.59975126956161,
+        "workingSetBytes": 0.6674936499497797,
+        "retainedHeapBytes": -5.450837279918497,
+        "recalcStyleDurationMs": -18.77358490566039,
+        "layoutDurationMs": 84.79149632052332,
+        "timerLagP95Ms": -14.440993788819878
+      }
+    },
+    {
+      "run": "49280550340",
+      "host": "linux-x64",
+      "mode": "normal",
+      "before": {
+        "wallMs": 1013.64,
+        "frameGapP95Ms": 50.1,
+        "taskDurationMs": 591.42,
+        "scriptDurationMs": 248.87,
+        "workingSetBytes": 727433216,
+        "retainedHeapBytes": 19331400,
+        "recalcStyleDurationMs": 33.26,
+        "layoutDurationMs": 38.29,
+        "timerLagP95Ms": 60.5,
+        "frames": 166,
+        "gapsOver50": 11
+      },
+      "after": {
+        "wallMs": 931.95,
+        "frameGapP95Ms": 33.3,
+        "taskDurationMs": 512.61,
+        "scriptDurationMs": 174.77,
+        "workingSetBytes": 715337728,
+        "retainedHeapBytes": 18256376,
+        "recalcStyleDurationMs": 41.46,
+        "layoutDurationMs": 30.81,
+        "timerLagP95Ms": 40,
+        "frames": 159,
+        "gapsOver50": 7
+      },
+      "deltaPct": {
+        "wallMs": -8.0590742275364,
+        "frameGapP95Ms": -33.53293413173654,
+        "taskDurationMs": -13.325555442832492,
+        "scriptDurationMs": -29.77458110660184,
+        "workingSetBytes": -1.6627626748350166,
+        "retainedHeapBytes": -5.561025068024039,
+        "recalcStyleDurationMs": 24.654239326518358,
+        "layoutDurationMs": -19.535126664925574,
+        "timerLagP95Ms": -33.88429752066116
+      }
+    },
+    {
+      "run": "49280550340",
+      "host": "linux-x64",
+      "mode": "performance",
+      "before": {
+        "wallMs": 960,
+        "frameGapP95Ms": 50,
+        "taskDurationMs": 534.31,
+        "scriptDurationMs": 213.39,
+        "workingSetBytes": 709816320,
+        "retainedHeapBytes": 19271172,
+        "recalcStyleDurationMs": 33.37,
+        "layoutDurationMs": 44.79,
+        "timerLagP95Ms": 51.8,
+        "frames": 158,
+        "gapsOver50": 9
+      },
+      "after": {
+        "wallMs": 921.54,
+        "frameGapP95Ms": 33.4,
+        "taskDurationMs": 498.58,
+        "scriptDurationMs": 174.97,
+        "workingSetBytes": 710275072,
+        "retainedHeapBytes": 18267656,
+        "recalcStyleDurationMs": 40,
+        "layoutDurationMs": 30.13,
+        "timerLagP95Ms": 40.2,
+        "frames": 165,
+        "gapsOver50": 5
+      },
+      "deltaPct": {
+        "wallMs": -4.00625,
+        "frameGapP95Ms": -33.20000000000001,
+        "taskDurationMs": -6.687129194662267,
+        "scriptDurationMs": -18.004592530109186,
+        "workingSetBytes": 0.0646296777171873,
+        "retainedHeapBytes": -5.207342864253405,
+        "recalcStyleDurationMs": 19.86814504045551,
+        "layoutDurationMs": -32.73052020540299,
+        "timerLagP95Ms": -22.393822393822383
+      }
+    },
+    {
+      "run": "49280550340",
+      "host": "linux-x64",
+      "mode": "holy",
+      "before": {
+        "wallMs": 976.51,
+        "frameGapP95Ms": 50,
+        "taskDurationMs": 549.4,
+        "scriptDurationMs": 227.28,
+        "workingSetBytes": 708431872,
+        "retainedHeapBytes": 19298540,
+        "recalcStyleDurationMs": 37.55,
+        "layoutDurationMs": 44.78,
+        "timerLagP95Ms": 53,
+        "frames": 166,
+        "gapsOver50": 9
+      },
+      "after": {
+        "wallMs": 906.33,
+        "frameGapP95Ms": 33.3,
+        "taskDurationMs": 485.77,
+        "scriptDurationMs": 174.95,
+        "workingSetBytes": 708419584,
+        "retainedHeapBytes": 18244936,
+        "recalcStyleDurationMs": 39.96,
+        "layoutDurationMs": 26.36,
+        "timerLagP95Ms": 37.3,
+        "frames": 164,
+        "gapsOver50": 7
+      },
+      "deltaPct": {
+        "wallMs": -7.186818363355208,
+        "frameGapP95Ms": -33.400000000000006,
+        "taskDurationMs": -11.58172551874772,
+        "scriptDurationMs": -23.02446321717706,
+        "workingSetBytes": -0.0017345351734809888,
+        "retainedHeapBytes": -5.459501081428952,
+        "recalcStyleDurationMs": 6.4181091877496765,
+        "layoutDurationMs": -41.13443501563198,
+        "timerLagP95Ms": -29.62264150943397
+      }
+    },
+    {
+      "run": "49281664724",
+      "host": "windows-x64",
+      "mode": "normal",
+      "before": {
+        "wallMs": 919.49,
+        "frameGapP95Ms": 46.8,
+        "taskDurationMs": 463.33,
+        "scriptDurationMs": 185.5,
+        "workingSetBytes": 555388928,
+        "retainedHeapBytes": 19114092,
+        "recalcStyleDurationMs": 33.54,
+        "layoutDurationMs": 32.93,
+        "timerLagP95Ms": 43.4,
+        "frames": 163,
+        "gapsOver50": 6
+      },
+      "after": {
+        "wallMs": 820.81,
+        "frameGapP95Ms": 15.7,
+        "taskDurationMs": 372.78,
+        "scriptDurationMs": 105.65,
+        "workingSetBytes": 531771392,
+        "retainedHeapBytes": 18272472,
+        "recalcStyleDurationMs": 24.09,
+        "layoutDurationMs": 34.76,
+        "timerLagP95Ms": 24.6,
+        "frames": 168,
+        "gapsOver50": 1
+      },
+      "deltaPct": {
+        "wallMs": -10.73203623747948,
+        "frameGapP95Ms": -66.45299145299145,
+        "taskDurationMs": -19.543306066950127,
+        "scriptDurationMs": -43.045822102425866,
+        "workingSetBytes": -4.252431910201859,
+        "retainedHeapBytes": -4.403138794142036,
+        "recalcStyleDurationMs": -28.17531305903399,
+        "layoutDurationMs": 5.557242635894322,
+        "timerLagP95Ms": -43.317972350230406
+      }
+    },
+    {
+      "run": "49281664724",
+      "host": "windows-x64",
+      "mode": "performance",
+      "before": {
+        "wallMs": 871.01,
+        "frameGapP95Ms": 31.3,
+        "taskDurationMs": 415.57,
+        "scriptDurationMs": 147.69,
+        "workingSetBytes": 526594048,
+        "retainedHeapBytes": 19048212,
+        "recalcStyleDurationMs": 33.57,
+        "layoutDurationMs": 31.04,
+        "timerLagP95Ms": 32.8,
+        "frames": 160,
+        "gapsOver50": 5
+      },
+      "after": {
+        "wallMs": 800.22,
+        "frameGapP95Ms": 31.2,
+        "taskDurationMs": 339.01,
+        "scriptDurationMs": 104.33,
+        "workingSetBytes": 524124160,
+        "retainedHeapBytes": 18237076,
+        "recalcStyleDurationMs": 22.16,
+        "layoutDurationMs": 23.31,
+        "timerLagP95Ms": 22.1,
+        "frames": 157,
+        "gapsOver50": 1
+      },
+      "deltaPct": {
+        "wallMs": -8.127346413933246,
+        "frameGapP95Ms": -0.31948881789137795,
+        "taskDurationMs": -18.422889043963707,
+        "scriptDurationMs": -29.358792064459337,
+        "workingSetBytes": -0.46903074757123075,
+        "retainedHeapBytes": -4.258331438142326,
+        "recalcStyleDurationMs": -33.98868036937742,
+        "layoutDurationMs": -24.903350515463917,
+        "timerLagP95Ms": -32.62195121951218
+      }
+    },
+    {
+      "run": "49281664724",
+      "host": "windows-x64",
+      "mode": "holy",
+      "before": {
+        "wallMs": 851.31,
+        "frameGapP95Ms": 31.3,
+        "taskDurationMs": 371.33,
+        "scriptDurationMs": 137.49,
+        "workingSetBytes": 531333120,
+        "retainedHeapBytes": 19079904,
+        "recalcStyleDurationMs": 26.53,
+        "layoutDurationMs": 32.37,
+        "timerLagP95Ms": 30.6,
+        "frames": 156,
+        "gapsOver50": 2
+      },
+      "after": {
+        "wallMs": 808.99,
+        "frameGapP95Ms": 15.8,
+        "taskDurationMs": 355.74,
+        "scriptDurationMs": 111.61,
+        "workingSetBytes": 528056320,
+        "retainedHeapBytes": 17930828,
+        "recalcStyleDurationMs": 23.34,
+        "layoutDurationMs": 28.44,
+        "timerLagP95Ms": 26.6,
+        "frames": 158,
+        "gapsOver50": 2
+      },
+      "deltaPct": {
+        "wallMs": -4.971162091365066,
+        "frameGapP95Ms": -49.52076677316294,
+        "taskDurationMs": -4.198421888885894,
+        "scriptDurationMs": -18.82318714088298,
+        "workingSetBytes": -0.6167129201356758,
+        "retainedHeapBytes": -6.0224412030584595,
+        "recalcStyleDurationMs": -12.024123633622319,
+        "layoutDurationMs": -12.140871177015743,
+        "timerLagP95Ms": -13.0718954248366
+      }
+    },
+    {
+      "run": "49281664724",
+      "host": "macos-arm64",
+      "mode": "normal",
+      "before": {
+        "wallMs": 1348.02,
+        "frameGapP95Ms": 167.9,
+        "taskDurationMs": 931.53,
+        "scriptDurationMs": 396.37,
+        "workingSetBytes": 564936704,
+        "retainedHeapBytes": 19174180,
+        "recalcStyleDurationMs": 46.56,
+        "layoutDurationMs": 13,
+        "timerLagP95Ms": 46.5,
+        "frames": 78,
+        "gapsOver50": 11
+      },
+      "after": {
+        "wallMs": 1048.91,
+        "frameGapP95Ms": 50.6,
+        "taskDurationMs": 626.98,
+        "scriptDurationMs": 217.91,
+        "workingSetBytes": 579764224,
+        "retainedHeapBytes": 18308384,
+        "recalcStyleDurationMs": 54.02,
+        "layoutDurationMs": 51.96,
+        "timerLagP95Ms": 48.3,
+        "frames": 142,
+        "gapsOver50": 12
+      },
+      "deltaPct": {
+        "wallMs": -22.188839928190973,
+        "frameGapP95Ms": -69.86301369863014,
+        "taskDurationMs": -32.69352570502292,
+        "scriptDurationMs": -45.02358907081767,
+        "workingSetBytes": 2.6246338563266747,
+        "retainedHeapBytes": -4.515426474561101,
+        "recalcStyleDurationMs": 16.02233676975946,
+        "layoutDurationMs": 299.6923076923077,
+        "timerLagP95Ms": 3.8709677419354716
+      }
+    },
+    {
+      "run": "49281664724",
+      "host": "macos-arm64",
+      "mode": "performance",
+      "before": {
+        "wallMs": 951.53,
+        "frameGapP95Ms": 67.2,
+        "taskDurationMs": 481.43,
+        "scriptDurationMs": 199.49,
+        "workingSetBytes": 583729152,
+        "retainedHeapBytes": 19352440,
+        "recalcStyleDurationMs": 32.67,
+        "layoutDurationMs": 35.08,
+        "timerLagP95Ms": 54.2,
+        "frames": 115,
+        "gapsOver50": 13
+      },
+      "after": {
+        "wallMs": 1049.44,
+        "frameGapP95Ms": 50.3,
+        "taskDurationMs": 627.92,
+        "scriptDurationMs": 216.63,
+        "workingSetBytes": 582156288,
+        "retainedHeapBytes": 18269232,
+        "recalcStyleDurationMs": 42.11,
+        "layoutDurationMs": 42.89,
+        "timerLagP95Ms": 51.3,
+        "frames": 141,
+        "gapsOver50": 11
+      },
+      "deltaPct": {
+        "wallMs": 10.289743886162306,
+        "frameGapP95Ms": -25.148809523809533,
+        "taskDurationMs": 30.42809961988242,
+        "scriptDurationMs": 8.591909368890672,
+        "workingSetBytes": -0.2694509936005396,
+        "retainedHeapBytes": -5.59726835479144,
+        "recalcStyleDurationMs": 28.895010713192516,
+        "layoutDurationMs": 22.26339794754846,
+        "timerLagP95Ms": -5.350553505535061
+      }
+    },
+    {
+      "run": "49281664724",
+      "host": "macos-arm64",
+      "mode": "holy",
+      "before": {
+        "wallMs": 998.57,
+        "frameGapP95Ms": 66.1,
+        "taskDurationMs": 493.45,
+        "scriptDurationMs": 190.81,
+        "workingSetBytes": 570982400,
+        "retainedHeapBytes": 19336680,
+        "recalcStyleDurationMs": 33.42,
+        "layoutDurationMs": 33.26,
+        "timerLagP95Ms": 51.5,
+        "frames": 131,
+        "gapsOver50": 10
+      },
+      "after": {
+        "wallMs": 1071.53,
+        "frameGapP95Ms": 50.4,
+        "taskDurationMs": 637,
+        "scriptDurationMs": 226.18,
+        "workingSetBytes": 578142208,
+        "retainedHeapBytes": 18263372,
+        "recalcStyleDurationMs": 43.2,
+        "layoutDurationMs": 38.96,
+        "timerLagP95Ms": 50.3,
+        "frames": 152,
+        "gapsOver50": 11
+      },
+      "deltaPct": {
+        "wallMs": 7.306448220955963,
+        "frameGapP95Ms": -23.751891074130103,
+        "taskDurationMs": 29.091093322525087,
+        "scriptDurationMs": 18.536764320528288,
+        "workingSetBytes": 1.2539454806312689,
+        "retainedHeapBytes": -5.5506322698622546,
+        "recalcStyleDurationMs": 29.26391382405744,
+        "layoutDurationMs": 17.13770294648227,
+        "timerLagP95Ms": -2.3300970873786464
+      }
+    },
+    {
+      "run": "49281664724",
+      "host": "macos-x64",
+      "mode": "normal",
+      "before": {
+        "wallMs": 1419.14,
+        "frameGapP95Ms": 133.1,
+        "taskDurationMs": 1073.27,
+        "scriptDurationMs": 447.19,
+        "workingSetBytes": 489246720,
+        "retainedHeapBytes": 19100824,
+        "recalcStyleDurationMs": 65.1,
+        "layoutDurationMs": 20.66,
+        "timerLagP95Ms": 104,
+        "frames": 112,
+        "gapsOver50": 24
+      },
+      "after": {
+        "wallMs": 1130.4,
+        "frameGapP95Ms": 66.9,
+        "taskDurationMs": 673.21,
+        "scriptDurationMs": 237.87,
+        "workingSetBytes": 476336128,
+        "retainedHeapBytes": 18181284,
+        "recalcStyleDurationMs": 52.64,
+        "layoutDurationMs": 13.69,
+        "timerLagP95Ms": 52.3,
+        "frames": 102,
+        "gapsOver50": 14
+      },
+      "deltaPct": {
+        "wallMs": -20.346125118029224,
+        "frameGapP95Ms": -49.73703981968443,
+        "taskDurationMs": -37.27487025631947,
+        "scriptDurationMs": -46.80784454035197,
+        "workingSetBytes": -2.6388714471095476,
+        "retainedHeapBytes": -4.814137861277612,
+        "recalcStyleDurationMs": -19.13978494623655,
+        "layoutDurationMs": -33.73668925459826,
+        "timerLagP95Ms": -49.71153846153846
+      }
+    },
+    {
+      "run": "49281664724",
+      "host": "macos-x64",
+      "mode": "performance",
+      "before": {
+        "wallMs": 1333.17,
+        "frameGapP95Ms": 99.6,
+        "taskDurationMs": 1029.96,
+        "scriptDurationMs": 381.01,
+        "workingSetBytes": 479268864,
+        "retainedHeapBytes": 19232648,
+        "recalcStyleDurationMs": 63.22,
+        "layoutDurationMs": 19.52,
+        "timerLagP95Ms": 105.5,
+        "frames": 109,
+        "gapsOver50": 24
+      },
+      "after": {
+        "wallMs": 1090.98,
+        "frameGapP95Ms": 66.1,
+        "taskDurationMs": 615.42,
+        "scriptDurationMs": 226.88,
+        "workingSetBytes": 479432704,
+        "retainedHeapBytes": 18191760,
+        "recalcStyleDurationMs": 53.4,
+        "layoutDurationMs": 16.45,
+        "timerLagP95Ms": 47.6,
+        "frames": 104,
+        "gapsOver50": 23
+      },
+      "deltaPct": {
+        "wallMs": -18.16647539323567,
+        "frameGapP95Ms": -33.634538152610446,
+        "taskDurationMs": -40.24816497728067,
+        "scriptDurationMs": -40.45300648276948,
+        "workingSetBytes": 0.03418540454152019,
+        "retainedHeapBytes": -5.412088860566677,
+        "recalcStyleDurationMs": -15.533059158494144,
+        "layoutDurationMs": -15.727459016393441,
+        "timerLagP95Ms": -54.88151658767772
+      }
+    },
+    {
+      "run": "49281664724",
+      "host": "macos-x64",
+      "mode": "holy",
+      "before": {
+        "wallMs": 1316.71,
+        "frameGapP95Ms": 97.9,
+        "taskDurationMs": 894.08,
+        "scriptDurationMs": 294.68,
+        "workingSetBytes": 478973952,
+        "retainedHeapBytes": 19219100,
+        "recalcStyleDurationMs": 43.08,
+        "layoutDurationMs": 14.97,
+        "timerLagP95Ms": 98.8,
+        "frames": 100,
+        "gapsOver50": 31
+      },
+      "after": {
+        "wallMs": 1349.3,
+        "frameGapP95Ms": 95.1,
+        "taskDurationMs": 1091.91,
+        "scriptDurationMs": 296.01,
+        "workingSetBytes": 477290496,
+        "retainedHeapBytes": 18168992,
+        "recalcStyleDurationMs": 101.07,
+        "layoutDurationMs": 18.07,
+        "timerLagP95Ms": 53.6,
+        "frames": 112,
+        "gapsOver50": 22
+      },
+      "deltaPct": {
+        "wallMs": 2.4751084141534596,
+        "frameGapP95Ms": -2.860061287027593,
+        "taskDurationMs": 22.126655332856117,
+        "scriptDurationMs": 0.4513370435726749,
+        "workingSetBytes": -0.3514713050617013,
+        "retainedHeapBytes": -5.463877080612511,
+        "recalcStyleDurationMs": 134.6100278551532,
+        "layoutDurationMs": 20.70808283233132,
+        "timerLagP95Ms": -45.74898785425101
+      }
+    },
+    {
+      "run": "49281664724",
+      "host": "linux-x64",
+      "mode": "normal",
+      "before": {
+        "wallMs": 1002.05,
+        "frameGapP95Ms": 50,
+        "taskDurationMs": 583.48,
+        "scriptDurationMs": 245.28,
+        "workingSetBytes": 716091392,
+        "retainedHeapBytes": 19315436,
+        "recalcStyleDurationMs": 32.47,
+        "layoutDurationMs": 36.81,
+        "timerLagP95Ms": 53.1,
+        "frames": 162,
+        "gapsOver50": 10
+      },
+      "after": {
+        "wallMs": 921.98,
+        "frameGapP95Ms": 33.3,
+        "taskDurationMs": 501.54,
+        "scriptDurationMs": 168.5,
+        "workingSetBytes": 711057408,
+        "retainedHeapBytes": 18269720,
+        "recalcStyleDurationMs": 42.68,
+        "layoutDurationMs": 28.97,
+        "timerLagP95Ms": 46.6,
+        "frames": 157,
+        "gapsOver50": 6
+      },
+      "deltaPct": {
+        "wallMs": -7.990619230577312,
+        "frameGapP95Ms": -33.400000000000006,
+        "taskDurationMs": -14.043326249400145,
+        "scriptDurationMs": -31.303000652315717,
+        "workingSetBytes": -0.7029806608819023,
+        "retainedHeapBytes": -5.413887628526737,
+        "recalcStyleDurationMs": 31.444410224822917,
+        "layoutDurationMs": -21.29856017386581,
+        "timerLagP95Ms": -12.241054613935965
+      }
+    },
+    {
+      "run": "49281664724",
+      "host": "linux-x64",
+      "mode": "performance",
+      "before": {
+        "wallMs": 976.47,
+        "frameGapP95Ms": 50,
+        "taskDurationMs": 554.02,
+        "scriptDurationMs": 226.86,
+        "workingSetBytes": 710594560,
+        "retainedHeapBytes": 19293484,
+        "recalcStyleDurationMs": 36.39,
+        "layoutDurationMs": 45.3,
+        "timerLagP95Ms": 62.8,
+        "frames": 162,
+        "gapsOver50": 10
+      },
+      "after": {
+        "wallMs": 940.5,
+        "frameGapP95Ms": 33.4,
+        "taskDurationMs": 511.69,
+        "scriptDurationMs": 177.18,
+        "workingSetBytes": 708763648,
+        "retainedHeapBytes": 18257368,
+        "recalcStyleDurationMs": 41,
+        "layoutDurationMs": 44.81,
+        "timerLagP95Ms": 47.3,
+        "frames": 167,
+        "gapsOver50": 6
+      },
+      "deltaPct": {
+        "wallMs": -3.683676917877665,
+        "frameGapP95Ms": -33.20000000000001,
+        "taskDurationMs": -7.640518392837803,
+        "scriptDurationMs": -21.898968526844754,
+        "workingSetBytes": -0.2576591636164527,
+        "retainedHeapBytes": -5.370289782809579,
+        "recalcStyleDurationMs": 12.668315471283309,
+        "layoutDurationMs": -1.0816777041942505,
+        "timerLagP95Ms": -24.681528662420384
+      }
+    },
+    {
+      "run": "49281664724",
+      "host": "linux-x64",
+      "mode": "holy",
+      "before": {
+        "wallMs": 982.22,
+        "frameGapP95Ms": 50,
+        "taskDurationMs": 562.09,
+        "scriptDurationMs": 227.29,
+        "workingSetBytes": 712548352,
+        "retainedHeapBytes": 19297448,
+        "recalcStyleDurationMs": 36.15,
+        "layoutDurationMs": 45.48,
+        "timerLagP95Ms": 65.3,
+        "frames": 166,
+        "gapsOver50": 9
+      },
+      "after": {
+        "wallMs": 915.4,
+        "frameGapP95Ms": 33.4,
+        "taskDurationMs": 495.92,
+        "scriptDurationMs": 174.15,
+        "workingSetBytes": 708472832,
+        "retainedHeapBytes": 18250624,
+        "recalcStyleDurationMs": 40.11,
+        "layoutDurationMs": 29.56,
+        "timerLagP95Ms": 37.4,
+        "frames": 165,
+        "gapsOver50": 5
+      },
+      "deltaPct": {
+        "wallMs": -6.802956567775043,
+        "frameGapP95Ms": -33.20000000000001,
+        "taskDurationMs": -11.772136134782684,
+        "scriptDurationMs": -23.379823133441857,
+        "workingSetBytes": -0.5719639921362152,
+        "retainedHeapBytes": -5.424675843147753,
+        "recalcStyleDurationMs": 10.954356846473035,
+        "layoutDurationMs": -35.00439753737906,
+        "timerLagP95Ms": -42.725880551301685
+      }
+    },
+    {
+      "run": "49283002621",
+      "host": "windows-x64",
+      "mode": "normal",
+      "before": {
+        "wallMs": 993.5,
+        "frameGapP95Ms": 46.8,
+        "taskDurationMs": 569.46,
+        "scriptDurationMs": 207.33,
+        "workingSetBytes": 506171392,
+        "retainedHeapBytes": 18763988,
+        "recalcStyleDurationMs": 35.14,
+        "layoutDurationMs": 8.97,
+        "timerLagP95Ms": 46.3,
+        "frames": 172,
+        "gapsOver50": 7
+      },
+      "after": {
+        "wallMs": 960.4,
+        "frameGapP95Ms": 46.9,
+        "taskDurationMs": 536.8,
+        "scriptDurationMs": 182.49,
+        "workingSetBytes": 529612800,
+        "retainedHeapBytes": 18016608,
+        "recalcStyleDurationMs": 38.39,
+        "layoutDurationMs": 32.16,
+        "timerLagP95Ms": 52.4,
+        "frames": 176,
+        "gapsOver50": 7
+      },
+      "deltaPct": {
+        "wallMs": -3.331655762455965,
+        "frameGapP95Ms": 0.21367521367521292,
+        "taskDurationMs": -5.735257963684903,
+        "scriptDurationMs": -11.980900014469686,
+        "workingSetBytes": 4.63112067779603,
+        "retainedHeapBytes": -3.9830552012717124,
+        "recalcStyleDurationMs": 9.248719408081962,
+        "layoutDurationMs": 258.5284280936454,
+        "timerLagP95Ms": 13.174946004319654
+      }
+    },
+    {
+      "run": "49283002621",
+      "host": "windows-x64",
+      "mode": "performance",
+      "before": {
+        "wallMs": 1004.98,
+        "frameGapP95Ms": 62.4,
+        "taskDurationMs": 578.02,
+        "scriptDurationMs": 226.15,
+        "workingSetBytes": 511623168,
+        "retainedHeapBytes": 18988760,
+        "recalcStyleDurationMs": 42.25,
+        "layoutDurationMs": 41.72,
+        "timerLagP95Ms": 62.3,
+        "frames": 182,
+        "gapsOver50": 11
+      },
+      "after": {
+        "wallMs": 944.91,
+        "frameGapP95Ms": 46.9,
+        "taskDurationMs": 516.42,
+        "scriptDurationMs": 176.63,
+        "workingSetBytes": 519503872,
+        "retainedHeapBytes": 18022600,
+        "recalcStyleDurationMs": 37.98,
+        "layoutDurationMs": 32.04,
+        "timerLagP95Ms": 52.7,
+        "frames": 175,
+        "gapsOver50": 7
+      },
+      "deltaPct": {
+        "wallMs": -5.977233377778668,
+        "frameGapP95Ms": -24.83974358974359,
+        "taskDurationMs": -10.657070689595516,
+        "scriptDurationMs": -21.896971036922398,
+        "workingSetBytes": 1.5403336855925875,
+        "retainedHeapBytes": -5.088062622309197,
+        "recalcStyleDurationMs": -10.10650887573965,
+        "layoutDurationMs": -23.202301054650043,
+        "timerLagP95Ms": -15.409309791332259
+      }
+    },
+    {
+      "run": "49283002621",
+      "host": "windows-x64",
+      "mode": "holy",
+      "before": {
+        "wallMs": 1007.8,
+        "frameGapP95Ms": 62.4,
+        "taskDurationMs": 585.52,
+        "scriptDurationMs": 230.77,
+        "workingSetBytes": 518008832,
+        "retainedHeapBytes": 19024004,
+        "recalcStyleDurationMs": 44.42,
+        "layoutDurationMs": 41.46,
+        "timerLagP95Ms": 60.7,
+        "frames": 180,
+        "gapsOver50": 12
+      },
+      "after": {
+        "wallMs": 947.51,
+        "frameGapP95Ms": 31.3,
+        "taskDurationMs": 523.26,
+        "scriptDurationMs": 175.97,
+        "workingSetBytes": 521789440,
+        "retainedHeapBytes": 17988924,
+        "recalcStyleDurationMs": 39.29,
+        "layoutDurationMs": 32.13,
+        "timerLagP95Ms": 46,
+        "frames": 176,
+        "gapsOver50": 5
+      },
+      "deltaPct": {
+        "wallMs": -5.982337765429646,
+        "frameGapP95Ms": -49.83974358974359,
+        "taskDurationMs": -10.63328323541467,
+        "scriptDurationMs": -23.746587511374962,
+        "workingSetBytes": 0.7298346604252437,
+        "retainedHeapBytes": -5.440915592742723,
+        "recalcStyleDurationMs": -11.548851868527699,
+        "layoutDurationMs": -22.503617945007225,
+        "timerLagP95Ms": -24.2174629324547
+      }
+    },
+    {
+      "run": "49283002621",
+      "host": "macos-arm64",
+      "mode": "normal",
+      "before": {
+        "wallMs": 1277.78,
+        "frameGapP95Ms": 150.3,
+        "taskDurationMs": 764.51,
+        "scriptDurationMs": 328.16,
+        "workingSetBytes": 568016896,
+        "retainedHeapBytes": 19158532,
+        "recalcStyleDurationMs": 40.03,
+        "layoutDurationMs": 13.62,
+        "timerLagP95Ms": 29.9,
+        "frames": 81,
+        "gapsOver50": 15
+      },
+      "after": {
+        "wallMs": 1064.21,
+        "frameGapP95Ms": 34.1,
+        "taskDurationMs": 665.57,
+        "scriptDurationMs": 220.09,
+        "workingSetBytes": 578191360,
+        "retainedHeapBytes": 18281060,
+        "recalcStyleDurationMs": 54.77,
+        "layoutDurationMs": 51.79,
+        "timerLagP95Ms": 40.4,
+        "frames": 153,
+        "gapsOver50": 6
+      },
+      "deltaPct": {
+        "wallMs": -16.714144844965485,
+        "frameGapP95Ms": -77.31204258150366,
+        "taskDurationMs": -12.941622738747682,
+        "scriptDurationMs": -32.93210628961483,
+        "workingSetBytes": 1.7912255905852437,
+        "retainedHeapBytes": -4.580058639148343,
+        "recalcStyleDurationMs": 36.82238321259057,
+        "layoutDurationMs": 280.2496328928047,
+        "timerLagP95Ms": 35.11705685618729
+      }
+    },
+    {
+      "run": "49283002621",
+      "host": "macos-arm64",
+      "mode": "performance",
+      "before": {
+        "wallMs": 1186.58,
+        "frameGapP95Ms": 68.6,
+        "taskDurationMs": 723.4,
+        "scriptDurationMs": 323.81,
+        "workingSetBytes": 603111424,
+        "retainedHeapBytes": 19427160,
+        "recalcStyleDurationMs": 64.53,
+        "layoutDurationMs": 52.06,
+        "timerLagP95Ms": 76,
+        "frames": 144,
+        "gapsOver50": 19
+      },
+      "after": {
+        "wallMs": 1027.64,
+        "frameGapP95Ms": 34.1,
+        "taskDurationMs": 603.29,
+        "scriptDurationMs": 206.96,
+        "workingSetBytes": 579518464,
+        "retainedHeapBytes": 18261768,
+        "recalcStyleDurationMs": 41.03,
+        "layoutDurationMs": 57.41,
+        "timerLagP95Ms": 54.4,
+        "frames": 144,
+        "gapsOver50": 10
+      },
+      "deltaPct": {
+        "wallMs": -13.3947984965194,
+        "frameGapP95Ms": -50.29154518950436,
+        "taskDurationMs": -16.603538844346144,
+        "scriptDurationMs": -36.085976344152435,
+        "workingSetBytes": -3.911874168047591,
+        "retainedHeapBytes": -5.998776969973996,
+        "recalcStyleDurationMs": -36.417170308383696,
+        "layoutDurationMs": 10.276603918555494,
+        "timerLagP95Ms": -28.421052631578945
+      }
+    },
+    {
+      "run": "49283002621",
+      "host": "macos-arm64",
+      "mode": "holy",
+      "before": {
+        "wallMs": 1043.69,
+        "frameGapP95Ms": 65.2,
+        "taskDurationMs": 584.91,
+        "scriptDurationMs": 204.7,
+        "workingSetBytes": 577945600,
+        "retainedHeapBytes": 19304968,
+        "recalcStyleDurationMs": 30.71,
+        "layoutDurationMs": 48.03,
+        "timerLagP95Ms": 50.9,
+        "frames": 131,
+        "gapsOver50": 11
+      },
+      "after": {
+        "wallMs": 1086.41,
+        "frameGapP95Ms": 65.7,
+        "taskDurationMs": 625.87,
+        "scriptDurationMs": 214.75,
+        "workingSetBytes": 579895296,
+        "retainedHeapBytes": 18287704,
+        "recalcStyleDurationMs": 58.2,
+        "layoutDurationMs": 73.81,
+        "timerLagP95Ms": 47.6,
+        "frames": 145,
+        "gapsOver50": 13
+      },
+      "deltaPct": {
+        "wallMs": 4.093169427703636,
+        "frameGapP95Ms": 0.7668711656441785,
+        "taskDurationMs": 7.0027867535176425,
+        "scriptDurationMs": 4.90962383976552,
+        "workingSetBytes": 0.33734939759035854,
+        "retainedHeapBytes": -5.269441524067798,
+        "recalcStyleDurationMs": 89.51481602084013,
+        "layoutDurationMs": 53.67478659171352,
+        "timerLagP95Ms": -6.483300589390961
+      }
+    },
+    {
+      "run": "49283002621",
+      "host": "macos-x64",
+      "mode": "normal",
+      "before": {
+        "wallMs": 2333.94,
+        "frameGapP95Ms": 134.4,
+        "taskDurationMs": 2005.55,
+        "scriptDurationMs": 855.96,
+        "workingSetBytes": 486846464,
+        "retainedHeapBytes": 19219260,
+        "recalcStyleDurationMs": 139.82,
+        "layoutDurationMs": 37.34,
+        "timerLagP95Ms": 155.4,
+        "frames": 133,
+        "gapsOver50": 40
+      },
+      "after": {
+        "wallMs": 1515.61,
+        "frameGapP95Ms": 103.7,
+        "taskDurationMs": 1152.15,
+        "scriptDurationMs": 398.8,
+        "workingSetBytes": 472580096,
+        "retainedHeapBytes": 18162376,
+        "recalcStyleDurationMs": 97.7,
+        "layoutDurationMs": 25.82,
+        "timerLagP95Ms": 112.2,
+        "frames": 119,
+        "gapsOver50": 31
+      },
+      "deltaPct": {
+        "wallMs": -35.06216955020267,
+        "frameGapP95Ms": -22.842261904761905,
+        "taskDurationMs": -42.55191842636683,
+        "scriptDurationMs": -53.40903780550493,
+        "workingSetBytes": -2.9303628669263615,
+        "retainedHeapBytes": -5.499087894122878,
+        "recalcStyleDurationMs": -30.124445715920466,
+        "layoutDurationMs": -30.851633636850572,
+        "timerLagP95Ms": -27.7992277992278
+      }
+    },
+    {
+      "run": "49283002621",
+      "host": "macos-x64",
+      "mode": "performance",
+      "before": {
+        "wallMs": 1940.41,
+        "frameGapP95Ms": 133.1,
+        "taskDurationMs": 1642.48,
+        "scriptDurationMs": 693.75,
+        "workingSetBytes": 483110912,
+        "retainedHeapBytes": 19239820,
+        "recalcStyleDurationMs": 113.82,
+        "layoutDurationMs": 38.07,
+        "timerLagP95Ms": 157.9,
+        "frames": 128,
+        "gapsOver50": 41
+      },
+      "after": {
+        "wallMs": 1762.96,
+        "frameGapP95Ms": 132.2,
+        "taskDurationMs": 1471.14,
+        "scriptDurationMs": 558.89,
+        "workingSetBytes": 468066304,
+        "retainedHeapBytes": 18148940,
+        "recalcStyleDurationMs": 118.82,
+        "layoutDurationMs": 28.9,
+        "timerLagP95Ms": 153,
+        "frames": 126,
+        "gapsOver50": 40
+      },
+      "deltaPct": {
+        "wallMs": -9.144974515695136,
+        "frameGapP95Ms": -0.6761833208114187,
+        "taskDurationMs": -10.431786079586958,
+        "scriptDurationMs": -19.439279279279287,
+        "workingSetBytes": -3.114110575088813,
+        "retainedHeapBytes": -5.669907514727268,
+        "recalcStyleDurationMs": 4.392901071867872,
+        "layoutDurationMs": -24.087207775151043,
+        "timerLagP95Ms": -3.103229892336923
+      }
+    },
+    {
+      "run": "49283002621",
+      "host": "macos-x64",
+      "mode": "holy",
+      "before": {
+        "wallMs": 1965.03,
+        "frameGapP95Ms": 131.6,
+        "taskDurationMs": 1641.12,
+        "scriptDurationMs": 783.57,
+        "workingSetBytes": 482426880,
+        "retainedHeapBytes": 19226484,
+        "recalcStyleDurationMs": 106.88,
+        "layoutDurationMs": 34.34,
+        "timerLagP95Ms": 137.1,
+        "frames": 128,
+        "gapsOver50": 43
+      },
+      "after": {
+        "wallMs": 1177.67,
+        "frameGapP95Ms": 66.6,
+        "taskDurationMs": 783.82,
+        "scriptDurationMs": 278.23,
+        "workingSetBytes": 477196288,
+        "retainedHeapBytes": 18184348,
+        "recalcStyleDurationMs": 61.28,
+        "layoutDurationMs": 14.47,
+        "timerLagP95Ms": 49.3,
+        "frames": 110,
+        "gapsOver50": 19
+      },
+      "deltaPct": {
+        "wallMs": -40.06859946158582,
+        "frameGapP95Ms": -49.392097264437695,
+        "taskDurationMs": -52.23871502388613,
+        "scriptDurationMs": -64.49200454330818,
+        "workingSetBytes": -1.084224825946678,
+        "retainedHeapBytes": -5.4203150196364565,
+        "recalcStyleDurationMs": -42.66467065868264,
+        "layoutDurationMs": -57.86255096097845,
+        "timerLagP95Ms": -64.04084609773888
+      }
+    },
+    {
+      "run": "49283002621",
+      "host": "linux-x64",
+      "mode": "normal",
+      "before": {
+        "wallMs": 949.53,
+        "frameGapP95Ms": 50,
+        "taskDurationMs": 515.55,
+        "scriptDurationMs": 202.23,
+        "workingSetBytes": 741228544,
+        "retainedHeapBytes": 19322392,
+        "recalcStyleDurationMs": 34.17,
+        "layoutDurationMs": 40.24,
+        "timerLagP95Ms": 47.2,
+        "frames": 155,
+        "gapsOver50": 8
+      },
+      "after": {
+        "wallMs": 876.26,
+        "frameGapP95Ms": 33.3,
+        "taskDurationMs": 438.14,
+        "scriptDurationMs": 145.58,
+        "workingSetBytes": 716759040,
+        "retainedHeapBytes": 18254216,
+        "recalcStyleDurationMs": 34.76,
+        "layoutDurationMs": 31.02,
+        "timerLagP95Ms": 37.8,
+        "frames": 154,
+        "gapsOver50": 3
+      },
+      "deltaPct": {
+        "wallMs": -7.716449190652219,
+        "frameGapP95Ms": -33.400000000000006,
+        "taskDurationMs": -15.015032489574232,
+        "scriptDurationMs": -28.012658853780337,
+        "workingSetBytes": -3.30120908025906,
+        "retainedHeapBytes": -5.52817684270146,
+        "recalcStyleDurationMs": 1.7266608135791506,
+        "layoutDurationMs": -22.912524850894634,
+        "timerLagP95Ms": -19.91525423728815
+      }
+    },
+    {
+      "run": "49283002621",
+      "host": "linux-x64",
+      "mode": "performance",
+      "before": {
+        "wallMs": 879.5,
+        "frameGapP95Ms": 50,
+        "taskDurationMs": 439.52,
+        "scriptDurationMs": 166.23,
+        "workingSetBytes": 712065024,
+        "retainedHeapBytes": 19321408,
+        "recalcStyleDurationMs": 25.43,
+        "layoutDurationMs": 36.59,
+        "timerLagP95Ms": 50.4,
+        "frames": 152,
+        "gapsOver50": 6
+      },
+      "after": {
+        "wallMs": 834.16,
+        "frameGapP95Ms": 33.3,
+        "taskDurationMs": 392.35,
+        "scriptDurationMs": 140.58,
+        "workingSetBytes": 710680576,
+        "retainedHeapBytes": 18179428,
+        "recalcStyleDurationMs": 27.03,
+        "layoutDurationMs": 26.97,
+        "timerLagP95Ms": 42.1,
+        "frames": 153,
+        "gapsOver50": 3
+      },
+      "deltaPct": {
+        "wallMs": -5.155201819215471,
+        "frameGapP95Ms": -33.400000000000006,
+        "taskDurationMs": -10.732162358937014,
+        "scriptDurationMs": -15.430427720628037,
+        "workingSetBytes": -0.1944271875934711,
+        "retainedHeapBytes": -5.910438825162223,
+        "recalcStyleDurationMs": 6.291781360597715,
+        "layoutDurationMs": -26.291336430718783,
+        "timerLagP95Ms": -16.468253968253965
+      }
+    },
+    {
+      "run": "49283002621",
+      "host": "linux-x64",
+      "mode": "holy",
+      "before": {
+        "wallMs": 899.28,
+        "frameGapP95Ms": 50,
+        "taskDurationMs": 464.76,
+        "scriptDurationMs": 184.71,
+        "workingSetBytes": 713904128,
+        "retainedHeapBytes": 19259712,
+        "recalcStyleDurationMs": 29.96,
+        "layoutDurationMs": 38.67,
+        "timerLagP95Ms": 41,
+        "frames": 152,
+        "gapsOver50": 8
+      },
+      "after": {
+        "wallMs": 824.35,
+        "frameGapP95Ms": 33.3,
+        "taskDurationMs": 387.38,
+        "scriptDurationMs": 130.13,
+        "workingSetBytes": 706764800,
+        "retainedHeapBytes": 18143448,
+        "recalcStyleDurationMs": 30.79,
+        "layoutDurationMs": 20.68,
+        "timerLagP95Ms": 33.8,
+        "frames": 155,
+        "gapsOver50": 4
+      },
+      "deltaPct": {
+        "wallMs": -8.332221332621648,
+        "frameGapP95Ms": -33.400000000000006,
+        "taskDurationMs": -16.649453481366727,
+        "scriptDurationMs": -29.549022792485523,
+        "workingSetBytes": -1.000040162255511,
+        "retainedHeapBytes": -5.7958499067898845,
+        "recalcStyleDurationMs": 2.7703604806408544,
+        "layoutDurationMs": -46.5218515645203,
+        "timerLagP95Ms": -17.560975609756103
+      }
+    }
+  ],
+  "all": {
+    "count": 36,
+    "wallMs": {
+      "lower": 31,
+      "higher": 5,
+      "medianPct": -8.02,
+      "minPct": -40.07,
+      "maxPct": 10.29
+    },
+    "frameGapP95Ms": {
+      "lower": 32,
+      "higher": 4,
+      "medianPct": -33.3,
+      "minPct": -78.55,
+      "maxPct": 49.52
+    },
+    "taskDurationMs": {
+      "lower": 29,
+      "higher": 7,
+      "medianPct": -13.13,
+      "minPct": -52.24,
+      "maxPct": 30.43
+    },
+    "scriptDurationMs": {
+      "lower": 32,
+      "higher": 4,
+      "medianPct": -24.86,
+      "minPct": -64.49,
+      "maxPct": 18.54
+    },
+    "workingSetBytes": {
+      "lower": 20,
+      "higher": 16,
+      "medianPct": -0.22,
+      "minPct": -4.25,
+      "maxPct": 4.63
+    },
+    "retainedHeapBytes": {
+      "lower": 36,
+      "higher": 0,
+      "medianPct": -5.42,
+      "minPct": -6.02,
+      "maxPct": -3.98
+    },
+    "recalcStyleDurationMs": {
+      "lower": 15,
+      "higher": 21,
+      "medianPct": 3.58,
+      "minPct": -42.66,
+      "maxPct": 134.61
+    },
+    "layoutDurationMs": {
+      "lower": 22,
+      "higher": 14,
+      "medianPct": -17.63,
+      "minPct": -57.86,
+      "maxPct": 299.69
+    },
+    "timerLagP95Ms": {
+      "lower": 32,
+      "higher": 4,
+      "medianPct": -18.74,
+      "minPct": -64.04,
+      "maxPct": 35.12
+    },
+    "before": {
+      "gapsOver50": 583,
+      "intervals": 5128,
+      "pctOver50": 11.37
+    },
+    "after": {
+      "gapsOver50": 406,
+      "intervals": 5301,
+      "pctOver50": 7.66
+    }
+  },
+  "byMode": {
+    "normal": {
+      "count": 12,
+      "wallMs": {
+        "lower": 12,
+        "higher": 0,
+        "medianPct": -16.01,
+        "minPct": -35.06,
+        "maxPct": -3.33
+      },
+      "frameGapP95Ms": {
+        "lower": 11,
+        "higher": 1,
+        "medianPct": -41.63,
+        "minPct": -78.55,
+        "maxPct": 0.21
+      },
+      "taskDurationMs": {
+        "lower": 12,
+        "higher": 0,
+        "medianPct": -22.73,
+        "minPct": -42.55,
+        "maxPct": -5.74
+      },
+      "scriptDurationMs": {
+        "lower": 12,
+        "higher": 0,
+        "medianPct": -32.12,
+        "minPct": -53.41,
+        "maxPct": -11.98
+      },
+      "workingSetBytes": {
+        "lower": 8,
+        "higher": 4,
+        "medianPct": -1.02,
+        "minPct": -4.25,
+        "maxPct": 4.63
+      },
+      "retainedHeapBytes": {
+        "lower": 12,
+        "higher": 0,
+        "medianPct": -5.1,
+        "minPct": -5.56,
+        "maxPct": -3.98
+      },
+      "recalcStyleDurationMs": {
+        "lower": 5,
+        "higher": 7,
+        "medianPct": 2.16,
+        "minPct": -30.12,
+        "maxPct": 36.82
+      },
+      "layoutDurationMs": {
+        "lower": 7,
+        "higher": 5,
+        "medianPct": -10.1,
+        "minPct": -33.74,
+        "maxPct": 299.69
+      },
+      "timerLagP95Ms": {
+        "lower": 9,
+        "higher": 3,
+        "medianPct": -23.86,
+        "minPct": -49.71,
+        "maxPct": 35.12
+      },
+      "before": {
+        "gapsOver50": 199,
+        "intervals": 1624,
+        "pctOver50": 12.25
+      },
+      "after": {
+        "gapsOver50": 126,
+        "intervals": 1765,
+        "pctOver50": 7.14
+      }
+    },
+    "performance": {
+      "count": 12,
+      "wallMs": {
+        "lower": 11,
+        "higher": 1,
+        "medianPct": -5.57,
+        "minPct": -18.17,
+        "maxPct": 10.29
+      },
+      "frameGapP95Ms": {
+        "lower": 11,
+        "higher": 1,
+        "medianPct": -29.17,
+        "minPct": -50.29,
+        "maxPct": 49.52
+      },
+      "taskDurationMs": {
+        "lower": 9,
+        "higher": 3,
+        "medianPct": -10.54,
+        "minPct": -40.25,
+        "maxPct": 30.43
+      },
+      "scriptDurationMs": {
+        "lower": 11,
+        "higher": 1,
+        "medianPct": -20.67,
+        "minPct": -41.99,
+        "maxPct": 8.59
+      },
+      "workingSetBytes": {
+        "lower": 6,
+        "higher": 6,
+        "medianPct": -0.08,
+        "minPct": -3.91,
+        "maxPct": 1.54
+      },
+      "retainedHeapBytes": {
+        "lower": 12,
+        "higher": 0,
+        "medianPct": -5.39,
+        "minPct": -6.0,
+        "maxPct": -4.26
+      },
+      "recalcStyleDurationMs": {
+        "lower": 5,
+        "higher": 7,
+        "medianPct": 5.34,
+        "minPct": -36.42,
+        "maxPct": 58.64
+      },
+      "layoutDurationMs": {
+        "lower": 8,
+        "higher": 4,
+        "medianPct": -19.46,
+        "minPct": -42.38,
+        "maxPct": 53.39
+      },
+      "timerLagP95Ms": {
+        "lower": 11,
+        "higher": 1,
+        "medianPct": -19.43,
+        "minPct": -54.88,
+        "maxPct": 3.25
+      },
+      "before": {
+        "gapsOver50": 195,
+        "intervals": 1760,
+        "pctOver50": 11.08
+      },
+      "after": {
+        "gapsOver50": 146,
+        "intervals": 1773,
+        "pctOver50": 8.23
+      }
+    },
+    "holy": {
+      "count": 12,
+      "wallMs": {
+        "lower": 8,
+        "higher": 4,
+        "medianPct": -6.39,
+        "minPct": -40.07,
+        "maxPct": 7.31
+      },
+      "frameGapP95Ms": {
+        "lower": 10,
+        "higher": 2,
+        "medianPct": -29.14,
+        "minPct": -49.84,
+        "maxPct": 0.77
+      },
+      "taskDurationMs": {
+        "lower": 8,
+        "higher": 4,
+        "medianPct": -11.11,
+        "minPct": -52.24,
+        "maxPct": 29.09
+      },
+      "scriptDurationMs": {
+        "lower": 9,
+        "higher": 3,
+        "medianPct": -23.2,
+        "minPct": -64.49,
+        "maxPct": 18.54
+      },
+      "workingSetBytes": {
+        "lower": 6,
+        "higher": 6,
+        "medianPct": 0.17,
+        "minPct": -1.08,
+        "maxPct": 1.25
+      },
+      "retainedHeapBytes": {
+        "lower": 12,
+        "higher": 0,
+        "medianPct": -5.45,
+        "minPct": -6.02,
+        "maxPct": -5.27
+      },
+      "recalcStyleDurationMs": {
+        "lower": 5,
+        "higher": 7,
+        "medianPct": 4.59,
+        "minPct": -42.66,
+        "maxPct": 134.61
+      },
+      "layoutDurationMs": {
+        "lower": 7,
+        "higher": 5,
+        "medianPct": -17.32,
+        "minPct": -57.86,
+        "maxPct": 84.79
+      },
+      "timerLagP95Ms": {
+        "lower": 12,
+        "higher": 0,
+        "medianPct": -16.0,
+        "minPct": -64.04,
+        "maxPct": -2.33
+      },
+      "before": {
+        "gapsOver50": 189,
+        "intervals": 1744,
+        "pctOver50": 10.84
+      },
+      "after": {
+        "gapsOver50": 134,
+        "intervals": 1763,
+        "pctOver50": 7.6
+      }
+    }
+  }
+}

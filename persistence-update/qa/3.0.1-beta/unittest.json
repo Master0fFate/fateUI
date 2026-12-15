@@ -1,0 +1,115 @@
+{
+  "method": "Production Electron on Linux, fixture provider and real Python in a 21-file project without Git. Both routes use the live evidence IDs. The first build repeated its final response on follow-up requests.",
+  "before": {
+    "build": {
+      "source": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+      "mainSha256": "b1dfbb494063e7376bddceb62881d97dcf41a3b474b610b0e816f0eb39d73c50",
+      "rendererSha256": "8370f17c789d0f46d226aa971d7fa491b8249ae3c2e4159dcfa191ed1db76fbb"
+    },
+    "trials": [
+      {
+        "route": "Bash",
+        "command": "PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests",
+        "projectFiles": 21,
+        "status": "blocked",
+        "replyCount": 5,
+        "providerSteps": [
+          "edit",
+          "bash",
+          "persistence_status",
+          "persistence_complete",
+          "reply",
+          "reply",
+          "reply",
+          "reply",
+          "reply"
+        ],
+        "summary": "Ran 42 tests in 0.004s\n\nOK",
+        "decisionExcerpt": "Evidence recorded before the latest workspace change is no longer current.",
+        "toolGlows": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "route": "Code Mode",
+        "command": "PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests",
+        "projectFiles": 21,
+        "status": "blocked",
+        "replyCount": 5,
+        "providerSteps": [
+          "edit",
+          "codemode",
+          "reply",
+          "reply",
+          "reply",
+          "reply",
+          "reply"
+        ],
+        "summary": "Ran 42 tests in 0.001s\n\nOK",
+        "decisionExcerpt": "Evidence recorded before the latest workspace change is no longer current.",
+        "toolGlows": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "after": {
+    "build": {
+      "source": "9dc38b31cc576c30cfb8a46b9c64f09226bd744e",
+      "mainSha256": "08d3db77db2819d597549d56816702677c918958e6d90d81cd798534f40d60d4",
+      "rendererSha256": "9abeffdacfc83521ed1b7084e949b9db5bacbf69cdd5fe2712764d4b4f485ed4"
+    },
+    "trials": [
+      {
+        "route": "Bash",
+        "command": "PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests",
+        "projectFiles": 21,
+        "status": "completed",
+        "replyCount": 1,
+        "providerSteps": [
+          "edit",
+          "bash",
+          "persistence_status",
+          "persistence_complete",
+          "reply"
+        ],
+        "summary": "Ran 42 tests in 0.009s\n\nOK",
+        "decisionExcerpt": "Persistence completed. The submitted evidence passed the checks.",
+        "toolGlows": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "route": "Code Mode",
+        "command": "PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests",
+        "projectFiles": 21,
+        "status": "completed",
+        "replyCount": 1,
+        "providerSteps": [
+          "edit",
+          "codemode",
+          "reply"
+        ],
+        "summary": "Ran 42 tests in 0.002s\n\nOK",
+        "decisionExcerpt": "Persistence completed. The submitted evidence passed the checks.",
+        "toolGlows": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  }
+}

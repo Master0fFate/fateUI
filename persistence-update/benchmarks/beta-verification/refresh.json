@@ -1,0 +1,290 @@
+{
+  "tested": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "pi": {
+    "date": "2026-12-14T11:57:46.605Z",
+    "node": "v24.22.3",
+    "sdk": "1.10.0",
+    "requests": [
+      {
+        "phase": "current",
+        "provider": "openai",
+        "ua": "pi/1.10.0",
+        "version": null,
+        "conditional": false,
+        "status": 200,
+        "minimum": "1.7.1",
+        "revision": "sha256-12b0f066a2e0deb847dc7597b765401315e895a2b5204a5a8afdf034dccc8879",
+        "modified": "Mon, 14 Dec 2026 11:52:58 GMT",
+        "etag": "W/\"2770180b16550ce8eb63a895cc0ef190\""
+      },
+      {
+        "phase": "current",
+        "provider": "openai",
+        "ua": "Fate-UI",
+        "version": null,
+        "conditional": true,
+        "status": 304,
+        "minimum": "1.7.1",
+        "revision": "sha256-12b0f066a2e0deb847dc7597b765401315e895a2b5204a5a8afdf034dccc8879",
+        "modified": "Mon, 14 Dec 2026 11:52:58 GMT",
+        "etag": "\"2770180b16550ce8eb63a895cc0ef190\""
+      },
+      {
+        "phase": "current",
+        "provider": "openai-codex",
+        "ua": "pi/1.10.0",
+        "version": null,
+        "conditional": false,
+        "status": 200,
+        "minimum": "1.7.1",
+        "revision": "sha256-12b0f066a2e0deb847dc7597b765401315e895a2b5204a5a8afdf034dccc8879",
+        "modified": "Mon, 14 Dec 2026 11:53:01 GMT",
+        "etag": "W/\"f3b3e210e277e03f509c584e1dfa8308\""
+      },
+      {
+        "phase": "current",
+        "provider": "openai-codex",
+        "ua": "Fate-UI",
+        "version": null,
+        "conditional": true,
+        "status": 304,
+        "minimum": "1.7.1",
+        "revision": "sha256-12b0f066a2e0deb847dc7597b765401315e895a2b5204a5a8afdf034dccc8879",
+        "modified": "Mon, 14 Dec 2026 11:53:01 GMT",
+        "etag": "\"f3b3e210e277e03f509c584e1dfa8308\""
+      },
+      {
+        "phase": "relaunch",
+        "provider": "openai-codex",
+        "ua": "pi/1.10.0",
+        "version": null,
+        "conditional": true,
+        "status": 304,
+        "minimum": "1.7.1",
+        "revision": "sha256-12b0f066a2e0deb847dc7597b765401315e895a2b5204a5a8afdf034dccc8879",
+        "modified": "Mon, 14 Dec 2026 11:53:01 GMT",
+        "etag": "\"f3b3e210e277e03f509c584e1dfa8308\""
+      },
+      {
+        "phase": "relaunch",
+        "provider": "openai",
+        "ua": "pi/1.10.0",
+        "version": null,
+        "conditional": true,
+        "status": 304,
+        "minimum": "1.7.1",
+        "revision": "sha256-12b0f066a2e0deb847dc7597b765401315e895a2b5204a5a8afdf034dccc8879",
+        "modified": "Mon, 14 Dec 2026 11:52:58 GMT",
+        "etag": "\"2770180b16550ce8eb63a895cc0ef190\""
+      },
+      {
+        "phase": "relaunch",
+        "provider": "openai-codex",
+        "ua": "Fate-UI",
+        "version": null,
+        "conditional": true,
+        "status": 304,
+        "minimum": "1.7.1",
+        "revision": "sha256-12b0f066a2e0deb847dc7597b765401315e895a2b5204a5a8afdf034dccc8879",
+        "modified": "Mon, 14 Dec 2026 11:53:01 GMT",
+        "etag": "\"f3b3e210e277e03f509c584e1dfa8308\""
+      },
+      {
+        "phase": "relaunch",
+        "provider": "openai",
+        "ua": "Fate-UI",
+        "version": null,
+        "conditional": true,
+        "status": 304,
+        "minimum": "1.7.1",
+        "revision": "sha256-12b0f066a2e0deb847dc7597b765401315e895a2b5204a5a8afdf034dccc8879",
+        "modified": "Mon, 14 Dec 2026 11:52:58 GMT",
+        "etag": "\"2770180b16550ce8eb63a895cc0ef190\""
+      },
+      {
+        "phase": "gated",
+        "provider": "openai",
+        "ua": "Fate-UI",
+        "version": "1.5.0",
+        "conditional": false,
+        "status": 200,
+        "minimum": "1.2.1",
+        "revision": "sha256-db3ccd4e76a67e5cf90f2a3b30d50382765e336391545f02a061655019df7511",
+        "modified": "Thu, 19 Nov 2026 13:23:01 GMT",
+        "etag": "W/\"6d1b2ad5e8c7164e80977dfdc6b64c93\""
+      },
+      {
+        "phase": "gated",
+        "provider": "openai",
+        "ua": "Fate-UI",
+        "version": null,
+        "conditional": true,
+        "status": 200,
+        "minimum": "1.7.1",
+        "revision": "sha256-12b0f066a2e0deb847dc7597b765401315e895a2b5204a5a8afdf034dccc8879",
+        "modified": "Mon, 14 Dec 2026 11:52:58 GMT",
+        "etag": "W/\"2770180b16550ce8eb63a895cc0ef190\""
+      },
+      {
+        "phase": "gated",
+        "provider": "openai-codex",
+        "ua": "Fate-UI",
+        "version": "1.5.0",
+        "conditional": false,
+        "status": 200,
+        "minimum": "1.2.1",
+        "revision": "sha256-db3ccd4e76a67e5cf90f2a3b30d50382765e336391545f02a061655019df7511",
+        "modified": "Thu, 19 Nov 2026 13:23:04 GMT",
+        "etag": "W/\"bc72228a49ed5d1ac5b67e6233c3c4f7\""
+      },
+      {
+        "phase": "gated",
+        "provider": "openai-codex",
+        "ua": "Fate-UI",
+        "version": null,
+        "conditional": true,
+        "status": 200,
+        "minimum": "1.7.1",
+        "revision": "sha256-12b0f066a2e0deb847dc7597b765401315e895a2b5204a5a8afdf034dccc8879",
+        "modified": "Mon, 14 Dec 2026 11:53:01 GMT",
+        "etag": "W/\"f3b3e210e277e03f509c584e1dfa8308\""
+      }
+    ],
+    "picker": {
+      "before": 53,
+      "after": 56,
+      "added": [
+        "openai/gpt-6-luna-healthcare",
+        "openai/gpt-6.1-terra-healthcare",
+        "openai/gpt-6.3-astra-healthcare"
+      ],
+      "sample": {
+        "provider": "openai-codex",
+        "id": "gpt-6.3-astra",
+        "name": "GPT-6.3 Astra",
+        "reasoning": true,
+        "thinkingLevel": "max",
+        "thinkingLevels": [
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "contextWindow": 272000,
+        "pricing": {
+          "input": 8,
+          "output": 40
+        }
+      },
+      "coldRefreshMs": 1126,
+      "warmRefreshMs": 313,
+      "cacheBytes": 68013,
+      "relaunchUnchanged": true,
+      "authBytesUnchanged": true,
+      "offlineVerified": true
+    },
+    "legacyFeedReplay": [
+      {
+        "provider": "openai",
+        "before": 47,
+        "after": 51,
+        "focus": "gpt-6.3-astra",
+        "includedBefore": false,
+        "includedAfter": true,
+        "matchesBundledSibling": true,
+        "api": "openai-responses",
+        "effort": {
+          "off": null,
+          "minimal": null,
+          "low": "low",
+          "medium": "medium",
+          "high": "high",
+          "xhigh": "xhigh",
+          "max": "max"
+        }
+      },
+      {
+        "provider": "openai-codex",
+        "before": 10,
+        "after": 11,
+        "focus": "gpt-6.3-astra",
+        "includedBefore": false,
+        "includedAfter": true,
+        "matchesBundledSibling": true,
+        "api": "openai-codex-responses",
+        "effort": {
+          "off": null,
+          "minimal": "low",
+          "low": "low",
+          "medium": "medium",
+          "high": "high",
+          "xhigh": "xhigh",
+          "max": "max"
+        }
+      }
+    ]
+  },
+  "modelsDev": {
+    "at": "2026-12-14T11:57:58.415Z",
+    "node": "v24.22.3",
+    "requests": [
+      {
+        "status": 200,
+        "bytes": 6951565,
+        "conditional": false,
+        "etag": "W/\"a3b38d7ed21543c2bde42af835e8f384\""
+      },
+      {
+        "status": 304,
+        "bytes": 0,
+        "conditional": true,
+        "etag": "\"a3b38d7ed21543c2bde42af835e8f384\""
+      }
+    ],
+    "cold": {
+      "longestPhase": "first fetch and response headers",
+      "readyMs": 1939,
+      "pickerMs": 13,
+      "maxTickIntervalMs": 61,
+      "providers": 304,
+      "models": 8413,
+      "sampleProvider": "openrouter",
+      "sampleCount": 366
+    },
+    "next": {
+      "longestPhase": "first fetch and response headers",
+      "readyMs": 199,
+      "pickerMs": 15,
+      "maxTickIntervalMs": 52,
+      "providers": 304,
+      "models": 8413,
+      "sampleProvider": "openrouter",
+      "sampleCount": 366
+    },
+    "cacheBytes": 254121,
+    "cacheUnchanged": true,
+    "baselineParseMs": [
+      353,
+      125,
+      162,
+      239,
+      356
+    ],
+    "local304ms": [
+      106,
+      110,
+      40,
+      64,
+      100
+    ],
+    "local304maxTickMs": [
+      25,
+      33,
+      25,
+      25,
+      35
+    ]
+  }
+}

@@ -1,6 +1,6 @@
 # Tool output in a busy chat
 
-[All seven samples](stream-ipc.json) · [Replay script](stream-ipc.mjs) · [Batching](../../src/main/pi/PiEventBatcher.ts) · [Display deadline tests](../../src/renderer/lib/RuntimeEventBuffer.test.ts)
+[All seven samples](stream-ipc.json) · [Replay script](stream-ipc.mjs) · [Batching](../../src/main/pi/PiEventBatcher.ts) · [Display deadline tests](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/src/renderer/lib/RuntimeEventBuffer.test.ts)
 
 During a burst the desktop now keeps the latest provisional output for each consecutive run of updates from the same tool. Completion, errors, file attribution, agent references and changes of tool still arrive in order. A first update without a start event keeps its original position and start time. The 32 ms timer starts with the first event. Switching sessions discards the pending preview.
 

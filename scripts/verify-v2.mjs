@@ -1,7 +1,7 @@
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createIsolatedEnvironment } from './run-v2-tests.mjs';
+import { fileURLToPath } from 'node:url';
+import { createIsolatedEnvironment } from './isolated-environment.mjs';
 import { runOwnedVerificationProcess } from './owned-verification-process.mjs';
 import { sourceIdentity } from './source-identity.mjs';
 
@@ -31,12 +31,6 @@ export function verificationPlan(options, platform = process.platform) {
   const gates = [
     { id: 'typecheck', args: [path.join(root, 'node_modules/typescript/bin/tsc'), '--noEmit'] },
     script('boundaries', 'check-v2-boundaries.mjs'),
-    // Keep the complete selection, but stop on the first failure instead of
-    // spending the whole run repeating a shared fixture/platform failure.
-    script('v2', 'run-v2-tests.mjs', ['--bail', '1']),
-    script('contract', 'run-v2-tests.mjs', ['tests/v2/ipcContractParity.test.ts', 'tests/v2/commonAdapterParity.test.ts']),
-    { id: 'unit', args: ['--import', pathToFileURL(path.join(root, 'tests/v2/helpers/nodeGuard.mjs')).href,
-      path.join(root, 'node_modules/vitest/vitest.mjs'), 'run', '--bail', '1', '--configLoader', 'runner', '--config', path.join(root, 'vitest.verify.config.ts')] },
     ...['main', 'preload', 'renderer', 'server', 'web', 'cli'].map((target) => ({ id: `build-${target}`,
       args: [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--config', path.join(root, `vite.${target}.config.ts`)] })),
     script('server-smoke', 'smoke-server.mjs'),

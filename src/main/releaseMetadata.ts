@@ -1,4 +1,4 @@
-import manifest from '../../package.json';
+import manifest from '../../package.json' with { type: 'json' };
 import { formatReleaseDisplayVersion } from '../shared/releaseMetadata';
 
 const manifestMetadata = manifest as { version: string; releaseName?: string };

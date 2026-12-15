@@ -1,0 +1,146 @@
+{
+  "model": "Qwen3-4B-Instruct-2507, Q4_K_M, local CPU, context 16,384, temperature 0.4, seed 42. One sample at each stage of development. Separate disposable projects in read-only mode. Did not replay or override any model decisions. Elapsed times on this shared CPU machine include throttling and concurrent testing. A completed run does not establish answer accuracy.",
+  "method": "Both attempts opened a disposable read-only project with the same source file, seed and question. Only the model selected tools. The first attempt used the beta branch installer. The second used a production build on the follow-up branch. The app stores the proof that a file was read. Accuracy of the comparison was verified separately against Friday hours.",
+  "question": "Check the opening hours in file.md. Which shop closes later on Friday, at what time, and by how many minutes? Answer briefly. Leave the files unchanged.",
+  "data": "Tamarack · Friday 09:30–19:15 · Saturday 10:00–13:00\nLinden · Friday 08:00–18:40 · Saturday 12:00–21:30",
+  "before": {
+    "revision": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+    "debSha256": "910f7f333aef15d4ed8435ea8cff5abbac9c3fda166df30ded7fa741b6302f0d",
+    "firstAttempt": [
+      {
+        "tool": "read",
+        "args": {
+          "path": "file.md"
+        }
+      },
+      {
+        "tool": "persistence_report",
+        "args": {
+          "outcome": "progress",
+          "summary": "Read file.md and identified the opening hours for both shops on Friday. Tamarack closes at 19:15, while Linden closes at 18:40. Tamarack closes later by 35 minutes.",
+          "phase": "research"
+        }
+      },
+      {
+        "result": "persistence_report",
+        "text": "Run progress recorded."
+      },
+      {
+        "tool": "persistence_complete",
+        "args": {
+          "summary": "Tamarack closes later on Friday at 19:15, while Linden closes at 18:40. Tamarack closes by 35 minutes.",
+          "criterionEvidence": [
+            {
+              "criterionId": "criterion-862387f4-6d0e-467c-8b7f-6e17ec529a0c",
+              "evidenceIds": [
+                "read-file-md"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "result": "persistence_complete",
+        "text": "Completion was not accepted. Continue the active run and resolve:\n- Finish required criterion before completion: Deliver the requested outcome.\n- Attach current non-verifier evidence to required criterion: Deliver the requested outcome.\nRejected satisfaction updates:\n- criterion-862387f4-6d0e-467c-8b7f-6e17ec529a0c (Deliver the requested outcome): Satisfaction requires current non-verifier evidence with exit code 0; the provided evidence failed: read-file-md (unknown)\nUse these current IDs in place of earlier ones. Never derive evidence IDs from task IDs.\ncriterionId by task:\n- criterion-862387f4-6d0e-467c-8b7f-6e17ec529a0c: Deliver the requested outcome\nRecent evidenceIds:\n- evidence-163df34c-a5f6-4483-bbcc-ebd42f35a638: Read back file.md\nOnly cite results that support the task. If all checks are done, call persistence_complete with criterionEvidence. Refresh IDs after further work."
+      }
+    ],
+    "observed": "The harness stopped when an eleventh main request started. Ten had completed. A separate title request is excluded.",
+    "messagesVisible": 4,
+    "tools": [
+      "read",
+      "persistence_report",
+      "persistence_complete",
+      "read",
+      "persistence_report",
+      "persistence_complete"
+    ],
+    "unchanged": true,
+    "status": {
+      "state": "active",
+      "revision": 17,
+      "streaming": true,
+      "permission": "read-only"
+    }
+  },
+  "after": {
+    "revision": "1de63c5f7fe5ad76921c75949da95fd4dbef1253",
+    "firstAttempt": [
+      {
+        "tool": "read",
+        "args": {
+          "path": "file.md"
+        }
+      },
+      {
+        "tool": "persistence_report",
+        "args": {
+          "outcome": "progress",
+          "summary": "Read file.md and identified the opening hours for both shops on Friday. Tamarack closes at 19:15, while Linden closes at 18:40. Tamarack closes later by 35 minutes.",
+          "phase": "research"
+        }
+      },
+      {
+        "result": "persistence_report",
+        "text": "Run progress recorded.\nUse these current IDs in place of earlier ones. Never derive evidence IDs from task IDs.\ncriterionId by task:\n- criterion-7065785c-a666-480a-98e6-339bfe2e46c9: Deliver the requested outcome\nRecent evidenceIds:\n- evidence-c1a58fef-8778-4350-8f05-2314d7e594ee: Read back file.md\nOnly cite results that support the task. If all checks are done, call persistence_complete with criterionEvidence. Refresh IDs after further work."
+      },
+      {
+        "tool": "persistence_complete",
+        "args": {
+          "summary": "Tamarack closes later on Friday at 19:15, while Linden closes at 18:40. Tamarack closes 35 minutes later than Linden.",
+          "criterionEvidence": [
+            {
+              "criterionId": "criterion-7065785c-a666-480a-98e6-339bfe2e46c9",
+              "evidenceIds": [
+                "evidence-c1a58fef-8778-4350-8f05-2314d7e594ee"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "result": "persistence_complete",
+        "text": "Persistence completed. The submitted evidence passed the checks. Stop using tools and end the current turn."
+      }
+    ],
+    "messages": [
+      "Tamarack closes later on Friday at 19:15, while Linden closes at 18:40. Tamarack closes 35 minutes later than Linden."
+    ],
+    "tools": [
+      "read",
+      "persistence_report",
+      "persistence_complete"
+    ],
+    "mainRequests": 4,
+    "titleRequests": 1,
+    "unchanged": true,
+    "dialogs": [
+      "Trust this project?"
+    ],
+    "status": {
+      "state": "completed",
+      "revision": 6,
+      "streaming": false,
+      "permission": "read-only"
+    }
+  },
+  "regressionChecks": {
+    "original": "Missing IDs after simple progress",
+    "passingTests": 101
+  },
+  "images": {
+    "shop-hours-before.png": {
+      "sha256": "24649a9eb1a083417ee26253fe98281e0a9d501cf806f31e7a4c49b57517771e",
+      "size": [
+        1280,
+        970
+      ]
+    },
+    "shop-hours-after.png": {
+      "sha256": "78b51b33d098107992f9c63e4796bed840c5b17b8f8904c77e7f0c9c78f52e02",
+      "size": [
+        1280,
+        970
+      ]
+    }
+  }
+}

@@ -82,17 +82,7 @@ projection. Those remain separate responsibilities, not completed milestones.
 
 ## Verification
 
-`tests/v2/nativeWorkflowScheduler.test.ts` uses the actual installed Pi Durable
-Harness and native task records, with synthetic SDK callbacks. It covers DAG
-ordering, first-settled concurrency, dependency policy, UNKNOWN effects/commit
-failures, no replay, cancellation, ignored abort/late effects, retained fences,
-and bounded/prototype-like graph identities.
-
-`tests/v2/nativeWorkflowEngine.test.ts` composes the actual Fate workflow engine,
-AgentWorkflowCoordinator, AgentTeamCoordinator, native Harness and SDK
-SessionManager with synthetic child model execution. It verifies original JSONL
-identities and dependency context, actual Team leases during ignored abort, and
-no native-to-legacy resurrection. No provider credentials or paid model calls.
+Exercise the real server with a journaled edit, disconnect and clean shutdown using `pnpm smoke:server`. The [request drain journey](../../../../tests/network/requestDrain.spec.ts) interrupts live HTTP requests during storage operations. The [desktop provider journey](../../../../tests/e2e/provider-hyp3rc0d3.spec.ts) checks tool execution, completion and session recovery. Record the observed backend and actual provider for each result.
 
 ## Live SDK admission boundary
 

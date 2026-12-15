@@ -1,0 +1,179 @@
+{
+  "release": "https://github.com/Master0fFate/fateUI/releases/tag/v3.0.0-beta",
+  "debSha256": "ffeb720a36fe54eade799944823768ae906f7b61619a36b0911a4db6d0a246c4",
+  "prompt": "Our CI costs $0.35 per minute. We run 24 builds a day and each build takes 7 minutes. Give me a daily cost calculator here in chat so I can vary all three inputs.",
+  "model": "Qwen3-4B-Instruct-2507 Q4_K_M, context 16,384, temperature 0, seed 42",
+  "failure": "field \"/unit\" expects string but got number",
+  "original": {
+    "calls": [
+      {
+        "main": false,
+        "model": "qwen3-instruct",
+        "tools": 0,
+        "hasExamples": false
+      },
+      {
+        "main": true,
+        "model": "qwen3-instruct",
+        "tools": 6,
+        "hasExamples": true
+      }
+    ],
+    "raw": "```openui\nroot = Col([\n  Row([\n    Slider($costPerMinute, 0.01, 1.0, 0.01, \"Cost per minute ($)\", 0.35),\n    Input($buildsPerDay, \"Builds per day\", \"number\", 24),\n    Input($minutesPerBuild, \"Minutes per build\", \"number\", 7)\n  ]),\n  Metric(\"Daily Cost\", @Format(@Default($costPerMinute, 0.35) * $buildsPerDay * $minutesPerBuild, \"currency\"))\n])\n$costPerMinute = 0.35\n$buildsPerDay = 24\n$minutesPerBuild = 7\n```",
+    "finished": true,
+    "errors": []
+  },
+  "method": "The published Linux x64 DEB used an actual local model. The model repeated all three declared defaults in the same controls. Replay streams the exact text into a separate production build with a scripted provider. The two replays each saved an edit and reloaded the session through the session list. The unit test also changes the first rate, checks the step and rejects missing or mismatched values.",
+  "replay": {
+    "native-durable": {
+      "controls": [
+        {
+          "label": "Cost per minute ($)",
+          "min": "0.01",
+          "max": "1",
+          "step": "0.01",
+          "value": "0.35"
+        },
+        {
+          "label": "Builds per day",
+          "min": "",
+          "max": "",
+          "step": "any",
+          "value": "24"
+        },
+        {
+          "label": "Minutes per build",
+          "min": "",
+          "max": "",
+          "step": "any",
+          "value": "7"
+        }
+      ],
+      "initialTotal": "$58.80",
+      "editedTotal": "$61.25",
+      "stream": {
+        "raw": false,
+        "activeBeforeComplete": false,
+        "stream": true
+      },
+      "errors": [],
+      "reloadedTotal": "$61.25",
+      "extraChatRequests": 0
+    },
+    "legacy-json": {
+      "controls": [
+        {
+          "label": "Cost per minute ($)",
+          "min": "0.01",
+          "max": "1",
+          "step": "0.01",
+          "value": "0.35"
+        },
+        {
+          "label": "Builds per day",
+          "min": "",
+          "max": "",
+          "step": "any",
+          "value": "24"
+        },
+        {
+          "label": "Minutes per build",
+          "min": "",
+          "max": "",
+          "step": "any",
+          "value": "7"
+        }
+      ],
+      "initialTotal": "$58.80",
+      "editedTotal": "$61.25",
+      "stream": {
+        "raw": false,
+        "activeBeforeComplete": false,
+        "stream": true
+      },
+      "errors": [],
+      "reloadedTotal": "$61.25",
+      "extraChatRequests": 0
+    }
+  },
+  "screens": {
+    "repeated-value-before.png": {
+      "sha256": "8d03238dcd250de34fa219d74cc225ca1b13dd8bd6e4d2f67f080ef8d398f1ff",
+      "size": [
+        1280,
+        970
+      ]
+    },
+    "repeated-value-after.png": {
+      "sha256": "75b3cf0551866f633905a0d7db0c1e1b14e84427d8e7be118d88be62d71bcbb3",
+      "size": [
+        1280,
+        970
+      ]
+    },
+    "fresh-sliders-before.png": {
+      "sha256": "0e6a8e9b1d0779a956a287746a258a6c2ad38a9ddc93742cad514c419946605e",
+      "size": [
+        1280,
+        970
+      ]
+    },
+    "fresh-sliders-after.png": {
+      "sha256": "33e967cf12c74959c9313d3415e0d4b36c13d4bb11a2b391cdbebc9c2f21fe4e",
+      "size": [
+        1280,
+        970
+      ]
+    }
+  },
+  "followUp": "3f04df0c5ffdcfcf8cd99148c34e9f9114510090",
+  "freshChat": {
+    "calls": [
+      {
+        "main": false,
+        "model": "qwen3-instruct",
+        "tools": 0,
+        "hasExamples": false
+      },
+      {
+        "main": true,
+        "model": "qwen3-instruct",
+        "tools": 6,
+        "hasExamples": true
+      }
+    ],
+    "raw": "```openui\nroot = Col([fields, total])\n$cost_per_minute = 0.35\n$builds_per_day = 24\n$minutes_per_build = 7\nfields = Row([\n  Slider($cost_per_minute, 0.01, 2.0, 0.01, \"Cost per minute ($),\"),\n  Slider($builds_per_day, 1, 100, 1, \"Builds per day\"),\n  Slider($minutes_per_build, 1, 20, 1, \"Minutes per build\")\n])\ntotal = Metric(\"Daily Cost\", @Format(@Round($cost_per_minute * $builds_per_day * $minutes_per_build, 2), \"currency\"))\n```",
+    "finished": true,
+    "errors": [],
+    "controls": [
+      {
+        "label": "Cost per minute ($),",
+        "min": "0.01",
+        "max": "2",
+        "step": "0.01",
+        "value": "0.35"
+      },
+      {
+        "label": "Builds per day",
+        "min": "1",
+        "max": "100",
+        "step": "1",
+        "value": "24"
+      },
+      {
+        "label": "Minutes per build",
+        "min": "1",
+        "max": "20",
+        "step": "1",
+        "value": "7"
+      }
+    ],
+    "initialTotal": "$58.80",
+    "editedTotal": "$61.25",
+    "stream": {
+      "raw": false,
+      "activeBeforeComplete": false,
+      "stream": true
+    }
+  }
+}

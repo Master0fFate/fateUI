@@ -29,7 +29,9 @@ A small dependency workflow looks like this:
 }
 ```
 
-`includeDependencyResults` transfers dependency result **text** as untrusted evidence; it does not copy files or integrate an isolated worktree. Files written in a shared checkout are already shared, while worktree changes require explicit review and integration as described below. Positive runtime and idle thresholds are advisory inspector checkpoints, not termination clocks. A positive workflow mailbox TTL keeps a successfully settled Team node available for `followup_task`; Team owns expiry and resets the idle deadline after an accepted follow-up. Zero disables mailbox reuse and closes the worker after it settles. Expiry closes the worker. Pause stops the timer and resume starts a fresh interval. Explicit standby cancels the timer. The graph retains its results after routine cleanup.
+`includeDependencyResults` passes result text as untrusted evidence. Files in a shared checkout are already available to the parent. For isolated changes, the parent agent [reviews and integrates the work](#review-and-integrate-agent-work).
+
+Positive runtime and idle thresholds prompt an inspector check. A positive workflow mailbox TTL keeps a successfully settled Team node available for `followup_task`; Team owns expiry and resets the idle deadline after an accepted follow-up. Zero disables mailbox reuse and closes the worker after it settles. Expiry closes the worker. Pause stops the timer and resume starts a fresh interval. Explicit standby cancels the timer. The graph retains its results after routine cleanup.
 
 Teams nest agents up to depth 16. There is no cap on agent count or concurrent turns per team. `agent_workflow` defaults to `maxConcurrency: 256`; an explicit value controls that graph's parallelism. The existing native Durable graph format admits up to 256 nodes per graph; that is separate from Team count and the legacy scheduler. Writer leases are **per checkout**: shared-checkout writers serialize, while agents in separate worktrees can write concurrently. Omitted child permissions inherit the direct caller's effective authority, narrowed by the current root and Persistence policy. Explicit permissions and ordinary tools can only narrow that authority.
 
@@ -93,19 +95,22 @@ A parent can specify a workspace for each `spawn_agent` call, subject to that po
   "permission": "edit",
   "workspace": {
     "mode": "worktree",
-    "baseRef": "HEAD",
-    "branch": "agents/implementation"
+    "baseRef": "HEAD"
   }
 }
 ```
 
-`mode: "shared"` inherits the **direct parent's** checkout, including when that parent is already in a worktree. An omitted workspace inherits an isolated parent’s checkout. At the project root the policy above applies. An explicit mode wins only when Strict mode is off or it matches the required mode. Worktree `baseRef` defaults to `HEAD` and is resolved to a fixed commit; uncommitted parent changes are not copied. Omit `branch` for a unique generated name. Explicit branches must be new, valid Git branch names. No arbitrary output paths are accepted: worktrees live under `~/.pi/fateGUI/agent-team-worktrees/`. Model, thinking, tools, skills, and permissions remain independent controls.
+`mode: "shared"` inherits the **direct parent's** checkout, including when that parent is already in a worktree. An omitted workspace inherits an isolated parent’s checkout. At the project root the policy above applies. An explicit mode wins only when Strict mode is off or it matches the required mode.
+
+Worktree `baseRef` defaults to `HEAD`. Fate resolves it to a commit and leaves uncommitted changes in the parent checkout. Omit `branch` to let Fate create a unique branch it can remove after integration. To retain the branch, specify a new, valid Git branch name.
+
+Fate chooses the location. Desktop puts managed worktrees under `.fate/worktrees/` in the parent checkout. The server uses `agent-team-worktrees/` under the profile data root. Model, reasoning, tools, skills and permissions remain independent controls.
 
 ### Review and integrate agent work
 
-Open an agent's workspace to inspect its checkout, branch, base, and bounded review of diffs and commits. The parent agent manages the workspace through `agent_workspace`:
+The parent agent manages isolated changes through `agent_workspace`. You can inspect the checkout, branch, base, diffs and commits in the workspace. There is no manual diff approval step.
 
-1. The calling agent runs `agent_workspace` with `{ target, operation: "review" }` after the worker settles. It receives both checkout identities even when the diff preview is clipped. A user never needs to open the diff.
+1. The calling agent runs `agent_workspace` with `{ target, operation: "review" }` after the worker settles. It receives both checkout identities even when the diff preview is clipped.
 2. If the source has uncommitted work, the agent can use `{ target, operation: "checkpoint", message: "Describe the change" }` and review again. Checkpointing requires Edit or Full access on both sides. It leaves the parent checkout unchanged.
 3. After a clean review the agent can call `{ target, operation: "integrate", strategy: "ff-only" }`. Fate supplies both commit IDs and the target branch from the last clean review for this caller and target. A caller can also pass `expectedSourceHead`, `expectedTargetHead` and `expectedTargetBranch`. A stale review cannot authorize the wrong change. The agent can refresh its review. For cherry-pick, supply `strategy: "cherry-pick"` and the selected full commit IDs in `commits`. Git applies them in source order and aborts a conflicting sequence. The caller needs Edit or Full access. The source can be read-only for integration.
 4. When the work is ready, the parent reports the result. Leave the child on `standby_agent` only if you need to reopen its private context. A closed intermediate agent can stay closed while its parent integrates a descendant's work.

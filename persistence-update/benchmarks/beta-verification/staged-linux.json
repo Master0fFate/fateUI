@@ -1,0 +1,294 @@
+{
+  "run": 49280535741,
+  "commit": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "debSha256": "910f7f333aef15d4ed8435ea8cff5abbac9c3fda166df30ded7fa741b6302f0d",
+  "archive": {
+    "version": "3.0.0-beta",
+    "versions": {
+      "pi-coding-agent": "1.10.0",
+      "pi-agent-core": "1.10.0",
+      "pi-ai": "1.10.0",
+      "pi-durable": "1.10.0",
+      "chord": "1.10.0"
+    },
+    "files": {
+      "pi-coding-agent/dist/core/package-manager.js": "eb4150daa088697db2d1b5204f50a31eabd69589f44f89e2bb21c572e6aa0155",
+      "pi-coding-agent/dist/core/resource-loader.js": "97c72df47a08694e088157873211c5b86886da74ec7f38cc8e1f4d6d36c2b688",
+      "pi-coding-agent/dist/core/agent-session.js": "ec65b87b50720fe67c570ff710ff2e440ef06130c169e807108c369a509caf71",
+      "pi-coding-agent/dist/core/model-config.js": "30e47c73bd7d96e2e9bfc2775435c970f05a16e912e36e23ee83b798a519ecad",
+      "pi-coding-agent/dist/core/model-runtime.js": "46e00c5a953ce7c863665a16c85b38ae397591f60ce24163114203b0a76c6fe3",
+      "pi-coding-agent/dist/core/provider-composer.js": "4e59ac2ac048a2bf82420fbdd95d1ac60b60b88209c19d91508b8e39eda1f3e0",
+      "pi-agent-core/dist/agent.js": "2b410853656458b1f5cd819107354d583151d20a5a9ef84209026e5bd9feb86e",
+      "pi-ai/dist/api/openai-completions.js": "76794ca795bc5d4fd5f457ec7c4791dcad26def00276b84c804cfa463c76b06a"
+    }
+  },
+  "history": {
+    "workload": "One Linux DEB, each case uses twelve local reads and one status check. Synthetic provider with omitted or estimated usage, identical to model-context.cjs --history. Limits are output ceilings in tokens.",
+    "cases": [
+      {
+        "contextWindow": 8192,
+        "permission": "read-only",
+        "usage": "missing",
+        "replyLimits": [
+          1613,
+          1359,
+          1105,
+          851,
+          597,
+          343,
+          1877,
+          1623,
+          1369,
+          1115,
+          860,
+          605,
+          350,
+          1528
+        ],
+        "summaryRequests": 3
+      },
+      {
+        "contextWindow": 12288,
+        "permission": "read-only",
+        "usage": "missing",
+        "replyLimits": [
+          3576,
+          3322,
+          3068,
+          2814,
+          2560,
+          2306,
+          2052,
+          1798,
+          1544,
+          1290,
+          1035,
+          780,
+          3063,
+          2436
+        ],
+        "summaryRequests": 2
+      },
+      {
+        "contextWindow": 16384,
+        "permission": "read-only",
+        "usage": "missing",
+        "replyLimits": [
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          3926,
+          3671,
+          3044
+        ],
+        "summaryRequests": 0
+      },
+      {
+        "contextWindow": 8192,
+        "permission": "read-only",
+        "usage": "reported",
+        "replyLimits": [
+          1613,
+          1355,
+          1058,
+          1889,
+          1580,
+          1283,
+          986,
+          1926,
+          1615,
+          1317,
+          1019,
+          1908,
+          1598,
+          925
+        ],
+        "summaryRequests": 4
+      },
+      {
+        "contextWindow": 12288,
+        "permission": "read-only",
+        "usage": "reported",
+        "replyLimits": [
+          3576,
+          3388,
+          3091,
+          2793,
+          2496,
+          2199,
+          1902,
+          1604,
+          3082,
+          2713,
+          2416,
+          2117,
+          1819,
+          2989
+        ],
+        "summaryRequests": 3
+      },
+      {
+        "contextWindow": 16384,
+        "permission": "read-only",
+        "usage": "reported",
+        "replyLimits": [
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          3886,
+          3587,
+          3289,
+          2615
+        ],
+        "summaryRequests": 0
+      },
+      {
+        "contextWindow": 8192,
+        "permission": "full-access",
+        "usage": "missing",
+        "replyLimits": [
+          996,
+          742,
+          488,
+          1273,
+          1019,
+          765,
+          511,
+          1310,
+          1056,
+          802,
+          547,
+          1292,
+          1037,
+          409
+        ],
+        "summaryRequests": 4
+      },
+      {
+        "contextWindow": 12288,
+        "permission": "full-access",
+        "usage": "missing",
+        "replyLimits": [
+          2668,
+          2414,
+          2160,
+          1906,
+          1652,
+          1398,
+          1144,
+          890,
+          636,
+          2171,
+          1916,
+          1661,
+          1406,
+          778
+        ],
+        "summaryRequests": 2
+      },
+      {
+        "contextWindow": 16384,
+        "permission": "full-access",
+        "usage": "missing",
+        "replyLimits": [
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          3782,
+          3528,
+          3273,
+          3018,
+          2763,
+          2135
+        ],
+        "summaryRequests": 0
+      },
+      {
+        "contextWindow": 8192,
+        "permission": "full-access",
+        "usage": "reported",
+        "replyLimits": [
+          996,
+          788,
+          1277,
+          1018,
+          1322,
+          1061,
+          1314,
+          1053,
+          1306,
+          1045,
+          1297,
+          1036,
+          1288,
+          911
+        ],
+        "summaryRequests": 8
+      },
+      {
+        "contextWindow": 12288,
+        "permission": "full-access",
+        "usage": "reported",
+        "replyLimits": [
+          2668,
+          2553,
+          2256,
+          1959,
+          1662,
+          2187,
+          1892,
+          1594,
+          2228,
+          1930,
+          1632,
+          2214,
+          1915,
+          2081
+        ],
+        "summaryRequests": 5
+      },
+      {
+        "contextWindow": 16384,
+        "permission": "full-access",
+        "usage": "reported",
+        "replyLimits": [
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          4000,
+          3943,
+          3646,
+          3349,
+          3051,
+          2753,
+          2454,
+          4000
+        ],
+        "summaryRequests": 2
+      }
+    ]
+  }
+}

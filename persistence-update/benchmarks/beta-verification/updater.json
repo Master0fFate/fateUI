@@ -1,0 +1,215 @@
+{
+  "sourcePath": "src/main/updates/UpdateService.ts",
+  "sourceSha256": {
+    "2.6.0": "5a7db4e2d13dcd83e5071b9c70789a5ddf4bdcd23fce14d2fc26da351b4d3d05",
+    "3.0.0-beta": "d966709db1cf4bca34f0ed60f890fcb2751918a10cf8881d9b04574a9f82128d"
+  },
+  "testHost": "Linux x64",
+  "method": "Public GitHub release channel check in each real UpdateService. OS and CPU passed to the service. Installer launch disabled. Rehashed staged bytes independently and closed each service before checking for leftover files.",
+  "before": [
+    {
+      "service": "development build before publication",
+      "checks": [
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "installedVersion": "2.6.0",
+          "profile": "stable",
+          "status": "current",
+          "productionVersion": "2.6.0"
+        },
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "installedVersion": "2.6.0",
+          "profile": "beta",
+          "status": "current",
+          "productionVersion": "2.6.0"
+        },
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "installedVersion": "3.0.0-beta",
+          "profile": "stable",
+          "status": "beta",
+          "productionVersion": "2.6.0"
+        }
+      ]
+    },
+    {
+      "service": "2.6.0",
+      "checks": [
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "installedVersion": "2.6.0",
+          "profile": "stable",
+          "status": "current",
+          "productionVersion": "2.6.0"
+        },
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "installedVersion": "2.6.0",
+          "profile": "beta",
+          "status": "current",
+          "productionVersion": "2.6.0"
+        },
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "installedVersion": "3.0.0-beta",
+          "profile": "stable",
+          "status": "beta",
+          "productionVersion": "2.6.0"
+        }
+      ]
+    }
+  ],
+  "after": [
+    {
+      "service": "3.0.0-beta",
+      "checks": [
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "installedVersion": "2.6.0",
+          "profile": "stable",
+          "status": "current",
+          "productionVersion": "2.6.0"
+        },
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "installedVersion": "3.0.0-beta",
+          "profile": "beta",
+          "status": "current",
+          "productionVersion": "3.0.0-beta"
+        },
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "installedVersion": "3.0.0-beta",
+          "profile": "stable",
+          "status": "beta",
+          "productionVersion": "2.6.0"
+        },
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "installedVersion": "2.6.0",
+          "profile": "beta",
+          "status": "available",
+          "productionVersion": "3.0.0-beta"
+        }
+      ],
+      "verifiedDownload": {
+        "asset": "Fate-UI-3.0.0-beta-Linux-x64.AppImage",
+        "bytes": 230005007,
+        "sha256": "70eb3fcb403109efd26773215429dc8a2c038804562c72fac04d5da5236c1fe4"
+      },
+      "stagedInstaller": "ready"
+    },
+    {
+      "service": "2.6.0",
+      "checks": [
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "installedVersion": "2.6.0",
+          "profile": "stable",
+          "status": "current",
+          "productionVersion": "2.6.0"
+        },
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "installedVersion": "3.0.0-beta",
+          "profile": "beta",
+          "status": "current",
+          "productionVersion": "3.0.0-beta"
+        },
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "installedVersion": "3.0.0-beta",
+          "profile": "stable",
+          "status": "beta",
+          "productionVersion": "2.6.0"
+        },
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "installedVersion": "2.6.0",
+          "profile": "beta",
+          "status": "available",
+          "productionVersion": "3.0.0-beta"
+        }
+      ],
+      "verifiedDownload": {
+        "asset": "Fate-UI-3.0.0-beta-Linux-x64.AppImage",
+        "bytes": 230005007,
+        "sha256": "70eb3fcb403109efd26773215429dc8a2c038804562c72fac04d5da5236c1fe4"
+      },
+      "stagedInstaller": "ready"
+    },
+    {
+      "service": "3.0.0-beta",
+      "checks": [
+        {
+          "platform": "win32",
+          "arch": "x64",
+          "installedVersion": "2.6.0",
+          "profile": "beta",
+          "status": "available",
+          "productionVersion": "3.0.0-beta"
+        }
+      ],
+      "verifiedDownload": {
+        "asset": "Fate-UI-3.0.0-beta-Windows-x64.exe",
+        "bytes": 220064337,
+        "sha256": "e9c7d5a2020341a83acfaad949fb5c809fc89372949236b74b14ad9af512d257"
+      },
+      "stagedInstaller": "ready"
+    },
+    {
+      "service": "3.0.0-beta",
+      "checks": [
+        {
+          "platform": "darwin",
+          "arch": "x64",
+          "installedVersion": "2.6.0",
+          "profile": "beta",
+          "status": "available",
+          "productionVersion": "3.0.0-beta"
+        }
+      ],
+      "verifiedDownload": {
+        "asset": "Fate-UI-3.0.0-beta-macOS-x64.dmg",
+        "bytes": 200453074,
+        "sha256": "a6a89f670b716f69e4b9f000ebd63e46c18015792a0355cbf1770683d2ac4282"
+      },
+      "stagedInstaller": "ready"
+    },
+    {
+      "service": "3.0.0-beta",
+      "checks": [
+        {
+          "platform": "darwin",
+          "arch": "arm64",
+          "installedVersion": "2.6.0",
+          "profile": "beta",
+          "status": "available",
+          "productionVersion": "3.0.0-beta"
+        }
+      ],
+      "verifiedDownload": {
+        "asset": "Fate-UI-3.0.0-beta-macOS-arm64.dmg",
+        "bytes": 197362704,
+        "sha256": "320b4dbb100b2aa26af49f84032bcf3d4e6eb0f22b5b447dc485f3d9b0721326"
+      },
+      "stagedInstaller": "ready"
+    }
+  ],
+  "release": "https://github.com/Master0fFate/fateUI/releases/tag/v3.0.0-beta"
+}

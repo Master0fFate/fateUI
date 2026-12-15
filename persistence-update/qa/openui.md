@@ -1,6 +1,6 @@
 # OpenUI in chat
 
-[Recorded prompts and answers](../benchmarks/openui.json) · [Component reference](../../docs/intelligent-answers.md) · [Automated checks](../../src/renderer/features/chat/InteractiveAnswers.test.tsx)
+[Public installer and compact model checks](published-beta.md#interactive-answers) · [Recorded prompts and answers](../benchmarks/openui.json) · [Component reference](../../docs/intelligent-answers.md) · [Automated checks](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/src/renderer/features/chat/InteractiveAnswers.test.tsx)
 
 ## What a user sees
 
@@ -22,7 +22,7 @@ The Electron app sent the request through Pi to a local Qwen3-4B-Instruct-2507 s
 | --- | --- |
 | [![Daily cost at 24 builds](openui/cost-before.png)](openui/cost-before.png) | [![Daily cost at 25 builds](openui/cost-after.png)](openui/cost-after.png) |
 
-An earlier run caught a keyboard step of 0.001. The renderer had saved an unfinished number while the model was still writing the slider limits. The [streaming regression test](../../src/renderer/features/chat/InteractiveAnswers.test.tsx) now sends the answer in pieces and checks the first keyboard edit.
+An earlier run caught a keyboard step of 0.001. The renderer had saved an unfinished number while the model was still writing the slider limits. The [streaming regression test](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/src/renderer/features/chat/InteractiveAnswers.test.tsx) now sends the answer in pieces and checks the first keyboard edit.
 
 ## Paired model test
 

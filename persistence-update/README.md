@@ -1,5 +1,7 @@
 # Persistence
 
+[3.0.1-beta QA and visual comparisons](qa/3.0.1-beta/README.md) · [3.0.0-beta release verification](qa/published-beta.md)
+
 [Download the showcase](https://raw.githubusercontent.com/Master0fFate/fateUI/refs/heads/persistence/persistence-update/fateUI-showcase-1080p60.mp4) · 0:39 · 1080p60 · [Visual transcript and video checks](qa/showcase.md)
 
 [Download the full comparison film](https://raw.githubusercontent.com/Master0fFate/fateUI/refs/heads/persistence/persistence-update/FateUI-Persistence.mp4) · 2:42 · 1080p60 · 52 comparisons with chapters and an original instrumental score
@@ -22,10 +24,12 @@ Each `component-before.png` shares its pixel dimensions with `component-after.pn
 
 ### Evidence
 
-Start with the [beta QA summary](qa/beta.md) for the final workflows, test coverage and platform limits.
+See the [published beta checks](qa/published-beta.md) for the downloadable installers, update channels, recovery tests and changes made after the release. The [persona QA summary](qa/beta.md) covers the workflows that led to the redesign.
 
 | Record | Contents |
 | --- | --- |
+| [Persistence saves](benchmarks/checkpoints.md) · [Trials](benchmarks/beta-verification/checkpoints.json) · [Crash tests](benchmarks/checkpoint-recovery.mjs) | Write volume, CPU time and recovery after abrupt exits with up to 12,000 file fingerprints. |
+| [Slider motion](qa/published-beta.md#the-persistence-slider) · [Measurements](benchmarks/beta-verification/slider-motion.json) · [Runner](benchmarks/slider-motion.cjs) | Ten paired comparisons of the Default and Angelcore pulses, including CPU cost, frame timing and pixel checks. |
 | [Status updates](benchmarks/persistence-reads.md) · [Samples](benchmarks/persistence-reads.json) | Cost of projecting a live run into the UI with up to 12,000 changed files. |
 | [Sustained work](benchmarks/sustained.md) · [Traces](benchmarks/sustained.json) | A custom skill at 108, 180 and 360 automatic continuations, restart checks and a legacy migration |
 | [Native renderers](benchmarks/native-renderer.md) · [Timing samples](benchmarks/native-renderer.json) · [Frame intervals](benchmarks/frame-intervals.json) | Twelve batches of 600-message streaming tests on Windows, Linux, Apple Silicon and Intel Mac |

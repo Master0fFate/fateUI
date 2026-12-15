@@ -5,7 +5,7 @@ import { access, readdir, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createIsolatedEnvironment } from './run-v2-tests.mjs';
+import { createIsolatedEnvironment } from './isolated-environment.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 // Resolve the installed browser BEFORE replacing HOME. Never invoke playwright install.

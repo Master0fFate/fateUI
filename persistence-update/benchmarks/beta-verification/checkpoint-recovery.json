@@ -1,0 +1,70 @@
+{
+  "node": "v24.22.3",
+  "platform": "linux",
+  "arch": "x64",
+  "cases": [
+    {
+      "from": "after",
+      "to": "after",
+      "revision": 64,
+      "interrupted": false,
+      "deltas": 63,
+      "after": 0,
+      "quickCheck": "ok",
+      "exact": true
+    },
+    {
+      "from": "after",
+      "to": "after",
+      "revision": 64,
+      "interrupted": true,
+      "deltas": 63,
+      "after": 0,
+      "quickCheck": "ok",
+      "exact": true
+    },
+    {
+      "from": "after",
+      "to": "after",
+      "revision": 65,
+      "interrupted": false,
+      "deltas": 0,
+      "after": 1,
+      "quickCheck": "ok",
+      "exact": true
+    },
+    {
+      "from": "before",
+      "to": "after",
+      "revision": 32,
+      "interrupted": false,
+      "deltas": 31,
+      "after": 32,
+      "quickCheck": "ok",
+      "exact": true
+    },
+    {
+      "from": "after",
+      "to": "before",
+      "revision": 64,
+      "interrupted": false,
+      "deltas": 63,
+      "after": 0,
+      "quickCheck": "ok",
+      "exact": true
+    }
+  ],
+  "limit": {
+    "briefBytes": 33400000,
+    "rejectedStateBytes": 1069275,
+    "limitBytes": 33554432,
+    "previousStatePreserved": true,
+    "reopened": true,
+    "acceptedSmallerChange": true
+  },
+  "before": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "after": "4d3c2ca36eab2e9afaaf7f7b90eeeb8b0ba06164",
+  "script": "persistence-update/benchmarks/checkpoint-recovery.mjs",
+  "sha256": "fcee8a644e89f7eb33ec97ffc4beab9b7c0ddcbc39af911e0f5bbe2d74e2c268",
+  "method": "New Linux x64 scratch profile per case. Each child used the real profile and database locks and committed through the normal Pi Durable store with FULL synchronization. SIGKILL terminated that child either immediately after the acknowledged save or while preparing a subsequent guarded one. A new owner reopened the profile, checked exact state and SQLite quick_check, committed one more revision and reloaded it. A separate import tested the real combined document size limit. Process termination is not a physical power-cut test."
+}

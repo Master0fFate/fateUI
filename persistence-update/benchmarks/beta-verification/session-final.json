@@ -1,0 +1,419 @@
+{
+  "backend": "native-durable",
+  "turns": 180,
+  "requests": 363,
+  "revision": 544,
+  "measuredMs": 4509015,
+  "mainHeapBytesAfterGC": [
+    {
+      "turn": 0,
+      "bytes": 46471744
+    },
+    {
+      "turn": 19,
+      "bytes": 48750008
+    },
+    {
+      "turn": 39,
+      "bytes": 48998056
+    },
+    {
+      "turn": 59,
+      "bytes": 49658892
+    },
+    {
+      "turn": 79,
+      "bytes": 50366536
+    },
+    {
+      "turn": 99,
+      "bytes": 50920504
+    },
+    {
+      "turn": 119,
+      "bytes": 51792200
+    },
+    {
+      "turn": 139,
+      "bytes": 52957472
+    },
+    {
+      "turn": 159,
+      "bytes": 53833424
+    },
+    {
+      "turn": 179,
+      "bytes": 55500316
+    }
+  ],
+  "intervals": [
+    {
+      "throughTurn": 4,
+      "elapsedMs": 90518,
+      "stateBytes": 191,
+      "dbBytes": 321360,
+      "totalBytes": 403851,
+      "activeSeconds": 85
+    },
+    {
+      "throughTurn": 9,
+      "elapsedMs": 201774,
+      "stateBytes": 191,
+      "dbBytes": 271920,
+      "totalBytes": 298357,
+      "activeSeconds": 190
+    },
+    {
+      "throughTurn": 14,
+      "elapsedMs": 318088,
+      "stateBytes": 191,
+      "dbBytes": 325480,
+      "totalBytes": 361595,
+      "activeSeconds": 299
+    },
+    {
+      "throughTurn": 19,
+      "elapsedMs": 434589,
+      "stateBytes": 191,
+      "dbBytes": 271920,
+      "totalBytes": 304341,
+      "activeSeconds": 408
+    },
+    {
+      "throughTurn": 24,
+      "elapsedMs": 546045,
+      "stateBytes": 191,
+      "dbBytes": 292520,
+      "totalBytes": 320468,
+      "activeSeconds": 515
+    },
+    {
+      "throughTurn": 29,
+      "elapsedMs": 656211,
+      "stateBytes": 191,
+      "dbBytes": 276040,
+      "totalBytes": 308157,
+      "activeSeconds": 620
+    },
+    {
+      "throughTurn": 34,
+      "elapsedMs": 767838,
+      "stateBytes": 192,
+      "dbBytes": 383160,
+      "totalBytes": 419453,
+      "activeSeconds": 727
+    },
+    {
+      "throughTurn": 39,
+      "elapsedMs": 877147,
+      "stateBytes": 192,
+      "dbBytes": 243080,
+      "totalBytes": 271034,
+      "activeSeconds": 832
+    },
+    {
+      "throughTurn": 44,
+      "elapsedMs": 987225,
+      "stateBytes": 192,
+      "dbBytes": 391400,
+      "totalBytes": 427383,
+      "activeSeconds": 938
+    },
+    {
+      "throughTurn": 49,
+      "elapsedMs": 1094947,
+      "stateBytes": 192,
+      "dbBytes": 259560,
+      "totalBytes": 287828,
+      "activeSeconds": 1042
+    },
+    {
+      "throughTurn": 54,
+      "elapsedMs": 1207651,
+      "stateBytes": 192,
+      "dbBytes": 354320,
+      "totalBytes": 386446,
+      "activeSeconds": 1148
+    },
+    {
+      "throughTurn": 59,
+      "elapsedMs": 1325936,
+      "stateBytes": 192,
+      "dbBytes": 284280,
+      "totalBytes": 316723,
+      "activeSeconds": 1257
+    },
+    {
+      "throughTurn": 64,
+      "elapsedMs": 1443416,
+      "stateBytes": 192,
+      "dbBytes": 653744,
+      "totalBytes": 690045,
+      "activeSeconds": 1367
+    },
+    {
+      "throughTurn": 69,
+      "elapsedMs": 1555574,
+      "stateBytes": 192,
+      "dbBytes": 255440,
+      "totalBytes": 283706,
+      "activeSeconds": 1474
+    },
+    {
+      "throughTurn": 74,
+      "elapsedMs": 1665575,
+      "stateBytes": 192,
+      "dbBytes": 304880,
+      "totalBytes": 341489,
+      "activeSeconds": 1580
+    },
+    {
+      "throughTurn": 79,
+      "elapsedMs": 1774605,
+      "stateBytes": 192,
+      "dbBytes": 383160,
+      "totalBytes": 411434,
+      "activeSeconds": 1684
+    },
+    {
+      "throughTurn": 84,
+      "elapsedMs": 1888368,
+      "stateBytes": 192,
+      "dbBytes": 296640,
+      "totalBytes": 332949,
+      "activeSeconds": 1791
+    },
+    {
+      "throughTurn": 89,
+      "elapsedMs": 1998785,
+      "stateBytes": 192,
+      "dbBytes": 395520,
+      "totalBytes": 423481,
+      "activeSeconds": 1896
+    },
+    {
+      "throughTurn": 94,
+      "elapsedMs": 2113746,
+      "stateBytes": 192,
+      "dbBytes": 288400,
+      "totalBytes": 325338,
+      "activeSeconds": 2003
+    },
+    {
+      "throughTurn": 99,
+      "elapsedMs": 2232845,
+      "stateBytes": 192,
+      "dbBytes": 399640,
+      "totalBytes": 427919,
+      "activeSeconds": 2112
+    },
+    {
+      "throughTurn": 104,
+      "elapsedMs": 2366243,
+      "stateBytes": 192,
+      "dbBytes": 288400,
+      "totalBytes": 320878,
+      "activeSeconds": 2230
+    },
+    {
+      "throughTurn": 109,
+      "elapsedMs": 2504062,
+      "stateBytes": 192,
+      "dbBytes": 416120,
+      "totalBytes": 448623,
+      "activeSeconds": 2348
+    },
+    {
+      "throughTurn": 114,
+      "elapsedMs": 2640735,
+      "stateBytes": 192,
+      "dbBytes": 276040,
+      "totalBytes": 308558,
+      "activeSeconds": 2465
+    },
+    {
+      "throughTurn": 119,
+      "elapsedMs": 2780323,
+      "stateBytes": 192,
+      "dbBytes": 469680,
+      "totalBytes": 502198,
+      "activeSeconds": 2582
+    },
+    {
+      "throughTurn": 124,
+      "elapsedMs": 2925115,
+      "stateBytes": 192,
+      "dbBytes": 456200,
+      "totalBytes": 488718,
+      "activeSeconds": 2707
+    },
+    {
+      "throughTurn": 129,
+      "elapsedMs": 3059808,
+      "stateBytes": 192,
+      "dbBytes": 473800,
+      "totalBytes": 506318,
+      "activeSeconds": 2824
+    },
+    {
+      "throughTurn": 134,
+      "elapsedMs": 3191852,
+      "stateBytes": 192,
+      "dbBytes": 313120,
+      "totalBytes": 349820,
+      "activeSeconds": 2940
+    },
+    {
+      "throughTurn": 139,
+      "elapsedMs": 3317446,
+      "stateBytes": 192,
+      "dbBytes": 238960,
+      "totalBytes": 267295,
+      "activeSeconds": 3053
+    },
+    {
+      "throughTurn": 144,
+      "elapsedMs": 3460427,
+      "stateBytes": 192,
+      "dbBytes": 519120,
+      "totalBytes": 551638,
+      "activeSeconds": 3173
+    },
+    {
+      "throughTurn": 149,
+      "elapsedMs": 3609828,
+      "stateBytes": 192,
+      "dbBytes": 255440,
+      "totalBytes": 287958,
+      "activeSeconds": 3298
+    },
+    {
+      "throughTurn": 154,
+      "elapsedMs": 3753635,
+      "stateBytes": 192,
+      "dbBytes": 469680,
+      "totalBytes": 502198,
+      "activeSeconds": 3421
+    },
+    {
+      "throughTurn": 159,
+      "elapsedMs": 3897740,
+      "stateBytes": 192,
+      "dbBytes": 276040,
+      "totalBytes": 308558,
+      "activeSeconds": 3542
+    },
+    {
+      "throughTurn": 164,
+      "elapsedMs": 4032249,
+      "stateBytes": 192,
+      "dbBytes": 515000,
+      "totalBytes": 547832,
+      "activeSeconds": 3657
+    },
+    {
+      "throughTurn": 169,
+      "elapsedMs": 4171445,
+      "stateBytes": 192,
+      "dbBytes": 288400,
+      "totalBytes": 320918,
+      "activeSeconds": 3773
+    },
+    {
+      "throughTurn": 174,
+      "elapsedMs": 4314046,
+      "stateBytes": 192,
+      "dbBytes": 490280,
+      "totalBytes": 522484,
+      "activeSeconds": 3894
+    },
+    {
+      "throughTurn": 179,
+      "elapsedMs": 4448501,
+      "stateBytes": 192,
+      "dbBytes": 571248,
+      "totalBytes": 608262,
+      "activeSeconds": 4009
+    },
+    {
+      "throughTurn": 180,
+      "elapsedMs": 4509015,
+      "stateBytes": 195,
+      "dbBytes": 156560,
+      "totalBytes": 178055,
+      "activeSeconds": 4064
+    }
+  ],
+  "observer": "events",
+  "liveEvents": {
+    "events": 544,
+    "snapshots": 544,
+    "bytes": 105431
+  },
+  "mainProcessIO": {
+    "wchar": 18180157,
+    "write_bytes": 32940032,
+    "cancelled_write_bytes": 253952
+  },
+  "files": {
+    "database": {
+      "bytes": 679936,
+      "writes": 166,
+      "syncs": 3
+    },
+    "lifecycle": {
+      "bytes": 2059,
+      "writes": 6,
+      "syncs": 6
+    },
+    "recovery": {
+      "bytes": 112252,
+      "writes": 358,
+      "syncs": 0
+    },
+    "transcript": {
+      "bytes": 1055379,
+      "writes": 798,
+      "syncs": 0
+    },
+    "usage": {
+      "bytes": 66066,
+      "writes": 363,
+      "syncs": 0
+    },
+    "wal": {
+      "bytes": 12446616,
+      "writes": 6045,
+      "syncs": 553
+    }
+  },
+  "trackedBytes": 14362308,
+  "activeTime": {
+    "atRestMs": 4064100,
+    "afterRestartMs": 4064100,
+    "live": {
+      "shown": "01:07:44",
+      "seconds": "PT4064S",
+      "active": false
+    },
+    "after1600ms": {
+      "shown": "01:07:44",
+      "seconds": "PT4064S",
+      "active": false
+    },
+    "afterRestart": {
+      "shown": "01:07:44",
+      "seconds": "PT4064S",
+      "active": false
+    },
+    "replayedRequests": 0,
+    "sampleCount": 36
+  },
+  "source": {
+    "builtFrom": "b2797871f44ba62b2496542349387bea1fcc4b9d",
+    "benchRevision": "b2797871f44ba62b2496542349387bea1fcc4b9d",
+    "platform": "Linux x64",
+    "provider": "Local deterministic Pi provider with 10 s delay per non-title response",
+    "date": "2026-12-14"
+  }
+}

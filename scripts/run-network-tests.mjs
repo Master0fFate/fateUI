@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createIsolatedEnvironment } from './run-v2-tests.mjs';
+import { createIsolatedEnvironment } from './isolated-environment.mjs';
 import { spawn } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 
@@ -10,8 +10,8 @@ const isolated = await createIsolatedEnvironment();
 let observedCode;
 try {
   const code = await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['--import', guard, path.join(root, 'node_modules/vitest/vitest.mjs'),
-      'run', '--configLoader', 'runner', '--config', path.join(root, 'vitest.network.config.ts'), ...process.argv.slice(2)], {
+    const child = spawn(process.execPath, ['--import', guard, path.join(root, 'node_modules/@playwright/test/cli.js'),
+        'test', '--config', path.join(root, 'playwright.network.config.ts'), ...process.argv.slice(2)], {
       cwd: root, env: isolated.env, stdio: 'inherit', shell: false,
     });
     child.once('error', reject);

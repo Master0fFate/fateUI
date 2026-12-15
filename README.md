@@ -157,7 +157,7 @@ Drop in a PNG, JPEG, or WebP. Fate converts it on this machine to a still, palet
 
 ## Download
 
-[**Latest stable**](https://github.com/Master0fFate/fateUI/releases/latest) · [**3.0.0-beta · Persistence**](https://github.com/Master0fFate/fateUI/releases/tag/v3.0.0-beta) · [Beta notes](.github/release-notes/v3.0.0-beta.md) · [All releases](https://github.com/Master0fFate/fateUI/releases)
+[**Latest stable**](https://github.com/Master0fFate/fateUI/releases/latest) · [**3.0.1-beta · Persistence**](https://github.com/Master0fFate/fateUI/releases/tag/v3.0.1-beta) · [Beta notes](.github/release-notes/v3.0.1-beta.md) · [All releases](https://github.com/Master0fFate/fateUI/releases)
 
 Choose your installer under **Assets**. Beta updates are opt-in. Stable clients stay on the stable channel.
 
@@ -168,7 +168,7 @@ Choose your installer under **Assets**. Beta updates are opt-in. Stable clients 
 | Linux | x64 | `.AppImage` or `.deb` |
 
 > [!IMPORTANT]
-> **Windows SmartScreen and macOS Gatekeeper may warn or block launch.** Windows Authenticode, Apple Developer ID signing and macOS notarization are unavailable. The 3.0.0-beta download includes `SHA256SUMS` for integrity checks. It has no separate update signature. See [how to verify downloads and upgrade](docs/signed-updates.md).
+> **Windows SmartScreen and macOS Gatekeeper may warn or block launch.** Windows Authenticode, Apple Developer ID signing and macOS notarization are unavailable. The 3.0.1-beta download includes `SHA256SUMS` for integrity checks. It has no separate update signature. See [how to verify downloads and upgrade](docs/signed-updates.md).
 
 ## Get started in 60 seconds
 
@@ -236,7 +236,7 @@ Projects, session history, settings, and credentials are stored locally. **Promp
 | Edit files | Agent file operations remain project-confined; agent shell execution is unavailable. |
 | Full access | The initial default for fresh trusted local chats. This grants unsandboxed access with your account’s permissions. You can change the default in **Settings → Workspace**. |
 | Computer use | Off by default. Needs Full access, relaunches Fate UI elevated, and lets the agent see the screen and use the mouse and keyboard. The overlay shows only while the agent acts; its Stop button stops the session. |
-| Agent worktrees | Isolated Git checkouts, **not security sandboxes**. Integration is a separate action. |
+| Agent worktrees | Worktrees separate files while retaining the same operating system permissions. The parent agent [reviews and integrates isolated edits](docs/agent-orchestration.md#automatic-cleanup) into its current branch. |
 | Local credentials | Fate’s provider store is separate from Pi Terminal’s; existing credentials copy on first run, and missing entries can be imported later without replacing Fate values. |
 
 Project trust and chat permissions are separate. Existing sessions without a saved grant fall back to Read-only. Saved grants restore within host and parent limits. Corrupt or unreadable permission storage blocks execution. A higher grant takes effect after a successful save. Preserve any incomplete write record for recovery. The manual terminal and trusted user extensions have separate authority.

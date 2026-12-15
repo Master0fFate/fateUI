@@ -1,0 +1,49 @@
+{
+  "source": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "installerSource": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "platform": "linux-x64",
+  "downloads": {
+    "Fate-UI-2.6.0-Linux-x64.deb": {
+      "bytes": 247662716,
+      "sha256": "d95c01d4238ed3e46cf3018fd206e49bce3ec81977cc48909ef9b918a4e204b1"
+    },
+    "Fate-UI-3.0.0-beta-Linux-x64.deb": {
+      "bytes": 179707136,
+      "sha256": "ffeb720a36fe54eade799944823768ae906f7b61619a36b0911a4db6d0a246c4"
+    }
+  },
+  "profiles": {
+    "chat": {
+      "originalBytes": 40719,
+      "previousTranscriptPreserved": true,
+      "continuedBytes": 54874,
+      "unchanged": [
+        "settings.json",
+        "auth.json",
+        "models.json",
+        "trusted-projects.json",
+        "recent-project.json"
+      ],
+      "promptsToContinue": 1,
+      "priorUserAndAssistantInContext": true,
+      "reopenModelCalls": 0
+    },
+    "paused": {
+      "originalBytes": 86037,
+      "previousTranscriptPreserved": true,
+      "continuedBytes": 112949,
+      "unchanged": [
+        "settings.json",
+        "auth.json",
+        "models.json",
+        "trusted-projects.json",
+        "recent-project.json"
+      ],
+      "promptsToContinue": 1,
+      "priorUserAndAssistantInContext": true,
+      "reopenModelCalls": 0,
+      "statusOnUpgrade": "paused",
+      "statusAfterStop": "cancelled"
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "backend": "legacy-json",
+  "scope": "One complete Pi session journal across two desktop processes. Three scripted prompts and two delayed summary responses. Linux strace on the full process tree. Successful syscall bytes, excluding other files, metadata and device-level writes.",
+  "lines": 14,
+  "fileBytes": 48160,
+  "writeCalls": 14,
+  "bytesWritten": 48160,
+  "truncations": 0,
+  "timingMarkerBytes": 168,
+  "writeBytes": [
+    159,
+    135,
+    135,
+    141,
+    20506,
+    218,
+    118,
+    2565,
+    218,
+    2099,
+    20947,
+    168,
+    218,
+    533
+  ],
+  "recordBytes": [
+    159,
+    135,
+    135,
+    141,
+    20506,
+    218,
+    118,
+    2565,
+    218,
+    2099,
+    20947,
+    168,
+    218,
+    533
+  ],
+  "markerIndex": 11
+}

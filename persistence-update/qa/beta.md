@@ -1,6 +1,8 @@
 # Persistence beta QA
 
-[Release notes](../../.github/release-notes/v3.0.0-beta.md) · [Changelog](../../CHANGELOG.md) · [Screenshots and videos](../README.md) · [Tested source](https://github.com/Master0fFate/fateUI/commit/56d289d57b52bebcbeda7c677697bcd38514b82f)
+[Published build and follow-up fixes](published-beta.md) · [Download 3.0.0-beta](https://github.com/Master0fFate/fateUI/releases/tag/v3.0.0-beta)
+
+[Release notes](../../.github/release-notes/v3.0.0-beta.md) · [Changelog](../../CHANGELOG.md) · [Screenshots and videos](../README.md) · [Earlier test build](https://github.com/Master0fFate/fateUI/commit/56d289d57b52bebcbeda7c677697bcd38514b82f)
 
 ## Can people finish their work?
 
@@ -22,10 +24,10 @@ The [first pass](initial.html) found nine problems. The [retest](retest.html) co
 | --- | --- |
 | A dropped background response could strand a paused browser session without Stop | The browser retries one interrupted read within the same view. The [regression](../../tests/web/layout.spec.ts#L100) drops two responses and checks for exactly one prompt and one Stop. |
 | Enter could be lost just as a folder opened | Sent on the first frame with the new folder name. A pending approval still blocks sending. [Home tests](../../tests/e2e/home-workflow.spec.ts) |
-| Escape closed the host settings window along with a confirmation | The focused dialog handles Escape before its parent. A fast follow-up command also keeps focus when the previous picker finishes closing. [Host tests](../../tests/e2e/host-settings.spec.ts) · [Picker tests](../../src/renderer/components/SelectControl.test.tsx) |
+| Escape closed the host settings window along with a confirmation | The focused dialog handles Escape before its parent. A fast follow-up command also keeps focus when the previous picker finishes closing. [Host tests](../../tests/e2e/host-settings.spec.ts) · [Picker tests](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/src/renderer/components/SelectControl.test.tsx) |
 | An ordinary text revert interrupted the user and changed the draft | Reverted tracked text, undid the action and verified the saved draft. A newer edit blocked stale Undo. The agent can integrate clean work without a user diff check. |
 | Pressing Escape could strand a tooltip over the composer | Changed effort by keyboard and returned to chat. Verified focus and the absence of a stale tooltip at 200% zoom. |
-| A shortened Windows path could disagree with the running host about ownership | Used resolved paths for migration and offline review. Checked the host lock under the short and long names and tested private profile permissions on Windows. [Migration cases](../../tests/v2/migration.test.ts) |
+| A shortened Windows path could disagree with the running host about ownership | Used resolved paths for migration and offline review. Checked the host lock under the short and long names and tested private profile permissions on Windows. [Migration cases](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/tests/v2/migration.test.ts) |
 | Search returned an old project entry after a fast rewrite | Rewrote a same-length record in the same clock tick and checked the refreshed title, project and search results. [Measurements and limits](../benchmarks/session-refresh.md) |
 
 ### One prompt through recovery

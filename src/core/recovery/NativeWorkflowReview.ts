@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import packageMetadata from '../../../package.json';
+import packageMetadata from '../../../package.json' with { type: 'json' };
 import { FatePaths } from '../FatePaths';
 import { OwnerLock, canonicalFuturePath, lockName, ownerRecordPath } from '../ownership/OwnerLock';
 import { DurableStorageCloseUncertainError } from '../durable/OwnedDurableStorage';

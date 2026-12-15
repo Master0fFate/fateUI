@@ -571,9 +571,13 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
     setCheckingForUpdates(true);
     setUpdateResult(null);
     try {
-      setUpdateResult(typeof api.getUpdateState === 'function'
+      const liveUpdates = typeof api.getUpdateState === 'function' && typeof api.onUpdateState === 'function';
+      const result = liveUpdates
         ? await api.checkForUpdates()
-        : await api.checkForUpdates({ beta: settings.betaUpdates }));
+        : await api.checkForUpdates({ beta: settings.betaUpdates });
+      // The live updater returns 'available' before verification. Only its
+      // subsequent states know whether the download is still usable.
+      if (!liveUpdates || result.status !== 'available') setUpdateResult(result);
     } catch {
       setToast({ kind: 'error', title: 'Unable to check for updates', message: 'Check your internet connection and try again.' });
     } finally {

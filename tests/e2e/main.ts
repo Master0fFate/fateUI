@@ -31,6 +31,7 @@ import { speechModel, speechModels } from '../../src/main/speech/speechModels';
 import type { TerminalService } from '../../src/main/terminal/TerminalService';
 import { installWindowZoomShortcuts } from '../../src/main/windowZoom';
 import { MINIMUM_WINDOW_SIZE } from '../../src/main/windowState';
+import { UpdateService } from '../../src/main/updates/UpdateService';
 import { FakePiRuntimeService } from './FakePiRuntimeService';
 
 if (process.platform === 'win32') app.disableHardwareAcceleration();
@@ -158,7 +159,21 @@ const speech: Parameters<typeof registerIpc>[0]['speech'] = {
     streamDraft = null;
   },
 };
-const updates = {
+// Only the update journey has a virtual release feed. It uses the production
+// downloader and checksum verifier. Never hand a test payload to the OS.
+const releaseRoot = process.env.PI_DESKTOP_E2E_USER_DATA;
+const updateService = process.env.PI_DESKTOP_E2E_UPDATES === '1' && releaseRoot
+  ? new UpdateService(path.join(releaseRoot, 'APPVER'), {
+    downloadDir: path.join(releaseRoot, 'updates'),
+    resolveAction: () => process.platform === 'win32' ? 'open-installer' : process.platform === 'darwin' ? 'open-dmg' : 'show-appimage',
+    launchInstaller: async () => { throw new Error('Installing a fixture is forbidden.'); },
+    reportState: (state) => {
+      for (const owner of BrowserWindow.getAllWindows()) {
+        if (!owner.webContents.isDestroyed()) owner.webContents.send(ipcChannels.updatesState, state);
+      }
+    },
+  }) : null;
+const updates = updateService ?? {
   setChannel: async () => ({ status: 'current' as const, message: 'Fate UI is up to date.' }),
   openDownload: async () => undefined,
   refreshChannel: () => undefined,
@@ -247,7 +262,7 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   if (shutdown) return;
   shutdown = Promise.race([
-    browser.reset(),
+    Promise.all([browser.reset(), updateService?.close()]).then(() => undefined),
     new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
   ]).catch(() => undefined).finally(() => {
     connections.close();

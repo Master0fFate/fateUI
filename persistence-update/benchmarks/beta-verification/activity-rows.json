@@ -1,0 +1,295 @@
+{
+  "previous": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "method": "Linux x64 on Xvfb with a read-only project and scripted provider. Before uses the branch DEB. After uses a production renderer with a change to the Activity projection. Compare labels and navigation on a live read, a single assistant answer and its completion check. Reload chat and compare the same view. The earlier build includes two non-interactive unavailable rows for assistant events with no content. Their tool calls are still present.",
+  "cases": {
+    "native-durable": {
+      "before": {
+        "rows": [
+          {
+            "label": "User message",
+            "canOpen": true,
+            "unavailable": false
+          },
+          {
+            "label": "Assistant message",
+            "canOpen": false,
+            "unavailable": true
+          },
+          {
+            "label": "read",
+            "canOpen": true,
+            "unavailable": false
+          },
+          {
+            "label": "Assistant message",
+            "canOpen": true,
+            "unavailable": false
+          },
+          {
+            "label": "Assistant message",
+            "canOpen": false,
+            "unavailable": true
+          },
+          {
+            "label": "persistence_complete",
+            "canOpen": true,
+            "unavailable": false
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "chars": 152,
+            "failed": false,
+            "hasReasoning": false
+          },
+          {
+            "role": "assistant",
+            "chars": 0,
+            "failed": false,
+            "hasReasoning": false
+          },
+          {
+            "role": "assistant",
+            "chars": 46,
+            "failed": false,
+            "hasReasoning": false
+          },
+          {
+            "role": "assistant",
+            "chars": 0,
+            "failed": false,
+            "hasReasoning": false
+          }
+        ],
+        "requests": 3,
+        "unchangedAfterReload": true
+      },
+      "after": {
+        "rows": [
+          {
+            "label": "User message",
+            "canOpen": true,
+            "unavailable": false
+          },
+          {
+            "label": "read",
+            "canOpen": true,
+            "unavailable": false
+          },
+          {
+            "label": "Assistant message",
+            "canOpen": true,
+            "unavailable": false
+          },
+          {
+            "label": "persistence_complete",
+            "canOpen": true,
+            "unavailable": false
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "chars": 152,
+            "failed": false,
+            "hasReasoning": false
+          },
+          {
+            "role": "assistant",
+            "chars": 0,
+            "failed": false,
+            "hasReasoning": false
+          },
+          {
+            "role": "assistant",
+            "chars": 46,
+            "failed": false,
+            "hasReasoning": false
+          },
+          {
+            "role": "assistant",
+            "chars": 0,
+            "failed": false,
+            "hasReasoning": false
+          }
+        ],
+        "requests": 3,
+        "unchangedAfterReload": true
+      }
+    },
+    "legacy-json": {
+      "before": {
+        "rows": [
+          {
+            "label": "User message",
+            "canOpen": true,
+            "unavailable": false
+          },
+          {
+            "label": "Assistant message",
+            "canOpen": false,
+            "unavailable": true
+          },
+          {
+            "label": "read",
+            "canOpen": true,
+            "unavailable": false
+          },
+          {
+            "label": "Assistant message",
+            "canOpen": true,
+            "unavailable": false
+          },
+          {
+            "label": "Assistant message",
+            "canOpen": false,
+            "unavailable": true
+          },
+          {
+            "label": "persistence_complete",
+            "canOpen": true,
+            "unavailable": false
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "chars": 152,
+            "failed": false,
+            "hasReasoning": false
+          },
+          {
+            "role": "assistant",
+            "chars": 0,
+            "failed": false,
+            "hasReasoning": false
+          },
+          {
+            "role": "assistant",
+            "chars": 46,
+            "failed": false,
+            "hasReasoning": false
+          },
+          {
+            "role": "assistant",
+            "chars": 0,
+            "failed": false,
+            "hasReasoning": false
+          }
+        ],
+        "requests": 3,
+        "unchangedAfterReload": true
+      },
+      "after": {
+        "rows": [
+          {
+            "label": "User message",
+            "canOpen": true,
+            "unavailable": false
+          },
+          {
+            "label": "read",
+            "canOpen": true,
+            "unavailable": false
+          },
+          {
+            "label": "Assistant message",
+            "canOpen": true,
+            "unavailable": false
+          },
+          {
+            "label": "persistence_complete",
+            "canOpen": true,
+            "unavailable": false
+          }
+        ],
+        "messages": [
+          {
+            "role": "user",
+            "chars": 152,
+            "failed": false,
+            "hasReasoning": false
+          },
+          {
+            "role": "assistant",
+            "chars": 0,
+            "failed": false,
+            "hasReasoning": false
+          },
+          {
+            "role": "assistant",
+            "chars": 46,
+            "failed": false,
+            "hasReasoning": false
+          },
+          {
+            "role": "assistant",
+            "chars": 0,
+            "failed": false,
+            "hasReasoning": false
+          }
+        ],
+        "requests": 3,
+        "unchangedAfterReload": true
+      }
+    }
+  },
+  "screens": {
+    "activity-rows": {
+      "before": {
+        "file": "activity-rows-before.png",
+        "size": [
+          1280,
+          720
+        ],
+        "sha256": "1d9c041de0191f78185e1eb1ec469d67f995f687c0ff47daaac9b2b7a062e34b"
+      },
+      "after": {
+        "file": "activity-rows-after.png",
+        "size": [
+          1280,
+          720
+        ],
+        "sha256": "8ce65dadb03fe83643963f34f75a066659940d0ab6e49f465333efaaeaf66eda"
+      }
+    },
+    "package-pin": {
+      "before": {
+        "file": "package-pin-before.png",
+        "size": [
+          1280,
+          970
+        ],
+        "sha256": "e36e51eb32c34486cf3bb8784316935f5ab1275d2c1aa30d928bd79272edaab9"
+      },
+      "after": {
+        "file": "package-pin-after.png",
+        "size": [
+          1280,
+          970
+        ],
+        "sha256": "d14e61d2ed9d9335df59cd915134a17f2232fe874af48dd702c3260cd5088689"
+      }
+    }
+  },
+  "taggedLinuxReproduced": true,
+  "checks": {
+    "failingUnitTestReproduced": true,
+    "failingDesktopTestReproduced": true,
+    "focusedPassed": 34,
+    "focusedSkipped": 1,
+    "repeatedRestartTests": 3,
+    "toolTargets": [
+      "Read",
+      "Check passed"
+    ],
+    "linuxUnitPassed": 2906,
+    "linuxUnitSkipped": 3,
+    "extraChecks": {
+      "passed": 29,
+      "scope": "Activity and child process suites with two opt-in cases enabled. One Windows-only test remains inapplicable on Linux."
+    }
+  },
+  "after": "1c4a07c0f2f984bfcee31bcb8137f3648d3ba2b5"
+}

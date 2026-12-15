@@ -1,0 +1,66 @@
+{
+  "source": "https://github.com/Master0fFate/fateUI/releases/tag/v3.0.0-beta",
+  "deb": "sha256:ffeb720a36fe54eade799944823768ae906f7b61619a36b0911a4db6d0a246c4",
+  "method": "Linux x64, Xvfb, native Pi Durable, Qwen3-4B-Instruct-2507 Q4_K_M on the CPU, 40,960 token context, temperature 0, seed 42, with the real Pi SDK. Checked the visible conversation for raw root markup and the availability of interactive controls while busy. Changed the daily builds field to 25. Title creation is separate from the chat answer.",
+  "question": "Our CI costs $0.35 per minute. We run 24 builds a day and each build takes 7 minutes. Give me a daily cost calculator here in chat so I can vary all three inputs.",
+  "response": "```openui\nroot = Col([\n  fields,\n  total\n])\n$ciCostPerMinute = 0.35\n$buildsPerDay = 24\n$buildDurationMinutes = 7\nfields = Row([\n  Input($ciCostPerMinute, \"CI Cost per Minute ($)\", \"number\"),\n  Input($buildsPerDay, \"Builds per Day\", \"number\"),\n  Input($buildDurationMinutes, \"Build Duration (minutes)\", \"number\")\n])\ntotal = Metric(\"Daily Cost\", @Format(@Round($ciCostPerMinute * $buildsPerDay * $buildDurationMinutes, 2), \"currency\"))\n```",
+  "initial": [
+    {
+      "label": "CI Cost per Minute ($)",
+      "min": "",
+      "max": "",
+      "step": "any",
+      "value": "0.35"
+    },
+    {
+      "label": "Builds per Day",
+      "min": "",
+      "max": "",
+      "step": "any",
+      "value": "24"
+    },
+    {
+      "label": "Build Duration (minutes)",
+      "min": "",
+      "max": "",
+      "step": "any",
+      "value": "7"
+    }
+  ],
+  "calculated": [
+    "$58.80",
+    "$61.25"
+  ],
+  "rawMarkupSeen": false,
+  "interactiveBeforeComplete": false,
+  "streamSeen": true,
+  "issues": [],
+  "calls": [
+    {
+      "main": false,
+      "model": "qwen3-instruct",
+      "tools": 0,
+      "hasExamples": false
+    },
+    {
+      "main": true,
+      "model": "qwen3-instruct",
+      "tools": 17,
+      "hasExamples": true
+    }
+  ],
+  "images": [
+    {
+      "file": "calculator-before.png",
+      "sha256": "c88aa8c1e715dc0d4340ab24165e7febf34a3a61bf7860789935d48ff9803df9",
+      "width": 1280,
+      "height": 970
+    },
+    {
+      "file": "calculator-after.png",
+      "sha256": "339a9bf08e7133f782d3b6b78b029e3114bc7151293840aa06a0827ca7aac0ec",
+      "width": 1280,
+      "height": 970
+    }
+  ]
+}

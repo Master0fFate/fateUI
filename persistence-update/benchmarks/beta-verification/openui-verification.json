@@ -1,0 +1,59 @@
+{
+  "commit": "0bdf3091befb1f1b5b57b813ddbe159ac638cccc",
+  "runs": {
+    "web38": {
+      "id": 49306463815,
+      "attempt": 1,
+      "name": "V2 candidate verification",
+      "ref": "persistence",
+      "event": "workflow_dispatch",
+      "url": "https://github.com/Master0fFate/fateUI/actions/runs/49306463815",
+      "result": "success",
+      "jobs": [
+        {
+          "name": "Linux x64 / Node source checks",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49306463815/job/151712200502",
+          "result": "success",
+          "elapsedSeconds": 439,
+          "vitest": [
+            {
+              "passed": 1076,
+              "skipped": 36
+            },
+            {
+              "passed": 41,
+              "skipped": 0
+            },
+            {
+              "passed": 2921,
+              "skipped": 2
+            },
+            {
+              "passed": 48,
+              "skipped": 2
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 40,
+              "elapsed": "2.0m"
+            }
+          ],
+          "passedOnRetry": 0
+        },
+        {
+          "name": "Linux x64 / Node package / terminal=true",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49306463815/job/151717573863",
+          "result": "success",
+          "elapsedSeconds": 64
+        },
+        {
+          "name": "Linux x64 / Node package / terminal=false",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49306463815/job/151717574019",
+          "result": "success",
+          "elapsedSeconds": 97
+        }
+      ]
+    }
+  }
+}

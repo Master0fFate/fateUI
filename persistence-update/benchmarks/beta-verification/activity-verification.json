@@ -1,0 +1,103 @@
+{
+  "commit": "1c4a07c0f2f984bfcee31bcb8137f3648d3ba2b5",
+  "runs": {
+    "activity35": {
+      "id": 49293342259,
+      "attempt": 1,
+      "name": "Cross-platform installers",
+      "ref": "persistence",
+      "event": "workflow_dispatch",
+      "url": "https://github.com/Master0fFate/fateUI/actions/runs/49293342259",
+      "result": "success",
+      "jobs": [
+        {
+          "name": "Windows x64 / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49293342259/job/151666215493",
+          "result": "success",
+          "elapsedSeconds": 1552,
+          "vitest": [
+            {
+              "passed": 2902,
+              "skipped": 7
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "14.9m"
+            }
+          ],
+          "passedOnRetry": 0,
+          "windowsUninstall": {
+            "temporaryLockSeconds": 6.5,
+            "temporaryLockReleased": true,
+            "persistentLockPreservedInstallation": true
+          }
+        },
+        {
+          "name": "macOS Apple Silicon / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49293342259/job/151666216075",
+          "result": "success",
+          "elapsedSeconds": 1396,
+          "vitest": [
+            {
+              "passed": 2906,
+              "skipped": 3
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "14.1m"
+            }
+          ],
+          "passedOnRetry": 0
+        },
+        {
+          "name": "Linux x64 / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49293342259/job/151666216144",
+          "result": "success",
+          "elapsedSeconds": 1111,
+          "vitest": [
+            {
+              "passed": 2906,
+              "skipped": 3
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "10.3m"
+            }
+          ],
+          "passedOnRetry": 0
+        },
+        {
+          "name": "macOS Intel / Node 22",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49293342259/job/151666216216",
+          "result": "success",
+          "elapsedSeconds": 1913,
+          "vitest": [
+            {
+              "passed": 2906,
+              "skipped": 3
+            }
+          ],
+          "playwright": [
+            {
+              "passedWithoutRetry": 137,
+              "elapsed": "17.1m"
+            }
+          ],
+          "passedOnRetry": 0
+        },
+        {
+          "name": "Stage verified installers without publishing",
+          "url": "https://github.com/Master0fFate/fateUI/actions/runs/49293342259/job/151687519552",
+          "result": "success",
+          "elapsedSeconds": 167
+        }
+      ]
+    }
+  }
+}

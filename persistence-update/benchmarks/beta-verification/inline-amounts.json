@@ -1,0 +1,179 @@
+{
+  "release": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "debSha256": "ffeb720a36fe54eade799944823768ae906f7b61619a36b0911a4db6d0a246c4",
+  "prompt": "Our CI costs $0.35 per minute. We run 24 builds a day and each build takes 7 minutes. Give me a daily cost calculator here in chat so I can vary all three inputs.",
+  "model": "Qwen3-4B-Instruct-2507 Q4_K_M, context 12,288, temperature 0, seed 42",
+  "original": {
+    "calls": [
+      {
+        "main": false,
+        "model": "qwen3-instruct",
+        "tools": 0,
+        "hasExamples": false
+      },
+      {
+        "main": true,
+        "model": "qwen3-instruct",
+        "tools": 6,
+        "hasExamples": true
+      }
+    ],
+    "raw": "```openui\nroot = Col([\n  Row([\n    Label(\"CI Cost per Minute ($):\"),\n    Input($cost_per_minute, 0.35, 0.01, 10, \"Cost per minute\")\n  ]),\n  Row([\n    Label(\"Builds per Day:\"),\n    Input($builds_per_day, 24, 1, 100, \"Builds per day\")\n  ]),\n  Row([\n    Label(\"Minutes per Build:\"),\n    Input($minutes_per_build, 7, 1, 100, \"Minutes per build\")\n  ]),\n  Metric(\"Daily Cost ($)\", @Format($cost_per_minute * $builds_per_day * $minutes_per_build, \"currency\"))\n])\n```",
+    "finished": true,
+    "errors": []
+  },
+  "failure": "Unsupported component or function: Label.",
+  "method": "An actual local chat answer on the tagged Linux x64 installer. Replayed its unmodified assistant content through a scripted stream in the branch build. Checked its controls after an edit, a full page reload and a click on that session in the sidebar. The replay tests rendering and saved state, independent of model compliance.",
+  "replay": {
+    "native-durable": {
+      "controls": [
+        {
+          "label": "CI Cost per Minute ($)",
+          "min": "0.01",
+          "max": "10",
+          "step": "any",
+          "value": "0.35"
+        },
+        {
+          "label": "Builds per Day",
+          "min": "1",
+          "max": "100",
+          "step": "any",
+          "value": "24"
+        },
+        {
+          "label": "Minutes per Build",
+          "min": "1",
+          "max": "100",
+          "step": "any",
+          "value": "7"
+        }
+      ],
+      "initialTotal": "$58.80",
+      "editedTotal": "$61.25",
+      "stream": {
+        "raw": false,
+        "activeBeforeComplete": false,
+        "stream": true
+      },
+      "errors": [],
+      "reloadedTotal": "$61.25",
+      "extraChatRequests": 0
+    },
+    "legacy-json": {
+      "controls": [
+        {
+          "label": "CI Cost per Minute ($)",
+          "min": "0.01",
+          "max": "10",
+          "step": "any",
+          "value": "0.35"
+        },
+        {
+          "label": "Builds per Day",
+          "min": "1",
+          "max": "100",
+          "step": "any",
+          "value": "24"
+        },
+        {
+          "label": "Minutes per Build",
+          "min": "1",
+          "max": "100",
+          "step": "any",
+          "value": "7"
+        }
+      ],
+      "initialTotal": "$58.80",
+      "editedTotal": "$61.25",
+      "stream": {
+        "raw": false,
+        "activeBeforeComplete": false,
+        "stream": true
+      },
+      "errors": [],
+      "reloadedTotal": "$61.25",
+      "extraChatRequests": 0
+    }
+  },
+  "screens": {
+    "inline-amounts-before.png": {
+      "sha256": "787abe4e358e58e5f643cc2c03731b96ed4a64fee98a072a9189ac770e147384",
+      "size": [
+        1280,
+        970
+      ]
+    },
+    "inline-amounts-after.png": {
+      "sha256": "41e3c29131907ccc50573a2a3734de6a5057d46685f74522bb0555945d675f4f",
+      "size": [
+        1280,
+        970
+      ]
+    },
+    "fresh-chat-before.png": {
+      "sha256": "4369253926b7ca7656ff10f9f2f5b8ef18567d3c0307b46219284f73575a3681",
+      "size": [
+        1280,
+        970
+      ]
+    },
+    "fresh-chat-after.png": {
+      "sha256": "33b7a6c61f502ec9ec2e8757fe4d82a2d69451b2fc9b4f966a35a15d7dfeb1d5",
+      "size": [
+        1280,
+        970
+      ]
+    }
+  },
+  "followUp": "1dcfdeb4b5ad4e2f04c0fc525657866f3df02d33",
+  "freshChat": {
+    "calls": [
+      {
+        "main": false,
+        "model": "qwen3-instruct",
+        "tools": 0,
+        "hasExamples": false
+      },
+      {
+        "main": true,
+        "model": "qwen3-instruct",
+        "tools": 6,
+        "hasExamples": true
+      }
+    ],
+    "raw": "```openui\nroot = Col([\n  Row([Input($costPerMinute, \"Cost per minute ($)\", \"number\"), Input($buildsPerDay, \"Builds per day\", \"number\"), Input($minutesPerBuild, \"Minutes per build\", \"number\")]),\n  Metric(\"Daily Cost\", @Format($costPerMinute * $buildsPerDay * $minutesPerBuild, \"currency\"))\n])\n$costPerMinute = 0.35\n$buildsPerDay = 24\n$minutesPerBuild = 7\n```",
+    "finished": true,
+    "errors": [],
+    "controls": [
+      {
+        "label": "Cost per minute ($)",
+        "min": "",
+        "max": "",
+        "step": "any",
+        "value": "0.35"
+      },
+      {
+        "label": "Builds per day",
+        "min": "",
+        "max": "",
+        "step": "any",
+        "value": "24"
+      },
+      {
+        "label": "Minutes per build",
+        "min": "",
+        "max": "",
+        "step": "any",
+        "value": "7"
+      }
+    ],
+    "initialTotal": "$58.80",
+    "editedTotal": "$61.25",
+    "stream": {
+      "raw": false,
+      "activeBeforeComplete": false,
+      "stream": true
+    }
+  }
+}

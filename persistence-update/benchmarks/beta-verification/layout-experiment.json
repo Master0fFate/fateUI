@@ -1,0 +1,40 @@
+{
+  "source": "36bda2d1a6c632e48a9a9ee212b591fccc45e466",
+  "platform": "Linux x64, software rendering",
+  "purpose": "Inspect repeated style rules in Minimal effects. One instrumented trace for each variant while other tests ran. Shared runner time, screen layout and the numbers of mounted rows vary. This does not establish a performance improvement or isolate an Apple-specific cause. Neither experimental change was published.",
+  "variantDetails": {
+    "control": "Untouched release checkout, copied to a new directory.",
+    "collapse": "Temporary copy without the repeated global reduced-motion selector. The performance selector remained enabled.",
+    "active": "Diagnostic copy omitting a subset of rules for inactive skins in the compiled style sheet. Exclusively for measuring match counts with the default theme."
+  },
+  "method": "6,000 deltas on top of 600 history messages. Chromium SelectorStats, Layout and StyleResolver::ResolveStyle. Divide all selector match attempts by recorded style resolutions. Tracing overhead affects durations.",
+  "cases": [
+    {
+      "variation": "control",
+      "layout": 17,
+      "styles": 1241,
+      "attempts": 420524,
+      "matches": 31387,
+      "totalSeconds": 4.864,
+      "perResolved": 338.86
+    },
+    {
+      "variation": "collapse",
+      "layout": 21,
+      "styles": 1492,
+      "attempts": 479424,
+      "matches": 32275,
+      "totalSeconds": 5.2,
+      "perResolved": 321.33
+    },
+    {
+      "variation": "active",
+      "layout": 20,
+      "styles": 1479,
+      "attempts": 395342,
+      "matches": 36247,
+      "totalSeconds": 5.23,
+      "perResolved": 267.3
+    }
+  ]
+}

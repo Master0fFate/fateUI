@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
-import { createIsolatedEnvironment } from './run-v2-tests.mjs';
+import { createIsolatedEnvironment } from './isolated-environment.mjs';
 assert.equal(process.platform, 'win32', 'Native Windows ConPTY is required.');
 const source = path.resolve(import.meta.dirname, '..');
 const require = createRequire(path.join(source, 'package.json'));

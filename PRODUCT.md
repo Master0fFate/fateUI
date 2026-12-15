@@ -25,7 +25,7 @@ The product runs as a native desktop window beside a developer’s editor and re
 ## Capabilities and Constraints
 
 - Product name: **Fate UI**.
-- Required stack: Electron, strict TypeScript, React, Vite, Tailwind CSS, Radix UI, Lucide, Zustand, xterm.js, Monaco, react-virtuoso, electron-builder, Vitest, React Testing Library, and Playwright.
+- Required stack: Electron, strict TypeScript, React, Vite, Tailwind CSS, Radix UI, Lucide, Zustand, xterm.js, Monaco, react-virtuoso, electron-builder, and Playwright.
 - The Electron main process owns Pi, sessions, project selection, filesystem, Git, terminal processes, settings, credential references, dialogs, and menus.
 - The preload exposes named, Zod-validated commands and events only. The renderer has no Node, Electron, filesystem, shell, or child-process access.
 - The embedded Pi SDK is preferred. Unsupported SDK capabilities must have honest unavailable states rather than invented behavior.

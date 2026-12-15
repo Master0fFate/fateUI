@@ -2,7 +2,7 @@ import { build } from 'vite';
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runIsolated } from './run-v2-tests.mjs';
+import { runIsolated } from './isolated-environment.mjs';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(projectRoot, '.test-dist', 'headless-smoke');

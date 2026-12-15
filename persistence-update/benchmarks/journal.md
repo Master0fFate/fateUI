@@ -22,4 +22,4 @@ The byte counters cover journal file handles and replacement files. The process 
 
 Run `node persistence-update/benchmarks/journal.mjs` from the repository root with frozen dependencies installed on Linux. For a comparison, run the same [script](journal.mjs) from inside the baseline checkout. [Raw runs](journal.json) include sizes, process I/O and timing for every trial. Timing varies with storage and runner load.
 
-[Recovery tests](../../tests/v2/lifecycleRecovery.test.ts) exercise compaction after the log actually accumulates superseded records, partial writes, same-size corruption, file replacement, failed sync, ambiguous execution, and rejection of settled run reuse.
+[Recovery tests](https://github.com/Master0fFate/fateUI/blob/6f2e7a691c6fc6a95330f320de072959a443468e/tests/v2/lifecycleRecovery.test.ts) exercise compaction after the log actually accumulates superseded records, partial writes, same-size corruption, file replacement, failed sync, ambiguous execution, and rejection of settled run reuse.
