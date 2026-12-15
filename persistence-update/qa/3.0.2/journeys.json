@@ -238,5 +238,36 @@
       "failed": 0,
       "failedCases": []
     }
+  },
+  "browserSuite": {
+    "web": {
+      "exitCode": 0,
+      "seconds": 199,
+      "passed": 42,
+      "failed": 0,
+      "failedCases": []
+    }
+  },
+  "streamingHome": {
+    "build": {
+      "exitCode": 0,
+      "seconds": 14
+    },
+    "desktop": {
+      "exitCode": 0,
+      "seconds": 32,
+      "passed": 5,
+      "failed": 0,
+      "failedCases": []
+    }
+  },
+  "browserHome": {
+    "web": {
+      "exitCode": 0,
+      "seconds": 29,
+      "passed": 2,
+      "failed": 0,
+      "failedCases": []
+    }
   }
 }

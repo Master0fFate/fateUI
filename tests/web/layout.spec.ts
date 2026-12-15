@@ -187,6 +187,9 @@ test('the browser wheel can reach each short prompt on the last screen without s
     await expect(wheel).toHaveAttribute('aria-valuenow', String(index));
     await expect(page.getByText('Review store ' + index, { exact: true })).toBeInViewport();
   }
+  await wheel.press('Home');
+  await expect(page.getByText('Review store 1', { exact: true })).toBeInViewport();
+  await expect.poll(() => timeline.locator('.conversation-virtuoso').evaluate(element => element.scrollTop)).toBeLessThan(1);
   await expect(editor).toHaveValue('Check Sunday too');
   expect(host.proxy.commands.filter(command => command.method === 'runtime.prompt')).toHaveLength(10);
 });

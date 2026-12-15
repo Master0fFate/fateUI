@@ -353,13 +353,17 @@ const TimelineRow = memo(function TimelineRow({ id, waitPollCount, expansionComm
   return <div className={`timeline-notice${entry.phase === 'failed' ? ' timeline-notice--error' : ''}`} role={entry.phase === 'failed' ? 'alert' : undefined}><Icon size={15} aria-hidden="true" /><span>{text}{entry.error?.actionable && <small>{entry.error.actionable}</small>}</span></div>;
 });
 
+function seekStart(scroller: HTMLElement, virtuoso: VirtuosoHandle) {
+  const header = scroller.querySelector<HTMLElement>('.conversation-start');
+  virtuoso.scrollToIndex({ index: 0, align: 'start', offset: -(header?.offsetHeight ?? promptInset), behavior: 'auto' });
+}
+
 function seekTranscript(scroller: HTMLElement, virtuoso: VirtuosoHandle, target: WheelDestination, smooth: boolean) {
   if (target === 'end') {
     virtuoso.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });
     scroller.scrollTop = scroller.scrollHeight;
   } else if (target === 'start') {
-    virtuoso.scrollToIndex({ index: 0, align: 'start', behavior: 'auto' });
-    scroller.scrollTop = 0;
+    seekStart(scroller, virtuoso);
   } else if ('top' in target) {
     scroller.scrollTo({ top: target.top, behavior: smooth ? 'smooth' : 'auto' });
   } else {
@@ -738,9 +742,8 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     if (!id) return;
     pinnedToBottomRef.current = false;
     cancelScheduledFollow();
-    if (index === 0 && scrollerRef.current) {
-      virtuosoRef.current?.scrollToIndex({ index: 0, align: 'start', behavior: 'auto' });
-      scrollerRef.current.scrollTop = 0;
+    if (index === 0 && scrollerRef.current && virtuosoRef.current) {
+      seekStart(scrollerRef.current, virtuosoRef.current);
     } else virtuosoRef.current?.scrollToIndex({ index, align: 'center', behavior: 'auto' });
   }, [cancelScheduledFollow]);
   const highlight = useCallback((row: HTMLDivElement | null) => {
