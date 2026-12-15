@@ -294,6 +294,8 @@ export const persistenceIssues = {
   tool: 'The same tool calls failed three times. Review the error or change the approach before resuming.',
   retry: 'The same tool failed repeatedly. Resolve the failure or change the approach before resuming.',
   stalled: 'Four turns without new evidence or changes. Review the last attempt before resuming.',
+  check: 'Repeated completion attempts produced no passing check for the current files.',
+  evidence: 'Repeated completion attempts were missing the same evidence.',
   empty: 'The model returned two empty turns. Check the provider or switch models before resuming.',
 } as const;
 export const persistenceIssueSchema = z.enum(Object.keys(persistenceIssues) as [PersistenceIssue, ...PersistenceIssue[]]);

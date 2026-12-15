@@ -143,6 +143,67 @@ describe('Persistence coordinator', () => {
     await coordinator.dispose();
   });
 
+  it('bounds unchanged completion retries inside one Pi turn even with new result IDs and timings', async () => {
+    const { coordinator, progress, runtime, host } = fixture();
+    runtime.permissionLevel = 'full-access';
+    const id = runtime.sessionId;
+    const run = await startTestRun(coordinator, { objective: 'Implement and check the app', verificationLevel: 'normal', agentStrategy: 'off', tokenLimit: null, timeLimitMs: null });
+    coordinator.observeSessionEvent(id, { type: 'agent_start' });
+    progress.capture.mockResolvedValue({ fingerprint: 'after-edit', changedFileCount: 1, paths: ['src/app.ts'], repository: false });
+    let count = 0;
+    async function attempt() {
+      const toolCallId = 'cmd-' + ++count;
+      coordinator.observeSessionEvent(id, { type: 'tool_execution_start', toolCallId, toolName: 'bash', args: { command: 'python demo.py' } } as never);
+      await coordinator.captureToolWorkspace(id, toolCallId, 'bash', 'before');
+      await coordinator.captureToolWorkspace(id, toolCallId, 'bash', 'after');
+      coordinator.observeSessionEvent(id, { type: 'tool_execution_end', toolCallId, toolName: 'bash', result: 'done in ' + count + 'ms', isError: false } as never);
+      const entry = (await coordinator.statusForModel(id)).details.evidence.at(-1)!;
+      return coordinator.requestCompletion(id, { summary: 'Finished ' + count, criterionEvidence: [{ criterionId: run.criteria[0]!.id, evidenceIds: [entry.id] }] });
+    }
+    const batch = () => coordinator.endRepeatingToolLoop(id, {
+      message: { provider: 'openai', model: 'fixture', content: [{ type: 'toolCall', id: 'x', name: 'codemode', arguments: {} }] },
+      toolResults: [{ toolName: 'codemode', toolCallId: 'x', content: [], isError: false }],
+    });
+    expect((await attempt()).details.status).toBe('active');
+    expect((await attempt()).text).toContain('Change approach');
+    expect((await attempt()).details.status).toBe('active');
+    expect(batch()).toBe(false);
+    const outcome = await attempt();
+    expect(outcome.details).toMatchObject({ status: 'blocked', blockedReason: expect.stringContaining('passing check') });
+    expect(batch()).toBe(true);
+    await coordinator['onRootSettled'](id);
+    expect(host.continueRun).not.toHaveBeenCalled();
+    await coordinator.prepareUserTurn(id);
+    coordinator.observeSessionEvent(id, { type: 'agent_start' });
+    expect((await attempt()).details.status).toBe('active');
+    await addCompletionEvidence(coordinator);
+    expect((await coordinator.requestCompletion(id, { summary: 'Verified.' })).details.status).toBe('completed');
+    await coordinator.dispose();
+  });
+
+  it('gives new work, steering and running children priority over a completion loop', async () => {
+    const { coordinator, progress, runtime } = fixture();
+    const id = runtime.sessionId;
+    runtime.permissionLevel = 'full-access';
+    await startTestRun(coordinator, { objective: 'Record and verify the outcome', verificationLevel: 'normal', agentStrategy: 'auto', tokenLimit: null, timeLimitMs: null });
+    const check = () => coordinator.requestCompletion(id, { summary: 'Finished' });
+    coordinator.observeSessionEvent(id, { type: 'agent_start' });
+    for (const field of ['queuedUserMessages', 'activeChildren', 'activeWorkflows'] as const) {
+      runtime[field] = 1;
+      for (let i = 0; i < 4; i++) expect((await check()).details.status).toBe('active');
+      runtime[field] = 0;
+    }
+    for (let i = 0; i < 3; i++) expect((await check()).details.status).toBe('active');
+    progress.capture.mockResolvedValue({ fingerprint: 'changed', changedFileCount: 1, paths: ['src/app.ts'], repository: false });
+    expect((await check()).text).not.toContain('Change approach');
+    expect((await check()).details.status).toBe('active');
+    coordinator.observeSessionEvent(id, { type: 'message_start', message: { role: 'user', content: 'New work', timestamp: 0 } });
+    expect((await check()).text).not.toContain('Change approach');
+    await addCompletionEvidence(coordinator);
+    expect((await check()).details.status).toBe('completed');
+    await coordinator.dispose();
+  });
+
   it('only ends three consecutive identical failures without pending work in Persistence', async () => {
     const { coordinator, runtime, repository, host } = fixture();
     const id = runtime.sessionId;

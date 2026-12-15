@@ -5,7 +5,7 @@ import { canContinuePersistence, type PersistenceIssue } from '../../../shared/c
 
 const issueText: Record<PersistenceIssue, string> = {
   interrupted: 'Interrupted', aborted: 'Interrupted', provider: 'Provider error', tool: 'Tool failed',
-  retry: 'Tool failed', stalled: 'No progress', empty: 'Empty reply',
+  check: 'Check incomplete', evidence: 'Evidence missing', retry: 'Tool failed', stalled: 'No progress', empty: 'Empty reply',
 };
 
 /** Appears only when a run could not continue on its own. */

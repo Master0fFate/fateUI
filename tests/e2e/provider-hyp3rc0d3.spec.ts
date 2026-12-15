@@ -214,8 +214,11 @@ test('Persistence verifies an edited document before answering and never saves t
 
 // Use a real interpreter in a disposable non-Git project. Only the provider
 // is scripted. Both paths must consume the IDs returned by the running app.
-for (const nested of [false, true]) {
-  test('Persistence accepts the latest 42 Python tests ' + (nested ? 'inside one codemode call' : 'from bash'), async () => {
+for (const mode of ['bash', 'codemode', 'repeated non-test'] as const) {
+  const nested = mode !== 'bash';
+  const loop = mode === 'repeated non-test';
+  const title = loop ? 'Persistence bounds repeated non-test completions inside Code Mode' : 'Persistence accepts the latest 42 Python tests via ' + mode;
+  test(title, async () => {
     const fixture = await projectFixture('fate-unittest-', false);
     let application: ElectronApplication | undefined;
     try {
@@ -230,7 +233,8 @@ for (const nested of [false, true]) {
       application = launched.application;
       const { page } = launched;
       await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.status)), READY).toBe('ready');
-      const command = 'PYTHONDONTWRITEBYTECODE=1 ' + (process.platform === 'darwin' ? 'python3' : 'python') + ' -m unittest discover -s tests';
+      const python = process.platform === 'darwin' ? 'python3' : 'python';
+      const command = loop ? python + ' -c "print(42)"' : 'PYTHONDONTWRITEBYTECODE=1 ' + python + ' -m unittest discover -s tests';
       const code = [
         'const result = await tools.bash({command: ' + JSON.stringify(command) + '});',
         'text(result);',
@@ -239,7 +243,7 @@ for (const nested of [false, true]) {
         'const evidenceId = status.match(/(evidence-[a-f0-9-]{36}) · (?:test|command) · current=yes · exit=0/)?.[1];',
         'text(await tools.persistence_complete({summary: "42 tests passed", criterionEvidence: [{criterionId, evidenceIds: [evidenceId]}]}));',
       ].join('\n');
-      const trace = await application.evaluateHandle((_, { endpoint, command, nested, code }) => {
+      const trace = await application.evaluateHandle((_, { endpoint, command, nested, code, loop }) => {
         const history: { tool?: string; text: string }[] = [];
         const original = globalThis.fetch;
         globalThis.fetch = async (input, init) => {
@@ -253,7 +257,7 @@ for (const nested of [false, true]) {
             const text = typeof last === 'string' ? last : last.map((part: { text?: string }) => part.text ?? '').join('\n');
             const turn = history.length;
             if (turn === 0) action = { name: 'edit', args: { path: 'addition.py', edits: [{ oldText: 'a - b', newText: 'a + b' }] } };
-            else if (turn === 1) action = nested ? { name: 'codemode', args: { code } } : { name: 'bash', args: { command } };
+            else if (turn === 1 || (loop && turn < 8)) action = nested ? { name: 'codemode', args: { code } } : { name: 'bash', args: { command } };
             else if (!nested && turn === 2) action = { name: 'persistence_status', args: {} };
             else if (!nested && turn === 3) {
               const criterionId = text.match(/criterion-[a-f0-9-]{36}/u)?.[0];
@@ -269,12 +273,24 @@ for (const nested of [false, true]) {
           return new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
         };
         return history;
-      }, { endpoint, command, nested, code });
+      }, { endpoint, command, nested, code, loop });
       await page.evaluate(async () => {
         await window.piDesktop.setModel('local', 'compact');
         await window.piDesktop.setPermissionLevel('full-access');
         await window.piDesktop.prompt({ text: 'Fix addition.py and run the test suite.', behavior: 'prompt', persistence: true });
       });
+      if (loop) {
+        // Four rejected attempts must end the batch even though Pi received
+        // four successful Code Mode tool results with different evidence IDs.
+        await expect.poll(() => page.evaluate(() => window.piDesktop.getPersistence()), READY).toMatchObject({ status: 'blocked', issue: 'check' });
+        await expect.poll(() => page.evaluate(() => window.piDesktop.getRuntimeState().then((state) => state.activeSessionRunning)), READY).toBe(false);
+        const history = await trace.jsonValue();
+        expect(history.map((call) => call.tool)).toEqual(['edit', 'codemode', 'codemode', 'codemode', 'codemode']);
+        expect(history[2]?.text).toContain('ordinary command');
+        expect(history[3]?.text).toContain('Change approach');
+        await expect(page.locator('.chat-message--assistant')).toHaveCount(0);
+        return;
+      }
       await expect.poll(() => trace.evaluate((history) => history.length), READY).toBeGreaterThanOrEqual(nested ? 3 : 5);
       const calls = await trace.jsonValue();
       const last = calls.at(-1)!.text;

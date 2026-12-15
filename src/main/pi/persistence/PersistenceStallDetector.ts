@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { AssistantMessage, ToolResultMessage } from '@earendil-works/pi-ai';
 import { persistenceIssues, type PersistenceState } from '../../../shared/contracts/persistence';
+import { isPersistenceCriterionEvidence } from './PersistenceStateMachine';
 
 type Progress = PersistenceState['progress'];
 
@@ -31,6 +32,23 @@ export function failedBatchFingerprint({ message, toolResults }: ToolBatch): str
     }
   }
   return hash.digest('hex');
+}
+
+// A rejected completion is a successful tool call, even when nested in
+// Code Mode. Pi can issue many of them before settling a single turn.
+// Compare unresolved work, excluding volatile IDs, output timings and
+// revision counters. Keep one digest per active run, never the workspace.
+export function completionAttemptKey(run: PersistenceState, missingCheck: boolean): string {
+  const valid = new Set(run.evidence.filter(isPersistenceCriterionEvidence).map(({ id }) => id));
+  const pending = run.criteria.filter((criterion) => criterion.required && criterion.status !== 'waived'
+    && (criterion.status !== 'satisfied' || !criterion.evidenceIds.some((id) => valid.has(id)))).map(({ id }) => id);
+  const documents = run.evidence.flatMap((item) => item.current && item.artifactReadback
+    ? [[item.fingerprint, item.artifactReadback.ranges]] : []);
+  const failures = run.evidence.filter((item) => item.current && item.exitCode && ['test', 'build', 'lint', 'file'].includes(item.kind))
+    .map((item) => [item.kind, item.path, item.command]);
+  return createHash('sha256').update(JSON.stringify([
+    run.id, run.progress.latestWorkspaceFingerprint, missingCheck, pending, documents, failures,
+  ])).digest('hex');
 }
 
 export function restartProgress(progress: Progress): Progress {

@@ -33,7 +33,7 @@ import { persistenceCapsule, persistenceDocumentReview, persistenceReferenceUpda
 import { InMemoryPersistenceRepository, type PersistenceStorage, type PersistencePublicationGuard } from './PersistenceRepository';
 import { PersistenceScheduler } from './PersistenceScheduler';
 import type { TaskService } from '../tasks/TaskService';
-import { continuationBlocker, failedBatchFingerprint, persistenceResearchProgress, persistenceScopeOverlap, restartProgress, type ToolBatch } from './PersistenceStallDetector';
+import { completionAttemptKey, continuationBlocker, failedBatchFingerprint, persistenceResearchProgress, persistenceScopeOverlap, restartProgress, type ToolBatch } from './PersistenceStallDetector';
 import {
   appendPersistenceTimeline,
   createPersistenceCriterion,
@@ -207,6 +207,7 @@ export class PersistenceCoordinator {
   private readonly observationBuffers = new Map<string, ObservationBuffer>();
   private readonly observationFlushes = new Map<string, Promise<void>>();
   private readonly turnMarkers = new Map<string, TurnMarker>();
+  private readonly completionAttempts = new Map<string, { key: string; count: number }>();
   private readonly verificationRuns = new Map<string, Promise<void>>();
   private readonly userInputEpochs = new Map<string, number>();
   private readonly failClosedStates = new Map<string, PersistenceState>();
@@ -352,6 +353,7 @@ export class PersistenceCoordinator {
     this.scheduler.cancel(run.id);
     this.toolStarts.delete(sessionId);
     this.turnMarkers.delete(sessionId);
+    this.completionAttempts.delete(sessionId);
     const buffer = this.observationBuffers.get(run.id);
     if (buffer) clearTimeout(buffer.timer);
     void this.flushObservations(sessionId).catch(() => undefined);
@@ -576,6 +578,7 @@ export class PersistenceCoordinator {
         }, 'goal.resumed', 'Run resumed with current runtime policy.', now);
       });
       this.host.explicitIntentAdmitted?.(runtime.sessionId);
+      this.completionAttempts.delete(runtime.sessionId);
       this.clearFailClosedState(runtime.sessionId, true);
       const resumed = this.requireState(runtime.sessionId);
       this.schedule(resumed, 'user-resume');
@@ -612,6 +615,7 @@ export class PersistenceCoordinator {
   }
 
   private invalidateUserInput(sessionId: string): void {
+    this.completionAttempts.delete(sessionId);
     this.userInputEpochs.set(sessionId, (this.userInputEpochs.get(sessionId) ?? 0) + 1);
     if (this.completionFences.has(sessionId)) this.completionFenceConflicts.set(sessionId, 'New user work arrived during the completion gate.');
   }
@@ -721,17 +725,25 @@ export class PersistenceCoordinator {
       const actionable = current.status === 'verifying'
         ? await this.reactivateFromRejectedCompletion(sessionId, current, `Completion was not accepted. Continue the active run and resolve:\n${preflight.findings.map((finding) => `- ${finding}`).join('\n')}`)
         : current;
+      const repeated = await this.checkCompletionLoop(actionable, preflight.needsVerificationCommand);
+      if (repeated === 'stop') {
+        return { text: 'Repeated completion made no progress. ' + preflight.findings[0] + ' End this turn.', details: structuredClone(this.requireState(sessionId)) };
+      }
       const references = persistenceReferenceUpdate(actionable);
       const rejectionBlock = completionRejections.length === 0
         ? ''
         : `\nRejected satisfaction updates:\n${completionRejections.map(rejectedTaskLine).join('\n')}`.slice(0, 4_000);
       const findings = preflight.findings.map((finding) => `- ${finding}`).join('\n');
-      const text = `Completion was not accepted. Continue the active run and resolve:\n${findings}${rejectionBlock}`;
+      const retry = repeated === 'warn'
+        ? 'Change approach. The same requirements are missing. Do not retry until they are resolved.'
+        : 'Continue the active run and resolve:';
+      const text = `Completion was not accepted. ${retry}\n${findings}${rejectionBlock}`;
       return {
         text: text.slice(0, 8_000 - references.length) + references,
         details: structuredClone(actionable),
       };
     }
+    this.completionAttempts.delete(sessionId);
     if (this.completionFences.has(sessionId)) return { text: 'Completion is already being checked. Wait for the current gate to settle.', details: structuredClone(current) };
     const completionRevision = current.revision;
     this.scheduler.cancel(current.id);
@@ -1080,13 +1092,50 @@ export class PersistenceCoordinator {
     start[stage] = await this.progressEngine.capture(run.projectPath);
   }
 
+  private async checkCompletionLoop(run: PersistenceState, missingCheck: boolean): Promise<'warn' | 'stop' | undefined> {
+    const { sessionId } = run;
+    const pending = () => {
+      const runtime = this.host.runtime(sessionId);
+      return !runtime || runtime.queuedUserMessages > 0 || runtimeHasDelegatedWork(runtime) || this.executionInhibited(sessionId);
+    };
+    if (!run.persistence || !this.turnMarkers.has(sessionId) || pending()) {
+      this.completionAttempts.delete(sessionId);
+      return;
+    }
+    const key = completionAttemptKey(run, missingCheck);
+    const previous = this.completionAttempts.get(sessionId);
+    const count = previous?.key === key ? previous.count + 1 : 1;
+    this.completionAttempts.set(sessionId, { key, count });
+    if (count < 4) return count > 1 ? 'warn' : undefined;
+    const reason = missingCheck ? persistenceIssues.check : persistenceIssues.evidence;
+    try {
+      await this.mutate(sessionId, (current, now) => {
+        if (current.id !== run.id || current.revision !== run.revision || current.status !== 'active'
+          || pending() || this.completionAttempts.get(sessionId)?.key !== key) throw new PersistenceOperationSuperseded();
+        return appendPersistenceTimeline({
+          ...transitionPersistence({ ...current, blockedReason: reason }, 'blocked', now),
+          revision: current.revision + 1,
+          continuation: { ...current.continuation, pending: false, reason },
+        }, 'goal.blocked', reason, now);
+      });
+    } catch (error) {
+      if (error instanceof PersistenceOperationSuperseded) return;
+      throw error;
+    }
+    this.scheduler.cancel(run.id);
+    return 'stop';
+  }
+
   /** Called after Pi and extensions have observed a tool batch, before the
    * SDK decides to spend another request. End normally so the existing root
    * settlement path commits the blocker and all outstanding evidence. */
   endRepeatingToolLoop(sessionId: string, turn: ToolBatch): boolean {
     const marker = this.turnMarkers.get(sessionId);
     const run = this.stateForSession(sessionId);
-    if (!marker || !run?.persistence || (run.status !== 'active' && run.status !== 'verifying')) return false;
+    if (!marker || !run?.persistence) return false;
+    // A nested tool cannot always terminate its outer Code Mode batch.
+    if (run.status === 'blocked' && (run.blockedReason === persistenceIssues.check || run.blockedReason === persistenceIssues.evidence)) return true;
+    if (run.status !== 'active' && run.status !== 'verifying') return false;
     const hash = failedBatchFingerprint(turn);
     if (!hash) { delete marker.failedBatch; return false; }
     const previous = marker.failedBatch;
@@ -1361,6 +1410,7 @@ export class PersistenceCoordinator {
     this.sessionKeys.clear();
     this.toolStarts.clear();
     this.turnMarkers.clear();
+    this.completionAttempts.clear();
     this.artifactChecks.clear();
   }
 
@@ -1957,6 +2007,7 @@ export class PersistenceCoordinator {
     this.observationBuffers.delete(run.id);
     this.toolStarts.delete(run.sessionId);
     this.turnMarkers.delete(run.sessionId);
+    this.completionAttempts.delete(run.sessionId);
     this.userInputEpochs.delete(run.sessionId);
     this.failClosedStates.delete(run.sessionId);
     this.controlPersistenceInhibitions.delete(run.sessionId);
@@ -2119,6 +2170,7 @@ export class PersistenceCoordinator {
     } else if (!activeRunStateStatuses.has(committed.status)) this.failClosedStates.delete(committed.sessionId);
     if (isPersistenceTerminal(committed.status)) {
       this.artifactChecks.delete(committed.id);
+      this.completionAttempts.delete(committed.sessionId);
     }
     publish();
     this.host.persistSessionEvent(committed.sessionId, visible);
