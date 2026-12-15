@@ -269,5 +269,35 @@
       "failed": 0,
       "failedCases": []
     }
+  },
+  "rapidKeysDesktop": {
+    "types": {
+      "exitCode": 0,
+      "seconds": 53
+    },
+    "boundaries": {
+      "exitCode": 0,
+      "seconds": 2
+    },
+    "build": {
+      "exitCode": 0,
+      "seconds": 13
+    },
+    "desktop": {
+      "exitCode": 0,
+      "seconds": 45,
+      "passed": 6,
+      "failed": 0,
+      "failedCases": []
+    }
+  },
+  "rapidKeysBrowser": {
+    "web": {
+      "exitCode": 0,
+      "seconds": 35,
+      "passed": 2,
+      "failed": 0,
+      "failedCases": []
+    }
   }
 }

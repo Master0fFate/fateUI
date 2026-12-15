@@ -508,7 +508,7 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
   const matchMeasurement = useRef<MutationObserver | null>(null);
   const searching = useRef(false);
   const scrollerId = useId();
-  const pinnedToBottomRef = useRef(false);
+  const scrollMode = useRef<'follow' | 'manual' | 'jump'>('manual');
   const flightDeckJump = useUiStore((state) => state.flightDeckJump);
   const clearFlightDeckJump = useUiStore((state) => state.clearFlightDeckJump);
   const showToast = useUiStore((state) => state.showToast);
@@ -533,7 +533,7 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     const virtuoso = virtuosoRef.current;
     if (!virtuoso) return;
     positionedSessionRef.current = timelineSessionKey;
-    pinnedToBottomRef.current = true;
+    scrollMode.current = 'follow';
     if (hasHistoricalTimeline && scrollerRef.current?.isConnected) virtuoso.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' });
   }, [hasHistoricalTimeline, timelineSessionKey, visibleOrder.length]);
 
@@ -555,7 +555,7 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     const virtuoso = virtuosoRef.current;
     if (!list || !virtuoso) return;
     if (index < displayOrder.length - 1) {
-      pinnedToBottomRef.current = false;
+      scrollMode.current = 'jump';
       cancelScheduledFollow();
     }
     const { target, nonce } = flightDeckJump;
@@ -588,32 +588,36 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     };
   }, [cancelScheduledFollow, clearFlightDeckJump, displayOrder, flightDeckJump, projectPath, scrollerElement, sessionId, showToast]);
 
-  const markUserScrollIntent = useCallback(() => {
-    // Cancel our pending frame before the browser applies manual scrolling.
+  const interruptScroll = useCallback(() => {
     pendingMatch.current = null;
     matchMeasurement.current?.disconnect();
     matchMeasurement.current = null;
     cancelScheduledFollow();
-    userScrollIntentRef.current = true;
     if (userScrollIntentFrameRef.current !== null) window.cancelAnimationFrame(userScrollIntentFrameRef.current);
+    userScrollIntentFrameRef.current = null;
+    userScrollIntentRef.current = false;
+  }, [cancelScheduledFollow]);
+
+  const markUserScrollIntent = useCallback(() => {
+    interruptScroll();
+    if (scrollMode.current === 'jump') scrollMode.current = 'manual';
+    userScrollIntentRef.current = true;
     userScrollIntentFrameRef.current = window.requestAnimationFrame(() => {
       userScrollIntentRef.current = false;
       userScrollIntentFrameRef.current = null;
     });
-  }, [cancelScheduledFollow]);
+  }, [interruptScroll]);
 
   const updatePinnedState = useCallback(() => {
     const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const atBottom = scrollerIsAtBottom(scroller);
-    // Virtuoso and browser scroll anchoring both emit native scroll events while
-    // a growing row is measured. Only explicit input may unpin the conversation.
-    if (atBottom || userScrollIntentRef.current) pinnedToBottomRef.current = atBottom;
+    if (!scroller || scrollMode.current === 'jump') return;
+    if (scrollerIsAtBottom(scroller)) scrollMode.current = 'follow';
+    else if (userScrollIntentRef.current) scrollMode.current = 'manual';
   }, []);
 
   const handleAtBottomChange = useCallback((atBottom: boolean) => {
     updatePinnedState();
-    if (atBottom && !searching.current) useRuntimeStore.getState().releaseHistory();
+    if (atBottom && scrollMode.current === 'follow' && !searching.current) useRuntimeStore.getState().releaseHistory();
   }, [updatePinnedState]);
 
   const loadOlderHistory = useCallback(async () => {
@@ -657,11 +661,11 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
   }, [markUserScrollIntent, updatePinnedState]);
 
   const scheduleFollow = useCallback(() => {
-    if (!pinnedToBottomRef.current || followFrameRef.current !== null) return;
+    if (scrollMode.current !== 'follow' || followFrameRef.current !== null) return;
     followFrameRef.current = window.requestAnimationFrame(() => {
       followFrameRef.current = null;
       const scroller = scrollerRef.current;
-      if (!scroller || !pinnedToBottomRef.current || userScrollIntentRef.current) return;
+      if (!scroller || scrollMode.current !== 'follow' || userScrollIntentRef.current) return;
       const bottom = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
       if (Math.abs(scroller.scrollTop - bottom) > 0.5) scroller.scrollTop = bottom;
     });
@@ -702,7 +706,7 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
       if (promptAppended && !userScrollIntentRef.current) {
         // Sending a prompt is an explicit request to see the new prompt and
         // its response. This override expires as soon as the user scrolls.
-        pinnedToBottomRef.current = true;
+        scrollMode.current = 'follow';
       }
 
       const outputChanged = next.visibleTimelineOrder !== previous.visibleTimelineOrder
@@ -729,10 +733,13 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     const scroller = scrollerRef.current;
     const virtuoso = virtuosoRef.current;
     if (!scroller || !virtuoso) return;
-    markUserScrollIntent();
-    pinnedToBottomRef.current = target === 'end';
+    interruptScroll();
+    const last = target === 'end' || (target !== 'start' && ('row' in target
+      ? target.row === target.lastRow
+      : target.top >= scroller.scrollHeight - scroller.clientHeight - BOTTOM_THRESHOLD_PX));
+    scrollMode.current = target === 'end' ? 'follow' : last ? 'manual' : 'jump';
     return seekTranscript(scroller, virtuoso, target, smooth);
-  }, [markUserScrollIntent]);
+  }, [interruptScroll]);
 
   const find = useCallback((index: number, query: string) => {
     searching.current = Boolean(query);
@@ -740,7 +747,7 @@ const DesktopConversationTimeline = memo(function DesktopConversationTimeline({ 
     pendingMatch.current = id ? { id, query } : null;
     setMatch(pendingMatch.current);
     if (!id) return;
-    pinnedToBottomRef.current = false;
+    scrollMode.current = 'jump';
     cancelScheduledFollow();
     if (index === 0 && scrollerRef.current && virtuosoRef.current) {
       seekStart(scrollerRef.current, virtuosoRef.current);

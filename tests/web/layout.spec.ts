@@ -187,6 +187,11 @@ test('the browser wheel can reach each short prompt on the last screen without s
     await expect(wheel).toHaveAttribute('aria-valuenow', String(index));
     await expect(page.getByText('Review store ' + index, { exact: true })).toBeInViewport();
   }
+  await wheel.press('End');
+  await wheel.press('PageUp');
+  await wheel.press('ArrowUp');
+  await expect(wheel).toHaveAttribute('aria-valuenow', '4');
+  await expect(page.getByText('Review store 4', { exact: true })).toBeInViewport();
   await wheel.press('Home');
   await expect(page.getByText('Review store 1', { exact: true })).toBeInViewport();
   await expect.poll(() => timeline.locator('.conversation-virtuoso').evaluate(element => element.scrollTop)).toBeLessThan(1);

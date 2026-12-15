@@ -105,6 +105,7 @@ export const PromptWheel = memo(function PromptWheel({ prompts, scroller, scroll
     if (!el || !scroller) return;
     let position = 0, count = 0, max = 0, height = 0, spacing = 17;
     let frame = 0, glide = 0, delta = 0, direction = 0, lastWheel = 0, lastTarget = -1;
+    let lastKey = -Infinity;
     let grab: Grab | null = null;
     let cancelSeek: (() => void) | void;
     let hover: number | null = null;
@@ -230,6 +231,7 @@ export const PromptWheel = memo(function PromptWheel({ prompts, scroller, scroll
     const interrupt = () => {
       stopGlide();
       lastTarget = -1;
+      lastKey = -Infinity;
       delta = direction = lastWheel = 0;
       seeking = focus = false;
       queueRead();
@@ -245,7 +247,9 @@ export const PromptWheel = memo(function PromptWheel({ prompts, scroller, scroll
       event.stopPropagation();
       stopGlide();
       focus = true;
-      if (step !== undefined) jump(current + step);
+      const animate = !event.repeat && event.timeStamp - lastKey >= 120;
+      lastKey = event.timeStamp;
+      if (step !== undefined) jump(current + step, animate);
       else {
         lastTarget = event.key === 'End' ? count - 1 : 0;
         seek(event.key === 'End' ? 'end' : 'start', false);
