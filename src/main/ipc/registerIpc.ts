@@ -169,6 +169,7 @@ import type { SpeechService } from '../speech/SpeechService';
 import type { GlobalHotkeyService } from '../speech/GlobalHotkeyService';
 import { SpeechOwnership } from '../speech/SpeechOwnership';
 import { registerLiveControl } from '../liveControl/registerLiveControl';
+import type { LiveControlProfile } from '../liveControl/previewProfile';
 import type { UpdateService } from '../updates/UpdateService';
 import type { RecoverySnapshotService } from '../bootstrap/RecoverySnapshot';
 import { buildSessionExport } from '../pi/SessionExport';
@@ -257,7 +258,8 @@ export interface IpcServices {
   computerUse?: Pick<ComputerUseService, 'getState' | 'setEnabled' | 'onState'> & Partial<Pick<ComputerUseService, 'reserveLiveControlPreview'>>;
   speech: Pick<SpeechService, 'setEventSink' | 'setStreamSink' | 'getStatus' | 'download' | 'cancelDownload' | 'remove' | 'transcribe' | 'cancel' | 'streamStart' | 'streamFeed' | 'streamStop' | 'streamCancel'>
     & Partial<Pick<SpeechService, 'checkLiveControlModel' | 'hasVerifiedModel'>>;
-  hotkey: GlobalHotkeyService;
+  hotkey: GlobalHotkeyService | null;
+  preview?: LiveControlProfile | undefined;
   updates: Pick<UpdateService, 'setChannel' | 'refreshChannel' | 'getState' | 'openDownload' | 'cancel' | 'install'>;
   recovery?: Pick<RecoverySnapshotService, 'remember' | 'peek' | 'markClean'>;
   browser: Pick<BrowserHost, 'ensure' | 'current' | 'setAppOverlay' | 'respondToConfirmation' | 'reset' | 'onRootChanged'>;
@@ -565,7 +567,7 @@ async function applyPendingRecovery(
   await recovery?.markClean();
 }
 
-export function registerIpc({ runtime, core, monitorCore, connections, connectionEditor, projects, files, git, settings, learning, monitorWatches, terminal, logs, music, computerUse, speech, hotkey, updates, recovery, browser, attestations, checkpoints, newWindow, rendererPolicy }: IpcServices) {
+export function registerIpc({ preview, runtime, core, monitorCore, connections, connectionEditor, projects, files, git, settings, learning, monitorWatches, terminal, logs, music, computerUse, speech, hotkey, updates, recovery, browser, attestations, checkpoints, newWindow, rendererPolicy }: IpcServices) {
   const sessionHandlers = createSessionHandlers(runtime);
   const runtimeHandlers = createRuntimeHandlers(runtime, (projectPath) => projects.prepareSessionListPath(projectPath));
   const persistenceHandlers = createPersistenceHandlers(runtime);
@@ -690,7 +692,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     reserve: () => computerUse?.reserveLiveControlPreview?.() ?? null,
     speechSettings: () => settings.get().speech,
     speech: checkLiveControlModel ? { checkLiveControlModel } : undefined,
-    voice, profilePath: path.dirname(settings.getStoragePath()),
+    voice, preview, profilePath: path.dirname(settings.getStoragePath()),
     historyError: () => logs.write('warn', 'live-control', 'The preview activity summary could not be saved.'),
   });
   music.setDurationSink((updates) => {
@@ -1914,7 +1916,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     updates.refreshChannel(settings.get().betaUpdates);
     if (JSON.stringify(previous.memoryLearning) !== JSON.stringify(saved.memoryLearning)) learning?.settingsChanged();
     if (!saved.musicPlayerEnabled) music.reset();
-    await hotkey.applySpeechSettings(saved.speech);
+    await hotkey?.applySpeechSettings(saved.speech);
     return saved;
   });
   handle(ipcChannels.updatesCheck, async (_event, input) => {
@@ -1965,7 +1967,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   const offlineVoiceModels = 'Model downloads are off in the isolated preview. Use an already verified local voice model.';
   handle(ipcChannels.speechEnsureModel, async (_event, input) => {
     const { modelId } = speechModelInputSchema.parse(input);
-    if (liveControl?.offlinePreview) {
+    if (preview) {
       if (!await speech.hasVerifiedModel?.(modelId)) throw new Error(offlineVoiceModels);
       return;
     }
@@ -1973,7 +1975,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   });
   handle(ipcChannels.speechDownloadModel, async (_event, input) => {
     const { modelId } = speechModelInputSchema.parse(input);
-    if (liveControl?.offlinePreview) throw new Error(offlineVoiceModels);
+    if (preview) throw new Error(offlineVoiceModels);
     await speech.download(modelId);
     return speechStatusSchema.parse(await speech.getStatus());
   });
@@ -2027,7 +2029,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   });
   handle(ipcChannels.speechHotkeyStatus, (_event, input) => {
     emptyInputSchema.parse(input);
-    return speechHotkeyStatusSchema.parse(hotkey.getStatus());
+    return speechHotkeyStatusSchema.parse(hotkey?.getStatus() ?? { pushToTalkAvailable: false });
   });
   const requireMusicEnabled = async () => {
     if (!(await settings.load()).musicPlayerEnabled) {
@@ -2153,6 +2155,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
 
   const openRecoveredProjectPath = (projectPath: string, owner?: BrowserWindow) => {
     const open = async () => {
+      if (preview && !preview.pinProject(projectPath)) throw new Error('Open a project inside the preview workspace.');
       const opened = await openProjectPath(projectPath, owner);
       await applyPendingRecovery(runtime, recovery);
       const current = runtime.getState();

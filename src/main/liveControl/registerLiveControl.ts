@@ -12,6 +12,7 @@ import type { SpeechService } from '../speech/SpeechService';
 import { isTrustedRendererUrl, type TrustedRendererPolicy } from '../security/trustedRenderer';
 import { LiveControlCoordinator, LiveControlSetupError, type LiveControlPeer } from './LiveControlCoordinator';
 import { LiveControlPreferenceStore } from './LiveControlPreferences';
+import type { LiveControlProfile } from './previewProfile';
 
 interface Services {
   readonly register: (channel: string, handler: (event: Electron.IpcMainInvokeEvent, input: unknown) => unknown | Promise<unknown>) => void;
@@ -24,17 +25,15 @@ interface Services {
   readonly speech: Pick<SpeechService, 'checkLiveControlModel'> | undefined;
   readonly voice: SpeechOwnership;
   readonly profilePath: string;
+  readonly preview: LiveControlProfile | undefined;
   readonly historyError: () => void;
 }
 
 export function registerLiveControl(services: Services) {
-  const { runtime, connections, voice, rendererPolicy } = services;
-  const requested = process.env.FATE_LIVE_CONTROL_PREVIEW === '1';
-  const isolatedProfile = process.env.PI_DESKTOP_E2E_USER_DATA?.trim();
-  const enabled = requested && !app.isPackaged && !rendererPolicy.developmentOrigin && !!runtime && !!connections
-    && !!isolatedProfile && path.resolve(services.profilePath) === path.resolve(isolatedProfile, 'fateGUI') && process.env.PI_OFFLINE !== undefined;
-  const fakeAudio = enabled && process.env.FATE_LIVE_CONTROL_PREVIEW_MIC === '1'
-    && app.commandLine.hasSwitch('use-fake-device-for-media-stream') && Boolean(app.commandLine.getSwitchValue('use-file-for-fake-audio-capture'));
+  const { runtime, connections, voice, rendererPolicy, preview } = services;
+  const enabled = !!preview && !app.isPackaged && !rendererPolicy.developmentOrigin && !!runtime && !!connections
+    && path.resolve(services.profilePath) === preview.dataRoot;
+  const fakeAudio = enabled && !!preview.audioCurrent;
   const source = enabled ? fakeAudio ? 'microphone' : 'fixture' : null;
   let sleeping = false;
   let locked = false;
@@ -43,19 +42,21 @@ export function registerLiveControl(services: Services) {
     const sender = webContents.fromId(id);
     if (sender && !sender.isDestroyed() && !sender.isCrashed()) sender.send(liveControlChannels.state, liveControlStateSchema.parse(state));
   };
-  const fixtureRoot = path.join(path.dirname(services.profilePath), 'workspace');
   const coordinator = new LiveControlCoordinator({
     source, preferences,
-    shellIssue: requested && !enabled ? 'Live Control preview requires an isolated, offline desktop build.' : null,
+    shellIssue: preview && !enabled ? 'Live Control preview requires an isolated, offline desktop build.' : null,
     localGeneration: () => connections?.localTargetGeneration ?? null,
     authorize: async (scope) => {
-      const relative = path.relative(fixtureRoot, scope.projectPath);
-      if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      const projectCurrent = preview?.pinProject(scope.projectPath);
+      if (!projectCurrent) {
         throw new LiveControlSetupError('Open a synthetic project inside the isolated profile’s workspace folder.');
       }
       const focus = runtime?.getFocused();
       const grant = await focus?.authorizeLiveControl(scope, services.historyError);
-      return grant ? { current: () => runtime?.getFocused() === focus && grant.current(), record: grant.record } : null;
+      return grant ? {
+        current: () => runtime?.getFocused() === focus && grant.current() && projectCurrent(),
+        record: (activity) => { if (projectCurrent()) grant.record(activity); },
+      } : null;
     },
     reserve: () => {
       if (voice.target() || voice.liveControlActive()) throw new Error('Wait for the current speech recording to finish.');
@@ -73,6 +74,7 @@ export function registerLiveControl(services: Services) {
       if (!fakeAudio || !services.speech || !selected.enabled) throw new LiveControlSetupError('Enable local voice input in Settings → Voice.');
       const issue = await services.speech.checkLiveControlModel(selected.modelId, selected.language);
       if (issue) throw new LiveControlSetupError(issue);
+      if (!preview.audioCurrent?.()) throw new LiveControlSetupError('The fake audio fixture changed. Restart the preview.');
       const attemptId = randomUUID();
       const sender = webContents.fromId(peer.id);
       const current = () => valid() && sameSpeechSettings(selected, services.speechSettings());
@@ -157,9 +159,16 @@ export function registerLiveControl(services: Services) {
     screen.on('display-metrics-changed', displayChanged);
   }
   return {
-    offlinePreview: enabled,
     get hasSession() { return coordinator.hasSession; },
-    admitDictation: (claim: () => void) => coordinator.admitDictation(claim),
+    allowsAudio: (sender: Electron.WebContents) => {
+      if (!fakeAudio || !preview.audioCurrent?.()) return false;
+      coordinator.recheck();
+      return voice.target() === sender || !!coordinator.snapshot(sender.id).session?.capture;
+    },
+    admitDictation: (claim: () => void) => coordinator.admitDictation(() => {
+      if (preview && (!fakeAudio || !preview.audioCurrent?.())) throw new Error('Dictation requires a fake audio fixture in this preview.');
+      claim();
+    }),
     recheck: () => coordinator.recheck(),
     endForChatTurn: () => coordinator.endForChatTurn(),
     settingsChanged: (previous: SpeechSettings, saved: SpeechSettings) => {

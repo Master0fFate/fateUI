@@ -29,7 +29,7 @@ import { CrashTelemetryService } from './logging/CrashTelemetry';
 import { MEDIA_SCHEME, MusicService, PublicHttpsProxy } from './music/MusicService';
 import { BrowserRuntimeBridge } from './pi/BrowserRuntimeBridge';
 import { ComputerUseService } from './computer/ComputerUseService';
-import { assertLiveControlAudioFixture, prepareLiveControlProfile } from './liveControl/previewProfile';
+import { prepareLiveControlProfile, type LiveControlProfile } from './liveControl/previewProfile';
 import type { PiRuntimeService } from './pi/PiRuntimeService';
 import { DesktopMonitorWatches } from './pi/DesktopMonitorWatches';
 import { resolveGitHubWatch } from './pi/monitorSources';
@@ -95,18 +95,22 @@ try {
 // second writable owner. Use New Window for another view of the existing owner.
 const newInstanceRequested = process.env.FATE_NEW_INSTANCE === '1' || hasNewInstanceFlag(process.argv);
 const isolatedUserData = process.env.PI_DESKTOP_E2E_USER_DATA?.trim() || undefined;
-const liveControlFixture = !app.isPackaged && process.env.FATE_LIVE_CONTROL_PREVIEW === '1';
-if (liveControlFixture) {
+function preparePreview(): LiveControlProfile | undefined {
+  if (app.isPackaged || process.env.FATE_LIVE_CONTROL_PREVIEW !== '1') return undefined;
   try {
-    if (parseConnectionProfile(process.argv)) throw new Error('Remote connections cannot launch the Live Control preview.');
-    prepareLiveControlProfile(isolatedUserData, process.env);
-    const audioFixture = app.commandLine.getSwitchValue('use-file-for-fake-audio-capture');
-    if (audioFixture) assertLiveControlAudioFixture(isolatedUserData, audioFixture);
+    if (parseConnectionProfile(process.argv) || initialLaunchError || newInstanceRequested || process.env.PI_DESKTOP_SMOKE === '1') {
+      throw new Error('Launch one local Live Control preview without remote or smoke options.');
+    }
+    const preview = prepareLiveControlProfile(isolatedUserData, app.getPath('userData'), process.env, app.commandLine, process.argv);
+    if (initialProjectPath && !preview.pinProject(initialProjectPath)) throw new Error('Launch only a project inside the preview workspace.');
+    return preview;
   } catch (error) {
-    process.stderr.write(`Live Control preview was not started: ${error instanceof Error ? error.message : 'profile isolation failed'}\n`);
+    const reason = error instanceof Error && !('code' in error) ? error.message : 'profile or audio fixture unavailable';
+    process.stderr.write(`Live Control preview was not started: ${reason}\n`);
     process.exit(1);
   }
 }
+const preview = preparePreview();
 if (isolatedUserData) {
   const resolvedUserData = path.resolve(isolatedUserData);
   process.env.FATE_GUI_DATA_DIR ??= path.join(resolvedUserData, 'fateGUI');
@@ -242,7 +246,7 @@ const updates = new UpdateService(installedVersionPath, {
 });
 const windowState = new WindowStateService(logs);
 const music = new MusicService();
-const computerUse = new ComputerUseService(logs, !liveControlFixture);
+const computerUse = new ComputerUseService(logs, !preview);
 const rendererNetworkProxy = new PublicHttpsProxy();
 const speech = new SpeechService(logs);
 let voiceTarget: () => Electron.WebContents | null = () => null;
@@ -253,7 +257,7 @@ let heldTarget: Electron.WebContents | null = null;
 const eligibleVoiceTarget = (contents: Electron.WebContents | null | undefined): contents is Electron.WebContents =>
   !!contents && !contents.isDestroyed() && !contents.isCrashed() && !contents.isLoadingMainFrame()
   && BrowserWindow.fromWebContents(contents)?.webContents === contents && isTrustedRendererUrl(contents.getURL(), rendererPolicy);
-const hotkey = new GlobalHotkeyService(logs, (action) => {
+const hotkey = preview ? null : new GlobalHotkeyService(logs, (action) => {
   if (liveControl?.hasSession) return;
   const owner = voiceTarget();
   if (action === 'start' && owner) return;
@@ -331,7 +335,7 @@ const shutdown = new ShutdownCoordinator({
     computerUseShutdown ?? Promise.resolve(),
     core?.shutdownCore() ?? coreStartup?.then((created) => created.shutdownCore()) ?? Promise.resolve({ status: 'settled' as const }),
     speech.dispose(),
-    hotkey.dispose(),
+    hotkey?.dispose() ?? Promise.resolve(),
     windowState.flush(),
     remoteOutcomes?.flush() ?? Promise.resolve(),
     browserHost ? browserHost.reset() : Promise.resolve(),
@@ -411,7 +415,7 @@ if (instanceProfile.mode === 'single' && instancePrimaryApp) {
   app.on('second-instance', (_event, commandLine, workingDirectory, additionalData) => {
     // A contender probes occupied Chromium slots; this is not a request to
     // focus the owner or forward a project/connection into its live runtime.
-    if (isMultiInstanceProbe(commandLine, additionalData) || hostStopping || startupFailed) return;
+    if (preview || isMultiInstanceProbe(commandLine, additionalData) || hostStopping || startupFailed) return;
     openAppWindow?.();
     try {
       const connectionProfile = parseConnectionProfile(commandLine);
@@ -570,21 +574,22 @@ app.whenReady().then(async () => {
     proxyBypassRules: developmentBypass ? `<-loopback>,${developmentBypass}` : '<-loopback>',
   });
   logs.write('info', 'app', `Fate UI ${app.getVersion()} started in instance slot ${instanceProfile.slot}.`);
+  const audioAllowed = (sender: Electron.WebContents) => !preview || liveControl?.allowsAudio(sender) === true;
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
     const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined;
     const allowed = () => permission === 'media' && details.isMainFrame && !webContents.isDestroyed()
       && (isTrustedRendererUrl(details.requestingUrl, rendererPolicy)
         || (!rendererPolicy.developmentOrigin && ['file://', 'file:///'].includes(details.requestingUrl)))
       && BrowserWindow.fromWebContents(webContents)?.webContents === webContents
-      && isTrustedAudioPermissionRequest(rendererPolicy, { documentUrl: webContents.getURL(), mediaTypes });
-    if (allowed() && process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') {
+      && isTrustedAudioPermissionRequest(rendererPolicy, { documentUrl: webContents.getURL(), mediaTypes }) && audioAllowed(webContents);
+    if (!preview && allowed() && process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') {
       void systemPreferences.askForMediaAccess('microphone').then((granted) => callback(granted && allowed()), () => callback(false));
     } else callback(allowed());
   });
   session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => (
     permission === 'media'
     && details.isMainFrame && details.mediaType === 'audio'
-    && !!webContents && BrowserWindow.fromWebContents(webContents)?.webContents === webContents
+    && !!webContents && BrowserWindow.fromWebContents(webContents)?.webContents === webContents && audioAllowed(webContents)
     && isTrustedAudioPermissionRequest(rendererPolicy, {
       // Packaged pages report the broad `file://` origin; the exact WebContents URL is the security boundary.
       documentUrl: webContents?.getURL(),
@@ -635,7 +640,7 @@ app.whenReady().then(async () => {
   desktopRuntime.setChildMonitorTargetInvalidation((owner) => desktopWatches.clearOwner(owner));
   desktopRuntime.setMonitorWorkspacePins((root) => desktopWatches.hasActiveWork(root));
   desktopRuntime.subscribeMonitorTargetInvalidation((root, sessionId) => desktopWatches.clear(root, sessionId));
-  const mainCommands = registerIpc({ runtime, ...(useCoreIpcAdapter ? { core } : { monitorCore: core }), connections, ...(connectionEditor ? { connectionEditor } : {}), projects, files, git, settings, learning: core.learning, terminal, logs, music, computerUse, speech, hotkey, updates, ...(recovery ? { recovery } : {}), browser: browserHost, attestations: core.attestations, checkpoints: new CheckpointRestoreService(core.attestations, core.checkpoints), newWindow: () => windows.createWindow(), rendererPolicy, monitorWatches: desktopWatches });
+  const mainCommands = registerIpc({ preview, runtime, ...(useCoreIpcAdapter ? { core } : { monitorCore: core }), connections, ...(connectionEditor ? { connectionEditor } : {}), projects, files, git, settings, learning: core.learning, terminal, logs, music, computerUse, speech, hotkey, updates, ...(recovery ? { recovery } : {}), browser: browserHost, attestations: core.attestations, checkpoints: new CheckpointRestoreService(core.attestations, core.checkpoints), newWindow: () => windows.createWindow(), rendererPolicy, monitorWatches: desktopWatches });
   // A saved remote target never starts local catalog requests.
   if (connections.isLocal) void desktopRuntime.refreshModelCatalogsOnStartup();
   connections.subscribe((state) => {
@@ -651,7 +656,7 @@ app.whenReady().then(async () => {
   liveControl = mainCommands.liveControl;
   voiceTarget = mainCommands.voiceTarget;
   dispatcher.setOpener(mainCommands.openProjectPath);
-  void hotkey.applySpeechSettings(settings.get().speech).then((status) => {
+  void hotkey?.applySpeechSettings(settings.get().speech).then((status) => {
     if (status.reason) logs.write('warn', 'speech', status.reason);
   });
   if (hostStopping) return;

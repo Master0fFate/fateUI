@@ -131,7 +131,7 @@ export class SpeechService {
     if (language !== 'auto' && language !== 'en') return 'English Live requires English or automatic language selection.';
     const installed = await this.hasVerifiedModel(modelId);
     if (this.disposed || this.removing.has(modelId)) return 'Live speech is unavailable.';
-    return installed ? null : 'Install English Live in Voice settings to use Live Control.';
+    return installed ? null : 'Put a verified English Live model file in the local preview. Downloads are disabled.';
   }
 
   async getStatus(): Promise<SpeechStatus> {
