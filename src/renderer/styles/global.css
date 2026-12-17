@@ -1251,6 +1251,8 @@ body .context-picker {
 .chat-message-row--system { max-width: 94%; margin-inline: auto; }
 .chat-message { width: fit-content; max-width: 100%; padding: 11px 14px; border: 1px solid var(--theme-border); border-radius: 10px; background: var(--theme-raised); }
 .chat-message--user { background: var(--theme-border); border-color: var(--theme-border-strong); }
+.chat-message--user :is(.message-plain, .markdown-content) { direction: ltr; text-align: start; }
+.chat-message--user :is(.message-plain, .markdown-content :is(p, li, h1, h2, h3, h4, h5, h6)) { unicode-bidi: plaintext; }
 .chat-message--system { padding: 8px 11px; border-color: var(--theme-border-strong); background: color-mix(in srgb, var(--theme-raised) 82%, var(--theme-canvas)); }
 .chat-message--system .markdown-content { color: var(--theme-text-soft); font-size: 11px; line-height: 1.5; }
 .chat-message--error { border-color: var(--theme-border-strong); background: var(--theme-raised); }
@@ -3464,7 +3466,6 @@ margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color
   margin-left: auto;
   --message-direction: to left;
 }
-:root[data-skin="default"] .chat-message--user :is(.message-plain, .markdown-content > p) { text-align: right; }
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
   :root[data-skin="default"] .chat-message:is(.chat-message--assistant, .chat-message--user):not(.chat-message--error)::before {
     content: "";
