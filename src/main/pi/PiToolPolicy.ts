@@ -14,7 +14,7 @@ import type { PermissionLevel } from '../../shared/contracts/ipc';
 import { childToolNames, legacyChildToolNames, toolMinimumPermission, type ChildToolName } from '../../shared/contracts/multiAgent';
 import { permissionRank } from '../../core/security/PermissionPolicy';
 import { createCapturedBashTool } from './BashOutputCapture';
-import { BASH_TIMEOUT_GUIDELINE, BASH_TIMEOUT_HINT, createBoundedBashOperations, DEFAULT_BASH_TIMEOUT_SECONDS } from './BoundedBashOperations';
+import { BASH_TIMEOUT_GUIDELINE, BASH_TIMEOUT_HINT, createBoundedBashOperations, DEFAULT_BASH_TIMEOUT_SECONDS, WINDOWS_BASH_REDIRECT_GUIDELINE } from './BoundedBashOperations';
 import { rasterImageMimeType } from '../files/FilesystemService';
 import { PiDesktopError } from './errors';
 import { createConfiguredImageGenerator, createGenerateImageTool, createGeneratedImageStore } from './PiImageTool';
@@ -124,6 +124,9 @@ export class ProjectPathPolicy {
 
   async writable(input: string): Promise<string> {
     const target = this.lexical(input);
+    if (process.platform === 'win32' && /(?:^|\\)nul(?:\\|$)/iu.test(target.slice(path.parse(target).root.length))) {
+      throw this.denied('NUL is a reserved Windows filename. Choose another path.');
+    }
     if (this.access.fullAccess) return target;
     try {
       const canonical = path.normalize(await fs.realpath(target));
@@ -568,6 +571,7 @@ export async function createProjectConfinedTools(
   });
   bash.description = bash.description.replace('Optionally provide a timeout in seconds.', `Default timeout is ${DEFAULT_BASH_TIMEOUT_SECONDS} seconds; pass timeout (seconds) to change it.`);
   bash.promptGuidelines = [...(bash.promptGuidelines ?? []), BASH_TIMEOUT_GUIDELINE];
+  if (process.platform === 'win32') bash.promptGuidelines.push(WINDOWS_BASH_REDIRECT_GUIDELINE);
   const executeBash = bash.execute;
   bash.execute = (...args) => {
     // Shell authority has always refused synchronously. Keep that contract at

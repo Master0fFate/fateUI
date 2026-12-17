@@ -183,6 +183,8 @@ The agent’s shell tool keeps at most **16 MiB per command** in its automatic t
 
 For a complete large log, redirect output explicitly to a file you control. The limit applies only to the automatic log. Commands can still write their own files, and separate commands can leave separate temporary logs.
 
+On Windows, use `>/dev/null` or `2>/dev/null` in the agent’s Bash tool. Git Bash can create a literal file named `NUL` when given a `cmd.exe` redirect such as `>NUL`. Fate rejects common direct redirects to `NUL` and direct agent file writes to that name. It does not rewrite commands or delete existing files. Scripts, nested shells, terminal commands and third-party MCP servers can still write files independently.
+
 ## Manual terminal and embedded browser
 
 A manual terminal and an embedded browser sit alongside agent activity. The manual terminal is labeled and kept visibly **separate from Pi-generated tool activity**.
