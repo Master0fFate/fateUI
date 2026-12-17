@@ -50,9 +50,10 @@ type Capture = {
   readonly id: string;
   readonly reader: LiveControlIntentReader;
   readonly generation: number;
+  readonly cancelSetup: () => void;
   engine: LiveControlCapture | null;
-  phase: 'preparing' | 'offered' | 'starting' | 'ready';
-  timeout: ReturnType<typeof setTimeout>;
+  phase: 'preparing' | 'offered' | 'ready';
+  deadline: { at: number; reason: string; timer: ReturnType<typeof setTimeout> };
 };
 
 type Session = {
@@ -100,7 +101,10 @@ export class LiveControlCoordinator {
 
   recheck(): void {
     const session = this.session;
-    if (session && !this.current(session)) this.stop(session, 'Live Control ended because the window, host, chat or access changed.');
+    if (!session) return;
+    if (!this.current(session)) this.stop(session, 'Live Control ended because the window, host, chat or access changed.');
+    else if (session.capture && !session.peer.focused()) this.suspendSession(session, 'paused', 'Window changed');
+    else if (session.capture && performance.now() >= session.capture.deadline.at) this.suspendSession(session, 'paused', session.capture.deadline.reason);
   }
 
   suspend(reason: string): void {
@@ -250,19 +254,11 @@ export class LiveControlCoordinator {
       if (input.action === 'capture-lost') {
         this.suspendSession(session, 'paused', 'Microphone unavailable. Check the input device, then resume.');
       } else if (capture.phase === 'offered' && this.captureCurrent(session, capture)) {
-        capture.phase = 'starting';
+        capture.phase = 'ready';
         session.view.microphone = 'on';
-        this.emit(session);
-        try {
-          await capture.engine?.start();
-          if (!this.captureCurrent(session, capture)) return;
-          capture.phase = 'ready';
-          clearTimeout(capture.timeout);
-          capture.timeout = this.captureTimeout(session, capture, MAX_CAPTURE_MS, 'The speech stream ended. Resume to start another.');
-          this.update(session, phase === 'waiting' ? 'waiting' : 'listening', null);
-        } catch {
-          if (this.captureCurrent(session, capture)) this.suspendSession(session, 'paused', 'Local speech could not start. Check the installed model, then resume.');
-        }
+        clearTimeout(capture.deadline.timer);
+        capture.deadline = this.captureDeadline(session, MAX_CAPTURE_MS, 'The speech stream ended. Resume to start another.');
+        this.update(session, phase === 'waiting' ? 'waiting' : 'listening', null);
       }
     }
   }
@@ -278,40 +274,48 @@ export class LiveControlCoordinator {
       return;
     }
     if (session.capture) return;
-    const captureId = randomUUID();
+    let cancelSetup!: () => void;
+    const cancelled = new Promise<void>((resolve) => { cancelSetup = resolve; });
     const capture: Capture = {
-      id: captureId, generation: session.view.generation, reader: new LiveControlIntentReader(), engine: null, phase: 'preparing',
-      timeout: setTimeout(() => this.suspendSession(session, 'paused', 'Speech setup timed out. Resume to retry.'), CAPTURE_SETUP_MS),
+      id: randomUUID(), generation: session.view.generation, reader: new LiveControlIntentReader(), engine: null, phase: 'preparing', cancelSetup,
+      deadline: this.captureDeadline(session, CAPTURE_SETUP_MS, 'Speech setup timed out. Resume to retry.'),
     };
-    capture.timeout.unref();
     session.capture = capture;
-    const valid = () => this.captureCurrent(session, capture);
     this.update(session, waiting ? 'waiting' : 'starting', 'Preparing local speech…');
+    await Promise.race([this.prepareCapture(session, capture), cancelled]);
+  }
+
+  private async prepareCapture(session: Session, capture: Capture): Promise<void> {
+    const valid = () => this.captureCurrent(session, capture);
     try {
-      const engine = await this.options.prepareCapture(session.peer, captureId, valid, (update) => this.recognized(session, capture, update));
+      const engine = await this.options.prepareCapture(session.peer, capture.id, valid, (update) => this.recognized(session, capture, update));
       if (!valid()) { await engine.close(); return; }
       capture.engine = engine;
+      await engine.start();
+      if (!valid()) return;
       capture.phase = 'offered';
-      session.view.capture = { id: captureId, deviceId: engine.deviceId };
+      session.view.capture = { id: capture.id, deviceId: engine.deviceId };
       session.view.microphone = 'starting';
       this.emit(session);
     } catch (error) {
-      if (valid()) this.suspendSession(session, 'paused', error instanceof LiveControlSetupError ? error.message : 'Local speech is unavailable.');
+      if (!valid()) return;
+      const message = capture.engine ? 'Local speech could not start. Check the installed model, then resume.' : 'Local speech is unavailable.';
+      this.suspendSession(session, 'paused', error instanceof LiveControlSetupError ? error.message : message);
     }
   }
 
-  private captureTimeout(session: Session, capture: Capture, milliseconds: number, message: string): ReturnType<typeof setTimeout> {
+  private captureDeadline(session: Session, milliseconds: number, reason: string): Capture['deadline'] {
+    const at = performance.now() + milliseconds;
     const timer = setTimeout(() => {
-      if (this.session !== session || session.capture !== capture) return;
+      if (session.capture?.deadline.timer !== timer) return;
       this.recheck();
-      if (this.session === session) this.suspendSession(session, 'paused', message);
+      if (session.capture?.deadline.timer === timer) this.suspendSession(session, 'paused', reason);
     }, milliseconds);
     timer.unref();
-    return timer;
+    return { at, reason, timer };
   }
 
   private recognized(session: Session, capture: Capture, update: SpeechStreamUpdate): void {
-    this.recheck();
     if (!this.captureCurrent(session, capture)) return;
     if (update.state !== 'active') {
       this.suspendSession(session, 'paused', update.state === 'error' ? 'Local speech stopped. Resume to try again.' : 'The speech stream ended. Resume to start another.');
@@ -322,7 +326,9 @@ export class LiveControlCoordinator {
       this.suspendSession(session, 'paused', 'The speech stream reached its limit. Resume to continue.');
       return;
     }
-    for (const intent of capture.reader.read(update.committed)) this.interpret(session, intent);
+    const intents = capture.reader.read(update.committed);
+    if (intents.includes('stop')) { this.stop(session, 'Stopped'); return; }
+    for (const intent of intents) this.interpret(session, intent);
   }
 
   private interpret(session: Session, intent: LocalIntent, quickCommand = false): void {
@@ -379,8 +385,8 @@ export class LiveControlCoordinator {
   }
 
   private canDispatch(session: Session, generation: number): boolean {
-    if (!this.current(session)) { this.recheck(); return false; }
-    return session.grant !== null && session.peer.focused() && session.view.generation === generation
+    this.recheck();
+    return this.session === session && session.grant !== null && session.peer.focused() && session.view.generation === generation
       && (session.view.phase === 'thinking' || session.view.phase === 'executing');
   }
 
@@ -401,7 +407,9 @@ export class LiveControlCoordinator {
   }
 
   private captureCurrent(session: Session, capture: Capture): boolean {
-    return this.current(session) && session.peer.focused() && session.capture === capture && capture.generation === session.view.generation;
+    if (session.capture !== capture) return false;
+    this.recheck();
+    return this.session === session && session.capture === capture && capture.generation === session.view.generation;
   }
 
   private current(session: Session): boolean {
@@ -428,7 +436,8 @@ export class LiveControlCoordinator {
     session.view.capture = null;
     session.view.microphone = 'off';
     if (capture) {
-      clearTimeout(capture.timeout);
+      clearTimeout(capture.deadline.timer);
+      capture.cancelSetup();
       void capture.engine?.close().catch(() => undefined);
     }
   }

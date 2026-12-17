@@ -48,20 +48,20 @@ export class VoiceStreamFeedQueue {
   constructor(
     private readonly send: (audio: ArrayBuffer) => Promise<void>,
     private readonly onError: (error: unknown) => void,
-    private readonly gate: SpeechGate = new SpeechGate(),
+    private readonly gate: SpeechGate | null = new SpeechGate(),
     private readonly onBacklogSeconds?: (seconds: number) => void,
   ) {}
 
   push(pcm: Float32Array): boolean {
     if (this.closed || this.failure || pcm.length === 0) return false;
-    const forwarded = this.gate.push(pcm);
+    const forwarded = this.gate ? this.gate.push(pcm) : pcm;
     if (!forwarded || forwarded.length === 0) return false;
     return this.enqueue(forwarded);
   }
 
   async closeAndDrain(): Promise<void> {
     this.closed = true;
-    const tail = this.gate.flush();
+    const tail = this.gate?.flush();
     if (tail && tail.length > 0 && !this.failure && !this.cancelled) this.enqueue(tail);
     while (this.draining) await this.draining;
     if (this.failure) throw this.failure;

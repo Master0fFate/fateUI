@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { LiveControlFixturePhrase } from '../../shared/contracts/liveControl';
 
 export type LocalIntent = 'scroll-down' | 'scroll-up' | 'wait' | 'continue' | 'pause' | 'cancel' | 'stop' | 'unclear';
@@ -20,47 +21,77 @@ export const fixtureSpeech: Readonly<Record<LiveControlFixturePhrase, string>> =
   unclear: 'check the other one',
 };
 
-const correctionPattern = /^actually(?:,\s*|\s+|$)(.*)$/u;
+const MAX_INTENTS = 32;
+const closingQuote = new Map([['“', '”'], ['‘', '’'], ['«', '»']]);
+
+function fingerprint(text: string): string {
+  return createHash('sha256').update(text, 'utf16le').digest('hex');
+}
 
 export class LiveControlIntentReader {
-  private prefix = '';
-  private openClause = false;
-  private awaitingCorrection = false;
-  private quoted = false;
+  private received = 0;
+  private digest = '';
+  private cursor = 0;
+  private quote: string | null = null;
+  private emitted: LocalIntent | undefined;
+  private correcting = false;
 
   read(committed: string): LocalIntent[] {
     if (committed.length > MAX_LOCAL_COMMITTED_CHARS) return ['pause'];
-    const text = committed.toLowerCase().trim().replace(/\s+/gu, ' ');
-    if (!text || text === this.prefix || !text.startsWith(this.prefix)) return [];
-    let cursor = this.prefix.length;
-    if (this.openClause && !this.awaitingCorrection && !/^\s*,?\s*actually\b/u.test(text.slice(cursor))) {
-      const boundary = /[.!?;]+/gu;
-      boundary.lastIndex = cursor;
-      const end = boundary.exec(text);
-      if (!end) return [];
-      cursor = boundary.lastIndex;
-    }
+    if (committed.length <= this.received) return [];
+    if (this.received && fingerprint(committed.slice(0, this.received)) !== this.digest) return [];
+    this.received = committed.length;
+    this.digest = fingerprint(committed);
     const actions: LocalIntent[] = [];
-    const clauses = /([^.!?;]*)([.!?;]+|$)/gu;
-    clauses.lastIndex = cursor;
+    const clauses = /([^.!?;…]*)([.!?;…]+|$)/gu;
+    clauses.lastIndex = this.cursor;
     let clause: RegExpExecArray | null;
-    while ((clause = clauses.exec(text)) !== null && clause[0]) {
-      const raw = clause[1]!.trim();
+    while ((clause = clauses.exec(committed)) !== null && clause[0]) {
       const closed = Boolean(clause[2]);
-      const correction = raw.replace(/^,\s*/u, '').match(correctionPattern);
-      const intent = intents.get(correction?.[1] ?? raw);
-      if (!closed && !intent && !correction) break;
-      const quoteCount = raw.match(/["“”]/gu)?.length ?? 0;
-      const literal = this.quoted || quoteCount > 0;
-      this.quoted = Boolean((Number(this.quoted) + quoteCount) % 2);
-      if (!literal && correction && !this.awaitingCorrection) actions.push('cancel');
-      if (!literal && intent) actions.push(intent);
-      else if (raw && !correction) actions.push('unclear');
-      this.awaitingCorrection = !literal && Boolean(correction && !correction[1]);
-      this.openClause = !closed;
-      this.prefix = text.slice(0, clauses.lastIndex);
-      if (actions.length >= 32) return ['pause'];
+      const text = this.unquoted(clause[1]!.trim().toLowerCase().replace(/\s+/gu, ' '), closed);
+      const correction = text.match(/^(?:(.+?)(?:, ?| ))?actually(?:, ?| |$)(.*)$/u);
+      let phrase = text;
+      if (correction && (!correction[1] || intents.get(correction[1])?.startsWith('scroll-'))) {
+        if (!this.correcting) {
+          if (actions.length < MAX_INTENTS) actions.push('cancel');
+          this.correcting = true;
+          this.emitted = undefined;
+        }
+        phrase = correction[2]!;
+      }
+      const interrupt = phrase.match(/^(.+), ?(stop|wait|pause|cancel)$/u);
+      if (interrupt) {
+        const prior = intents.get(interrupt[1]!);
+        if (prior && (prior.startsWith('scroll-') || interrupt[2] === 'stop')) phrase = interrupt[2]!;
+      }
+      const intent = intents.get(phrase);
+      if (intent === 'stop' && actions.length >= MAX_INTENTS) return ['stop'];
+      if (actions.length < MAX_INTENTS && intent !== this.emitted && intent) {
+        actions.push(intent);
+        this.emitted = intent;
+      } else if (actions.length < MAX_INTENTS && closed && phrase && !this.emitted) actions.push('unclear');
+      if (!closed) break;
+      this.cursor = clauses.lastIndex;
+      this.emitted = undefined;
+      this.correcting = false;
     }
+    if (actions.length >= MAX_INTENTS) return actions.includes('stop') ? ['stop'] : ['pause'];
     return actions;
+  }
+
+  private unquoted(text: string, closed: boolean): string {
+    let quote = this.quote;
+    if (quote && text.startsWith(quote)) {
+      text = text.slice(1).trimStart();
+      quote = null;
+    }
+    let literal = Boolean(quote);
+    for (const [mark] of text.matchAll(/["“”‘`«»]|(?<!\p{L})['’]|['’](?!\p{L})/gu)) {
+      literal = true;
+      if (!quote) quote = closingQuote.get(mark) ?? mark;
+      else if (quote === mark) quote = null;
+    }
+    if (closed) this.quote = quote;
+    return literal ? '' : text;
   }
 }

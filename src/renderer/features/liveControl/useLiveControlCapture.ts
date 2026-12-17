@@ -31,13 +31,18 @@ export function useLiveControlCapture(api: LiveControlApi | undefined, session: 
       queue.cancel();
       if (attempted.current === captureId) void api.controlLiveControl({ action: 'capture-lost', ...lease }).catch(() => undefined);
     };
-    const queue = new VoiceStreamFeedQueue((audio) => api.feedLiveControl({ ...lease, audio }), lost);
+    const queue = new VoiceStreamFeedQueue((audio) => api.feedLiveControl({ ...lease, audio }), lost, null);
     const start = async () => {
       if (signal.aborted) return;
       attempted.current = captureId;
       if (!starting) return lost();
       await startVoiceStream(deviceId, SPEECH_GATE_FRAME_SAMPLES * 3, (pcm) => {
-        if (ready && !signal.aborted) queue.push(pcm);
+        if (!ready || signal.aborted) return;
+        for (let index = 0; index < pcm.length; index++) {
+          const sample = pcm[index]!;
+          if (Number.isFinite(sample) && Math.abs(sample) > 1) pcm[index] = Math.sign(sample);
+        }
+        queue.push(pcm);
       }, { signal, onLost: lost });
       if (signal.aborted) return;
       const { session: current } = await api.controlLiveControl({ action: 'capture-ready', ...lease });
