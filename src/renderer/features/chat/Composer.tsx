@@ -33,6 +33,8 @@ import { TaskStrip } from '../tasks/TaskStrip';
 import { availableEfforts, type Effort } from '../../../shared/effort';
 import { BranchChip } from './BranchChip';
 import { useComputerUseSwitch } from '../computerUseSwitch';
+import { LiveVoiceButton } from '../liveControl/LiveVoiceButton';
+import { useLiveControl } from '../liveControl/useLiveControl';
 import { ContextWheel } from './ContextWheel';
 import { EffortSlider } from './EffortSlider';
 import { ComposerPresentation, useComposerMetrics } from './ComposerInput';
@@ -1003,6 +1005,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const showToast = useUiStore((state) => state.showToast);
   const speech = useUiStore((state) => state.speech);
   const speechDownload = useUiStore((state) => state.speechDownload);
+  const liveControl = useLiveControl();
   const isLiveModel = speech.enabled && speech.liveTranscription && supportsLiveSpeech(speech.modelId);
   const connected = runtime.status === 'ready';
   const canType = connected || runtime.status === 'auth-required';
@@ -2257,6 +2260,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
 
   const startVoiceRecording = async (hotkey = false) => {
     const runtimeNow = useRuntimeStore.getState().runtime;
+    if (liveControl?.state.preferences.mode === 'live-control' || (liveControl?.state.session && liveControl.state.session.phase !== 'stopped')) return;
     if (!hasCapability('microphone') || !speech.enabled || speechDownload || voiceAttempt.current || runtimeNow.status !== 'ready' || !getFateApiOptional()
       || submittingRef.current || optimizingPromptRef.current) return;
     const input = textarea.current;
@@ -2705,7 +2709,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   };
   // Keep cancellation and recording controls in reach while work is in progress.
   const improveInTools = narrowToolbar && !optimizingPrompt;
-  const voiceInTools = narrowToolbar && voiceState === 'idle';
+  const voiceInTools = narrowToolbar && voiceState === 'idle' && !liveControl;
   const improveAction = (
     <AppTooltip content={optimizingPrompt ? 'Cancel prompt improvement' : improveTooltip} wrapTrigger>
       <button className="voice-button prompt-optimize-button" type="button" data-advanced={advancedPromptImprovement || undefined}
@@ -2722,7 +2726,15 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       </button>
     </AppTooltip>
   );
-  const voiceAction = speech.enabled && (
+  const voiceAction = liveControl && voiceState === 'idle' ? (
+    <LiveVoiceButton key={JSON.stringify([runtime.project?.path, runtime.sessionId, liveControl.state.source])}
+      preview={liveControl} projectPath={runtime.project?.path} sessionId={runtime.sessionId}
+      dictationIssue={!speech.enabled ? 'Enable the microphone in Settings → Voice to dictate.'
+        : !hasCapability('microphone') ? unavailableExplanation.microphone
+          : speechDownload ? 'Wait for the voice model download to finish or cancel it in Settings.'
+            : connected ? null : 'Open a connected chat to dictate.'}
+      onDictate={() => void startVoiceRecording()} onError={setComposerError} />
+  ) : speech.enabled && (
     <AppTooltip
       content={!hasCapability('microphone') ? unavailableExplanation.microphone : voiceState === 'recording' ? (voiceLag ? 'Transcription is falling behind — stop soon to keep your text' : 'Stop and transcribe') : voiceState === 'downloading' ? `Downloading local model… ${voiceDownloadProgress}%` : speechDownload ? 'Wait for the voice model download to finish or cancel it in Settings.' : voiceState === 'preparing' ? 'Preparing microphone…' : voiceState === 'transcribing' ? 'Transcribing locally…' : 'Voice input'}
       wrapTrigger

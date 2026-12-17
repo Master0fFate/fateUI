@@ -8,6 +8,7 @@ import { desktopClientCapabilities, desktopHostCapabilities, type ClientCapabili
 import { capabilityAvailable, negotiateCapabilities } from './capabilityPolicy';
 import type { ManualTerminalApi } from '../../shared/contracts/terminal';
 import type { WordReviewApi } from '../../shared/contracts/wordReview';
+import type { LiveControlApi } from '../../shared/contracts/liveControl';
 
 export type RendererFateApi = FateApi & { readonly desktop?: DesktopOnlyApi; readonly web?: NetworkWorkspaceApi;
   readonly connections?: DesktopConnectionApi; readonly remote?: RemoteDesktopFateApi; readonly capabilities?: FeatureSupport;
@@ -97,8 +98,21 @@ function managed(api: RendererFateApi): { api: RendererFateApi; release: () => v
       return cleanup;
     }) as DesktopOnlyApi[K];
   };
+  const live = desktop?.liveControl;
+  const liveControl: LiveControlApi | undefined = live && {
+    getLiveControlState: () => live.getLiveControlState(),
+    controlLiveControl: (input) => live.controlLiveControl(input),
+    feedLiveControl: (input) => live.feedLiveControl(input),
+    onLiveControlState: (listener) => {
+      const unsubscribe = live.onLiveControlState(listener);
+      const cleanup = () => { if (nativeSubscriptions.delete(cleanup)) unsubscribe(); };
+      nativeSubscriptions.add(cleanup);
+      return cleanup;
+    },
+  };
   const wrappedDesktop = desktop && {
     ...selectDesktopMethods(desktop),
+    ...(liveControl ? { liveControl } : {}),
     ...(typeof desktop.onWindowState === 'function' ? { onWindowState: trackNative('onWindowState') } : {}),
     ...(typeof desktop.onBrowserLinkOpen === 'function' ? { onBrowserLinkOpen: trackNative('onBrowserLinkOpen') } : {}),
     ...(typeof desktop.onBrowserEvents === 'function' ? { onBrowserEvents: trackNative('onBrowserEvents') } : {}),
@@ -263,6 +277,12 @@ export function getMonitorWatchesApiOptional(): Pick<DesktopOnlyApi, 'getMonitor
   if (getWebApiOptional() || typeof desktop?.getMonitorWatches !== 'function'
     || typeof desktop.startMonitorWatch !== 'function' || typeof desktop.stopMonitorWatch !== 'function') return undefined;
   return desktop;
+}
+
+export function getLiveControlApiOptional(): LiveControlApi | undefined {
+  const api = getFateApiOptional();
+  if (!api?.desktop || api.web || (typeof api.connections?.getConnectionState === 'function' && connectionState?.kind !== 'local')) return undefined;
+  return api.desktop.liveControl;
 }
 
 export function getWordReviewApiOptional(): WordReviewApi | undefined {

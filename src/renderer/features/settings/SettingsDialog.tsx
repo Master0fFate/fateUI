@@ -50,6 +50,7 @@ import { HookSettings } from './HookSettings';
 import { LspSettings } from './LspSettings';
 import './settings-editors.css';
 import { UsageSettings } from './UsageSettings';
+import { VoiceSettings } from '../liveControl/VoiceSettings';
 import { HostSettings } from '../connections/HostSettings';
 import { useExecutionHost } from '../../platform/executionHost';
 import { DEFAULT_THEME_ID, type ThemeDefinition } from '../../../shared/themes';
@@ -1068,8 +1069,8 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                 </div>
               )}
 
-              {activeSection === 'voice' && (voiceSupported ? (
-                <div className="settings-panel" role="tabpanel" id="settings-panel-voice" aria-labelledby="settings-tab-voice">
+              {activeSection === 'voice' && <VoiceSettings onTabChange={() => setCapturingHotkey(false)}>
+                {(preview) => voiceSupported ? <>
                   <div className="settings-title"><div><h3>On-device voice input</h3></div></div>
                   <div className="settings-group">
                     <PreferenceToggle label="Microphone in composer" hint="Transcribe on this device. Audio stays local."
@@ -1080,6 +1081,13 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                       <div><strong>Microphone</strong></div>
                       <SelectControl compact={appearance.compactMode} label="Voice input device" value={settings.speech.inputDeviceId ?? ''} className="voice-device-select" disabled={inputDevicesLoading} options={inputDeviceOptions} onValueChange={(inputDeviceId) => setSettings({ ...settings, speech: { ...settings.speech, inputDeviceId: inputDeviceId || null } })} />
                     </div>
+                    {preview && <div className="settings-theme-row">
+                      <div><strong>Language</strong><small>English Live supports English input only.</small></div>
+                      <SelectControl compact={appearance.compactMode} label="Voice input language" value={settings.speech.language}
+                        options={[{ value: 'auto', label: 'Automatic' }, { value: 'en', label: 'English' },
+                          ...(!['auto', 'en'].includes(settings.speech.language) ? [{ value: settings.speech.language, label: settings.speech.language }] : [])]}
+                        onValueChange={(language) => setSettings({ ...settings, speech: { ...settings.speech, language } })} />
+                    </div>}
                     {unnamedMicrophones && typeof navigator.mediaDevices?.getUserMedia === 'function' && (
                       <button type="button" className="settings-providers-add" disabled={inputDevicesLoading} onClick={() => allowMicrophone.current?.()}>
                         <Mic2 size={14} aria-hidden="true" />{inputDevicesLoading ? 'Requesting access…' : 'Allow microphone access'}
@@ -1107,7 +1115,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                             <span className="voice-model-copy"><strong>{model.model}</strong><AppTooltip content={model.description}><small>{model.detail}</small></AppTooltip></span>
                           </button>
                           <div className="voice-model-meta">
-                            {model.streaming && <em className="voice-model-live">live</em>}
+                            {model.streaming ? <em className="voice-model-live">live</em> : preview && <span className="voice-model-tier">End of speech</span>}
                             <span className="voice-model-tier">{model.name}</span>
                             <div className="voice-model-action">
                               {speechBusy === model.id ? <AppTooltip content={activeProgress?.state === 'verifying' ? 'Verifying' : 'Cancel download'} sideOffset={7}><button type="button" className="voice-download-cancel" aria-label={`Cancel ${model.name} voice model download`} onClick={() => void cancelSpeechDownload(model.id)}><LoaderCircle className="voice-download-spinner" size={13} /><SkinGlyph text="x"><X className="voice-download-x" size={13} /></SkinGlyph><span className="voice-download-pct">{activeProgress?.state === 'verifying' ? '…' : `${percent}%`}</span></button></AppTooltip> : model.installed ? <AppTooltip content="Remove downloaded model"><button type="button" aria-label={`Remove ${model.name} voice model`} onClick={() => void removeSpeechModel(model.id)}><SkinGlyph text="del"><Trash2 size={13} /></SkinGlyph></button></AppTooltip> : <AppTooltip content="Download"><button type="button" aria-label={`Download ${model.name} voice model`} onClick={() => void downloadSpeechModel(model.id)}><SkinGlyph text="get"><Download size={13} /></SkinGlyph></button></AppTooltip>}
@@ -1142,8 +1150,8 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                   {hotkeyIssue && (
                     <div className="voice-model-error" role="alert"><CircleAlert size={15} /><span className="icon-label">{hotkeyIssue}</span></div>
                   )}
-                </div>
-              ) : <div className="settings-panel" role="tabpanel" id="settings-panel-voice" aria-labelledby="settings-tab-voice"><p className="settings-empty">{unavailableExplanation.microphone}</p></div>)}
+                </> : <p className="settings-empty">{unavailableExplanation.microphone}</p>}
+              </VoiceSettings>}
 
               {activeSection === 'workspace' && (
                 <div className="settings-panel" role="tabpanel" id="settings-panel-workspace" aria-labelledby="settings-tab-workspace">
