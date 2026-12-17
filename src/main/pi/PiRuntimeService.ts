@@ -144,7 +144,7 @@ import { ACTIVE_COMPACTION, recordedTurnMs, sessionTimingFromBranch, updateSessi
 import { InMemoryPersistenceRepository, type PersistenceStorage } from './persistence/PersistenceRepository';
 import { classifyPersistenceTool, PersistenceProgressEngine, isReadOnlyWorkspaceCommand, stableWorkspaceCapture } from './persistence/PersistenceProgressEngine';
 import { TaskService } from './tasks/TaskService';
-import { createTaskTools, TASK_TOOL_NAMES } from './tasks/TaskTools';
+import { AgentTaskTurn, createTaskTools, TASK_TOOL_NAMES, taskReminder } from './tasks/TaskTools';
 import { buildMonitorDashboard } from './monitor/MonitorDashboard';
 import { assertExecutableSession, isArchivedAgentSession } from './ArchivedAgentSession';
 import { createMonitorDashboardTool, MONITOR_DASHBOARD_TOOL_NAME } from './monitor/MonitorDashboardTool';
@@ -546,6 +546,7 @@ interface RuntimeSlot {
   extensionUiState: ExtensionUiState;
   attention: SessionAttention | null;
   runFailed: boolean;
+  taskTurn: AgentTaskTurn;
   completedTeamTurn?: { session: AgentSession; generation: number; epoch: number; restoredThrough?: number };
   sessionTurnPhase: SessionTurnPhase;
   deferredChildMessages: DeferredChildMessage[];
@@ -2027,6 +2028,8 @@ export class PiRuntimeService {
   }
 
   private handleTaskEvent(event: TaskEvent): void {
+    const slot = this.findLiveSlot(event.sessionId);
+    if (slot?.projectPath === event.projectPath) slot.taskTurn.sync(event.list);
     this.taskEventSink(event);
   }
 
@@ -5611,6 +5614,7 @@ export class PiRuntimeService {
       extensionUiState: emptyExtensionUiState(),
       attention: null,
       runFailed: false,
+      taskTurn: new AgentTaskTurn(),
       sessionTurnPhase: 'idle',
       deferredChildMessages: [],
       messagingPermissionRevision: 0,
@@ -6039,13 +6043,16 @@ export class PiRuntimeService {
     const transform: NonNullable<typeof agent.transformContext> = async (messages, signal) => {
       const projected = await originalTransform?.(messages, signal) ?? messages;
       const last = projected.at(-1);
-      if (last?.role !== 'toolResult' || signal?.aborted || !ownsSession()) return projected;
-      const review = !last.isError && (last.toolName === 'read' || last.toolName === 'pdf_read')
-        ? await this.persistenceRun.documentReview(session.sessionId, last.toolCallId)
-        : this.persistenceRun.controlRecovery(session.sessionId, last.toolCallId);
-      if (!review || signal?.aborted || !ownsSession()) return projected;
-      return [...projected, { role: 'custom', customType: 'fate-persistence-review', content: review,
-        display: false, timestamp: last.timestamp, details: undefined }];
+      if ((last?.role !== 'toolResult' && last?.role !== 'user' && last?.role !== 'custom') || signal?.aborted || !ownsSession()) return projected;
+      const review = last.role !== 'toolResult' ? undefined
+        : !last.isError && (last.toolName === 'read' || last.toolName === 'pdf_read')
+          ? await this.persistenceRun.documentReview(session.sessionId, last.toolCallId)
+          : this.persistenceRun.controlRecovery(session.sessionId, last.toolCallId);
+      if (signal?.aborted || !ownsSession()) return projected;
+      const reminder = taskReminder(this.tasks.openAgentTasks(slot.projectPath, session.sessionId, slot.taskTurn.plan, last.role !== 'toolResult'));
+      if (!review && !reminder) return projected;
+      return [...projected, { role: 'custom', customType: review ? 'fate-persistence-review' : 'fate-task-review',
+        content: [review, reminder].filter(Boolean).join('\n'), display: false, timestamp: last.timestamp, details: undefined }];
     };
     agent.transformContext = transform;
     const originalFinishTurn = agent.finishTurn;
@@ -6053,6 +6060,23 @@ export class PiRuntimeService {
       const decision = await originalFinishTurn?.(turn, signal);
       if (ownsSession() && !signal?.aborted && this.persistenceRun.endRepeatingToolLoop(session.sessionId, turn)) {
         return { action: 'end' as const };
+      }
+      if (!ownsSession() || signal?.aborted) return decision ?? undefined;
+      const tasks = slot.taskTurn;
+      tasks.observe(turn.toolResults, () => turn.toolResults.some((result) => {
+        if (result.toolName !== 'bash') return false;
+        const call = turn.message.content.find((part) => part.type === 'toolCall' && part.id === result.toolCallId);
+        return call?.type === 'toolCall' && classifyPersistenceTool('bash', safeText(call.arguments), messageText(result), result.isError)?.verification === true;
+      }));
+      if (!decision && tasks.ready && !turn.toolResults.length && isFinalTeamReply(turn.message)) {
+        const epoch = slot.promptEpoch;
+        const current = () => ownsSession() && this.project?.trusted === true && !signal?.aborted && !this.hostStopping && slot.promptEpoch === epoch && slot.taskTurn === tasks
+          && !slot.runFailed && !slot.permissionChange && !slot.permissionError && !slot.queuedMessages.length && !slot.deferredChildMessages.length
+          && !slot.heldCompactionMessages.length && !session.getSteeringMessages?.().length && !session.getFollowUpMessages?.().length
+          && !this.hasActiveAgentWork(session.sessionId) && !this.persistenceRun.observesChildren(session.sessionId);
+        await this.tasks.completeTurnTask(slot.projectPath, session.sessionId, tasks.ready, current).catch((error: unknown) => {
+          if (current() && this.selectedSlot === slot) this.emitSystemMessage(`Could not save task progress: ${error instanceof Error ? error.message : String(error)}`, 'warning');
+        });
       }
       return decision ?? undefined;
     };
@@ -6393,6 +6417,9 @@ export class PiRuntimeService {
       slot.runFailed = false;
       if (selected) this.acknowledgeSession(session.sessionId);
       else this.setSessionAttention(slot, 'running');
+    }
+    if (event.type === 'agent_start' || (event.type === 'message_start' && event.message.role === 'user')) {
+      slot.taskTurn = new AgentTaskTurn();
     }
     if (event.type === 'message_start' && event.message.role === 'user') {
       slot.lengthContinuationCount = 0;
@@ -7573,6 +7600,7 @@ export class PiRuntimeService {
       return {
         projectPath: project.path,
         sessionId,
+        turn: slot.taskTurn,
         isCurrent: () => !this.hostStopping && this.project === project && !slot.disposed && !slot.sessionInvalidated
           && slot.sessionGeneration === generation && slot.runtime.session === session && session.sessionId === sessionId,
       };

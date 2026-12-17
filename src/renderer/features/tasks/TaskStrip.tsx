@@ -214,7 +214,7 @@ export function TaskStrip() {
   if (source === 'desktop' && readFailed) return <HostReadStatus label="tasks" status="error" retry={loadDesktopTasks} />;
   const tasks = list?.tasks.filter(visibleTask);
   if (!list || !tasks?.length) return null;
-  const finished = tasks.every((task) => task.source === 'goalmax'
+  const finished = tasks.every((task) => task.source !== 'user'
     && task.status === 'done' && (!task.required || task.verified));
   return <TaskListStrip key={'projectPath' in list ? `${list.projectPath}\0${list.sessionId}` : source}
     tasks={tasks} duplicate={finished} />;

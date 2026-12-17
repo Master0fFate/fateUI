@@ -41,9 +41,9 @@ function nextOrderId(tasks: readonly Task[]): number {
 }
 
 function recomputeCurrent(tasks: Task[]): string | null {
-  const candidate = tasks
-    .filter((task) => task.status !== 'done')
-    .sort((left, right) => left.order - right.order)[0];
+  const candidate = tasks.find((task) => task.status === 'in-progress')
+    ?? tasks.find((task) => task.status === 'todo')
+    ?? tasks.find((task) => task.status === 'blocked');
   return candidate?.id ?? null;
 }
 
@@ -138,6 +138,13 @@ export class TaskService {
     return list ? structuredClone(list) : null;
   }
 
+  openAgentTasks(projectPath: string, sessionId: string, plan: ReadonlyMap<string, Task>, resuming: boolean): string[] {
+    const list = this.states.get(listKey(projectPath, sessionId));
+    return list?.tasks.filter((task) => task.source === 'system' && !task.required
+      && (task.status === 'in-progress' || task.status === 'todo')
+      && (plan.has(task.id) || (resuming && task.status === 'in-progress'))).map((task) => task.id) ?? [];
+  }
+
   /** Mutations may arrive before the history view has bound the list. */
   private async currentList(projectPath: string, sessionId: string): Promise<TaskList> {
     const key = listKey(projectPath, sessionId);
@@ -145,8 +152,9 @@ export class TaskService {
     return this.states.get(key) ?? freshList(projectPath, sessionId, Date.now());
   }
 
-  async create(projectPath: string, sessionId: string, input: TaskCreateInput, assertAdmission?: () => void): Promise<TaskList> {
+  async create(projectPath: string, sessionId: string, input: TaskCreateInput, assertAdmission?: () => void, source: 'user' | 'system' = 'user'): Promise<TaskList> {
     const parsed = taskCreateInputSchema.parse(input);
+    const verified = source === 'user' && parsed.status === 'done' && !parsed.required;
     return this.mutate(projectPath, sessionId, (list, now) => {
       if (list.tasks.length >= TASK_MAX_ITEMS) throw new Error('The task list is full.');
       const order = nextOrderId(list.tasks);
@@ -156,12 +164,12 @@ export class TaskService {
         detail: parsed.detail,
         status: parsed.status,
         required: parsed.required,
-        source: 'user',
+        source,
         goalId: null,
         goalCriterionId: null,
         order,
-        verified: parsed.status === 'done' && !parsed.required,
-        verifiedAt: parsed.status === 'done' && !parsed.required ? now : null,
+        verified,
+        verifiedAt: verified ? now : null,
         createdAt: now,
         updatedAt: now,
       };
@@ -170,13 +178,13 @@ export class TaskService {
     }, assertAdmission);
   }
 
-  async update(projectPath: string, sessionId: string, input: TaskUpdateInput, assertAdmission?: () => void): Promise<TaskList> {
+  async update(projectPath: string, sessionId: string, input: TaskUpdateInput, assertAdmission?: () => void, plan?: ReadonlyMap<string, Task>): Promise<TaskList> {
     const parsed = taskUpdateInputSchema.parse(input);
     return this.mutate(projectPath, sessionId, (list, now) => {
       const existing = list.tasks.find((task) => task.id === parsed.id);
       if (!existing) throw new Error('That task no longer exists.');
       if (existing.source === 'goalmax') throw new Error('Persistence manages this task.');
-      const tasks = list.tasks.map((task) => {
+      const tasks = list.tasks.map<Task>((task) => {
         if (task.id !== parsed.id) return task;
         const status = parsed.status ?? task.status;
         const required = parsed.required ?? task.required;
@@ -185,6 +193,7 @@ export class TaskService {
         const verified = status === 'done' && !required && task.verified;
         return {
           ...task,
+          source: plan ? task.source : 'user',
           ...(parsed.title !== undefined ? { title: parsed.title } : {}),
           ...(parsed.detail !== undefined ? { detail: parsed.detail } : {}),
           status,
@@ -194,8 +203,26 @@ export class TaskService {
           updatedAt: now,
         };
       });
+      if (plan && parsed.status === 'done' && existing.source === 'system' && !existing.required
+        && isDeepStrictEqual(existing, plan.get(existing.id)) && !tasks.some((task) => plan.has(task.id) && task.status === 'in-progress')) {
+        const next = tasks.findIndex((task) => task.source === 'system' && !task.required && task.status === 'todo'
+          && task.order > existing.order && isDeepStrictEqual(task, plan.get(task.id)));
+        if (next !== -1) tasks[next] = { ...tasks[next]!, status: 'in-progress', updatedAt: now };
+      }
       return { ...list, tasks, currentTaskId: recomputeCurrent(tasks) };
     }, assertAdmission);
+  }
+
+  async completeTurnTask(projectPath: string, sessionId: string, candidate: Task, current: () => boolean): Promise<void> {
+    const key = listKey(projectPath, sessionId);
+    return this.serialize(key, async () => {
+      const list = this.states.get(key);
+      if (!list || !current() || candidate.source !== 'system' || candidate.required || candidate.status !== 'in-progress'
+        || !isDeepStrictEqual(candidate, list.tasks.find((task) => task.id === candidate.id))) return;
+      const now = Date.now();
+      const tasks = list.tasks.map((task) => task.id === candidate.id ? { ...task, status: 'done' as const, updatedAt: now } : task);
+      await this.commit({ ...list, tasks, currentTaskId: recomputeCurrent(tasks), revision: list.revision + 1, updatedAt: now }, list.revision);
+    });
   }
 
   async reorder(projectPath: string, sessionId: string, input: TaskReorderInput): Promise<TaskList> {
