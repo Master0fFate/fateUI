@@ -2,7 +2,7 @@ import { app, BrowserWindow, desktopCapturer, globalShortcut, screen, systemPref
 import type { ComputerActionInput, ComputerActionOutput, ComputerUseOwner, ComputerUsePort, LogPort } from '../../core/ports';
 import type { ComputerUseState } from '../../shared/contracts/ipc';
 import { ComputerOverlay } from './ComputerOverlay';
-import { disableSecureDesktop, isElevated, restoreSecureDesktop } from './elevation';
+import { desktopPrivilege } from './elevation';
 import type { InputDriver, InputStep, MouseButton } from './InputDriver';
 import { parseKeyCombo, parseKeySequence, parseModifiers, type KeyCombo, type Modifier } from './keys';
 import { LinuxInputDriver } from './LinuxInputDriver';
@@ -18,7 +18,12 @@ const IDLE_AFTER_MS = 15_000;
 const TEXT_CHUNK = 200;
 const SUPPORTED = process.platform === 'win32' || process.platform === 'darwin' || process.platform === 'linux';
 
+const SHORTCUT_ISSUE = `Free ${STOP_LABEL} for emergency stop, then turn computer use on again.`;
+const PERMISSION_ISSUE = 'Open a trusted local chat with Full access, then turn computer use on again.';
+
 type Point = { x: number; y: number };
+type Activation = { driver: InputDriver; authorized: (sessionId?: string) => boolean; ready: boolean };
+type Lease = { owner: ComputerUseOwner; stop: AbortController };
 
 const clickCounts: Partial<Record<ComputerActionInput['action'], [MouseButton, number, string]>> = {
   left_click: ['left', 1, 'Click'],
@@ -29,16 +34,14 @@ const clickCounts: Partial<Record<ComputerActionInput['action'], [MouseButton, n
 };
 
 export class ComputerUseService implements ComputerUsePort {
-  private enabled = false;
-  private active = false;
+  private activation: Activation | null = null;
+  private lease: Lease | null = null;
+  private preview: symbol | null = null;
+  private pending = 0;
+  private disposed = false;
   private issue: string | null = null;
-  private driver: InputDriver | null = null;
   private overlay: ComputerOverlay | null = null;
-  private showing: Promise<void> = Promise.resolve();
-  private owner: ComputerUseOwner | null = null;
-  private stop = new AbortController();
   private actions: Promise<unknown> = Promise.resolve();
-  private toggles: Promise<unknown> = Promise.resolve();
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private displayId: number | null = null;
   private heldButton: MouseButton | null = null;
@@ -46,12 +49,14 @@ export class ComputerUseService implements ComputerUsePort {
 
   constructor(private readonly logs: LogPort) {
     app.on('browser-window-created', (_event, window) => window.once('closed', () => {
-      if (this.enabled && !BrowserWindow.getAllWindows().some((candidate) => candidate instanceof BrowserWindow && !candidate.isDestroyed())) void this.setEnabled(false);
+      if (this.activation && !BrowserWindow.getAllWindows().some((candidate) => candidate instanceof BrowserWindow && !candidate.isDestroyed())) void this.setEnabled(false);
     }));
   }
 
   getState(): ComputerUseState {
-    return { supported: SUPPORTED, enabled: this.enabled, active: this.active, elevated: isElevated(), issue: this.issue, stopShortcut: STOP_LABEL };
+    const privilege = desktopPrivilege();
+    const issue = privilege === 'standard' ? this.issue : 'Computer use requires a verified standard user account. Reopen Fate UI without administrator rights.';
+    return { supported: SUPPORTED, enabled: this.isEnabled(), active: this.overlay !== null, elevated: privilege === 'elevated', issue, stopShortcut: STOP_LABEL };
   }
 
   onState(listener: (state: ComputerUseState) => void): () => void {
@@ -60,127 +65,176 @@ export class ComputerUseService implements ComputerUsePort {
   }
 
   isEnabled(): boolean {
-    return this.enabled;
+    return this.activation?.ready === true;
   }
 
-  setEnabled(enabled: boolean): Promise<ComputerUseState> {
-    const next = this.toggles.then(() => enabled ? this.turnOn() : this.turnOff());
-    this.toggles = next.catch(() => undefined);
-    return next.then(() => this.getState());
+  reserveLiveControlPreview(): (() => void) | null {
+    if (this.disposed || this.activation || this.pending || this.preview || desktopPrivilege() !== 'standard') return null;
+    const reservation = Symbol();
+    this.preview = reservation;
+    return () => { if (this.preview === reservation) this.preview = null; };
   }
 
-  perform(input: ComputerActionInput, signal?: AbortSignal, owner?: ComputerUseOwner): Promise<ComputerActionOutput> {
-    const next = this.actions.then(() => this.execute(input, signal, owner));
+  async setEnabled(enabled: boolean, authorized?: Activation['authorized']): Promise<ComputerUseState> {
+    if (!enabled) {
+      await this.turnOff(null);
+      return this.getState();
+    }
+    if (this.preview) throw new Error('Stop Live Control before turning on computer use.');
+    if (this.pending || this.disposed) throw new Error('Computer use is unavailable while starting or stopping.');
+    this.pending++;
+    try {
+      await this.turnOn(authorized);
+      return this.getState();
+    } finally {
+      this.pending--;
+    }
+  }
+
+  async perform(input: ComputerActionInput, signal?: AbortSignal, owner?: ComputerUseOwner): Promise<ComputerActionOutput> {
+    if (!this.isEnabled()) throw new Error('Computer use is off. Ask the user to turn it on from the composer.');
+    if (!owner?.sessionId) throw new Error(PERMISSION_ISSUE);
+    if (signal?.aborted) throw new Error('Computer use was cancelled.');
+    if (this.lease && this.lease.owner.sessionId !== owner.sessionId) throw new Error('Another session is using the desktop.');
+    this.lease ??= { owner, stop: new AbortController() };
+    const lease = this.lease;
+    const next = this.actions.then(() => this.execute(input, lease, signal));
     this.actions = next.catch(() => undefined);
     return next;
   }
 
   release(sessionId: string): void {
-    if (this.owner?.sessionId === sessionId) this.deactivate();
+    if (this.lease?.owner.sessionId === sessionId) this.deactivate();
   }
 
   dispose(): void {
-    if (this.enabled) this.shutdown();
+    this.disposed = true;
+    void this.setEnabled(false);
   }
 
-  private async turnOn(): Promise<void> {
-    if (this.enabled) return;
+  private async turnOn(authorized?: Activation['authorized']): Promise<void> {
+    if (this.activation) return;
+    if (desktopPrivilege() !== 'standard') return this.publish(null);
+    if (!authorized?.()) return this.publish(PERMISSION_ISSUE);
     const driver = driverFor();
-    if (!driver) return this.publish({ issue: 'Computer use is not available on this platform.' });
-    const issue = await driver.check() ?? await screenCaptureIssue();
-    if (issue) {
+    if (!driver) return this.publish('Computer use is not available on this platform.');
+    const activation: Activation = { driver, authorized, ready: false };
+    let registered = false;
+    try {
+      registered = !globalShortcut.isRegistered(STOP_ACCELERATOR) && globalShortcut.register(STOP_ACCELERATOR, () => {
+        if (this.activation === activation) this.interrupt();
+      });
+    } catch { registered = false; }
+    if (!registered) {
       driver.dispose();
-      return this.publish({ issue });
+      return this.publish(SHORTCUT_ISSUE);
     }
-    this.driver = driver;
-    if (process.platform === 'win32' && isElevated()) disableSecureDesktop();
-    this.enabled = true;
-    this.publish({ issue: null });
+    this.activation = activation;
+    try {
+      let issue = await driver.check();
+      if (this.activation !== activation) return;
+      if (!issue && !authorized()) return this.turnOff(PERMISSION_ISSUE);
+      if (!issue) issue = await screenCaptureIssue();
+      if (this.activation !== activation) return;
+      if (issue || !authorized() || desktopPrivilege() !== 'standard') return this.turnOff(issue ?? PERMISSION_ISSUE);
+      if (!globalShortcut.isRegistered(STOP_ACCELERATOR)) return this.turnOff(SHORTCUT_ISSUE);
+      activation.ready = true;
+      this.publish(null);
+    } catch (error) {
+      if (this.activation === activation) await this.turnOff('Computer use could not start.');
+      throw error;
+    }
   }
 
-  private async turnOff(): Promise<void> {
-    if (!this.enabled) return;
-    await this.releaseHeldButton();
-    this.shutdown();
-    this.publish({ issue: null });
+  private async turnOff(issue: string | null): Promise<void> {
+    const activation = this.activation;
+    if (!activation) return;
+    this.pending++;
+    this.activation = null;
+    try {
+      try { globalShortcut.unregister(STOP_ACCELERATOR); }
+      catch { this.logs.write('warn', 'computer-use', 'The emergency shortcut could not be released.'); }
+      this.deactivate(activation.driver);
+      this.publish(issue);
+      if (activation.ready) await this.actions;
+    } finally {
+      this.pending--;
+      activation.driver.dispose();
+    }
   }
 
-  private shutdown(): void {
-    this.enabled = false;
-    this.stop.abort();
-    this.deactivate();
-    this.driver?.dispose();
-    this.driver = null;
-    restoreSecureDesktop();
-  }
-
-  private publish(change: { issue: string | null }): void {
-    this.issue = change.issue;
+  private publish(issue: string | null): void {
+    this.issue = issue;
     const state = this.getState();
     for (const listener of this.listeners) listener(state);
   }
 
-  private activate(owner: ComputerUseOwner | null): Promise<void> {
+  private async activate(lease: Lease): Promise<void> {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = null;
-    this.owner = owner;
-    if (this.active) return this.showing;
-    this.active = true;
-    const overlay = new ComputerOverlay(STOP_LABEL, () => this.interrupt());
-    this.overlay = overlay;
-    this.showing = overlay.show().catch((error) => {
-      this.logs.write('warn', 'computer-use', `The computer use overlay could not be shown: ${error instanceof Error ? error.message : String(error)}`);
+    if (this.overlay) return;
+    const overlay = new ComputerOverlay(STOP_LABEL, () => {
+      if (this.lease === lease) this.interrupt();
     });
-    if (!globalShortcut.register(STOP_ACCELERATOR, () => this.interrupt())) {
-      this.logs.write('warn', 'computer-use', `${STOP_ACCELERATOR} is taken by another app; use the Stop button instead.`);
-    }
-    this.publish({ issue: this.issue });
-    return this.showing;
+    this.overlay = overlay;
+    await overlay.show();
+    if (this.lease === lease) this.publish(null);
   }
 
-  private deactivate(): void {
+  private deactivate(driver = this.activation?.driver): void {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = null;
-    this.owner = null;
-    if (!this.active) return;
-    this.active = false;
-    if (globalShortcut.isRegistered(STOP_ACCELERATOR)) globalShortcut.unregister(STOP_ACCELERATOR);
+    this.lease?.stop.abort();
+    this.lease = null;
+    this.displayId = null;
+    const button = this.heldButton;
+    this.heldButton = null;
+    if (button && driver) {
+      this.actions = this.actions.then(() => driver.run([{ op: 'button', button, down: false, clicks: 1 }])).catch(() => {
+        this.logs.write('warn', 'computer-use', 'The held mouse button could not be released.');
+      });
+    }
     this.overlay?.hide();
     this.overlay = null;
-    this.publish({ issue: this.issue });
+    if (this.activation) this.publish(this.issue);
   }
 
   private interrupt(): void {
-    const owner = this.owner;
-    this.stop.abort();
-    this.deactivate();
-    void this.releaseHeldButton();
+    const owner = this.lease?.owner;
+    void this.setEnabled(false);
     void owner?.stop().catch((error) => {
       this.logs.write('warn', 'computer-use', `The session could not be stopped from the overlay: ${error instanceof Error ? error.message : String(error)}`);
     });
   }
 
-  private async releaseHeldButton(): Promise<void> {
-    const held = this.heldButton;
-    this.heldButton = null;
-    if (held) await this.driver?.run([{ op: 'button', button: held, down: false, clicks: 1 }]).catch(() => undefined);
+  private admitted(signal: AbortSignal): InputDriver {
+    signal.throwIfAborted();
+    const activation = this.activation;
+    let issue = PERMISSION_ISSUE;
+    try {
+      if (activation?.ready && this.lease && activation.authorized(this.lease.owner.sessionId) && desktopPrivilege() === 'standard') {
+        issue = SHORTCUT_ISSUE;
+        if (globalShortcut.isRegistered(STOP_ACCELERATOR)) return activation.driver;
+      }
+    } catch { this.logs.write('warn', 'computer-use', 'Computer use authorization could not be verified.'); }
+    void this.turnOff(issue);
+    throw new Error(issue);
   }
 
-  private async execute(input: ComputerActionInput, outer?: AbortSignal, owner?: ComputerUseOwner): Promise<ComputerActionOutput> {
-    const driver = this.driver;
-    if (!this.enabled || !driver) throw new Error('Computer use is off. Ask the user to turn it on from the composer.');
-    if (outer?.aborted) throw new Error('Computer use was cancelled.');
-    if (this.stop.signal.aborted) this.stop = new AbortController();
-    const stop = this.stop;
-    const signal = outer ? AbortSignal.any([outer, stop.signal]) : stop.signal;
-    await this.activate(owner ?? null);
+  private async execute(input: ComputerActionInput, lease: Lease, outer?: AbortSignal): Promise<ComputerActionOutput> {
+    const signal = outer ? AbortSignal.any([outer, lease.stop.signal]) : lease.stop.signal;
     try {
-      return await this.dispatch(driver, input, signal);
+      this.admitted(signal);
+      await this.activate(lease);
+      const output = await this.dispatch(this.admitted(signal), input, signal);
+      this.admitted(signal);
+      return output;
     } catch (error) {
-      if (stop.signal.aborted) throw new Error('The user stopped computer use. Do not continue the task on screen.');
+      if (lease.stop.signal.aborted) throw new Error('Computer use stopped. Do not continue the task on screen.');
+      if (this.lease === lease) this.deactivate();
       throw error;
     } finally {
-      if (this.active) this.idleTimer = setTimeout(() => this.deactivate(), IDLE_AFTER_MS);
+      if (this.lease === lease) this.idleTimer = setTimeout(() => this.deactivate(), IDLE_AFTER_MS);
     }
   }
 
@@ -196,18 +250,18 @@ export class ComputerUseService implements ComputerUsePort {
         { op: 'button', button, down: false, clicks: index + 1 },
       ]).flat();
       this.overlay?.ripple(point);
-      await driver.run([...modifierSteps(modifiers, true), ...presses, ...modifierSteps(modifiers, false)]);
+      await this.admitted(signal).run([...modifierSteps(modifiers, true), ...presses, ...modifierSteps(modifiers, false)]);
       return this.settle(target, `${label} at ${describe(target, point)}.`, signal);
     }
     switch (input.action) {
       case 'list_displays':
         return { text: describeDisplays(), display: target.number };
       case 'screenshot':
-        return this.observe(target, `Screenshot of display ${target.number}.`);
+        return this.observe(target, `Screenshot of display ${target.number}.`, signal);
       case 'zoom': {
         if (!input.region) throw new Error('zoom needs region [x1, y1, x2, y2].');
         const region = input.region;
-        const image = await this.conceal(() => captureRegion(target, region));
+        const image = await this.conceal(signal, () => captureRegion(target, region));
         return { text: `Zoomed into [${input.region.join(', ')}] of display ${target.number}. Keep using coordinates from regular screenshots.`, display: target.number, image };
       }
       case 'cursor_position': {
@@ -230,15 +284,17 @@ export class ComputerUseService implements ComputerUsePort {
           const point = this.native(driver, { x: start.x + (end.x - start.x) * progress, y: start.y + (end.y - start.y) * progress });
           return [{ op: 'move', ...point, held: 'left' }, { op: 'sleep', ms: 16 }];
         }).flat();
-        await driver.run([{ op: 'button', button: 'left', down: true, clicks: 1 }, { op: 'sleep', ms: 60 }, ...path, { op: 'sleep', ms: 60 }, { op: 'button', button: 'left', down: false, clicks: 1 }]);
+        await this.admitted(signal).run([{ op: 'button', button: 'left', down: true, clicks: 1 }, { op: 'sleep', ms: 60 }, ...path, { op: 'sleep', ms: 60 }, { op: 'button', button: 'left', down: false, clicks: 1 }]);
         return this.settle(target, `Dragged from ${describe(target, start)} to ${describe(target, end)}.`, signal);
       }
       case 'left_mouse_down':
       case 'left_mouse_up': {
         const down = input.action === 'left_mouse_down';
         const point = await this.pointer(driver, target, input.coordinate, down ? 'Press' : 'Release', signal);
-        await driver.run([{ op: 'button', button: 'left', down, clicks: 1 }]);
-        this.heldButton = down ? 'left' : null;
+        const current = this.admitted(signal);
+        if (down) this.heldButton = 'left';
+        await current.run([{ op: 'button', button: 'left', down, clicks: 1 }]);
+        if (!down) this.heldButton = null;
         return this.settle(target, `Left button ${down ? 'pressed' : 'released'} at ${describe(target, point)}.`, signal);
       }
       case 'scroll': {
@@ -247,7 +303,7 @@ export class ComputerUseService implements ComputerUsePort {
         const point = await this.pointer(driver, target, input.coordinate, `Scroll ${direction}`, signal);
         const modifiers = parseModifiers(input.text);
         const delta = { dx: direction === 'left' ? -amount : direction === 'right' ? amount : 0, dy: direction === 'up' ? -amount : direction === 'down' ? amount : 0 };
-        await driver.run([...modifierSteps(modifiers, true), { op: 'scroll', ...delta }, ...modifierSteps(modifiers, false)]);
+        await this.admitted(signal).run([...modifierSteps(modifiers, true), { op: 'scroll', ...delta }, ...modifierSteps(modifiers, false)]);
         return this.settle(target, `Scrolled ${direction} ${amount} at ${describe(target, point)}.`, signal);
       }
       case 'type': {
@@ -255,8 +311,7 @@ export class ComputerUseService implements ComputerUsePort {
         this.overlay?.pointTo(screen.getCursorScreenPoint(), 'Type');
         const characters = [...text];
         for (let start = 0; start < characters.length; start += TEXT_CHUNK) {
-          signal.throwIfAborted();
-          await driver.run([{ op: 'text', text: characters.slice(start, start + TEXT_CHUNK).join('') }]);
+          await this.admitted(signal).run([{ op: 'text', text: characters.slice(start, start + TEXT_CHUNK).join('') }]);
         }
         return this.settle(target, `Typed ${characters.length} characters.`, signal);
       }
@@ -264,20 +319,20 @@ export class ComputerUseService implements ComputerUsePort {
         const keys = required(input.text, 'key needs text, for example "ctrl+s".');
         const sequence = parseKeySequence(keys);
         this.overlay?.pointTo(screen.getCursorScreenPoint(), keys);
-        await driver.run(sequence.flatMap((combo, index) => [...(index ? [{ op: 'sleep', ms: 40 } as const] : []), ...comboSteps(combo, true), ...comboSteps(combo, false)]));
+        await this.admitted(signal).run(sequence.flatMap((combo, index) => [...(index ? [{ op: 'sleep', ms: 40 } as const] : []), ...comboSteps(combo, true), ...comboSteps(combo, false)]));
         return this.settle(target, `Pressed ${keys}.`, signal);
       }
       case 'hold_key': {
         const combo = parseKeyCombo(required(input.text, 'hold_key needs text, for example "shift".'));
         const seconds = Math.min(input.duration ?? 1, 10);
         this.overlay?.pointTo(screen.getCursorScreenPoint(), `Hold ${input.text}`);
-        await driver.run([...comboSteps(combo, true), { op: 'sleep', ms: Math.round(seconds * 1000) }, ...comboSteps(combo, false)]);
+        await this.admitted(signal).run([...comboSteps(combo, true), { op: 'sleep', ms: Math.round(seconds * 1000) }, ...comboSteps(combo, false)]);
         return this.settle(target, `Held ${input.text} for ${seconds}s.`, signal);
       }
       case 'wait': {
         const seconds = input.duration ?? 1;
         await delay(seconds * 1000, signal);
-        return this.observe(target, `Waited ${seconds}s.`);
+        return this.observe(target, `Waited ${seconds}s.`, signal);
       }
       default:
         throw new Error(`Unknown computer action ${input.action}.`);
@@ -305,7 +360,7 @@ export class ComputerUseService implements ComputerUsePort {
     const point = toScreenPoint(target, coordinate);
     this.overlay?.pointTo(point, label);
     await delay(POINTER_TRAVEL_MS, signal);
-    await driver.run([{ op: 'move', ...this.native(driver, point), held: this.heldButton }]);
+    await this.admitted(signal).run([{ op: 'move', ...this.native(driver, point), held: this.heldButton }]);
     return point;
   }
 
@@ -315,16 +370,21 @@ export class ComputerUseService implements ComputerUsePort {
 
   private async settle(target: ScreenTarget, text: string, signal: AbortSignal): Promise<ComputerActionOutput> {
     await delay(SETTLE_MS, signal);
-    return this.observe(target, text);
+    return this.observe(target, text, signal);
   }
 
-  private async observe(target: ScreenTarget, text: string): Promise<ComputerActionOutput> {
-    const image = await this.conceal(() => captureScreen(target));
+  private async observe(target: ScreenTarget, text: string, signal: AbortSignal): Promise<ComputerActionOutput> {
+    const image = await this.conceal(signal, () => captureScreen(target));
     return { text: `${text}\nDisplay ${target.number} screenshot, ${target.width}×${target.height}.`, display: target.number, image };
   }
 
-  private conceal<T>(capture: () => Promise<T>): Promise<T> {
-    return this.overlay ? this.overlay.conceal(capture) : capture();
+  private conceal<T>(signal: AbortSignal, capture: () => Promise<T>): Promise<T> {
+    this.admitted(signal);
+    if (!this.overlay) throw new Error('The computer use overlay is unavailable.');
+    return this.overlay.conceal(() => {
+      this.admitted(signal);
+      return capture();
+    });
   }
 }
 

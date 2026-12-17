@@ -10,6 +10,7 @@ interface ComputerUseSwitchState {
 
 let state: ComputerUseSwitchState = { supported: false, on: false, busy: false, issue: null };
 let loaded = false;
+let revision = 0;
 const listeners = new Set<() => void>();
 
 function publish(next: Partial<ComputerUseSwitchState>) {
@@ -24,26 +25,31 @@ function subscribe(listener: () => void) {
 
 function load() {
   const desktop = getDesktopApiOptional();
-  if (loaded || typeof desktop?.getSettings !== 'function' || typeof desktop.getComputerUseState !== 'function') return;
+  if (loaded || typeof desktop?.getComputerUseState !== 'function') return;
   loaded = true;
-  void desktop.getComputerUseState().then((live) => {
+  const initial = revision;
+  const unsubscribe = desktop.onComputerUseState((live) => {
+    revision++;
     publish({ supported: live.supported, on: live.enabled, issue: live.issue });
-  }).catch(() => { loaded = false; });
-  desktop.onComputerUseState((live) => publish({ supported: live.supported, on: live.enabled, issue: live.issue }));
+  });
+  void desktop.getComputerUseState().then((live) => {
+    if (initial === revision) publish({ supported: live.supported, on: live.enabled, issue: live.issue });
+  }).catch(() => {
+    unsubscribe();
+    loaded = false;
+  });
 }
 
 async function change(next: boolean) {
   const desktop = getDesktopApiOptional();
   if (!desktop || state.busy) return;
+  const request = ++revision;
   publish({ busy: true, issue: null });
   try {
-    const settings = await desktop.getSettings();
-    if (settings.computerUseElevated === next) {
-      const live = await desktop.setComputerUseEnabled(next);
-      publish({ on: live.enabled, issue: live.issue });
-    } else await desktop.setSettings({ ...settings, computerUseElevated: next });
+    const live = await desktop.setComputerUseEnabled(next);
+    if (request === revision) publish({ supported: live.supported, on: live.enabled, issue: live.issue });
   } catch (error) {
-    publish({ issue: error instanceof Error ? error.message : 'Computer use could not be changed.' });
+    if (request === revision) publish({ issue: error instanceof Error ? error.message : 'Computer use could not be changed.' });
   } finally {
     publish({ busy: false });
   }

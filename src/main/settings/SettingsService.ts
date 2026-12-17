@@ -54,9 +54,11 @@ export interface SettingsHostOptions {
   readonly fetchOfficialSkins?: SkinCatalogFetch;
 }
 
-async function readSettingsFile(filePath: string): Promise<AppSettings> {
+async function readSettingsFile(filePath: string) {
   const value: unknown = JSON.parse(await fs.readFile(filePath, 'utf8'));
-  return appSettingsSchema.parse(value);
+  const settings = appSettingsSchema.parse(value);
+  const retireElevation = typeof value === 'object' && value !== null && 'computerUseElevated' in value && value.computerUseElevated === true;
+  return { settings, retireElevation };
 }
 
 export class SettingsService {
@@ -83,7 +85,13 @@ export class SettingsService {
     if (this.loaded) return this.get();
     this.loaded = true;
     try {
-      this.settings = await readSettingsFile(this.filePath());
+      const { settings, retireElevation } = await readSettingsFile(this.filePath());
+      this.settings = settings;
+      if (retireElevation) {
+        await this.persist(settings).catch(() => {
+          this.logs.write('warn', 'settings', 'The retired computer use preference could not be cleared on disk. It remains disabled.');
+        });
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         await this.migrateLegacy();
@@ -111,16 +119,6 @@ export class SettingsService {
 
   get(): AppSettings {
     return { ...this.settings };
-  }
-
-  async readStartupElevationPreference(): Promise<boolean> {
-    try {
-      return (await readSettingsFile(this.filePath())).computerUseElevated;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false;
-    }
-    const legacyPath = this.legacySettingsPath();
-    return legacyPath ? readSettingsFile(legacyPath).then((settings) => settings.computerUseElevated, () => false) : false;
   }
 
   async loadThemes(project: ProjectState | null = null): Promise<ThemeDefinition[]> {
@@ -253,7 +251,7 @@ export class SettingsService {
     const legacyPath = this.legacySettingsPath();
     if (!legacyPath) return;
     try {
-      this.settings = await readSettingsFile(legacyPath);
+      this.settings = (await readSettingsFile(legacyPath)).settings;
       await this.persist(this.settings);
       this.logs.write('info', 'settings', 'Application settings migrated to ~/.pi/fateGUI.');
     } catch (error) {

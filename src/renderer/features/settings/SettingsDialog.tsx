@@ -178,10 +178,6 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
   const desktopSettingsAvailable = typeof getDesktopApiOptional()?.getSettings === 'function';
   const voiceSupported = hasCapability('microphone');
   const computerUse = useComputerUseSwitch();
-  useEffect(() => {
-    setSettings((current) => (current.computerUseElevated === computerUse.on ? current : { ...current, computerUseElevated: computerUse.on }));
-    setPersistedSettings((current) => (current.computerUseElevated === computerUse.on ? current : { ...current, computerUseElevated: computerUse.on }));
-  }, [computerUse.on]);
   const voiceHotkeysSupported = voiceSupported && hasCapability('hotkeys');
   const setOpen = useUiStore((state) => state.setSettingsOpen);
   const setMusicPlayerEnabled = useUiStore((state) => state.setMusicPlayerEnabled);

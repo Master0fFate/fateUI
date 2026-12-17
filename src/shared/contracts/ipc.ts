@@ -1601,7 +1601,7 @@ const appSettingsObjectSchema = z.object({
   interfaceFont: interfaceFontSchema.default('noto-sans'),
   codeFont: codeFontSchema.default('jetbrains-mono'),
   speech: speechSettingsSchema.default(defaultSpeechSettings),
-  computerUseElevated: z.boolean().default(false),
+  computerUseElevated: z.boolean().default(false).transform((): false => false),
 }).strict();
 export const appSettingsSchema = z.preprocess(dropLegacyImageGeneration, appSettingsObjectSchema);
 export const musicStatusSchema = z.object({

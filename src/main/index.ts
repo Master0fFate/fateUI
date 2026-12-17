@@ -29,7 +29,6 @@ import { CrashTelemetryService } from './logging/CrashTelemetry';
 import { MEDIA_SCHEME, MusicService, PublicHttpsProxy } from './music/MusicService';
 import { BrowserRuntimeBridge } from './pi/BrowserRuntimeBridge';
 import { ComputerUseService } from './computer/ComputerUseService';
-import { isElevated, relaunchElevated, takeWindowsElevationParentPid, waitForWindowsElevationParent } from './computer/elevation';
 import type { PiRuntimeService } from './pi/PiRuntimeService';
 import { DesktopMonitorWatches } from './pi/DesktopMonitorWatches';
 import { resolveGitHubWatch } from './pi/monitorSources';
@@ -80,9 +79,6 @@ const developmentUrl = process.env.VITE_DEV_SERVER_URL;
 // Rollback only on a fresh process, after the prior core owner has stopped.
 // This selects one IPC route per command; it never creates a second Pi runtime.
 const useCoreIpcAdapter = process.env.FATE_DESKTOP_CORE_ADAPTER !== '0';
-
-const elevationParentPid = takeWindowsElevationParentPid();
-if (elevationParentPid !== null && isElevated()) await waitForWindowsElevationParent(elevationParentPid);
 
 let initialProjectPath: string | null = null;
 let initialLaunchError: unknown = null;
@@ -414,15 +410,6 @@ if (instanceProfile.mode === 'single' && instancePrimaryApp) {
 
 app.whenReady().then(async () => {
   if (!instancePrimaryApp) return;
-  let cancelledWindowsElevation = false;
-  if (process.platform === 'win32' && elevationParentPid === null && await settings.readStartupElevationPreference() && !isElevated()) {
-    if (hostStopping || await relaunchElevated({
-      projectPath: dispatcher.getPendingProjectPath(),
-      connectionProfile: pendingConnectionProfile,
-      newInstance: newInstanceRequested,
-    })) return;
-    cancelledWindowsElevation = true;
-  }
   if (hostStopping) return;
   let confirmUpdateRecovery: (() => void) | null = null;
   try {
@@ -589,16 +576,6 @@ app.whenReady().then(async () => {
       mediaTypes: ['audio'],
     })
   ));
-  if (settings.get().computerUseElevated) {
-    if (isElevated()) {
-      void computerUse.setEnabled(true);
-    } else if (process.platform !== 'win32') {
-      if (await relaunchElevated()) return;
-      await settings.set({ ...settings.get(), computerUseElevated: false });
-    } else if (cancelledWindowsElevation) {
-      await settings.set({ ...settings.get(), computerUseElevated: false });
-    }
-  }
   if (hostStopping) return;
   const desktopRuntime = core.runtime;
   const monitorConnectors = new McpConfigService(core.paths.dataRoot);

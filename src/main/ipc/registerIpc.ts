@@ -1,5 +1,4 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, webContents } from 'electron';
-import { isElevated, relaunchElevated } from '../computer/elevation';
 import { registerLearningIpc } from '../learning/registerLearningIpc';
 import { createRuntimeHandlers, createScopedRuntimeHandlers } from '../../core/handlers/runtimeHandlers';
 import { effectivePermission, permissionRank } from '../../core/security/PermissionPolicy';
@@ -578,9 +577,13 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   const lspConfig = lspConfigFile();
   const piMigration = new PiMigrationService();
   let liveControl: ReturnType<typeof registerLiveControl> | undefined;
+  let computerScope: ((state: RuntimeState) => boolean) | null = null;
   runtime.setEventSink((events) => {
     if (liveControl?.hasSession && events.some((event) => event.type === 'state.changed')) liveControl.recheck();
     if (connections && !connections.isLocal) return;
+    if (computerScope && events.some((event) => event.type === 'state.changed' && computerScope?.(event.state) === false)) {
+      void computerUse?.setEnabled(false);
+    }
     recovery?.remember(() => runtime.getState(false));
     let batch: unknown;
     try {
@@ -691,6 +694,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     for (const window of BrowserWindow.getAllWindows()) window.webContents.send(ipcChannels.musicDurations, payload);
   });
   computerUse?.onState((state) => {
+    if (!state.enabled) computerScope = null;
     const payload = computerUseStateSchema.parse(state);
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send(ipcChannels.computerUseState, payload);
@@ -703,6 +707,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   if (connections) {
     registerConnectionIpc(handle, connections, (event) => invocationGuards.get(event) ?? (() => false), connectionEditor);
     connections.subscribe((state) => {
+      if (computerScope) void computerUse?.setEnabled(false);
       pendingPersistenceEvents = []; pendingTaskEvents = [];
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed() && isTrustedRendererUrl(window.webContents.getURL(), rendererPolicy)) {
@@ -1900,21 +1905,12 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   });
   handle(ipcChannels.settingsSet, async (_event, input) => {
     const previous = settings.get();
-    let saved = appSettingsSchema.parse(await settings.set(appSettingsSchema.parse(input)));
+    const saved = appSettingsSchema.parse(await settings.set(appSettingsSchema.parse(input)));
     liveControl?.settingsChanged(previous.speech, saved.speech);
     updates.refreshChannel(settings.get().betaUpdates);
     if (JSON.stringify(previous.memoryLearning) !== JSON.stringify(saved.memoryLearning)) learning?.settingsChanged();
     if (!saved.musicPlayerEnabled) music.reset();
     await hotkey.applySpeechSettings(saved.speech);
-    if (saved.computerUseElevated && !previous.computerUseElevated) {
-      if (!isElevated()) {
-        if (!await relaunchElevated()) saved = appSettingsSchema.parse(await settings.set({ ...saved, computerUseElevated: false }));
-      } else {
-        void computerUse?.setEnabled(true);
-      }
-    } else if (!saved.computerUseElevated && previous.computerUseElevated) {
-      void computerUse?.setEnabled(false);
-    }
     return saved;
   });
   handle(ipcChannels.updatesCheck, async (_event, input) => {
@@ -2064,13 +2060,32 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     }
   });
   if (computerUse) {
+    const host = (core ?? monitorCore)?.runtime;
+    host?.onFocusChanged(() => { if (computerScope) void computerUse.setEnabled(false); });
     handle(ipcChannels.computerUseGetState, (_event, input) => {
       emptyInputSchema.parse(input);
       return computerUseStateSchema.parse(computerUse.getState());
     });
-    handle(ipcChannels.computerUseSetEnabled, async (_event, input) => {
+    handle(ipcChannels.computerUseSetEnabled, async (event, input) => {
       const { enabled } = computerUseSetEnabledInputSchema.parse(input);
-      return computerUseStateSchema.parse(await computerUse.setEnabled(enabled));
+      if (!enabled) return computerUseStateSchema.parse(await computerUse.setEnabled(false));
+      const documentIsCurrent = invocationGuards.get(event);
+      const foreground = host?.foregroundRevision;
+      const target = connections?.localTargetGeneration;
+      const { sessionId, project } = runtime.getState(false);
+      const selection = project && host?.workspaceSelectionRevision(project.path);
+      const permission = runtime.getPermissionGeneration();
+      const current = (state: RuntimeState) => documentIsCurrent?.() === true && target !== null
+        && connections?.localTargetGeneration === target && host?.foregroundRevision === foreground
+        && project?.trusted === true && state.project?.trusted === true && state.project.path === project.path
+        && !!sessionId && state.sessionId === sessionId && host?.workspaceSelectionRevision(project.path) === selection
+        && state.permissionLevel === 'full-access' && runtime.getPermissionGeneration() === permission;
+      const result = await computerUse.setEnabled(true, (owner) => {
+        const state = runtime.getState(false);
+        return current(state) && (owner === undefined ? !state.streaming && !state.activeSessionRunning : owner === sessionId);
+      });
+      if (result.enabled) computerScope ??= current;
+      return computerUseStateSchema.parse(result);
     });
   }
   handle(ipcChannels.diagnosticsGet, (_event, input) => {
