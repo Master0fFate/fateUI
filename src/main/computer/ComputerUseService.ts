@@ -8,19 +8,22 @@ import type { InputDriver, InputStep, MouseButton } from './InputDriver';
 import { parseKeyCombo, parseKeySequence, parseModifiers, type KeyCombo, type Modifier } from './keys';
 import { LinuxInputDriver } from './LinuxInputDriver';
 import { MacInputDriver } from './MacInputDriver';
-import { captureRegion, captureScreen, fromScreenPoint, orderedDisplays, screenTarget, toScreenPoint, type ScreenTarget } from './ScreenCapture';
+import { captureRegion, captureScreen, displayIsCurrent, fromScreenPoint, orderedDisplays, screenTarget, toScreenPoint, type ScreenTarget } from './ScreenCapture';
 import { WindowsInputDriver } from './WindowsInputDriver';
 
 const SETTLE_MS = 450;
 const POINTER_TRAVEL_MS = 220;
 const IDLE_AFTER_MS = 15_000;
-const TEXT_CHUNK = 200;
+const TEXT_CHUNK = process.platform === 'win32' ? 16 : 64;
 const SUPPORTED = process.platform === 'win32' || process.platform === 'darwin' || process.platform === 'linux';
 
 const SHORTCUT_ISSUE = `Free ${STOP_LABEL} for emergency stop, then turn computer use on again.`;
 const PERMISSION_ISSUE = 'Open a trusted local chat with Full access, then turn computer use on again.';
+const DISPLAY_ISSUE = 'The selected display changed. Check the displays, then turn computer use on again.';
+const CLEANUP_ISSUE = 'Computer use stopped because input cleanup could not be confirmed.';
 
 type Point = { x: number; y: number };
+type HeldInput = Extract<InputStep, { op: 'key' | 'button' }>;
 type Activation = { driver: InputDriver; authorized: (sessionId?: string) => boolean; ready: boolean };
 type Lease = { owner: ComputerUseOwner; stop: AbortController };
 
@@ -44,8 +47,9 @@ export class ComputerUseService implements ComputerUsePort {
   private overlay: ComputerOverlay | null = null;
   private actions: Promise<unknown> = Promise.resolve();
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
-  private displayId: number | null = null;
-  private heldButton: MouseButton | null = null;
+  private selectedDisplay: ScreenTarget['display'] | null = null;
+  private readonly held = new Map<string, HeldInput>();
+  private inputs: Promise<void> = Promise.resolve();
   private readonly listeners = new Set<(state: ComputerUseState) => void>();
 
   constructor(private readonly logs: LogPort, private readonly ordinaryAvailable = true) {
@@ -154,7 +158,7 @@ export class ComputerUseService implements ComputerUsePort {
     if (!activation) return this.retirement ?? Promise.resolve();
     this.pending++;
     this.activation = null;
-    const retirement = Promise.resolve().then(async () => { await this.actions; }).finally(() => {
+    const retirement = Promise.resolve().then(async () => { await this.actions; await this.inputs; }).finally(() => {
       try { activation.driver.dispose(); }
       catch { this.noteCleanupFailure('The input driver could not be released.'); }
       finally { this.pending--; this.retirement = null; }
@@ -170,10 +174,12 @@ export class ComputerUseService implements ComputerUsePort {
   private noteCleanupFailure(message: string): void {
     this.cleanupUnconfirmed = true;
     this.logs.write('warn', 'computer-use', message);
+    if (this.activation) void this.turnOff(CLEANUP_ISSUE);
+    else this.publish(CLEANUP_ISSUE);
   }
 
   private publish(issue: string | null): void {
-    this.issue = issue;
+    this.issue = this.cleanupUnconfirmed ? CLEANUP_ISSUE : issue;
     const state = this.getState();
     for (const listener of this.listeners) listener(state);
   }
@@ -194,15 +200,19 @@ export class ComputerUseService implements ComputerUsePort {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = null;
     this.lease?.stop.abort();
-    this.lease = null;
-    this.displayId = null;
-    const button = this.heldButton;
-    this.heldButton = null;
-    if (button && driver) {
-      this.actions = this.actions.then(() => driver.run([{ op: 'button', button, down: false, clicks: 1 }])).catch(() => {
-        this.noteCleanupFailure('The held mouse button could not be released.');
+    if (this.lease && driver) {
+      this.inputs = this.inputs.then(async () => {
+        let failed = false;
+        for (const step of [...this.held.values()].reverse()) {
+          try { await driver.run([{ ...step, down: false }]); }
+          catch { failed = true; }
+        }
+        this.held.clear();
+        if (failed) this.noteCleanupFailure('A held input could not be released.');
       });
     }
+    this.lease = null;
+    this.selectedDisplay = null;
     this.overlay?.hide();
     this.overlay = null;
     if (this.activation) this.publish(this.issue);
@@ -223,7 +233,10 @@ export class ComputerUseService implements ComputerUsePort {
     try {
       if (!this.cleanupUnconfirmed && activation?.ready && this.lease && activation.authorized(this.lease.owner.sessionId) && desktopPrivilege() === 'standard') {
         issue = SHORTCUT_ISSUE;
-        if (globalShortcut.isRegistered(STOP_ACCELERATOR)) return activation.driver;
+        if (globalShortcut.isRegistered(STOP_ACCELERATOR)) {
+          issue = DISPLAY_ISSUE;
+          if (!this.selectedDisplay || displayIsCurrent(this.selectedDisplay)) return activation.driver;
+        }
       }
     } catch { this.logs.write('warn', 'computer-use', 'Computer use authorization could not be verified.'); }
     void this.turnOff(issue);
@@ -231,20 +244,49 @@ export class ComputerUseService implements ComputerUsePort {
   }
 
   private async execute(input: ComputerActionInput, lease: Lease, outer?: AbortSignal): Promise<ComputerActionOutput> {
-    const signal = outer ? AbortSignal.any([outer, lease.stop.signal]) : lease.stop.signal;
+    const signal = lease.stop.signal;
+    const cancel = () => { if (this.lease === lease) this.deactivate(); };
     try {
+      outer?.throwIfAborted();
+      outer?.addEventListener('abort', cancel, { once: true });
+      await this.inputs;
       this.admitted(signal);
       await this.activate(lease);
       const output = await this.dispatch(this.admitted(signal), input, signal);
       this.admitted(signal);
       return output;
     } catch (error) {
-      if (lease.stop.signal.aborted) throw new Error('Computer use stopped. Do not continue the task on screen.');
-      if (this.lease === lease) this.deactivate();
+      const stopped = signal.aborted;
+      cancel();
+      await this.inputs;
+      if (this.cleanupUnconfirmed) throw new Error(CLEANUP_ISSUE);
+      if (stopped) throw new Error('Computer use stopped. Do not continue the task on screen.');
       throw error;
     } finally {
+      outer?.removeEventListener('abort', cancel);
       if (this.lease === lease) this.idleTimer = setTimeout(() => this.deactivate(), IDLE_AFTER_MS);
     }
+  }
+
+  private run(steps: readonly InputStep[], signal: AbortSignal): Promise<void> {
+    const next = this.inputs.then(async () => {
+      const batches = this.activation?.driver instanceof LinuxInputDriver ? steps.map((step) => [step]) : [steps];
+      for (const batch of batches) await this.send(this.admitted(signal), batch);
+    });
+    this.inputs = next.catch(() => undefined);
+    return next;
+  }
+
+  private async send(driver: InputDriver, steps: readonly InputStep[]): Promise<void> {
+    const presses = steps.filter((step): step is HeldInput => step.op === 'button' || step.op === 'key');
+    for (const step of presses) if (step.down) this.held.set(inputId(step), step);
+    try {
+      await driver.run(steps);
+    } catch (error) {
+      if (presses.length || steps.some((step) => step.op === 'text')) this.noteCleanupFailure('The input driver did not confirm a key or button operation.');
+      throw error;
+    }
+    for (const step of presses) if (!step.down) this.held.delete(inputId(step));
   }
 
   private async dispatch(driver: InputDriver, input: ComputerActionInput, signal: AbortSignal): Promise<ComputerActionOutput> {
@@ -259,7 +301,7 @@ export class ComputerUseService implements ComputerUsePort {
         { op: 'button', button, down: false, clicks: index + 1 },
       ]).flat();
       this.overlay?.ripple(point);
-      await this.admitted(signal).run([...modifierSteps(modifiers, true), ...presses, ...modifierSteps(modifiers, false)]);
+      await this.run([...modifierSteps(modifiers, true), ...presses, ...modifierSteps(modifiers, false)], signal);
       return this.settle(target, `${label} at ${describe(target, point)}.`, signal);
     }
     switch (input.action) {
@@ -288,22 +330,27 @@ export class ComputerUseService implements ComputerUsePort {
         const end = toScreenPoint(target, required(input.coordinate, 'left_click_drag needs coordinate.'));
         const start = await this.pointer(driver, target, input.startCoordinate, 'Drag', signal);
         this.overlay?.pointTo(end, 'Drag');
-        const path = Array.from({ length: 12 }, (_, index): InputStep[] => {
+        const path = Array.from({ length: 12 }, (_, index): InputStep => {
           const progress = (index + 1) / 12;
           const point = this.native(driver, { x: start.x + (end.x - start.x) * progress, y: start.y + (end.y - start.y) * progress });
-          return [{ op: 'move', ...point, held: 'left' }, { op: 'sleep', ms: 16 }];
-        }).flat();
-        await this.admitted(signal).run([{ op: 'button', button: 'left', down: true, clicks: 1 }, { op: 'sleep', ms: 60 }, ...path, { op: 'sleep', ms: 60 }, { op: 'button', button: 'left', down: false, clicks: 1 }]);
+          return { op: 'move', ...point, held: 'left' };
+        });
+        const group = driver instanceof MacInputDriver ? 3 : 1;
+        await this.run([{ op: 'button', button: 'left', down: true, clicks: 1 }], signal);
+        await delay(60, signal);
+        for (let i = 0; i < path.length; i += group) {
+          await this.run(path.slice(i, i + group), signal);
+          if (group === 1) await delay(16, signal);
+        }
+        await delay(60, signal);
+        await this.run([{ op: 'button', button: 'left', down: false, clicks: 1 }], signal);
         return this.settle(target, `Dragged from ${describe(target, start)} to ${describe(target, end)}.`, signal);
       }
       case 'left_mouse_down':
       case 'left_mouse_up': {
         const down = input.action === 'left_mouse_down';
         const point = await this.pointer(driver, target, input.coordinate, down ? 'Press' : 'Release', signal);
-        const current = this.admitted(signal);
-        if (down) this.heldButton = 'left';
-        await current.run([{ op: 'button', button: 'left', down, clicks: 1 }]);
-        if (!down) this.heldButton = null;
+        await this.run([{ op: 'button', button: 'left', down, clicks: 1 }], signal);
         return this.settle(target, `Left button ${down ? 'pressed' : 'released'} at ${describe(target, point)}.`, signal);
       }
       case 'scroll': {
@@ -312,7 +359,7 @@ export class ComputerUseService implements ComputerUsePort {
         const point = await this.pointer(driver, target, input.coordinate, `Scroll ${direction}`, signal);
         const modifiers = parseModifiers(input.text);
         const delta = { dx: direction === 'left' ? -amount : direction === 'right' ? amount : 0, dy: direction === 'up' ? -amount : direction === 'down' ? amount : 0 };
-        await this.admitted(signal).run([...modifierSteps(modifiers, true), { op: 'scroll', ...delta }, ...modifierSteps(modifiers, false)]);
+        await this.run([...modifierSteps(modifiers, true), { op: 'scroll', ...delta }, ...modifierSteps(modifiers, false)], signal);
         return this.settle(target, `Scrolled ${direction} ${amount} at ${describe(target, point)}.`, signal);
       }
       case 'type': {
@@ -320,7 +367,7 @@ export class ComputerUseService implements ComputerUsePort {
         this.overlay?.pointTo(screen.getCursorScreenPoint(), 'Type');
         const characters = [...text];
         for (let start = 0; start < characters.length; start += TEXT_CHUNK) {
-          await this.admitted(signal).run([{ op: 'text', text: characters.slice(start, start + TEXT_CHUNK).join('') }]);
+          await this.run([{ op: 'text', text: characters.slice(start, start + TEXT_CHUNK).join('') }], signal);
         }
         return this.settle(target, `Typed ${characters.length} characters.`, signal);
       }
@@ -328,21 +375,21 @@ export class ComputerUseService implements ComputerUsePort {
         const keys = required(input.text, 'key needs text, for example "ctrl+s".');
         const sequence = parseKeySequence(keys);
         this.overlay?.pointTo(screen.getCursorScreenPoint(), keys);
-        await this.admitted(signal).run(sequence.flatMap((combo, index) => [...(index ? [{ op: 'sleep', ms: 40 } as const] : []), ...comboSteps(combo, true), ...comboSteps(combo, false)]));
+        if (driver instanceof MacInputDriver) driver.validateKeys(sequence.flatMap((combo) => combo.key ? [combo.key] : []));
+        for (const [index, combo] of sequence.entries()) {
+          if (index) await delay(40, signal);
+          await this.run([...comboSteps(combo, true), ...comboSteps(combo, false)], signal);
+        }
         return this.settle(target, `Pressed ${keys}.`, signal);
       }
       case 'hold_key': {
         const combo = parseKeyCombo(required(input.text, 'hold_key needs text, for example "shift".'));
         const seconds = Math.min(input.duration ?? 1, 10);
         this.overlay?.pointTo(screen.getCursorScreenPoint(), `Hold ${input.text}`);
-        const current = this.admitted(signal);
-        try {
-          await current.run(comboSteps(combo, true));
-          await delay(Math.round(seconds * 1000), signal);
-        } finally {
-          try { await current.run(comboSteps(combo, false)); }
-          catch { this.noteCleanupFailure('The held key could not be released.'); }
-        }
+        if (driver instanceof MacInputDriver && combo.key) driver.validateKeys([combo.key]);
+        await this.run(comboSteps(combo, true), signal);
+        await delay(Math.round(seconds * 1000), signal);
+        await this.run(comboSteps(combo, false), signal);
         return this.settle(target, `Held ${input.text} for ${seconds}s.`, signal);
       }
       case 'wait': {
@@ -357,14 +404,18 @@ export class ComputerUseService implements ComputerUsePort {
 
   private target(number: number | undefined): ScreenTarget {
     const displays = orderedDisplays();
-    if (number !== undefined) {
-      const display = displays[number - 1];
-      if (!display) throw new Error(`Display ${number} does not exist. ${describeDisplays()}`);
-      this.displayId = display.id;
-      return screenTarget(display, number);
+    const selected = this.selectedDisplay;
+    if (number === undefined && selected) {
+      const index = displays.findIndex((display) => display.id === selected.id);
+      if (index >= 0) return screenTarget(selected, index + 1);
+      void this.turnOff(DISPLAY_ISSUE);
+      throw new Error(DISPLAY_ISSUE);
     }
-    const index = Math.max(0, displays.findIndex((display) => display.id === this.displayId));
-    return screenTarget(displays[index]!, index + 1);
+    const choice = number ?? 1;
+    const display = displays[choice - 1];
+    if (!display) throw new Error(`Display ${choice} does not exist. ${describeDisplays()}`);
+    this.selectedDisplay = { ...display, bounds: { ...display.bounds } };
+    return screenTarget(this.selectedDisplay, choice);
   }
 
   private async pointer(driver: InputDriver, target: ScreenTarget, coordinate: readonly [number, number] | undefined, label: string, signal: AbortSignal): Promise<Point> {
@@ -376,7 +427,7 @@ export class ComputerUseService implements ComputerUsePort {
     const point = toScreenPoint(target, coordinate);
     this.overlay?.pointTo(point, label);
     await delay(POINTER_TRAVEL_MS, signal);
-    await this.admitted(signal).run([{ op: 'move', ...this.native(driver, point), held: this.heldButton }]);
+    await this.run([{ op: 'move', ...this.native(driver, point), held: this.held.has('button:left') ? 'left' : null }], signal);
     return point;
   }
 
@@ -399,9 +450,17 @@ export class ComputerUseService implements ComputerUsePort {
     if (!this.overlay) throw new Error('The computer use overlay is unavailable.');
     return this.overlay.conceal(() => {
       this.admitted(signal);
-      return capture();
+      return capture().catch((error: unknown) => {
+        this.admitted(signal);
+        throw error;
+      });
     });
   }
+}
+
+function inputId(step: HeldInput): string {
+  if (step.op === 'button') return `button:${step.button}`;
+  return typeof step.key === 'string' ? `key:${step.key}` : `char:${step.key.char}`;
 }
 
 function driverFor(): InputDriver | null {

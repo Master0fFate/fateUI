@@ -21,7 +21,6 @@ const buttonNumbers: Record<MouseButton, string> = { left: '1', middle: '2', rig
 
 export class LinuxInputDriver implements InputDriver {
   readonly usesNativePixels = true;
-  private queue: Promise<unknown> = Promise.resolve();
 
   async check(): Promise<string | null> {
     if (!process.env.DISPLAY) return 'Computer use needs an X11 or XWayland display. Pure Wayland sessions are not supported yet.';
@@ -36,22 +35,15 @@ export class LinuxInputDriver implements InputDriver {
   }
 
   run(steps: readonly InputStep[]): Promise<void> {
-    const next = this.queue.then(() => this.execute(steps));
-    this.queue = next.catch(() => undefined);
-    return next;
+    const [step] = steps;
+    if (!step || steps.length !== 1) throw new Error('Expected one xdotool command.');
+    return xdotool(args(step), 10_000 + (step.op === 'text' ? step.text.length * 20 : 0));
   }
 
   dispose(): void {}
-
-  private async execute(steps: readonly InputStep[]): Promise<void> {
-    for (const step of steps) {
-      if (step.op === 'sleep') await new Promise((resolve) => setTimeout(resolve, step.ms));
-      else await xdotool(args(step), 10_000 + (step.op === 'text' ? step.text.length * 20 : 0));
-    }
-  }
 }
 
-function args(step: Exclude<InputStep, { op: 'sleep' }>): string[] {
+function args(step: InputStep): string[] {
   if (step.op === 'move') return ['mousemove', String(Math.round(step.x)), String(Math.round(step.y))];
   if (step.op === 'button') return [step.down ? 'mousedown' : 'mouseup', buttonNumbers[step.button]];
   if (step.op === 'key') return [step.down ? 'keydown' : 'keyup', keysym(step.key)];

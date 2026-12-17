@@ -121,7 +121,6 @@ const helperScript = [
   '        "vk" { [FateInput]::Key([int]$s.vk, [bool]$s.ext, [bool]$s.down) }',
   '        "char" { [FateInput]::Char([string]$s.ch, [bool]$s.down) }',
   '        "text" { [FateInput]::Text([string]$s.text) }',
-  '        "sleep" { Start-Sleep -Milliseconds ([int]$s.ms) }',
   '      }',
   '    }',
   '    [Console]::Out.WriteLine("ok")',
@@ -145,7 +144,6 @@ export class WindowsInputDriver implements InputDriver {
   private child: ChildProcessWithoutNullStreams | null = null;
   private started: Promise<void> | null = null;
   private pending: Pending | null = null;
-  private queue: Promise<unknown> = Promise.resolve();
   private stderr = '';
 
   async check(): Promise<string | null> {
@@ -157,12 +155,6 @@ export class WindowsInputDriver implements InputDriver {
     }
   }
 
-  run(steps: readonly InputStep[]): Promise<void> {
-    const next = this.queue.then(() => this.send(steps));
-    this.queue = next.catch(() => undefined);
-    return next;
-  }
-
   dispose(): void {
     const child = this.child;
     this.child = null;
@@ -172,13 +164,11 @@ export class WindowsInputDriver implements InputDriver {
     child?.kill();
   }
 
-  private async send(steps: readonly InputStep[]): Promise<void> {
-    await this.start();
+  async run(steps: readonly InputStep[]): Promise<void> {
     const child = this.child;
     if (!child) throw new Error('The Windows input helper is not running.');
     const typed = steps.reduce((total, step) => total + (step.op === 'text' ? step.text.length : 0), 0);
-    const waited = steps.reduce((total, step) => total + (step.op === 'sleep' ? step.ms : 0), 0);
-    const line = await this.request(child, asciiJson(steps.map(toWire)), 10_000 + typed * 12 + waited);
+    const line = await this.request(child, asciiJson(steps.map(toWire)), 10_000 + typed * 12);
     if (line !== 'ok') throw new Error(line.replace(/^error\s*/u, '') || 'The Windows input helper failed.');
   }
 
@@ -190,7 +180,9 @@ export class WindowsInputDriver implements InputDriver {
     this.stderr = '';
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => { this.stderr = (this.stderr + chunk).slice(-2_000); });
+    child.stdin.on('error', (error) => this.fail(child, error));
     createInterface({ input: child.stdout }).on('line', (line) => {
+      if (this.child !== child) return;
       const pending = this.pending;
       this.pending = null;
       pending?.resolve(line.trim());
@@ -229,6 +221,7 @@ export class WindowsInputDriver implements InputDriver {
     const pending = this.pending;
     this.pending = null;
     pending?.reject(error);
+    if (child.exitCode === null && child.signalCode === null) child.kill();
   }
 }
 

@@ -16,6 +16,7 @@ function run(argv) {
       const event = $.CGEventCreateMouseEvent(null, held ? held[2] : 5, { x: s.x, y: s.y }, held ? held[3] : 0);
       $.CGEventSetFlags(event, flags);
       post(event);
+      if (steps.length > 1) delay(0.016);
     } else if (s.op === 'button') {
       const button = buttons[s.button];
       const event = $.CGEventCreateMouseEvent(null, s.down ? button[0] : button[1], $.CGEventGetLocation($.CGEventCreate(null)), button[3]);
@@ -37,8 +38,6 @@ function run(argv) {
         if (index) events.keyCode(36);
         if (part) events.keystroke(part);
       });
-    } else if (s.op === 'sleep') {
-      delay(s.ms / 1000);
     }
   }
   return 'ok';
@@ -68,7 +67,6 @@ const shiftedChars: Record<string, string> = {
 
 export class MacInputDriver implements InputDriver {
   readonly usesNativePixels = false;
-  private queue: Promise<unknown> = Promise.resolve();
 
   async check(): Promise<string | null> {
     if (!systemPreferences.isTrustedAccessibilityClient(true)) {
@@ -77,21 +75,18 @@ export class MacInputDriver implements InputDriver {
     return null;
   }
 
-  run(steps: readonly InputStep[]): Promise<void> {
-    const next = this.queue.then(() => this.execute(steps));
-    this.queue = next.catch(() => undefined);
-    return next;
+  validateKeys(keys: readonly KeyName[]): void {
+    keys.forEach(keyCode);
   }
 
   dispose(): void {}
 
-  private execute(steps: readonly InputStep[]): Promise<void> {
+  run(steps: readonly InputStep[]): Promise<void> {
     const typed = steps.reduce((total, step) => total + (step.op === 'text' ? step.text.length : 0), 0);
-    const waited = steps.reduce((total, step) => total + (step.op === 'sleep' ? step.ms : 0), 0);
     const payload = JSON.stringify(steps.map(toWire));
     return new Promise((resolve, reject) => {
-      execFile('osascript', ['-l', 'JavaScript', '-e', script, payload], { timeout: 15_000 + typed * 40 + waited }, (error, _stdout, stderr) => {
-        if (!error) return resolve();
+      execFile('osascript', ['-l', 'JavaScript', '-e', script, payload], { timeout: 15_000 + typed * 40 }, (error, stdout, stderr) => {
+        if (!error) return stdout.trim() === 'ok' ? resolve() : reject(new Error('macOS input was not acknowledged.'));
         const detail = String(stderr || error.message).trim();
         reject(new Error(/not allowed|1002|assistive/iu.test(detail)
           ? 'macOS blocked keyboard input. Allow Fate UI in System Settings › Privacy & Security › Accessibility.'

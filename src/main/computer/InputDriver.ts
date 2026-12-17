@@ -7,8 +7,7 @@ export type InputStep =
   | { readonly op: 'button'; readonly button: MouseButton; readonly down: boolean; readonly clicks: number }
   | { readonly op: 'scroll'; readonly dx: number; readonly dy: number }
   | { readonly op: 'key'; readonly key: KeyName; readonly down: boolean }
-  | { readonly op: 'text'; readonly text: string }
-  | { readonly op: 'sleep'; readonly ms: number };
+  | { readonly op: 'text'; readonly text: string };
 
 export interface InputDriver {
   readonly usesNativePixels: boolean;
