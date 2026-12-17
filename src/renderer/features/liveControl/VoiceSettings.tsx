@@ -1,6 +1,6 @@
 import * as Tabs from '@radix-ui/react-tabs';
 import { ChevronRight, RotateCcw } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { LiveControlPreferences } from '../../../shared/contracts/liveControl';
 import { SelectControl } from '../../components/SelectControl';
 import { useLiveControl, type LivePreview } from './useLiveControl';
@@ -38,6 +38,7 @@ function Candidates({ speech = false }: { speech?: boolean }) {
 function PreviewPreferences({ preview }: { preview: LivePreview }) {
   const { state: { source, preferences, session, issue }, send, error } = preview;
   const [saving, setSaving] = useState(false);
+  const quickCommands = useId();
   const active = session && session.phase !== 'stopped';
   const scale = Math.round(preferences.overlayScale * 100);
   const scales = [...new Set([100, 110, 125, 150, scale])].sort((a, b) => a - b);
@@ -59,7 +60,15 @@ function PreviewPreferences({ preview }: { preview: LivePreview }) {
           onValueChange={(value) => void save({ listening: value === 'continuous' ? value : 'push-to-talk' })} />
       </div>
       {preferences.listening === 'push-to-talk' && <div className="settings-theme-row"><div><strong>Push-to-talk</strong>
-        <small>Hold Space on the Hold to speak button. The global voice hotkey is for Dictation.</small></div></div>}
+        <small>Use Hold to speak in the controller. The global voice hotkey is for Dictation.</small></div></div>}
+      <label className="settings-toggle">
+        <div><strong id={quickCommands}>Push-to-talk quick commands</strong>
+          <small id={`${quickCommands}-hint`}>Show shortcuts during a hold in the sample preview.</small></div>
+        <input type="checkbox" role="switch" aria-labelledby={quickCommands} aria-describedby={`${quickCommands}-hint`}
+          checked={preferences.pushToTalkQuickCommands} disabled={saving}
+          onChange={(event) => void save({ pushToTalkQuickCommands: event.target.checked })} />
+        <span aria-hidden="true" />
+      </label>
       <div className="settings-theme-row"><div><strong>Speech recognition</strong>
         <small>{source === 'fixture' ? 'Sample phrases only. The microphone stays off.' : 'Select and install English Live in Voice input. Use English or Automatic.'}</small>
       </div><span>{source === 'fixture' ? 'Simulated' : 'English Live'}</span></div>

@@ -14,47 +14,6 @@ interface Props {
   session: LiveSession;
 }
 
-function HoldToTalk({ preview: { send, state }, session: { id, generation, held, phase } }: Props) {
-  const pressed = useRef<string | number>();
-  const blocked = phase === 'paused' || phase === 'takeover';
-  function press(key: string | number) {
-    if (blocked || pressed.current !== undefined || held) return;
-    pressed.current = key;
-    void send({ action: 'press', id, generation });
-  }
-  function release(key = pressed.current) {
-    if (key === undefined || pressed.current !== key) return;
-    pressed.current = undefined;
-    void send({ action: 'release', id, generation }).then((result) => {
-      if (!result) void send({ action: 'stop', id });
-    });
-  }
-  useLayoutEffect(() => {
-    const blur = () => release();
-    window.addEventListener('blur', blur);
-    return () => { window.removeEventListener('blur', blur); release(); };
-  }, [id, generation, send]);
-  return <button type="button" className="live-hold" aria-pressed={held} disabled={blocked}
-    onPointerDown={(event) => {
-      if (event.button !== 0 || !event.isPrimary) return;
-      event.currentTarget.setPointerCapture(event.pointerId);
-      press(event.pointerId);
-    }}
-    onPointerUp={(event) => release(event.pointerId)} onPointerCancel={(event) => release(event.pointerId)}
-    onLostPointerCapture={(event) => release(event.pointerId)} onBlur={() => release()}
-    onContextMenu={(event) => event.preventDefault()}
-    onKeyDown={(event) => {
-      if (event.key === ' ' || event.key === 'Enter') {
-        event.preventDefault();
-        if (!event.repeat) press(event.key);
-      } else if (event.key === 'Escape') release();
-      else if (held && state.source === 'fixture' && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
-        event.preventDefault();
-        if (!event.repeat) void send({ action: 'fixture-phrase', id, generation, phrase: event.key === 'ArrowDown' ? 'scroll-down' : 'scroll-up' });
-      }
-    }} onKeyUp={(event) => release(event.key)}>Hold to speak</button>;
-}
-
 export function SamplePreview({ preview, session }: Props) {
   const { state, send, error } = preview;
   const { id, generation, phase, fixturePosition, microphone, scrollCount, held, status } = session;
@@ -95,10 +54,6 @@ export function SamplePreview({ preview, session }: Props) {
     {issue && <p role="alert">{issue}</p>}
     {status && (status.length > 24 || suspended || phase === 'waiting') && <p role="status">{status}</p>}
     {suspended && !fixture && <button type="button" onClick={() => useUiStore.getState().openSettingsSection('voice')}>Choose microphone</button>}
-    {pushToTalk && <div className="live-sample-hold">
-      <HoldToTalk preview={preview} session={session} />
-      <span>{fixture ? 'Hold Space and press ↑ or ↓, or click a phrase.' : 'Hold this button or press and hold Space here.'}</span>
-    </div>}
     <div ref={target} className="live-sample-list" tabIndex={0} role="region" aria-label="Sample scroll target"
       onWheel={takeover} onPointerDown={takeover}
       onKeyDown={(event) => {

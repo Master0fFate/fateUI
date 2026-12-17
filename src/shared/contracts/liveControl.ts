@@ -21,11 +21,13 @@ const preferences = {
   rememberPosition: z.boolean(),
   position: position.nullable(),
   overlayScale: z.number().min(1).max(1.5),
+  pushToTalkQuickCommands: z.boolean(),
 };
 
 export const liveControlPreferencesSchema = z.object(preferences).strict();
 export const defaultLiveControlPreferences: LiveControlPreferences = {
   mode: 'dictation', listening: 'continuous', processing: 'hybrid', rememberPosition: true, position: null, overlayScale: 1,
+  pushToTalkQuickCommands: false,
 };
 
 export const liveControlScopeSchema = z.object({
@@ -47,7 +49,7 @@ export const liveControlInputSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('release'), ...lease }).strict(),
   z.object({ action: z.literal('capture-ready'), ...capture }).strict(),
   z.object({ action: z.literal('capture-lost'), ...capture }).strict(),
-  z.object({ action: z.literal('fixture-phrase'), ...lease, phrase: liveControlFixturePhraseSchema }).strict(),
+  z.object({ action: z.literal('fixture-phrase'), ...lease, phrase: liveControlFixturePhraseSchema, quickCommand: z.literal(true).optional() }).strict(),
   z.object({ action: z.literal('select-mode'), mode }).strict(),
   z.object({ action: z.literal('set-preferences'), values: z.object(preferences).omit({ mode: true }).partial().strict() }).strict(),
 ]);

@@ -3,6 +3,10 @@ import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { defaultLiveControlPreferences, liveControlPreferencesSchema, type LiveControlPreferences } from '../../shared/contracts/liveControl';
 
+const storedPreferences = liveControlPreferencesSchema.extend({
+  pushToTalkQuickCommands: liveControlPreferencesSchema.shape.pushToTalkQuickCommands.default(defaultLiveControlPreferences.pushToTalkQuickCommands),
+});
+
 export class LiveControlPreferenceStore {
   private write: Promise<void> = Promise.resolve();
   private loaded: Promise<void> | undefined;
@@ -33,7 +37,7 @@ export class LiveControlPreferenceStore {
       const bytes = Buffer.alloc(4097);
       const { bytesRead } = await input.read(bytes);
       if (bytesRead > 4096) throw new Error('Live Control preferences are too large.');
-      this.preferences = liveControlPreferencesSchema.parse(JSON.parse(bytes.subarray(0, bytesRead).toString('utf8')));
+      this.preferences = storedPreferences.parse(JSON.parse(bytes.subarray(0, bytesRead).toString('utf8')));
     } finally { await input.close(); }
   }
 

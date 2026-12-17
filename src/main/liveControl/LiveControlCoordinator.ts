@@ -65,7 +65,7 @@ type Session = {
   release: () => void;
   capture: Capture | null;
   pending: ReturnType<typeof setImmediate> | null;
-  scrolls: { direction: Scroll; generation: number; enqueued: number }[];
+  scrolls: { direction: Scroll; generation: number; enqueued: number; quickCommand: boolean }[];
 };
 
 export class LiveControlCoordinator {
@@ -236,12 +236,13 @@ export class LiveControlCoordinator {
         await this.listen(session, phase === 'waiting');
       }
     } else if (input.action === 'fixture-phrase') {
-      if (!this.canListen(session) || this.options.source !== 'fixture') return;
+      if (this.options.source !== 'fixture' || !this.canListen(session)) return;
+      if (input.quickCommand && (!this.quickCommandsAllowed(session) || input.phrase === 'repeat-partial' || input.phrase === 'unclear')) return;
       const reader = new LiveControlIntentReader();
       const count = input.phrase === 'repeat-partial' ? 5 : 1;
       const sample = fixtureSpeech[input.phrase];
       for (let index = 0; index < count; index++) {
-        for (const intent of reader.read(input.phrase === 'unclear' ? `${sample}.` : sample)) this.interpret(session, intent);
+        for (const intent of reader.read(input.phrase === 'unclear' ? `${sample}.` : sample)) this.interpret(session, intent, input.quickCommand);
       }
     } else {
       const capture = session.capture;
@@ -324,7 +325,7 @@ export class LiveControlCoordinator {
     for (const intent of capture.reader.read(update.committed)) this.interpret(session, intent);
   }
 
-  private interpret(session: Session, intent: LocalIntent): void {
+  private interpret(session: Session, intent: LocalIntent, quickCommand = false): void {
     if (!this.canListen(session)) return;
     if (intent === 'stop') this.stop(session, 'Stopped');
     else if (intent === 'pause') this.suspendSession(session, 'paused', 'Microphone off');
@@ -338,16 +339,16 @@ export class LiveControlCoordinator {
       this.update(session, session.view.phase === 'waiting' ? 'waiting' : this.listeningPhase(session), 'Pending action cancelled.');
     } else if (session.view.phase !== 'waiting') {
       if (intent === 'unclear') this.update(session, session.pending ? 'thinking' : this.listeningPhase(session), 'Try saying that again');
-      else this.scroll(session, intent);
+      else this.scroll(session, intent, quickCommand);
     }
   }
 
-  private scroll(session: Session, direction: Scroll): void {
+  private scroll(session: Session, direction: Scroll, quickCommand: boolean): void {
     if (session.scrolls.length >= MAX_PENDING_SCROLLS) {
       this.suspendSession(session, 'paused', 'Too many queued phrases. Resume to try one at a time.');
       return;
     }
-    session.scrolls.push({ direction, generation: session.view.generation, enqueued: performance.now() });
+    session.scrolls.push({ direction, generation: session.view.generation, enqueued: performance.now(), quickCommand });
     if (!session.pending) this.nextScroll(session);
   }
 
@@ -356,19 +357,23 @@ export class LiveControlCoordinator {
       session.pending = null;
       const action = session.scrolls.shift();
       if (!action || !this.canDispatch(session, action.generation)) { this.clearPending(session); return; }
-      this.update(session, 'executing', null);
-      if (!this.canDispatch(session, action.generation)) { this.clearPending(session); return; }
-      const position = session.view.fixturePosition;
-      const down = action.direction === 'scroll-down';
-      const next = Math.max(0, Math.min(39, position + (down ? 1 : -1)));
-      session.view.fixturePosition = next;
-      if (next !== position) {
-        session.view.scrollCount++;
-        session.activity[down ? 'down' : 'up']++;
-        session.activity.workMs += Math.round(performance.now() - action.enqueued);
+      let status = null;
+      if (!action.quickCommand || this.quickCommandsAllowed(session)) {
+        this.update(session, 'executing', null);
+        if (!this.canDispatch(session, action.generation)) { this.clearPending(session); return; }
+        const position = session.view.fixturePosition;
+        const down = action.direction === 'scroll-down';
+        const next = Math.max(0, Math.min(39, position + (down ? 1 : -1)));
+        session.view.fixturePosition = next;
+        if (next !== position) {
+          session.view.scrollCount++;
+          session.activity[down ? 'down' : 'up']++;
+          session.activity.workMs += Math.round(performance.now() - action.enqueued);
+        }
+        status = next === position ? 'End of sample' : down ? 'Scrolled down' : 'Scrolled up';
       }
       if (session.scrolls.length) this.nextScroll(session);
-      else this.update(session, this.listeningPhase(session), next === position ? 'End of sample' : down ? 'Scrolled down' : 'Scrolled up');
+      else this.update(session, this.listeningPhase(session), status);
     });
     this.update(session, 'thinking', null);
   }
@@ -377,6 +382,11 @@ export class LiveControlCoordinator {
     if (!this.current(session)) { this.recheck(); return false; }
     return session.grant !== null && session.peer.focused() && session.view.generation === generation
       && (session.view.phase === 'thinking' || session.view.phase === 'executing');
+  }
+
+  private quickCommandsAllowed(session: Session): boolean {
+    const { listening, pushToTalkQuickCommands } = this.options.preferences.value;
+    return listening === 'push-to-talk' && pushToTalkQuickCommands && session.view.held;
   }
 
   private listeningPhase(session: Session): 'hold' | 'listening' {
