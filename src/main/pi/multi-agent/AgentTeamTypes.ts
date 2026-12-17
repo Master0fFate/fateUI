@@ -38,6 +38,7 @@ export interface AgentNodeRuntime {
   /** Identity fence for the executable turn currently owning `turn` and `lease`. */
   turnId?: string;
   turnTaskId?: string;
+  turnAssistant?: AgentSession['messages'][number];
   controlQueue: Promise<void>;
   retentionTimer?: ReturnType<typeof setTimeout>;
   modelRuntime: ModelRuntime;

@@ -161,7 +161,18 @@ export class AgentWorkflowCoordinator {
         this.host.assertExecutionAdmission?.(workflow.parentSessionId);
         return nativeWorkflowSchedulerFactory({ id: workflow.id, parentSessionId: workflow.parentSessionId, cwd: parent.projectPath, models });
       } } : {}),
-      launchNode: (workflow, node, request, modelRuntime, signal) => this.launchNode(workflow, node, request, modelRuntime, signal),
+      launchNode: async (workflow, node, request, modelRuntime, signal) => {
+        const rejected = async (error: unknown): Promise<never> => {
+          if (!signal.aborted) {
+            node.error = routingFailureMessage(error) || 'Child task failed without an error message.';
+            const deliveryError = await this.notifyNode(workflow, node, 'error', node.error, node.runId);
+            if (deliveryError) (workflow.notificationDeliveryErrors ??= []).push(deliveryError);
+          }
+          throw error;
+        };
+        const child = await this.launchNode(workflow, node, request, modelRuntime, signal).catch(rejected);
+        return { runId: child.runId, completion: child.completion.catch(rejected) };
+      },
       cancelRuns: async (workflow, runIds, reason) => {
         const outcomes = await Promise.allSettled(runIds.map(async (runId) => {
           const activeNodeId = this.activeTeamNodeByRun.get(runId);
@@ -254,9 +265,12 @@ export class AgentWorkflowCoordinator {
             nodes: workflow.nodes.map((node) => ({ nodeId: node.id, status: node.status, runId: node.runId, error: node.error, results: `agent_workflow action=results workflowId=${workflow.id} nodeIds=["${node.id}"]` })),
           }));
           const schedulerActive = this.workflows.hasActive(root, matchOwner);
-          const attention = teams.some((team) => team.needsAttention) || workflows.some((workflow) => workflow.status === 'paused' || workflow.nodes.some((node) => node.status === 'interrupted' || (node.status === 'pending' && workflow.status !== 'running')));
-          const active = schedulerActive || teams.some((team) => team.active.length > 0) || workflows.some((workflow) => workflow.status === 'running' || workflow.nodes.some((node) => node.status === 'running' || node.status === 'pending'));
-          const worktrees = active ? [] : await this.teams.pendingIntegrations(root, owner?.ownerNodeId);
+          const unfinished = workflows.filter((workflow) => workflow.status === 'running' || workflow.status === 'paused');
+          const attention = teams.some((team) => team.needsAttention) || unfinished.some((workflow) => workflow.status === 'paused' || workflow.nodes.some((node) => node.status === 'interrupted'));
+          const active = schedulerActive || teams.some((team) => team.active.length > 0) || unfinished.length > 0;
+          const pending = active ? [] : await this.teams.pendingIntegrations(root, owner?.ownerNodeId);
+          const worktrees = pending.filter((workspace) => !workspace.failed);
+          const failedWorktrees = pending.filter((workspace) => workspace.failed);
           const status = attention || worktrees.length ? 'needs_attention' : teams.some((team) => team.blockedByCaller.length > 0) ? 'yield' : active ? 'wait' : 'ready';
           const instructions = worktrees.length
             ? 'Handle each pending worktree with agent_workspace. Inspect it, checkpoint only intended edits, review the clean result, then integrate the same target. Fate rechecks the reviewed heads automatically. Recheck finalize. If blocked by conflicts, unknown changes or permissions, preserve the work and report what remains. Never force cleanup.'
@@ -267,7 +281,17 @@ export class AgentWorkflowCoordinator {
               : status === 'wait'
                 ? 'Use bounded wait_agent with stateOnly:true on relevant direct children by teamId; do not tight-loop status. Wait for scheduler and notification delivery to settle.'
                 : 'Collect and synthesize required task and workflow results, including full ranges where needed. Recheck finalize immediately before reporting if further work was spawned.';
-          const snapshot = { ready: status === 'ready', status, instructions, schedulerActive, teams, workflows, ...(worktrees.length ? { worktrees } : {}) };
+          const hasFailures = failedWorktrees.length > 0 || teams.some((team) => team.tasks.some((task) => task.status === 'failed'))
+            || workflows.some((workflow) => workflow.status === 'error' || workflow.nodes.some((node) => node.status === 'error'));
+          const snapshot = {
+            ready: status === 'ready', status, hasFailures,
+            instructions: [
+              hasFailures && 'Delegated work failed. Readiness is not success. Review the errors below, account for any recovered attempts, and report unresolved failures.',
+              failedWorktrees.length > 0 && 'Inspect failedWorktrees with agent_workspace review using teamId and nodeId as target. Do not automatically integrate or discard partial work. Report any retained changes.',
+              instructions,
+            ].filter(Boolean).join(' '),
+            schedulerActive, teams, workflows, ...(worktrees.length ? { worktrees } : {}), ...(failedWorktrees.length ? { failedWorktrees } : {}),
+          };
           return { content: [{ type: 'text' as const, text: JSON.stringify(snapshot) }], details: { kind: 'fate-subagent-workflow' as const, version: 1 as const, workflowIds: workflows.map((workflow) => workflow.workflowId), runIds: workflows.flatMap((workflow) => workflow.nodes.flatMap((node) => node.runId ? [node.runId] : [])) } };
         }
         if (!input.workflowId) throw new Error(`${input.action} requires workflowId.`);
@@ -510,18 +534,8 @@ export class AgentWorkflowCoordinator {
         transcriptTruncated: false,
         usage,
       };
-      if (request.notification !== 'never' && !this.workflows.notificationsSuppressed(workflow.parentSessionId, workflow.id)) {
-        const output = (final.status === 'completed' ? final.result || error : error || final.result) || '(no text output)';
-        const preview = output.length > 6_000 ? `${output.slice(0, 6_000)}\n[preview; ${output.length - 6_000} more characters]` : output;
-        await Promise.resolve().then(() => this.notifyOwner(
-          workflow,
-          request.notification,
-          `Agent workflow node ${node.displayName ?? node.id} settled as ${run.status}. Retrieve retained output with agent_workflow action=results workflowId=${workflow.id} nodeIds=["${node.id}"]; notification text is only a preview.\n${preview}`,
-          [run.id],
-        )).catch((error: unknown) => {
-          notificationDeliveryErrors.push({ nodeId: node.id, phase: 'node-notification', error: error instanceof Error ? error.message : String(error), timestamp: Date.now() });
-        });
-      }
+      const deliveryError = await this.notifyNode(workflow, node, run.status, error || final.result || '(no text output)', run.id);
+      if (deliveryError) notificationDeliveryErrors.push(deliveryError);
       return run;
     } finally {
       // Cancellation asks the engine host to interrupt by the logical run id after
@@ -840,6 +854,21 @@ export class AgentWorkflowCoordinator {
       throw new Error('The direct caller does not have a live Agent Team delegation scope.');
     }
     return caller;
+  }
+
+  private async notifyNode(workflow: SubagentWorkflow, node: SubagentWorkflowNode, status: SubagentRun['status'], output: string, runId?: string): Promise<WorkflowNotificationDeliveryError | undefined> {
+    if (node.request.notification === 'never' || this.workflows.notificationsSuppressed(workflow.parentSessionId, workflow.id)) return;
+    const preview = output.length > 6_000 ? `${output.slice(0, 6_000)}\n[preview; ${output.length - 6_000} more characters]` : output;
+    try {
+      await this.notifyOwner(
+        workflow,
+        node.request.notification,
+        `Agent workflow node ${node.displayName ?? node.id} settled as ${status}. Retrieve retained output with agent_workflow action=results workflowId=${workflow.id} nodeIds=["${node.id}"]; notification text is only a preview.\n${preview}`,
+        runId ? [runId] : [],
+      );
+    } catch (error) {
+      return { nodeId: node.id, phase: 'node-notification', error: routingFailureMessage(error), timestamp: Date.now() };
+    }
   }
 
   private async notifyOwner(workflow: SubagentWorkflow, mode: SubagentNotification, text: string, runIds: string[]): Promise<void> {

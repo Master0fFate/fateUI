@@ -122,6 +122,7 @@ export function createAgentCollaborationTools(
       execute: async (toolCallId, params, signal, _onUpdate, ctx) => {
         const sessionId = ctx.sessionManager.getSessionId();
         const receipt = await coordinator.spawn(caller(sessionId, params.teamId), params, toolCallId, modelRuntime, signal);
+        if (receipt.status === 'failed' || receipt.status === 'interrupted') throw new Error(`Spawn of ${receipt.path} ${receipt.status}: ${receipt.error || 'No child result available.'}`);
         const workspaceDetails = receipt.workspace ? ` workspace=${receipt.workspace.mode} path=${receipt.workspace.path}${receipt.workspace.branch ? ` branch=${receipt.workspace.branch}` : ''}` : '';
         return text(`Spawned @${receipt.handle} at ${receipt.path} (${receipt.status}; permission=${receipt.permissionLevel}).${workspaceDetails}`, {
           ...receipt, kind: 'fate-agent-team-spawn', version: 1,
@@ -175,6 +176,7 @@ export function createAgentCollaborationTools(
       execute: async (toolCallId, params, signal, _onUpdate, ctx) => {
         const sessionId = ctx.sessionManager.getSessionId();
         const receipt = await coordinator.followUp(caller(sessionId, params.teamId), params.target, params.task, toolCallId, modelRuntime, signal);
+        if (receipt.status === 'failed' || receipt.status === 'interrupted' || receipt.status === 'cancelled') throw new Error(`Follow-up ${receipt.taskId} for ${receipt.path} ${receipt.status}: ${receipt.error || 'No child result available.'}`);
         return text(`Follow-up ${receipt.taskId} for ${receipt.path} is ${receipt.status}.`, receipt);
       },
     }),

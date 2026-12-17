@@ -326,7 +326,7 @@ export function finalAssistant(messages: readonly unknown[]): { text: string; st
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (!message || typeof message !== 'object' || (message as { role?: unknown }).role !== 'assistant') continue;
-    const value = message as { content?: unknown; stopReason?: unknown; errorMessage?: unknown };
+    const value = message as { content?: unknown; stopReason?: unknown; errorMessage?: unknown; isError?: unknown };
     let text = '';
     if (typeof value.content === 'string') text = value.content;
     else if (Array.isArray(value.content)) {
@@ -338,7 +338,7 @@ export function finalAssistant(messages: readonly unknown[]): { text: string; st
     }
     return {
       text,
-      ...(typeof value.stopReason === 'string' ? { stopReason: value.stopReason } : {}),
+      ...(value.isError === true && value.stopReason !== 'aborted' ? { stopReason: 'error' } : typeof value.stopReason === 'string' ? { stopReason: value.stopReason } : {}),
       ...(typeof value.errorMessage === 'string' ? { error: value.errorMessage } : {}),
     };
   }
