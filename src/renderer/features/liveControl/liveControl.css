@@ -60,6 +60,7 @@
 .live-status[data-extended] { font-size: .88em; }
 .live-bar-divider { justify-self: center; width: 1px; height: 1.5em; background: color-mix(in srgb, var(--theme-muted) 65%, transparent); }
 .live-bar .live-stop { color: #ff917d; }
+.live-bar .live-stop svg rect { fill: currentColor; }
 :root[data-theme-tone="light"] .live-bar .live-stop { color: #c83d34; }
 @media (max-width: 560px) {
   .live-bar { grid-template-columns: 25px 1.6em 2em minmax(0, 1fr) .45em 2em 2em; padding-inline: .5em; }
