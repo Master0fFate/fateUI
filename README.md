@@ -103,7 +103,7 @@ Optional local voice transcription, image generation, and ambient audio. Reviewe
 
 ### Let the agent use your computer
 
-Turn on computer use for a Full access session and the agent can see your screen and use the mouse and keyboard. An overlay shows only while it acts and goes away when it is done; its Stop button or Alt+Shift+Esc stops Pi from anywhere. It is off by default and relaunches Fate UI elevated.
+An idle, trusted local Full access chat can opt into Computer Use under standard desktop permissions. Its overlay and Alt+Shift+Esc stop the session and turn Computer Use off. It never relaunches Fate UI as administrator.
 
 [Computer use →](docs/features.md#computer-use)
 
@@ -235,7 +235,7 @@ Projects, session history, settings, and credentials are stored locally. **Promp
 | Read only | Fate's governed project-write and shell tools are unavailable. |
 | Edit files | Agent file operations remain project-confined; agent shell execution is unavailable. |
 | Full access | The initial default for fresh trusted local chats. This grants unsandboxed access with your account’s permissions. You can change the default in **Settings → Workspace**. |
-| Computer use | Off by default. Needs Full access, relaunches Fate UI elevated, and lets the agent see the screen and use the mouse and keyboard. The overlay shows only while the agent acts; its Stop button stops the session. |
+| Computer use | Off by default. Requires a trusted local Full access chat and standard desktop permissions. Lets the agent see the screen and use the mouse and keyboard without elevating Fate UI. |
 | Agent worktrees | Worktrees separate files while retaining the same operating system permissions. The parent agent [reviews and integrates isolated edits](docs/agent-orchestration.md#automatic-cleanup) into its current branch. |
 | Local credentials | Fate’s provider store is separate from Pi Terminal’s; existing credentials copy on first run, and missing entries can be imported later without replacing Fate values. |
 

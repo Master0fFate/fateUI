@@ -1,5 +1,7 @@
 import { getDesktopApiOptional, getDesktopConnectionState, getFateApi, getFateApiOptional, getWebApiOptional } from '../../platform/api';
-import { Brain, Check, CircleAlert, Copy, FoldVertical, GitFork, History, Plug, RotateCcw } from 'lucide-react';
+import { Brain, Check, ChevronDown, CircleAlert, Copy, FoldVertical, GitFork, History, Monitor, Plug, RotateCcw } from 'lucide-react';
+import type { LiveControlActivity } from '../../../shared/contracts/liveControl';
+import './live-control-activity.css';
 import { hasOpenUiFence } from './openUiFence';
 import { ChatFind } from './ChatFind';
 import { PromptWheel, promptAnchor, promptInset, promptOverscan, type PromptStop, type WheelDestination } from './PromptWheel';
@@ -117,6 +119,27 @@ function selectRowControls({ runtime }: State) {
   return controls;
 }
 
+function LiveControlActivityRow({ activity }: { activity: LiveControlActivity }) {
+  const { up, down, takeovers, outcome, workMs } = activity;
+  const scrolls = up + down;
+  const interrupted = outcome === 'interrupted';
+  const StatusIcon = interrupted ? CircleAlert : Check;
+  return <details className="live-control-activity">
+    <summary>
+      <Monitor size={15} aria-hidden="true" />
+      <span className="live-control-activity-label"><strong>Live Control</strong><small>Sample preview · {scrolls} {scrolls === 1 ? 'scroll' : 'scrolls'}</small></span>
+      <span className="live-control-activity-result" data-outcome={outcome}><StatusIcon size={14} aria-hidden="true" />{interrupted ? 'Interrupted' : 'Stopped'}</span>
+      <ChevronDown size={14} className="live-control-activity-chevron" aria-hidden="true" />
+    </summary>
+    <ul>
+      {down > 0 && <li>Scrolled down {down} {down === 1 ? 'step' : 'steps'}</li>}
+      {up > 0 && <li>Scrolled up {up} {up === 1 ? 'step' : 'steps'}</li>}
+      {takeovers > 0 && <li>User took over {takeovers} {takeovers === 1 ? 'time' : 'times'}</li>}
+      <li>{workMs === 0 ? 'Under 1 ms' : `${workMs} ms`} of command processing · no replay</li>
+    </ul>
+  </details>;
+}
+
 export const MessageRow = memo(function MessageRow({ messageId }: { messageId: string }) {
   const { ActionContent, MessageHeading } = useSkinComponents();
   const { sessionId, projectPath, streaming, modelName, forkPoints, forkCapable, sessionOperation } = useRuntimeStore(useShallow(selectRowControls));
@@ -133,6 +156,7 @@ export const MessageRow = memo(function MessageRow({ messageId }: { messageId: s
     if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
   }, []);
   if (!message || (message.role === 'assistant' && !message.text && !message.images?.length && !message.deferredImages)) return null;
+  if (message.liveControl) return <LiveControlActivityRow activity={message.liveControl} />;
   const isMonitorReply = message.origin === 'monitor';
   const richContent = !isMonitorReply && (message.role === 'assistant' || message.role === 'system' || Boolean(message.images?.length || message.deferredImages));
   const forkEntryId = forkEntryForRow(messageId, forkMessageOrder, useRuntimeStore.getState().messagesById, forkPoints);

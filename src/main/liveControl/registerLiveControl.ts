@@ -3,12 +3,14 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { emptyInputSchema, type SpeechSettings } from '../../shared/contracts/ipc';
 import { liveControlChannels, liveControlFeedSchema, liveControlInputSchema, liveControlStateSchema, type LiveControlState } from '../../shared/contracts/liveControl';
+import { COMPUTER_STOP_ACCELERATOR } from '../computer/computerStop';
+import { desktopPrivilege } from '../computer/elevation';
 import type { DesktopConnectionRouter } from '../connections/DesktopConnectionRouter';
 import type { MultiProjectPiRuntime } from '../pi/MultiProjectPiRuntime';
 import type { SpeechOwnership } from '../speech/SpeechOwnership';
 import type { SpeechService } from '../speech/SpeechService';
 import { isTrustedRendererUrl, type TrustedRendererPolicy } from '../security/trustedRenderer';
-import { LIVE_CONTROL_STOP_ACCELERATOR, LiveControlCoordinator, LiveControlSetupError, type LiveControlPeer } from './LiveControlCoordinator';
+import { LiveControlCoordinator, LiveControlSetupError, type LiveControlPeer } from './LiveControlCoordinator';
 import { LiveControlPreferenceStore } from './LiveControlPreferences';
 
 interface Services {
@@ -27,8 +29,9 @@ interface Services {
 export function registerLiveControl(services: Services) {
   const { runtime, connections, voice, rendererPolicy } = services;
   const requested = process.env.FATE_LIVE_CONTROL_PREVIEW === '1';
+  const isolatedProfile = process.env.PI_DESKTOP_E2E_USER_DATA?.trim();
   const enabled = requested && !app.isPackaged && !rendererPolicy.developmentOrigin && !!runtime && !!connections
-    && Boolean(process.env.PI_DESKTOP_E2E_USER_DATA?.trim()) && process.env.PI_OFFLINE !== undefined;
+    && !!isolatedProfile && path.resolve(services.profilePath) === path.resolve(isolatedProfile, 'fateGUI') && process.env.PI_OFFLINE !== undefined;
   const fakeAudio = enabled && process.env.FATE_LIVE_CONTROL_PREVIEW_MIC === '1'
     && app.commandLine.hasSwitch('use-fake-device-for-media-stream') && Boolean(app.commandLine.getSwitchValue('use-file-for-fake-audio-capture'));
   const source = enabled ? fakeAudio ? 'microphone' : 'fixture' : null;
@@ -46,11 +49,19 @@ export function registerLiveControl(services: Services) {
     authorize: async (scope) => {
       const focus = runtime?.getFocused();
       const grant = await focus?.authorizeLiveControl(scope);
-      return grant ? () => runtime?.getFocused() === focus && grant() : null;
+      return grant ? { current: () => runtime?.getFocused() === focus && grant.current(), record: grant.record } : null;
     },
-    reserve: () => voice.target() ? null : services.reserve(),
-    emergencyStop: (stop) => globalShortcut.register(LIVE_CONTROL_STOP_ACCELERATOR, stop)
-      ? () => globalShortcut.unregister(LIVE_CONTROL_STOP_ACCELERATOR) : null,
+    reserve: () => {
+      if (voice.target() || voice.liveControlActive()) throw new Error('Wait for the current speech recording to finish.');
+      if (desktopPrivilege() !== 'standard') throw new Error('Open the preview with standard desktop privileges.');
+      return services.reserve();
+    },
+    emergencyStop: (stop) => {
+      try {
+        if (globalShortcut.isRegistered(COMPUTER_STOP_ACCELERATOR) || !globalShortcut.register(COMPUTER_STOP_ACCELERATOR, stop)) return null;
+        return () => globalShortcut.unregister(COMPUTER_STOP_ACCELERATOR);
+      } catch { return null; }
+    },
     prepareCapture: async (peer, _id, valid, update) => {
       const selected = services.speechSettings();
       if (!fakeAudio || !services.speech || !selected.enabled) throw new LiveControlSetupError('Enable local voice input in Settings → Voice.');
@@ -142,6 +153,7 @@ export function registerLiveControl(services: Services) {
   return {
     get hasSession() { return coordinator.hasSession; },
     recheck: () => coordinator.recheck(),
+    endForChatTurn: () => coordinator.endForChatTurn(),
     settingsChanged: (previous: SpeechSettings, saved: SpeechSettings) => {
       if (fakeAudio && !sameSpeechSettings(previous, saved)) coordinator.suspend('Voice input changed');
     },

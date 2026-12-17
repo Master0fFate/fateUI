@@ -28,6 +28,7 @@ import { linkSync, lstatSync, promises as fs, realpathSync, unlinkSync } from 'n
 import path from 'node:path';
 import { clampThinkingLevel, getSupportedThinkingLevels, lazyStream, type Api, type Model } from '@earendil-works/pi-ai';
 import type { HomeChatChoices, HomeChatOptions } from '../../shared/contracts/executionHome';
+import { LIVE_CONTROL_ACTIVITY, liveControlActivitySchema, type LiveControlActivity } from '../../shared/contracts/liveControl';
 import { providerEffort } from '../../shared/effort';
 import {
   type AgentSession,
@@ -922,9 +923,11 @@ function toModelInfo(model: { provider: string; id: string; name: string; reason
   };
 }
 
+const liveControlHistory = Symbol('live-control-history');
+
 function toMessage(message: unknown, id: string, timelinePosition: number): RuntimeMessage | null {
   if (!message || typeof message !== 'object') return null;
-  const value = message as { role?: unknown; timestamp?: unknown; isError?: unknown; stopReason?: unknown; content?: unknown; display?: unknown; origin?: unknown; contextCompaction?: unknown };
+  const value = message as { role?: unknown; timestamp?: unknown; isError?: unknown; stopReason?: unknown; content?: unknown; display?: unknown; origin?: unknown; contextCompaction?: unknown; [liveControlHistory]?: { id: string; activity: LiveControlActivity } };
   const role = value.role === 'user'
     ? 'user'
     : value.role === 'assistant'
@@ -934,7 +937,9 @@ function toMessage(message: unknown, id: string, timelinePosition: number): Runt
         : null;
   if (!role) return null;
   const timestamp = typeof value.timestamp === 'number' ? value.timestamp : 0;
-  const result: RuntimeMessage = { id, role, text: safeText(messageText(message)), timestamp, timelinePosition,
+  const preview = value[liveControlHistory];
+  const result: RuntimeMessage = { id: preview?.id ?? id, role, text: safeText(messageText(message)), timestamp, timelinePosition,
+    ...(preview ? { liveControl: preview.activity } : {}),
     ...(role === 'system' && value.contextCompaction === true ? { contextCompaction: true } : {}),
     ...(value.origin === 'monitor' ? { origin: 'monitor' } : {}) };
   if (Array.isArray(value.content)) {
@@ -1250,12 +1255,28 @@ function compactionBoundary(timestamp: number) {
   };
 }
 
+function previewActivity(entry: { readonly type?: unknown; readonly customType?: unknown; readonly id?: unknown; readonly data?: unknown }, timestamp: number) {
+  if (entry.type !== 'custom' || entry.customType !== LIVE_CONTROL_ACTIVITY || typeof entry.id !== 'string' || entry.id.length > 200) return undefined;
+  const activity = liveControlActivitySchema.safeParse(entry.data);
+  if (!activity.success) return undefined;
+  const { up, down, outcome } = activity.data;
+  const scrolls = up + down;
+  return {
+    role: 'custom', display: true, timestamp: Number.isFinite(timestamp) ? timestamp : 0,
+    content: `Live Control preview · ${scrolls} sample ${scrolls === 1 ? 'scroll' : 'scrolls'} · ${outcome === 'stopped' ? 'Stopped' : 'Interrupted'}`,
+    [liveControlHistory]: { activity: activity.data, id: `live-control:${entry.id}` },
+  };
+}
+
 function sessionHistoryFromPersistedBranch(branch: readonly Record<string, unknown>[]): readonly unknown[] {
   const projected: unknown[] = [];
   for (const entry of branch) {
     const timestamp = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : NaN;
+    const activity = previewActivity(entry, timestamp);
     const reply = monitorReplyContent(entry);
-    if (reply) {
+    if (activity) {
+      projected.push(activity);
+    } else if (reply) {
       projected.push({ role: 'assistant', origin: 'monitor', content: reply, timestamp: Number.isFinite(timestamp) ? timestamp : 0 });
     } else if (entry.type === 'message') {
       const message = entry.message;
@@ -1304,8 +1325,11 @@ function sessionHistory(session: AgentSession): readonly unknown[] {
   } else {
     for (const entry of branch) {
       const timestamp = Date.parse(entry.timestamp);
+      const activity = previewActivity(entry, timestamp);
       const reply = entry.type === 'custom' ? monitorReplyContent(entry) : undefined;
-      if (reply) {
+      if (activity) {
+        projected.push(activity);
+      } else if (reply) {
         projected.push({ role: 'assistant', origin: 'monitor', content: reply, timestamp: Number.isFinite(timestamp) ? timestamp : 0 });
       } else if (entry.type === 'message') {
         const message: unknown = entry.message;
@@ -1614,9 +1638,13 @@ export class PiRuntimeService {
   }
   setComputerUse(port: ComputerUsePort | null): void { this.computerUse = port; }
 
-  async authorizeLiveControl(scope: { projectPath: string; sessionId: string }): Promise<(() => boolean) | null> {
+  async authorizeLiveControl(scope: { projectPath: string; sessionId: string }): Promise<{
+    current(): boolean;
+    record(activity: LiveControlActivity): void;
+  } | null> {
     const project = this.project;
-    const target = this.selectedSlot ?? this.coldSession;
+    const slot = this.selectedSlot;
+    const target = slot ?? this.coldSession;
     if (this.paths?.profileKind !== 'desktop' || !project?.trusted || project.path !== scope.projectPath || !target) return null;
     const selection = this.coldSelectionGeneration;
     const initialization = this.initialization;
@@ -1634,7 +1662,20 @@ export class PiRuntimeService {
       const level = await this.sessionPermissions.get(project.path, scope.sessionId);
       if (level !== 'full-access' || !eligible()) return null;
       const revision = this.sessionPermissions.generation;
-      return () => this.sessionPermissions.generation === revision && eligible();
+      const session = slot?.runtime.session;
+      const sessionGeneration = slot?.sessionGeneration;
+      return {
+        current: () => this.sessionPermissions.generation === revision && eligible(),
+        record: (activity) => {
+          if (!slot || !session || slot.disposed || slot.sessionInvalidated || slot.sessionGeneration !== sessionGeneration
+            || this.project !== project || this.findLiveSlot(scope.sessionId) !== slot || slot.runtime.session !== session) return;
+          try {
+            this.assertPermissionPublication();
+            session.sessionManager.appendCustomEntry(LIVE_CONTROL_ACTIVITY, liveControlActivitySchema.parse(activity));
+            if (this.selectedSlot === slot && !this.hostStopping) this.emitState(true);
+          } catch { this.logs.write('warn', 'live-control', 'The preview activity summary could not be saved.'); }
+        },
+      };
     } catch { return null; }
   }
 

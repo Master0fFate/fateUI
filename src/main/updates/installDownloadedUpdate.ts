@@ -133,7 +133,7 @@ async function assertWindowsStage(directory: string, filePath: string): Promise<
     });
   } catch (error) {
     const code = (error as { code?: string | number }).code;
-    if (code === 21) throw new InstallerError('Reopen Fate UI without administrator rights to run Setup. Turn off elevated computer use if enabled.', true, error);
+    if (code === 21) throw new InstallerError('Reopen Fate UI without administrator rights to run Setup.', true, error);
     if (code === 22 || code === 23) throw new InstallerError('Setup needs a private update folder owned by your Windows account. Check its permissions.', false, error);
     throw new InstallerError('Windows could not verify the update folder. Check that Windows PowerShell is available and retry.', true, error);
   }

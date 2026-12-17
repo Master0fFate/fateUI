@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { LiveControlFeed, LiveControlInput, LiveControlScope, LiveControlState } from '../../shared/contracts/liveControl';
+import type { LiveControlActivity, LiveControlFeed, LiveControlInput, LiveControlScope, LiveControlState } from '../../shared/contracts/liveControl';
 import type { SpeechStreamUpdate } from '../../shared/contracts/ipc';
+import { COMPUTER_STOP_LABEL } from '../computer/computerStop';
 import type { LiveControlPreferenceStore } from './LiveControlPreferences';
 import { fixtureSpeech, LiveControlIntentReader, type LocalIntent } from './liveControlIntent';
 
-export const LIVE_CONTROL_STOP_ACCELERATOR = 'Alt+Shift+Escape';
 const MAX_CAPTURE_MS = 180_000;
 const CAPTURE_SETUP_MS = 20_000;
 const STOPPED_MS = 700;
@@ -28,11 +28,16 @@ export interface LiveControlCapture {
   close(): Promise<void>;
 }
 
+export interface LiveControlAuthorization {
+  current(): boolean;
+  record(activity: LiveControlActivity): void;
+}
+
 interface Options {
   readonly source: LiveControlState['source'];
   readonly preferences: LiveControlPreferenceStore;
   readonly localGeneration: () => number | null;
-  readonly authorize: (scope: LiveControlScope) => Promise<(() => boolean) | null>;
+  readonly authorize: (scope: LiveControlScope) => Promise<LiveControlAuthorization | null>;
   readonly reserve: () => (() => void) | null;
   readonly emergencyStop: (stop: () => void) => (() => void) | null;
   readonly prepareCapture: (peer: LiveControlPeer, id: string, valid: () => boolean, update: (value: SpeechStreamUpdate) => void) => Promise<LiveControlCapture>;
@@ -53,7 +58,8 @@ type Session = {
   readonly peer: LiveControlPeer;
   readonly host: number;
   readonly view: View;
-  grant: (() => boolean) | null;
+  grant: LiveControlAuthorization | null;
+  activity: Omit<LiveControlActivity, 'outcome'>;
   detach: () => void;
   release: () => void;
   capture: Capture | null;
@@ -87,6 +93,11 @@ export class LiveControlCoordinator {
   suspend(reason: string): void {
     const session = this.session;
     if (session) this.suspendSession(session, 'paused', reason);
+  }
+
+  endForChatTurn(): void {
+    const session = this.session;
+    if (session) this.stop(session, 'Live Control ended when the chat started a turn.');
   }
 
   dispose(): void {
@@ -157,7 +168,8 @@ export class LiveControlCoordinator {
     if (!release) throw new Error('Turn off ordinary Computer Use before starting the Live Control preview.');
     this.clearStopped();
     const session: Session = {
-      peer, host, grant: null, detach: () => undefined, release, capture: null, pending: null,
+      peer, host, grant: null, activity: { version: 1, up: 0, down: 0, takeovers: 0, workMs: 0 },
+      detach: () => undefined, release, capture: null, pending: null,
       view: { id: randomUUID(), generation: ++this.generation, phase: 'starting', microphone: 'off', capture: null,
         status: 'Checking local access…', fixturePosition: 0, scrollCount: 0, held: false },
     };
@@ -171,11 +183,11 @@ export class LiveControlCoordinator {
       this.emit(session);
       const grant = await this.options.authorize(scope);
       if (this.session !== session) return;
-      if (!grant || !grant()) throw new Error('Open a trusted local root chat with Full access.');
+      if (!grant?.current()) throw new Error('Open a trusted local root chat with Full access.');
       session.grant = grant;
       if (!this.current(session) || !peer.focused()) throw new Error('The active window, host or chat changed.');
       const unregister = this.options.emergencyStop(() => this.stop(session, 'Stopped'));
-      if (!unregister) throw new Error('Alt+Shift+Esc is unavailable. Release the shortcut and try again.');
+      if (!unregister) throw new Error(`${COMPUTER_STOP_LABEL} is unavailable. Release the shortcut and try again.`);
       session.release = () => { try { unregister(); } finally { release(); } };
       await this.listen(session);
     } catch (error) {
@@ -313,6 +325,7 @@ export class LiveControlCoordinator {
     this.clearPending(session);
     const generation = session.view.generation;
     const position = session.view.fixturePosition;
+    const started = performance.now();
     const next = Math.max(0, Math.min(39, position + (direction === 'scroll-down' ? 1 : -1)));
     session.pending = setImmediate(() => {
       session.pending = null;
@@ -320,7 +333,11 @@ export class LiveControlCoordinator {
       this.update(session, 'executing', null);
       if (!this.canDispatch(session, generation)) return;
       session.view.fixturePosition = next;
-      if (next !== position) session.view.scrollCount++;
+      if (next !== position) {
+        session.view.scrollCount++;
+        session.activity[direction === 'scroll-down' ? 'down' : 'up']++;
+        session.activity.workMs += Math.round(performance.now() - started);
+      }
       this.update(session, this.listeningPhase(session), next === position ? 'End of sample' : direction === 'scroll-down' ? 'Scrolled down' : 'Scrolled up');
     });
     this.update(session, 'thinking', null);
@@ -349,7 +366,7 @@ export class LiveControlCoordinator {
 
   private current(session: Session): boolean {
     return !this.disposed && this.session === session && session.peer.valid()
-      && session.host === this.options.localGeneration() && (session.grant?.() ?? true);
+      && session.host === this.options.localGeneration() && (session.grant?.current() ?? true);
   }
 
   private matches(session: Session, peerId: number, input: { id: string; generation: number }): boolean {
@@ -379,6 +396,7 @@ export class LiveControlCoordinator {
     if (this.session !== session) return;
     if (!session.grant) { this.stop(session, reason); return; }
     if (session.view.phase === phase && session.view.status === reason) return;
+    if (phase === 'takeover') session.activity.takeovers++;
     this.invalidate(session);
     this.update(session, phase, reason);
   }
@@ -392,19 +410,22 @@ export class LiveControlCoordinator {
   private stop(session: Session, reason: string | null, show = true): void {
     if (this.session !== session) return;
     this.session = null;
+    const outcome = reason === 'Stopped' && !session.pending ? 'stopped' : 'interrupted';
     this.invalidate(session);
     session.detach();
     session.release();
     this.clearStopped();
-    if (!show || !session.peer.valid()) { this.emit(session); return; }
-    const timeout = setTimeout(() => {
-      this.clearStopped();
-      this.revision++;
-      if (session.peer.valid()) session.peer.send(this.state(session.peer.id));
-    }, STOPPED_MS);
-    timeout.unref();
-    this.stopped = { peerId: session.peer.id, view: { ...session.view, phase: 'stopped', status: reason }, timeout };
+    if (show && session.peer.valid()) {
+      const timeout = setTimeout(() => {
+        this.clearStopped();
+        this.revision++;
+        if (session.peer.valid()) session.peer.send(this.state(session.peer.id));
+      }, STOPPED_MS);
+      timeout.unref();
+      this.stopped = { peerId: session.peer.id, view: { ...session.view, phase: 'stopped', status: reason }, timeout };
+    }
     this.emit(session);
+    if (session.activity.up || session.activity.down || session.activity.takeovers) session.grant?.record({ ...session.activity, outcome });
   }
 
   private clearStopped(): void {

@@ -76,6 +76,17 @@ export const liveControlStateSchema = z.object({
   }).strict().nullable(),
 }).strict();
 
+export const LIVE_CONTROL_ACTIVITY = 'fate-live-control-activity';
+export const liveControlActivitySchema = z.object({
+  version: z.literal(1),
+  up: generation,
+  down: generation,
+  takeovers: generation,
+  workMs: generation,
+  outcome: z.enum(['stopped', 'interrupted']),
+}).strict();
+
+export type LiveControlActivity = z.infer<typeof liveControlActivitySchema>;
 export type LiveControlPreferences = z.infer<typeof liveControlPreferencesSchema>;
 export type LiveControlScope = z.infer<typeof liveControlScopeSchema>;
 export type LiveControlFixturePhrase = z.infer<typeof liveControlFixturePhraseSchema>;

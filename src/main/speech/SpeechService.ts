@@ -681,7 +681,6 @@ export class SpeechService {
   }
 
   private async installVerified(partial: string, target: string, definition: SpeechModelDefinition): Promise<void> {
-    await fs.rm(target, { force: true });
     await fs.rename(partial, target);
     await fs.writeFile(`${target}.verified`, `${definition.sha256}\n`, { encoding: 'utf8', mode: 0o600 });
     this.installedModels.add(definition.id);

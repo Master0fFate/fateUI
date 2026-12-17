@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ExecutionHomeApi } from './executionHome';
-import type { LiveControlApi } from './liveControl';
+import { liveControlActivitySchema, type LiveControlApi } from './liveControl';
 import type { DesktopConnectionApi } from './connections';
 import type { WordReviewApi } from './wordReview';
 import { gitReviewHeadSchema, pullRequestReviewChannels, type PullRequestReviewStatus } from './pullRequestReview';
@@ -701,6 +701,7 @@ export const runtimeMessageSchema = z.object({
   timelinePosition: z.number().finite().optional(),
   historyOmitted: z.number().int().positive().optional(),
   contextCompaction: z.literal(true).optional(),
+  liveControl: liveControlActivitySchema.optional(),
   error: z.boolean().optional(),
 });
 

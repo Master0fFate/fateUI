@@ -579,7 +579,10 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   let liveControl: ReturnType<typeof registerLiveControl> | undefined;
   let computerScope: ((state: RuntimeState) => boolean) | null = null;
   runtime.setEventSink((events) => {
-    if (liveControl?.hasSession && events.some((event) => event.type === 'state.changed')) liveControl.recheck();
+    if (liveControl?.hasSession) {
+      if (events.some((event) => event.type === 'state.changed')) liveControl.recheck();
+      if (events.some((event) => event.type === 'run.started')) liveControl.endForChatTurn();
+    }
     if (connections && !connections.isLocal) return;
     if (computerScope && events.some((event) => event.type === 'state.changed' && computerScope?.(event.state) === false)) {
       void computerUse?.setEnabled(false);

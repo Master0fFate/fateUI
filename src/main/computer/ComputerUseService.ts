@@ -2,6 +2,7 @@ import { app, BrowserWindow, desktopCapturer, globalShortcut, screen, systemPref
 import type { ComputerActionInput, ComputerActionOutput, ComputerUseOwner, ComputerUsePort, LogPort } from '../../core/ports';
 import type { ComputerUseState } from '../../shared/contracts/ipc';
 import { ComputerOverlay } from './ComputerOverlay';
+import { COMPUTER_STOP_ACCELERATOR as STOP_ACCELERATOR, COMPUTER_STOP_LABEL as STOP_LABEL } from './computerStop';
 import { desktopPrivilege } from './elevation';
 import type { InputDriver, InputStep, MouseButton } from './InputDriver';
 import { parseKeyCombo, parseKeySequence, parseModifiers, type KeyCombo, type Modifier } from './keys';
@@ -10,8 +11,6 @@ import { MacInputDriver } from './MacInputDriver';
 import { captureRegion, captureScreen, fromScreenPoint, orderedDisplays, screenTarget, toScreenPoint, type ScreenTarget } from './ScreenCapture';
 import { WindowsInputDriver } from './WindowsInputDriver';
 
-const STOP_ACCELERATOR = 'Alt+Shift+Escape';
-const STOP_LABEL = process.platform === 'darwin' ? '⌥⇧Esc' : 'Alt+Shift+Esc';
 const SETTLE_MS = 450;
 const POINTER_TRAVEL_MS = 220;
 const IDLE_AFTER_MS = 15_000;

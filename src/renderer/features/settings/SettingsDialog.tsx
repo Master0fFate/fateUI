@@ -1155,7 +1155,7 @@ export function SettingsDialog({ themeCatalog: initialThemeCatalog = fallbackThe
                     <CircleAlert size={14} aria-hidden="true" /><span>Full access allows shell commands and files outside the project.</span>
                   </div>}
                   {computerUse.supported && <div className="settings-group">
-                    <label className="settings-toggle"><div><strong>Computer use</strong><small>{computerUse.issue ?? (sessionRunning ? 'Stop Pi to change this.' : 'Elevated access to your screen, mouse and keyboard.')}</small></div><input type="checkbox" checked={computerUse.on} disabled={computerUse.busy || sessionRunning} onChange={(event) => { void computerUse.toggle(event.target.checked); }} /><span aria-hidden="true" /></label>
+                    <label className="settings-toggle"><div><strong>Computer use</strong><small>{computerUse.issue ?? (sessionRunning ? 'Stop Pi to change this.' : 'Screen, mouse and keyboard for the current trusted local Full access chat. No elevation.')}</small></div><input type="checkbox" checked={computerUse.on} disabled={computerUse.busy || sessionRunning} onChange={(event) => { void computerUse.toggle(event.target.checked); }} /><span aria-hidden="true" /></label>
                   </div>}
                   <div className="settings-title settings-title--spaced"><div><h3>Terminal</h3></div></div>
                   <label className="settings-input-row"><span>Shell executable</span><input value={settings.terminalShell ?? ''} onChange={(event) => setSettings({ ...settings, terminalShell: event.target.value || null })} placeholder="System default" /></label>

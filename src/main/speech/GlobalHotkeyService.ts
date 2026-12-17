@@ -1,6 +1,7 @@
 import { globalShortcut } from 'electron';
 import type { SpeechHotkeyStatus, VoiceHotkeyMode } from '../../shared/contracts/ipc';
 import type { AppLogService } from '../logging/AppLogService';
+import { COMPUTER_STOP_LABEL, isComputerStopAccelerator } from '../computer/computerStop';
 import { startKeyboardHookProcess, type KeyboardHook, type KeyCombo } from './keyboardHookProcess';
 
 // Types only: the main process never loads the native hook module.
@@ -108,6 +109,10 @@ export class GlobalHotkeyService {
     this.unregister();
     // A settings save or a late startup step can arrive during quit. Nothing registers then.
     if (this.disposed) return this.getStatus();
+    if (isComputerStopAccelerator(accelerator)) {
+      this.registrationReason = `${COMPUTER_STOP_LABEL} is reserved for emergency stop. Choose another voice shortcut.`;
+      return this.getStatus();
+    }
     if (mode === 'toggle') {
       let registered = false;
       try { registered = globalShortcut.register(accelerator, () => this.onPress('toggle')); } catch { registered = false; }
