@@ -237,11 +237,14 @@ const computerUse = new ComputerUseService(logs);
 const rendererNetworkProxy = new PublicHttpsProxy();
 const speech = new SpeechService(logs);
 let voiceTarget: () => Electron.WebContents | null = () => null;
+let liveControl: ReturnType<typeof registerIpc>['liveControl'];
+let liveControlShutdown: Promise<void> | undefined;
 let heldTarget: Electron.WebContents | null = null;
 const eligibleVoiceTarget = (contents: Electron.WebContents | null | undefined): contents is Electron.WebContents =>
   !!contents && !contents.isDestroyed() && !contents.isCrashed() && !contents.isLoadingMainFrame()
   && BrowserWindow.fromWebContents(contents)?.webContents === contents && isTrustedRendererUrl(contents.getURL(), rendererPolicy);
 const hotkey = new GlobalHotkeyService(logs, (action) => {
+  if (liveControl?.hasSession) return;
   const owner = voiceTarget();
   if (action === 'start' && owner) return;
   const target = owner ?? [BrowserWindow.getFocusedWindow(), dispatcher.activeHandle(), ...BrowserWindow.getAllWindows()]
@@ -300,6 +303,7 @@ const shutdown = new ShutdownCoordinator({
     // The desktop coordinator stays the sole exit owner. Fence the core now,
     // before terminal teardown or any asynchronous host cleanup.
     hostStopping = true;
+    liveControlShutdown = liveControl?.dispose();
     updateShutdown = updates.close();
     monitorShutdown = monitorWatches?.dispose() ?? null;
     core?.shutdownCore();
@@ -312,6 +316,7 @@ const shutdown = new ShutdownCoordinator({
     connections?.close() ?? Promise.resolve(),
     monitorShutdown ?? Promise.resolve(),
     updateShutdown ?? Promise.resolve(),
+    liveControlShutdown ?? Promise.resolve(),
     core?.shutdownCore() ?? coreStartup?.then((created) => created.shutdownCore()) ?? Promise.resolve({ status: 'settled' as const }),
     speech.dispose(),
     hotkey.dispose(),
@@ -650,6 +655,7 @@ app.whenReady().then(async () => {
       if (!window.isDestroyed() && state.kind === 'remote') browserHost?.setAppOverlay(window, true);
     }
   });
+  liveControl = mainCommands.liveControl;
   voiceTarget = mainCommands.voiceTarget;
   dispatcher.setOpener(mainCommands.openProjectPath);
   void hotkey.applySpeechSettings(settings.get().speech).then((status) => {

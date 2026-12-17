@@ -1,0 +1,429 @@
+import { randomUUID } from 'node:crypto';
+import type { LiveControlFeed, LiveControlInput, LiveControlScope, LiveControlState } from '../../shared/contracts/liveControl';
+import type { SpeechStreamUpdate } from '../../shared/contracts/ipc';
+import type { LiveControlPreferenceStore } from './LiveControlPreferences';
+import { fixtureSpeech, LiveControlIntentReader, type LocalIntent } from './liveControlIntent';
+
+export const LIVE_CONTROL_STOP_ACCELERATOR = 'Alt+Shift+Escape';
+const MAX_CAPTURE_MS = 180_000;
+const CAPTURE_SETUP_MS = 20_000;
+const STOPPED_MS = 700;
+
+type View = NonNullable<LiveControlState['session']>;
+type Phase = View['phase'];
+type Scroll = Extract<LocalIntent, 'scroll-down' | 'scroll-up'>;
+
+export interface LiveControlPeer {
+  readonly id: number;
+  valid(): boolean;
+  focused(): boolean;
+  send(state: LiveControlState): void;
+  watch(pause: (reason: string) => void, stop: () => void): () => void;
+}
+
+export interface LiveControlCapture {
+  readonly deviceId: string | null;
+  start(): Promise<void>;
+  feed(audio: ArrayBuffer): Promise<void>;
+  close(): Promise<void>;
+}
+
+interface Options {
+  readonly source: LiveControlState['source'];
+  readonly preferences: LiveControlPreferenceStore;
+  readonly localGeneration: () => number | null;
+  readonly authorize: (scope: LiveControlScope) => Promise<(() => boolean) | null>;
+  readonly reserve: () => (() => void) | null;
+  readonly emergencyStop: (stop: () => void) => (() => void) | null;
+  readonly prepareCapture: (peer: LiveControlPeer, id: string, valid: () => boolean, update: (value: SpeechStreamUpdate) => void) => Promise<LiveControlCapture>;
+  readonly publishPreferences: () => void;
+  readonly shellIssue: string | null;
+}
+
+type Capture = {
+  readonly id: string;
+  readonly reader: LiveControlIntentReader;
+  readonly generation: number;
+  engine: LiveControlCapture | null;
+  phase: 'preparing' | 'offered' | 'starting' | 'ready';
+  timeout: ReturnType<typeof setTimeout>;
+};
+
+type Session = {
+  readonly peer: LiveControlPeer;
+  readonly host: number;
+  readonly view: View;
+  grant: (() => boolean) | null;
+  detach: () => void;
+  release: () => void;
+  capture: Capture | null;
+  pending: ReturnType<typeof setImmediate> | null;
+};
+
+export class LiveControlCoordinator {
+  private session: Session | null = null;
+  private stopped: { peerId: number; view: View; timeout: ReturnType<typeof setTimeout> } | null = null;
+  private revision = 0;
+  private generation = 0;
+  private disposed = false;
+
+  constructor(private readonly options: Options) {}
+
+  get hasSession(): boolean { return this.session !== null; }
+
+  async read(peer: LiveControlPeer): Promise<LiveControlState> {
+    if (this.options.source) await this.options.preferences.load();
+    this.recheck();
+    return this.state(peer.id);
+  }
+
+  snapshot(peerId: number): LiveControlState { return this.state(peerId); }
+
+  recheck(): void {
+    const session = this.session;
+    if (session && !this.current(session)) this.stop(session, 'Live Control ended because the window, host, chat or access changed.');
+  }
+
+  suspend(reason: string): void {
+    const session = this.session;
+    if (session) this.suspendSession(session, 'paused', reason);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.session) this.stop(this.session, null, false);
+    this.clearStopped();
+  }
+
+  async control(peer: LiveControlPeer, input: LiveControlInput): Promise<LiveControlState> {
+    if (!this.options.source || this.disposed) return this.state(peer.id);
+    if (input.action === 'stop') {
+      const owned = this.session;
+      if (owned?.peer.id === peer.id && owned.view.id === input.id) this.stop(owned, 'Stopped');
+      return this.state(peer.id);
+    }
+    this.recheck();
+    const host = this.options.localGeneration();
+    if (host === null || !peer.valid()) return this.state(peer.id);
+    if (input.action === 'start') {
+      await this.start(peer, input.scope, host);
+    } else if (input.action === 'select-mode' || input.action === 'set-preferences') {
+      const active = this.session;
+      if (active && active.peer.id !== peer.id) return this.state(peer.id, 'Another window owns Live Control.');
+      if (active && (input.action === 'select-mode' && input.mode === 'dictation'
+        || input.action === 'set-preferences' && (input.values.listening !== undefined || input.values.processing !== undefined))) {
+        this.stop(active, 'Stopped');
+      }
+      try {
+        await this.options.preferences.patch(input.action === 'select-mode' ? { mode: input.mode } : input.values,
+          () => !this.disposed && peer.valid() && host === this.options.localGeneration());
+      } catch {
+        return this.state(peer.id, 'Live Control preferences could not be saved.');
+      }
+      this.revision++;
+      this.options.publishPreferences();
+    } else {
+      const session = this.session;
+      if (session && this.matches(session, peer.id, input)) await this.act(session, input);
+    }
+    return this.state(peer.id);
+  }
+
+  async feed(peer: LiveControlPeer, input: LiveControlFeed): Promise<void> {
+    const session = this.session;
+    if (!session || !this.matches(session, peer.id, input) || !peer.valid()) return;
+    const capture = session.capture;
+    if (!capture || capture.id !== input.captureId || capture.phase !== 'ready' || !this.canListen(session)) return;
+    for (const sample of new Float32Array(input.audio)) {
+      if (!Number.isFinite(sample) || Math.abs(sample) > 1) {
+        this.suspendSession(session, 'paused', 'Microphone audio is invalid.');
+        return;
+      }
+    }
+    try { await capture.engine?.feed(input.audio); }
+    catch {
+      if (this.captureCurrent(session, capture)) this.suspendSession(session, 'paused', 'Microphone input stopped. Resume to try again.');
+    }
+  }
+
+  private async start(peer: LiveControlPeer, scope: LiveControlScope, host: number): Promise<void> {
+    await this.options.preferences.load();
+    if (this.disposed || host !== this.options.localGeneration() || !peer.valid()) return;
+    if (this.options.preferences.issue) throw new Error(this.options.preferences.issue);
+    if (this.options.preferences.value.mode !== 'live-control') throw new Error('Select Live Control before starting.');
+    if (!peer.focused()) throw new Error('Focus this Fate UI window to start Live Control.');
+    if (this.session) throw new Error('Live Control already has an owner.');
+    const release = this.options.reserve();
+    if (!release) throw new Error('Turn off ordinary Computer Use before starting the Live Control preview.');
+    this.clearStopped();
+    const session: Session = {
+      peer, host, grant: null, detach: () => undefined, release, capture: null, pending: null,
+      view: { id: randomUUID(), generation: ++this.generation, phase: 'starting', microphone: 'off', capture: null,
+        status: 'Checking local access…', fixturePosition: 0, scrollCount: 0, held: false },
+    };
+    this.session = session;
+    try {
+      session.detach = peer.watch((reason) => {
+        if (this.session !== session) return;
+        if (!session.grant) this.stop(session, reason);
+        else this.suspendSession(session, 'paused', reason);
+      }, () => this.stop(session, null, false));
+      this.emit(session);
+      const grant = await this.options.authorize(scope);
+      if (this.session !== session) return;
+      if (!grant || !grant()) throw new Error('Open a trusted local root chat with Full access.');
+      session.grant = grant;
+      if (!this.current(session) || !peer.focused()) throw new Error('The active window, host or chat changed.');
+      const unregister = this.options.emergencyStop(() => this.stop(session, 'Stopped'));
+      if (!unregister) throw new Error('Alt+Shift+Esc is unavailable. Release the shortcut and try again.');
+      session.release = () => { try { unregister(); } finally { release(); } };
+      await this.listen(session);
+    } catch (error) {
+      if (this.session === session) {
+        this.stop(session, null, false);
+        throw error;
+      }
+    }
+  }
+
+  private async act(session: Session, input: Exclude<LiveControlInput, { action: 'start' | 'stop' | 'select-mode' | 'set-preferences' }>): Promise<void> {
+    const { phase, held } = session.view;
+    if (input.action === 'pause') {
+      this.suspendSession(session, 'paused', 'Microphone off');
+    } else if (input.action === 'takeover') {
+      if (phase !== 'paused' && phase !== 'takeover') this.suspendSession(session, 'takeover', 'Resume to return to the sample.');
+    } else if (input.action === 'release') {
+      if (held) {
+        this.invalidate(session);
+        this.update(session, phase === 'waiting' ? 'waiting' : 'hold', null);
+      }
+    } else if (input.action === 'resume' || input.action === 'press') {
+      if (!session.grant || !session.peer.focused()) return;
+      if (input.action === 'resume' && (phase === 'paused' || phase === 'takeover' || phase === 'waiting')) {
+        if (phase === 'waiting') this.update(session, this.listeningPhase(session), null);
+        else await this.listen(session);
+      } else if (input.action === 'press' && !held && this.options.preferences.value.listening === 'push-to-talk'
+        && (phase === 'hold' || phase === 'waiting')) {
+        session.view.held = true;
+        await this.listen(session, phase === 'waiting');
+      }
+    } else if (input.action === 'fixture-phrase') {
+      if (!this.canListen(session) || this.options.source !== 'fixture') return;
+      const reader = new LiveControlIntentReader();
+      const count = input.phrase === 'repeat-partial' ? 5 : 1;
+      const sample = fixtureSpeech[input.phrase];
+      for (let index = 0; index < count; index++) {
+        const intent = reader.read(input.phrase === 'unclear' ? `${sample}.` : sample);
+        if (intent) this.interpret(session, intent);
+      }
+    } else {
+      const capture = session.capture;
+      if (capture?.id !== input.captureId) return;
+      if (input.action === 'capture-lost') {
+        this.suspendSession(session, 'paused', 'Microphone unavailable. Check the input device, then resume.');
+      } else if (capture.phase === 'offered' && this.captureCurrent(session, capture)) {
+        capture.phase = 'starting';
+        session.view.microphone = 'on';
+        this.emit(session);
+        try {
+          await capture.engine?.start();
+          if (!this.captureCurrent(session, capture)) return;
+          capture.phase = 'ready';
+          clearTimeout(capture.timeout);
+          capture.timeout = this.captureTimeout(session, capture, MAX_CAPTURE_MS, 'The speech stream ended. Resume to start another.');
+          this.update(session, phase === 'waiting' ? 'waiting' : 'listening', null);
+        } catch {
+          if (this.captureCurrent(session, capture)) this.suspendSession(session, 'paused', 'Local speech could not start. Check the installed model, then resume.');
+        }
+      }
+    }
+  }
+
+  private async listen(session: Session, waiting = false): Promise<void> {
+    if (!this.current(session) || !session.grant || !session.peer.focused()) return;
+    if (this.listeningPhase(session) === 'hold') {
+      this.update(session, waiting ? 'waiting' : 'hold', null);
+      return;
+    }
+    if (this.options.source === 'fixture') {
+      this.update(session, waiting ? 'waiting' : 'listening', null);
+      return;
+    }
+    if (session.capture) return;
+    const captureId = randomUUID();
+    const capture: Capture = {
+      id: captureId, generation: session.view.generation, reader: new LiveControlIntentReader(), engine: null, phase: 'preparing',
+      timeout: setTimeout(() => this.suspendSession(session, 'paused', 'Speech setup timed out. Resume to retry.'), CAPTURE_SETUP_MS),
+    };
+    capture.timeout.unref();
+    session.capture = capture;
+    const valid = () => this.captureCurrent(session, capture);
+    this.update(session, waiting ? 'waiting' : 'starting', 'Preparing local speech…');
+    try {
+      const engine = await this.options.prepareCapture(session.peer, captureId, valid, (update) => this.recognized(session, capture, update));
+      if (!valid()) { await engine.close(); return; }
+      capture.engine = engine;
+      capture.phase = 'offered';
+      session.view.capture = { id: captureId, deviceId: engine.deviceId };
+      session.view.microphone = 'starting';
+      this.emit(session);
+    } catch (error) {
+      if (valid()) this.suspendSession(session, 'paused', error instanceof LiveControlSetupError ? error.message : 'Local speech is unavailable.');
+    }
+  }
+
+  private captureTimeout(session: Session, capture: Capture, milliseconds: number, message: string): ReturnType<typeof setTimeout> {
+    const timer = setTimeout(() => {
+      if (this.captureCurrent(session, capture)) this.suspendSession(session, 'paused', message);
+    }, milliseconds);
+    timer.unref();
+    return timer;
+  }
+
+  private recognized(session: Session, capture: Capture, update: SpeechStreamUpdate): void {
+    if (!this.captureCurrent(session, capture)) return;
+    if (update.state !== 'active') {
+      this.suspendSession(session, 'paused', update.state === 'error' ? 'Local speech stopped. Resume to try again.' : 'The speech stream ended. Resume to start another.');
+      return;
+    }
+    if (capture.phase !== 'ready' || !this.canListen(session)) return;
+    const intent = capture.reader.read(update.committed);
+    if (intent) this.interpret(session, intent);
+  }
+
+  private interpret(session: Session, intent: LocalIntent): void {
+    if (!this.canListen(session)) return;
+    if (intent === 'stop') this.stop(session, 'Stopped');
+    else if (intent === 'pause') this.suspendSession(session, 'paused', 'Microphone off');
+    else if (intent === 'wait') {
+      this.clearPending(session);
+      this.update(session, 'waiting', null);
+    } else if (intent === 'continue') {
+      if (session.view.phase === 'waiting' && session.peer.focused() && this.current(session)) this.update(session, this.listeningPhase(session), null);
+    } else if (intent === 'cancel') {
+      this.clearPending(session);
+      this.update(session, session.view.phase === 'waiting' ? 'waiting' : this.listeningPhase(session), 'Pending action cancelled.');
+    } else if (session.view.phase !== 'waiting') {
+      if (intent === 'unclear') this.update(session, session.pending ? 'thinking' : this.listeningPhase(session), 'Try saying that again');
+      else this.scroll(session, intent);
+    }
+  }
+
+  private scroll(session: Session, direction: Scroll): void {
+    this.clearPending(session);
+    const generation = session.view.generation;
+    const position = session.view.fixturePosition;
+    const next = Math.max(0, Math.min(39, position + (direction === 'scroll-down' ? 1 : -1)));
+    session.pending = setImmediate(() => {
+      session.pending = null;
+      if (!this.canDispatch(session, generation)) return;
+      this.update(session, 'executing', null);
+      if (!this.canDispatch(session, generation)) return;
+      session.view.fixturePosition = next;
+      if (next !== position) session.view.scrollCount++;
+      this.update(session, this.listeningPhase(session), next === position ? 'End of sample' : direction === 'scroll-down' ? 'Scrolled down' : 'Scrolled up');
+    });
+    this.update(session, 'thinking', null);
+  }
+
+  private canDispatch(session: Session, generation: number): boolean {
+    if (!this.current(session)) { this.recheck(); return false; }
+    return session.grant !== null && session.peer.focused() && session.view.generation === generation
+      && (session.view.phase === 'thinking' || session.view.phase === 'executing');
+  }
+
+  private listeningPhase(session: Session): 'hold' | 'listening' {
+    return this.options.preferences.value.listening === 'push-to-talk' && !session.view.held ? 'hold' : 'listening';
+  }
+
+  private canListen(session: Session): boolean {
+    if (!this.current(session)) { this.recheck(); return false; }
+    const { phase, held } = session.view;
+    return session.grant !== null && session.peer.focused() && (this.options.preferences.value.listening === 'continuous' || held)
+      && (phase === 'listening' || phase === 'thinking' || phase === 'executing' || phase === 'waiting');
+  }
+
+  private captureCurrent(session: Session, capture: Capture): boolean {
+    return this.current(session) && session.peer.focused() && session.capture === capture && capture.generation === session.view.generation;
+  }
+
+  private current(session: Session): boolean {
+    return !this.disposed && this.session === session && session.peer.valid()
+      && session.host === this.options.localGeneration() && (session.grant?.() ?? true);
+  }
+
+  private matches(session: Session, peerId: number, input: { id: string; generation: number }): boolean {
+    return this.current(session) && session.peer.id === peerId && session.view.id === input.id && session.view.generation === input.generation;
+  }
+
+  private clearPending(session: Session): void {
+    if (session.pending) clearImmediate(session.pending);
+    session.pending = null;
+  }
+
+  private invalidate(session: Session): void {
+    this.clearPending(session);
+    session.view.generation = ++this.generation;
+    session.view.held = false;
+    const capture = session.capture;
+    session.capture = null;
+    session.view.capture = null;
+    session.view.microphone = 'off';
+    if (capture) {
+      clearTimeout(capture.timeout);
+      void capture.engine?.close().catch(() => undefined);
+    }
+  }
+
+  private suspendSession(session: Session, phase: 'paused' | 'takeover', reason: string): void {
+    if (this.session !== session) return;
+    if (!session.grant) { this.stop(session, reason); return; }
+    if (session.view.phase === phase && session.view.status === reason) return;
+    this.invalidate(session);
+    this.update(session, phase, reason);
+  }
+
+  private update(session: Session, phase: Phase, status: string | null): void {
+    session.view.phase = phase;
+    session.view.status = status;
+    this.emit(session);
+  }
+
+  private stop(session: Session, reason: string | null, show = true): void {
+    if (this.session !== session) return;
+    this.session = null;
+    this.invalidate(session);
+    session.detach();
+    session.release();
+    this.clearStopped();
+    if (!show || !session.peer.valid()) { this.emit(session); return; }
+    const timeout = setTimeout(() => {
+      this.clearStopped();
+      this.revision++;
+      if (session.peer.valid()) session.peer.send(this.state(session.peer.id));
+    }, STOPPED_MS);
+    timeout.unref();
+    this.stopped = { peerId: session.peer.id, view: { ...session.view, phase: 'stopped', status: reason }, timeout };
+    this.emit(session);
+  }
+
+  private clearStopped(): void {
+    if (this.stopped) clearTimeout(this.stopped.timeout);
+    this.stopped = null;
+  }
+
+  private emit(session: Session): void {
+    this.revision++;
+    if (session.peer.valid()) session.peer.send(this.state(session.peer.id));
+  }
+
+  private state(peerId: number, issue?: string): LiveControlState {
+    const { source, preferences, shellIssue } = this.options;
+    const visible = !this.disposed && this.options.localGeneration() !== null ? source : null;
+    const view = this.session?.peer.id === peerId ? this.session.view : this.stopped?.peerId === peerId ? this.stopped.view : null;
+    return { revision: this.revision, source: visible, preferences: preferences.value,
+      issue: issue ?? preferences.issue ?? shellIssue, session: visible && view ? { ...view } : null };
+  }
+}
+
+export class LiveControlSetupError extends Error {}

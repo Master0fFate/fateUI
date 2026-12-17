@@ -1614,6 +1614,30 @@ export class PiRuntimeService {
   }
   setComputerUse(port: ComputerUsePort | null): void { this.computerUse = port; }
 
+  async authorizeLiveControl(scope: { projectPath: string; sessionId: string }): Promise<(() => boolean) | null> {
+    const project = this.project;
+    const target = this.selectedSlot ?? this.coldSession;
+    if (this.paths?.profileKind !== 'desktop' || !project?.trusted || project.path !== scope.projectPath || !target) return null;
+    const selection = this.coldSelectionGeneration;
+    const initialization = this.initialization;
+    const permissionRevision = 'messagingPermissionRevision' in target ? target.messagingPermissionRevision : null;
+    const eligible = () => {
+      if (this.project !== project || this.initialization !== initialization || this.coldSelectionGeneration !== selection
+        || this.replacementActive || (this.selectedSlot ?? this.coldSession) !== target || this.selectedSessionId !== scope.sessionId
+        || target.permissionLevel !== 'full-access' || this.status !== 'ready' && this.status !== 'auth-required'
+        || 'disposed' in target && (target.disposed || target.messagingPermissionRevision !== permissionRevision)) return false;
+      try { this.assertPermissionAdmission(target); return true; }
+      catch { return false; }
+    };
+    if (!eligible()) return null;
+    try {
+      const level = await this.sessionPermissions.get(project.path, scope.sessionId);
+      if (level !== 'full-access' || !eligible()) return null;
+      const revision = this.sessionPermissions.generation;
+      return () => this.sessionPermissions.generation === revision && eligible();
+    } catch { return null; }
+  }
+
   /** Host-owned admission only. The renderer cannot install or reset this guard. */
   setExecutionAdmissionGuard(assertAdmission: () => void, beforePersistentTurn?: () => Promise<void>): void {
     this.executionAdmissionGuard = assertAdmission;

@@ -169,6 +169,7 @@ import type { ComputerUseService } from '../computer/ComputerUseService';
 import type { SpeechService } from '../speech/SpeechService';
 import type { GlobalHotkeyService } from '../speech/GlobalHotkeyService';
 import { SpeechOwnership } from '../speech/SpeechOwnership';
+import { registerLiveControl } from '../liveControl/registerLiveControl';
 import type { UpdateService } from '../updates/UpdateService';
 import type { RecoverySnapshotService } from '../bootstrap/RecoverySnapshot';
 import { buildSessionExport } from '../pi/SessionExport';
@@ -254,8 +255,9 @@ export interface IpcServices {
   terminal: TerminalService;
   logs: AppLogService;
   music: Pick<MusicService, 'getStatus' | 'load' | 'resolveTrack' | 'clearQueue' | 'reset' | 'setDurationSink'>;
-  computerUse?: Pick<ComputerUseService, 'getState' | 'setEnabled' | 'onState'>;
-  speech: Pick<SpeechService, 'setEventSink' | 'setStreamSink' | 'getStatus' | 'download' | 'cancelDownload' | 'remove' | 'transcribe' | 'cancel' | 'streamStart' | 'streamFeed' | 'streamStop' | 'streamCancel'>;
+  computerUse?: Pick<ComputerUseService, 'getState' | 'setEnabled' | 'onState'> & Partial<Pick<ComputerUseService, 'reserveLiveControlPreview'>>;
+  speech: Pick<SpeechService, 'setEventSink' | 'setStreamSink' | 'getStatus' | 'download' | 'cancelDownload' | 'remove' | 'transcribe' | 'cancel' | 'streamStart' | 'streamFeed' | 'streamStop' | 'streamCancel'>
+    & Partial<Pick<SpeechService, 'checkLiveControlModel'>>;
   hotkey: GlobalHotkeyService;
   updates: Pick<UpdateService, 'setChannel' | 'refreshChannel' | 'getState' | 'openDownload' | 'cancel' | 'install'>;
   recovery?: Pick<RecoverySnapshotService, 'remember' | 'peek' | 'markClean'>;
@@ -575,7 +577,9 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   const emptyUsage = { turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
   const lspConfig = lspConfigFile();
   const piMigration = new PiMigrationService();
+  let liveControl: ReturnType<typeof registerLiveControl> | undefined;
   runtime.setEventSink((events) => {
+    if (liveControl?.hasSession && events.some((event) => event.type === 'state.changed')) liveControl.recheck();
     if (connections && !connections.isLocal) return;
     recovery?.remember(() => runtime.getState(false));
     let batch: unknown;
@@ -672,6 +676,16 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   });
   const voice = new SpeechOwnership(speech, (error) => logs.write('warn', 'speech', `Voice cleanup failed: ${error instanceof Error ? error.message : String(error)}`));
   speech.setStreamSink((update) => voice.update(update));
+  const checkLiveControlModel = speech.checkLiveControlModel?.bind(speech);
+  liveControl = registerLiveControl({
+    register: (channel, handler) => register(channel, rendererPolicy, handler),
+    documentGuard: (event) => invocationGuards.get(event) ?? (() => false),
+    rendererPolicy, runtime: (core ?? monitorCore)?.runtime, connections,
+    reserve: () => computerUse?.reserveLiveControlPreview?.() ?? null,
+    speechSettings: () => settings.get().speech,
+    speech: checkLiveControlModel ? { checkLiveControlModel } : undefined,
+    voice, profilePath: path.dirname(settings.getStoragePath()),
+  });
   music.setDurationSink((updates) => {
     const payload = musicDurationsEventSchema.parse({ updates });
     for (const window of BrowserWindow.getAllWindows()) window.webContents.send(ipcChannels.musicDurations, payload);
@@ -1887,6 +1901,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   handle(ipcChannels.settingsSet, async (_event, input) => {
     const previous = settings.get();
     let saved = appSettingsSchema.parse(await settings.set(appSettingsSchema.parse(input)));
+    liveControl?.settingsChanged(previous.speech, saved.speech);
     updates.refreshChannel(settings.get().betaUpdates);
     if (JSON.stringify(previous.memoryLearning) !== JSON.stringify(saved.memoryLearning)) learning?.settingsChanged();
     if (!saved.musicPlayerEnabled) music.reset();
@@ -1972,6 +1987,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   };
   handle(ipcChannels.speechClaimAttempt, (event, input) => {
     const { attemptId } = speechAttemptInputSchema.parse(input);
+    if (liveControl?.hasSession) throw new Error('Stop Live Control before recording dictation.');
     voice.claim(event.sender, attemptId, voiceGuard(event));
   });
   handle(ipcChannels.speechReleaseAttempt, (event, input) => {
@@ -2123,5 +2139,5 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     };
     return connections ? connections.local(open) : open();
   };
-  return { openProjectPath: openRecoveredProjectPath, focusProjectPath, voiceTarget: () => voice.target() };
+  return { openProjectPath: openRecoveredProjectPath, focusProjectPath, voiceTarget: () => voice.target(), liveControl };
 }
