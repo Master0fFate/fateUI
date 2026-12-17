@@ -24,6 +24,7 @@ interface Services {
   readonly speech: Pick<SpeechService, 'checkLiveControlModel'> | undefined;
   readonly voice: SpeechOwnership;
   readonly profilePath: string;
+  readonly historyError: () => void;
 }
 
 export function registerLiveControl(services: Services) {
@@ -42,13 +43,18 @@ export function registerLiveControl(services: Services) {
     const sender = webContents.fromId(id);
     if (sender && !sender.isDestroyed() && !sender.isCrashed()) sender.send(liveControlChannels.state, liveControlStateSchema.parse(state));
   };
+  const fixtureRoot = path.join(path.dirname(services.profilePath), 'workspace');
   const coordinator = new LiveControlCoordinator({
     source, preferences,
     shellIssue: requested && !enabled ? 'Live Control preview requires an isolated, offline desktop build.' : null,
     localGeneration: () => connections?.localTargetGeneration ?? null,
     authorize: async (scope) => {
+      const relative = path.relative(fixtureRoot, scope.projectPath);
+      if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        throw new LiveControlSetupError('Open a synthetic project inside the isolated profile’s workspace folder.');
+      }
       const focus = runtime?.getFocused();
-      const grant = await focus?.authorizeLiveControl(scope);
+      const grant = await focus?.authorizeLiveControl(scope, services.historyError);
       return grant ? { current: () => runtime?.getFocused() === focus && grant.current(), record: grant.record } : null;
     },
     reserve: () => {

@@ -162,10 +162,12 @@ The `computer` tool lets the agent take screenshots and use the mouse and keyboa
 - Computer use starts off. In an idle, trusted local chat with Full access, turn it on in the composer's permission menu or **Settings → Workspace**. It applies to that root session only. Changing chats or permissions requires a fresh opt-in.
 - Fate UI must run with standard user privileges. Computer use never relaunches the app, requests administrator rights or changes Windows' secure desktop. Privileged operations are unavailable. Handle OS prompts yourself.
 - The overlay appears while the agent acts. Its Stop button or **Alt+Shift+Esc** (**⌥⇧Esc** on macOS) stops the session and turns computer use off. If the shortcut is taken, free it before enabling computer use. Closing the last window also turns it off.
-- macOS needs Accessibility and Screen Recording permission. Linux needs an X11 or XWayland display.
+- macOS needs Accessibility and Screen Recording permission. Linux needs an X11 or XWayland display. Capture refuses a source that cannot be matched to the requested display.
 - Everything on screen is untrusted input. The agent is told not to enter secrets or take irreversible actions without asking, but that is guidance, not a sandbox.
 
 **Upgrading on Windows:** Older releases kept the previous secure desktop policy only in memory. An interrupted exit could leave that policy changed. Fate UI ignores old elevation preferences and cannot reconstruct the previous policy. Ask your administrator to check it against a known backup or managed policy and restore only the verified prior setting. Do not guess its value.
+
+The [Live Control development preview](live-control-preview.md) is separate. It is disabled in packaged builds and limited to an offline, app-owned sample list in an isolated profile.
 
 ## PDFs
 

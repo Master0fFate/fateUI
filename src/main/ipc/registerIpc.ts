@@ -691,6 +691,7 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     speechSettings: () => settings.get().speech,
     speech: checkLiveControlModel ? { checkLiveControlModel } : undefined,
     voice, profilePath: path.dirname(settings.getStoragePath()),
+    historyError: () => logs.write('warn', 'live-control', 'The preview activity summary could not be saved.'),
   });
   music.setDurationSink((updates) => {
     const payload = musicDurationsEventSchema.parse({ updates });

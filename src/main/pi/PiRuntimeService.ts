@@ -1638,7 +1638,7 @@ export class PiRuntimeService {
   }
   setComputerUse(port: ComputerUsePort | null): void { this.computerUse = port; }
 
-  async authorizeLiveControl(scope: { projectPath: string; sessionId: string }): Promise<{
+  async authorizeLiveControl(scope: { projectPath: string; sessionId: string }, historyError: () => void): Promise<{
     current(): boolean;
     record(activity: LiveControlActivity): void;
   } | null> {
@@ -1673,7 +1673,7 @@ export class PiRuntimeService {
             this.assertPermissionPublication();
             session.sessionManager.appendCustomEntry(LIVE_CONTROL_ACTIVITY, liveControlActivitySchema.parse(activity));
             if (this.selectedSlot === slot && !this.hostStopping) this.emitState(true);
-          } catch { this.logs.write('warn', 'live-control', 'The preview activity summary could not be saved.'); }
+          } catch { historyError(); }
         },
       };
     } catch { return null; }

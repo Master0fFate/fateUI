@@ -3,11 +3,12 @@ import type { LiveControlActivity, LiveControlFeed, LiveControlInput, LiveContro
 import type { SpeechStreamUpdate } from '../../shared/contracts/ipc';
 import { COMPUTER_STOP_LABEL } from '../computer/computerStop';
 import type { LiveControlPreferenceStore } from './LiveControlPreferences';
-import { fixtureSpeech, LiveControlIntentReader, type LocalIntent } from './liveControlIntent';
+import { fixtureSpeech, LiveControlIntentReader, MAX_LOCAL_COMMITTED_CHARS, type LocalIntent } from './liveControlIntent';
 
 const MAX_CAPTURE_MS = 180_000;
 const CAPTURE_SETUP_MS = 20_000;
 const STOPPED_MS = 700;
+const MAX_PENDING_SCROLLS = 8;
 
 type View = NonNullable<LiveControlState['session']>;
 type Phase = View['phase'];
@@ -64,6 +65,7 @@ type Session = {
   release: () => void;
   capture: Capture | null;
   pending: ReturnType<typeof setImmediate> | null;
+  scrolls: { direction: Scroll; generation: number; enqueued: number }[];
 };
 
 export class LiveControlCoordinator {
@@ -71,6 +73,7 @@ export class LiveControlCoordinator {
   private stopped: { peerId: number; view: View; timeout: ReturnType<typeof setTimeout> } | null = null;
   private revision = 0;
   private generation = 0;
+  private changingScope = 0;
   private disposed = false;
 
   constructor(private readonly options: Options) {}
@@ -121,15 +124,16 @@ export class LiveControlCoordinator {
     } else if (input.action === 'select-mode' || input.action === 'set-preferences') {
       const active = this.session;
       if (active && active.peer.id !== peer.id) return this.state(peer.id, 'Another window owns Live Control.');
-      if (active && (input.action === 'select-mode' && input.mode === 'dictation'
-        || input.action === 'set-preferences' && (input.values.listening !== undefined || input.values.processing !== undefined))) {
-        this.stop(active, 'Stopped');
-      }
+      const changesScope = input.action === 'select-mode' || input.values.listening !== undefined || input.values.processing !== undefined;
+      if (changesScope) this.changingScope++;
       try {
+        if (active && changesScope) this.stop(active, 'Stopped');
         await this.options.preferences.patch(input.action === 'select-mode' ? { mode: input.mode } : input.values,
           () => !this.disposed && peer.valid() && host === this.options.localGeneration());
       } catch {
         return this.state(peer.id, 'Live Control preferences could not be saved.');
+      } finally {
+        if (changesScope) this.changingScope--;
       }
       this.revision++;
       this.options.publishPreferences();
@@ -141,6 +145,7 @@ export class LiveControlCoordinator {
   }
 
   async feed(peer: LiveControlPeer, input: LiveControlFeed): Promise<void> {
+    this.recheck();
     const session = this.session;
     if (!session || !this.matches(session, peer.id, input) || !peer.valid()) return;
     const capture = session.capture;
@@ -161,6 +166,7 @@ export class LiveControlCoordinator {
     await this.options.preferences.load();
     if (this.disposed || host !== this.options.localGeneration() || !peer.valid()) return;
     if (this.options.preferences.issue) throw new Error(this.options.preferences.issue);
+    if (this.changingScope) throw new Error('Wait for the Live Control setting to finish saving.');
     if (this.options.preferences.value.mode !== 'live-control') throw new Error('Select Live Control before starting.');
     if (!peer.focused()) throw new Error('Focus this Fate UI window to start Live Control.');
     if (this.session) throw new Error('Live Control already has an owner.');
@@ -169,7 +175,7 @@ export class LiveControlCoordinator {
     this.clearStopped();
     const session: Session = {
       peer, host, grant: null, activity: { version: 1, up: 0, down: 0, takeovers: 0, workMs: 0 },
-      detach: () => undefined, release, capture: null, pending: null,
+      detach: () => undefined, release, capture: null, pending: null, scrolls: [],
       view: { id: randomUUID(), generation: ++this.generation, phase: 'starting', microphone: 'off', capture: null,
         status: 'Checking local access…', fixturePosition: 0, scrollCount: 0, held: false },
     };
@@ -225,8 +231,7 @@ export class LiveControlCoordinator {
       const count = input.phrase === 'repeat-partial' ? 5 : 1;
       const sample = fixtureSpeech[input.phrase];
       for (let index = 0; index < count; index++) {
-        const intent = reader.read(input.phrase === 'unclear' ? `${sample}.` : sample);
-        if (intent) this.interpret(session, intent);
+        for (const intent of reader.read(input.phrase === 'unclear' ? `${sample}.` : sample)) this.interpret(session, intent);
       }
     } else {
       const capture = session.capture;
@@ -286,21 +291,27 @@ export class LiveControlCoordinator {
 
   private captureTimeout(session: Session, capture: Capture, milliseconds: number, message: string): ReturnType<typeof setTimeout> {
     const timer = setTimeout(() => {
-      if (this.captureCurrent(session, capture)) this.suspendSession(session, 'paused', message);
+      if (this.session !== session || session.capture !== capture) return;
+      this.recheck();
+      if (this.session === session) this.suspendSession(session, 'paused', message);
     }, milliseconds);
     timer.unref();
     return timer;
   }
 
   private recognized(session: Session, capture: Capture, update: SpeechStreamUpdate): void {
+    this.recheck();
     if (!this.captureCurrent(session, capture)) return;
     if (update.state !== 'active') {
       this.suspendSession(session, 'paused', update.state === 'error' ? 'Local speech stopped. Resume to try again.' : 'The speech stream ended. Resume to start another.');
       return;
     }
     if (capture.phase !== 'ready' || !this.canListen(session)) return;
-    const intent = capture.reader.read(update.committed);
-    if (intent) this.interpret(session, intent);
+    if (update.committed.length > MAX_LOCAL_COMMITTED_CHARS) {
+      this.suspendSession(session, 'paused', 'The speech stream reached its limit. Resume to continue.');
+      return;
+    }
+    for (const intent of capture.reader.read(update.committed)) this.interpret(session, intent);
   }
 
   private interpret(session: Session, intent: LocalIntent): void {
@@ -322,23 +333,32 @@ export class LiveControlCoordinator {
   }
 
   private scroll(session: Session, direction: Scroll): void {
-    this.clearPending(session);
-    const generation = session.view.generation;
-    const position = session.view.fixturePosition;
-    const started = performance.now();
-    const next = Math.max(0, Math.min(39, position + (direction === 'scroll-down' ? 1 : -1)));
+    if (session.scrolls.length >= MAX_PENDING_SCROLLS) {
+      this.suspendSession(session, 'paused', 'Too many queued phrases. Resume to try one at a time.');
+      return;
+    }
+    session.scrolls.push({ direction, generation: session.view.generation, enqueued: performance.now() });
+    if (!session.pending) this.nextScroll(session);
+  }
+
+  private nextScroll(session: Session): void {
     session.pending = setImmediate(() => {
       session.pending = null;
-      if (!this.canDispatch(session, generation)) return;
+      const action = session.scrolls.shift();
+      if (!action || !this.canDispatch(session, action.generation)) { this.clearPending(session); return; }
       this.update(session, 'executing', null);
-      if (!this.canDispatch(session, generation)) return;
+      if (!this.canDispatch(session, action.generation)) { this.clearPending(session); return; }
+      const position = session.view.fixturePosition;
+      const down = action.direction === 'scroll-down';
+      const next = Math.max(0, Math.min(39, position + (down ? 1 : -1)));
       session.view.fixturePosition = next;
       if (next !== position) {
         session.view.scrollCount++;
-        session.activity[direction === 'scroll-down' ? 'down' : 'up']++;
-        session.activity.workMs += Math.round(performance.now() - started);
+        session.activity[down ? 'down' : 'up']++;
+        session.activity.workMs += Math.round(performance.now() - action.enqueued);
       }
-      this.update(session, this.listeningPhase(session), next === position ? 'End of sample' : direction === 'scroll-down' ? 'Scrolled down' : 'Scrolled up');
+      if (session.scrolls.length) this.nextScroll(session);
+      else this.update(session, this.listeningPhase(session), next === position ? 'End of sample' : down ? 'Scrolled down' : 'Scrolled up');
     });
     this.update(session, 'thinking', null);
   }
@@ -376,6 +396,7 @@ export class LiveControlCoordinator {
   private clearPending(session: Session): void {
     if (session.pending) clearImmediate(session.pending);
     session.pending = null;
+    session.scrolls.length = 0;
   }
 
   private invalidate(session: Session): void {

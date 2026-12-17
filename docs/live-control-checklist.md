@@ -4,7 +4,7 @@ Branch: `live-control`, opened at `a0ccade`. The implementation plan and release
 
 - [x] Open `live-control` before implementation.
 - [x] Reconcile the reviewed baseline with this checkout and record any scope or platform gaps.
-- [ ] LC01 — Host ownership, permission checks, IPC contracts and cancellation.
+- [x] LC01 — Host ownership, permission checks, IPC contracts and cancellation on the synthetic path.
 - [ ] LC02 — Dictation/Live Control composer and overlay.
 - [ ] LC03 — Streaming speech, local controls and draft isolation.
 - [ ] LC04 — Standard desktop permissions and legacy elevation removal.
@@ -16,7 +16,7 @@ Branch: `live-control`, opened at `a0ccade`. The implementation plan and release
 - [ ] LC10 — Recovery states and accessibility.
 - [ ] LC11 — Platform packaging and native capability records.
 - [ ] LC12 — Release readiness and rollback evidence. No publication.
-- [ ] Independent systems audit and disposition of findings.
+- [x] Independent systems audit and disposition of findings (see audit and controlled retests below).
 - [ ] Grouped verification on the integrated branch. Run in the background where possible; record the exact checks and any skips.
 - [ ] Final Project Persona QA on the built result, with at least five independent reviewers.
 - [ ] Present a separate mockup for each post-QA UI/UX proposal. Leave those changes unimplemented until approved.
@@ -35,6 +35,18 @@ Disposable `node --disable-warning=ExperimentalWarning --experimental-transform-
 
 ## LC06–12 implementation status
 
-The preview stays unpackaged and offline, with a matching isolated Fate profile. English Live only has an explicitly opted-in Chromium fake-audio-file route; installed weights must already be present. No physical microphone is enabled for Live Control. A three-minute cap ends capture until explicit Resume. No live recognition, native takeover or mixed-display claim follows from the synthetic probe.
+The preview stays unpackaged and offline, with matching Fate, Pi agent, Pi session and lock paths. Live Control accepts only a trusted project in the isolated profile’s `workspace` folder. This instance cannot enable ordinary native Computer Use. English Live only has an explicitly opted-in Chromium fake-audio-file route; installed weights must already be present. No physical microphone is enabled for Live Control. A three-minute cap ends capture until explicit Resume. No live recognition, native takeover or mixed-display claim follows from the synthetic probe.
 
-Vision, speech output, provider dispatch and external actions have no enabled implementation. The candidate model catalog uses the packet's research estimates and no download controls for unqualified engines. Existing recognition downloads remain explicit and now atomically replace the verified model file without first deleting the destination. The history path uses a strict local preview aggregate (scrolls, active command time, takeovers) in a Pi custom entry; it does not become provider context or create a Persistence run. Writable live chats can record a group; an unopened saved chat is read-only and an existing empty chat is not persisted by Pi until its first message. No abandoned action is replayed. Build, history, visual, audit and platform checks are pending.
+Vision, speech output, provider dispatch and external actions have no enabled implementation. The candidate model catalog uses the packet's research estimates and no download controls for unqualified engines. Existing recognition downloads remain explicit and now atomically replace the verified model file without first deleting the destination. The history path uses a strict local preview aggregate (scrolls, active command time, takeovers) in a Pi custom entry; it does not become provider context or create a Persistence run. Writable live chats can record a group; an unopened saved chat is read-only and an existing empty chat is not persisted by Pi until its first message. No abandoned action is replayed. The composer, bar, sample pane and four Voice tabs are integrated in `42e4830`. Platform and release procedure: [development preview](live-control-preview.md). No install or publication.
+
+## Independent systems audit
+
+Terry A. Davis – Operating system and compiler developer, `openai-codex/gpt-6.3-astra` (xhigh), professional simulation, independent read-only source audit. The review traced authenticated main-frame IPC through durable root access, a shared owner reservation, generation checks and a bounded row change. It did not run native input or inspect user activity.
+
+- Isolated Fate storage did not isolate the SDK. `previewProfile.ts` now pins the Fate data/lock and Pi agent/session roots before core startup, rejects outside overrides, and restricts Live Control to the profile’s synthetic workspace. The path-double recheck rejects an outside agent root and confirms the four paths are under the fixture.
+- Validated stale PCM could previously return without closing the capture. Feed, recognition and the identity-bound capture deadline now fence a stale grant. The capture double closed on a valid late frame with no feed or dispatch and released its reservation.
+- One cumulative ASR update could swallow Stop; rapid independent scrolls could replace each other. The bounded reader accepts complete clauses, and the bounded FIFO preserves independent sample actions. Split and combined `Wait. Stop.`, distinct commands, five repeated partials, a delayed Stop and commands following a >1,024-character unknown prefix passed in the host probe. Native recognizer accuracy is unverified.
+- A preference write could race new capture. Scope-changing writes fence Start until saved; a delayed switch to Dictation was paired with a concurrent Start in the host probe. The Start was denied and no capture began.
+- Ordinary Computer Use no longer drops shutdown settlement, long key holds wait on the host’s abort signal, and unknown display identity fails closed. A mocked hold sent key-up immediately on Stop and shutdown stayed pending until the fake driver acknowledged release. A nonmatching display result was refused; the exact matched control succeeded. This does not qualify existing native driver batches or whole-display exclusion.
+
+`artifacts/live-control/host-audit-recheck.txt` records the 68 validated state updates from the disposable host probe. `safety-probe.txt` records fake native adapters and a synthetic model download: digest rejection, failed activation preserving the old target, retry, language validation and cancellation. The verifier did not make any HTTP request. The no-window Electron 43.6.0 privilege probe observed `integrity=high`, not standard user; `windows-integrity.txt` exits `1` for that reason. No OS hotkey was registered and no real action or capture was attempted. Native end-to-end testing needs a standard-user interactive test machine.

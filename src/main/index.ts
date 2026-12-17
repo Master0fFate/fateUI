@@ -29,6 +29,7 @@ import { CrashTelemetryService } from './logging/CrashTelemetry';
 import { MEDIA_SCHEME, MusicService, PublicHttpsProxy } from './music/MusicService';
 import { BrowserRuntimeBridge } from './pi/BrowserRuntimeBridge';
 import { ComputerUseService } from './computer/ComputerUseService';
+import { prepareLiveControlProfile } from './liveControl/previewProfile';
 import type { PiRuntimeService } from './pi/PiRuntimeService';
 import { DesktopMonitorWatches } from './pi/DesktopMonitorWatches';
 import { resolveGitHubWatch } from './pi/monitorSources';
@@ -94,6 +95,16 @@ try {
 // second writable owner. Use New Window for another view of the existing owner.
 const newInstanceRequested = process.env.FATE_NEW_INSTANCE === '1' || hasNewInstanceFlag(process.argv);
 const isolatedUserData = process.env.PI_DESKTOP_E2E_USER_DATA?.trim() || undefined;
+const liveControlFixture = !app.isPackaged && process.env.FATE_LIVE_CONTROL_PREVIEW === '1';
+if (liveControlFixture) {
+  try {
+    if (parseConnectionProfile(process.argv)) throw new Error('Remote connections cannot launch the Live Control preview.');
+    prepareLiveControlProfile(isolatedUserData, process.env);
+  } catch (error) {
+    process.stderr.write(`Live Control preview was not started: ${error instanceof Error ? error.message : 'profile isolation failed'}\n`);
+    process.exit(1);
+  }
+}
 if (isolatedUserData) {
   const resolvedUserData = path.resolve(isolatedUserData);
   process.env.FATE_GUI_DATA_DIR ??= path.join(resolvedUserData, 'fateGUI');
@@ -229,12 +240,13 @@ const updates = new UpdateService(installedVersionPath, {
 });
 const windowState = new WindowStateService(logs);
 const music = new MusicService();
-const computerUse = new ComputerUseService(logs);
+const computerUse = new ComputerUseService(logs, !liveControlFixture);
 const rendererNetworkProxy = new PublicHttpsProxy();
 const speech = new SpeechService(logs);
 let voiceTarget: () => Electron.WebContents | null = () => null;
 let liveControl: ReturnType<typeof registerIpc>['liveControl'];
 let liveControlShutdown: Promise<void> | undefined;
+let computerUseShutdown: ReturnType<ComputerUseService['dispose']> | undefined;
 let heldTarget: Electron.WebContents | null = null;
 const eligibleVoiceTarget = (contents: Electron.WebContents | null | undefined): contents is Electron.WebContents =>
   !!contents && !contents.isDestroyed() && !contents.isCrashed() && !contents.isLoadingMainFrame()
@@ -300,6 +312,7 @@ const shutdown = new ShutdownCoordinator({
     // before terminal teardown or any asynchronous host cleanup.
     hostStopping = true;
     liveControlShutdown = liveControl?.dispose();
+    computerUseShutdown = computerUse.dispose();
     updateShutdown = updates.close();
     monitorShutdown = monitorWatches?.dispose() ?? null;
     core?.shutdownCore();
@@ -307,12 +320,13 @@ const shutdown = new ShutdownCoordinator({
     desktopTray?.destroy();
     desktopTray = null;
   },
-  disposeSync: () => { terminal?.dispose(); music.dispose(); computerUse.dispose(); rendererNetworkProxy.dispose(); },
+  disposeSync: () => { terminal?.dispose(); music.dispose(); rendererNetworkProxy.dispose(); },
   disposeAsync: () => [
     connections?.close() ?? Promise.resolve(),
     monitorShutdown ?? Promise.resolve(),
     updateShutdown ?? Promise.resolve(),
     liveControlShutdown ?? Promise.resolve(),
+    computerUseShutdown ?? Promise.resolve(),
     core?.shutdownCore() ?? coreStartup?.then((created) => created.shutdownCore()) ?? Promise.resolve({ status: 'settled' as const }),
     speech.dispose(),
     hotkey.dispose(),

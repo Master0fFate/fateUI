@@ -37,12 +37,13 @@ export class LiveControlPreferenceStore {
     } finally { await input.close(); }
   }
 
-  patch(values: Partial<LiveControlPreferences>, valid: () => boolean): Promise<void> {
+  patch(values: { [K in keyof LiveControlPreferences]?: LiveControlPreferences[K] | undefined }, valid: () => boolean): Promise<void> {
     const result = this.write.then(async () => {
       await this.load();
       if (this.issue) throw new Error(this.issue);
       if (!valid()) throw new Error('The Live Control window or host changed.');
-      const next = liveControlPreferencesSchema.parse({ ...this.preferences, ...values });
+      const defined = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
+      const next = liveControlPreferencesSchema.parse({ ...this.preferences, ...defined });
       if (!next.rememberPosition) next.position = null;
       if (JSON.stringify(this.preferences) === JSON.stringify(next)) return;
       const temporary = `${this.file}.${randomUUID()}.tmp`;

@@ -74,10 +74,14 @@ export async function captureRegion(target: ScreenTarget, [x1, y1, x2, y2]: read
 
 async function captureDisplay(display: Display, size: { width: number; height: number }): Promise<NativeImage> {
   const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size, fetchWindowIcons: false });
-  const displays = screen.getAllDisplays();
-  const source = sources.find((candidate) => candidate.display_id === String(display.id))
-    ?? (sources.length === displays.length ? sources[displays.findIndex((candidate) => candidate.id === display.id)] : undefined)
-    ?? (sources.length === 1 ? sources[0] : undefined);
+  const matching = sources.filter((candidate) => candidate.display_id === String(display.id));
+  const current = screen.getAllDisplays().find((candidate) => candidate.id === display.id);
+  const { x, y, width, height } = display.bounds;
+  if (!current || current.scaleFactor !== display.scaleFactor || current.bounds.x !== x || current.bounds.y !== y
+    || current.bounds.width !== width || current.bounds.height !== height || matching.length !== 1) {
+    throw new Error('The requested display could not be matched. Check the displays before retrying.');
+  }
+  const source = matching[0];
   if (!source || source.thumbnail.isEmpty()) {
     throw new Error(process.platform === 'darwin'
       ? 'macOS blocked the screenshot. Allow Fate UI in System Settings › Privacy & Security › Screen Recording, then restart Fate UI.'

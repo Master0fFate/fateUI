@@ -3127,11 +3127,10 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                     <>
                       <div className="permission-cu-divider" />
                       <label className="permission-cu-row">
-                        <span><strong>Computer use</strong><small>{computerUse.issue ?? 'Relaunches elevated'}</small></span>
-                        <input type="checkbox" checked={computerUse.on} disabled={computerUse.busy || activeSessionRunning} onChange={(event) => {
-                          const next = event.target.checked;
-                          void computerUse.toggle(next).then(() => { if (next && permissionLevel !== 'full-access') void changePermissionLevel('full-access'); });
-                        }} />
+                        <span><strong>Computer use</strong><small>{computerUse.issue ?? (permissionLevel === 'full-access' ? 'Standard desktop permissions' : 'Requires Full access')}</small></span>
+                        <input type="checkbox" checked={computerUse.on}
+                          disabled={computerUse.busy || (!computerUse.on && (activeSessionRunning || permissionLevel !== 'full-access'))}
+                          onChange={(event) => { void computerUse.toggle(event.target.checked); }} />
                         <span aria-hidden="true" />
                       </label>
                     </>

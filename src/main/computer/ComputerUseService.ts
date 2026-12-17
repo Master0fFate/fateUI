@@ -38,6 +38,8 @@ export class ComputerUseService implements ComputerUsePort {
   private preview: symbol | null = null;
   private pending = 0;
   private disposed = false;
+  private retirement: Promise<void> | null = null;
+  private cleanupUnconfirmed = false;
   private issue: string | null = null;
   private overlay: ComputerOverlay | null = null;
   private actions: Promise<unknown> = Promise.resolve();
@@ -46,7 +48,7 @@ export class ComputerUseService implements ComputerUsePort {
   private heldButton: MouseButton | null = null;
   private readonly listeners = new Set<(state: ComputerUseState) => void>();
 
-  constructor(private readonly logs: LogPort) {
+  constructor(private readonly logs: LogPort, private readonly ordinaryAvailable = true) {
     app.on('browser-window-created', (_event, window) => window.once('closed', () => {
       if (this.activation && !BrowserWindow.getAllWindows().some((candidate) => candidate instanceof BrowserWindow && !candidate.isDestroyed())) void this.setEnabled(false);
     }));
@@ -55,7 +57,7 @@ export class ComputerUseService implements ComputerUsePort {
   getState(): ComputerUseState {
     const privilege = desktopPrivilege();
     const issue = privilege === 'standard' ? this.issue : 'Computer use requires a verified standard user account. Reopen Fate UI without administrator rights.';
-    return { supported: SUPPORTED, enabled: this.isEnabled(), active: this.overlay !== null, elevated: privilege === 'elevated', issue, stopShortcut: STOP_LABEL };
+    return { supported: SUPPORTED && this.ordinaryAvailable, enabled: this.isEnabled(), active: this.overlay !== null, elevated: privilege === 'elevated', issue, stopShortcut: STOP_LABEL };
   }
 
   onState(listener: (state: ComputerUseState) => void): () => void {
@@ -68,7 +70,7 @@ export class ComputerUseService implements ComputerUsePort {
   }
 
   reserveLiveControlPreview(): (() => void) | null {
-    if (this.disposed || this.activation || this.pending || this.preview || desktopPrivilege() !== 'standard') return null;
+    if (this.disposed || this.activation || this.pending || this.preview || this.cleanupUnconfirmed || desktopPrivilege() !== 'standard') return null;
     const reservation = Symbol();
     this.preview = reservation;
     return () => { if (this.preview === reservation) this.preview = null; };
@@ -79,8 +81,9 @@ export class ComputerUseService implements ComputerUsePort {
       await this.turnOff(null);
       return this.getState();
     }
+    if (!this.ordinaryAvailable) throw new Error('Native Computer Use is off in the isolated Live Control preview.');
     if (this.preview) throw new Error('Stop Live Control before turning on computer use.');
-    if (this.pending || this.disposed) throw new Error('Computer use is unavailable while starting or stopping.');
+    if (this.pending || this.disposed || this.cleanupUnconfirmed) throw new Error('Computer use is unavailable while starting or stopping, or if input cleanup is unconfirmed.');
     this.pending++;
     try {
       await this.turnOn(authorized);
@@ -106,9 +109,10 @@ export class ComputerUseService implements ComputerUsePort {
     if (this.lease?.owner.sessionId === sessionId) this.deactivate();
   }
 
-  dispose(): void {
+  async dispose(): Promise<{ status: 'settled' | 'incomplete' }> {
     this.disposed = true;
-    void this.setEnabled(false);
+    await this.turnOff(null);
+    return { status: this.cleanupUnconfirmed ? 'incomplete' : 'settled' };
   }
 
   private async turnOn(authorized?: Activation['authorized']): Promise<void> {
@@ -145,21 +149,27 @@ export class ComputerUseService implements ComputerUsePort {
     }
   }
 
-  private async turnOff(issue: string | null): Promise<void> {
+  private turnOff(issue: string | null): Promise<void> {
     const activation = this.activation;
-    if (!activation) return;
+    if (!activation) return this.retirement ?? Promise.resolve();
     this.pending++;
     this.activation = null;
-    try {
-      try { globalShortcut.unregister(STOP_ACCELERATOR); }
-      catch { this.logs.write('warn', 'computer-use', 'The emergency shortcut could not be released.'); }
-      this.deactivate(activation.driver);
-      this.publish(issue);
-      if (activation.ready) await this.actions;
-    } finally {
-      this.pending--;
-      activation.driver.dispose();
-    }
+    const retirement = Promise.resolve().then(async () => { await this.actions; }).finally(() => {
+      try { activation.driver.dispose(); }
+      catch { this.noteCleanupFailure('The input driver could not be released.'); }
+      finally { this.pending--; this.retirement = null; }
+    });
+    this.retirement = retirement;
+    try { globalShortcut.unregister(STOP_ACCELERATOR); }
+    catch { this.noteCleanupFailure('The emergency shortcut could not be released.'); }
+    this.deactivate(activation.driver);
+    this.publish(issue);
+    return retirement;
+  }
+
+  private noteCleanupFailure(message: string): void {
+    this.cleanupUnconfirmed = true;
+    this.logs.write('warn', 'computer-use', message);
   }
 
   private publish(issue: string | null): void {
@@ -190,7 +200,7 @@ export class ComputerUseService implements ComputerUsePort {
     this.heldButton = null;
     if (button && driver) {
       this.actions = this.actions.then(() => driver.run([{ op: 'button', button, down: false, clicks: 1 }])).catch(() => {
-        this.logs.write('warn', 'computer-use', 'The held mouse button could not be released.');
+        this.noteCleanupFailure('The held mouse button could not be released.');
       });
     }
     this.overlay?.hide();
@@ -211,7 +221,7 @@ export class ComputerUseService implements ComputerUsePort {
     const activation = this.activation;
     let issue = PERMISSION_ISSUE;
     try {
-      if (activation?.ready && this.lease && activation.authorized(this.lease.owner.sessionId) && desktopPrivilege() === 'standard') {
+      if (!this.cleanupUnconfirmed && activation?.ready && this.lease && activation.authorized(this.lease.owner.sessionId) && desktopPrivilege() === 'standard') {
         issue = SHORTCUT_ISSUE;
         if (globalShortcut.isRegistered(STOP_ACCELERATOR)) return activation.driver;
       }
@@ -325,7 +335,14 @@ export class ComputerUseService implements ComputerUsePort {
         const combo = parseKeyCombo(required(input.text, 'hold_key needs text, for example "shift".'));
         const seconds = Math.min(input.duration ?? 1, 10);
         this.overlay?.pointTo(screen.getCursorScreenPoint(), `Hold ${input.text}`);
-        await this.admitted(signal).run([...comboSteps(combo, true), { op: 'sleep', ms: Math.round(seconds * 1000) }, ...comboSteps(combo, false)]);
+        const current = this.admitted(signal);
+        try {
+          await current.run(comboSteps(combo, true));
+          await delay(Math.round(seconds * 1000), signal);
+        } finally {
+          try { await current.run(comboSteps(combo, false)); }
+          catch { this.noteCleanupFailure('The held key could not be released.'); }
+        }
         return this.settle(target, `Held ${input.text} for ${seconds}s.`, signal);
       }
       case 'wait': {
