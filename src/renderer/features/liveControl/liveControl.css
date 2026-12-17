@@ -67,6 +67,7 @@
   .live-indicator .live-wave { width: 1.95em; }
   .live-status { padding-inline-start: .25em; }
 }
+.live-overlay, .live-sample-dock { display: contents; }
 .live-sample {
   position: fixed;
   z-index: 58;
@@ -83,6 +84,26 @@
   font-size: 12px;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+@media (max-width: 839px), (max-height: 720px) {
+  .welcome--conversation > .composer-wrap:has(.live-voice-trigger[data-state="recording"]) { anchor-name: --live-composer; }
+  .live-sample-dock {
+    position: fixed;
+    z-index: 58;
+    inset-block: min(128px, 32vh) calc(anchor(--live-composer top, 36vh) + 10px);
+    inset-inline-end: max(14px, anchor(--live-composer right, 14px));
+    width: min(346px, anchor-size(--live-composer width, calc(100vw - 28px)));
+    display: flex;
+    flex-direction: column;
+    pointer-events: none;
+  }
+  .live-sample-dock > .live-sample {
+    position: static;
+    width: 100%;
+    min-height: 0;
+    max-height: 100%;
+    pointer-events: auto;
+  }
 }
 .live-sample-heading, .live-sample-footer, .live-sample-hold { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .live-sample-heading { font-size: 13px; }

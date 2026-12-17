@@ -50,7 +50,6 @@ export function LiveControlBar({ preview: { state, send }, session, trigger }: P
 
   useLayoutEffect(() => {
     if (!stopped && document.activeElement === trigger.current) restoreTriggerFocus(pause.current);
-    if (stopped && bar.current?.contains(document.activeElement)) restoreTriggerFocus(trigger.current);
   }, [stopped, trigger]);
 
   function move(next: Point) {

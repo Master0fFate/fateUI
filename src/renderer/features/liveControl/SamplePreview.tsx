@@ -86,7 +86,7 @@ export function SamplePreview({ preview, session }: Props) {
     if (fixture) void send({ action: 'fixture-phrase', phrase: value, id, generation });
   }
 
-  return <section className="live-sample" aria-label="Live Control preview">
+  return <section className="live-sample" tabIndex={0} aria-label="Live Control preview">
     <div className="live-sample-heading">
       <strong>Live Control preview</strong>
       <span data-microphone={microphone}>Mic {microphone}</span>

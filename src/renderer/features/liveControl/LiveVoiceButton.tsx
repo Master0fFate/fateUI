@@ -1,10 +1,13 @@
 import * as Popover from '@radix-ui/react-popover';
 import { Mic, Monitor } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Component, createRef, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { LiveControlPreferences } from '../../../shared/contracts/liveControl';
 import { AppTooltip, restoreTriggerFocus } from '../../components/AppTooltip';
+import { getDesktopConnectionState, getLiveControlApiOptional } from '../../platform/api';
+import { useDesktopHomeStore } from '../../platform/desktopHome';
 import { useRuntimeStore } from '../../stores/runtimeStore';
+import { useUiStore } from '../../stores/uiStore';
 import { LiveControlBar } from './LiveControlBar';
 import { SamplePreview } from './SamplePreview';
 import { useLiveControlCapture } from './useLiveControlCapture';
@@ -16,6 +19,38 @@ const modes = [
   { mode: 'dictation', label: 'Dictation', icon: Mic },
   { mode: 'live-control', label: 'Live Control', icon: Monitor },
 ] as const;
+
+interface OverlayProps {
+  stopped: boolean;
+  onStopFocus: () => void;
+  children: ReactNode;
+}
+
+class LiveOverlay extends Component<OverlayProps, unknown, HTMLElement> {
+  private readonly root = createRef<HTMLDivElement>();
+
+  override getSnapshotBeforeUpdate(previous: OverlayProps) {
+    if (previous.stopped || !this.props.stopped) return null;
+    const focused = document.activeElement;
+    return focused instanceof HTMLElement && this.root.current?.contains(focused) ? focused : null;
+  }
+
+  override componentDidUpdate(_previous: OverlayProps, _state: unknown, focused?: HTMLElement | null) {
+    if (focused && (!focused.isConnected || focused.matches(':disabled'))
+      && (document.activeElement === document.body || document.activeElement === focused)) this.props.onStopFocus();
+  }
+
+  override render() {
+    return <div ref={this.root} className="live-overlay">{this.props.children}</div>;
+  }
+}
+
+interface Owner {
+  id?: string;
+  starting: boolean;
+  navigation?: number | undefined;
+  connection?: number | undefined;
+}
 
 interface Props {
   preview: LivePreview;
@@ -31,7 +66,8 @@ export function LiveVoiceButton({ preview, projectPath, sessionId, dictationIssu
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ownedId, setOwnedId] = useState<string>();
-  const owner = useRef<{ id?: string; starting: boolean }>();
+  const home = useDesktopHomeStore();
+  const owner = useRef<Owner>();
   const trigger = useRef<HTMLButtonElement>(null);
   const choices = useRef<HTMLDivElement>(null);
   const press = useRef<{ timer: number; x: number; y: number }>();
@@ -49,7 +85,7 @@ export function LiveVoiceButton({ preview, projectPath, sessionId, dictationIssu
   }
 
   useLayoutEffect(() => {
-    const origin: { id?: string; starting: boolean } = { starting: false };
+    const origin: Owner = { starting: false };
     owner.current = origin;
     return () => {
       endPress();
@@ -89,6 +125,8 @@ export function LiveVoiceButton({ preview, projectPath, sessionId, dictationIssu
     }
     onError(null);
     origin.starting = true;
+    origin.navigation = home?.getState().navigation;
+    origin.connection = getDesktopConnectionState()?.generation;
     setBusy(true);
     const started = await send({ action: 'start', scope: { projectPath, sessionId } });
     const created = started?.session;
@@ -113,19 +151,29 @@ export function LiveVoiceButton({ preview, projectPath, sessionId, dictationIssu
     setBusy(false);
   }
 
-  const description = active ? 'End Live Control preview' : live
-    ? `Start Live Control preview · ${microphone ? 'English Live test audio' : 'Sample phrases, no microphone'} · Sample list only`
-    : dictationIssue ?? 'Start voice recording';
+  function restoreAfterStop() {
+    const origin = owner.current;
+    const { runtime, pendingSessionSwitch } = useRuntimeStore.getState();
+    const { settingsOpen, paletteOpen } = useUiStore.getState();
+    if (!origin || origin.id !== session?.id || !live || open || pendingSessionSwitch || settingsOpen || paletteOpen
+      || runtime.project?.path !== projectPath || runtime.sessionId !== sessionId || !runtime.project?.trusted || runtime.permissionLevel !== 'full-access'
+      || origin.navigation !== home?.getState().navigation || origin.connection !== getDesktopConnectionState()?.generation || getLiveControlApiOptional() !== api
+      || trigger.current?.closest('[inert], [aria-hidden="true"]') || document.querySelector('[aria-modal="true"]:not([data-state="closed"]), dialog[open]')) return;
+    restoreTriggerFocus(trigger.current);
+  }
+
+  const description = active ? 'End Live Control preview' : live ? 'Start Live Control preview' : 'Start voice recording';
   const Icon = live ? Monitor : Mic;
   return <>
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <AppTooltip content={`${description} · Right-click or Shift+F10 to change mode`} wrapTrigger>
+      <AppTooltip content={active ? description : 'Choose a voice mode\nRight-click or press Shift+F10'} wrapTrigger>
         <Popover.Anchor asChild>
           <button ref={trigger} type="button" className="voice-button live-voice-trigger" data-state={active ? 'recording' : 'idle'}
-            aria-label={description} aria-pressed={Boolean(active)} aria-busy={busy} aria-haspopup="menu" aria-expanded={open}
+            aria-label={description} aria-description={live ? undefined : dictationIssue ?? undefined}
+            aria-pressed={Boolean(active)} aria-busy={busy} aria-haspopup="menu" aria-expanded={open}
             aria-keyshortcuts="Shift+F10" onContextMenu={(event) => { event.preventDefault(); endPress(); setOpen(true); }}
             onKeyDown={(event) => {
-              if (event.repeat && event.key === 'Enter') event.preventDefault();
+              if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
               if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') {
                 event.preventDefault(); setOpen(true);
               }
@@ -175,9 +223,9 @@ export function LiveVoiceButton({ preview, projectPath, sessionId, dictationIssu
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
-    {session && createPortal(<>
+    {session && createPortal(<LiveOverlay stopped={session.phase === 'stopped' && session.status === 'Stopped'} onStopFocus={restoreAfterStop}>
       <LiveControlBar preview={preview} session={session} trigger={trigger} />
-      {active && <SamplePreview preview={preview} session={active} />}
-    </>, document.body, session.id)}
+      {active && <div className="live-sample-dock"><SamplePreview preview={preview} session={active} /></div>}
+    </LiveOverlay>, document.body, session.id)}
   </>;
 }
