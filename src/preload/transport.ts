@@ -4,8 +4,9 @@ import { ipcChannels } from '../shared/contracts/ipc';
 import { browserActionMessage } from '../shared/browserActionError';
 import type { wordReviewChannels } from '../shared/contracts/wordReview';
 import type { executionHomeChannels } from '../shared/contracts/executionHome';
+import type { liveControlChannels } from '../shared/contracts/liveControl';
 
-type Channel = typeof ipcChannels[keyof typeof ipcChannels];
+type Channel = typeof ipcChannels[keyof typeof ipcChannels] | typeof liveControlChannels[keyof typeof liveControlChannels];
 type InvokeChannel = Channel | typeof wordReviewChannels[keyof typeof wordReviewChannels]
   | typeof executionHomeChannels[keyof typeof executionHomeChannels];
 

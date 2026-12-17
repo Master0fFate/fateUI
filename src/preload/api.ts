@@ -4,6 +4,7 @@ import { browserApi } from './browserApi';
 import { computerUseApi } from './computerUseApi';
 import { connectionApi } from './connectionApi';
 import { learningApi } from './learningApi';
+import { liveControlApi } from './liveControlApi';
 import { mediaApi } from './mediaApi';
 import { preferencesApi } from './preferencesApi';
 import { runtimeApi } from './runtimeApi';
@@ -15,6 +16,7 @@ export const piDesktopApi: PiDesktopApi = Object.freeze({
   ...computerUseApi,
   ...connectionApi,
   ...learningApi,
+  liveControl: liveControlApi,
   ...mediaApi,
   ...preferencesApi,
   ...runtimeApi,

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ExecutionHomeApi } from './executionHome';
+import type { LiveControlApi } from './liveControl';
 import type { DesktopConnectionApi } from './connections';
 import type { WordReviewApi } from './wordReview';
 import { gitReviewHeadSchema, pullRequestReviewChannels, type PullRequestReviewStatus } from './pullRequestReview';
@@ -1792,6 +1793,7 @@ export type ModelsDevRemoveInput = z.infer<typeof modelsDevRemoveInputSchema>;
 export type ModelsDevMutationResult = z.infer<typeof modelsDevMutationResultSchema>;
 
 export interface PiDesktopApi extends LearningApi, DesktopConnectionApi, WordReviewApi, ExecutionHomeApi {
+  readonly liveControl?: LiveControlApi;
   reportRendererReady?: () => void;
   getPullRequestStatus(projectPath: string, head: string, branch: string): Promise<PullRequestReviewStatus>;
   getAppInfo: () => Promise<AppInfo>;

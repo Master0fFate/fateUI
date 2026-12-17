@@ -83,6 +83,7 @@ export function selectDesktopMethods(bridge: DesktopOnlyApi): DesktopOnlyApi {
     listBrowserAnnotations: bridge.listBrowserAnnotations,
     listGitBranches: bridge.listGitBranches,
     listModelsDevProviders: bridge.listModelsDevProviders,
+    ...(bridge.liveControl ? { liveControl: bridge.liveControl } : {}),
     loadHistoryImages: bridge.loadHistoryImages,
     loadHistoryPage: bridge.loadHistoryPage,
     loadMusic: bridge.loadMusic,
