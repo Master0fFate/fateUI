@@ -17,9 +17,9 @@ Branch: `live-control`, opened at `a0ccade`. The implementation plan and release
 - [ ] LC11 — Platform packaging and native capability records.
 - [ ] LC12 — Release readiness and rollback evidence. No publication.
 - [x] Independent systems audit and disposition of findings (see audit and controlled retests below).
-- [ ] Grouped verification on the integrated branch. Run in the background where possible; record the exact checks and any skips.
-- [ ] Final Project Persona QA on the built result, with at least five independent reviewers.
-- [ ] Present a separate mockup for each post-QA UI/UX proposal. Leave those changes unimplemented until approved.
+- [x] Grouped verification on the integrated branch, for the supported offline preview only. Native/installed checks are marked separately.
+- [x] Final Project Persona QA on the built result, with six independent read-only perspectives (plus a qualified performance pass).
+- [x] Four separate post-QA UI mockups are ready. Each change is unimplemented and awaits its own approval.
 
 ## Baseline and safety envelope
 
@@ -50,3 +50,38 @@ Terry A. Davis – Operating system and compiler developer, `openai-codex/gpt-6.
 - Ordinary Computer Use no longer drops shutdown settlement, long key holds wait on the host’s abort signal, and unknown display identity fails closed. A mocked hold sent key-up immediately on Stop and shutdown stayed pending until the fake driver acknowledged release. A nonmatching display result was refused; the exact matched control succeeded. This does not qualify existing native driver batches or whole-display exclusion.
 
 `artifacts/live-control/host-audit-recheck.txt` records the 68 validated state updates from the disposable host probe. `safety-probe.txt` records fake native adapters and a synthetic model download: digest rejection, failed activation preserving the old target, retry, language validation and cancellation. The verifier did not make any HTTP request. The no-window Electron 43.6.0 privilege probe observed `integrity=high`, not standard user; `windows-integrity.txt` exits `1` for that reason. No OS hotkey was registered and no real action or capture was attempted. Native end-to-end testing needs a standard-user interactive test machine.
+
+## Grouped verification · built QA baseline `dc5a27a`
+
+Windows x64 `10.0.19044`, Electron `43.6.0`, Node `24.21.0`, pnpm `12.14.0`. Build hashes, output and synthetic evidence are under `artifacts/live-control/`; no installer or model weights were fetched. The running installed app was not restarted or used.
+
+- `pnpm typecheck` passed after fixing exact-optional and diagnostic wiring errors. `pnpm check:boundaries` passed: 553 source/mode pairs, zero violations. `git diff HEAD --check` and `git diff a0ccade HEAD --check` passed. The unrelated deletion remains unstaged.
+- `pnpm build:e2e` passed, including main, preload, renderer and fixture build. `pnpm build:renderer` passed after the final Stop icon CSS correction. Vite reported large chunks; no bundle-size improvement is claimed.
+- `pnpm verify:speech-runtime` passed for transcribe.cpp `0.6.0` on Windows x64. This is native library loading only. `sha256sum -c SHA256SUMS` from the absolute source-packet folder verified all 40 listed files.
+- `node --disable-warning=ExperimentalWarning --experimental-transform-types <temp>/lc-host-probe.mjs` and `<temp>/lc-safety-probe.mjs` passed the host/audit cases above. `<temp>/lc-history-probe.mjs` passed the real Pi SessionManager custom entry restore, no model-context inclusion, redacted projection export and no replay file. No user profile was opened.
+- With `LC_CHROMIUM` set to the existing `chromium_headless_shell-1232` executable, `node --disable-warning=ExperimentalWarning --experimental-transform-types <temp>/lc-renderer-probe.mjs` passed against the built renderer and real synthetic coordinator over a test bridge: 48 requests, 118 state updates, zero page errors, native dialogs or outbound requests. Keyboard selector and focus return preserved an unsent draft; one repeated partial moved one row, another request moved a second row. Wait/Continue, pause/resume, takeover, Stop, history expansion, four Voice tabs and push-to-talk passed. Stop fit at 320×620 in Daylight with reduced motion; Graphite used 1100×780. Evidence: numbered PNGs, `narrow-accessibility.txt` and `renderer-final.txt`.
+- Same headless run: 30 warm synthetic click-to-first-RAF `scrollTop` changes, median 16.55 ms, p95 18.0 ms, worst 18.5 ms. This includes the test bridge and is not the native local-command, microphone, takeover, emergency-stop or cold overlay performance protocol.
+- `node_modules/electron/dist/electron.exe .` with `PI_OFFLINE=1`, preview enabled and two fresh mismatched profile paths exited `1` before creating either data root (`preview-guard.txt`). The no-window integrity probe exited `1` on `high` as recorded above. The full Electron Playwright suite, `pnpm smoke`, packaging, native shortcuts, hardware displays and screen readers were not run here. In this elevated session, they would not establish standard-user support; they require an isolated standard-user interactive workstation for each platform. No secondary GUI or keyboard hook was started to get around that.
+
+## Packet acceptance disposition
+
+- A01, A02, A04–A06, A08–A09: controls and authority demonstrated only on the synthetic path or a mocked adapter. Real desktop input, physical capture, OS shortcut timing and display of protected content are not qualified.
+- A03 and A18: preview captures and keyboard path checked for the rendered states above. All approved images, native/focus variants, high contrast, real spoken recovery and screen-reader test matrix remain unrun.
+- A07, A10, A12–A14, A16: privileged broker, real protected-window exclusion, offline vision/output, provider routing and external actions are disabled. The preview excludes those paths structurally; the release scenarios did not run.
+- A11: synthetic recognition download and safe activation checked. Disk-pressure device matrix and vision/speech output installation are blocked on qualified artifacts/runtimes and license review.
+- A15 and A17: synthetic history, local Pi custom entry, projected export and no provider-context inclusion checked. No voice objective/Persistence integration, full search/export/deletion journey or Memory Learning qualification.
+- A19 and A20: host lock/suspend/owner loss fences and rollback procedure are implemented for the preview; native lock/sleep/account-switch, clean/upgrade install and rollback rehearsals remain undone. See [development preview](live-control-preview.md) for the non-disruptive remainder.
+
+## Final QA and disposition
+
+All reviewers were fresh named read-only `openai-codex/gpt-6.1-terra` max sessions against one built `dc5a27a` baseline. These are professional/user simulations, not human research. The complete Software QA roster ran: Jan Bláha (contracts), Vera Stein (validation/side effects), Owen Shaw (keyboard/recovery), Caleb Ng (performance) and Sam Rivera (failure/control). Ruth Bell supplemented first use. Caleb disclosed seeing the embedded earlier audit while locating the packet; his source analysis is supporting evidence, not independent. Fresh Milan Král independently recomputed the 30 samples and verified the median/p95/worst arithmetic. None re-ran the shared suite or claimed native usability.
+
+- Jan’s delayed state-read case was reproduced in Chromium with the original built UI. A saved Live Control preference allowed one unintended Dictation claim attempt before the UI learned the mode; the fixture blocked it from using media. `3a7b455` now checks the saved preference and host on the claim path. The unchanged built renderer with that gate denied the Live Control case and allowed the Dictation neighbor (`renderer-delayed-mode.txt`).
+- Vera separated synthetic zero outbound requests from possible speech-model fetches. `3a7b455` blocks explicit and first-use model downloads in this isolated preview, while keeping installed-model use and leaving ordinary Dictation unchanged. Fake audio must resolve to a file under the isolated profile. Path double passed and the actual Electron launch against an outside sample exited `1` before creating a profile (`preview-audio-guard.txt`).
+- Sam’s focused renderer recheck checked a zero-offset/count clamp, a measured 30 px valid row, a Pause before queued dispatch, and a fresh opposite movement after Resume. The default-off Dictation button was still present (`renderer-qa-recheck.txt`). The requested normal-user positive Electron boot/restart could not run here.
+- Narrow accessibility recheck confirmed a 71 CSS px overlay intersection with a three-line draft, that Tab drops the PTT hold and disables the other sample phrases, and that simulated emergency Stop from the sample left focus on `BODY`. Draft text remained intact. The timing, status reordering and screen-reader matrix is not qualified. Ruth’s cost uncertainty was a predicted hesitation supported by the actual idle/hover screens, not observed human behavior.
+- After the non-UI fixes: `pnpm typecheck`, `pnpm check:boundaries` (553 pairs), `pnpm build:main`, and `git diff HEAD --check` passed. The renderer and preload are unchanged from the QA baseline; the main build changed (`delivery-hashes.txt`). No full-suite rerun or native claims.
+
+## Approval only · no product edits
+
+Four independent [proposal mockups](../artifacts/live-control/approval/README.md) are ready: first-use offline cue, narrow editor clearance, keyboard sample phrases during hold, and Stop focus return. All are raster compositions of the built baseline and kept under `artifacts/live-control/approval/`. None is implemented. No rollout, version change, publication or push was done.

@@ -22,7 +22,7 @@ Open and explicitly trust `$project`. Select a local root chat with Full access.
 
 In Settings → Voice, preview preferences save immediately. Push-to-talk uses the visible Hold to speak control, not Dictation’s global hotkey. Hybrid is a preference only: both preview settings use the same local-only route. The Vision and Speech output tabs show unqualified research candidates, not available models or hardware requirements.
 
-The fake-audio path is gated separately by `FATE_LIVE_CONTROL_PREVIEW_MIC=1` and Chromium’s `--use-fake-device-for-media-stream` and `--use-file-for-fake-audio-capture=<absolute synthetic WAV>` switches. It needs an already installed, verified English Live model in the isolated profile. No model is downloaded automatically. The stream stops at its limit and needs explicit Resume. Physical Live Control microphone capture is not enabled. The ordinary Dictation device permission path is unchanged.
+The fake-audio path is gated separately by `FATE_LIVE_CONTROL_PREVIEW_MIC=1` and Chromium’s `--use-fake-device-for-media-stream` and `--use-file-for-fake-audio-capture=<absolute synthetic WAV inside the profile>` switches. It needs an already installed, verified English Live model. Model downloads are blocked in the isolated preview, including on first-use Dictation. The stream stops at its limit and needs explicit Resume. Physical Live Control microphone capture is not enabled. The ordinary Dictation device permission and download paths are unchanged outside the preview.
 
 ## History and rollback
 
