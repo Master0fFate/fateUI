@@ -191,7 +191,7 @@ A manual terminal and an embedded browser sit alongside agent activity. The manu
 
 ## Session references and direct session messages
 
-Attach saved sessions as read-only context, or message a saved session without switching away from your current one. See [Sessions and processes](sessions-and-processes.md).
+Type `~` to attach recent chat context without leaving your current conversation. Sending an agent message to a saved session requires separate authorization. See [Sessions and processes](sessions-and-processes.md).
 
 ## Native media (optional)
 

@@ -68,7 +68,7 @@ function openReadOnlySession(filePath: string): SessionReferenceSession {
 function mentionText(message: { content?: unknown }, role: 'user' | 'assistant'): string {
   let text = messageText({ content: message.content });
   if (role === 'user') {
-    text = text.split(/\r?\n\r?\n(?:<session-reference |<tagged-session-browser |\[Tagged project resources |\[Attached browser annotations;)/u, 1)[0] ?? '';
+    text = text.split(/(?:^|\r?\n\r?\n)(?:<session-reference |<tagged-session-browser |\[Tagged project resources |\[Attached browser annotations;)/u, 1)[0] ?? '';
     while (text.startsWith('<skill ')) {
       const end = text.indexOf('</skill>');
       if (end < 0) return '';
@@ -94,8 +94,10 @@ function latestText(entries: readonly SessionEntry[], mode: 'mention' | 'attachm
       if (role === 'user' ? rawUser : rawAssistant) continue;
       const text = mode === 'mention' ? mentionText(message, role) : messageText(message);
       const excerpt = compact(text, MAX_SESSION_REFERENCE_CONTEXT_CHARACTERS);
-      if (role === 'user') rawUser = excerpt;
-      else rawAssistant = excerpt;
+      if (role === 'user') {
+        rawUser = excerpt;
+        if (mode === 'mention') return { rawUser, rawAssistant };
+      } else rawAssistant = excerpt;
     }
   }
   return { rawUser, rawAssistant };

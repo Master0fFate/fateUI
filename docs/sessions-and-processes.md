@@ -29,10 +29,8 @@ Fate UI opens the canonical directory and displays its normal trust prompt. Fate
 
 ## Session references and direct session messages
 
-- **Session references** attach read-only context inside your current conversation. Type `~` and choose a saved session to include a short excerpt of its latest user request and assistant response. A mention never sends a message to that session, shares its open browser tabs, or authorizes messaging.
-- **Direct session messages** let you message a saved session without leaving your current one.
-
-Both keep your active session focused while still reaching history you have already saved.
+- **Session references** attach read-only context inside your current conversation. Type `~` and choose a saved session to include up to 2,000 characters from its latest request and any reply to it. A mention never sends a message to that session, shares its open browser tabs, or authorizes messaging.
+- **Agent messaging** requires separate authorization on the local desktop. Choose **Reference saved session** from the composer tools, select a session and send `/session-messaging once` to allow a single agent message. Use `/session-messaging allow` for ongoing permission and `/session-messaging off` to revoke it.
 
 ## History from the retired Saved Agents feature
 

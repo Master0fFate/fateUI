@@ -107,13 +107,13 @@ function redactBrowserMarkup(value: string): string {
 
 export function redactSecretLikeText(value: string): string {
   return redactEmbeddedBrowserUrls(value)
-    .replace(/\b(password|passwd|otp|token|secret|api[_ -]?key|verification[_ -]?code|authorization)\s*[:=]\s*\S+/giu, '$1=[redacted]')
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}\b/giu, 'Bearer [redacted]')
-    .replace(/\b(?:sk|pk|rk)-(?:live|test)-[A-Za-z0-9_-]{12,}\b/gu, '[credential redacted]')
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu, '[private key redacted]')
+    .replace(/\b(password|passwd|otp|token|secret|api[_ -]?key|verification[_ -]?code|authorization)\s*[:=]\s*(?:(?:Bearer|Basic)[ \t]+)?\S+/giu, '$1=[redacted]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/giu, 'Bearer [redacted]')
+    .replace(/\b(?:sk|(?:pk|rk)-(?:live|test))-[A-Za-z0-9_-]{12,}/gu, '[credential redacted]')
     .replace(/\b(?:gh[opusr]|github_pat)_[A-Za-z0-9_]{16,}\b/gu, '[credential redacted]')
     .replace(/\bAKIA[A-Z0-9]{16}\b/gu, '[credential redacted]')
-    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\b/gu, '[token redacted]')
-    .replace(/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/gu, '[private key redacted]');
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\b/gu, '[token redacted]');
 }
 
 function round(value: number): number {
