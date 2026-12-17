@@ -3,12 +3,15 @@ import type { SpeechService } from './SpeechService';
 
 type Engine = Pick<SpeechService, 'transcribe' | 'cancel' | 'streamStart' | 'streamFeed' | 'streamStop' | 'streamCancel'>;
 
+type LiveControlUpdate = (update: SpeechStreamUpdate) => void;
+
 type Owner = {
   sender: Electron.WebContents;
   attemptId: string;
   valid: () => boolean;
   detach: () => void;
   mode: 'capture' | 'batch' | 'stream';
+  liveControl?: LiveControlUpdate;
   starting?: Promise<void>;
   stopping?: Promise<void>;
   pending: number;
@@ -21,7 +24,15 @@ export class SpeechOwnership {
   constructor(private readonly engine: Engine, private readonly reportError: (error: unknown) => void) {}
 
   target(): Electron.WebContents | null {
-    return this.owner?.valid() ? this.owner.sender : null;
+    return !this.liveControlActive() && this.owner?.valid() ? this.owner.sender : null;
+  }
+
+  liveControlActive(): boolean {
+    return !!this.owner?.liveControl;
+  }
+
+  claimLiveControl(sender: Electron.WebContents, attemptId: string, valid: () => boolean, onUpdate: LiveControlUpdate): void {
+    this.claim(sender, attemptId, valid).liveControl = onUpdate;
   }
 
   claim(sender: Electron.WebContents, attemptId: string, valid: () => boolean): Owner {
@@ -48,7 +59,7 @@ export class SpeechOwnership {
 
   private begin(sender: Electron.WebContents, attemptId: string, valid: () => boolean, mode: 'batch' | 'stream'): Owner {
     const owner = this.match(sender, attemptId);
-    if (!owner || !valid()) throw new Error('This voice recording is not active.');
+    if (!owner || !valid() || (owner.liveControl && mode !== 'stream')) throw new Error('This voice recording is not active.');
     if (owner.mode !== 'capture') throw new Error('Another voice transcription is already running.');
     owner.mode = mode;
     return owner;
@@ -78,8 +89,8 @@ export class SpeechOwnership {
   }
 
   async release(sender: Electron.WebContents, attemptId: string): Promise<void> {
-    const owner = this.match(sender, attemptId);
-    if (owner) await this.abort(owner);
+    const owner = this.owner;
+    if (owner?.sender === sender && owner.attemptId === attemptId && !owner.ended && (owner.liveControl || owner.valid())) await this.abort(owner);
   }
 
   async transcribe(sender: Electron.WebContents, attemptId: string, valid: () => boolean, modelId: SpeechModelId, audio: ArrayBuffer, language?: string) {
@@ -102,8 +113,11 @@ export class SpeechOwnership {
     const owner = this.begin(sender, attemptId, valid, 'stream');
     owner.starting = this.track(owner, async () => {
       try {
-        await this.engine.streamStart(modelId, language, refine);
-        if (owner.ended || !owner.valid()) throw new Error('Live transcription was cancelled.');
+        await this.engine.streamStart(modelId, language, owner.liveControl ? false : refine);
+        if (owner.ended || !owner.valid()) {
+          if (owner.liveControl) await this.abort(owner);
+          throw new Error('Live transcription was cancelled.');
+        }
       } catch (error) { owner.ended = true; throw error; }
     });
     return owner.starting;
@@ -118,6 +132,10 @@ export class SpeechOwnership {
   async stop(sender: Electron.WebContents, attemptId: string): Promise<void> {
     const owner = this.match(sender, attemptId);
     if (owner?.mode !== 'stream') return;
+    if (owner.liveControl) {
+      await this.abort(owner);
+      return;
+    }
     owner.stopping ??= this.track(owner, async () => {
       try {
         await owner.starting;
@@ -136,7 +154,18 @@ export class SpeechOwnership {
     const owner = this.owner;
     if (owner?.mode !== 'stream' || (owner.ended && update.state !== 'cancelled')) return;
     try {
-      if (owner.valid()) owner.sender.send(ipcChannels.speechStreamEvents, speechStreamUpdateSchema.parse({ ...update, attemptId: owner.attemptId }));
+      if (owner.liveControl) {
+        if (owner.ended) return;
+        if (!owner.valid()) {
+          void this.abort(owner).catch(this.reportError);
+          return;
+        }
+        try { owner.liveControl(update); }
+        catch {
+          void this.abort(owner).catch(this.reportError);
+          this.reportError(new Error('Live Control speech update failed.'));
+        }
+      } else if (owner.valid()) owner.sender.send(ipcChannels.speechStreamEvents, speechStreamUpdateSchema.parse({ ...update, attemptId: owner.attemptId }));
     } finally {
       if (update.state === 'final' || update.state === 'error' || update.state === 'cancelled') {
         owner.ended = true;

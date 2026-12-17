@@ -117,6 +117,15 @@ export class SpeechService {
     (await this.runtime()).version();
   }
 
+  async checkLiveControlModel(modelId: SpeechModelId, language: string): Promise<string | null> {
+    const definition = this.definitions.find((model) => model.id === modelId);
+    if (!definition?.streaming) return 'This model transcribes after recording. Choose English Live in Voice settings.';
+    if (language !== 'auto' && language !== 'en') return 'English Live requires English or automatic language selection.';
+    const installed = await this.verifiedOnDisk(definition);
+    if (this.disposed || this.removing.has(modelId)) return 'Live speech is unavailable.';
+    return installed ? null : 'Install English Live in Voice settings to use Live Control.';
+  }
+
   async getStatus(): Promise<SpeechStatus> {
     if (this.disposed) throw new Error('Speech service is disposed.');
     await this.cleanupLegacyModels();
@@ -698,13 +707,17 @@ export class SpeechService {
 
   private async isInstalled(definition: SpeechModelDefinition): Promise<boolean> {
     if (this.installedModels.has(definition.id)) return true;
+    if (!await this.verifiedOnDisk(definition)) return false;
+    this.installedModels.add(definition.id);
+    return true;
+  }
+
+  private async verifiedOnDisk(definition: SpeechModelDefinition): Promise<boolean> {
     const [stat, marker] = await Promise.all([
       fs.stat(this.modelPath(definition)).catch(() => null),
       fs.readFile(`${this.modelPath(definition)}.verified`, 'utf8').catch(() => ''),
     ]);
-    if (!stat || stat.size !== definition.bytes || marker.trim() !== definition.sha256) return false;
-    this.installedModels.add(definition.id);
-    return true;
+    return stat?.size === definition.bytes && marker.trim() === definition.sha256;
   }
 
   private getBackendStatus(): Promise<Pick<SpeechStatus, 'backend' | 'accelerated'>> {

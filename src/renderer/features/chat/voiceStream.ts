@@ -197,12 +197,30 @@ class DownsampleProcessor extends AudioWorkletProcessor {
 registerProcessor('${PROCESSOR_NAME}', DownsampleProcessor);
 `;
 
+function acquireMicrophone(audio: MediaTrackConstraints, signal: AbortSignal): Promise<MediaStream> {
+  signal.throwIfAborted();
+  const request = navigator.mediaDevices.getUserMedia({ audio, video: false });
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    request.then((stream) => {
+      signal.removeEventListener('abort', abort);
+      if (signal.aborted) stream.getTracks().forEach((track) => track.stop());
+      else resolve(stream);
+    }, (error) => {
+      signal.removeEventListener('abort', abort);
+      reject(error);
+    });
+  });
+}
+
 /** Start capturing the microphone and emit ~chunkSamples-sized 16 kHz mono PCM.
  *  Throws the same DOMException shapes getUserMedia produces. */
 export async function startVoiceStream(
   deviceId: string | null,
   chunkSamples: number,
   onChunk: (pcm: Float32Array) => void,
+  capture?: { signal: AbortSignal; onLost: () => void },
 ): Promise<VoiceStreamController> {
   if (!navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === 'undefined') {
     throw new Error('Microphone streaming is not supported on this system.');
@@ -215,9 +233,11 @@ export async function startVoiceStream(
   };
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: preferred, video: false });
+    stream = capture
+      ? await acquireMicrophone(preferred, capture.signal)
+      : await navigator.mediaDevices.getUserMedia({ audio: preferred, video: false });
   } catch (error) {
-    if (!deviceId || !(error instanceof DOMException) || !['NotFoundError', 'OverconstrainedError'].includes(error.name)) throw error;
+    if (capture || !deviceId || !(error instanceof DOMException) || !['NotFoundError', 'OverconstrainedError'].includes(error.name)) throw error;
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
   }
 
@@ -227,14 +247,31 @@ export async function startVoiceStream(
   let mute: GainNode;
   let finishFlush: ((error?: Error) => void) | null = null;
   let captureError: Error | null = null;
+  let released = false;
+  const discard = () => { void release(); };
+  const lost = () => {
+    if (released) return;
+    discard();
+    capture?.onLost();
+  };
   const release = async () => {
+    if (released) return;
+    released = true;
+    capture?.signal.removeEventListener('abort', discard);
     try {
-      stream.getTracks().forEach((track) => track.stop());
+      stream.getTracks().forEach((track) => {
+        if (capture) {
+          track.removeEventListener('ended', lost);
+          track.removeEventListener('mute', lost);
+        }
+        track.stop();
+      });
       if (node) {
         node.port.onmessage = null;
         node.onprocessorerror = null;
         node.port.close();
       }
+      if (capture && context) context.onstatechange = null;
       source?.disconnect();
       node?.disconnect();
       mute?.disconnect();
@@ -243,6 +280,14 @@ export async function startVoiceStream(
     }
   };
   try {
+    if (capture) {
+      capture.signal.throwIfAborted();
+      capture.signal.addEventListener('abort', discard, { once: true });
+      const [track] = stream.getAudioTracks();
+      if (!track || track.readyState !== 'live' || track.muted) throw new Error('Microphone unavailable.');
+      track.addEventListener('ended', lost);
+      track.addEventListener('mute', lost);
+    }
     try {
       context = new AudioContext({ sampleRate: TARGET_RATE });
     } catch {
@@ -254,6 +299,9 @@ export async function startVoiceStream(
     } finally {
       URL.revokeObjectURL(moduleUrl);
     }
+    if (capture && !released && context.state === 'suspended') await context.resume();
+    if (released || (capture && context.state !== 'running')) throw new Error('Microphone unavailable.');
+    if (capture) context.onstatechange = () => { if (context.state !== 'running') lost(); };
     source = context.createMediaStreamSource(stream);
     node = new AudioWorkletNode(context, PROCESSOR_NAME, {
       numberOfInputs: 1,
@@ -266,11 +314,12 @@ export async function startVoiceStream(
         finishFlush?.();
         return;
       }
-      if (event.data instanceof Float32Array) onChunk(event.data);
+      if (!released && event.data instanceof Float32Array) onChunk(event.data);
     };
     node.onprocessorerror = () => {
       captureError = new Error('Microphone capture failed. The recording may be incomplete.');
       finishFlush?.(captureError);
+      if (capture) lost();
     };
     mute = context.createGain();
     mute.gain.value = 0;
