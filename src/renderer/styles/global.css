@@ -1426,17 +1426,7 @@ body .context-picker {
 .composer-fork-notice button { display: grid; width: 22px; height: 22px; place-items: center; border-radius: 5px; color: var(--theme-muted); background: transparent; cursor: pointer; }
 .composer-fork-notice button:hover { color: var(--theme-text); background: var(--theme-raised); }
 .composer-fork-notice button:focus-visible { outline: 1px solid var(--theme-accent); outline-offset: 1px; }
-.composer-live-agent-target, .composer-session-references { display: flex; gap: 7px; margin: -3px 0 10px; overflow-x: auto; }
-.composer-live-agent-target { align-items: center; min-width: 0; padding: 6px 7px; border: 1px solid color-mix(in srgb, var(--theme-success) 38%, var(--theme-border)); border-radius: 8px; color: var(--theme-text-soft); background: color-mix(in srgb, var(--theme-success) 9%, var(--theme-raised)); }
-.composer-live-agent-target > svg { flex: none; color: var(--theme-success); }
-.composer-live-agent-target > span { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
-.composer-live-agent-target strong, .composer-live-agent-target small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer-live-agent-target strong { color: var(--theme-text); font-size: 10px; font-weight: 600; }
-.composer-live-agent-target small { color: var(--theme-muted); font-size: 8px; }
-.composer-live-agent-target > button { display: grid; width: 21px; height: 21px; flex: none; place-items: center; border-radius: 5px; color: var(--theme-muted); background: transparent; cursor: pointer; }
-.composer-live-agent-target > button:hover { color: var(--theme-text); background: var(--theme-raised); }
-.composer-live-agent-target > .composer-live-agent-delivery { width: auto; padding: 0 6px; color: var(--theme-text-soft); background: color-mix(in srgb, var(--theme-accent) 14%, var(--theme-raised)); font-size: 9px; }
-.composer-live-agent-target > .composer-live-agent-delivery:hover { color: var(--theme-text); background: var(--theme-accent-soft); }
+.composer-session-references { display: flex; gap: 7px; margin: -3px 0 10px; overflow-x: auto; }
 .composer-attachments {
   display: grid; width: min(100%, 360px); grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
   gap: 8px; margin: 2px 0 8px;

@@ -2752,6 +2752,10 @@ export class PiRuntimeService {
       }
     };
     const draftText = replayedMessage?.text ?? input.text;
+    if (input.sessionReferences?.some((reference) => reference.mentionSourceId
+      && (reference.mentionSourceId !== session.sessionId || reference.projectPath !== slot.projectPath))) {
+      throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'A session mention belongs to a different conversation. Remove it and select it again.', retryable: true });
+    }
     if (input.persistence) {
       if (replayedMessage || preparedPrompt || input.behavior !== 'prompt' || /^\/(?!skill:)/iu.test(input.text.trimStart())) {
         throw this.homeChoicesError('Start Persistence from an idle chat with a message.');
@@ -3079,7 +3083,11 @@ export class PiRuntimeService {
     }
     slot.stateError = null;
     if (learning && !promptStartsWithCommand && !queuedRecord) slot.learningContext?.register({ id: runId, text: promptText, turn: learning, blocked: () => {
-      slot.recoveredMessages.push({ id: runId, text: draftText, behavior: 'followUp', learning, createdAt: Date.now(), ...(input.images ? { images: input.images } : {}) });
+      slot.recoveredMessages.push({
+        id: runId, text: draftText, behavior: 'followUp', learning, createdAt: Date.now(),
+        ...(input.images ? { images: input.images } : {}),
+        ...(input.sessionReferences?.length ? { sessionReferences: input.sessionReferences } : {}),
+      });
       this.checkpointQueue(slot);
       if (this.selectedSlot === slot) this.emitState();
     } });
@@ -3282,6 +3290,10 @@ export class PiRuntimeService {
         throw new PiDesktopError({ code: 'INVALID_REQUEST', message: 'The selected session is unavailable. Remove it and choose a saved session from a trusted project.', retryable: true });
       }
       try {
+        if (reference.mentionSourceId) {
+          referenceContexts.push(buildSessionReferenceContext(summary, undefined, 'mention'));
+          continue;
+        }
         const context = buildSessionReferenceContext(summary);
         const browserContext = await this.browserIntegration?.readTaggedBrowserContext?.({
           projectPath: reference.projectPath, sessionId: reference.id,
@@ -4927,6 +4939,9 @@ export class PiRuntimeService {
     const selection = this.coldSelectionGeneration;
     const references = input.sessionReferences ?? [];
     if (!project?.trusted || !sourceId || this.permissionHost.mode === 'network' || this.paths?.profileKind === 'server') throw new Error('Messaging authorization requires a local trusted project session.');
+    if (references.some((reference) => reference.mentionSourceId)) {
+      throw new Error('Session mentions are context only. To authorize messaging, remove the mention and use Reference saved session in composer tools.');
+    }
     if (input.images?.length || input.browserAnnotations?.length || input.learning?.pins.length
       || (action === 'off' ? references.length !== 0 : action === 'once' ? references.length !== 1 : references.length === 0)) {
       throw new Error('Attach one saved session for /session-messaging once, one or more for allow, and none for off.');

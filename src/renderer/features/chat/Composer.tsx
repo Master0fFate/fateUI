@@ -885,9 +885,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const [queueBusyId, setQueueBusyId] = useState<string | null>(null);
   const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
   const [selectedAgentIndex, setSelectedAgentIndex] = useState(0);
-  const [liveAgentTarget, setLiveAgentTarget] = useState<SessionMention | null>(null);
-  const [liveAgentDelivery, setLiveAgentDelivery] = useState<'queue' | 'steer'>('queue');
-  const [liveAgentBusy, setLiveAgentBusy] = useState(false);
   const [selectedFileIndex, setSelectedFileIndex] = useState(0);
   const [fileSuggestionResult, setFileSuggestionResult] = useState<{ projectPath: string; query: string; entries: FileEntry[] } | null>(null);
   const [fileTagDismissed, setFileTagDismissed] = useState(false);
@@ -1043,8 +1040,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const canStopRun = isPersisting(activeRunState?.status);
   const hasOpenRun = canStopRun || canContinuePersistence(activeRunState?.status);
   const hasPendingPrompt = Boolean(draft.trim() || images.length > 0 || browserAnnotationIds.length > 0 || sessionReferences.length > 0);
-  const liveAgentMessageTarget = liveAgentTarget !== null;
-  const sendButtonStops = !liveAgentMessageTarget && !hasPendingPrompt && (activeSessionRunning || canStopRun || childWorkActive);
+  const sendButtonStops = !hasPendingPrompt && (activeSessionRunning || canStopRun || childWorkActive);
   const canFork = Boolean(runtime.sessionCapabilities?.fork && forkPoint && !activeSessionRunning && !runtime.sessionOperation);
   const branchLocked = sessionStarted || Boolean(forkPoint) || !canType || !runtime.project?.trusted || activeSessionRunning || Boolean(runtime.sessionOperation);
   const forkTooltip = forking
@@ -1065,8 +1061,8 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const persistentRun = hasOpenRun;
   const stoppedLabel = idleRunLabel(activeRunState);
   const effortLocked = !connected || !nextModel || modelBusy || canStopRun
-    || (persistentRun && (activeSessionRunning || childWorkActive || liveAgentMessageTarget || Boolean(runtime.sessionOperation)));
-  const canStartPersistence = !runUnavailable && !hasOpenRun && !activeSessionRunning && !childWorkActive && !liveAgentMessageTarget;
+    || (persistentRun && (activeSessionRunning || childWorkActive || Boolean(runtime.sessionOperation)));
+  const canStartPersistence = !runUnavailable && !hasOpenRun && !activeSessionRunning && !childWorkActive;
   const efforts = availableEfforts(reasoningCapable, availableThinking)
     .filter((level) => level !== 'persistence' || persistentRun || persistentDraft || canStartPersistence);
   const effort: Effort = persistentRun || persistentDraft ? 'persistence' : reasoningCapable ? nextThinkingLevel : 'off';
@@ -1278,7 +1274,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     ? Math.min(selectedCommandIndex, commandSuggestions.length - 1)
     : 0;
   const selectedCommand = commandSuggestions[activeCommandIndex];
-  const mentionContext = sessionMentionContext(editorDraft, caretPosition);
+  const mentionContext = connected && runtime.project?.trusted && runtime.sessionId ? sessionMentionContext(editorDraft, caretPosition) : null;
   const mentionQuery = mentionContext?.query ?? null;
   const agentSuggestions = useMemo(
     () => mentionQuery === null ? [] : findSessionMentions(runtime.sessions ?? [], runtime.sessionId, mentionQuery),
@@ -1381,7 +1377,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     setComposerError(null);
     setSlashDismissed(false);
     setMentionDismissed(false);
-    setLiveAgentTarget(null);
     setFileTagDismissed(false);
     const start = Math.min(next.text.length, next.selectionStart);
     pendingDraftSelection.current = {
@@ -1460,7 +1455,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       showToast({ kind: 'error', title: 'Session changed', message: review ? 'The review was not added to this draft.' : 'The answer was not added to the composer.' });
       return;
     }
-    if (optimizingPromptRef.current || submittingRef.current || liveAgentBusy || voiceStateRef.current !== 'idle') {
+    if (optimizingPromptRef.current || submittingRef.current || voiceStateRef.current !== 'idle') {
       showToast({ kind: 'warning', title: 'Composer busy', message: review ? 'Review skipped. The composer is busy.' : 'Finish the current composer action, then add the answer again. Your draft was not changed.' });
       return;
     }
@@ -1479,15 +1474,13 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       key: targetKey, text: nextDraft, start: nextDraft.length, end: nextDraft.length,
       scrollTop: textarea.current?.scrollTop ?? 0, focus: true,
     };
-    setLiveAgentTarget(null);
-    setLiveAgentDelivery('queue');
     setSlashDismissed(true);
     setMentionDismissed(true);
     updateDraftForKey(targetKey, nextDraft);
     updateForkNoticeForKey(targetKey, null);
     setCaretPosition(nextDraft.length);
     if (!review) showToast({ kind: 'info', title: 'Added to draft', message: 'Review before sending.' });
-  }, [clearComposerFollowUpRequest, composerFollowUpRequest, liveAgentBusy, showToast, updateDraftForKey, updateForkNoticeForKey]);
+  }, [clearComposerFollowUpRequest, composerFollowUpRequest, showToast, updateDraftForKey, updateForkNoticeForKey]);
 
   const onNarrowChange = useCallback((narrow: boolean) => {
     const form = composer.current;
@@ -1697,7 +1690,12 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       if (voiceAttempt.current) return;
       const promptImages = submittedImages.map(({ name, mimeType, data }) => ({ name, mimeType, data }));
       const browserAnnotationRefs = submittedBrowserAnnotationIds.map((id) => ({ id }));
-      const promptSessionReferences = submittedSessionReferences.map(({ id, title, projectPath }) => ({ id, title, projectPath }));
+      if (submittedSessionReferences.length) {
+        const current = useRuntimeStore.getState();
+        if (current.pendingSessionSwitch || !sameChat(current.runtime, runtimeNow) || activeDraftKey.current !== originDraftKey) {
+          throw new Error('The originating conversation changed. No message was sent.');
+        }
+      }
       const learningKey = learningDraftKey(runtimeNow.project?.path, runtimeNow.sessionId);
       const learning = useLearningStore.getState().turns[learningKey];
       const messaging = sessionMessagingCommand(text);
@@ -1715,7 +1713,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         ...(messagingSource ? { messagingSource } : {}),
         ...(promptImages.length ? { images: promptImages } : {}),
         ...(browserAnnotationRefs.length ? { browserAnnotations: browserAnnotationRefs } : {}),
-        ...(promptSessionReferences.length ? { sessionReferences: promptSessionReferences } : {}),
+        ...(submittedSessionReferences.length ? { sessionReferences: submittedSessionReferences } : {}),
         ...(learning ? { learning } : {}),
       });
       if (!acceptance.accepted) return;
@@ -1797,8 +1795,9 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     setSlashDismissed(true);
   };
 
-  const selectAgentMention = (agent: NonNullable<typeof selectedAgent>) => {
-    if (!mentionContext) return;
+  const selectSessionMention = (session: SessionMention) => {
+    if (!mentionContext || !runtime.project?.path || !runtime.sessionId) return;
+    if (!attachSessionReference({ id: session.id, title: session.displayName, projectPath: runtime.project.path, mentionSourceId: runtime.sessionId })) return;
     const before = editorDraft.slice(0, mentionContext.start);
     const after = editorDraft.slice(mentionContext.end);
     const nextDraft = `${before}${after}`;
@@ -1813,8 +1812,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     };
     updateDraft(nextDraft);
     setCaretPosition(nextCaret);
-    setLiveAgentTarget(agent);
-    setLiveAgentDelivery('queue');
     setMentionDismissed(true);
   };
 
@@ -1831,75 +1828,23 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
     setFileTagDismissed(true);
   };
 
-  const sendLiveAgentMessage = async () => {
-    if (voiceStateRef.current !== 'idle') return;
-    const target = liveAgentTarget;
-    const originDraftKey = activeDraftKey.current;
-    const submittedDraftRevision = draftRevision.current;
-    const message = draftRef.current.trim();
-    if (!target || !message || liveAgentBusy || !getFateApiOptional()) return;
-    if (isRetiredSubagentStop(message)) {
-      setComposerError(retiredSubagentStopNotice);
-      return;
-    }
-    if (images.length || browserAnnotationIds.length || sessionReferences.length) {
-      setComposerError('Saved-session messages are text only. Remove attachments, or clear the saved session target to send them here.');
-      return;
-    }
-    const steerActiveTurn = target.active && liveAgentDelivery === 'steer';
-    const maximum = target.active ? 20_000 : 200_000;
-    if (new TextEncoder().encode(message).byteLength > maximum) {
-      setComposerError(`Messages to ~${target.handle} are limited to ${maximum.toLocaleString()} bytes.`);
-      return;
-    }
-    setLiveAgentBusy(true);
-    setComposerError(null);
-    const origin = useRuntimeStore.getState().runtime;
-    try {
-      if (optimizingPromptRef.current) await flushPromptOptimizationForSend();
-      if (voiceAttempt.current) return;
-      const api = getFateApiOptional();
-      const beforeSend = useRuntimeStore.getState().runtime;
-      if (activeDraftKey.current !== originDraftKey || beforeSend.project?.path !== origin.project?.path || beforeSend.sessionId !== origin.sessionId) {
-        throw new Error('The originating conversation changed. No message was sent.');
-      }
-      if (!getDesktopApiOptional() || !api || typeof api.sendSessionMessage !== 'function') throw new Error('Direct saved-session messages require the local desktop.');
-      const state = await api.sendSessionMessage({ sessionId: target.id, text: message, behavior: steerActiveTurn ? 'steer' : 'followUp' });
-      const current = useRuntimeStore.getState().runtime;
-      const selectionIsOrigin = current.sessionId === origin.sessionId && current.project?.path === origin.project?.path;
-      const resultIsCurrent = current.sessionId === state.sessionId && current.project?.path === state.project?.path;
-      if (selectionIsOrigin || resultIsCurrent) useRuntimeStore.getState().setRuntime(state);
-      if (originDraftKey !== null && sessionDrafts.current.get(originDraftKey)?.textRevision === submittedDraftRevision) {
-        updateDraftForKey(originDraftKey, '');
-      }
-      if (mounted.current && activeDraftKey.current === originDraftKey) setLiveAgentTarget((current) => current === target ? null : current);
-      showToast({ kind: 'success', title: 'Message delivered', message: `Sent to ~${target.handle}${steerActiveTurn ? ' in its active turn.' : '.'}` });
-    } catch (error) {
-      if (mounted.current && activeDraftKey.current === originDraftKey) setComposerError(error instanceof Error ? error.message : `Could not send to ~${target.handle}.`);
-    } finally {
-      if (mounted.current) setLiveAgentBusy(false);
-    }
-  };
-
-  const attachSessionReference = (reference: SessionReferenceAttachment) => {
-    if (!connected || !reference.projectPath) return;
+  const attachSessionReference = (reference: SessionReferenceAttachment): boolean => {
+    if (!connected || !reference.projectPath) return false;
     if (reference.id === runtime.sessionId && reference.projectPath === runtime.project?.path) {
       setComposerError('The current session is already in context. Choose a different session.');
-      return;
+      return false;
     }
-    if (sessionReferencesRef.current.some((current) => current.id === reference.id && current.projectPath === reference.projectPath)) {
-      setAttachMenuOpen(false);
-      textarea.current?.focus({ preventScroll: true });
-      return;
-    }
-    if (sessionReferencesRef.current.length >= 8) {
+    const existing = sessionReferencesRef.current.find((current) => current.id === reference.id && current.projectPath === reference.projectPath);
+    if (!existing && sessionReferencesRef.current.length >= 8) {
       setComposerError('You can attach up to eight sessions to one message.');
-      return;
+      return false;
     }
-    updateSessionReferences((current) => [...current, reference]);
+    if (!existing) updateSessionReferences((current) => [...current, reference]);
+    else if (reference.mentionSourceId) updateSessionReferences((current) => current.map((item) => item === existing ? reference : item));
     setComposerError(null);
     setAttachMenuOpen(false);
     textarea.current?.focus({ preventScroll: true });
+    return true;
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -1920,11 +1865,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       event.preventDefault();
       return;
     }
-    if (event.key === 'Enter' && shouldSend && liveAgentTarget) {
-      event.preventDefault();
-      void sendLiveAgentMessage();
-      return;
-    }
     if (mentionMenuOpen) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -1935,7 +1875,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       if ((event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.shiftKey) || event.key === 'Tab') {
         if (selectedAgent) {
           event.preventDefault();
-          selectAgentMention(selectedAgent);
+          selectSessionMention(selectedAgent);
         }
         return;
       }
@@ -2318,7 +2258,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
   const startVoiceRecording = async (hotkey = false) => {
     const runtimeNow = useRuntimeStore.getState().runtime;
     if (!hasCapability('microphone') || !speech.enabled || speechDownload || voiceAttempt.current || runtimeNow.status !== 'ready' || !getFateApiOptional()
-      || submittingRef.current || liveAgentBusy || optimizingPromptRef.current) return;
+      || submittingRef.current || optimizingPromptRef.current) return;
     const input = textarea.current;
     const start = input?.selectionStart ?? draftRef.current.length;
     const attempt: VoiceAttempt = {
@@ -2824,7 +2764,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
       {mentionMenuOpen && mentionContext && (
         <div className="slash-suggestions agent-suggestions" role="listbox" aria-label="Session mentions" id="agent-suggestions">
           <div className="slash-suggestions-heading">
-            <span>Sessions</span>
+            <span>Attach recent chat context</span>
             <code>~{mentionQuery}</code>
           </div>
           <div ref={agentList} className="slash-suggestions-list">
@@ -2838,14 +2778,14 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                 data-active={index === activeAgentIndex}
                 onMouseEnter={() => setSelectedAgentIndex(index)}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => selectAgentMention(run)}
+                onClick={() => selectSessionMention(run)}
               >
                 <History size={14} aria-hidden="true" />
                 <span className="slash-suggestion-copy agent-suggestion-copy icon-label">
                   <strong>~{run.handle}</strong>
                   <small>{[run.displayName, run.status, run.task].filter(Boolean).join(' · ')}</small>
                 </span>
-                <em>{run.active ? 'live' : 'ready'}</em>
+                <em>read-only</em>
               </button>
             ))}
           </div>
@@ -2983,7 +2923,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
           value: editorDraft, readOnly: optimizingPrompt,
           onChange: (event) => {
             if (optimizingPromptRef.current) return;
-            if (liveAgentTarget && !event.target.value.trim()) setLiveAgentTarget(null);
             updateDraft(event.target.value);
             caretPositionRef.current = event.target.selectionStart;
             selectionEndRef.current = event.target.selectionEnd;
@@ -3010,16 +2949,15 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
           rows: 1, disabled: !canType,
         }}
         action={{
-          label: liveAgentMessageTarget ? 'Send message to saved session' : sendButtonStops ? canStopRun ? 'Stop Persistence' : 'Stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Queue follow-up message' : 'Send message',
-          disabled: ((voiceState !== 'idle' || modelBusy) && !sendButtonStops) || (!connected && runtime.status !== 'auth-required') || liveAgentBusy || (!runtime.streaming && submitting) || (!liveAgentMessageTarget && !runtime.streaming && !activeSessionRunning && !canStopRun && !childWorkActive && !hasPendingPrompt),
+          label: sendButtonStops ? canStopRun ? 'Stop Persistence' : 'Stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Queue follow-up message' : 'Send message',
+          disabled: ((voiceState !== 'idle' || modelBusy) && !sendButtonStops) || (!connected && runtime.status !== 'auth-required') || (!runtime.streaming && submitting) || (!runtime.streaming && !activeSessionRunning && !canStopRun && !childWorkActive && !hasPendingPrompt),
           attributes: { className: 'send-button', 'data-mode': sendButtonStops ? 'stop' : 'send',
-            'aria-describedby': sendButtonStops ? 'streaming-send-instructions' : voiceState !== 'idle' ? 'voice-send-instructions' : undefined, 'aria-busy': submitting || liveAgentBusy },
-          content: <ActionContent text={submitting && !runtime.streaming ? 'sending' : liveAgentMessageTarget ? 'send' : sendButtonStops ? 'stop' : activeSessionRunning ? 'queue' : 'send'} {...(submitting && !runtime.streaming ? { shortText: '…' } : sendButtonStops ? { shortText: 'x' } : {})}>{submitting && !runtime.streaming ? <LoaderCircle className="tool-spinner" size={16} /> : sendButtonStops ? <Square size={16} strokeWidth={2.5} aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}</ActionContent>,
+            'aria-describedby': sendButtonStops ? 'streaming-send-instructions' : voiceState !== 'idle' ? 'voice-send-instructions' : undefined, 'aria-busy': submitting },
+          content: <ActionContent text={submitting && !runtime.streaming ? 'sending' : sendButtonStops ? 'stop' : activeSessionRunning ? 'queue' : 'send'} {...(submitting && !runtime.streaming ? { shortText: '…' } : sendButtonStops ? { shortText: 'x' } : {})}>{submitting && !runtime.streaming ? <LoaderCircle className="tool-spinner" size={16} /> : sendButtonStops ? <Square size={16} strokeWidth={2.5} aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}</ActionContent>,
         }}
         submitKey={sendMessageWithModifier ? 'modifier-enter' : 'enter'}
         onAction={() => {
-          if (liveAgentMessageTarget) void sendLiveAgentMessage();
-          else if (sendButtonStops) void stopActiveRun();
+          if (sendButtonStops) void stopActiveRun();
           else void submit(runtime.streaming || runtime.activeSessionRunning ? 'followUp' : 'prompt');
         }}
         onKeyboardAction={() => void submit(runtime.streaming || runtime.activeSessionRunning ? 'followUp' : 'prompt')}
@@ -3041,18 +2979,6 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             onKeyDown={resizeComposerWithKeyboard}
           />
         </AppTooltip>
-        {liveAgentTarget && (
-          <div className="composer-live-agent-target" role="status" aria-label={`Saved session target: ~${liveAgentTarget.handle}`}>
-            <MessageSquarePlus size={14} aria-hidden="true" />
-            <span><strong>To ~{liveAgentTarget.handle}</strong><small title={liveAgentTarget.displayName}>{liveAgentTarget.displayName}{liveAgentTarget.active ? ' · Running' : ''}</small></span>
-            {liveAgentTarget.active ? (
-              <button type="button" className="composer-live-agent-delivery" aria-label={`Delivery: ${liveAgentDelivery === 'steer' ? 'Steer active turn' : 'Queue after active turn'}`} onClick={() => setLiveAgentDelivery((current) => current === 'steer' ? 'queue' : 'steer')}>
-                {liveAgentDelivery === 'steer' ? 'Steer' : 'Queue'}
-              </button>
-            ) : null}
-            <button type="button" aria-label={`Clear saved session target: ~${liveAgentTarget.handle}`} onClick={() => setLiveAgentTarget(null)}><SkinGlyph text="x"><X size={12} /></SkinGlyph></button>
-          </div>
-        )}
         {forkNotice && (
           <div className="composer-fork-notice" role="status">
             <GitFork size={14} aria-hidden="true" />
@@ -3077,7 +3003,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             {sessionReferences.map((reference) => (
               <span key={`${reference.projectPath}\u0000${reference.id}`}>
                 <History size={13} aria-hidden="true" />
-                <span><strong>{reference.title}</strong><small>{reference.projectPath === runtime.project?.path ? 'Current project' : 'Trusted project'}</small></span>
+                <span><strong>{reference.title}</strong><small>{reference.mentionSourceId ? 'Chat context only' : reference.projectPath === runtime.project?.path ? 'Current project' : 'Trusted project'}</small></span>
                 <button type="button" aria-label={`Remove session reference: ${reference.title}`} onClick={() => updateSessionReferences((current) => current.filter((item) => item.id !== reference.id || item.projectPath !== reference.projectPath))}><SkinGlyph text="x"><X size={12} /></SkinGlyph></button>
               </span>
             ))}
@@ -3086,7 +3012,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
         {images.length > 0 && <div className="composer-attachments">{images.map((image, index) => (
           <span key={`${image.name}-${index}`}><button type="button" className="composer-attachment-preview" aria-label={`Expand image: ${image.name}`} onClick={() => setPreviewImage(image)}><img alt="" src={`data:${image.mimeType};base64,${image.data}`} /></button><em>{image.name}</em><button type="button" aria-label={`Remove ${image.name}`} onClick={() => updateImages((current) => current.filter((_item, itemIndex) => itemIndex !== index))}><SkinGlyph text="x"><X size={12} /></SkinGlyph></button></span>
         ))}</div>}
-        <PromptHeading target={liveAgentTarget ? `~${liveAgentTarget.handle}` : 'Pi'} hint={sendMessageWithModifier ? 'Ctrl/⌘ Enter to send' : 'Enter to send'} />
+        <PromptHeading target="Pi" hint={sendMessageWithModifier ? 'Ctrl/⌘ Enter to send' : 'Enter to send'} />
         <div className="composer-toolbar composer-entry-row">
           <input ref={fileInput} className="visually-hidden" type="file" tabIndex={-1} accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" multiple onChange={attachImages} />
           <Popover.Root open={attachMenuOpen} onOpenChange={(open) => { setAttachMenuOpen(open); if (open) setPermissionMenuOpen(false); }}>
@@ -3113,7 +3039,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
                     <ImagePlus size={14} aria-hidden="true" /><span>Attach image</span>
                   </button>
                   <details className="composer-saved-session-menu">
-                    <summary title="Attach read-only context. Use /session-messaging once or allow with attachments to authorize the agent, or type ~ to send directly."><MessageSquarePlus size={14} aria-hidden="true" /><span>Reference saved session</span></summary>
+                    <summary title="Type ~ for recent chat context only. Use /session-messaging once or allow with a saved session from this menu to authorize messaging."><MessageSquarePlus size={14} aria-hidden="true" /><span>Reference saved session</span></summary>
                     <div role="group" aria-label="Saved sessions">
                       {attachableSessions.length ? attachableSessions.map((session) => <button key={session.id} type="button" title={session.title} onClick={() => { setAttachMenuOpen(false); attachSessionReference(session); }}>{session.title}</button>) : <p>No other saved sessions are available.</p>}
                     </div>
@@ -3138,7 +3064,7 @@ function DesktopComposer({ onOpenProject, connectRequest = 0 }: { onOpenProject:
             {!voiceInTools && voiceAction}
             {voiceState !== 'idle' && <span id="voice-send-instructions" role="status" className="visually-hidden">{voiceSendReason}</span>}
             {sendButtonStops && <span id="streaming-send-instructions" className="visually-hidden">Click to {canStopRun ? 'stop Persistence' : 'stop Pi'}.</span>}
-            <AppTooltip content={voiceState !== 'idle' && !sendButtonStops ? voiceSendReason : liveAgentMessageTarget ? `Send to ~${liveAgentTarget.handle}` : sendButtonStops ? canStopRun ? 'Stop Persistence' : 'Click to stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Click queues the follow-up message' : sendMessageWithModifier ? 'Send · Ctrl/⌘ Enter' : 'Send · Enter'}>
+            <AppTooltip content={voiceState !== 'idle' && !sendButtonStops ? voiceSendReason : sendButtonStops ? canStopRun ? 'Stop Persistence' : 'Click to stop Pi' : runtime.streaming || runtime.activeSessionRunning ? 'Click queues the follow-up message' : sendMessageWithModifier ? 'Send · Ctrl/⌘ Enter' : 'Send · Enter'}>
               <span className="send-tooltip-trigger">{sendAction}</span>
             </AppTooltip>
           </div>

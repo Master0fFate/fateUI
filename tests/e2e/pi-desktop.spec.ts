@@ -1163,10 +1163,11 @@ test('first launch, project, prompt, tool, diff, Git graph, worktrees, and sessi
     await composerInput.press('Enter');
     await expect(page.getByText('Direct subagent stop commands are no longer supported. Ask the main agent to stop delegated work.')).toBeVisible();
     await expect(composerInput).toHaveValue('@stop @reviewer');
-    await composerInput.fill('~');
+    await composerInput.fill('Review ~');
     await page.getByRole('listbox', { name: 'Session mentions' }).getByRole('option').first().click();
-    await expect(page.getByLabel(/^Saved session target: ~/u)).toContainText('To ~');
-    await page.getByRole('button', { name: /^Clear saved session target: ~/u }).click();
+    await expect(composerInput).toHaveValue('Review ');
+    await expect(page.getByLabel('Attached session references')).toContainText('Chat context only');
+    await page.getByRole('button', { name: /^Remove session reference: /u }).click();
     await openInspectorView(page, 'Work', 'Changes');
 
     await composerInput.blur();

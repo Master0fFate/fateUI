@@ -1,12 +1,9 @@
+import type { SessionReference } from './contracts/ipc';
+
 export const SESSION_REFERENCE_TRANSFER_TYPE = 'application/x-fate-session-reference';
 
-export interface SessionReferenceAttachment {
-  id: string;
-  title: string;
-  projectPath: string;
-}
-
-export type DraggedSessionReference = SessionReferenceAttachment;
+export type SessionReferenceAttachment = SessionReference;
+export type DraggedSessionReference = Pick<SessionReference, 'id' | 'title' | 'projectPath'>;
 
 interface TransferReader {
   getData(type: string): string;

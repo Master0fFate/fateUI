@@ -1039,6 +1039,7 @@ export const sessionSummarySchema = z.object({
 /** A saved session selected as read-only context for the next Pi prompt. */
 export const sessionReferenceSchema = z.object({
   id: z.string().min(1).max(500),
+  mentionSourceId: z.string().min(1).max(500).optional(),
   title: z.string().min(1).max(200),
   projectPath: z.string().min(1).max(32_768),
 }).strict();
