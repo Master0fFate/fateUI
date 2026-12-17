@@ -1,15 +1,23 @@
-import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createWriteStream } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { mkdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { TranscribeModel, getAvailableBackends } from 'transcribe-cpp';
-import { resolveModelLanguage, speechModel, speechModels } from '../src/main/speech/speechModels.ts';
 import { assertSpokenTranscript, readSpokenFixture } from '../src/main/bootstrap/spokenSmokeFixture.ts';
 
+const catalog = new URL('../src/main/speech/speechModels.ts', import.meta.url);
+const hooks = registerHooks({
+  resolve(specifier, context, next) {
+    if (context.parentURL === catalog.href && specifier === '../../shared/speech') return next(`${specifier}.ts`, context);
+    return next(specifier, context);
+  },
+});
+const { resolveModelLanguage, speechModel, speechModels, speechModelFileIdentity, verifySpeechModelFile } = await import(catalog.href);
+hooks.deregister();
+
 async function download(definition, target) {
-  const { bytes, sha256, url } = definition;
+  const { bytes, url } = definition;
   let size = await stat(target).then((s) => s.size, () => 0);
   for (let attempt = 1; size < bytes && attempt <= 6; attempt++) {
     try {
@@ -24,18 +32,16 @@ async function download(definition, target) {
     }
     size = await stat(target).then((s) => s.size, () => 0);
   }
-  const hash = createHash('sha256');
-  if (size === bytes) for await (const chunk of createReadStream(target)) hash.update(chunk);
-  if (size !== bytes || hash.digest('hex') !== sha256) {
-    await rm(target, { force: true });
-    throw new Error(`Size or SHA-256 mismatch for ${definition.fileName}`);
-  }
 }
 
-async function verify(definition, file, pcm) {
+async function verify(definition, file, pcm, identity) {
+  const { TranscribeModel, getAvailableBackends } = await import('transcribe-cpp');
+  console.log('Backends:', getAvailableBackends().map((b) => `${b.kind}(${b.deviceType})`).join(', '));
   const { id } = definition;
+  if (await speechModelFileIdentity(file, definition) !== identity) throw new Error(`Model changed: ${definition.fileName}`);
   const model = await TranscribeModel.load(file, { backend: 'cpu' });
   try {
+    if (await speechModelFileIdentity(file, definition) !== identity) throw new Error(`Model changed while loading: ${definition.fileName}`);
     const auto = resolveModelLanguage(definition, 'auto');
     const english = resolveModelLanguage(definition, 'en');
     const batchSession = model.createSession({ nThreads: 4 });
@@ -69,14 +75,29 @@ async function verify(definition, file, pcm) {
 }
 
 const root = path.resolve(import.meta.dirname, '..');
-const cache = path.join(root, 'node_modules', '.cache', 'speech-spike');
-const targets = process.argv.length > 2 ? process.argv.slice(2).map(speechModel) : speechModels;
+const args = process.argv.slice(2);
+const offline = args[0] === '--offline';
+if (offline && (!args[1]?.trim() || args[1].startsWith('-'))) {
+  throw new Error('Usage: node scripts/verify-speech-models.mjs --offline <model-directory> [model-id ...]');
+}
+if (offline) {
+  for (const name of ['TRANSCRIBE_LIBRARY', 'TRANSCRIBE_CUDA_RUNTIME_DIR', 'GGML_BACKEND_PATH', 'TRANSCRIBE_DUMP_DIR']) {
+    if (process.env[name]) throw new Error(`Unset ${name} before offline verification.`);
+  }
+}
+const cache = offline ? path.resolve(args[1]) : path.join(root, 'node_modules', '.cache', 'speech-spike');
+const ids = offline ? args.slice(2) : args;
+const targets = ids.length ? ids.map(speechModel) : speechModels;
 const pcm = await readSpokenFixture(root);
-await mkdir(cache, { recursive: true });
-console.log('Backends:', getAvailableBackends().map((b) => `${b.kind}(${b.deviceType})`).join(', '));
+if (!offline) await mkdir(cache, { recursive: true });
 for (const definition of targets) {
   const file = path.join(cache, definition.fileName);
   console.log(`[${definition.id}] verifying ${definition.fileName}`);
-  await download(definition, file);
-  await verify(definition, file, pcm);
+  if (!offline) await download(definition, file);
+  const identity = await speechModelFileIdentity(file, definition);
+  if (!identity || !await verifySpeechModelFile(file, definition, identity)) {
+    if (!offline) await rm(file, { force: true });
+    throw new Error(`Missing file, size or SHA-256 mismatch for ${definition.fileName}`);
+  }
+  await verify(definition, file, pcm, identity);
 }

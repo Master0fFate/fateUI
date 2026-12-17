@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import type { BigIntStats } from 'node:fs';
+import { lstat, open } from 'node:fs/promises';
 import type { SpeechModelId, SpeechModelInfo } from '../../shared/contracts/ipc';
 import { validateSpeechModelLanguage } from '../../shared/speech';
 
@@ -117,6 +120,42 @@ export function speechModel(modelId: SpeechModelId): SpeechModelDefinition {
   const model = speechModels.find((candidate) => candidate.id === modelId);
   if (!model) throw new Error(`Unknown speech model: ${modelId}`);
   return model;
+}
+
+function fileIdentity(stat: BigIntStats, definition: SpeechModelDefinition): string | null {
+  if (!stat.isFile() || stat.size !== BigInt(definition.bytes)) return null;
+  return [definition.sha256, stat.dev, stat.ino, stat.size, stat.birthtimeNs, stat.mtimeNs, stat.ctimeNs].join(':');
+}
+
+export async function speechModelFileIdentity(file: string, definition: SpeechModelDefinition): Promise<string | null> {
+  try {
+    return fileIdentity(await lstat(file, { bigint: true }), definition);
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+export async function verifySpeechModelFile(file: string, definition: SpeechModelDefinition, identity: string, signal?: AbortSignal): Promise<boolean> {
+  signal?.throwIfAborted();
+  const handle = await open(file, 'r');
+  try {
+    if (fileIdentity(await handle.stat({ bigint: true }), definition) !== identity) return false;
+    const hash = createHash('sha256');
+    const chunk = Buffer.allocUnsafe(Math.min(definition.bytes, 256 * 1024));
+    let position = 0;
+    while (position < definition.bytes) {
+      signal?.throwIfAborted();
+      const { bytesRead } = await handle.read(chunk, 0, Math.min(chunk.length, definition.bytes - position), position);
+      if (!bytesRead) return false;
+      hash.update(chunk.subarray(0, bytesRead));
+      position += bytesRead;
+    }
+    signal?.throwIfAborted();
+    return hash.digest('hex') === definition.sha256 && await speechModelFileIdentity(file, definition) === identity;
+  } finally {
+    await handle.close();
+  }
 }
 
 export function resolveModelLanguage(definition: SpeechModelDefinition, language: string | undefined): string | undefined {

@@ -1,15 +1,15 @@
-import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, promises as fs } from 'node:fs';
+import { createWriteStream, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Readable, Transform } from 'node:stream';
+import type { ReadableStream } from 'node:stream/web';
 import type { SpeechDownloadProgress, SpeechModelId, SpeechStatus, SpeechStreamUpdate, SpeechTranscription } from '../../shared/contracts/ipc';
 import { MAX_SPEECH_STREAM_BACKLOG_SAMPLES, MAX_SPEECH_STREAM_FEED_SAMPLES, SPEECH_PCM_BYTES_PER_SAMPLE, SPEECH_SAMPLE_RATE } from '../../shared/speech';
 import { combineSampleBatch, takeSampleBatch } from '../../shared/speechQueue';
 import type { AppLogService } from '../logging/AppLogService';
 import type { Backend } from 'transcribe-cpp';
-import { speechModels, resolveModelLanguage, type SpeechModelDefinition } from './speechModels';
+import { speechModels, resolveModelLanguage, speechModelFileIdentity, verifySpeechModelFile, type SpeechModelDefinition } from './speechModels';
 
 const MODEL_IDLE_TIMEOUT_MS = 5 * 60_000;
 const MAX_AUDIO_SAMPLES = 16_000 * 180;
@@ -73,11 +73,14 @@ type ActiveSpeechStream = {
   failure: unknown | null;
 };
 
+class ModelDownloadError extends Error {}
+
 export class SpeechService {
   private readonly downloads = new Map<SpeechModelId, Promise<void>>();
   private readonly downloadControllers = new Map<SpeechModelId, AbortController>();
-  private readonly installedModels = new Set<SpeechModelId>();
-  private loaded: { id: SpeechModelId; model: LoadedModel } | null = null;
+  private readonly verifications = new Map<SpeechModelId, { identity: string; valid: Promise<boolean>; controller: AbortController }>();
+  private readonly pendingVerifications = new Set<Promise<boolean>>();
+  private loaded: { id: SpeechModelId; identity: string; model: LoadedModel } | null = null;
   private unloadTimer: NodeJS.Timeout | null = null;
   private slot: NativeSlot | null = null;
   private disposed = false;
@@ -119,14 +122,14 @@ export class SpeechService {
 
   async hasVerifiedModel(modelId: SpeechModelId): Promise<boolean> {
     if (this.disposed || this.removing.has(modelId)) return false;
-    return this.verifiedOnDisk(this.definition(modelId));
+    return await this.verifiedIdentity(this.definition(modelId)) !== null;
   }
 
   async checkLiveControlModel(modelId: SpeechModelId, language: string): Promise<string | null> {
     const definition = this.definitions.find((model) => model.id === modelId);
     if (!definition?.streaming) return 'This model transcribes after recording. Choose English Live in Voice settings.';
     if (language !== 'auto' && language !== 'en') return 'English Live requires English or automatic language selection.';
-    const installed = await this.verifiedOnDisk(definition);
+    const installed = await this.hasVerifiedModel(modelId);
     if (this.disposed || this.removing.has(modelId)) return 'Live speech is unavailable.';
     return installed ? null : 'Install English Live in Voice settings to use Live Control.';
   }
@@ -135,10 +138,10 @@ export class SpeechService {
     if (this.disposed) throw new Error('Speech service is disposed.');
     await this.cleanupLegacyModels();
     const models = await Promise.all(this.definitions.map(async (definition) => {
-      const installed = await this.isInstalled(definition);
+      const installed = await this.hasVerifiedModel(definition.id).catch(() => false);
       const downloadedBytes = installed
         ? definition.bytes
-        : await fs.stat(`${this.modelPath(definition)}.partial`).then((stat) => Math.min(stat.size, definition.bytes), () => 0);
+        : Math.min(await this.partialSize(`${this.modelPath(definition)}.partial`).catch(() => 0), definition.bytes);
       return { ...this.publicModel(definition), installed, downloadedBytes };
     }));
     if (this.disposed) throw new Error('Speech service is disposed.');
@@ -151,12 +154,12 @@ export class SpeechService {
     if (this.removing.has(modelId)) throw new Error('The voice model is being removed.');
     const definition = this.definition(modelId);
     const existing = this.downloads.get(modelId);
-    if (existing) return existing;
+    if (existing && !this.downloadControllers.get(modelId)?.signal.aborted) return existing;
     const controller = new AbortController();
     this.downloadControllers.set(modelId, controller);
-    const operation = this.isInstalled(definition).then((installed) => {
-      if (!installed) return this.downloadModel(definition, controller.signal);
-    }).finally(() => {
+    const ready = existing?.catch(() => undefined) ?? Promise.resolve();
+    const operation = ready.then(() => this.downloadModel(definition, controller.signal)).finally(() => {
+      if (this.downloads.get(modelId) !== operation) return;
       this.downloads.delete(modelId);
       this.downloadControllers.delete(modelId);
     });
@@ -166,7 +169,7 @@ export class SpeechService {
 
   cancelDownload(modelId: SpeechModelId): boolean {
     const controller = this.downloadControllers.get(modelId);
-    if (!controller) return false;
+    if (!controller || controller.signal.aborted) return false;
     controller.abort();
     return true;
   }
@@ -178,15 +181,15 @@ export class SpeechService {
     const definition = this.definition(modelId);
     this.removing.add(modelId);
     try {
-      this.installedModels.delete(modelId);
+      await this.invalidateVerification(modelId)?.catch(() => undefined);
       if (this.loaded?.id === modelId) this.unload();
       await Promise.all([
         fs.rm(this.modelPath(definition), { force: true }),
         fs.rm(`${this.modelPath(definition)}.partial`, { force: true }),
         fs.rm(`${this.modelPath(definition)}.verified`, { force: true }),
+        fs.rm(`${this.modelPath(definition)}.verified.partial`, { force: true }),
       ]);
     } finally {
-      this.installedModels.delete(modelId);
       this.removing.delete(modelId);
     }
   }
@@ -200,11 +203,10 @@ export class SpeechService {
     const slot = this.reserve('batch', modelId);
     const { signal } = slot.controller;
     try {
-      if (!(await this.isInstalled(definition))) throw new Error('Download the selected voice model before transcribing.');
-      signal.throwIfAborted();
       const startedAt = performance.now();
-      const warm = this.loaded?.id === modelId;
+      const previous = this.loaded?.model;
       const model = await this.load(definition, signal);
+      const warm = model === previous;
       signal.throwIfAborted();
       const loadMs = performance.now() - startedAt;
       const session = model.createSession({ nThreads: CPU_THREADS });
@@ -276,8 +278,6 @@ export class SpeechService {
 
   private async openStream(slot: NativeSlot, definition: SpeechModelDefinition, language: string | undefined, refine: boolean): Promise<void> {
     const { signal } = slot.controller;
-    if (!(await this.isInstalled(definition))) throw new Error('Download the selected voice model before transcribing.');
-    signal.throwIfAborted();
     const model = await this.load(definition, signal);
     signal.throwIfAborted();
     const session = model.createSession({ nThreads: CPU_THREADS });
@@ -345,31 +345,24 @@ export class SpeechService {
       return;
     }
     const samples = audio.byteLength / SPEECH_PCM_BYTES_PER_SAMPLE;
-    const pcm = new Float32Array(audio.slice(0));
-    if (active.recordedSamples + samples > MAX_AUDIO_SAMPLES) {
-      const remaining = MAX_AUDIO_SAMPLES - active.recordedSamples;
-      if (remaining > 0) {
-        // Keep the part of this capture that still fits, then seal.
-        const trimmed = pcm.subarray(0, remaining);
-        if (active.refineFinal) active.recordedAudio.push(trimmed);
-        active.recordedSamples += trimmed.length;
-        active.pendingFeeds.push({ pcm: trimmed, resolve: () => {}, reject: () => {} });
-        active.pendingSamples += trimmed.length;
-      }
-      this.sealStream(active);
-      this.startStreamDrain(active);
-      return;
-    }
-    if (active.pendingSamples + active.inFlightSamples + samples > MAX_SPEECH_STREAM_BACKLOG_SAMPLES) {
+    const accepted = Math.min(samples, MAX_AUDIO_SAMPLES - active.recordedSamples);
+    if (active.pendingSamples + active.inFlightSamples + accepted > MAX_SPEECH_STREAM_BACKLOG_SAMPLES) {
       const error = new Error('Live transcription cannot keep up with this computer. Try a shorter recording or a faster voice model.');
       this.failStream(active, error);
       throw error;
     }
-    if (active.refineFinal) active.recordedAudio.push(pcm);
-    active.recordedSamples += pcm.length;
+    const pcm = new Float32Array(audio.slice(0, accepted * SPEECH_PCM_BYTES_PER_SAMPLE));
+    if (active.refineFinal && accepted) active.recordedAudio.push(pcm);
+    active.recordedSamples += accepted;
+    active.pendingSamples += accepted;
+    if (accepted < samples) {
+      if (accepted) active.pendingFeeds.push({ pcm, resolve: () => {}, reject: () => {} });
+      this.sealStream(active);
+      this.startStreamDrain(active);
+      return;
+    }
     return new Promise<void>((resolve, reject) => {
       active.pendingFeeds.push({ pcm, resolve, reject });
-      active.pendingSamples += pcm.length;
       this.startStreamDrain(active);
     });
   }
@@ -608,6 +601,8 @@ export class SpeechService {
   async dispose(): Promise<void> {
     this.disposed = true;
     for (const controller of this.downloadControllers.values()) controller.abort();
+    for (const check of this.verifications.values()) check.controller.abort();
+    this.verifications.clear();
     if (this.slot?.kind === 'live') await this.streamCancel();
     else if (this.slot) {
       this.cancel();
@@ -616,50 +611,90 @@ export class SpeechService {
     this.unload();
     // Native device enumeration can still be using the Node environment
     // when someone closes the app just after opening Voice settings.
-    await this.backendProbe;
+    await Promise.allSettled([...this.downloads.values(), ...this.pendingVerifications, this.backendProbe]);
   }
 
   private async downloadModel(definition: SpeechModelDefinition, signal: AbortSignal): Promise<void> {
     const target = this.modelPath(definition);
     const partial = `${target}.partial`;
-    let downloaded = 0;
+    const { id: modelId, bytes: totalBytes } = definition;
     try {
       signal.throwIfAborted();
-      await fs.mkdir(this.modelRoot, { recursive: true });
-      downloaded = await fs.stat(partial).then((stat) => Math.min(stat.size, definition.bytes), () => 0);
-      if (downloaded === definition.bytes && await this.verify(partial, definition.sha256, signal)) {
-        signal.throwIfAborted();
-        await this.installVerified(partial, target, definition);
-        return;
-      }
-      if (downloaded >= definition.bytes) {
-        await fs.rm(partial, { force: true });
-        downloaded = 0;
-      }
-      const offset = downloaded;
-      const freeBytes = await fs.statfs(this.modelRoot).then((stats) => stats.bavail * stats.bsize, () => Number.POSITIVE_INFINITY);
-      const requiredBytes = definition.bytes - offset + 64 * 1024 * 1024;
-      if (freeBytes < requiredBytes) throw new Error(`Not enough disk space for ${definition.name}. Free at least ${Math.ceil(requiredBytes / 1024 / 1024)} MB and try again.`);
-      this.emit({ modelId: definition.id, state: 'downloading', downloadedBytes: offset, totalBytes: definition.bytes });
+      const installed = await this.hasVerifiedModel(modelId);
       signal.throwIfAborted();
-      const response = await this.fetcher(definition.url, {
-        redirect: 'follow',
-        signal,
-        ...(offset > 0 ? { headers: { Range: `bytes=${offset}-` } } : {}),
-      });
-      if (!response.ok || !response.body) throw new Error(`Model download failed with HTTP ${response.status}.`);
-      const append = offset > 0 && response.status === 206;
-      const hash = createHash('sha256');
-      if (append) {
-        await pipeline(createReadStream(partial), new Transform({ transform(chunk: Buffer, _encoding, callback) { hash.update(chunk); callback(); } }), { signal });
+      if (installed) return;
+      await fs.mkdir(this.modelRoot, { recursive: true });
+      let offset = await this.partialSize(partial);
+      if (offset >= totalBytes) {
+        if (offset === totalBytes && await this.installPartial(definition, signal)) return;
+        signal.throwIfAborted();
+        await fs.rm(partial, { force: true });
+        offset = 0;
       }
-      downloaded = append ? offset : 0;
+      await this.requireDiskSpace(definition, offset);
+      signal.throwIfAborted();
+      this.emit({ modelId, state: 'downloading', downloadedBytes: offset, totalBytes });
+      signal.throwIfAborted();
+      await this.receiveModel(definition, partial, offset, signal);
+      if (!await this.installPartial(definition, signal)) {
+        await fs.rm(partial, { force: true });
+        throw new ModelDownloadError('Model checksum verification failed. Try the download again.');
+      }
+    } catch (error) {
+      const downloadedBytes = Math.min(await this.partialSize(partial).catch(() => 0), totalBytes);
+      if (signal.aborted) {
+        this.emit({ modelId, state: 'cancelled', downloadedBytes, totalBytes });
+        throw new Error('Model download cancelled.');
+      }
+      const code = error instanceof Error && 'code' in error ? error.code : null;
+      const message = code === 'ENOSPC' || code === 'EDQUOT'
+        ? `Not enough disk space for ${definition.name}. Free space and try again.`
+        : error instanceof ModelDownloadError ? error.message : 'Model download failed. Check your connection and storage access, then try again.';
+      this.emit({ modelId, state: 'error', downloadedBytes, totalBytes, error: message });
+      throw new Error(message);
+    }
+  }
+
+  private async partialSize(file: string): Promise<number> {
+    try {
+      const stat = await fs.lstat(file);
+      if (!stat.isFile() || stat.nlink !== 1) throw new ModelDownloadError('The partial model file is not safe to update.');
+      return stat.size;
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return 0;
+      throw error;
+    }
+  }
+
+  private async requireDiskSpace(definition: SpeechModelDefinition, offset: number): Promise<void> {
+    const { bavail, bsize } = await fs.statfs(this.modelRoot);
+    const required = definition.bytes - offset + 64 * 1024 * 1024;
+    if (bavail * bsize < required) throw new ModelDownloadError(`Not enough disk space for ${definition.name}. At least ${Math.ceil(required / 1024 / 1024)} MiB must be available.`);
+  }
+
+  private async receiveModel(definition: SpeechModelDefinition, partial: string, offset: number, signal: AbortSignal): Promise<void> {
+    const response = await this.fetcher(definition.url, {
+      redirect: 'follow',
+      signal,
+      ...(offset > 0 ? { headers: { Range: `bytes=${offset}-` } } : {}),
+    });
+    try {
+      signal.throwIfAborted();
+      const append = response.status === 206;
+      if (offset && response.status === 416) await fs.rm(partial, { force: true });
+      if ((!append && response.status !== 200) || !response.body) throw new ModelDownloadError(`Model download failed with HTTP ${response.status}.`);
+      if (append && response.headers.get('content-range') !== `bytes ${offset}-${definition.bytes - 1}/${definition.bytes}`) {
+        throw new ModelDownloadError('The model server returned an invalid download range. Try again.');
+      }
+      if (await this.partialSize(partial) !== offset) throw new ModelDownloadError('The partial model changed during download. Try again.');
+      if (!append && offset) await this.requireDiskSpace(definition, 0);
+      signal.throwIfAborted();
+      let downloaded = append ? offset : 0;
       let lastUpdate = 0;
       const progress = new Transform({
         transform: (chunk: Buffer, _encoding, callback) => {
           downloaded += chunk.length;
-          hash.update(chunk);
-          if (downloaded > definition.bytes) return callback(new Error('The model download exceeded its declared size.'));
+          if (downloaded > definition.bytes) return callback(new ModelDownloadError('The model download exceeded its declared size.'));
           const now = Date.now();
           if (now - lastUpdate > 150 || downloaded === definition.bytes) {
             lastUpdate = now;
@@ -668,34 +703,41 @@ export class SpeechService {
           callback(null, chunk);
         },
       });
-      await pipeline(Readable.fromWeb(response.body as never), progress, createWriteStream(partial, { flags: append ? 'a' : 'w', mode: 0o600 }), { signal });
-      if (downloaded !== definition.bytes) throw new Error(`Model download was incomplete (${downloaded} of ${definition.bytes} bytes).`);
-      this.emit({ modelId: definition.id, state: 'verifying', downloadedBytes: downloaded, totalBytes: definition.bytes });
-      if (hash.digest('hex') !== definition.sha256) throw new Error('Model checksum verification failed. Delete the partial download and try again.');
-      signal.throwIfAborted();
-      await this.installVerified(partial, target, definition);
-      this.logs.write('info', 'speech', `${definition.model} installed and checksum verified.`);
-    } catch (error) {
-      if (signal.aborted) {
-        this.emit({ modelId: definition.id, state: 'cancelled', downloadedBytes: downloaded, totalBytes: definition.bytes });
-        throw new Error('Model download cancelled.');
-      }
-      this.emit({ modelId: definition.id, state: 'error', downloadedBytes: Math.min(downloaded, definition.bytes), totalBytes: definition.bytes, error: this.message(error).slice(0, 1000) || 'Model download failed.' });
-      throw error;
+      const body = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
+      await pipeline(body, progress, createWriteStream(partial, { flags: append ? 'a' : 'w', mode: 0o600 }), { signal });
+      if (downloaded !== definition.bytes) throw new ModelDownloadError(`Model download was incomplete (${downloaded} of ${definition.bytes} bytes).`);
+    } finally {
+      if (response.body && !response.body.locked) await response.body.cancel().catch(() => undefined);
     }
   }
 
-  private async installVerified(partial: string, target: string, definition: SpeechModelDefinition): Promise<void> {
-    await fs.rename(partial, target);
-    await fs.writeFile(`${target}.verified`, `${definition.sha256}\n`, { encoding: 'utf8', mode: 0o600 });
-    this.installedModels.add(definition.id);
-    this.emit({ modelId: definition.id, state: 'installed', downloadedBytes: definition.bytes, totalBytes: definition.bytes });
-  }
-
-  private async verify(file: string, expected: string, signal: AbortSignal): Promise<boolean> {
-    const hash = createHash('sha256');
-    await pipeline(createReadStream(file), new Transform({ transform(chunk: Buffer, _encoding, callback) { hash.update(chunk); callback(); } }), { signal });
-    return hash.digest('hex') === expected;
+  private async installPartial(definition: SpeechModelDefinition, signal: AbortSignal): Promise<boolean> {
+    const target = this.modelPath(definition);
+    const partial = `${target}.partial`;
+    const marker = `${target}.verified`;
+    const progress = { modelId: definition.id, downloadedBytes: definition.bytes, totalBytes: definition.bytes };
+    signal.throwIfAborted();
+    this.emit({ ...progress, state: 'verifying' });
+    const identity = await speechModelFileIdentity(partial, definition);
+    if (!identity || !await verifySpeechModelFile(partial, definition, identity, signal)) return false;
+    const staged = `${marker}.partial`;
+    await fs.rm(staged, { force: true });
+    try {
+      await fs.writeFile(staged, `${definition.sha256}\n`, { flag: 'wx', mode: 0o600, signal });
+      if (await speechModelFileIdentity(partial, definition) !== identity) throw new ModelDownloadError('The verified model changed before installation. Try again.');
+      signal.throwIfAborted();
+      this.downloadControllers.delete(definition.id);
+      await fs.rename(partial, target);
+      this.invalidateVerification(definition.id);
+      await fs.rename(staged, marker).catch(() => {
+        this.logs.write('warn', 'speech', 'The compatibility marker could not be updated. The model was verified and installed.');
+      });
+    } finally {
+      await fs.rm(staged, { force: true }).catch(() => undefined);
+    }
+    this.emit({ ...progress, state: 'installed' });
+    this.logs.write('info', 'speech', `${definition.model} installed and checksum verified.`);
+    return true;
   }
 
   private cleanupLegacyModels(): Promise<void> {
@@ -709,19 +751,39 @@ export class SpeechService {
     return this.legacyCleanup;
   }
 
-  private async isInstalled(definition: SpeechModelDefinition): Promise<boolean> {
-    if (this.installedModels.has(definition.id)) return true;
-    if (!await this.verifiedOnDisk(definition)) return false;
-    this.installedModels.add(definition.id);
-    return true;
+  private invalidateVerification(id: SpeechModelId): Promise<boolean> | undefined {
+    const check = this.verifications.get(id);
+    this.verifications.delete(id);
+    check?.controller.abort();
+    return check?.valid;
   }
 
-  private async verifiedOnDisk(definition: SpeechModelDefinition): Promise<boolean> {
-    const [stat, marker] = await Promise.all([
-      fs.stat(this.modelPath(definition)).catch(() => null),
-      fs.readFile(`${this.modelPath(definition)}.verified`, 'utf8').catch(() => ''),
-    ]);
-    return stat?.size === definition.bytes && marker.trim() === definition.sha256;
+  private async verifiedIdentity(definition: SpeechModelDefinition): Promise<string | null> {
+    const file = this.modelPath(definition);
+    const identity = await speechModelFileIdentity(file, definition);
+    const { id } = definition;
+    if (!identity || this.disposed || this.removing.has(id)) {
+      this.invalidateVerification(id);
+      return null;
+    }
+    let entry = this.verifications.get(id);
+    if (entry?.identity !== identity) {
+      entry?.controller.abort();
+      const controller = new AbortController();
+      const valid = verifySpeechModelFile(file, definition, identity, controller.signal);
+      this.pendingVerifications.add(valid);
+      entry = { identity, controller, valid };
+      this.verifications.set(id, entry);
+    }
+    try {
+      return await entry.valid && this.verifications.get(id) === entry ? identity : null;
+    } catch (error) {
+      if (this.verifications.get(id) === entry) this.verifications.delete(id);
+      if (entry.controller.signal.aborted || (error instanceof Error && 'code' in error && error.code === 'ENOENT')) return null;
+      throw error;
+    } finally {
+      this.pendingVerifications.delete(entry.valid);
+    }
   }
 
   private getBackendStatus(): Promise<Pick<SpeechStatus, 'backend' | 'accelerated'>> {
@@ -742,7 +804,10 @@ export class SpeechService {
   }
 
   private async load(definition: SpeechModelDefinition, signal: AbortSignal): Promise<LoadedModel> {
-    if (this.loaded?.id === definition.id) {
+    const identity = await this.verifiedIdentity(definition);
+    signal.throwIfAborted();
+    if (!identity) throw new Error('Download the selected voice model before transcribing.');
+    if (this.loaded?.id === definition.id && this.loaded.identity === identity) {
       this.clearUnloadTimer();
       return this.loaded.model;
     }
@@ -751,9 +816,18 @@ export class SpeechService {
     signal.throwIfAborted();
     try {
       const backend = await this.selectBackend(runtime, definition);
+      const file = this.modelPath(definition);
+      if (await speechModelFileIdentity(file, definition) !== identity) throw new Error('The model changed after verification.');
       signal.throwIfAborted();
-      const model = await runtime.TranscribeModel.load(this.modelPath(definition), { backend });
-      this.loaded = { id: definition.id, model };
+      const model = await runtime.TranscribeModel.load(file, { backend });
+      try {
+        if (await speechModelFileIdentity(file, definition) !== identity) throw new Error('The model changed while loading.');
+        signal.throwIfAborted();
+      } catch (error) {
+        model.dispose();
+        throw error;
+      }
+      this.loaded = { id: definition.id, identity, model };
       this.logs.write('info', 'speech', `${definition.model} loaded on ${model.device.name || model.backend}.`);
       return model;
     } catch (error) {
