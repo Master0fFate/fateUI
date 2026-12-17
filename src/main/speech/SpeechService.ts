@@ -117,6 +117,11 @@ export class SpeechService {
     (await this.runtime()).version();
   }
 
+  async hasVerifiedModel(modelId: SpeechModelId): Promise<boolean> {
+    if (this.disposed || this.removing.has(modelId)) return false;
+    return this.verifiedOnDisk(this.definition(modelId));
+  }
+
   async checkLiveControlModel(modelId: SpeechModelId, language: string): Promise<string | null> {
     const definition = this.definitions.find((model) => model.id === modelId);
     if (!definition?.streaming) return 'This model transcribes after recording. Choose English Live in Voice settings.';

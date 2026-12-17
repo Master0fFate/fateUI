@@ -80,6 +80,16 @@ export class LiveControlCoordinator {
 
   get hasSession(): boolean { return this.session !== null; }
 
+  async admitDictation(claim: () => void): Promise<void> {
+    if (this.options.source) {
+      const host = this.options.localGeneration();
+      await this.options.preferences.load();
+      if (host === null || host !== this.options.localGeneration() || this.disposed || this.session || this.changingScope || this.options.preferences.issue
+        || this.options.preferences.value.mode !== 'dictation') throw new Error('Choose Dictation before recording a draft.');
+    }
+    claim();
+  }
+
   async read(peer: LiveControlPeer): Promise<LiveControlState> {
     if (this.options.source) await this.options.preferences.load();
     this.recheck();

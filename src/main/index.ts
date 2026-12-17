@@ -29,7 +29,7 @@ import { CrashTelemetryService } from './logging/CrashTelemetry';
 import { MEDIA_SCHEME, MusicService, PublicHttpsProxy } from './music/MusicService';
 import { BrowserRuntimeBridge } from './pi/BrowserRuntimeBridge';
 import { ComputerUseService } from './computer/ComputerUseService';
-import { prepareLiveControlProfile } from './liveControl/previewProfile';
+import { assertLiveControlAudioFixture, prepareLiveControlProfile } from './liveControl/previewProfile';
 import type { PiRuntimeService } from './pi/PiRuntimeService';
 import { DesktopMonitorWatches } from './pi/DesktopMonitorWatches';
 import { resolveGitHubWatch } from './pi/monitorSources';
@@ -100,6 +100,8 @@ if (liveControlFixture) {
   try {
     if (parseConnectionProfile(process.argv)) throw new Error('Remote connections cannot launch the Live Control preview.');
     prepareLiveControlProfile(isolatedUserData, process.env);
+    const audioFixture = app.commandLine.getSwitchValue('use-file-for-fake-audio-capture');
+    if (audioFixture) assertLiveControlAudioFixture(isolatedUserData, audioFixture);
   } catch (error) {
     process.stderr.write(`Live Control preview was not started: ${error instanceof Error ? error.message : 'profile isolation failed'}\n`);
     process.exit(1);

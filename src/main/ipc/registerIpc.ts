@@ -256,7 +256,7 @@ export interface IpcServices {
   music: Pick<MusicService, 'getStatus' | 'load' | 'resolveTrack' | 'clearQueue' | 'reset' | 'setDurationSink'>;
   computerUse?: Pick<ComputerUseService, 'getState' | 'setEnabled' | 'onState'> & Partial<Pick<ComputerUseService, 'reserveLiveControlPreview'>>;
   speech: Pick<SpeechService, 'setEventSink' | 'setStreamSink' | 'getStatus' | 'download' | 'cancelDownload' | 'remove' | 'transcribe' | 'cancel' | 'streamStart' | 'streamFeed' | 'streamStop' | 'streamCancel'>
-    & Partial<Pick<SpeechService, 'checkLiveControlModel'>>;
+    & Partial<Pick<SpeechService, 'checkLiveControlModel' | 'hasVerifiedModel'>>;
   hotkey: GlobalHotkeyService;
   updates: Pick<UpdateService, 'setChannel' | 'refreshChannel' | 'getState' | 'openDownload' | 'cancel' | 'install'>;
   recovery?: Pick<RecoverySnapshotService, 'remember' | 'peek' | 'markClean'>;
@@ -1962,12 +1962,18 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     emptyInputSchema.parse(input);
     return speechStatusSchema.parse(await speech.getStatus());
   });
+  const offlineVoiceModels = 'Model downloads are off in the isolated preview. Use an already verified local voice model.';
   handle(ipcChannels.speechEnsureModel, async (_event, input) => {
     const { modelId } = speechModelInputSchema.parse(input);
+    if (liveControl?.offlinePreview) {
+      if (!await speech.hasVerifiedModel?.(modelId)) throw new Error(offlineVoiceModels);
+      return;
+    }
     await speech.download(modelId);
   });
   handle(ipcChannels.speechDownloadModel, async (_event, input) => {
     const { modelId } = speechModelInputSchema.parse(input);
+    if (liveControl?.offlinePreview) throw new Error(offlineVoiceModels);
     await speech.download(modelId);
     return speechStatusSchema.parse(await speech.getStatus());
   });
@@ -1987,8 +1993,9 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
   };
   handle(ipcChannels.speechClaimAttempt, (event, input) => {
     const { attemptId } = speechAttemptInputSchema.parse(input);
-    if (liveControl?.hasSession) throw new Error('Stop Live Control before recording dictation.');
-    voice.claim(event.sender, attemptId, voiceGuard(event));
+    const valid = voiceGuard(event);
+    const claim = () => { voice.claim(event.sender, attemptId, valid); };
+    return liveControl ? liveControl.admitDictation(claim) : claim();
   });
   handle(ipcChannels.speechReleaseAttempt, (event, input) => {
     const { attemptId } = speechAttemptInputSchema.parse(input);

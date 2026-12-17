@@ -157,7 +157,9 @@ export function registerLiveControl(services: Services) {
     screen.on('display-metrics-changed', displayChanged);
   }
   return {
+    offlinePreview: enabled,
     get hasSession() { return coordinator.hasSession; },
+    admitDictation: (claim: () => void) => coordinator.admitDictation(claim),
     recheck: () => coordinator.recheck(),
     endForChatTurn: () => coordinator.endForChatTurn(),
     settingsChanged: (previous: SpeechSettings, saved: SpeechSettings) => {
