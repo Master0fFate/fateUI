@@ -1,12 +1,15 @@
 # FateUI Live Control progress
 
-Branch: `live-control`, opened at `a0ccade`. The implementation plan and release acceptance scenarios are in `plans/FateUI-Live-Control/docs/`.
+Branch: `live-control`, opened at `a0ccade`. The implementation plan and release acceptance scenarios are in the handoff archive under `plans/FateUI-Live-Control/docs/`. That packet is ignored by Git and is not part of the branch.
+
+Current checkpoint: [LC03 — Streaming speech privacy and decoder rotation](#lc03--streaming-speech-privacy-and-decoder-rotation). Source implementation is complete for the isolated preview, building on `19bbb48`. Real offline recognition, A04/A05 and long-session use are not qualified.
 
 - [x] Open `live-control` before implementation.
 - [x] Reconcile the reviewed baseline with this checkout and record any scope or platform gaps.
 - [x] LC01 — Host ownership, permission checks, IPC contracts and cancellation on the synthetic path.
-- [ ] LC02 — Dictation/Live Control composer and overlay.
-- [ ] LC03 — Streaming speech, local controls and draft isolation.
+- [x] LC02 — Two-mode composer and overlay for the simulated preview. Approved interaction and headless evidence are recorded below; native overlay qualification stays open.
+- [x] LC03 — Streaming speech, local controls and draft isolation. Source implementation complete for the isolated preview.
+- [ ] LC03 runtime qualification — Real offline recognition and A04/A05 with the pinned model. Long-session qualification is separate and also open.
 - [ ] LC04 — Standard desktop permissions and legacy elevation removal.
 - [ ] LC05 — First offline scroll command, with stop and takeover verified before expanding input.
 - [ ] LC06 — Settings, model catalog and verified downloads.
@@ -18,9 +21,63 @@ Branch: `live-control`, opened at `a0ccade`. The implementation plan and release
 - [ ] LC12 — Release readiness and rollback evidence. No publication.
 - [x] Independent systems audit and disposition of findings (see audit and controlled retests below).
 - [x] Grouped verification on the integrated branch, for the supported offline preview only. Native/installed checks are marked separately.
-- [x] Final Project Persona QA on the built result, with six independent read-only perspectives (plus a qualified performance pass).
+- [x] Project Persona QA of the built synthetic preview, with six independent read-only perspectives (plus a qualified performance pass). This was not release-candidate QA.
+- [ ] Independent systems audit and grouped verification of the offline continuation.
+- [ ] Final whole-plan Project Persona QA: wait for a built release candidate and one shared verification run.
 - [x] Record the four post-QA decisions; implement the approved changes for #1, #2 and #4 in `0643b88`.
 - [x] Record explicit approval of the revised #3 mock; implement and verify it in the local development preview.
+
+## Offline continuation · baseline `5781b66`
+
+The approved composer, controller and optional plain quick commands are the accepted synthetic-preview baseline. Launch on `live-control`; retain the unrelated unstaged deletion and ignored source packet. No packaged Live Control, physical capture, native input, user profile or provider changes in this checkpoint.
+
+| Work | State at start | Next evidence or dependency |
+| --- | --- | --- |
+| LC01–02 | Synthetic ownership and approved preview evidence accepted; full recovery/native coverage unqualified | Preserve the existing interaction and draft path. |
+| LC03 | In progress | Inventory the existing English Live native runtime, verified weights and authorized synthetic audio. Exercise actual recognition if assets exist; check duplicates, bounded capture and Stop/cancel. |
+| LC04–05 | Standard-privilege checks and synthetic scroll implemented; standard-user/native path unqualified | Check host eligibility without attaching to the desktop. Prepare only safe cancellation work and record the isolated scroll qualification prerequisites. |
+| LC06 | Independent continuation in progress | Audit immutable installed-model verification and explicit offline startup; use tiny temporary fixtures for corrupt/cancel/retry/last working version/low disk. |
+| LC07–08 | No enabled vision, output or provider capability | Wait for qualified runtimes/artifacts and the local desktop slice before expanding routing. |
+| LC09–10 | Redacted local preview history and recovery fences implemented; release coverage unqualified | Harden existing paths where a concrete failure can be checked without desktop/provider access. |
+| LC11–12 | Platform/installer/rollback evidence and final QA pending | Record per-build limits; keep activation off. A synthetic preview is not a release candidate. |
+
+### Prerequisites checked
+
+Windows x64 `10.0.19044`, Node `24.21.0`, pnpm `12.14.0`. `whoami.exe /groups` returned `High Mandatory Level` (`S-1-16-12288`), matching the earlier windowless Electron probe. No expressly authorized standard-user interactive target was identified. LC04–05 native input, capture, shortcut, takeover and display qualification are blocked; work on cancellation can use injected drivers only. The existing `release/` has a `2.6.0` installer, not an installer of this revision.
+
+The repository's authorized synthetic `tests/fixtures/speech/review-changes.s16le` is present: 125,440 bytes, SHA-256 `d94d8feea5b1c83853e6ce6f4ddc8651c7c80487ab0bee53c53ad2c8a152e35e`. It contains no scroll command. The ignored packet, checkout fixture/build/artifact directories and declared `node_modules/.cache/speech-spike` cache provide no English Live GGUF. No active/personal profile was inspected. Actual inference is blocked on an authorized pinned copy of `parakeet-unified-en-0.6b-Q5_K_M.gguf` (540,795,264 bytes, SHA-256 `f9def6f9b4e83ab7d006df3e1b676dfa1f973a3b6da232a9c99fcaa66bcd2836`). Neither physical audio nor OS input is required to settle that prerequisite. Model integrity/cancel and the app-owned sample route can still be checked in disposable fixtures.
+
+An offline Windows SAPI command sample (`Scroll down.`, `Scroll down.`, `Stop.`) was synthesized to a throwaway WAV, not played out or recorded. It was mono 16 kHz PCM16, 235,920 frames (`artifacts/live-control/continuation/wav-fixture.txt`). A clean `5781b66` renderer build in Chromium 160.0.8195.19 delivered the actual fixture via Chromium's fake media source. The controller paused on one finite DSP sample with amplitude `1.0012519359588623` instead of reaching the scroll double. This is a reproduced audio boundary defect, not actual recognition. Retest the same fixture after correcting normalization, and keep the host rejecting nonfinite and untrusted out-of-range PCM.
+
+The [pinned quantization card](https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/raw/7e948f21b7bdbac698d3318db9d350f1096f3b6c/README.md) has stale `cc-by-4.0`/offline-only copy. Its cited [NVIDIA source revision](https://huggingface.co/nvidia/parakeet-unified-en-0.6b/raw/d4ac992/README.md) and [transcribe.cpp v0.6.0](https://raw.githubusercontent.com/handy-computer/transcribe.cpp/v0.6.0/docs/models/parakeet-unified-en-0.6b.md) specify the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/) and document buffered streaming. No weights are downloaded or distributed here. Review upstream terms and notices before offering any new delivery channel. The runtime's published buffer/benchmarks are not this branch's measurements.
+
+### Integrated increments · verification in progress
+
+`091e870` warms recognition before offering capture, fences cancellation and deadlines, consumes stable clauses once and preserves the audio timing of the fake-device stream without changing Dictation's gate. `84bffa1` makes ordinary Computer Use send bounded batches and release tracked inputs on interruption; display changes invalidate the old target. This does not wire native input to Live Control. `fd3499c` verifies model bytes, keeps the prior installation until a verified stage can be activated, and adds a no-download verifier mode. `19bbb48` requires a marked fixture, pins workspace and fake-audio identity, and closes physical audio/global Dictation paths in preview. Ordinary Dictation outside the fixture remains separate. Worker probes were disposable and their platform/API doubles are not native evidence. The integrated checks and independent source audit were interrupted by the Windows restart below.
+
+### Windows restart · 2026-12-17
+
+The user's blue screen named `amdkmdag.sys` and `SYSTEM_THREAD_EXCEPTION_NOT_HANDLED`. Windows started again at 22:07:50 UTC and logged bugcheck `0x1000007E` with an access violation (`0xC0000005`); it saved a minidump. The continuation's headless Chromium renderer probe logged a pass at 22:05:44 UTC. The 22:07:15 UTC startup preflight log proves that a disposable Electron wrapper loaded before its report parser failed. A second preflight script write is timestamped 22:07:22 UTC; the saved file is unreadable. The exact process or operation that triggered the driver fault is not established by these logs. No dump was opened, moved or uploaded.
+
+Resume from `19bbb48`, preserving both draft documentation edits and existing receipts. The recovery pass is source and documentation work only. Do not launch Electron, Chromium, native media/input, or GPU workloads on this PC, even headlessly. Do not retry the interrupted startup test. Any further local verification must be an explicitly selected, sequential CPU-only check; browser, GPU, and native qualification move to a separate suitable test machine. No driver, OS, profile, or packaged-app changes here. This prevents a repeat test on the user's PC; it is not a diagnosis of the triggering application or a fix for the Windows driver.
+
+### Terry A. Davis implementation handoff · code only
+
+The Terry A. Davis Project Persona systems worker (`openai-codex/gpt-6.3-astra`, xhigh) added bounded PCM16 mono 16 kHz WAV admission in `src/main/liveControl/previewProfile.ts` and fixture identity rechecks after recognizer startup and before capture-ready in `src/main/liveControl/registerLiveControl.ts`. The WAV cap is 180 seconds (2,880,000 frames). The file header is checked without copying the audio payload, and a fixture change at the capture boundary takes the existing capture-loss path. The approved UI, ordinary Dictation, and GPU settings are unchanged. This was source-only work; no tests, builds, typechecks or runtime launches were done after the handoff. Actual offline recognition and native scrolling have not been qualified.
+
+The three worktrees flagged after the reboot were reviewed and preserved, not replayed. The model delivery and input cancellation patches match `fd3499c` and `84bffa1`. The fixture isolation files match `19bbb48` except for an obsolete model-error override superseded by `SpeechService.ts`. Fate UI still lists the copies as pending; no additional edits from those copies are part of this checkpoint.
+
+### LC03 · Streaming speech privacy and decoder rotation
+
+The working path sends bounded in-memory PCM. The WAV is a prerecorded synthetic fixture, not a recording made by Live Control. Before the crash, the built renderer fed that audio to the coordinator with a recognizer double (`artifacts/live-control/continuation/renderer.txt`). The local history schema saves counts, processing time and outcome, not audio or transcripts. The pinned native recognizer exposes a cumulative committed prefix and cannot erase just that prefix in place.
+
+- [x] Private command stream in source. `SpeechService.ts` consumes changed stable commits synchronously and passes only typed intents and lifecycle events through `SpeechOwnership.ts` and `registerLiveControl.ts` to `LiveControlCoordinator.ts`. No application transcript copy, full audio buffer or generic Dictation update for this path. The native engine still owns the cumulative text within an epoch.
+- [x] Bounded decoder rotation in source. `LiveControlSpeechEpoch.ts` and `SpeechService.ts` begin looking after 10 s, with a 30 s decoder ceiling. Exact-zero audio with no decoder text can rotate without finalizing. Spoken audio requires a fresh closed clause, at least 1.65 s of quiet, native coverage through the last nonzero sample, no tentative suffix and an unchanged committed prefix after finalizing. If those checks fail, pause rather than replaying audio. A rejected flush or terminal feed can honor a recognizable Stop, but cannot dispatch a new scroll or Continue.
+- [x] LC03 source implementation complete for the isolated preview. Typed local controls stay outside Dictation and its draft. The prefix reader distinguishes repeated partials, new clauses and corrections. Feed cancellation drops pending actions and audio references; the native slot stays reserved until an in-flight call settles. No WAV is generated by Live Control. There is no full-recording correction pass, saved transcript or claim of instant erasure of native memory.
+- [ ] Real offline recognition and A04/A05 — not run. Synthetic transport to a decoder double is the latest runtime evidence. Qualification needs the pinned English Live model and authorized fixtures on a separate suitable workstation, including two distinct scroll commands, repeated partials, corrections, quoted and background speech, and release or Stop during a decoder handoff. This engine cannot reliably distinguish a background speaker issuing the exact same command. An undelivered key-up with no other loss signal is still bounded by the capture cap.
+- [ ] Long-session qualification — not run. The 180 s outer capture cap stays in place. The installed binding exposes no certified utterance endpoint, and the conservative rotation checks can pause on ambiguous input. Verify continuity and bounded retention with the real decoder before extending the cap or claiming hours-long use.
+
+Terry A. Davis’s Astra Max code-only pass completed in `workflow-f40bebb81ba1f0e59d9ba326618eae85` and is included in this branch checkpoint. No tests, builds, typechecks, app launches or GPU work ran for this checkpoint. LC05, the first real offline desktop scroll, remains downstream and unqualified.
 
 ## Baseline and safety envelope
 
@@ -73,7 +130,7 @@ Windows x64 `10.0.19044`, Electron `43.6.0`, Node `24.21.0`, pnpm `12.14.0`. Bui
 - A15 and A17: synthetic history, local Pi custom entry, projected export and no provider-context inclusion checked. No voice objective/Persistence integration, full search/export/deletion journey or Memory Learning qualification.
 - A19 and A20: host lock/suspend/owner loss fences and rollback procedure are implemented for the preview; native lock/sleep/account-switch, clean/upgrade install and rollback rehearsals remain undone. See [development preview](live-control-preview.md) for the non-disruptive remainder.
 
-## Final QA and disposition
+## Synthetic preview QA and disposition
 
 All reviewers were fresh named read-only `openai-codex/gpt-6.1-terra` max sessions against one built `dc5a27a` baseline. These are professional/user simulations, not human research. The complete Software QA roster ran: Jan Bláha (contracts), Vera Stein (validation/side effects), Owen Shaw (keyboard/recovery), Caleb Ng (performance) and Sam Rivera (failure/control). Ruth Bell supplemented first use. Caleb disclosed seeing the embedded earlier audit while locating the packet; his source analysis is supporting evidence, not independent. Fresh Milan Král independently recomputed the 30 samples and verified the median/p95/worst arithmetic. None re-ran the shared suite or claimed native usability.
 

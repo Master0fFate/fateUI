@@ -5,7 +5,12 @@ type MediaSwitches = Pick<Electron.CommandLine, 'hasSwitch' | 'getSwitchValue' |
 const deviceSwitch = 'use-fake-device-for-media-stream';
 const fileSwitch = 'use-file-for-fake-audio-capture';
 const audioError = 'Use the explicit fake device and a synthetic WAV file inside the isolated profile.';
-const maxWavBytes = 180n * 16_000n * 2n + 65_536n;
+const wavSampleRate = 16_000;
+const wavFrameBytes = 2;
+const maxPcmBytes = 180 * wavSampleRate * wavFrameBytes;
+const maxWavOverhead = 65_536;
+const maxWavBytes = BigInt(maxPcmBytes + maxWavOverhead);
+const maxWavChunks = 64;
 
 function directoryIdentity(directory: string): () => boolean {
   const initial = lstatSync(directory, { bigint: true });
@@ -25,6 +30,68 @@ function inside(root: string, candidate: string): boolean {
     && (process.platform !== 'win32' || !relative.includes(':'));
 }
 
+function validateWav(fd: number, size: number): void {
+  const header = Buffer.alloc(18);
+  const read = (offset: number, length: number) => {
+    if (readSync(fd, header, 0, length, offset) !== length) throw new Error(audioError);
+  };
+  read(0, 12);
+  if (header.toString('latin1', 0, 4) !== 'RIFF' || header.readUInt32LE(4) + 8 !== size
+    || header.toString('latin1', 8, 12) !== 'WAVE') throw new Error(audioError);
+
+  let chunks = 0;
+  const chunkAt = (offset: number, limit: number) => {
+    if (++chunks > maxWavChunks || offset + 8 > limit) throw new Error(audioError);
+    read(offset, 8);
+    const id = header.toString('latin1', 0, 4);
+    const length = header.readUInt32LE(4);
+    const start = offset + 8;
+    const next = start + length + length % 2;
+    if (next > limit) throw new Error(audioError);
+    if (length % 2) {
+      read(next - 1, 1);
+      if (header[0] !== 0) throw new Error(audioError);
+    }
+    return { id, start, length, next };
+  };
+
+  let hasFormat = false;
+  let hasInfo = false;
+  let declaredFrames: number | undefined;
+  let dataBytes = 0;
+  for (let offset = 12; offset < size;) {
+    const { id, start, length, next } = chunkAt(offset, size);
+    if (id === 'fmt ') {
+      if (hasFormat || (length !== 16 && length !== 18)) throw new Error(audioError);
+      read(start, length);
+      if (header.readUInt16LE(0) !== 1 || header.readUInt16LE(2) !== 1 || header.readUInt32LE(4) !== wavSampleRate
+        || header.readUInt32LE(8) !== wavSampleRate * wavFrameBytes || header.readUInt16LE(12) !== wavFrameBytes
+        || header.readUInt16LE(14) !== 16 || (length === 18 && header.readUInt16LE(16) !== 0)) throw new Error(audioError);
+      hasFormat = true;
+    } else if (id === 'data') {
+      if (!hasFormat || dataBytes || !length || length > maxPcmBytes || length % wavFrameBytes) throw new Error(audioError);
+      dataBytes = length;
+    } else if (id === 'fact') {
+      if (!hasFormat || declaredFrames !== undefined || length !== 4) throw new Error(audioError);
+      read(start, 4);
+      declaredFrames = header.readUInt32LE(0);
+    } else if (id === 'LIST') {
+      if (hasInfo || length < 4) throw new Error(audioError);
+      read(start, 4);
+      if (header.toString('latin1', 0, 4) !== 'INFO') throw new Error(audioError);
+      hasInfo = true;
+      for (let pos = start + 4; pos < start + length;) {
+        const field = chunkAt(pos, start + length);
+        if (!/^I[A-Z0-9 ]{3}$/.test(field.id)) throw new Error(audioError);
+        pos = field.next;
+      }
+    } else if (id !== 'JUNK' && id !== 'PAD ') throw new Error(audioError);
+    offset = next;
+  }
+  if (!dataBytes || size - dataBytes > maxWavOverhead
+    || (declaredFrames !== undefined && declaredFrames * wavFrameBytes !== dataBytes)) throw new Error(audioError);
+}
+
 function prepareAudio(root: string, mic: string | undefined, switches: MediaSwitches, argv: readonly string[]) {
   const args = argv.filter((arg) => /^(?:--?|\/)(?:use-fake-device-for-media-stream|use-file-for-fake-audio-capture)(?:=|$)/i.test(arg));
   const file = switches.getSwitchValue(fileSwitch);
@@ -39,13 +106,12 @@ function prepareAudio(root: string, mic: string | undefined, switches: MediaSwit
   const initial = lstatSync(wav, { bigint: true });
   if (!initial.isFile() || initial.nlink !== 1n || initial.size < 44n || initial.size > maxWavBytes
     || path.relative(wav, realpathSync.native(wav))) throw new Error(audioError);
+  const sameFile = (stat: typeof initial) => stat.isFile() && stat.nlink === 1n && stat.dev === initial.dev && stat.ino === initial.ino
+    && stat.size === initial.size && stat.ctimeNs === initial.ctimeNs && stat.mtimeNs === initial.mtimeNs;
   const fd = openSync(wav, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
-    const opened = fstatSync(fd, { bigint: true });
-    const header = Buffer.alloc(12);
-    if (opened.dev !== initial.dev || opened.ino !== initial.ino || opened.nlink !== 1n || readSync(fd, header) !== header.length
-      || header.toString('latin1', 0, 4) !== 'RIFF' || header.toString('latin1', 8) !== 'WAVE'
-      || BigInt(header.readUInt32LE(4) + 8) !== initial.size) throw new Error(audioError);
+    if (!sameFile(fstatSync(fd, { bigint: true }))) throw new Error(audioError);
+    validateWav(fd, Number(initial.size));
   } finally { closeSync(fd); }
   const approved = `${wav}%noloop`;
   if (file !== approved) {
@@ -56,10 +122,7 @@ function prepareAudio(root: string, mic: string | undefined, switches: MediaSwit
     try {
       if (!switches.hasSwitch(deviceSwitch) || switches.getSwitchValue(deviceSwitch) !== ''
         || switches.getSwitchValue(fileSwitch) !== approved || !parentCurrent()) return false;
-      const stat = lstatSync(wav, { bigint: true });
-      return stat.isFile() && stat.nlink === 1n && stat.dev === initial.dev && stat.ino === initial.ino
-        && stat.size === initial.size && stat.ctimeNs === initial.ctimeNs && stat.mtimeNs === initial.mtimeNs
-        && !path.relative(wav, realpathSync.native(wav));
+      return sameFile(lstatSync(wav, { bigint: true })) && !path.relative(wav, realpathSync.native(wav));
     } catch { return false; }
   };
   if (!current()) throw new Error(audioError);

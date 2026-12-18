@@ -8,7 +8,9 @@ import type { SpeechDownloadProgress, SpeechModelId, SpeechStatus, SpeechStreamU
 import { MAX_SPEECH_STREAM_BACKLOG_SAMPLES, MAX_SPEECH_STREAM_FEED_SAMPLES, SPEECH_PCM_BYTES_PER_SAMPLE, SPEECH_SAMPLE_RATE } from '../../shared/speech';
 import { combineSampleBatch, takeSampleBatch } from '../../shared/speechQueue';
 import type { AppLogService } from '../logging/AppLogService';
-import type { Backend } from 'transcribe-cpp';
+import type { Backend, StreamUpdate } from 'transcribe-cpp';
+import { MAX_LOCAL_COMMITTED_CHARS, type LiveControlSpeechEnd, type LiveControlSpeechUpdate } from '../liveControl/liveControlIntent';
+import { LiveControlSpeechEpoch } from '../liveControl/LiveControlSpeechEpoch';
 import { speechModels, resolveModelLanguage, speechModelFileIdentity, verifySpeechModelFile, type SpeechModelDefinition } from './speechModels';
 
 const MODEL_IDLE_TIMEOUT_MS = 5 * 60_000;
@@ -42,36 +44,53 @@ type SpeechSession = ReturnType<LoadedModel['createSession']>;
 type SpeechStream = Awaited<ReturnType<SpeechSession['stream']>>;
 type QueuedStreamFeed = { pcm: Float32Array; resolve: () => void; reject: (error: unknown) => void };
 type NativeSlot = {
-  kind: 'batch' | 'live';
+  kind: 'batch' | 'live' | 'commands';
   modelId: SpeechModelId;
   controller: AbortController;
   settled: Promise<void>;
   release: () => void;
 };
-type ActiveSpeechStream = {
+type CommandListener = {
+  current(): boolean;
+  update(value: LiveControlSpeechUpdate): void;
+};
+type CommandOutput = {
+  kind: 'commands';
+  listener: CommandListener | null;
+  epoch: LiveControlSpeechEpoch;
+  inFlightFeeds: QueuedStreamFeed[] | null;
+};
+type DictationOutput = {
+  kind: 'live';
+  /** Whether streamStop runs the full-recording accuracy pass. Off unless the
+   *  user enabled it: the pass doubles decode work on long dictations. */
+  refineFinal: boolean;
+  /** Last committed text seen from the native stream. Failure and cancellation
+   *  events carry it so the UI never loses text the user already saw. */
+  lastCommitted: string;
+  recordedAudio: Float32Array[];
+  refinementAbort: AbortController | null;
+};
+type StreamState = {
   slot: NativeSlot;
   definition: SpeechModelDefinition;
   session: SpeechSession;
   stream: SpeechStream;
   /** Resolved language for this session; undefined = engine auto-detect. */
   language: string | undefined;
-  /** Whether streamStop runs the full-recording accuracy pass. Off unless the
-   *  user enabled it: the pass doubles decode work on long dictations. */
-  refineFinal: boolean;
   accepting: boolean;
-  /** Last committed text seen from the native stream. Failure and cancellation
-   *  events carry it so the UI never loses text the user already saw. */
-  lastCommitted: string;
   pendingFeeds: QueuedStreamFeed[];
   pendingSamples: number;
   inFlightSamples: number;
-  recordedAudio: Float32Array[];
   recordedSamples: number;
-  refinementAbort: AbortController | null;
   draining: Promise<void> | null;
   stopping: Promise<void> | null;
   failure: unknown | null;
 };
+
+type DictationStream = StreamState & DictationOutput;
+type CommandStream = StreamState & CommandOutput;
+type ActiveSpeechStream = DictationStream | CommandStream;
 
 class ModelDownloadError extends Error {}
 
@@ -264,62 +283,78 @@ export class SpeechService {
    *  (Parakeet) support this; batch models throw. The stream holds the model's
    *  single compute slot until streamStop/streamCancel, so batch transcribe()
    *  is refused while it is active. */
-  async streamStart(modelId: SpeechModelId, language?: string, refine = false): Promise<void> {
+  streamStart(modelId: SpeechModelId, language?: string, refine = false): Promise<void> {
+    return this.startStream(modelId, language, { kind: 'live', refineFinal: refine, lastCommitted: '', recordedAudio: [], refinementAbort: null });
+  }
+
+  commandStreamStart(modelId: SpeechModelId, language: string | undefined, listener: CommandListener): Promise<void> {
+    return this.startStream(modelId, language, { kind: 'commands', listener, epoch: new LiveControlSpeechEpoch(), inFlightFeeds: null });
+  }
+
+  private async startStream(modelId: SpeechModelId, language: string | undefined, output: DictationOutput | CommandOutput): Promise<void> {
     const definition = this.definition(modelId);
     if (!definition.streaming) throw new Error('Live transcription is only supported by streaming voice models.');
-    const slot = this.reserve('live', modelId);
+    const slot = this.reserve(output.kind, modelId);
     try {
-      await this.openStream(slot, definition, language, refine);
+      await this.openStream(slot, definition, language, output);
     } catch (error) {
       slot.release();
+      if (output.kind === 'commands') throw new Error('Local command recognition could not start.');
       throw error;
     }
   }
 
-  private async openStream(slot: NativeSlot, definition: SpeechModelDefinition, language: string | undefined, refine: boolean): Promise<void> {
+  private async openStream(slot: NativeSlot, definition: SpeechModelDefinition, language: string | undefined, output: DictationOutput | CommandOutput): Promise<void> {
     const { signal } = slot.controller;
+    const check = () => {
+      signal.throwIfAborted();
+      if (output.kind === 'commands' && !output.listener?.current()) throw new Error('Local command recognition cancelled.');
+    };
+    check();
     const model = await this.load(definition, signal);
-    signal.throwIfAborted();
+    check();
     const session = model.createSession({ nThreads: CPU_THREADS });
     const streamLanguage = resolveModelLanguage(definition, language);
     let stream: SpeechStream;
     try {
-      stream = await session.stream({
-        timestamps: 'none',
-        commitPolicy: 'stable_prefix',
-        ...(streamLanguage ? { language: streamLanguage } : {}),
-        // Parakeet RNN-T/TDT models use their trained buffered stream menu: it
-        // batches audio at a stable cadence, keeping CPU decode real-time and
-        // more accurate than per-chunk decoding. Other streaming models use
-        // the engine's default stream slot.
-        ...(definition.streamFamily ? { family: definition.streamFamily } : {}),
-      });
-      signal.throwIfAborted();
+      stream = await this.beginNativeStream(session, definition, streamLanguage);
+      check();
     } catch (error) {
       session.dispose();
       throw new Error(`Live transcription could not start: ${this.message(error)}`);
     }
     this.activeStream = {
+      ...output,
       slot,
       definition,
       session,
       stream,
       language: streamLanguage,
-      refineFinal: refine,
       accepting: true,
-      lastCommitted: '',
       pendingFeeds: [],
       pendingSamples: 0,
       inFlightSamples: 0,
-      recordedAudio: [],
       recordedSamples: 0,
-      refinementAbort: null,
       draining: null,
       stopping: null,
       failure: null,
     };
+    if (output.kind === 'commands') return;
     this.logs.write('info', 'speech', `${definition.model} live transcription started.`);
     this.emitStream({ state: 'active', committed: '', tentative: '' });
+  }
+
+  private beginNativeStream(session: SpeechSession, definition: SpeechModelDefinition, language: string | undefined): Promise<SpeechStream> {
+    return session.stream({
+      timestamps: 'none',
+      commitPolicy: 'stable_prefix',
+      ...(language ? { language } : {}),
+      // Parakeet RNN-T/TDT models use their trained buffered stream menu: it
+      // batches audio at a stable cadence, keeping CPU decode real-time and
+      // more accurate than per-chunk decoding. Other streaming models use
+      // the engine's default stream slot.
+      ...(definition.streamFamily ? { family: definition.streamFamily } : {}),
+    });
   }
 
   /** Accept a PCM capture for the live stream. The buffer is copied before it
@@ -346,16 +381,20 @@ export class SpeechService {
     }
     const samples = audio.byteLength / SPEECH_PCM_BYTES_PER_SAMPLE;
     const accepted = Math.min(samples, MAX_AUDIO_SAMPLES - active.recordedSamples);
+    if (active.kind === 'commands' && accepted < samples) {
+      this.finishCommands(active, 'limit');
+      return;
+    }
     if (active.pendingSamples + active.inFlightSamples + accepted > MAX_SPEECH_STREAM_BACKLOG_SAMPLES) {
       const error = new Error('Live transcription cannot keep up with this computer. Try a shorter recording or a faster voice model.');
       this.failStream(active, error);
       throw error;
     }
     const pcm = new Float32Array(audio.slice(0, accepted * SPEECH_PCM_BYTES_PER_SAMPLE));
-    if (active.refineFinal && accepted) active.recordedAudio.push(pcm);
+    if (active.kind === 'live' && active.refineFinal && accepted) active.recordedAudio.push(pcm);
     active.recordedSamples += accepted;
     active.pendingSamples += accepted;
-    if (accepted < samples) {
+    if (active.kind === 'live' && accepted < samples) {
       if (accepted) active.pendingFeeds.push({ pcm, resolve: () => {}, reject: () => {} });
       this.sealStream(active);
       this.startStreamDrain(active);
@@ -370,7 +409,7 @@ export class SpeechService {
   /** Stop accepting input because the three-minute recording limit was
    *  reached, then finalize normally. The user keeps every transcribed word;
    *  only further input is refused. */
-  private sealStream(active: ActiveSpeechStream): void {
+  private sealStream(active: DictationStream): void {
     if (!active.accepting) return;
     active.accepting = false;
     this.logs.write('warn', 'speech', `${active.definition.model} live transcription reached the three-minute limit; finalizing the accepted audio.`);
@@ -391,13 +430,14 @@ export class SpeechService {
       if (performance.now() - this.streamFinalizedAt < DUPLICATE_STOP_GRACE_MS) return;
       throw new Error('No live transcription is running.');
     }
+    if (active.kind === 'commands') return this.streamCancel();
     if (active.stopping) return active.stopping;
     active.accepting = false;
     active.stopping = this.finishStreamStop(active);
     return active.stopping;
   }
 
-  private async finishStreamStop(active: ActiveSpeechStream): Promise<void> {
+  private async finishStreamStop(active: DictationStream): Promise<void> {
     try {
       await this.waitForStreamDrain(active);
       if (active.failure) throw active.failure;
@@ -431,18 +471,89 @@ export class SpeechService {
   /** Abort the active stream without finalizing. Safe to call when idle. */
   async streamCancel(): Promise<void> {
     const slot = this.slot;
-    if (slot?.kind !== 'live') return;
+    if (!slot || slot.kind === 'batch') return;
     if (!slot.controller.signal.aborted) {
       slot.controller.abort(new Error('Live transcription cancelled.'));
       const active = this.activeStream;
-      this.emitStream({ state: 'cancelled', committed: active?.lastCommitted ?? '', tentative: '' });
-      if (active) this.endStream(active);
+      if (active?.kind === 'commands') this.finishCommands(active, 'cancelled');
+      else if (slot.kind === 'live') {
+        this.emitStream({ state: 'cancelled', committed: active?.lastCommitted ?? '', tentative: '' });
+        if (active) this.endStream(active);
+      }
     }
     await slot.settled;
   }
 
+  private finishCommands(active: CommandStream, state: LiveControlSpeechEnd): void {
+    if (this.activeStream !== active) return;
+    const listener = active.listener;
+    active.listener = null;
+    if (active.inFlightFeeds) {
+      for (const queued of active.inFlightFeeds) queued.resolve();
+      active.inFlightFeeds.length = 0;
+    }
+    active.slot.controller.abort();
+    this.endStream(active);
+    listener?.update({ state });
+  }
+
+  private commandsCurrent(active: CommandStream): boolean {
+    if (this.activeStream !== active) return false;
+    if (active.listener?.current() && this.activeStream === active && !active.slot.controller.signal.aborted) return true;
+    this.finishCommands(active, 'cancelled');
+    return false;
+  }
+
+  private consumeCommands(active: CommandStream, committed: string, stopOnly: boolean): void {
+    if (committed.length > MAX_LOCAL_COMMITTED_CHARS) {
+      this.finishCommands(active, 'limit');
+      return;
+    }
+    if (committed && !active.epoch.hasVoiceEnergy) {
+      this.finishCommands(active, 'error');
+      return;
+    }
+    const intents = active.epoch.reader.read(committed);
+    if (stopOnly) {
+      if (intents.includes('stop')) active.listener?.update({ state: 'intents', intents: ['stop'] });
+    } else if (intents.length) active.listener?.update({ state: 'intents', intents });
+  }
+
+  private commandFeedComplete(active: CommandStream, pcm: Float32Array, update: StreamUpdate): Promise<void> | void {
+    if (!this.commandsCurrent(active)) return;
+    active.epoch.record(pcm);
+    const ending = update.isFinal || (active.recordedSamples >= MAX_AUDIO_SAMPLES && !active.pendingSamples);
+    if (!ending && active.epoch.canRotate(update, active.stream)) return this.rotateCommands(active);
+    const limit = ending || active.epoch.atLimit;
+    if (update.committedChanged || update.isFinal) this.consumeCommands(active, active.stream.text.committed, limit);
+    if (limit) this.finishCommands(active, 'limit');
+  }
+
+  private async rotateCommands(active: CommandStream): Promise<void> {
+    if (!this.commandsCurrent(active)) return;
+    if (!active.epoch.silent) {
+      const final = await active.stream.finalize();
+      if (!this.commandsCurrent(active)) return;
+      const text = active.stream.text;
+      if (!active.epoch.flushed(final, text)) {
+        this.consumeCommands(active, text.committed, true);
+        this.finishCommands(active, 'limit');
+        return;
+      }
+    }
+    active.stream.reset();
+    if (!this.commandsCurrent(active)) return;
+    const stream = await this.beginNativeStream(active.session, active.definition, active.language);
+    if (!this.commandsCurrent(active)) {
+      stream.reset();
+      return;
+    }
+    active.stream = stream;
+    active.epoch = new LiveControlSpeechEpoch();
+  }
+
   private startStreamDrain(active: ActiveSpeechStream): void {
-    if (active.draining || active.failure) return;
+    if (active.draining || active.inFlightSamples || active.failure) return;
     active.draining = this.drainStreamFeeds(active).finally(() => {
       active.draining = null;
       // A normal stop closes input before it waits. Keep draining captures that
@@ -459,24 +570,36 @@ export class SpeechService {
       const pcm = this.combineStreamBatch(batch);
       active.inFlightSamples = pcm.length;
       try {
-        await active.stream.feed(pcm);
+        if (active.kind === 'commands') {
+          active.inFlightFeeds = batch;
+          if (!this.commandsCurrent(active)) return;
+        }
+        const update = await active.stream.feed(pcm);
         if (this.activeStream !== active) {
           for (const queued of batch) queued.resolve(); // cancellation intentionally abandons the stream
           return;
         }
-        const { committed, tentative } = active.stream.text;
-        active.lastCommitted = committed;
-        this.emitStream({ state: 'active', committed, tentative, backlogSeconds: this.streamBacklogSeconds(active) });
+        if (active.kind === 'commands') {
+          const rotation = this.commandFeedComplete(active, pcm, update);
+          if (rotation) await rotation;
+        } else {
+          const { committed, tentative } = active.stream.text;
+          active.lastCommitted = committed;
+          this.emitStream({ state: 'active', committed, tentative, backlogSeconds: this.streamBacklogSeconds(active) });
+        }
         for (const queued of batch) queued.resolve();
       } catch (error) {
         if (this.activeStream !== active) {
           for (const queued of batch) queued.resolve(); // disposal is safe during a native call
           return;
         }
-        for (const queued of batch) queued.reject(error);
-        this.failStream(active, error instanceof Error ? error : new Error(this.message(error)));
+        const failure = active.kind === 'commands' ? new Error('Local command recognition stopped.') : error;
+        for (const queued of batch) queued.reject(failure);
+        batch.length = 0;
+        this.failStream(active, failure instanceof Error ? failure : new Error(this.message(failure)));
         return;
       } finally {
+        if (active.kind === 'commands') active.inFlightFeeds = null;
         active.inFlightSamples = 0;
         if (this.activeStream !== active && !active.stopping) active.slot.release();
       }
@@ -521,8 +644,11 @@ export class SpeechService {
     active.pendingSamples = 0;
     // Keep the committed text in the failure event: the user keeps every word
     // that was already transcribed instead of losing the whole session.
-    this.emitStream({ state: 'error', committed: active.lastCommitted, tentative: '', error: error.message });
-    this.endStream(active);
+    if (active.kind === 'commands') this.finishCommands(active, 'error');
+    else {
+      this.emitStream({ state: 'error', committed: active.lastCommitted, tentative: '', error: error.message });
+      this.endStream(active);
+    }
     // The native feed can still be in flight. Its queued promise already has a
     // handler, so it must not become an unhandled rejection after teardown.
     void active.draining?.catch(() => undefined);
@@ -532,7 +658,7 @@ export class SpeechService {
    *  full-recording path once at stop. Buffered streaming intentionally has a
    *  bounded context; the final pass can use the complete utterance. The pass
    *  is time-bounded; on timeout the streamed text is kept so stop never hangs. */
-  private async refineFinalStreamText(active: ActiveSpeechStream, streamedText: string): Promise<string> {
+  private async refineFinalStreamText(active: DictationStream, streamedText: string): Promise<string> {
     if (active.recordedSamples === 0) return streamedText;
     const audio = this.joinRecordedStreamAudio(active);
     const controller = new AbortController();
@@ -569,7 +695,7 @@ export class SpeechService {
     return streamedText;
   }
 
-  private joinRecordedStreamAudio(active: ActiveSpeechStream): Float32Array {
+  private joinRecordedStreamAudio(active: DictationStream): Float32Array {
     if (active.recordedAudio.length === 1) return active.recordedAudio[0]!;
     const audio = new Float32Array(active.recordedSamples);
     let offset = 0;
@@ -584,11 +710,13 @@ export class SpeechService {
     if (this.activeStream !== active) return;
     this.activeStream = null;
     active.accepting = false;
-    active.refinementAbort?.abort();
-    active.refinementAbort = null;
+    if (active.kind === 'live') {
+      active.refinementAbort?.abort();
+      active.refinementAbort = null;
+      active.recordedAudio.length = 0;
+    }
     for (const queued of active.pendingFeeds.splice(0)) queued.resolve();
     active.pendingSamples = 0;
-    active.recordedAudio.length = 0;
     active.recordedSamples = 0;
     try { active.session.dispose(); } catch { /* teardown is best-effort */ }
     if (!active.inFlightSamples && !active.stopping) active.slot.release();
@@ -603,7 +731,7 @@ export class SpeechService {
     for (const controller of this.downloadControllers.values()) controller.abort();
     for (const check of this.verifications.values()) check.controller.abort();
     this.verifications.clear();
-    if (this.slot?.kind === 'live') await this.streamCancel();
+    if (this.slot && this.slot.kind !== 'batch') await this.streamCancel();
     else if (this.slot) {
       this.cancel();
       await this.slot.settled;

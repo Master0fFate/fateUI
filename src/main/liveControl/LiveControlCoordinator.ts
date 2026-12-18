@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { LiveControlActivity, LiveControlFeed, LiveControlInput, LiveControlScope, LiveControlState } from '../../shared/contracts/liveControl';
-import type { SpeechStreamUpdate } from '../../shared/contracts/ipc';
 import { COMPUTER_STOP_LABEL } from '../computer/computerStop';
 import type { LiveControlPreferenceStore } from './LiveControlPreferences';
-import { fixtureSpeech, LiveControlIntentReader, MAX_LOCAL_COMMITTED_CHARS, type LocalIntent } from './liveControlIntent';
+import { fixtureSpeech, LiveControlIntentReader, type LiveControlSpeechUpdate, type LocalIntent } from './liveControlIntent';
 
 const MAX_CAPTURE_MS = 180_000;
 const CAPTURE_SETUP_MS = 20_000;
@@ -41,14 +40,13 @@ interface Options {
   readonly authorize: (scope: LiveControlScope) => Promise<LiveControlAuthorization | null>;
   readonly reserve: () => (() => void) | null;
   readonly emergencyStop: (stop: () => void) => (() => void) | null;
-  readonly prepareCapture: (peer: LiveControlPeer, id: string, valid: () => boolean, update: (value: SpeechStreamUpdate) => void) => Promise<LiveControlCapture>;
+  readonly prepareCapture: (peer: LiveControlPeer, id: string, valid: () => boolean, update: (value: LiveControlSpeechUpdate) => void) => Promise<LiveControlCapture>;
   readonly publishPreferences: () => void;
   readonly shellIssue: string | null;
 }
 
 type Capture = {
   readonly id: string;
-  readonly reader: LiveControlIntentReader;
   readonly generation: number;
   readonly cancelSetup: () => void;
   engine: LiveControlCapture | null;
@@ -277,7 +275,7 @@ export class LiveControlCoordinator {
     let cancelSetup!: () => void;
     const cancelled = new Promise<void>((resolve) => { cancelSetup = resolve; });
     const capture: Capture = {
-      id: randomUUID(), generation: session.view.generation, reader: new LiveControlIntentReader(), engine: null, phase: 'preparing', cancelSetup,
+      id: randomUUID(), generation: session.view.generation, engine: null, phase: 'preparing', cancelSetup,
       deadline: this.captureDeadline(session, CAPTURE_SETUP_MS, 'Speech setup timed out. Resume to retry.'),
     };
     session.capture = capture;
@@ -315,20 +313,20 @@ export class LiveControlCoordinator {
     return { at, reason, timer };
   }
 
-  private recognized(session: Session, capture: Capture, update: SpeechStreamUpdate): void {
+  private recognized(session: Session, capture: Capture, update: LiveControlSpeechUpdate): void {
     if (!this.captureCurrent(session, capture)) return;
-    if (update.state !== 'active') {
-      this.suspendSession(session, 'paused', update.state === 'error' ? 'Local speech stopped. Resume to try again.' : 'The speech stream ended. Resume to start another.');
+    if (update.state !== 'intents') {
+      const reason = update.state === 'limit' ? 'The speech stream reached its limit. Resume to continue.'
+        : update.state === 'error' ? 'Local speech stopped. Resume to try again.' : 'The speech stream ended. Resume to start another.';
+      this.suspendSession(session, 'paused', reason);
       return;
     }
     if (capture.phase !== 'ready' || !this.canListen(session)) return;
-    if (update.committed.length > MAX_LOCAL_COMMITTED_CHARS) {
-      this.suspendSession(session, 'paused', 'The speech stream reached its limit. Resume to continue.');
-      return;
+    if (update.intents.includes('stop')) { this.stop(session, 'Stopped'); return; }
+    for (const intent of update.intents) {
+      if (!this.captureCurrent(session, capture)) return;
+      this.interpret(session, intent);
     }
-    const intents = capture.reader.read(update.committed);
-    if (intents.includes('stop')) { this.stop(session, 'Stopped'); return; }
-    for (const intent of intents) this.interpret(session, intent);
   }
 
   private interpret(session: Session, intent: LocalIntent, quickCommand = false): void {

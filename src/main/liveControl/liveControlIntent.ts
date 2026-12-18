@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import type { LiveControlFixturePhrase } from '../../shared/contracts/liveControl';
 
 export type LocalIntent = 'scroll-down' | 'scroll-up' | 'wait' | 'continue' | 'pause' | 'cancel' | 'stop' | 'unclear';
+export type LiveControlSpeechEnd = 'error' | 'limit' | 'cancelled';
+export type LiveControlSpeechUpdate = { state: 'intents'; intents: readonly LocalIntent[] } | { state: LiveControlSpeechEnd };
 export const MAX_LOCAL_COMMITTED_CHARS = 12_000;
 
 const intents = new Map<string, LocalIntent>([
@@ -35,11 +37,18 @@ export class LiveControlIntentReader {
   private quote: string | null = null;
   private emitted: LocalIntent | undefined;
   private correcting = false;
+  private boundary = 0;
+
+  get utteranceEnd(): number { return this.boundary; }
+
+  matches(committed: string): boolean {
+    return committed.length === this.received && (!this.received || fingerprint(committed) === this.digest);
+  }
 
   read(committed: string): LocalIntent[] {
     if (committed.length > MAX_LOCAL_COMMITTED_CHARS) return ['pause'];
-    if (committed.length <= this.received) return [];
-    if (this.received && fingerprint(committed.slice(0, this.received)) !== this.digest) return [];
+    if (!this.matches(committed.slice(0, this.received))) throw new Error('Local speech changed a committed prefix.');
+    if (committed.length === this.received) return [];
     this.received = committed.length;
     this.digest = fingerprint(committed);
     const actions: LocalIntent[] = [];
@@ -70,8 +79,12 @@ export class LiveControlIntentReader {
         actions.push(intent);
         this.emitted = intent;
       } else if (actions.length < MAX_INTENTS && closed && phrase && !this.emitted) actions.push('unclear');
-      if (!closed) break;
+      if (!closed) {
+        if (clause[1]!.trim()) this.boundary = 0;
+        break;
+      }
       this.cursor = clauses.lastIndex;
+      this.boundary = !this.quote && phrase && /^[.!?]$/u.test(clause[2]!) ? this.cursor : 0;
       this.emitted = undefined;
       this.correcting = false;
     }

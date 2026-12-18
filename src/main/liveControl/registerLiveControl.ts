@@ -33,8 +33,11 @@ export function registerLiveControl(services: Services) {
   const { runtime, connections, voice, rendererPolicy, preview } = services;
   const enabled = !!preview && !app.isPackaged && !rendererPolicy.developmentOrigin && !!runtime && !!connections
     && path.resolve(services.profilePath) === preview.dataRoot;
-  const fakeAudio = enabled && !!preview.audioCurrent;
-  const source = enabled ? fakeAudio ? 'microphone' : 'fixture' : null;
+  const audioCurrent = enabled ? preview.audioCurrent : null;
+  const source = enabled ? audioCurrent ? 'microphone' : 'fixture' : null;
+  const requireCurrentAudio = () => {
+    if (!audioCurrent?.()) throw new LiveControlSetupError('The fake audio fixture changed. Restart the preview.');
+  };
   let sleeping = false;
   let locked = false;
   const preferences = new LiveControlPreferenceStore(path.join(services.profilePath, 'live-control-preview.json'));
@@ -71,10 +74,10 @@ export function registerLiveControl(services: Services) {
     },
     prepareCapture: async (peer, _id, valid, update) => {
       const selected = services.speechSettings();
-      if (!fakeAudio || !services.speech || !selected.enabled) throw new LiveControlSetupError('Enable local voice input in Settings → Voice.');
+      if (!audioCurrent || !services.speech || !selected.enabled) throw new LiveControlSetupError('Enable local voice input in Settings → Voice.');
       const issue = await services.speech.checkLiveControlModel(selected.modelId, selected.language);
       if (issue) throw new LiveControlSetupError(issue);
-      if (!preview.audioCurrent?.()) throw new LiveControlSetupError('The fake audio fixture changed. Restart the preview.');
+      requireCurrentAudio();
       const attemptId = randomUUID();
       const sender = webContents.fromId(peer.id);
       const current = () => valid() && sameSpeechSettings(selected, services.speechSettings());
@@ -82,7 +85,10 @@ export function registerLiveControl(services: Services) {
       voice.claimLiveControl(sender, attemptId, current, update);
       return {
         deviceId: selected.inputDeviceId,
-        start: () => voice.start(sender, attemptId, current, selected.modelId, selected.language),
+        start: async () => {
+          await voice.start(sender, attemptId, current, selected.modelId, selected.language);
+          requireCurrentAudio();
+        },
         feed: (audio) => voice.feed(sender, attemptId, audio),
         close: () => voice.release(sender, attemptId),
       };
@@ -138,8 +144,13 @@ export function registerLiveControl(services: Services) {
     emptyInputSchema.parse(input);
     return liveControlStateSchema.parse(await coordinator.read(peer(event)));
   });
-  services.register(liveControlChannels.control, async (event, input) =>
-    liveControlStateSchema.parse(await coordinator.control(peer(event), liveControlInputSchema.parse(input))));
+  services.register(liveControlChannels.control, async (event, input) => {
+    const caller = peer(event);
+    const request = liveControlInputSchema.parse(input);
+    const state = await coordinator.control(caller, request.action === 'capture-ready' && !audioCurrent?.()
+      ? { ...request, action: 'capture-lost' } : request);
+    return liveControlStateSchema.parse(state);
+  });
   services.register(liveControlChannels.feed, (event, input) => coordinator.feed(peer(event), liveControlFeedSchema.parse(input)));
 
   const onSleep = () => { sleeping = true; coordinator.suspend('System suspended'); };
@@ -161,18 +172,18 @@ export function registerLiveControl(services: Services) {
   return {
     get hasSession() { return coordinator.hasSession; },
     allowsAudio: (sender: Electron.WebContents) => {
-      if (!fakeAudio || !preview.audioCurrent?.()) return false;
+      if (!audioCurrent?.()) return false;
       coordinator.recheck();
       return voice.target() === sender || !!coordinator.snapshot(sender.id).session?.capture;
     },
     admitDictation: (claim: () => void) => coordinator.admitDictation(() => {
-      if (preview && (!fakeAudio || !preview.audioCurrent?.())) throw new Error('Dictation requires a fake audio fixture in this preview.');
+      if (preview && !audioCurrent?.()) throw new Error('Dictation requires a fake audio fixture in this preview.');
       claim();
     }),
     recheck: () => coordinator.recheck(),
     endForChatTurn: () => coordinator.endForChatTurn(),
     settingsChanged: (previous: SpeechSettings, saved: SpeechSettings) => {
-      if (fakeAudio && !sameSpeechSettings(previous, saved)) coordinator.suspend('Voice input changed');
+      if (audioCurrent && !sameSpeechSettings(previous, saved)) coordinator.suspend('Voice input changed');
     },
     dispose: () => {
       coordinator.dispose();

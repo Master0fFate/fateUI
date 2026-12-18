@@ -257,7 +257,7 @@ export interface IpcServices {
   music: Pick<MusicService, 'getStatus' | 'load' | 'resolveTrack' | 'clearQueue' | 'reset' | 'setDurationSink'>;
   computerUse?: Pick<ComputerUseService, 'getState' | 'setEnabled' | 'onState'> & Partial<Pick<ComputerUseService, 'reserveLiveControlPreview'>>;
   speech: Pick<SpeechService, 'setEventSink' | 'setStreamSink' | 'getStatus' | 'download' | 'cancelDownload' | 'remove' | 'transcribe' | 'cancel' | 'streamStart' | 'streamFeed' | 'streamStop' | 'streamCancel'>
-    & Partial<Pick<SpeechService, 'checkLiveControlModel' | 'hasVerifiedModel'>>;
+    & Partial<Pick<SpeechService, 'checkLiveControlModel' | 'hasVerifiedModel' | 'commandStreamStart'>>;
   hotkey: GlobalHotkeyService | null;
   preview?: LiveControlProfile | undefined;
   updates: Pick<UpdateService, 'setChannel' | 'refreshChannel' | 'getState' | 'openDownload' | 'cancel' | 'install'>;
