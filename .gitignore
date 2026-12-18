@@ -67,6 +67,7 @@ coverage/
 /advisor-plans/
 # Local handoff archives are inputs, not source or release artifacts.
 /*-M5-updated-plans.zip
+FateUI-Live-Control-handoff-*.zip
 /fate-server-*.tar.gz
 /plans.7z
 /*.rar

@@ -1446,9 +1446,9 @@ body .context-picker {
   display: grid; place-items: center; width: var(--attachment-size); height: var(--attachment-size); padding: 0;
   border-radius: var(--composer-action-radius); color: var(--theme-muted); background: transparent; cursor: pointer;
 }
-.composer-attachments > span > .composer-attachment-preview { display: block; cursor: zoom-in; }
+:root .composer-attachments > span > .composer-attachment-preview { position: relative; overflow: hidden; cursor: zoom-in; }
 .composer-attachments > span > button:focus-visible { outline: 1px solid var(--theme-accent); outline-offset: 1px; }
-.composer-attachment-preview > img { display: block; width: 100%; height: 100%; object-fit: cover; clip-path: inset(0 round var(--composer-action-radius)); }
+.composer-attachment-preview > img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .composer-attachments em { overflow: hidden; color: var(--theme-muted); font-size: var(--skin-attachments-font-size, 10px); font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
 .composer-session-references > span {
   position: relative; display: flex; min-width: 0; max-width: 235px; align-items: center; gap: 6px; padding: 5px 24px 5px 7px;
