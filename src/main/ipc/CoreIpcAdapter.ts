@@ -75,8 +75,12 @@ export class CoreIpcAdapter {
     const handle = await this.registry.registerHostPath(root);
     const live = () => {
       if (!this.localTarget() || !senderGuard()) return false;
-      const current = router.getState(false);
-      if (current.project?.trusted !== true || current.project.path !== root
+      // The SDK calls this on every streamed event. Re-read the focused
+      // project each time so trust and focus revocations take effect at
+      // once. getState(false) also projects the branch, budgets and fork
+      // points for a UI snapshot, which this authority check never uses.
+      const current = router.currentProject();
+      if (current?.trusted !== true || current.path !== root
         || this.runtime.peekWorkspace(root) !== handle.runtime
         || this.runtime.workspaceOrigin(root)?.workspaceGeneration !== handle.generation) return false;
       try { return this.registry.resolve(identity, handle.id, handle.generation) === handle; }
@@ -92,8 +96,11 @@ export class CoreIpcAdapter {
     const command: SessionAdmission = { workspaceGeneration: handle.generation,
       expectedSessionId: selection.selectedSessionId, selectionRevision: selection.selectionRevision,
       controlGeneration: this.controlGeneration };
-    const authorize = (): AdmissionAuthority => ({ currentGeneration: live() ? handle.generation : -1,
-      controlGeneration: live() ? this.controlGeneration : null, permission: live(), principalId: identity.principalId });
+    const authorize = (): AdmissionAuthority => {
+      const permission = live();
+      return { currentGeneration: permission ? handle.generation : -1,
+        controlGeneration: permission ? this.controlGeneration : null, permission, principalId: identity.principalId };
+    };
     return { identity, handle, command, authorize, live };
   }
 
