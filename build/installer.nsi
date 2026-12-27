@@ -58,8 +58,9 @@ Var FateBackup
 Var FateShortcutMoved
 Var FateRequestedDirectory
 Var FateDefaultDirectory
-Var FateMutexHeld
 Var FateLockScope
+Var FateLockDirectory
+Var FateLockKey
 
 !macro FateAcquireMutex
   ${If} $FateMachineScope == 1
@@ -336,9 +337,22 @@ Function .onInit
   StrCpy $FateRequestedDirectory $INSTDIR
   StrCpy $FateDefaultDirectory "${FATE_DEFAULT_DIR}"
   Call FateFindPreviousInstall
+  Call FateRequireUpgradeAccess
 
   StrCpy $FateAddToPath 1
   ${GetParameters} $R0
+  ; RunAs can select another administrator's HKCU. An in-app upgrade
+  ; must never become a fresh install or target that account's other copy.
+  ${GetOptions} $R0 "/FATEUPGRADE" $R1
+  ${IfNot} ${Errors}
+    ${If} $FatePreviousDirectory == ""
+    ${OrIf} $FatePreviousDirectory != $FateRequestedDirectory
+      MessageBox MB_OK|MB_ICONSTOP "Setup could not verify this upgrade for the selected Windows account. Use the account that installed Fate UI." /SD IDOK
+      SetErrorLevel 1
+      Quit
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
   ${GetOptions} $R0 "/NOCLI" $R1
   ${IfNot} ${Errors}
     StrCpy $FateAddToPath 0
@@ -351,10 +365,13 @@ Function .onInit
     SetErrorLevel 1
     Quit
   ${EndIf}
-  StrCpy $FateMutexHeld 1
   StrCpy $FateLockScope $FateMachineScope
+  StrCpy $FateLockDirectory $FatePreviousDirectory
+  StrCpy $FateLockKey $FatePreviousKey
   Call FateFindPreviousInstall
   ${If} $FateLockScope != $FateMachineScope
+  ${OrIf} $FateLockDirectory != $FatePreviousDirectory
+  ${OrIf} $FateLockKey != $FatePreviousKey
     MessageBox MB_OK|MB_ICONSTOP "The existing Fate UI installation changed while Setup started. Run Setup again." /SD IDOK
     SetErrorLevel 1
     Quit
@@ -446,21 +463,6 @@ Function FateFindPreviousInstall
       SetErrorLevel 1
       Quit
     ${EndIf}
-    ${IfNot} ${UAC_IsAdmin}
-      ${If} $FateMutexHeld != 1
-        ${IfNot} ${UAC_IsInnerInstance}
-          !insertmacro UAC_RunElevated
-          ${If} $0 == 0
-          ${AndIf} $1 == 1
-            SetErrorLevel $2
-            Quit
-          ${EndIf}
-        ${EndIf}
-      ${EndIf}
-      MessageBox MB_OK|MB_ICONSTOP "Administrator permission is required to upgrade the all-users installation of Fate UI." /SD IDOK
-      SetErrorLevel 1
-      Quit
-    ${EndIf}
   ${EndIf}
 
   StrCpy $INSTDIR $FateRequestedDirectory
@@ -473,6 +475,75 @@ Function FateFindPreviousInstall
     ${EndIf}
     StrCpy $INSTDIR $FatePreviousDirectory
   ${EndIf}
+FunctionEnd
+
+Function FateRequireUpgradeAccess
+  ; A UAC credential prompt can switch HKCU. Only use the elevated process's
+  ; independently discovered registration, and never fall back to a new install.
+  ${If} ${UAC_IsInnerInstance}
+    !insertmacro UAC_AsUser_GetGlobal $0 $FatePreviousDirectory
+    !insertmacro UAC_AsUser_GetGlobal $1 $FateMachineScope
+    !insertmacro UAC_AsUser_GetGlobal $2 $FatePreviousKey
+    ${If} $FatePreviousDirectory == ""
+    ${OrIf} $0 != $FatePreviousDirectory
+    ${OrIf} $1 != $FateMachineScope
+    ${OrIf} $2 != $FatePreviousKey
+      MessageBox MB_OK|MB_ICONSTOP "Setup cannot find the same Fate UI installation under this account. Use the Windows account that installed Fate UI." /SD IDOK
+      SetErrorLevel 1
+      Quit
+    ${EndIf}
+  ${EndIf}
+  ${If} $FatePreviousDirectory == ""
+    Return
+  ${EndIf}
+
+  ; Staging needs FILE_ADD_FILE and FILE_ADD_SUBDIRECTORY on the parent.
+  ; Renaming the original requires DELETE. Query actual handles, not the
+  ; registry hive, a Program Files prefix, or the read-only attribute.
+  ${If} $FateMachineScope == 0
+    ${GetParent} "$FatePreviousDirectory" $0
+    System::Call 'kernel32::CreateFileW(w r0, i 0x6, i 7, p 0, i 3, i 0x02200000, p 0) p.r1 ?e'
+    Pop $2
+    ${If} $1 != -1
+      System::Call 'kernel32::CloseHandle(p r1)'
+      System::Call 'kernel32::CreateFileW(w "$FatePreviousDirectory", i 0x10000, i 7, p 0, i 3, i 0x02200000, p 0) p.r1 ?e'
+      Pop $2
+      ${If} $1 != -1
+        System::Call 'kernel32::CloseHandle(p r1)'
+        Return
+      ${EndIf}
+    ${EndIf}
+    ; Only access denial or a missing privilege warrants a prompt. Let Setup
+    ; report other errors (including sharing violations) in the usual way.
+    ${If} $2 != 5
+    ${AndIf} $2 != 1314
+      Return
+    ${EndIf}
+  ${EndIf}
+  ${If} ${UAC_IsAdmin}
+    Return
+  ${EndIf}
+  ; Do this before taking the mutex or creating any staging files. The child
+  ; repeats all registration, path, tree and version checks under its own token.
+  ${IfNot} ${UAC_IsInnerInstance}
+    ${If} ${Silent}
+      SetErrorLevel 740
+      Quit
+    ${EndIf}
+    !insertmacro UAC_RunElevated
+    ${If} $0 == 0
+    ${AndIf} $1 == 1
+      SetErrorLevel $2
+      Quit
+    ${EndIf}
+    ${If} $0 == 1223
+      SetErrorLevel 1223
+      Quit
+    ${EndIf}
+  ${EndIf}
+  MessageBox MB_OK|MB_ICONSTOP "Windows needs administrator permission to upgrade Fate UI in $FatePreviousDirectory. Run Setup again to retry." /SD IDOK
+  SetErrorLevel 1
+  Quit
 FunctionEnd
 
 Function FateScanRegistrations

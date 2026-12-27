@@ -50,6 +50,7 @@ import { configurePackagedSpeechLibrary } from './speech/packagedSpeechLibrary';
 import { GlobalHotkeyService } from './speech/GlobalHotkeyService';
 import { smokeTerminalRuntime, TerminalService } from './terminal/TerminalService';
 import { UpdateService } from './updates/UpdateService';
+import { openWindowsSetup } from './updates/windowsSetup';
 import { createProductionUpdateInstaller } from './updates/installDownloadedUpdate';
 import { acknowledgeLinuxUpdate, recoverLinuxAppImage } from './updates/linuxAppImageHandoff';
 import { runUpdaterSmoke } from './updates/updaterSmoke';
@@ -197,6 +198,7 @@ const projects = new ProjectService();
 const files = new FilesystemService(undefined, new DesktopFileActions());
 const git = new GitService(files, undefined, undefined, hostCheckoutOwnership());
 const updateInstaller = createProductionUpdateInstaller({
+  openWindowsSetup,
   openPath: (filePath) => shell.openPath(filePath),
   showItemInFolder: (filePath) => shell.showItemInFolder(filePath),
   isPackaged: app.isPackaged,

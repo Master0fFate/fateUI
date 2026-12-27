@@ -170,18 +170,14 @@ test('rechecks a staged update, retries the local file and cleans up after an of
     const refusal = await ui.accept();
     expect(refusal.status).toBe('ready');
     await expect(ui.settings.getByRole('button', { name: 'Retry' })).toBeVisible();
-    if (process.platform === 'win32' && refusal.message?.includes('administrator rights')) {
-      expect((await ui.accept()).message).toContain('administrator rights');
+    expect(refusal.message).toMatch(/could not (open|show)/iu);
+    expect(await ui.accept()).toMatchObject({ status: 'handed-off', version });
+    if (process.platform === 'win32') {
+      await expect.poll(() => readdir(profile)).toContain('setup-accepted');
+      expect(await readFile(file + ':Zone.Identifier', 'utf8')).toContain('ZoneId=3');
     } else {
-      expect(refusal.message).toMatch(/could not (open|show)/iu);
-      expect(await ui.accept()).toMatchObject({ status: 'handed-off', version });
-      if (process.platform === 'win32') {
-        await expect.poll(() => readdir(profile)).toContain('setup-accepted');
-      }
-      if (process.platform !== 'win32') {
-        await writeFile(file, 'X' + payload.slice(1));
-        expect(await ui.accept()).toMatchObject({ status: 'error', message: expect.stringContaining('changed') });
-      }
+      await writeFile(file, 'X' + payload.slice(1));
+      expect(await ui.accept()).toMatchObject({ status: 'error', message: expect.stringContaining('changed') });
     }
     expect((await freshFeed.jsonValue()).filter((url) => url.endsWith('/' + asset))).toHaveLength(0);
     expect(await readFile(file, 'utf8')).toHaveLength(payload.length);

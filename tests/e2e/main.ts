@@ -164,6 +164,11 @@ const releaseRoot = process.env.PI_DESKTOP_E2E_USER_DATA;
 let refused = false;
 const fixtureInstaller = createProductionUpdateInstaller({
   isPackaged: true, resourcesPath: process.resourcesPath,
+  openWindowsSetup: async () => {
+    if (refused) return;
+    refused = true;
+    throw new Error('Simulated shell refusal');
+  },
   openPath: async () => {
     if (refused) return '';
     refused = true;

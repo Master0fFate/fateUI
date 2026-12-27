@@ -334,6 +334,7 @@ jobs:
               throw 'The hosted all-users fixture requires ordinary, absolute parent folders.'
             }
           }
+          & ./.github/scripts/windows-protected-upgrade.ps1
           $machineDirectory = Join-Path $programFiles 'fate-ui'
           $machineBackup = "$machineDirectory.fate-upgrade-backup"
           $machineVersion = '2.5.1'

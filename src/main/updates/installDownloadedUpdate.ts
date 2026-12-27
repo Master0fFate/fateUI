@@ -4,6 +4,7 @@ import { chmod, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { UpdateAction } from '../../shared/contracts/ipc';
+import { assertWindowsStage } from './windowsSetup';
 import { platformAssetName } from './UpdateService';
 import { InstallerError, matchesStagedDigest, stagedFileInfo } from './updateStage';
 import { assertLinuxProductTarget, assertLinuxUpdateHelper, assertSafeUpdateDirectory, assertUnprivilegedUpdate, installLinuxAppImage } from './linuxAppImageHandoff';
@@ -15,6 +16,7 @@ interface ProductionInstallerOptions {
   resourcesPath: string;
   launchArgs?: readonly string[];
   onLinuxHandoff: (details: { backup: string; recoveryPath: string; notePath: string }) => void;
+  openWindowsSetup: (file: string, digest: string, requestElevation: boolean) => Promise<void>;
   openPath: (filePath: string) => Promise<string>;
   showItemInFolder: (filePath: string) => void;
   quit: () => void;
@@ -45,7 +47,7 @@ export function createProductionUpdateInstaller(options: ProductionInstallerOpti
 
   async function install(filePath: string, version: string, digest: string, action: UpdateAction, stillAuthorized = () => true): Promise<void> {
     if (resolveAction() !== action) throw new InstallerError('The available update action changed. Check for updates again.');
-    await verifyStage(filePath, version, digest);
+    const requestElevation = await verifyStage(filePath, version, digest);
     if (!stillAuthorized()) throw new InstallerError('The update approval is no longer active.');
     try {
       if (action === 'open-installer') {
@@ -63,10 +65,15 @@ export function createProductionUpdateInstaller(options: ProductionInstallerOpti
       case 'open-installer':
       case 'open-dmg': {
         try {
-          const error = await options.openPath(filePath);
-          if (error) throw new Error(error);
+          if (action === 'open-installer') {
+            await options.openWindowsSetup(filePath, digest, requestElevation);
+          } else {
+            const error = await options.openPath(filePath);
+            if (error) throw new Error(error);
+          }
         } catch (error) {
           if (!stillAuthorized()) throw new InstallerError('The update approval is no longer active.');
+          if (error instanceof InstallerError) throw error;
           const target = action === 'open-installer' ? 'Windows Setup' : 'the disk image';
           let revealed = false;
           try { options.showItemInFolder(filePath); revealed = true; } catch {}
@@ -96,45 +103,19 @@ export function createProductionUpdateInstaller(options: ProductionInstallerOpti
   return { resolveAction, install };
 }
 
-async function verifyStage(filePath: string, version: string, digest: string): Promise<void> {
+async function verifyStage(filePath: string, version: string, digest: string): Promise<boolean> {
   if (!path.isAbsolute(filePath) || path.basename(filePath) !== platformAssetName(version) || !/^[0-9a-f]{64}$/u.test(digest)) {
     throw new Error('The update stage is invalid.');
   }
   const directory = path.dirname(filePath);
   const info = await stagedFileInfo(filePath);
-  if (process.platform === 'win32') await assertWindowsStage(directory, filePath);
+  let requestElevation = false;
+  if (process.platform === 'win32') requestElevation = await assertWindowsStage(directory, filePath);
   else if (assertSafeUpdateDirectory(directory, assertUnprivilegedUpdate(), true) !== directory) {
     throw new InstallerError('The update folder is not private. Check for updates again.');
   }
   if (!await matchesStagedDigest(filePath, info, digest)) {
     throw new InstallerError('The installer changed after download. Check for updates again.');
   }
-}
-
-async function assertWindowsStage(directory: string, filePath: string): Promise<void> {
-  const systemRoot = process.env.SystemRoot;
-  if (!systemRoot || !/^[a-z]:\\/iu.test(systemRoot) || !/^[a-z]:\\/iu.test(directory)) throw new Error('A private Windows update stage is unavailable.');
-  const powershell = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const script = `$ErrorActionPreference='Stop'; $env:PSModulePath="$PSHOME\\Modules";
-    $i=[Security.Principal.WindowsIdentity]::GetCurrent(); $p=[Security.Principal.WindowsPrincipal]::new($i);
-    if ($i.IsSystem -or $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 21 }
-    $trusted=@($i.User.Value,'S-1-5-18','S-1-5-32-544');
-    foreach($path in @($env:FATE_UPDATE_DIR, $env:FATE_UPDATE_FILE, [IO.Path]::GetDirectoryName($env:FATE_UPDATE_DIR))) {
-      $acl=Get-Acl -LiteralPath $path;
-      if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $i.User.Value) { exit 22 }
-      foreach($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
-        if ($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and ([int64]$rule.FileSystemRights -band 0x500d0156) -and $trusted -notcontains $rule.IdentityReference.Value) { exit 23 }
-      }
-    }`;
-  try {
-    await run(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
-      timeout: 10000, windowsHide: true,
-      env: { ...process.env, FATE_UPDATE_DIR: directory, FATE_UPDATE_FILE: filePath },
-    });
-  } catch (error) {
-    const code = (error as { code?: string | number }).code;
-    if (code === 21) throw new InstallerError('Reopen Fate UI without administrator rights to run Setup. Turn off elevated computer use if enabled.', true, error);
-    if (code === 22 || code === 23) throw new InstallerError('Setup needs a private update folder owned by your Windows account. Check its permissions.', false, error);
-    throw new InstallerError('Windows could not verify the update folder. Check that Windows PowerShell is available and retry.', true, error);
-  }
+  return requestElevation;
 }
