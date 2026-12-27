@@ -45,9 +45,18 @@ export const updateMessages = {
   installFailed: 'Fate UI could not prepare the installer. Check for updates again.',
 } as const;
 
+// These actions consume the download before the app exits. Native GUI
+// installers still need the staged file until their own process is finished.
+function completesInstall(action: UpdateAction): boolean {
+  return action === 'restart-appimage' || action === 'install-appimage' || action === 'install-deb';
+}
+
 const handoffMessages: Record<UpdateAction, string> = {
   'open-installer': 'Windows accepted Setup. Fate UI is closing to finish the upgrade.',
-  'open-dmg': 'macOS was asked to open the disk image. In Finder, copy Fate UI to a different folder or use Keep Both, then quit this version before opening the new one. Do not select Replace if you want to keep this installation.',
+  'open-pkg': 'macOS Installer is opening. Fate UI will close so you can finish the upgrade.',
+  'install-deb': 'The Debian package is installed. Reopen Fate UI after it closes.',
+  'install-appimage': 'The AppImage is updated. Reopen Fate UI after it closes.',
+  'open-dmg': 'Quit Fate UI, then copy the app from the disk image in Finder. Approve folder access if prompted. Choose Keep Both or a different folder to keep this version.',
   'restart-appimage': 'The update helper is ready. Fate UI will close so it can apply the update and try to reopen the app.',
   'show-appimage': 'The downloaded AppImage was revealed. Move it to a folder you own without overwriting the old version, then quit Fate UI before launching it.',
 };
@@ -63,17 +72,17 @@ type FetchVersion = (url: string, init: { signal: AbortSignal; headers: Record<s
 type LaunchUpdateInstaller = (filePath: string, version: string, digest: string, action: UpdateAction, stillAuthorized: () => boolean) => Promise<void>;
 type ConfirmInstall = (version: string, action: UpdateAction) => Promise<boolean>;
 
-export function platformAssetName(version: string, platform = process.platform, arch = process.arch): string {
+export function platformAssetName(version: string, platform = process.platform, arch = process.arch, action?: UpdateAction): string {
   const normalized = requireNormalizedReleaseVersion(version);
   if (!['x64', 'arm64'].includes(arch)) throw new Error(updateMessages.unavailable);
   if (platform === 'win32') return `Fate-UI-${normalized}-Windows-${arch}.exe`;
-  if (platform === 'darwin') return `Fate-UI-${normalized}-macOS-${arch}.dmg`;
-  if (platform === 'linux') return `Fate-UI-${normalized}-Linux-${arch}.AppImage`;
+  if (platform === 'darwin') return `Fate-UI-${normalized}-macOS-${arch}.${action === 'open-pkg' ? 'pkg' : 'dmg'}`;
+  if (platform === 'linux') return `Fate-UI-${normalized}-Linux-${arch}.${action === 'install-deb' ? 'deb' : 'AppImage'}`;
   throw new Error(updateMessages.unavailable);
 }
 
-export function releaseDownloadUrl(version: string, platform = process.platform, arch = process.arch): string {
-  return `${RELEASE_DOWNLOAD_BASE}/v${requireNormalizedReleaseVersion(version)}/${platformAssetName(version, platform, arch)}`;
+export function releaseDownloadUrl(version: string, platform = process.platform, arch = process.arch, action?: UpdateAction): string {
+  return `${RELEASE_DOWNLOAD_BASE}/v${requireNormalizedReleaseVersion(version)}/${platformAssetName(version, platform, arch, action)}`;
 }
 
 export function releaseChecksumsUrl(version: string): string {
@@ -208,6 +217,7 @@ function metadataStatus(error: unknown): number | undefined {
 }
 
 interface ReleaseCandidate {
+  action: UpdateAction;
   version: string;
   asset: string;
   digest: string;
@@ -217,7 +227,6 @@ interface ReleaseCandidate {
 interface StagedUpdate extends ReleaseCandidate {
   beta: boolean;
   path: string;
-  action: UpdateAction;
 }
 
 interface UpdateRun {
@@ -301,7 +310,7 @@ export class UpdateService {
       return this.installing.then(() => this.checkEpoch === epoch ? this.check({ beta }) : cancelledResult);
     }
     if (this.staged && this.staged.beta !== beta) void this.discardStage(this.state.status === 'handed-off');
-    if (this.state.status === 'handed-off' && this.state.action === 'restart-appimage') return Promise.resolve(this.lastCheck ?? cancelledResult);
+    if (this.state.status === 'handed-off' && this.state.action && completesInstall(this.state.action)) return Promise.resolve(this.lastCheck ?? cancelledResult);
     if (this.run) {
       const running = this.run;
       if (running.beta === beta && !running.controller.signal.aborted) return running.result;
@@ -354,6 +363,7 @@ export class UpdateService {
     if (this.installing) return this.installing;
     if (this.closed || !this.staged || this.staged.beta !== this.beta || !['ready', 'handed-off'].includes(this.state.status)) return Promise.resolve(this.state);
     const staged = this.staged;
+    if (this.state.status === 'handed-off' && staged.action !== 'open-dmg' && staged.action !== 'show-appimage') return Promise.resolve(this.state);
     const epoch = this.checkEpoch;
     const previous = this.state;
     const authorized = () => !this.closed && this.checkEpoch === epoch && documentIsCurrent();
@@ -385,7 +395,7 @@ export class UpdateService {
       }
       this.dispatching = true;
       await this.options.launchInstaller!(staged.path, staged.version, staged.digest, staged.action, authorized);
-      if (staged.action === 'restart-appimage') await this.discardStage();
+      if (completesInstall(staged.action)) await this.discardStage();
       this.publish({ status: 'handed-off', version: staged.version, action: staged.action, message: handoffMessages[staged.action] });
     } catch (error) {
       this.options.warn?.(error);
@@ -451,7 +461,7 @@ export class UpdateService {
       try { action = this.options.resolveAction(); }
       catch { throw new UpdateFailure(updateMessages.unavailable); }
       const checkSignal = AbortSignal.any([signal, AbortSignal.timeout(this.options.timeoutMs ?? UPDATE_CHECK_TIMEOUT_MS)]);
-      const check = await this.inspect(beta, checkSignal);
+      const check = await this.inspect(beta, action, checkSignal);
       signal.throwIfAborted();
       const { result } = check;
       this.lastCheck = publishedResult = result;
@@ -471,7 +481,7 @@ export class UpdateService {
         await this.download(candidate, filePath, downloadSignal);
       }
       signal.throwIfAborted();
-      this.staged = { ...candidate, beta, path: filePath, action };
+      this.staged = { ...candidate, beta, path: filePath };
       filePath = undefined;
       updateStatus = { status: 'ready', version: candidate.version, action };
     } catch (error) {
@@ -494,7 +504,7 @@ export class UpdateService {
     }
   }
 
-  private async inspect(beta: boolean, signal: AbortSignal): Promise<{ result: UpdateCheckResult; candidate?: ReleaseCandidate }> {
+  private async inspect(beta: boolean, action: UpdateAction, signal: AbortSignal): Promise<{ result: UpdateCheckResult; candidate?: ReleaseCandidate }> {
     let localText: string;
     try { localText = await this.readVersionFile(this.localVersionPath); }
     catch { return { result: { status: 'local-unreadable', message: updateMessages.localUnreadable } }; }
@@ -518,7 +528,7 @@ export class UpdateService {
       return { result: { status: isBeta ? 'beta' : 'development', message: isBeta ? `${updateMessages.beta} Installed version: ${local.normalized}` : updateMessages.development, ...versions } };
     }
     const version = remote.normalized;
-    const asset = platformAssetName(version, this.platform, this.arch);
+    const asset = platformAssetName(version, this.platform, this.arch, action);
     let size: number | null;
     try { size = publishedAssetSize(await this.readPublishedText(releaseApiUrl(version), signal), version, asset, remote.prerelease !== null); }
     catch (error) {
@@ -538,7 +548,7 @@ export class UpdateService {
     try { digest = digestForAsset(parseSha256Sums(sums), asset); }
     catch { return { result: { status: 'release-not-ready', message: updateVerifyMessages.checksumsInvalid, ...versions } }; }
     if (!digest) return { result: { status: 'release-not-ready', message: updateVerifyMessages.digestMissing, ...versions } };
-    return { result: { status: 'available', message: updateMessages.available, ...versions }, candidate: { version, asset, size, digest } };
+    return { result: { status: 'available', message: updateMessages.available, ...versions }, candidate: { version, asset, size, digest, action } };
   }
 
   private async readPublishedText(url: string, signal: AbortSignal): Promise<string> {
@@ -559,7 +569,7 @@ export class UpdateService {
     let downloaded = 0;
     let lastProgress = 0;
     try {
-      const response = await this.fetchAsset(releaseDownloadUrl(candidate.version, this.platform, this.arch), { signal });
+      const response = await this.fetchAsset(releaseDownloadUrl(candidate.version, this.platform, this.arch, candidate.action), { signal });
       if (!response.ok) throw new UpdateFailure(response.status ? `The update download failed (HTTP ${response.status}).` : updateMessages.downloadFailed);
       const verify = new Transform({ transform: (chunk: Buffer, _encoding, done) => {
         if (signal.aborted) return done(new Error('Update download stopped.'));

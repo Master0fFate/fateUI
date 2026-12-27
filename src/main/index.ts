@@ -50,6 +50,7 @@ import { configurePackagedSpeechLibrary } from './speech/packagedSpeechLibrary';
 import { GlobalHotkeyService } from './speech/GlobalHotkeyService';
 import { smokeTerminalRuntime, TerminalService } from './terminal/TerminalService';
 import { UpdateService } from './updates/UpdateService';
+import { updateDownloadDirectory } from './updates/updateStage';
 import { openWindowsSetup } from './updates/windowsSetup';
 import { createProductionUpdateInstaller } from './updates/installDownloadedUpdate';
 import { acknowledgeLinuxUpdate, recoverLinuxAppImage } from './updates/linuxAppImageHandoff';
@@ -221,7 +222,7 @@ const installedVersionPath = app.isPackaged
   : path.join(app.getAppPath(), 'build', 'APPVER');
 const updates = new UpdateService(installedVersionPath, {
   openExternal: (url) => shell.openExternal(url),
-  downloadDir: path.join(app.getPath('userData'), 'updates'),
+  downloadDir: updateDownloadDirectory(app.getPath('userData')),
   reportState: (state) => {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed() && !window.webContents.isDestroyed() && isTrustedRendererUrl(window.webContents.getURL(), rendererPolicy)) {
@@ -347,7 +348,7 @@ function wireSmoke(window: BrowserWindow): void {
             () => window.webContents.executeJavaScript('window.piDesktop.getUpdateState()'),
             () => window.webContents.executeJavaScript('window.piDesktop.installUpdate()'),
           );
-          if (app.isPackaged && (process.platform !== 'linux' || process.getuid?.() !== 0)) updateInstaller.resolveAction();
+          if (app.isPackaged) console.log('PI_DESKTOP_UPDATE_ACTION ' + updateInstaller.resolveAction());
           await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
             const deadline = Date.now() + 10000;
             let readySince = null;

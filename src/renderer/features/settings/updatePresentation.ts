@@ -4,14 +4,32 @@ export const updateActions = {
   'open-installer': {
     label: 'Open installer',
     reopenLabel: null,
-    ready: 'Fate UI will quit when Windows opens Setup.',
+    ready: 'Windows may ask for administrator permission. Fate UI will quit when Setup opens.',
     handedOff: 'Windows accepted Setup. Fate UI is closing to finish the upgrade.',
+  },
+  'open-pkg': {
+    label: 'Open macOS Installer',
+    reopenLabel: null,
+    ready: 'Install in Applications. macOS may ask for administrator permission. Fate UI will close when Installer opens.',
+    handedOff: 'Follow the prompts in macOS Installer to finish the upgrade.',
+  },
+  'install-deb': {
+    label: 'Install Debian package',
+    reopenLabel: null,
+    ready: 'Linux may ask for administrator permission. Fate UI will close after the package is installed.',
+    handedOff: 'The Debian package is installed. Reopen Fate UI after it closes.',
+  },
+  'install-appimage': {
+    label: 'Update AppImage',
+    reopenLabel: null,
+    ready: 'Linux may ask for administrator permission. The old AppImage will be kept as a backup.',
+    handedOff: 'The AppImage is updated. Reopen Fate UI after it closes.',
   },
   'open-dmg': {
     label: 'Open disk image',
     reopenLabel: 'Open disk image again',
-    ready: 'Open the disk image, then copy Fate UI to another folder or choose Keep Both in Finder to keep this version.',
-    handedOff: 'macOS was asked to open the disk image. In Finder, copy Fate UI to another folder or choose Keep Both, then quit this version before opening the new one.',
+    ready: 'Open the disk image, then quit Fate UI before copying the app in Finder. macOS may ask for permission.',
+    handedOff: 'Quit Fate UI and copy the app in Finder. Choose Keep Both or another folder to keep this version.',
   },
   'restart-appimage': {
     label: 'Restart to update',

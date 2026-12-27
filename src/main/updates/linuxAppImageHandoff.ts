@@ -6,6 +6,7 @@ import { Socket } from 'node:net';
 import type { Readable, Writable } from 'node:stream';
 import path from 'node:path';
 import helperSource from './linuxUpdateHelper.py?raw';
+import { appImageMount } from './appImageMount';
 
 const unavailable = 'Automatic installation requires a user-owned AppImage in a secure, writable directory. Update manually from the releases page.';
 
@@ -19,15 +20,23 @@ export function acknowledgeLinuxUpdate(isPackaged: boolean, isPrimary: boolean):
   try { writeSync(Number(descriptor), `${token}\n`); } catch {}
 }
 
-export function assertUnprivilegedUpdate(): number {
+// A real root session may stage its own private download. Never use an
+// elevated identity for the ordinary AppImage restart and recovery helper.
+export function updateAccount(): number {
   const uid = process.getuid?.();
   const euid = process.geteuid?.();
   const gid = process.getgid?.();
   const egid = process.getegid?.();
   if (uid === undefined || euid === undefined || gid === undefined || egid === undefined
-    || uid === 0 || euid !== uid || gid === 0 || egid !== gid || process.getgroups?.().includes(0)) {
+    || euid !== uid || egid !== gid || (uid !== 0 && (gid === 0 || process.getgroups?.().includes(0)))) {
     throw new Error(unavailable);
   }
+  return uid;
+}
+
+export function assertUnprivilegedUpdate(): number {
+  const uid = updateAccount();
+  if (uid === 0) throw new Error(unavailable);
   return uid;
 }
 
@@ -75,45 +84,81 @@ export function assertLinuxAppImageTarget(appImagePath: string | undefined): str
 
 export function assertLinuxProductTarget(appImagePath: string | undefined, execPath: string, resourcesPath: string, isPackaged: boolean): string {
   if (process.platform !== 'linux' || !isPackaged) throw new Error(unavailable);
-  const target = assertLinuxAppImageTarget(appImagePath);
+  return matchRunningImage(assertLinuxAppImageTarget(appImagePath), execPath, resourcesPath, assertUnprivilegedUpdate());
+}
+
+// Only a verified running image with a protected installation path is eligible.
+// A shared directory, link, journal or failed mount check is not a request for
+// more privilege. Keep the existing manual handoff for those cases.
+export function assertProtectedAppImageTarget(appImagePath: string | undefined, execPath: string, resourcesPath: string): string {
+  const uid = updateAccount();
+  if (process.platform !== 'linux' || !appImagePath || !path.isAbsolute(appImagePath) || !appImagePath.endsWith('.AppImage')
+    || realpathSync(appImagePath) !== appImagePath) throw new Error(unavailable);
+  const file = openSync(appImagePath, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const info = fstatSync(file);
+    if (!info.isFile() || info.nlink !== 1 || (info.mode & 0o7022) !== 0 || (info.mode & 0o111) === 0
+      || (info.uid !== 0 && info.uid !== uid)) throw new Error(unavailable);
+    assertAppImageHeader(file);
+    let protectedPath = uid === 0 || info.uid === 0 || !(info.mode & 0o200);
+    for (let dir = path.dirname(appImagePath); ; dir = path.dirname(dir)) {
+      const parent = lstatSync(dir);
+      if (!parent.isDirectory() || (parent.uid !== info.uid && parent.uid !== 0) || (parent.mode & 0o022)) throw new Error(unavailable);
+      if (dir === path.dirname(appImagePath) && (parent.uid === 0 || !(parent.mode & 0o200))) protectedPath = true;
+      if (dir === '/') break;
+    }
+    if (!protectedPath) throw new Error(unavailable);
+  } finally { closeSync(file); }
+  return matchRunningImage(appImagePath, execPath, resourcesPath, uid);
+}
+
+function matchRunningImage(target: string, execPath: string, resourcesPath: string, uid: number): string {
   try {
     const executable = realpathSync(execPath);
     const mount = path.dirname(executable);
     if (path.basename(executable) !== 'fate-ui' || realpathSync(resourcesPath) !== path.join(mount, 'resources')
       || realpathSync('/proc/self/exe') !== executable || readlinkSync('/proc/self/fd/1023') !== mount) throw new Error();
-    const entries = readFileSync('/proc/self/mountinfo', 'utf8').split('\n');
-    const matching = entries.map((line) => line.split(' ')).filter((fields) => {
-      const separator = fields.indexOf('-');
-      const mountPoint = fields[4]?.replace(/\\([0-7]{3})/gu, (_, value: string) => String.fromCharCode(parseInt(value, 8)));
-      return separator > 5 && mountPoint === mount && fields[3] === '/' && fields[5]?.split(',').includes('ro')
-        && fields[separator + 1]?.startsWith('fuse.');
-    });
-    if (matching.length !== 1) throw new Error();
-    const device = matching[0]?.[2]?.match(/^0:(\d+)$/u);
-    if (!device) throw new Error();
-    const connection = device[1];
+    const name = path.basename(target);
+    const imageMount = appImageMount(readFileSync('/proc/self/mountinfo', 'utf8'),
+      readFileSync('/proc/self/fdinfo/1023', 'utf8'), mount, name, uid);
+    if (!imageMount) throw new Error();
     const targetInfo = statSync(target);
-    const uid = assertUnprivilegedUpdate();
+    const namespace = readlinkSync('/proc/self/ns/mnt');
+    let daemons = 0;
+    let matched = false;
     for (const pid of readdirSync('/proc')) {
       if (!/^\d+$/u.test(pid)) continue;
       try {
         const proc = `/proc/${pid}`;
-        if (statSync(proc).uid !== uid) continue;
+        if (path.basename(readlinkSync(`${proc}/exe`)) !== name || statSync(proc).uid !== uid
+          || readlinkSync(`${proc}/ns/mnt`) !== namespace) continue;
         const image = statSync(`${proc}/exe`);
-        if (image.dev !== targetInfo.dev || image.ino !== targetInfo.ino) continue;
         let hasImage = false;
-        let hasConnection = false;
+        let hasFuse = false;
+        let connection: string | undefined;
         for (const fd of readdirSync(`${proc}/fd`)) {
           try {
-            const descriptor = statSync(`${proc}/fd/${fd}`);
+            const file = `${proc}/fd/${fd}`;
+            const descriptor = statSync(file);
             if (descriptor.dev === targetInfo.dev && descriptor.ino === targetInfo.ino) hasImage = true;
-            const info = readFileSync(`${proc}/fdinfo/${fd}`, 'utf8');
-            if (info.split('\n').some((line) => line.trim() === `fuse_connection:\t${connection}`)) hasConnection = true;
+            if (descriptor.isCharacterDevice() && readlinkSync(file) === '/dev/fuse') {
+              const info = readFileSync(`${proc}/fdinfo/${fd}`, 'utf8');
+              connection = /^fuse_connection:\s*(\d+)$/mu.exec(info)?.[1];
+              hasFuse = true;
+            }
           } catch {}
-          if (hasImage && hasConnection) return target;
         }
+        if (!hasFuse) continue;
+        daemons++;
+        if (!hasImage || image.dev !== targetInfo.dev || image.ino !== targetInfo.ino) continue;
+        if (connection === imageMount.connection) return target;
+        if (!connection) matched = true;
       } catch {}
     }
+    // Some kernels omit fuse_connection. Accept only a one-to-one match
+    // between this user's mount and the daemon executing and holding the
+    // same physical AppImage open in our mount namespace.
+    if (imageMount.unique && daemons === 1 && matched) return target;
   } catch {}
   throw new Error('The running application could not be securely matched to its AppImage. Update manually from the releases page.');
 }
@@ -150,17 +195,26 @@ async function syncDirectory(directory: string): Promise<void> {
   try { await handle.sync(); } finally { await handle.close(); }
 }
 
-export function assertLinuxUpdateHelper(): string {
+export function trustedSystemPython(): string {
   for (const directory of ['/', '/usr', '/usr/bin', '/usr/lib']) {
     const info = statSync(directory);
     if (!info.isDirectory() || info.uid !== 0 || (info.mode & 0o022) !== 0) throw new Error('A trusted update helper is unavailable.');
   }
   const python = realpathSync('/usr/bin/python3');
-  for (const executable of ['/usr/bin/flock', python]) {
-    const info = lstatSync(executable);
-    if (!executable.startsWith('/usr/bin/') || !info.isFile() || info.uid !== 0 || (info.mode & 0o022) !== 0) throw new Error('A trusted update helper is unavailable.');
-    accessSync(executable, constants.X_OK);
-  }
+  checkSystemTool(python);
+  return python;
+}
+
+export function checkSystemTool(executable: string): void {
+  const info = lstatSync(executable);
+  if (!executable.startsWith('/usr/bin/') || !info.isFile() || info.uid !== 0
+    || (info.mode & 0o022) || realpathSync(executable) !== executable) throw new Error('A trusted update helper is unavailable.');
+  accessSync(executable, constants.X_OK);
+}
+
+export function assertLinuxUpdateHelper(): string {
+  const python = trustedSystemPython();
+  checkSystemTool('/usr/bin/flock');
   return python;
 }
 

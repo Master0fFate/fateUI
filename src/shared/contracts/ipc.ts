@@ -1514,7 +1514,7 @@ export const updateCheckResultSchema = z.object({
   productionVersion: z.string().min(1).max(100).optional(),
 }).strict();
 export const openUpdateDownloadResultSchema = z.object({ opened: z.literal(true) }).strict();
-export const updateActionSchema = z.enum(['open-installer', 'open-dmg', 'restart-appimage', 'show-appimage']);
+export const updateActionSchema = z.enum(['open-installer', 'open-dmg', 'open-pkg', 'install-deb', 'install-appimage', 'restart-appimage', 'show-appimage']);
 export const updateStateSchema = z.object({
   revision: z.number().int().nonnegative(),
   status: z.enum(['idle', 'checking', 'downloading', 'ready', 'installing', 'handed-off', 'error', 'cancelled', 'unavailable']),

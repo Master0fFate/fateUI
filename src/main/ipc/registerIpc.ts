@@ -1925,12 +1925,20 @@ export function registerIpc({ runtime, core, monitorCore, connections, connectio
     const authorized = invocationGuards.get(event) ?? (() => false);
     return updateStateSchema.parse(await updates.install(async (version, action) => {
       if (!owner || !authorized()) return false;
-      const label = { 'open-installer': 'Open setup', 'open-dmg': 'Open disk image', 'restart-appimage': 'Restart and update', 'show-appimage': 'Show AppImage' }[action];
+      const [label, instruction] = ({
+        'open-installer': ['Open setup', 'Windows may ask for administrator permission. Fate UI will quit when Setup opens. Save your work first.'],
+        'open-dmg': ['Open disk image', 'Finder may ask for administrator permission when you copy the app.'],
+        'open-pkg': ['Open macOS Installer', 'Save your work. Fate UI will quit so Installer can update /Applications/fate-ui.app and its command-line launcher. macOS may ask for administrator permission.'],
+        'restart-appimage': ['Restart and update', 'Save your work. Fate UI will close and restart.'],
+        'show-appimage': ['Show AppImage', ''],
+        'install-deb': ['Install Debian package', 'Save your work. Linux may ask for administrator permission to update the system package. Fate UI will close after installation.'],
+        'install-appimage': ['Update AppImage', 'Save your work. Linux may ask for administrator permission to replace this AppImage. Fate UI will close and leave a backup next to it.'],
+      } as const)[action];
       const { response } = await dialog.showMessageBox(owner, {
         type: 'question',
         title: 'Fate UI update',
         message: `Continue with Fate UI ${version}?`,
-        detail: (action === 'open-installer' ? 'Fate UI will quit when Windows opens Setup. Save your work first.\n\n' : '')
+        detail: (instruction ? instruction + '\n\n' : '')
           + 'The download matches its published SHA-256 checksum. This detects corruption but does not authenticate the publisher.',
         buttons: ['Cancel', label],
         defaultId: 0,

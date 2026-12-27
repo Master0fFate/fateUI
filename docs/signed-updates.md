@@ -8,7 +8,7 @@ Use the official [Fate UI releases](https://github.com/Master0fFate/fateUI/relea
 
 ## Which updater do I have?
 
-The published v2.5.1–v2.5.4 tags use `SHA256SUMS`. Windows v2.5.1 needs the plain `.exe`; the original v2.5.2 needs `-Setup.exe`. The [refreshed Windows v2.5.2](https://github.com/Master0fFate/fateUI/releases/tag/v2.5.2), v2.5.3 and v2.5.4 use the plain name. Both Windows names must resolve to identical bytes. On macOS the in-app asset is the architecture-specific DMG; on Linux it is the x64 AppImage. The PKGs and DEB remain manual downloads.
+The published v2.5.1–v2.5.4 tags use `SHA256SUMS`. Windows v2.5.1 needs the plain `.exe`. The original v2.5.2 needs `-Setup.exe`. The [refreshed Windows v2.5.2](https://github.com/Master0fFate/fateUI/releases/tag/v2.5.2), v2.5.3 and v2.5.4 use the plain name. Both Windows names must resolve to identical bytes. These clients and the published 3.1.1-beta download a DMG on macOS and an AppImage on Linux. For those clients, the PKGs and DEB are manual downloads.
 
 The [historical signed updater](https://github.com/Master0fFate/fateUI/tree/f13cf45789dcda69fc01a3af12ccad2fe8b8505b/src/main/updates) existed between v2.5.1 and v2.5.2. It embeds its trust anchor at build time and requires both manifest assets. Its protected automatic installation was limited to eligible Linux AppImages. A missing manifest, missing anchor or wrong signature is a refusal, **not** a reason to try checksums instead. No signed release or production key fingerprint was found in the public release inventory during v2.6.0 recovery. A private or independently distributed build must be identified from its actual package, not just its version number.
 
@@ -30,7 +30,7 @@ This command needs **no private key**. It verifies the signature, version, chann
 
 ## Local installer files
 
-Fate UI streams the platform installer to a private folder while checking its size and SHA-256. Windows Setup and macOS Finder need a file path. Fate UI rechecks the digest immediately before handing the file to the operating system. If the OS refuses to open it, use **Retry** in Settings. An installer that fails verification cannot be launched.
+Fate UI streams the platform installer to a private folder while checking its size and SHA-256. Fate UI rechecks the digest before handing the file to the operating system. If the OS refuses to open it, use **Retry** in Settings. An installer that fails verification cannot be launched.
 
 | Platform | Default update folder since 3.0.2-beta |
 |---|---|
@@ -40,15 +40,22 @@ Fate UI streams the platform installer to a private folder while checking its si
 
 On the first cold start, Fate UI moves its previous default Chromium profile into the new location if the destination is empty. A live profile stays in its current location. Explicit user data directories keep their existing paths. Additional instance slots use `instances/<slot>/updates` below the primary profile. The separate `~/.pi/fateGUI` project data and Pi credentials stay in their existing locations.
 
+With the permission fix, a macOS or Linux session running as root stages downloads under the root account’s own `.cache/fateui/updates` directory. It keeps a separate folder for each profile.
+
 After a successful startup, the app removes staged installers for its current version and older versions, even offline. It also clears abandoned downloads older than seven days. A pending upgrade can reuse a matching file after a fresh release and checksum check. **Discard download** removes a pending file immediately. Cleanup leaves unrelated files, links, an AppImage currently in use, and recovery backups alone. Files saved manually from GitHub Releases remain under your control.
 
 ## Installation and recovery
 
-- **Windows** — Save unsent work. Starting in 3.0.2-beta, Fate UI quits when Windows accepts the request to open Setup. For a manual upgrade or an earlier client, quit Fate UI from the tray, then run `Fate-UI-<version>-Windows-x64.exe`. Setup upgrades the registered installation in its existing folder. All-users upgrades can require administrator approval. If Setup finds multiple copies, use Installed Apps to remove extra entries before retrying.
-- **macOS:** Open the DMG and use Finder to copy the new app separately. If Finder asks to replace the existing app, cancel and use a separate location or name.
-- **Linux:** Protected replacement requires an eligible packaged AppImage running from its own FUSE mount, a user-owned writable installation with safe ancestors, and supported helper tools. Otherwise the checksum updater reveals the downloaded AppImage. Move it next to the existing one under a different name, mark it executable and launch it manually. Update DEB installs using the package manager.
+**Upgrading from the published 3.1.1-beta on Windows** — That client can still ask you to turn off administrator access. Save your work, quit Fate UI from the tray and run a verified Windows installer containing the fix manually. Use the Windows account that installed Fate UI. You can leave computer access enabled. A source change alone does not update an installed copy.
 
-If a protected AppImage update is interrupted, keep the backup, journal and recovery script beside it. Use the generated recovery instructions with all Fate UI processes stopped. Restoring the previous AppImage does not undo data migrations.
+**Builds containing the permission fix** — Checking and downloading never request administrator access. Save your work before confirming installation.
+
+- **Windows** — Setup upgrades the registered installation in its current folder. Writable per-user installs normally need no prompt. For protected folders such as Program Files, approve Windows UAC when asked. A session already running as administrator can proceed directly. Declining the in-app UAC request keeps Fate UI open and the download ready for **Retry**. Setup also checks folder permissions when launched manually. If it finds conflicting registrations or the selected account owns a different copy, check Installed Apps before retrying.
+- **macOS** — Protected installs in `/Applications/fate-ui.app` use the matching PKG. Fate UI closes when macOS Installer opens. Follow its prompts to update the app and the `fate` launcher. Other locations use the DMG. Copy the app with Finder, which handles folder permissions. Use a separate location or **Keep Both** to keep the previous copy.
+- **Debian and Ubuntu** — For a registered `fateui` package in `/opt/Fate UI`, approve the package installation through the system authentication dialog. The app closes after installation. Reopen it normally. If authentication is unavailable, check your desktop’s polkit agent or install the verified DEB with your package manager.
+- **Linux AppImage** — A secure, writable, user-owned image can restart automatically. A verified protected image uses polkit to replace the file in place, keeps the previous image beside it as a `.backup-…` file and leaves reopening to you. Both paths require a verifiable running FUSE mount. If Fate UI cannot match the mount, finds an unsafe location or sees a pending recovery, it offers a separate download. Save it under a new name, make it executable and quit the running copy before launching it.
+
+The Linux system installer uses Python 3 and `pkexec`. An existing root session skips `pkexec`. If you cancel authentication, the verified download stays available for **Retry**. If an automatic AppImage restart is interrupted, keep its backup, journal and recovery script together. Follow the generated instructions with all Fate UI processes stopped. Restoring the previous AppImage does not undo data migrations.
 
 ## Release operator: custody and publication
 

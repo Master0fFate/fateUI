@@ -115,6 +115,8 @@ Agent Teams children do not get these tools. Use the embedded browser for pages 
 
 The installed app checks for updates at launch. In Settings, the refresh icon beside the version checks again. Select **Update check failed** for the reason and the link to releases. Download progress and install actions appear in the footer.
 
+You can keep computer access enabled while installing an update with the [permission fix](signed-updates.md#installation-and-recovery). Save your work and confirm installation. The operating system may ask for permission to update a protected folder. The published 3.1.1-beta still needs a manual Windows installer for the first upgrade while elevated.
+
 ## Hooks and Code Intelligence
 
 Each list saves independently. A dot marks a tab with unsaved edits. You can switch tabs and come back before choosing **Save hooks**, **Save servers** or **Save MCP servers**. Closing Settings with an unfinished list offers **Keep editing** and **Discard**.

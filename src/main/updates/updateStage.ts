@@ -1,14 +1,24 @@
 import { createHash } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 
 const stageDirectory = /^fate-ui-update-[0-9A-Za-z]{6}$/u;
-const installerName = /^Fate-UI-([0-9][0-9A-Za-z.+-]*)-(?:Windows-(?:x64|arm64)\.exe|macOS-(?:x64|arm64)\.dmg|Linux-(?:x64|arm64)\.AppImage)$/u;
+const installerName = /^Fate-UI-([0-9][0-9A-Za-z.+-]*)-(?:Windows-(?:x64|arm64)\.exe|macOS-(?:x64|arm64)\.(?:dmg|pkg)|Linux-(?:x64|arm64)\.(?:AppImage|deb))$/u;
 const absent = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 const samePath = (a: string, b: string) => path.relative(a, b) === '';
 const owned = (info: Stats) => process.platform === 'win32' || info.uid === process.getuid?.();
+
+export function updateDownloadDirectory(userData: string): string {
+  // An elevated macOS/Linux session can inherit the desktop user's HOME.
+  // Do not write root-owned installers into their normal update cache.
+  if (process.getuid?.() === 0 && process.geteuid?.() === 0) {
+    const profile = createHash('sha256').update(userData).digest('hex');
+    return path.join(userInfo().homedir, '.cache', 'fateui', 'updates', profile);
+  }
+  return path.join(userData, 'updates');
+}
 
 export class InstallerError extends Error {
   constructor(message: string, readonly retryable = false, cause?: unknown) {
