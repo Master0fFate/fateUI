@@ -33,6 +33,7 @@ import { installWindowZoomShortcuts } from '../../src/main/windowZoom';
 import { MINIMUM_WINDOW_SIZE } from '../../src/main/windowState';
 import { UpdateService } from '../../src/main/updates/UpdateService';
 import { createProductionUpdateInstaller } from '../../src/main/updates/installDownloadedUpdate';
+import { InstallerError } from '../../src/main/updates/updateStage';
 import { FakePiRuntimeService } from './FakePiRuntimeService';
 
 if (process.platform === 'win32') app.disableHardwareAcceleration();
@@ -162,9 +163,14 @@ const speech: Parameters<typeof registerIpc>[0]['speech'] = {
 };
 const releaseRoot = process.env.PI_DESKTOP_E2E_USER_DATA;
 let refused = false;
+let permissionCancelled = false;
 const fixtureInstaller = createProductionUpdateInstaller({
   isPackaged: true, resourcesPath: process.resourcesPath,
   openWindowsSetup: async () => {
+    if (!permissionCancelled) {
+      permissionCancelled = true;
+      throw new InstallerError('Windows permission was cancelled. Retry when you’re ready to open Setup.', true);
+    }
     if (refused) return;
     refused = true;
     throw new Error('Simulated shell refusal');

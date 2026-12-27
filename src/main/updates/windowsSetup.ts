@@ -16,7 +16,7 @@ const flags = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command'];
 // Use the actual token and a create-new, delete-on-close access check. NTFS
 // permissions cannot be inferred from fs.access(), folder names or a setting.
 // Setup also checks the registered target for manual and older-client upgrades.
-export async function assertWindowsStage(directory: string, filePath: string): Promise<boolean> {
+export async function assertWindowsStage(directory: string, filePath: string, installDirectory = path.dirname(process.execPath)): Promise<boolean> {
   if (!/^[a-z]:\\/iu.test(directory)) throw new Error('A private Windows update stage is unavailable.');
   const script = String.raw`$ErrorActionPreference='Stop'; $env:PSModulePath="$PSHOME\Modules";
     $i=[Security.Principal.WindowsIdentity]::GetCurrent();
@@ -29,7 +29,8 @@ export async function assertWindowsStage(directory: string, filePath: string): P
       $acl=Get-Acl -LiteralPath $path;
       $owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value;
       # Windows can assign elevated creations to BUILTIN\Administrators.
-      if ($owner -ne $i.User.Value -and !($admin -and $owner -eq 'S-1-5-32-544')) { exit 22 }
+      # A later, unelevated session may reuse that same private download.
+      if ($owner -ne $i.User.Value -and $owner -ne 'S-1-5-32-544') { exit 22 }
       $descriptor=[Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(),0);
       if ($null -eq $descriptor.DiscretionaryAcl) { exit 23 }
       foreach($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
@@ -53,7 +54,7 @@ export async function assertWindowsStage(directory: string, filePath: string): P
   try {
     const { stdout } = await run(windowsPowerShell(), [...flags, script], {
       timeout: 10000, windowsHide: true,
-      env: { ...process.env, FATE_UPDATE_DIR: directory, FATE_UPDATE_FILE: filePath, FATE_INSTALL_DIR: path.dirname(process.execPath) },
+      env: { ...process.env, FATE_UPDATE_DIR: directory, FATE_UPDATE_FILE: filePath, FATE_INSTALL_DIR: installDirectory },
     });
     if (stdout === 'RUNAS') return true;
     if (stdout !== 'PRIVATE') throw new Error('Windows did not confirm the update folder permissions.');

@@ -498,15 +498,14 @@ Function FateRequireUpgradeAccess
   ${EndIf}
 
   ; Staging needs FILE_ADD_FILE and FILE_ADD_SUBDIRECTORY on the parent.
-  ; Renaming the original requires DELETE. Query actual handles, not the
-  ; registry hive, a Program Files prefix, or the read-only attribute.
+  ; Check write access inside the folder and DELETE for renaming.
   ${If} $FateMachineScope == 0
     ${GetParent} "$FatePreviousDirectory" $0
     System::Call 'kernel32::CreateFileW(w r0, i 0x6, i 7, p 0, i 3, i 0x02200000, p 0) p.r1 ?e'
     Pop $2
     ${If} $1 != -1
       System::Call 'kernel32::CloseHandle(p r1)'
-      System::Call 'kernel32::CreateFileW(w "$FatePreviousDirectory", i 0x10000, i 7, p 0, i 3, i 0x02200000, p 0) p.r1 ?e'
+      System::Call 'kernel32::CreateFileW(w "$FatePreviousDirectory", i 0x10002, i 7, p 0, i 3, i 0x02200000, p 0) p.r1 ?e'
       Pop $2
       ${If} $1 != -1
         System::Call 'kernel32::CloseHandle(p r1)'
@@ -520,7 +519,19 @@ Function FateRequireUpgradeAccess
       Return
     ${EndIf}
   ${EndIf}
-  ${If} ${UAC_IsAdmin}
+  ; UAC_IsAdmin can report true for a restricted token on a machine with
+  ; UAC disabled. Check effective Administrators membership as Windows does
+  ; for the directory access check, including deny-only group membership.
+  System::Call 'advapi32::ConvertStringSidToSidW(w "S-1-5-32-544", *p .r0) i.r1'
+  ${If} $1 == 0
+    Goto membershipError
+  ${EndIf}
+  System::Call 'advapi32::CheckTokenMembership(p 0, p r0, *i .r1) i.r2'
+  System::Call 'kernel32::LocalFree(p r0)'
+  ${If} $2 == 0
+    Goto membershipError
+  ${EndIf}
+  ${If} $1 != 0
     Return
   ${EndIf}
   ; Do this before taking the mutex or creating any staging files. The child
@@ -541,6 +552,7 @@ Function FateRequireUpgradeAccess
       Quit
     ${EndIf}
   ${EndIf}
+  membershipError:
   MessageBox MB_OK|MB_ICONSTOP "Windows needs administrator permission to upgrade Fate UI in $FatePreviousDirectory. Run Setup again to retry." /SD IDOK
   SetErrorLevel 1
   Quit

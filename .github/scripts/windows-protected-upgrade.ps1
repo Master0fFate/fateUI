@@ -11,6 +11,8 @@ if ($Limited) {
     if ([Security.Principal.WindowsPrincipal]::new($id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
       throw 'The permission check requires a non-administrator token.'
     }
+    $probe = & $env:FATE_TEST_NODE $env:FATE_TEST_SCRIPT $env:FATE_TEST_MODULE $env:FATE_TEST_FOLDER limited 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Non-elevated update check failed. $probe" }
     $result = Start-Process -FilePath $env:FATE_TEST_SETUP -ArgumentList '/S' -Wait -PassThru
     [IO.File]::WriteAllText($env:FATE_TEST_RESULT, [string]$result.ExitCode)
   } catch {
@@ -28,6 +30,12 @@ if (@($protectedDirectory, $installKey, $shortcut, $scratch) | Where-Object { Te
 
 $null = New-Item -ItemType Directory -Path $scratch
 try {
+  # With another account's HKCU, an in-app upgrade must never turn into a
+  # fresh installation. Exercise that path before the reference is installed.
+  $missing = Start-Process -FilePath $installer -ArgumentList '/S', '/FATEUPGRADE', "/D=$protectedDirectory" -Wait -PassThru
+  if ($missing.ExitCode -ne 1 -or (Test-Path -LiteralPath $protectedDirectory) -or (Test-Path -LiteralPath $installKey)) {
+    throw 'An in-app upgrade continued without its matching registration.'
+  }
   $originalSetup = $installer
   $originalVersion = $version
   if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
@@ -45,6 +53,14 @@ try {
   $before = (Get-FileHash -LiteralPath $protectedAsar).Hash
   $env:FATE_TEST_SETUP = $installer
   $env:FATE_TEST_RESULT = Join-Path $scratch 'limited.txt'
+  $env:FATE_TEST_NODE = (Get-Command node.exe).Source
+  $env:FATE_TEST_FOLDER = $protectedDirectory
+  $env:FATE_TEST_SCRIPT = (Resolve-Path 'tests/updates/smoke-windows-stage.mjs').Path
+  pnpm exec vite build --ssr src/main/updates/windowsSetup.ts --outDir "$scratch\module"
+  if ($LASTEXITCODE -ne 0) { throw 'Could not build Windows updater check.' }
+  $env:FATE_TEST_MODULE = (Resolve-Path "$scratch\module\windowsSetup.js").Path
+  & $env:FATE_TEST_NODE $env:FATE_TEST_SCRIPT $env:FATE_TEST_MODULE $env:FATE_TEST_FOLDER admin
+  if ($LASTEXITCODE -ne 0) { throw 'Elevated update check failed.' }
   # Basic User runs with administrative rights removed and the same HKCU.
   # This is an access check only. No account or machine policy changes.
   if ($PSCommandPath -match '\s') { throw 'Expected a hosted workspace without spaces.' }
@@ -70,7 +86,7 @@ try {
   }
   Write-Host "Elevated per-user upgrade from $originalVersion to $version installed this build in the original Program Files folder."
 } finally {
-  Remove-Item Env:FATE_TEST_SETUP, Env:FATE_TEST_RESULT -ErrorAction SilentlyContinue
+  Remove-Item Env:FATE_TEST_SETUP, Env:FATE_TEST_RESULT, Env:FATE_TEST_NODE, Env:FATE_TEST_FOLDER, Env:FATE_TEST_SCRIPT, Env:FATE_TEST_MODULE -ErrorAction SilentlyContinue
   if (Test-Path -LiteralPath $protectedUninstaller -PathType Leaf) {
     Invoke-SmokeUninstall $protectedDirectory $scratch
   }

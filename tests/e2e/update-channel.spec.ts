@@ -167,6 +167,12 @@ test('rechecks a staged update, retries the local file and cleans up after an of
     expect((await freshFeed.jsonValue()).some((url) => url.endsWith('/SHA256SUMS'))).toBe(true);
     expect((await freshFeed.jsonValue()).filter((url) => url.endsWith('/' + asset))).toHaveLength(0);
     expect(await stat(file)).toMatchObject({ ino: original.ino, mtimeMs: original.mtimeMs });
+    if (process.platform === 'win32') {
+      expect(await ui.accept()).toMatchObject({ status: 'ready', message: expect.stringContaining('permission was cancelled') });
+      await expect(ui.settings.getByRole('button', { name: 'Retry' })).toBeVisible();
+      expect(await readdir(profile)).not.toContain('setup-accepted');
+      expect((await stat(file)).ino).toBe(original.ino);
+    }
     const refusal = await ui.accept();
     expect(refusal.status).toBe('ready');
     await expect(ui.settings.getByRole('button', { name: 'Retry' })).toBeVisible();
