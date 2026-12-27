@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { closeOrExplain } from './closeOrExplain';
 
-const version = '3.0.2-beta';
+const version = '3.1.1-beta';
+const previous = '3.0.2-beta';
 const platform = process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux';
 const suffix = { Windows: 'exe', macOS: 'dmg', Linux: 'AppImage' }[platform];
 const asset = 'Fate-UI-' + version + '-' + platform + '-' + process.arch + '.' + suffix;
@@ -28,7 +29,7 @@ async function launch(profile: string, project: string, image?: string) {
 }
 
 async function mockFeed(app: ElectronApplication, corruptFirst = false) {
-  return app.evaluateHandle(({ session }, { version, asset, digest, payload, corruptFirst }) => {
+  return app.evaluateHandle(({ session }, { version, previous, asset, digest, payload, corruptFirst }) => {
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_, done) => done({ cancel: true }));
     const calls: string[] = [];
     const api = 'https://api.github.com/repos/Master0fFate/fateUI/releases';
@@ -41,7 +42,8 @@ async function mockFeed(app: ElectronApplication, corruptFirst = false) {
       calls.push(url);
       if (url === 'https://raw.githubusercontent.com/Master0fFate/fateUI/main/PRODVER') return new Response('2.6.0');
       if (url === api + '?per_page=30') return Response.json([
-        { draft: true, tag_name: 'v8.0.0' }, { draft: false, tag_name: 'v2.6.0' }, { draft: false, tag_name: tag, prerelease: true },
+        { draft: true, tag_name: 'v8.0.0' }, { draft: false, tag_name: 'v2.6.0' },
+        { draft: false, tag_name: tag, prerelease: true }, { draft: false, tag_name: 'v' + previous, prerelease: true },
       ]);
       if (url === api + '/tags/' + tag) return Response.json({
         draft: false, prerelease: true, tag_name: tag, assets: [
@@ -55,7 +57,7 @@ async function mockFeed(app: ElectronApplication, corruptFirst = false) {
       throw new Error('Unexpected URL in offline update journey');
     };
     return calls;
-  }, { version, asset, digest, payload, corruptFirst });
+  }, { version, previous, asset, digest, payload, corruptFirst });
 }
 
 test('the stable feed ignores betas, an opt-in verifies the patch, and switching back removes it', async () => {
@@ -66,7 +68,7 @@ test('the stable feed ignores betas, an opt-in verifies the patch, and switching
   let app;
   try {
     await Promise.all([mkdir(profile), mkdir(project)]);
-    await writeFile(path.join(profile, 'APPVER'), '3.0.1-beta\n');
+    await writeFile(path.join(profile, 'APPVER'), previous + '\n');
     app = await launch(profile, project);
     const feed = await mockFeed(app, true);
     const page = await app.firstWindow();
@@ -79,8 +81,8 @@ test('the stable feed ignores betas, an opt-in verifies the patch, and switching
     const state = () => page.evaluate(() => window.piDesktop.getUpdateState());
     await expect(beta).not.toBeChecked();
     await check.click();
-    await expect.poll(state).toMatchObject({ status: 'idle', message: expect.stringContaining('3.0.1-beta') });
-    await expect(settings.locator('.update-check-result')).toContainText('3.0.1-beta');
+    await expect.poll(state).toMatchObject({ status: 'idle', message: expect.stringContaining(previous) });
+    await expect(settings.locator('.update-check-result')).toContainText(previous);
     expect(await feed.jsonValue()).toEqual(['https://raw.githubusercontent.com/Master0fFate/fateUI/main/PRODVER']);
     await beta.check();
     await save.click();
@@ -96,10 +98,10 @@ test('the stable feed ignores betas, an opt-in verifies the patch, and switching
     expect((await feed.jsonValue()).filter(url => url.endsWith('/' + asset))).toHaveLength(2);
     await beta.uncheck();
     await save.click();
-    await expect.poll(state).toMatchObject({ status: 'idle', message: expect.stringContaining('3.0.1-beta') });
+    await expect.poll(state).toMatchObject({ status: 'idle', message: expect.stringContaining(previous) });
     await expect.poll(() => readdir(downloads)).toEqual([]);
     await expect(check).toBeEnabled();
-    await expect(settings.getByRole('button', { name: 'View 3.0.2-beta release' })).toHaveCount(0);
+    await expect(settings.getByRole('button', { name: `View ${version} release` })).toHaveCount(0);
     await expect(settings.locator('.update-download-link')).toHaveCount(0);
     expect(await page.evaluate(() => window.piDesktop.getSettings())).toMatchObject({ betaUpdates: false });
     expect((await feed.jsonValue()).some(url => url.includes('v8.0.0'))).toBe(false);
@@ -144,7 +146,7 @@ test('rechecks a staged update, retries the local file and cleans up after an of
   let app;
   try {
     await Promise.all([mkdir(profile), mkdir(project)]);
-    await writeFile(installed, '3.0.1-beta\n');
+    await writeFile(installed, 'V' + previous + ' - Persistence\n');
     app = await launch(profile, project);
     await mockFeed(app);
     let ui = await openUpdater(app);
@@ -185,7 +187,7 @@ test('rechecks a staged update, retries the local file and cleans up after an of
     expect(await readFile(file, 'utf8')).toHaveLength(payload.length);
     await closeOrExplain(app);
 
-    await writeFile(installed, 'V' + version + ' - Persistence\n');
+    await writeFile(installed, 'V' + version + '\n');
     await writeFile(path.join(downloads, stage!, 'notes.txt'), 'keep');
     const seed = async (name: string, value: string) => {
       const directory = path.join(downloads, 'fate-ui-update-' + name);
@@ -194,7 +196,7 @@ test('rechecks a staged update, retries the local file and cleans up after an of
       await writeFile(target, 'fixture', { mode: 0o600 });
       return target;
     };
-    const recent = await seed('Future', '3.1.0');
+    const recent = await seed('Future', '3.1.1');
     const abandoned = await seed('Stale1', '3.2.0');
     await utimes(abandoned, new Date(0), new Date(0));
     const older = await seed('Older1', '3.0.0');

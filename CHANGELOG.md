@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.1.1-beta
+
+[Release notes and downloads](.github/release-notes/v3.1.1-beta.md) · [Streaming measurements](docs/benchmarks/streaming-3.1.1.md)
+
+- A local burst of 6,000 streamed updates in a 600-message conversation finished displaying in 76% less time on both Windows x64 test machines. Fate UI checks the current project on each event without rebuilding the conversation history.
+- Type `~` to attach recent, read-only context from a saved conversation. The message stays in the composing chat. Excerpts omit stale replies and redact more credential formats. Agent messaging requires separate permission.
+- Agent plans track the active task, advance to the next step and keep backlog items separate. A verified edit can close a finished step. Failed child turns and workflow launches report the error to the parent and flag partial worktrees for review.
+- Windows agent tools refuse common Bash redirects and file writes to `NUL`. The default skin aligns the text in outgoing messages with the reading edge.
+- Added installer hashes, disk measurements and cross-platform upgrade results to the [3.0.2-beta QA record](persistence-update/qa/3.0.2/README.md).
+
 ## 3.0.2-beta — Persistence
 
 The [beta release](.github/release-notes/v3.0.2-beta.md) keeps stable clients on 2.6.0. Browse the [before and after screenshots](persistence-update/qa/3.0.2/README.md) or the [installer retry measurements](persistence-update/benchmarks/update-retry.md).

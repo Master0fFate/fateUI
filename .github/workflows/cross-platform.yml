@@ -635,11 +635,11 @@ jobs:
         env:
           FATE_UPDATE_PUBLIC_KEY: ${{ vars.FATE_UPDATE_PUBLIC_KEY }}
         run: node scripts/release-artifacts.mjs verify-manifest --source "$RUNNER_TEMP/downloaded-assets"
-      - name: Check the Persistence beta channel and downloaded checksums
+      - name: Check the beta channel and downloaded checksums
         if: steps.release_source.outputs.checksum_only == 'true'
         run: |
           set -euo pipefail
-          [[ "$tag" == v3.0.0-beta || "$tag" == v3.0.1-beta || "$tag" == v3.0.2-beta ]]
+          [[ "$tag" == v3.0.0-beta || "$tag" == v3.0.1-beta || "$tag" == v3.0.2-beta || "$tag" == v3.1.1-beta ]]
           test "$expected_prerelease" = true
           test "$latest_flag" = --latest=false
           cd "$RUNNER_TEMP/downloaded-assets"

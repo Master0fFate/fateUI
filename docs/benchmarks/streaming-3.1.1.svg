@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="476" viewBox="0 0 1120 476" role="img" aria-labelledby="title description">
+  <title id="title">Time to a complete reply</title>
+  <desc id="description">Before and after the Fate UI streaming optimization. Median times in milliseconds for three runs on each machine. Lower is better.</desc>
+  <defs>
+    <linearGradient id="violet">
+      <stop stop-color="#9581ff"/>
+      <stop offset="1" stop-color="#d4caff"/>
+    </linearGradient>
+  </defs>
+  <rect width="1120" height="476" rx="22" fill="#12111b"/>
+  <g font-family="Inter, -apple-system, system-ui, sans-serif" font-size="21" fill="#f3f1ff">
+    <text x="48" y="61" font-size="32" font-weight="600" letter-spacing="-0.8">Time to a complete reply</text>
+    <text x="48" y="98" font-size="20" fill="#c6c2d5">600 messages  ·  6,000 streamed updates  ·  Median of three runs</text>
+    <circle cx="850" cy="52" r="7" fill="#827f97"/>
+    <text x="870" y="59" font-size="20">Before</text>
+    <circle cx="985" cy="52" r="7" fill="#bdadff"/>
+    <text x="1005" y="59" font-size="20">After</text>
+    <path d="M253 134v274 M493 134v274 M733 134v274 M973 134v274" fill="none" stroke="#363445" stroke-dasharray="4 6"/>
+    <g fill="#b9b5cb" text-anchor="middle" font-size="18">
+      <text x="253" y="442">0</text>
+      <text x="493" y="442">1 s</text>
+      <text x="733" y="442">2 s</text>
+      <text x="973" y="442">3 s</text>
+    </g>
+    <text x="48" y="183" font-weight="500" font-size="23">Windows A</text>
+    <rect x="253" y="153" width="476.91" height="16" rx="4" fill="#827f97"/>
+    <text x="743.91" y="168" fill="#e1deee" font-size="19" font-weight="500">1,987.1 ms</text>
+    <rect x="253" y="182" width="113.59" height="16" rx="4" fill="url(#violet)"/>
+    <text x="380.59" y="197" fill="#d4caff" font-size="19" font-weight="500">473.3 ms</text>
+    <text x="48" y="283" font-weight="500" font-size="23">Windows B</text>
+    <rect x="253" y="253" width="546.19" height="16" rx="4" fill="#827f97"/>
+    <text x="813.19" y="268" fill="#e1deee" font-size="19" font-weight="500">2,275.8 ms</text>
+    <rect x="253" y="282" width="128.99" height="16" rx="4" fill="url(#violet)"/>
+    <text x="395.99" y="297" fill="#d4caff" font-size="19" font-weight="500">537.5 ms</text>
+    <text x="48" y="383" font-weight="500" font-size="23">Linux</text>
+    <rect x="253" y="353" width="710.82" height="16" rx="4" fill="#827f97"/>
+    <text x="977.82" y="368" fill="#e1deee" font-size="19" font-weight="500">2,961.8 ms</text>
+    <rect x="253" y="382" width="145.52" height="16" rx="4" fill="url(#violet)"/>
+    <text x="412.52" y="397" fill="#d4caff" font-size="19" font-weight="500">606.3 ms</text>
+  </g>
+</svg>
